@@ -190,6 +190,10 @@ selection. For computer access chosen on another client, the server uses
 the chat setting saved when it prepares a new run. An already running task
 and its delivered follow-ups keep the task's launch settings.
 
+The [transcript model notices](conversation.md#model-changes) distinguish the
+current task's captured model from the optimistic choice for its next Run.
+Reasoning effort alone does not add a transcript notice.
+
 Send stays available while a workspace member connector policy is saving.
 Execution uses confirmed access and current authorization. If a model
 write is refused, exhausts its retries, or has an unknown result, roll

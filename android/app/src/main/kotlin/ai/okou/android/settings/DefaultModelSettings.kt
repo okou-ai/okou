@@ -181,6 +181,7 @@ internal class DefaultModelSettings(
     private var foreground = false
     private var destination: SettingsDestination? = null
     private var composerOptionsVisible = false
+    private var conversationVisible = false
     private var preferenceRead: Job? = null
     private var catalogRead: Job? = null
     private var saving: Job? = null
@@ -217,6 +218,12 @@ internal class DefaultModelSettings(
     fun showComposerOptions(visible: Boolean) {
         if (composerOptionsVisible == visible) return
         composerOptionsVisible = visible
+        synchronizeReads()
+    }
+
+    fun showConversation(visible: Boolean) {
+        if (conversationVisible == visible) return
+        conversationVisible = visible
         synchronizeReads()
     }
 
@@ -291,7 +298,8 @@ internal class DefaultModelSettings(
 
         val catalogVisible =
             active &&
-                (composerOptionsVisible ||
+                (conversationVisible ||
+                    composerOptionsVisible ||
                     destination == SettingsDestination.Overview ||
                     destination == SettingsDestination.Instructions)
         if (!catalogVisible || destination != SettingsDestination.Overview)

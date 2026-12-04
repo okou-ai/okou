@@ -92,6 +92,38 @@ class DefaultModelSettingsTest {
     }
 
     @Test
+    fun conversationLoadsDisplayNamesWithoutOpeningTheModelPickerAndReusesItsRead() = runTest {
+        ChatListApiFixture().use { api ->
+            DefaultModelApiFixture(api)
+            val gate = CompletableDeferred<Unit>()
+            val remote =
+                object : WorkspaceSession by api.service {
+                    override suspend fun userModels(): UserModels {
+                        gate.await()
+                        return api.service.userModels()
+                    }
+                }
+            val model = model(api, service = remote)
+            model.foreground(true)
+            model.showConversation(true)
+            runCurrent()
+            val started = checkNotNull(model.state.value.catalogReadStartedAt)
+            model.showComposerOptions(true)
+            model.showComposerOptions(false)
+            assertTrue(model.state.value.catalogReadStartedAt === started)
+            gate.complete(Unit)
+            val loaded = model.state.first { it.options != null }
+            assertEquals(
+                "GPT 5.6 Sol",
+                loaded.options?.choices?.first { it.id == "gpt-test" }?.label,
+            )
+            model.showConversation(false)
+            assertNull(model.state.value.catalogReadStartedAt)
+            assertEquals(loaded.options, model.state.value.options)
+        }
+    }
+
+    @Test
     fun coldSettingsShowsAutoWhileOnlyTheCatalogIsFetched() = runTest {
         ChatListApiFixture().use { api ->
             val fixture = DefaultModelApiFixture(api)

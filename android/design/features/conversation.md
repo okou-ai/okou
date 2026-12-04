@@ -56,6 +56,63 @@ visible attachment or reference. When all are absent show the source
 alone. Localize recognized complete fixed templates and preserve other
 content. Ordinary chat references remain inline.
 
+### Model changes
+
+Show model changes as centered, read-only status rows within the transcript
+column. Use a transparent background, minimum 24dp height, a decorative 16dp
+`memory` icon, an 8dp gap and regular `bodySmall` (12/16sp) text. Both icon and
+text use `OnSurfaceVariant`; no color exception applies. Keep the icon and text
+group compact when it fits. Give the text `weight(1f, fill = false)` and center
+its lines so long names wrap at 320dp width and 200% font scale without clipping.
+Do not add divider lines, a surface, a click target or success Snackbar.
+
+Use confirmed, delivered model annotations to compare consecutive distinct
+Runs. Omit the first Run, follow-ups sharing a Run, rejected inputs and messages
+still sending or queued without a claimed Run. Do not guess a model from the
+composer for an unconfirmed message. If a historical Run has no recorded model,
+do not infer a change across that unknown selection. Treat Auto aliases as one
+selection. Resolve display names from the workspace catalog, keep `Auto` as
+`Auto`, and retain the model identifier when its catalog name is unavailable.
+
+| Confirmed change                          | Copy                                                            |
+| ----------------------------------------- | --------------------------------------------------------------- |
+| Different model                           | `Model changed to %1$s`, including its Fast or Ultrafast suffix |
+| Same model, entering or leaving Ultrafast | `Speed changed to %1$s` with Ultrafast, Fast or Standard        |
+| Same model, fast mode toggled             | `Fast mode on` / `Fast mode off`                                |
+
+Place the row 20dp below the preceding turn's visible content and 12dp above
+the new input's first element. A trigger source stays end-aligned 8dp above
+its bubble, below the centered model notice.
+
+While a task is queued or running and has a confirmed Run selection, compare
+that immutable selection with the chat's current optimistic model settings.
+Place `Next run will use %1$s` for a different model or Ultrafast tier, or
+`Fast mode will be on` / `Fast mode will be off`, 8dp below the activity row.
+Keep 24dp clearance after the notice to the composer. Use a polite live region
+for this active notice. Update immediately on model selection, and hide it on
+switch-back, rollback or task completion/stop/failure. Idle chats have no tail
+notice. Keep the existing shared Snackbar for save failures.
+
+Reasoning effort alone updates only the model panel and option subtitle: no
+Run-level reasoning record exists for a transcript notice. Keep the composer
+layout unchanged. Follow the bottom when already there; preserve the visible
+message and its viewport offset while reading older content when either notice
+appears, changes or disappears, including a pending input's confirmed delivery.
+
+#### Model-change acceptance
+
+- Verify first Run, same-Run steer, consecutive model/fast/Ultrafast changes,
+  Auto aliases and an unannotated historical Run. Check a trigger source below
+  the notice and above its original bubble.
+- Hold a model save during a live Run: the next-Run notice changes immediately.
+  Switch back and reject the save separately; the notice disappears and a
+  rejected save shows the shared failure Snackbar. Verify terminal hiding.
+- Change reasoning effort alone and send while a model save is pending. Keep
+  the panel's optimistic selection, but show a confirmed change only when the
+  Run's recorded selection is known. Queued/unconfirmed inputs show no guess.
+- Repeat notice insertion/removal at the bottom and while reading history.
+  Inspect light/dark, 320dp, 200% fonts and TalkBack's single polite announcement.
+
 ## Read-only artifact references
 
 In received chat messages and feedback notes, show each artifact title verbatim

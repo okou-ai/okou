@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_model_changed">मॉडल को %1$s में बदल दिया गया है</string>
+    <string name="conversation_next_model">आपका चुना हुआ %1$s मॉडल इस रन के बाद लागू होगा</string>
+    <string name="conversation_speed_changed">गति बदलकर %1$s की गई</string>
+    <string name="conversation_fast_on">फ़ास्ट मोड चालू</string>
+    <string name="conversation_fast_off">फ़ास्ट मोड बंद</string>
+    <string name="conversation_fast_will_be_on">फ़ास्ट मोड चालू होगा</string>
+    <string name="conversation_fast_will_be_off">फ़ास्ट मोड बंद होगा</string>
+    <string name="conversation_model_fast">%1$s Fast</string>
+    <string name="conversation_model_ultrafast">%1$s · Ultrafast</string>
+    <string name="conversation_speed_ultrafast">Ultrafast</string>
+    <string name="conversation_speed_fast">तेज़</string>
+    <string name="conversation_speed_standard">मानक</string>
+</resources>

@@ -1412,6 +1412,10 @@ internal fun OkouApp(
         (actionableThread?.id
                 ?: provisionalId?.takeIf { it == controlThreadId && !conversationMissing })
             ?.takeIf { detailPaneVisible }
+    DisposableEffect(defaultModel, visibleConversationId != null) {
+        defaultModel?.showConversation(visibleConversationId != null)
+        onDispose { defaultModel?.showConversation(false) }
+    }
     // The original draft owns feedback even while its provisional transcript is displayed.
     val firstSendFeedbackTarget = newTarget?.key?.takeIf { detailPaneVisible && createdId == null }
     val conversationSnackbar =
@@ -2655,6 +2659,12 @@ internal fun OkouApp(
                                                 dismissQueue = { queueOpenState?.value = false },
                                                 codeReading = codeReading,
                                                 readVisit = conversationReadVisit,
+                                                modelOptions =
+                                                    defaultModel
+                                                        ?.state
+                                                        ?.collectAsStateWithLifecycle()
+                                                        ?.value
+                                                        ?.options,
                                                 onFollowup =
                                                     if (hasComposer && confirmedTarget != null) {
                                                         { prompt -> followup = prompt }
@@ -2736,6 +2746,12 @@ internal fun OkouApp(
                                                         composer = composer,
                                                         historyAvailable = provisionalChat != null,
                                                         controls = runActions,
+                                                        modelOptions =
+                                                            defaultModel
+                                                                ?.state
+                                                                ?.collectAsStateWithLifecycle()
+                                                                ?.value
+                                                                ?.options,
                                                         stopPlacement = stopPlacement,
                                                         feedback =
                                                             conversationSnackbar.takeIf {

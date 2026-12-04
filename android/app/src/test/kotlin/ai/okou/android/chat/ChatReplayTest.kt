@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
@@ -14,6 +15,29 @@ import org.junit.Test
 
 class ChatReplayTest {
     private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun ultrafastSelectionSurvivesCreatedEventsSnapshotsAndTierUpdates() {
+        val created = replay(event(1, "created", extra = ",\"serviceTier\":\"ultrafast\"")).single()
+        assertEquals(ChatArchiveChatThreadsItemServiceTier.ULTRAFAST, created.serviceTier)
+        val snapshot =
+            replayChats(
+                ChatCheckpoint(
+                    ChatArchive(listOf(created)),
+                    ChatCursor(),
+                    emptyList(),
+                    ChatCursor(),
+                ),
+            )
+        assertEquals(created.serviceTier, snapshot.single().serviceTier)
+        val updated =
+            replay(
+                    event(1, "created"),
+                    event(2, "service_tier_updated", extra = ",\"serviceTier\":\"ultrafast\""),
+                )
+                .single()
+        assertEquals(created.serviceTier, updated.serviceTier)
+    }
 
     private fun replay(vararg events: String): List<ConfirmedChat> {
         val page =
