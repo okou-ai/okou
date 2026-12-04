@@ -40,28 +40,38 @@ export function createComposerImageModelPicker(
   };
 }
 
-const imageModelSave$ = state<{
+const imageModelChoice$ = state<{
   readonly sessionKey: string;
   readonly model: ImageModel;
-  readonly promise: Promise<void>;
+  readonly save: Promise<void> | null;
+  readonly saved: boolean;
 } | null>(null);
 
-export const pendingComposerImageModelSave$ = computed((get) => {
-  const pending = get(imageModelSave$);
-  return pending?.sessionKey === get(authenticatedSessionKey$) ? pending : null;
+const currentImageModelChoice$ = computed((get) => {
+  const choice = get(imageModelChoice$);
+  return choice?.sessionKey === get(authenticatedSessionKey$) ? choice : null;
 });
 
 export const composerImageModelSelection$ = computed((get) => {
-  return (
-    get(pendingComposerImageModelSave$)?.model ?? get(effectiveImageModel$)
-  );
+  const choice = get(currentImageModelChoice$);
+  return choice && !choice.saved ? choice.model : get(effectiveImageModel$);
+});
+
+export const composerImageModelForRun$ = computed(async (get) => {
+  if (
+    !get(currentImageModelChoice$) ||
+    !(await get(composerImageModelPickerAvailable$))
+  ) {
+    return undefined;
+  }
+  return await get(composerImageModelSelection$);
 });
 
 const saveImageModel$ = command(
   async (
     { get, set },
     model: ImageModel,
-    previous: Promise<void> | undefined,
+    previous: Promise<void> | null,
     signal: AbortSignal,
   ) => {
     const assertCurrent = await get(authenticatedSessionGuard$);
@@ -103,18 +113,19 @@ export const selectComposerImageModel$ = command(
     if (!sessionKey) {
       return;
     }
-    const previous = get(pendingComposerImageModelSave$)?.promise;
-    const promise = set(saveImageModel$, model, previous, signal);
-    const pending = { sessionKey, model, promise };
-    set(imageModelSave$, pending);
-    using _clearPending = {
-      [Symbol.dispose]() {
-        if (get(imageModelSave$) === pending) {
-          set(imageModelSave$, null);
-        }
-      },
-    };
-    await Promise.allSettled([promise]);
+    const previous = get(currentImageModelChoice$)?.save ?? null;
+    const save = set(saveImageModel$, model, previous, signal);
+    const pending = { sessionKey, model, save, saved: false };
+    set(imageModelChoice$, pending);
+    const [result] = await Promise.allSettled([save]);
     signal.throwIfAborted();
+    if (get(imageModelChoice$) === pending) {
+      set(imageModelChoice$, {
+        sessionKey,
+        model,
+        save: null,
+        saved: result.status === "fulfilled",
+      });
+    }
   },
 );

@@ -20,14 +20,16 @@ import type {
   ImageAnnotation,
   UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
+import type { ImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import {
   checkPaidToolForCreation$,
   templatePaidTool,
   type AvailablePaidToolId,
 } from "./paid-tools.ts";
 import {
+  composerImageModelForRun$,
   createComposerImageModelPicker,
-  pendingComposerImageModelSave$,
 } from "./composer-image-model.ts";
 import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
@@ -58,6 +60,7 @@ import {
 } from "./user-message-document-codec.ts";
 import {
   createComposerCreateSignals,
+  type ComposerCreateMode,
   type ComposerCreateSignals,
 } from "./composer-create.ts";
 import {
@@ -1002,19 +1005,33 @@ function createComposerPrimaryActionSignals(args: {
 }
 
 /**
- * One message carries one additional_info part, so a caller's context for this
- * send and the composer's own selections are joined into it rather than one
- * replacing the other.
+ * Keep the model selection separate from the combined task guidance.
  */
-function joinAdditionalInfo(
-  ...blocks: readonly (string | undefined)[]
-): string | undefined {
-  const text = blocks
+function composerAdditionalInfoParts(
+  callerAdditionalInfo: string | undefined,
+  mode: ComposerCreateMode | null,
+  taskSelection: ComposerTaskSelection,
+  imageModel: ImageModelId | undefined,
+) {
+  const parts = imageModel ? [imageModelContextPart(imageModel)] : [];
+  const text = [
+    callerAdditionalInfo,
+    buildComposerAdditionalInfo(
+      mode,
+      taskSelection.presentationSlideCount,
+      taskSelection.task === "visualization"
+        ? taskSelection.visualization
+        : undefined,
+    ),
+  ]
     .filter((block): block is string => {
       return block !== undefined && block.length > 0;
     })
     .join("\n\n");
-  return text.length > 0 ? text : undefined;
+  if (text.length > 0) {
+    parts.push({ type: "additional_info", text });
+  }
+  return parts;
 }
 
 function createReadComposerTaskSelection(
@@ -1042,16 +1059,11 @@ function createSubmitComposerMessage(
 ) {
   return command(
     async (
-      { get, set },
+      { set },
       action: ComposerSubmissionAction,
       submission: ComposerSubmission,
       signal: AbortSignal,
     ): Promise<boolean> => {
-      const imageModelSave = get(pendingComposerImageModelSave$)?.promise;
-      if (imageModelSave) {
-        await Promise.allSettled([imageModelSave]);
-        signal.throwIfAborted();
-      }
       const visualization = submission.taskSelection.visualizationSubmission;
       if (!visualization) {
         return await set(submitMessage$, action, submission, signal);
@@ -1141,23 +1153,24 @@ function createSubmitCurrentInput({
       signal.throwIfAborted();
       const mode = get(create.mode$);
       const taskSelection = set(readTaskSelection$);
-      const additionalInfo = joinAdditionalInfo(
+      const imageModel =
+        taskSelection.task === "image"
+          ? await get(composerImageModelForRun$)
+          : undefined;
+      signal.throwIfAborted();
+      const additionalInfoParts = composerAdditionalInfoParts(
         callerAdditionalInfo,
-        buildComposerAdditionalInfo(
-          mode,
-          taskSelection.presentationSlideCount,
-          taskSelection.task === "visualization"
-            ? taskSelection.visualization
-            : undefined,
-        ),
+        mode,
+        taskSelection,
+        imageModel,
       );
       const editorDocument =
-        additionalInfo || voiceClipIds.length > 0
+        additionalInfoParts.length > 0 || voiceClipIds.length > 0
           ? createEditorDocumentSnapshot(
               workflowComposer.editor.schema.nodeFromJSON(
                 submission.editorDocument.toEditorDocument(),
               ),
-              additionalInfo,
+              additionalInfoParts,
               voiceClipIds,
             )
           : submission.editorDocument;

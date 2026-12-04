@@ -603,7 +603,10 @@ function editorDocToDraftDocument(
  */
 export function createEditorDocumentSnapshot(
   document: ProseMirrorNode,
-  additionalInfo?: string,
+  additionalInfoParts: readonly Extract<
+    UserMessagePart,
+    { type: "additional_info" }
+  >[] = [],
   defaultVoiceClipIds?: readonly string[],
 ): EditorDocumentSnapshot {
   const toDraft = (
@@ -614,16 +617,13 @@ export function createEditorDocumentSnapshot(
       ...context,
       ...(voiceClipIds ? { voiceClipIds } : {}),
     });
-    if (!draft || !additionalInfo) {
+    if (!draft || additionalInfoParts.length === 0) {
       return draft;
     }
     return {
       userMessage: withoutPresentationPreferenceContext({
         ...draft.userMessage,
-        parts: [
-          { type: "additional_info" as const, text: additionalInfo },
-          ...draft.userMessage.parts,
-        ],
+        parts: [...additionalInfoParts, ...draft.userMessage.parts],
       }),
     };
   };

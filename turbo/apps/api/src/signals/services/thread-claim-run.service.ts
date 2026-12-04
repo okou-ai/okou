@@ -189,6 +189,7 @@ import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/contracts/integr
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { isPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
+import { isImageModelContext } from "@okouai/api-contracts/contracts/image-model-context";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
@@ -1260,6 +1261,7 @@ export function createThreadClaimRunObjects(
           return (
             part.type !== "model" &&
             part.type !== "source" &&
+            !isImageModelContext(part) &&
             !isPresentationPreferenceContext(part)
           );
         },

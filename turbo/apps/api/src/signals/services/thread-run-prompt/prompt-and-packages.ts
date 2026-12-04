@@ -311,7 +311,8 @@ export function createPromptAndPackageSignals(
   const runtimePrompt$ = createRuntimePrompt(
     memberMetadata$,
     disabledPaidTools$,
-    plan$,
+    bootstrap,
+    pickedEvent$,
   );
   const prompt$ = computed(async (get): Promise<PreparedRunPrompt> => {
     const contextType = await get(contextType$);

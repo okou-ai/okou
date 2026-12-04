@@ -1,3 +1,4 @@
+import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
 import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import {
   type UserModelPreferenceResponse,
@@ -85,16 +86,10 @@ test("The composer retains its chat model label in Image mode when the switch is
   );
 });
 
-async function sendDuringImageModelSave(outcome: "saved" | "rejected") {
+async function selectImageModelDuringSave(outcome: "saved" | "rejected") {
   const held = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  const submittedModels: (string | null)[] = [];
-  let selectedImageModel: string | null = null;
-  const chat = createTemplateGalleryHelpers(context).mockTemplateChat({
-    onSendRequest() {
-      submittedModels.push(selectedImageModel);
-    },
-  });
+  const chat = createTemplateGalleryHelpers(context).mockTemplateChat();
   context.mocks.api(
     userModelPreferenceContract.updateImageModel,
     async ({ body, respond }) => {
@@ -114,7 +109,6 @@ async function sendDuringImageModelSave(outcome: "saved" | "rejected") {
           : null,
         updatedAt: "2026-12-04T07:00:00.000Z",
       };
-      selectedImageModel = preference.selectedImageModel;
       context.mocks.data.userModelPreference(preference);
       return respond(200, preference);
     },
@@ -130,23 +124,19 @@ async function sendDuringImageModelSave(outcome: "saved" | "rejected") {
     expect(picker).toHaveTextContent("Ideogram 4");
     expect(picker).toBeEnabled();
   });
-  const send = await findFastControl("button", "Send");
-  click(send);
-  await waitFor(() => {
-    expect(send).toBeDisabled();
-  });
-  expect(submittedModels).toStrictEqual([]);
-  release.resolve();
-  return { prompt, submittedModels, chat };
+  return { prompt, chat, release };
 }
 
-test("Sending waits for the saved image model, which also appears in Settings", async () => {
-  const { chat, prompt, submittedModels } =
-    await sendDuringImageModelSave("saved");
+test("Sending captures the selected image model before the default preference saves", async () => {
+  const { chat, prompt, release } = await selectImageModelDuringSave("saved");
+  click(await findFastControl("button", "Send"));
   await waitFor(() => {
     expect(chat.runPrompts).toContainEqual(expect.stringContaining(prompt));
-    expect(submittedModels).toStrictEqual(["ideogram/v4"]);
+    expect(chat.sentMessages[0]?.parts).toContainEqual(
+      imageModelContextPart("ideogram/v4"),
+    );
   });
+  release.resolve();
   await expect(imageModelPicker()).resolves.toHaveTextContent("Ideogram 4");
   click(await findFastControl("button", "Test User"));
   const menu = await screen.findByRole("menu");
@@ -158,14 +148,18 @@ test("Sending waits for the saved image model, which also appears in Settings", 
   ).resolves.toHaveTextContent("Ideogram 4");
 });
 
-test("A rejected image model save quietly restores the saved choice and sends the message", async () => {
-  const { chat, prompt, submittedModels } =
-    await sendDuringImageModelSave("rejected");
+test("A rejected preference save keeps the selected image model for the run", async () => {
+  const { chat, prompt, release } =
+    await selectImageModelDuringSave("rejected");
+  release.resolve();
+  click(await findFastControl("button", "Send"));
   await waitFor(() => {
     expect(chat.runPrompts).toContainEqual(expect.stringContaining(prompt));
-    expect(submittedModels).toStrictEqual([null]);
+    expect(chat.sentMessages[0]?.parts).toContainEqual(
+      imageModelContextPart("ideogram/v4"),
+    );
   });
-  await expect(imageModelPicker()).resolves.toHaveTextContent("GPT Image 2");
+  await expect(imageModelPicker()).resolves.toHaveTextContent("Ideogram 4");
   expect(screen.queryByText("Image model save failed")).toBeNull();
 });
 

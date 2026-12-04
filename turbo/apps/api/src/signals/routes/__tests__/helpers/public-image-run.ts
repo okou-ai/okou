@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { imageModelIdSchema } from "@okouai/api-contracts/contracts/image-models";
+import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
+import {
+  imageModelIdSchema,
+  type ImageModelId,
+} from "@okouai/api-contracts/contracts/image-models";
 import { builtInGenerationResponseSchema } from "@okouai/api-contracts/contracts/built-in-generation";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { onTestFinished } from "vitest";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
@@ -27,6 +32,7 @@ import { captureConnectorExternalState } from "./public-connector-actor";
 import { publicRunOwner } from "./public-run-owner";
 import { purchaseToolCredits } from "./public-tool-actor";
 import { setPaidToolDisabled } from "./paid-tools";
+import { updateFeatureSwitchesForUser } from "./feature-switches";
 
 export const tokenRequest = Object.freeze({
   keyName: "test-key",
@@ -162,12 +168,14 @@ export async function createImageRun(
   credits = 1000,
   {
     imageGenerationDisabled = false,
+    requestedImageModel,
     providerCleanupBody = {
       status: "ERROR",
       error: "Image provider request cancelled during cleanup",
     },
   }: {
     readonly imageGenerationDisabled?: boolean;
+    readonly requestedImageModel?: ImageModelId;
     readonly providerCleanupBody?: Record<string, unknown>;
   } = {},
 ) {
@@ -414,9 +422,26 @@ export async function createImageRun(
     if (imageGenerationDisabled) {
       await setPaidToolDisabled(context, actor, "image-generation", true);
     }
+    const prompt = "Generate an image for this Run";
+    if (requestedImageModel) {
+      await updateFeatureSwitchesForUser(context, fixture, {
+        [FeatureSwitchKey.ComposerImageModelPicker]: true,
+      });
+    }
     return chat.sendChatRun(actor, {
-      prompt: "Generate an image for this Run",
+      prompt,
       model: "claude-fable-5-1",
+      ...(requestedImageModel
+        ? {
+            userMessage: {
+              version: 1 as const,
+              parts: [
+                { type: "text" as const, text: prompt },
+                imageModelContextPart(requestedImageModel),
+              ],
+            },
+          }
+        : {}),
     });
   });
   const executionRunnerGroup = runnerGroup;

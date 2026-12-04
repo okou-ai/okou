@@ -1,9 +1,12 @@
+import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { mockEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 const context = testContext();
 const {
@@ -28,7 +31,7 @@ async function expectImageGuidance(
 ): Promise<void> {
   const run = await api.executionInput(runId);
   expect(run.appendSystemPrompt).toContain(
-    `Built-in image generation uses \`${model}\`, from the user's image model setting in Settings › Built-in tools.`,
+    `Built-in image generation uses \`${model}\` for this run.`,
   );
 }
 
@@ -59,7 +62,7 @@ describe("CHAT-02: run image model through public prompts", () => {
     await expectImageGuidance(second.runId, "flux-pro-1.1");
     const prompt = (await api.executionInput(second.runId)).appendSystemPrompt;
     expect(prompt).toContain(
-      "The model cannot be changed per request. Do not pass `--model` to image generation commands.",
+      "This model is fixed for the run. Do not pass `--model` to image generation commands.",
     );
     expect(prompt).toContain(
       "Image generation through a connected third-party service chooses its model separately; this setting does not apply to that path.",
@@ -94,9 +97,41 @@ describe("CHAT-02: run image model through public prompts", () => {
     const picked = await waiting.launchedRun();
     expect(
       (await api.executionInput(picked.runId)).appendSystemPrompt,
-    ).toContain(
-      "Built-in image generation uses `flux-pro-1.1`, from the user's image model setting in Settings › Built-in tools.",
+    ).toContain("Built-in image generation uses `flux-pro-1.1` for this run.");
+    await cancelChatRun(actor, picked.runId);
+  }, 90_000);
+
+  it("keeps a queued image model choice when the member preference changes", async () => {
+    const { actor } = await entitledNativeChatActor();
+    if (!actor.orgId) {
+      throw new Error("An image model selection requires a workspace");
+    }
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId: actor.orgId },
+      { [FeatureSwitchKey.ComposerImageModelPicker]: true },
     );
+    mockEnv("CONCURRENT_RUN_LIMIT_CAP", "1");
+    const blocker = await sendChatRun(actor, { prompt: "Occupy the run slot" });
+    const text = "Illustrate a lighthouse under a violet sky.";
+    const waiting = await sendWaitingChatInput(actor, {
+      prompt: text,
+      userMessage: {
+        version: 1,
+        parts: [{ type: "text", text }, imageModelContextPart("ideogram/v4")],
+      },
+    });
+    await chat.updateUserModelPreference(
+      actor,
+      "claude-fable-5-1",
+      "google/nano-banana-2-lite",
+    );
+    await cancelChatRun(actor, blocker.runId);
+    await flushWaitUntilForTest();
+    const picked = await waiting.launchedRun();
+    expect(
+      (await api.executionInput(picked.runId)).appendSystemPrompt,
+    ).toContain("Built-in image generation uses `ideogram-4` for this run.");
     await cancelChatRun(actor, picked.runId);
   }, 90_000);
 });
