@@ -4163,7 +4163,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.256.2"
+version = "0.256.3"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4903,7 +4903,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.54.19"
+version = "0.54.20"
 dependencies = [
  "api-contracts",
  "async-trait",

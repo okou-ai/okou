@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.54.20](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.19...sandbox-firecracker-v0.54.20) (2026-12-04)
+
+
+### Refactoring
+
+* **sandbox:** share balloon settlement reporting ([#54275](https://github.com/okou-ai/okou/issues/54275)) ([39bef11](https://github.com/okou-ai/okou/commit/39bef11f7d89cd7438c44c5d9069f6eee8e79826))
+
 ## [0.54.19](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.18...sandbox-firecracker-v0.54.19) (2026-12-04)
 
 ## [0.54.18](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.17...sandbox-firecracker-v0.54.18) (2026-12-04)
