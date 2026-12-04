@@ -60,12 +60,15 @@ def expect_close(session_id):
 
 def finish(session_id):
     req_id = expect_close(session_id)
-    (directory / "closed-session").write_text(session_id)
-    if mode == "empty-append":
+    if mode == "close-eof":
+        # The provider stops writing ACP responses before its stdin-EOF checkpoint.
+        os.close(sys.stdout.fileno())
+    elif mode == "empty-append":
         send_error(req_id, -32603, "close failed after turn settled")
     else:
         send_result(req_id, {})
     assert read_msg() is None
+    (directory / "checkpointed-session").write_text(session_id)
 
 
 session = "ec30d0a7-1690-4e41-9da9-34dbca47bb8a"

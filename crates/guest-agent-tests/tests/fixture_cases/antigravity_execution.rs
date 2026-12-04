@@ -127,6 +127,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
     for mode in [
         "success",
         "empty-append",
+        "close-eof",
         "auth",
         "quota",
         "missing",
@@ -165,9 +166,9 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         cancelled?;
         if matches!(
             mode,
-            "success" | "empty-append" | "resume" | "cancel" | "quota"
+            "success" | "empty-append" | "close-eof" | "resume" | "cancel" | "quota"
         ) {
-            assert!(dir.join("closed-session").exists(), "{mode}");
+            assert!(dir.join("checkpointed-session").exists(), "{mode}");
         }
         if mode == "resume" {
             assert!(
@@ -259,7 +260,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         Some(FailureReason::UsageLimit)
                     );
                 }
-                "empty-append" | "recovery" | "resume" | "resume-missing" => {
+                "empty-append" | "close-eof" | "recovery" | "resume" | "resume-missing" => {
                     assert_eq!(result.exit_code, 0)
                 }
                 "resume-missing-no-recovery" | "resume-missing-empty-recovery" => {

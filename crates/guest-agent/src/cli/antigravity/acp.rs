@@ -91,6 +91,13 @@ impl From<AntigravityAcpError> for AgentError {
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum ClientState {
+    Running,
+    ShuttingDown,
+    Closed,
+}
+
 pub(super) struct AntigravityAcpClient {
     stdio: NativeStdio,
     child: NativeChild,
@@ -98,7 +105,7 @@ pub(super) struct AntigravityAcpClient {
     next_request_id: i64,
     in_flight_requests: HashMap<i64, String>,
     notifications: VecDeque<AcpNotification>,
-    closed: bool,
+    state: ClientState,
 }
 
 impl AntigravityAcpClient {
@@ -167,7 +174,7 @@ impl AntigravityAcpClient {
             next_request_id: 1,
             in_flight_requests: HashMap::new(),
             notifications: VecDeque::new(),
-            closed: false,
+            state: ClientState::Running,
         })
     }
 
@@ -356,28 +363,32 @@ impl AntigravityAcpClient {
         &mut self,
         session_id: Option<&str>,
     ) -> Result<(), AntigravityAcpError> {
-        if self.closed {
+        if self.state == ClientState::Closed {
             return Ok(());
         }
-        let deadline = tokio::time::Instant::now() + SHUTDOWN_EOF_GRACE;
-        // A settled session left open at EOF can send background model requests
-        // on the next agy startup. Give it the existing checkpoint grace period.
-        if self.in_flight_requests.is_empty()
+        let mut eof_grace = SHUTDOWN_EOF_GRACE;
+        if self.state == ClientState::Running
+            && self.stdio.is_open()
+            && self.in_flight_requests.is_empty()
             && let Some(id) = session_id
         {
-            let _ = tokio::time::timeout_at(deadline, self.close_session(id)).await;
+            // A settled session left open at EOF can send requests on the next
+            // startup. If the close is acknowledged, share the shutdown budget.
+            // Otherwise give agy its full checkpoint grace after stdin EOF.
+            self.state = ClientState::ShuttingDown;
+            let deadline = tokio::time::Instant::now() + SHUTDOWN_EOF_GRACE;
+            if let Ok(Ok(())) = tokio::time::timeout_at(deadline, self.close_session(id)).await {
+                eof_grace = deadline.saturating_duration_since(tokio::time::Instant::now());
+            }
         }
         if self.stdio.close() && self.child.is_owned() {
-            let _ = self
-                .child
-                .wait_with_timeout(deadline.saturating_duration_since(tokio::time::Instant::now()))
-                .await?;
+            let _ = self.child.wait_with_timeout(eof_grace).await?;
         }
         self.finish_close().await
     }
 
     pub(super) async fn terminate(&mut self) -> Result<(), AntigravityAcpError> {
-        if self.closed {
+        if self.state == ClientState::Closed {
             return Ok(());
         }
         self.stdio.close();
@@ -392,7 +403,7 @@ impl AntigravityAcpClient {
             handle.abort();
             let _ = handle.await;
         }
-        self.closed = true;
+        self.state = ClientState::Closed;
         Ok(())
     }
 
@@ -440,7 +451,7 @@ impl AntigravityAcpClient {
         // instead of racing ahead with SIGKILL and reporting Disconnected.
         match self.child.try_observe_exit() {
             Ok(Some(true)) => return self.finish_observed_child_exit(pending_label).await,
-            Ok(Some(false)) => loop {
+            Ok(Some(false)) if self.state != ClientState::ShuttingDown => loop {
                 match tokio::time::timeout(EOF_EXIT_OBSERVATION_GRACE, self.child.observe_exit())
                     .await
                 {
@@ -459,7 +470,7 @@ impl AntigravityAcpClient {
                     Ok(Err(NativeChildExitError::MissingPid)) | Err(_) => break,
                 }
             },
-            Ok(None) => {}
+            Ok(_) => {}
             Err(error) => return self.poison_error(AntigravityAcpError::Io(error)),
         }
 
@@ -510,6 +521,11 @@ impl AntigravityAcpClient {
     }
 
     fn poison_error(&mut self, error: AntigravityAcpError) -> AntigravityAcpError {
+        // Shutdown owns the remaining pipes and must let the child checkpoint
+        // at EOF even if its last ACP response is missing or malformed.
+        if self.state == ClientState::ShuttingDown {
+            return error;
+        }
         let message = match &error {
             AntigravityAcpError::Protocol(message) => message.clone(),
             _ => error.to_string(),
@@ -525,7 +541,7 @@ impl AntigravityAcpClient {
 
 impl Drop for AntigravityAcpClient {
     fn drop(&mut self) {
-        if !self.closed {
+        if self.state != ClientState::Closed {
             self.stdio.close_and_kill(&self.child);
         }
         if let Some(handle) = self.stderr_handle.take() {
