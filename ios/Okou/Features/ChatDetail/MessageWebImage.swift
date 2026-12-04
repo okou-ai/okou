@@ -90,7 +90,7 @@ struct MessageWebImage: UIViewRepresentable {
         await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
         """
       webView.callAsyncJavaScript(
-        painted, arguments: [:], in: nil, contentWorld: .defaultClient,
+        painted, arguments: [:], in: nil, in: .defaultClient,
         completionHandler: { [weak self] result in
           self?.loaded?(result.map { _ in () })
         })
