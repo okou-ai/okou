@@ -1,10 +1,14 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageState
 import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.messageArtifactLink
+import ai.okou.android.artifacts.previewEntry
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -79,7 +83,7 @@ import kotlinx.coroutines.flow.first
 private val imageCorner = 12.dp
 
 @Composable
-internal fun ConversationInlineImage(
+internal fun ConversationInlineMedia(
     alt: String,
     source: String?,
     outerLink: String?,
@@ -87,6 +91,8 @@ internal fun ConversationInlineImage(
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
     find: ConversationFindHighlight?,
+    videoHint: Boolean = false,
+    attachmentSummary: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(imageCorner)
@@ -139,7 +145,11 @@ internal fun ConversationInlineImage(
                     else snap(),
                 label = "Inline image opacity",
             )
-        val description = alt.ifBlank { grant?.filename ?: stringResource(R.string.artifact_image) }
+        val video = grant?.video ?: videoHint
+        val description = alt.ifBlank {
+            grant?.filename
+                ?: stringResource(if (video) R.string.artifact_video else R.string.artifact_image)
+        }
         val outerArtifact =
             outerLink?.let(::messageArtifactLink)?.takeIf { it.startsWith("/artifacts/") }
         val outer = outerLink?.let(::conversationLink)
@@ -151,6 +161,23 @@ internal fun ConversationInlineImage(
                 }
                 outer != null && links != null -> {
                     { links.open(outer, focusKey) }
+                }
+                grant.video &&
+                    artifacts.openInlineImage == null &&
+                    artifacts.openPreview != null -> {
+                    {
+                        val item =
+                            ArtifactItem(grant.previewId, grant.filename, ArtifactKind.Video, null)
+                        artifacts.openPreview(
+                            ArtifactPreviewVisit(
+                                artifacts.threadId,
+                                listOf(item.previewEntry()),
+                                0,
+                                playVideo = true,
+                            ),
+                            focusKey,
+                        )
+                    }
                 }
                 else -> {
                     { (artifacts.openInlineImage ?: artifacts.open)(grant.previewId, focusKey) }
@@ -164,15 +191,26 @@ internal fun ConversationInlineImage(
                 action != null
         val statusLabel =
             when (status) {
-                InlineImageStatus.Loading -> stringResource(R.string.inline_image_loading)
+                InlineImageStatus.Loading ->
+                    stringResource(
+                        if (video) R.string.artifact_preview_loading
+                        else R.string.inline_image_loading,
+                    )
                 InlineImageStatus.Ready -> null
                 InlineImageStatus.MissingThumbnail ->
                     stringResource(R.string.inline_image_no_thumbnail)
-                InlineImageStatus.Unavailable -> stringResource(R.string.inline_image_unavailable)
+                InlineImageStatus.Unavailable ->
+                    stringResource(
+                        if (video) R.string.artifact_preview_unavailable
+                        else R.string.inline_image_unavailable,
+                    )
             }
         val actionLabel =
             if (opensLink) stringResource(R.string.inline_image_open_link)
-            else stringResource(R.string.inline_image_view_original)
+            else
+                stringResource(
+                    if (video) R.string.artifact_play else R.string.inline_image_view_original,
+                )
         val showFallbackAction = status == InlineImageStatus.MissingThumbnail && action != null
         val focus = remember { FocusRequester() }
         val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
@@ -214,7 +252,7 @@ internal fun ConversationInlineImage(
                     interactionSource = null,
                     indication = ChatPressRipple,
                     role = if (opensLink) null else Role.Button,
-                    onClickLabel = actionLabel.takeIf { opensLink || showFallbackAction },
+                    onClickLabel = actionLabel.takeIf { opensLink || video || showFallbackAction },
                     onClick = action,
                 )
             else if (find != null) Modifier.focusable() else Modifier
@@ -248,6 +286,7 @@ internal fun ConversationInlineImage(
                 .semantics {
                     contentDescription = description
                     if (statusLabel != null) stateDescription = statusLabel
+                    else if (attachmentSummary != null) stateDescription = attachmentSummary
                 }
                 .then(activation),
             contentAlignment = Alignment.Center,
@@ -259,6 +298,33 @@ internal fun ConversationInlineImage(
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageOpacity },
                     contentScale = ContentScale.Fit,
                 )
+                if (video && !opensLink && action != null)
+                    Box(
+                        Modifier.size(48.dp).background(colors.inverseSurface, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_play_arrow),
+                            null,
+                            tint = colors.inverseOnSurface,
+                        )
+                    }
+                if (videoHint)
+                    Column(
+                        Modifier.align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(colors.surface)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .clearAndSetSemantics {},
+                    ) {
+                        Text(
+                            description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (attachmentSummary != null) InlineImageCaption(attachmentSummary)
+                    }
             } else {
                 val base = with(density) { 16.sp.toDp() }
                 val narrow = frameWidth - 24.dp < base * 10
@@ -268,9 +334,16 @@ internal fun ConversationInlineImage(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (!narrow)
+                    if (!narrow || video)
                         Icon(
-                            painterResource(R.drawable.ic_image),
+                            painterResource(
+                                when {
+                                    video && action != null && !opensLink ->
+                                        R.drawable.ic_play_arrow
+                                    video -> R.drawable.ic_videocam
+                                    else -> R.drawable.ic_image
+                                },
+                            ),
                             null,
                             Modifier.size(20.dp),
                             tint = colors.onSurfaceVariant,
@@ -290,6 +363,7 @@ internal fun ConversationInlineImage(
                             textAlign = TextAlign.Center,
                         )
                     if (statusLabel != null) InlineImageCaption(statusLabel)
+                    if (attachmentSummary != null) InlineImageCaption(attachmentSummary)
                     if (showFallbackAction) InlineImageCaption(actionLabel, isAction = true)
                 }
             }

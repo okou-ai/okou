@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
@@ -70,8 +73,16 @@ internal class ArtifactPreviewVisit(
     start: Int,
     val query: ArtifactQuery? = null,
     cursor: String? = null,
+    playVideo: Boolean = false,
 ) {
     val initialLink = entries[start].source
+    var requestedVideoPage by mutableStateOf(start.takeIf { playVideo })
+        private set
+
+    fun finishVideoRequest() {
+        requestedVideoPage = null
+    }
+
     val readingHistory = ArtifactPreviewPageHistory()
     var selectedIndex = start
     var entries by mutableStateOf(entries)
@@ -206,6 +217,15 @@ internal fun ArtifactPreviewSequence(
     val state by model.state.collectAsStateWithLifecycle()
     val current = state.preview?.takeIf { it.id == selected }
     val revoked = model.previewVisitProblem(selected)
+    val requestedVideo = visit.requestedVideoPage
+    if (requestedVideo != null) {
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { visit.finishVideoRequest() }
+        DisposableEffect(visit) { onDispose { visit.finishVideoRequest() } }
+        LaunchedEffect(pager.targetPage, current?.problem, revoked) {
+            if (pager.targetPage != requestedVideo || current?.problem != null || revoked != null)
+                visit.finishVideoRequest()
+        }
+    }
     val image = current?.item?.kind?.let { it == ArtifactKind.Image } ?: selectedEntry.isImage
     val original = current?.access?.save.takeIf { revoked == null }
     val export =
@@ -269,7 +289,10 @@ internal fun ArtifactPreviewSequence(
                 onBack,
                 activeUnavailable =
                     !image || revoked != null || current?.problem.isImageUnavailable,
-                mixedTypes = !visit.imagesOnly,
+                mixedTypes =
+                    !visit.imagesOnly ||
+                        !image ||
+                        state.adjacentPreviews.values.any { it.item?.kind == ArtifactKind.Video },
                 keepNeighbors = true,
                 expandedState = expanded,
                 toolbar = { expanded, toggle ->
@@ -399,6 +422,13 @@ internal fun ArtifactPreviewSequence(
                                 sharing = active && export.sharing,
                                 shareSnackbar = export.snackbar.takeIf { active },
                                 active = active,
+                                onVideoPlay =
+                                    visit::finishVideoRequest.takeIf {
+                                        active &&
+                                            requestedVideo == index &&
+                                            pager.targetPage == index
+                                    },
+                                loadVideoPoster = { model.optionalPreviewThumbnail(it) },
                                 modifier = paging,
                                 documentActions = documentActions.takeIf { active },
                             )

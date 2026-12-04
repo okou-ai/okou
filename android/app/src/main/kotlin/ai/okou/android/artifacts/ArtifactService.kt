@@ -94,9 +94,9 @@ internal data class ArtifactInfo(
     val thumbnailUrl: String?
         get() = item.thumbnail ?: (resource as? ArtifactResource.File)?.cover
 
-    fun independentThumbnailUrl(originalUrl: String?): String? {
+    fun independentThumbnailUrl(originalUrl: String?, resolvedCover: String? = null): String? {
         val file = resource as? ArtifactResource.File ?: return null
-        return listOfNotNull(item.thumbnail, file.cover).firstOrNull {
+        return listOfNotNull(resolvedCover, item.thumbnail, file.cover).firstOrNull {
             it != file.url && it != originalUrl
         }
     }
@@ -141,6 +141,7 @@ internal data class ArtifactAccess(
     val save: ArtifactSave? = null,
     val previewOnly: Boolean = false,
     val linkSource: ArtifactLinkSource.File? = null,
+    val previewImageUrl: String? = null,
 )
 
 class ArtifactService
@@ -243,7 +244,7 @@ internal constructor(
     }
 
     internal suspend fun info(id: String): ArtifactInfo {
-        if (id.startsWith(ExternalImagePreviewPrefix)) return externalImageInfo(id)
+        if (id.startsWith(ExternalImagePreviewPrefix)) return externalInlineInfo(id)
         chatAttachment(id)?.let { file ->
             val grant = resolveChatUpload(file)
             val kind = fileArtifactKind(file.contentType, file.filename)
@@ -337,6 +338,7 @@ internal constructor(
                 if (resolved.downloadAllowed == false) null
                 else ArtifactSave(reference, resolved.filename, resolved.contentType),
             previewOnly = resolved.downloadAllowed == false,
+            previewImageUrl = resolved.previewImageUrl,
             linkSource =
                 if (resolved.sharedThreadSnapshot == null && resolved.artifactId != null)
                     ArtifactLinkSource.File(resolved.artifactId)
@@ -403,8 +405,12 @@ internal constructor(
         onAuthorized: (InlineImageGrant) -> Unit,
     ): Bitmap? {
         if (source.startsWith(ExternalImagePreviewPrefix)) {
-            val info = externalImageInfo(source)
+            val info = externalInlineInfo(source)
             val url = checkNotNull(info.resolvedAccess?.url)
+            if (info.item.kind == ArtifactKind.Video) {
+                onAuthorized(InlineImageGrant(source, info.item.title, video = true))
+                return null
+            }
             val bitmap =
                 readBitmap(url, width, MAX_IMAGE_BYTES) ?: throw ApiFailure.IncompatibleResponse()
             onAuthorized(InlineImageGrant(source, info.item.title))
@@ -412,8 +418,9 @@ internal constructor(
         }
         val image = authorizeInlineImage(source)
         onAuthorized(image.grant)
-        return cached?.takeIf { it.grant.fileId == image.grant.fileId }?.bitmap
-            ?: image.loadThumbnail(width)
+        return cached
+            ?.takeIf { !image.grant.video && it.grant.fileId == image.grant.fileId }
+            ?.bitmap ?: image.loadThumbnail(width)
     }
 
     internal suspend fun revalidateInlineImage(source: String): InlineImageGrant =
@@ -426,25 +433,30 @@ internal constructor(
 
     private suspend fun authorizeInlineImage(source: String): AuthorizedInlineImage {
         chatAttachment(source)?.let { file ->
-            if (!file.contentType.isAttachmentImage) throw ApiFailure.IncompatibleResponse()
+            val video = fileArtifactKind(file.contentType, file.filename) == ArtifactKind.Video
+            if (!file.contentType.isAttachmentImage && !video)
+                throw ApiFailure.IncompatibleResponse()
             val grant = resolveChatUpload(file)
             val url = artifactHttpsUrl(grant.url) ?: throw ApiFailure.IncompatibleResponse()
-            return AuthorizedInlineImage(InlineImageGrant(source, file.filename, file.id)) { width
-                ->
-                thumbnail(grant.previewImageUrl, width)
-                    ?: readBitmap(
-                        url.inlineThumbnail(width, file.contentType) ?: url,
-                        width,
-                        MAX_IMAGE_BYTES,
-                    )
+            return AuthorizedInlineImage(InlineImageGrant(source, file.filename, file.id, video)) {
+                width ->
+                if (video) thumbnail(grant.previewImageUrl?.takeUnless { it == grant.url }, width)
+                else
+                    thumbnail(grant.previewImageUrl, width)
+                        ?: readBitmap(
+                            url.inlineThumbnail(width, file.contentType) ?: url,
+                            width,
+                            MAX_IMAGE_BYTES,
+                        )
             }
         }
         val reference = artifactReference(source) ?: throw ApiFailure.IncompatibleResponse()
         val resolved = api.resolveArtifactReference(reference)
         val original = artifactHttpsUrl(resolved.url) ?: throw ApiFailure.IncompatibleResponse()
+        val video = fileArtifactKind(resolved.contentType, resolved.filename) == ArtifactKind.Video
         if (
             resolved.target.kind != ArtifactReferenceTargetKind.FILE ||
-                !resolved.contentType.startsWith("image/", ignoreCase = true)
+                (!resolved.contentType.startsWith("image/", ignoreCase = true) && !video)
         )
             throw ApiFailure.IncompatibleResponse()
         val cover =
@@ -452,22 +464,26 @@ internal constructor(
                 it == resolved.url || artifactReference(it) == reference
             }
         return AuthorizedInlineImage(
-            InlineImageGrant(source, resolved.filename, resolved.target.id),
+            InlineImageGrant(source, resolved.filename, resolved.target.id, video),
         ) { width ->
+            if (video) return@AuthorizedInlineImage thumbnail(cover, width)
             val resized = original.inlineThumbnail(width, resolved.contentType)
             if (resized != null) readBitmap(resized, width, MAX_IMAGE_BYTES)
             else thumbnail(cover, width)
         }
     }
 
-    private fun externalImageInfo(id: String): ArtifactInfo {
+    private fun externalInlineInfo(id: String): ArtifactInfo {
         val url =
             artifactHttpsUrl(id.removePrefix(ExternalImagePreviewPrefix))
                 ?: throw ApiFailure.IncompatibleResponse()
         val filename = url.pathSegments.last().ifBlank { url.host }
-        val type = "image/*"
+        val type =
+            artifactFileType("application/octet-stream", filename.fileExtension()).takeIf {
+                it.startsWith("video/")
+            } ?: "image/*"
         return ArtifactInfo(
-            ArtifactItem(id, filename, ArtifactKind.Image, null),
+            ArtifactItem(id, filename, fileArtifactKind(type, filename), null),
             null,
             ArtifactResource.File(url.toString(), filename, type, null),
             resolvedAccess = ArtifactAccess(url, type, filename, previewOnly = true),
@@ -664,7 +680,7 @@ private fun artifactFileType(contentType: String, extension: String): String {
     } ?: type
 }
 
-private fun fileArtifactKind(contentType: String, filename: String): ArtifactKind {
+internal fun fileArtifactKind(contentType: String, filename: String): ArtifactKind {
     val extension = filename.fileExtension()
     val type = artifactFileType(contentType, extension)
     return when {

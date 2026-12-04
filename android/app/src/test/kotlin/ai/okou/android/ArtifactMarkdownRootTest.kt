@@ -26,6 +26,22 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    fun embeddedVideoWithAnUnreadablePosterOpensPlaybackAndReturnsToItsDocument() {
+        val media =
+            InlineImageFixture(app.fixture, "video00001", "video/mp4").apply {
+                filename = "Walkthrough.mp4"
+                invalidReadyThumbnail = true
+            }
+        openDocument(media)
+        val tile = hasContentDescription("Launch measurement") and hasClickAction()
+        compose.waitUntilExactlyOneExists(tile, 10_000)
+        compose.onNode(tile).performClick()
+        awaitVideoPlayback()
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        compose.waitUntilExactlyOneExists(tile and isFocused(), 10_000)
+    }
+
+    @Test
     fun documentImagesPageInReadingOrderAndReturnToTheOpeningOccurrence() {
         openDocument()
         awaitText("https://example.com/report", partial = true)

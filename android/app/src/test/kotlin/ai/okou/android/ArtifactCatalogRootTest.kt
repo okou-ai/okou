@@ -145,6 +145,22 @@ internal abstract class ArtifactCatalogRootTestFixture {
         scenario.moveToState(Lifecycle.State.RESUMED)
     }
 
+    protected fun awaitVideoPlayback(): VideoView {
+        compose.waitUntil("video playback starts", 8_000) {
+            compose.runOnIdle {
+                compose.activity.window.decorView.videoPreview()?.isPlaying == true
+            }
+        }
+        return compose.runOnIdle { checkNotNull(compose.activity.window.decorView.videoPreview()) }
+    }
+
+    protected fun View.videoPreview(): VideoView? =
+        when (this) {
+            is VideoView -> this
+            is ViewGroup -> children.firstNotNullOfOrNull { it.videoPreview() }
+            else -> null
+        }
+
     protected fun awaitPreviewRefreshFailure() {
         val model = artifactModel
         compose.waitUntil(10_000) {
@@ -3061,11 +3077,20 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun mediaStartsOnlyAfterPlayAndKeepsItsFrameWhenPlaybackFails() {
-        val videoTitle = openVideoPreview()
+        val server = app.fixture.server
+        val fixture =
+            installVideoGrantFixture(server.url("/artifact-bytes/site-cover").toString()) {
+                server.url("/artifact-bytes/video").toString()
+            }
+        fixture.siteCoverResponse = fixture.imageResponse
+        val videoTitle = openVideoPreview(fixture)
 
         val surface = compose.onNodeWithTag("artifact_preview_surface")
         val frame = surface.getUnclippedBoundsInRoot()
         assertTrue(abs(frame.height.value - frame.width.value * 9 / 16) <= 1)
+        compose.waitUntil("video poster requested", 8_000) {
+            fixture.requestedSiteCovers.isNotEmpty()
+        }
         assertNull(compose.runOnIdle { compose.activity.window.decorView.videoPreview() })
         compose.onNodeWithText("Play").assertHeightIsAtLeast(48.dp).performClick()
         val view =
@@ -3237,7 +3262,10 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         }
     }
 
-    private fun installVideoGrantFixture(grantUrl: () -> String): ArtifactApiFixture {
+    private fun installVideoGrantFixture(
+        posterUrl: String? = null,
+        grantUrl: () -> String,
+    ): ArtifactApiFixture {
         val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
         val respond = app.fixture.commandResponse
         val reference = "walk000001.mp4"
@@ -3251,8 +3279,9 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 }
                 "/api/artifact-references/$reference" -> {
                     val url = grantUrl()
+                    val cover = posterUrl?.let { ""","previewImageUrl":"$it"""" }.orEmpty()
                     jsonResponse(
-                        """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":true,"target":{"kind":"file","id":"${fixture.video.id}"}}""",
+                        """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":true,"target":{"kind":"file","id":"${fixture.video.id}"}$cover}""",
                     )
                 }
                 else -> respond(request)
@@ -3274,13 +3303,6 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Play")
         return fixture.video.title
     }
-
-    private fun View.videoPreview(): VideoView? =
-        when (this) {
-            is VideoView -> this
-            is ViewGroup -> children.firstNotNullOfOrNull { it.videoPreview() }
-            else -> null
-        }
 
     @Test
     fun sentAudioWithAGenericMimeTypeUsesTheAudioTitleAndPlayer() {

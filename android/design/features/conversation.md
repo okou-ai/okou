@@ -525,6 +525,21 @@ and raw HTML use the applicable text behavior. User image sending
 uses attachments. Instructions and workflow edit surfaces keep
 source editable, and workflow notes remain plain text in details.
 
+### Video preview blocks
+
+A Markdown image node can reference a video result. In replies and Markdown
+artifact readers, use the resolved file type for managed references, including
+links without extensions. Recognize public HTTPS video file destinations.
+Show the available poster and a visible Play affordance in the same stable
+inline frame. With no poster show the video affordance and accessible name.
+A containing link keeps its existing action. Otherwise Play opens the
+selected video in the shared preview and starts it on that tap.
+
+Use the same video tile for a recognized video result card or sent video
+attachment. Keep the attachment's filename, type, size when known and its
+position in the message sequence. A visible tile may read authorized poster art. Read
+video content only when the reader opens playback.
+
 ### Image states and access
 
 Use alt text, then an authorized filename, then `Image` for the

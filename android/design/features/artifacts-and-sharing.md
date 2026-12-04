@@ -26,6 +26,9 @@ Use the same preview and permission rules from catalog, search,
 conversation resources and chat cards. Preserve its source on two-pane
 open. See [sequence scope](#continuous-browsing) for full-screen rules.
 
+Recognized video chat cards use the [video preview tile](conversation.md#video-preview-blocks).
+The standard chat card below applies to the other result types.
+
 | Area                    | Specification                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chat card               | Full reply width with `Surface`, 1dp `OutlineVariant`, at least 60dp high and 16dp corners. Use 12dp horizontal and 8dp vertical padding, 12dp from preceding text and 8dp between cards. Use 20dp type icon or 32 × 32dp thumbnail with 8dp corners, 8dp text gap, 14/20sp title and 12/16sp supporting type. Let large text wrap and grow. Whole card opens.                                |
@@ -43,6 +46,13 @@ the system browser. Returning preserves preview state and action focus.
 Use shared loading, failure and cache access rules for other types.
 Back from preview returns to its original catalog, search or message.
 
+For a video opened from the directory, search, or conversation resources,
+fit the available authorized poster behind Play in the playback frame.
+Keep Play available if the cover is missing or fails to load. Only an
+explicit Play action starts playback, including the Play target on a
+message or Markdown video tile. Visiting another page, refreshing access
+or returning to the foreground keeps playback paused.
+
 ## Continuous browsing
 
 Start at the clicked item and lock source, query, filters and order.
@@ -55,9 +65,9 @@ through background refresh.
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workspace artifacts                         | Current loaded authorized results in directory order. All and Files can mix documents and file-kind photos or videos. Images includes only the directory's Image kind. Continue the same query. |
 | Conversation resources and workspace search | Current artifact results, preserving order. Search stays within that result set.                                                                                                                |
-| Okou reply                                  | Visible inline images and artifact previews in that reply's body order, including earlier replies in their own groups. Ordinary links and images with outer links retain link navigation.       |
+| Okou reply                                  | Visible inline media and artifact previews in that reply's body order, including earlier replies in their own groups. Ordinary links and media with outer links retain link navigation.         |
 | User message                                | Same attached previewable media and files in reading order, with the same sequence before and after acceptance.                                                                                 |
-| Draft and Markdown reader                   | Use readable draft image addition order, or clickable images within one document.                                                                                                               |
+| Draft and Markdown reader                   | Use readable draft image addition order, or clickable images and videos within one document.                                                                                                    |
 
 Use the viewer's 64dp small app bar with Back and appropriate end
 actions. In the center show one identifying scope label only when useful:
@@ -217,6 +227,11 @@ payload. The destination app presents its own send result. Closing or
 cancelling system UI restores item, zoom, scroll and focus.
 
 ## Acceptance scenarios
+
+- Open the same video from a reply preview block, Markdown result, attachment,
+  and directory. Verify Play with and without a poster, one-tap playback
+  from a video tile, paused browsing from a directory, preservation of
+  outer links, and no original video reads while scrolling the transcript.
 
 - Compare document, slide, website with and without cover, photo,
   audio and video from chat, results and directory. Verify variant,

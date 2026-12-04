@@ -263,6 +263,9 @@ Images show their full thumbnail and open the [image viewer](artifacts-and-shari
 Other cards show file type, name and size and open appropriate preview or
 system video playback.
 
+In a sent message, videos use the [conversation video tile](conversation.md#video-preview-blocks)
+with Play, filename, type and size when known.
+
 | Element                 | Specification                                                                                                                                                                                                                                                                                                                                                                  |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Draft cards             | 8dp gaps, `SurfaceContainerLow`, 1dp decorative `OutlineVariant`, 12dp radius, 4dp padding. Widths are 192dp file and 132dp image at baseline. Use 12 and 8.25 times the scaled 16sp size, capped at available attachment width. Image area height is max of 72dp and two scaled 16sp line heights plus 32dp.                                                                  |

@@ -60,7 +60,9 @@ internal data class ArtifactPreviewState(
         get() = access?.linkSource ?: info?.linkSource
 
     val isImage: Boolean
-        get() = item?.kind == ArtifactKind.Image || id.startsWith(ExternalImagePreviewPrefix)
+        get() =
+            item?.kind?.let { it == ArtifactKind.Image }
+                ?: id.startsWith(ExternalImagePreviewPrefix)
 
     val isHosted: Boolean
         get() = info?.resource !is ArtifactResource.File && item?.kind == ArtifactKind.Presentation
@@ -369,11 +371,17 @@ internal constructor(
         val entries = document.images.filterNot { it.second.source in unavailable }
         val start = entries.indexOfFirst { it.first == focus }
         if (start < 0) return false
+        val pages = inlineImages.previewEntries(scope, entries.map { it.second })
         documentImages =
             ArtifactDocumentImages(
                 id,
                 focus,
-                ArtifactPreviewVisit(scope, entries.map { it.second }, start),
+                ArtifactPreviewVisit(
+                    scope,
+                    pages,
+                    start,
+                    playVideo = pages[start].item?.kind == ArtifactKind.Video,
+                ),
             )
         return true
     }
@@ -1277,7 +1285,7 @@ internal constructor(
         return ArtifactContent.WebsiteCover(optionalPreviewThumbnail(info.thumbnailUrl, retained))
     }
 
-    private suspend fun optionalPreviewThumbnail(url: String?, retained: Bitmap? = null): Bitmap? =
+    internal suspend fun optionalPreviewThumbnail(url: String?, retained: Bitmap? = null): Bitmap? =
         try {
             service.thumbnail(url, edge = 1440)
         } catch (cancelled: CancellationException) {

@@ -14,12 +14,15 @@ import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 
-internal class InlineImageFixture(private val api: ChatListApiFixture) {
+internal class InlineImageFixture(
+    private val api: ChatListApiFixture,
+    val readyReference: String = "image00001.png",
+    private val readyContentType: String = "image/png",
+) {
     val readyAlt = "Release readiness chart"
     val earlierAlt = "Staging baseline chart"
     val deniedAlt = "Restricted source image"
     @Volatile var filename = "release-readiness.png"
-    val readyReference = "image00001.png"
     val earlierReference = "older00001.png"
     val deniedReference = "hidden0001.png"
     val references = CopyOnWriteArrayList<String>()
@@ -61,6 +64,7 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
                             .setResponseCode(404)
                     else {
                         val file = if (name == readyReference) filename else "staging-baseline.png"
+                        val type = if (name == readyReference) readyContentType else "image/png"
                         val signature =
                             if (rotatePreviewUrls) "?signature=${signatures.incrementAndGet()}"
                             else ""
@@ -70,7 +74,7 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
                         val poster =
                             if (missingThumbnail) "" else ""","previewImageUrl":"$thumbnail""""
                         jsonResponse(
-                            """{"url":"$original","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$original","filename":"$file","contentType":"image/png","downloadAllowed":false,"target":{"kind":"file","id":"$readyFileId"}$poster}""",
+                            """{"url":"$original","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$original","filename":"$file","contentType":"$type","downloadAllowed":false,"target":{"kind":"file","id":"$readyFileId"}$poster}""",
                         )
                     }
                 }

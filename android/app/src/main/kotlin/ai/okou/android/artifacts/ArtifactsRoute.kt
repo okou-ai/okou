@@ -493,6 +493,7 @@ internal fun ArtifactSelectionPreview(
                             modifier = modifier,
                             documentActions = documentActions,
                             startupLoading = startupLoading,
+                            loadVideoPoster = { model.optionalPreviewThumbnail(it) },
                         )
                     }
                 }

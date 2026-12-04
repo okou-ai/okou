@@ -494,7 +494,7 @@ private fun HistoryMarkdownContent(
                 is MarkdownImage -> {
                     val imagePath = "${imageScope.path}/${insert.ordinal}"
                     key(insert.ordinal, insert.source) {
-                        ConversationInlineImage(
+                        ConversationInlineMedia(
                             insert.description,
                             insert.source,
                             insert.outerLink,
@@ -537,6 +537,10 @@ internal fun MessageArtifactCard(
     val focusKey = if (gallery == null) "$turnKey/artifact/$link" else checkNotNull(imageKey)
     val restoreFocus = actions.restored.takeIf { actions.restoreKey == focusKey }
     val kind = messageArtifactKind(link)
+    if (kind == ArtifactKind.Video && actions.images != null) {
+        ConversationInlineMedia(title, link, null, focusKey, actions, null, null, videoHint = true)
+        return
+    }
     val shape = RoundedCornerShape(16.dp)
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
@@ -644,13 +645,16 @@ private fun MessageBody(
             }
             requestedImage = null
             if (start >= 0) {
-                val names = images.authorizedNames(threadId)
-                val gallery = pages.map { (_, page) ->
-                    page.copy(
-                        description = page.description.ifBlank { names[page.source].orEmpty() },
-                    )
-                }
-                openPreview(ArtifactPreviewVisit(threadId, gallery, start), key)
+                val gallery = images.previewEntries(threadId, pages.map { it.second })
+                openPreview(
+                    ArtifactPreviewVisit(
+                        threadId,
+                        gallery,
+                        start,
+                        playVideo = gallery[start].item?.kind == ArtifactKind.Video,
+                    ),
+                    key,
+                )
             }
         }
     }

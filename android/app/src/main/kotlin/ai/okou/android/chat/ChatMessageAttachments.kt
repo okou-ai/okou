@@ -8,6 +8,7 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.attachmentPreviewId
+import ai.okou.android.artifacts.fileArtifactKind
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,6 +71,9 @@ internal fun ChatAttachmentReference.matchesAttachmentFocus(
 private fun ChatAttachmentReference.attachmentFocusKey(messageId: String, index: Int) =
     "chat-attachment/$messageId/$index/$id"
 
+private val ChatAttachmentReference.isVideo: Boolean
+    get() = fileArtifactKind(contentType, filename) == ArtifactKind.Video
+
 @Composable
 internal fun ChatMessageAttachments(
     messageId: String,
@@ -80,7 +84,7 @@ internal fun ChatMessageAttachments(
     val images = attachments.withIndex().filter { it.value.contentType.isAttachmentImage }
     val files = attachments.withIndex().filterNot { it.value.contentType.isAttachmentImage }
     val openPreview = actions?.openPreview
-    fun openAttachment(index: Int, key: String) {
+    fun openAttachment(index: Int, key: String, playVideo: Boolean = false) {
         if (actions == null) return
         if (openPreview != null) {
             val ordered = images + files
@@ -93,7 +97,7 @@ internal fun ChatMessageAttachments(
                         val kind =
                             when {
                                 file.contentType.isAttachmentImage -> ArtifactKind.Image
-                                file.contentType.isAttachmentVideo -> ArtifactKind.Video
+                                file.isVideo -> ArtifactKind.Video
                                 else -> ArtifactKind.File
                             }
                         ArtifactPreviewEntry(
@@ -104,6 +108,7 @@ internal fun ChatMessageAttachments(
                         )
                     },
                     start,
+                    playVideo = playVideo,
                 ),
                 key,
             )
@@ -155,6 +160,27 @@ internal fun ChatMessageAttachments(
             }
         }
         files.forEach { (index, file) ->
+            if (actions?.images != null && file.isVideo) {
+                val key =
+                    actions.restoreKey?.takeIf { file.matchesAttachmentFocus(it, messageId, index) }
+                        ?: file.attachmentFocusKey(messageId, index)
+                ConversationInlineMedia(
+                    file.filename,
+                    file.attachmentPreviewId(),
+                    null,
+                    key,
+                    actions.copy(
+                        openInlineImage = { _, focus ->
+                            openAttachment(index, focus, playVideo = true)
+                        },
+                    ),
+                    links = null,
+                    find = null,
+                    videoHint = true,
+                    attachmentSummary = attachmentSummary("video/*", file.size),
+                )
+                return@forEach
+            }
             Row(
                 Modifier.fillMaxWidth()
                     .clip(shape)

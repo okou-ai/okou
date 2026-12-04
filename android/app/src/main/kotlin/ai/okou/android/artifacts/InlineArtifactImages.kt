@@ -24,6 +24,7 @@ internal data class InlineImageGrant(
     val previewId: String,
     val filename: String,
     val fileId: String? = null,
+    val video: Boolean = false,
 )
 
 internal enum class InlineImageStatus {
@@ -94,20 +95,37 @@ internal class InlineArtifactImages(
     }
 
     fun names(threadId: String) =
-        entries.map { authorizedNames(threadId, it) }.distinctUntilChanged()
+        entries.map { it.authorizedNames(threadId) }.distinctUntilChanged()
 
     fun authorizedNames(threadId: String): Map<String, String> =
-        authorizedNames(threadId, entries.value)
+        entries.value.authorizedNames(threadId)
 
-    private fun authorizedNames(
+    fun previewEntries(
         threadId: String,
-        images: Map<InlineImageRequest, InlineImageState>,
+        pages: List<ArtifactPreviewEntry>,
+    ): List<ArtifactPreviewEntry> {
+        val grants = entries.value.grants(threadId).toMap()
+        return pages.map { page ->
+            val grant = grants[page.source] ?: return@map page
+            page.copy(
+                description = page.description.ifBlank { grant.filename },
+                item =
+                    if (grant.video && page.item == null)
+                        ArtifactItem(page.source, grant.filename, ArtifactKind.Video, null)
+                    else page.item,
+            )
+        }
+    }
+
+    private fun Map<InlineImageRequest, InlineImageState>.authorizedNames(
+        threadId: String,
     ): Map<String, String> =
-        images
-            .asSequence()
+        grants(threadId).associate { (source, grant) -> source to grant.filename }
+
+    private fun Map<InlineImageRequest, InlineImageState>.grants(threadId: String) =
+        asSequence()
             .filter { it.key.threadId == threadId }
-            .mapNotNull { (request, state) -> state.grant?.let { request.source to it.filename } }
-            .toMap()
+            .mapNotNull { (request, state) -> state.grant?.let { request.source to it } }
 
     fun request(request: InlineImageRequest) {
         if (request !in visibleCounts || request in entries.value) return
@@ -132,7 +150,11 @@ internal class InlineArtifactImages(
                             grant = authorized
                             if (authorized.fileId != null)
                                 applyGrant(request.source, authorized, reading = request)
-                            if (cached == null || cached.grant.fileId != authorized.fileId)
+                            if (
+                                cached == null ||
+                                    cached.grant.fileId != authorized.fileId ||
+                                    authorized.video
+                            )
                                 put(
                                     request,
                                     InlineImageState(InlineImageStatus.Loading, authorized),
@@ -142,7 +164,8 @@ internal class InlineArtifactImages(
                     put(
                         request,
                         InlineImageState(
-                            if (bitmap == null) InlineImageStatus.MissingThumbnail
+                            if (bitmap == null && grant?.video != true)
+                                InlineImageStatus.MissingThumbnail
                             else InlineImageStatus.Ready,
                             grant,
                             bitmap,
@@ -153,6 +176,7 @@ internal class InlineArtifactImages(
                     if (
                         bitmap != null &&
                             confirmed?.fileId != null &&
+                            !confirmed.video &&
                             (cached == null ||
                                 cached.bitmap !== bitmap ||
                                 cached.grant != confirmed)
@@ -164,6 +188,12 @@ internal class InlineArtifactImages(
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
                     val failure = onFailure(error)
+                    // The optional poster has its own access and lifetime. Opening playback
+                    // still checks the original grant again.
+                    if (grant?.video == true) {
+                        put(request, InlineImageState(InlineImageStatus.Ready, grant))
+                        return@launch
+                    }
                     if (grant == null && cached != null && failure == ArtifactProblem.Temporary)
                         return@launch
                     if (
@@ -250,7 +280,12 @@ internal class InlineArtifactImages(
     ) {
         val current = entries.value
         val matching = current.filterKeys { it.source == source }
-        if (matching.values.any { it.grant != null && it.grant.fileId != grant.fileId }) {
+        if (
+            matching.values.any {
+                it.grant != null &&
+                    (it.grant.fileId != grant.fileId || it.grant.video != grant.video)
+            }
+        ) {
             disk?.removeSource(source)
             remove(matching.keys.filter { it != reading })
             return
