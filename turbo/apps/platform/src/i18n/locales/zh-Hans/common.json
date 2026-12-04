@@ -824,210 +824,7 @@
       "visibility": {
         "changeLabel": "修改模板可见范围"
       },
-      "website": "网站",
-      "workflowCatalog": {
-        "auto-inbox-label": {
-          "description": "创建一个工作流：当邮件被打上指定的 Gmail 标签时自动运行，并处理这封邮件。",
-          "shortDescription": "打上 Gmail 标签就自动运行工作流。",
-          "title": "邮件标签自动处理"
-        },
-        "auto-merge-github-prs": {
-          "description": "审查标记为 ready-to-merge 的 PR，等 CI 通过后合并，并发到 Slack。",
-          "shortDescription": "CI 通过后自动合并待合并的 PR。",
-          "title": "自动合并 GitHub PR"
-        },
-        "catch-calendar-conflicts": {
-          "description": "扫描日历中重复预约的时段，提前提醒你。",
-          "shortDescription": "提前发现日历里的时间冲突。",
-          "title": "发现 Google Calendar 日程冲突"
-        },
-        "catch-leads-gmail": {
-          "description": "从新邮件中识别购买意向，并记录下合格的销售线索。",
-          "shortDescription": "识别购买意向并记录合格线索。",
-          "title": "从 Gmail 中捕捉销售线索"
-        },
-        "chase-overdue-asana-tasks": {
-          "description": "找出逾期的 Asana 任务，并在 Slack 上提醒负责人。",
-          "shortDescription": "提醒逾期 Asana 任务的负责人。",
-          "title": "催办逾期的 Asana 任务"
-        },
-        "check-posthog-signup-funnel": {
-          "description": "跟踪注册漏斗，把流失最严重的环节发到 Slack。",
-          "shortDescription": "播报注册漏斗中流失最严重的环节。",
-          "title": "检查 PostHog 注册漏斗"
-        },
-        "compare-google-ads-last-month": {
-          "description": "对比广告花费和 ROAS 与上月的差异，并在 Slack 中标出异常。",
-          "shortDescription": "对比广告花费和 ROAS 与上月的差异。",
-          "title": "Google Ads 与上月对比"
-        },
-        "creator-shortlist-to-sheets": {
-          "description": "按覆盖量和互动率给候选创作者打分，并在一张表里排好序。",
-          "shortDescription": "在表格里按覆盖量和互动率给创作者排序。",
-          "title": "在 Google Sheets 中整理创作者候选名单"
-        },
-        "daily-standup-report": {
-          "description": "每天早上汇总产品和研发动态，生成一份简报并发到 Slack。",
-          "shortDescription": "每天早上播报产品与研发简报。",
-          "title": "每日站会简报"
-        },
-        "draft-github-release-notes-notion": {
-          "description": "把上次发版以来合并的 PR 整理成一份干净的 Notion 发版说明。",
-          "shortDescription": "把已合并的 PR 整理成 Notion 发版说明。",
-          "title": "在 Notion 中起草 GitHub 发版说明"
-        },
-        "draft-newsletter-mailchimp": {
-          "description": "把近期动态汇总成 Mailchimp 里的邮件通讯草稿。",
-          "shortDescription": "把近期动态汇总成一封邮件通讯。",
-          "title": "在 Mailchimp 中起草邮件通讯"
-        },
-        "feedback-router": {
-          "description": "监听 Slack 频道，把产品反馈分派到 Notion，并带上标签和负责人。",
-          "shortDescription": "把 Slack 里的产品反馈分派到 Notion。",
-          "title": "反馈分派"
-        },
-        "file-gmail-invoices-drive": {
-          "description": "把发票邮件归档到 Drive，并逐条记录到表格里。",
-          "shortDescription": "把发票邮件归档到 Drive 并逐条记录。",
-          "title": "把 Gmail 发票归档到 Google Drive"
-        },
-        "file-sentry-crashes-github": {
-          "description": "按用户影响给新增的 Sentry 错误排序，并把最严重的提成 GitHub issue。",
-          "shortDescription": "把最严重的 Sentry 报错提交为 GitHub issue。",
-          "title": "把 Sentry 崩溃提交为 GitHub issue"
-        },
-        "flagged-gmail-todoist-tasks": {
-          "description": "自动把你标记的邮件变成 Todoist 任务。",
-          "shortDescription": "把标记的邮件变成 Todoist 任务。",
-          "title": "把标记的 Gmail 邮件变成 Todoist 任务"
-        },
-        "github-idea-to-notion-spec": {
-          "description": "把带标签的 GitHub issue 扩展成结构化的 Notion 产品需求文档。",
-          "shortDescription": "把 GitHub issue 扩展成 Notion 需求文档。",
-          "title": "把 GitHub 上的想法变成 Notion 需求文档"
-        },
-        "github-pr-summarizer": {
-          "description": "汇总已合并的 pull request，在 Notion 里保存结构化报告，也可以发到 Slack。",
-          "shortDescription": "把已合并的 pull request 汇总成报告。",
-          "title": "GitHub PR 汇总"
-        },
-        "gmail-reconnect-reminders": {
-          "description": "找出你很久没发邮件联系的重要联系人。",
-          "shortDescription": "找出你最近没发过邮件的联系人。",
-          "title": "获取 Gmail 重新联系提醒"
-        },
-        "highlight-key-emails-gmail": {
-          "description": "找出真正需要你处理的那几封邮件。",
-          "shortDescription": "找出需要你处理的邮件。",
-          "title": "在 Gmail 中标出重点邮件"
-        },
-        "keyword-ranks-to-sheets": {
-          "description": "查看你关注的关键词下页面排在第几，并记录排名变化。",
-          "shortDescription": "每周把关键词排名变化记到表格。",
-          "title": "用 Google Sheets 跟踪关键词排名"
-        },
-        "morning-brief": {
-          "description": "把 Gmail、日历和 Notion 的更新汇成一份简短的每日计划，发到 Slack。",
-          "shortDescription": "把邮件和会议汇成一份简短的每日计划。",
-          "title": "晨间简报"
-        },
-        "new-gmail-contacts-hubspot": {
-          "description": "把陌生的邮件发件人添加为 HubSpot 联系人并补全信息。",
-          "shortDescription": "把陌生的邮件发件人加到 HubSpot。",
-          "title": "把新的 Gmail 联系人加到 HubSpot"
-        },
-        "personal-weekly-digest": {
-          "description": "把 GitHub、Gmail 和日历上的动态汇成一条每周 Slack 更新。",
-          "shortDescription": "汇总你这周在 GitHub 和 Gmail 上的动态。",
-          "title": "个人周报"
-        },
-        "post-release-notes-slack": {
-          "description": "根据最近上线的内容起草更新日志，并发到 Slack。",
-          "shortDescription": "起草更新日志并发到 Slack。",
-          "title": "把发布说明发到 Slack"
-        },
-        "prep-google-calendar-meetings": {
-          "description": "会前调研外部参会人，并发送一份准备简报。",
-          "shortDescription": "在外部会议前发送准备简报。",
-          "title": "为 Google 日历会议做准备"
-        },
-        "research-calendar-meetings": {
-          "description": "在每个日程开始前调研你要见的人。",
-          "shortDescription": "在每个日程前调研你要见的人。",
-          "title": "调研你的日历会议"
-        },
-        "send-bugs-github-slack": {
-          "description": "把标记为 bug 的反馈提交为 GitHub issue，并在 Slack 上通知团队。",
-          "shortDescription": "把 bug 反馈提交为 GitHub issue。",
-          "title": "把 bug 发到 GitHub 和 Slack"
-        },
-        "sentry-issue-digest": {
-          "description": "每天把严重和高危的 Sentry 问题汇总发到 Slack。",
-          "shortDescription": "每天汇总严重的 Sentry 问题。",
-          "title": "Sentry 问题摘要"
-        },
-        "social-posts-to-sheets": {
-          "description": "把你关注的账号的公开帖子和互动数据汇集到一张表里。",
-          "shortDescription": "把公开的社交帖子汇集到一张表。",
-          "title": "把社交帖子收集到 Google Sheets"
-        },
-        "sort-gmail-draft-replies": {
-          "description": "整理收件箱，并为需要回复的邮件起草回复。",
-          "shortDescription": "整理收件箱并起草需要的回复。",
-          "title": "整理 Gmail 并起草回复"
-        },
-        "summarize-gmail-newsletters": {
-          "description": "把收件箱里的订阅邮件汇成一份简短摘要。",
-          "shortDescription": "把订阅邮件汇成一份摘要。",
-          "title": "汇总 Gmail 订阅邮件"
-        },
-        "support-ticket-router": {
-          "description": "对支持邮件分类、在 Notion 中建立记录，并在 Slack 提醒紧急工单。",
-          "shortDescription": "对支持邮件分类并标出紧急工单。",
-          "title": "支持工单分派"
-        },
-        "sync-asana-projects-notion": {
-          "description": "把 Asana 的项目状态汇总到 Notion 的一个看板里。",
-          "shortDescription": "把 Asana 项目状态汇总到 Notion。",
-          "title": "把 Asana 项目同步到 Notion"
-        },
-        "sync-linear-roadmap-notion": {
-          "description": "让 Notion 里的路线图和 Linear 的问题状态保持同步。",
-          "shortDescription": "让 Notion 路线图和 Linear 保持同步。",
-          "title": "把 Linear 路线图同步到 Notion"
-        },
-        "track-feature-usage-posthog": {
-          "description": "从 PostHog 中找出功能使用量每周变化最大的部分。",
-          "shortDescription": "找出本周变化最大的使用情况。",
-          "title": "用 PostHog 跟踪功能使用情况"
-        },
-        "vercel-deploy-digest": {
-          "description": "监控 Vercel 部署、关联 GitHub 提交，并在失败时提醒 Slack。",
-          "shortDescription": "Vercel 部署失败时提醒 Slack。",
-          "title": "Vercel 部署摘要"
-        },
-        "web-data-to-sheets": {
-          "description": "按计划从一批网页中抓取同样的字段，并把历史记录保存在一张表里。",
-          "shortDescription": "从一批网页抓取字段汇成一张表。",
-          "title": "把网页数据收集到表格"
-        },
-        "x-brand-monitor": {
-          "description": "跟踪 X 上的品牌提及，把相关帖子存到 Notion，并在出现重要提及时提醒 Slack。",
-          "shortDescription": "X 上出现重要品牌提及时提醒 Slack。",
-          "title": "X 品牌监控"
-        }
-      },
-      "workflowCategories": {
-        "CEO": "CEO",
-        "Data": "数据",
-        "Engineering": "研发",
-        "Everyone": "所有人",
-        "Marketing": "市场",
-        "Operations": "运营",
-        "Product": "产品",
-        "Sales": "销售",
-        "Support": "客户支持"
-      }
+      "website": "网站"
     },
     "title": "成果",
     "toasts": {
@@ -2867,16 +2664,19 @@
           "inbox": {
             "description": "给收到的邮件分类，并准备好回复草稿供你确认。",
             "prompt": "帮我按紧急程度整理 Gmail 里收到的邮件，并为需要回复的邮件准备草稿。回复由我自己确认后发送。开启之前，帮我确定收件箱范围和分类规则。",
+            "templateTitle": "整理 Gmail 并起草回复",
             "title": "让重要邮件不卡住"
           },
           "invoices": {
             "description": "把打了标签的发票邮件归档到 Drive，并留下清晰记录。",
             "prompt": "当我给 Gmail 邮件打上发票标签时，帮我把发票归档到 Google Drive，并可选在 Google Sheets 里记录。开启之前，帮我确定标签、目标文件夹和文件命名规则。",
+            "templateTitle": "把 Gmail 发票归档到 Google Drive",
             "title": "让发票井井有条"
           },
           "meetings": {
             "description": "提前了解你要见的人、他们的背景，以及该问什么。",
             "prompt": "帮我为接下来的外部会议做准备。调研我要见的人和公司，附上来源链接，并给出有价值的交流话题。帮我选择要包含的日历和会议，以及每份简报的发送时间。",
+            "templateTitle": "调研你的日历会议",
             "title": "带着准备走进会议"
           },
           "metrics": {
@@ -2887,6 +2687,7 @@
           "morning": {
             "description": "重要邮件、会议和优先事项，汇成一份早间简报。",
             "prompt": "帮我建立一份早间简报，包含重要邮件、今天的会议、优先事项和待跟进的事。我希望在 Slack 收到一份简短的当日计划。开启之前，帮我确定数据来源和早上的发送时间。",
+            "templateTitle": "晨间简报",
             "title": "用清晰的计划开始一天"
           },
           "recap": {
@@ -2902,6 +2703,7 @@
           "weekly": {
             "description": "已完成的工作、待定的决定，以及下周的优先事项。",
             "prompt": "帮我生成每周工作小结，包含完成的成果、待定的决定、跟进事项和接下来的承诺。使用我选择的工作数据源，整理成简洁的 Slack 更新。帮我选择数据源、每周发送时间和接收位置。",
+            "templateTitle": "个人周报",
             "title": "清清爽爽收尾一周"
           }
         }
@@ -3649,14 +3451,14 @@
       "errors": {
         "githubAuthorizationWindow": "无法打开授权窗口"
       },
-      "feishu": {
+      "feishuLark": {
         "addBot": "添加机器人",
-        "addDialogDescription": "创建一个 Agent 类型的企业自建应用，然后在飞书开发者后台完成以下步骤。",
-        "addDialogTitle": "添加飞书机器人",
+        "addDialogDescription": "创建一个 Agent 类型的企业自建应用，然后在{{provider}}开发者后台完成以下步骤。",
+        "addDialogTitle": "添加{{provider}}机器人",
         "backToIntegrations": "返回集成",
-        "botFallback": "飞书机器人",
+        "botFallback": "{{provider}}机器人",
         "botIconAlt": "{{bot}}机器人图标",
-        "bots": "飞书机器人",
+        "bots": "{{provider}}机器人",
         "callbackStatusVerified": "回调已验证",
         "callbackStatusWaiting": "等待回调",
         "configured": "已配置",
@@ -3669,7 +3471,7 @@
           "iconAlt": "可选的 {{brandName}} 应用图标",
           "iconHint": "，也可以使用你喜欢的任意图标。",
           "iconTitle": "可选的 {{brandName}} 应用图标",
-          "imageAlt": "飞书创建应用表单，高亮显示应用名称、图标和「创建」按钮",
+          "imageAlt": "{{provider}}创建应用表单，高亮显示应用名称、图标和「创建」按钮",
           "title": "创建 Agent 应用"
         },
         "credentials": {
@@ -3679,15 +3481,14 @@
           "imageAlt": "飞书应用创建结果页，显示 App ID 和 App Secret 的位置",
           "title": "填写应用凭证"
         },
-        "developerConsole": "飞书开发者后台",
-        "dialogAdminRequired": "该应用需要由组织管理员配置。配置完成后，你可以在飞书机器人列表中连接自己的账号。",
-        "documentTitle": "飞书",
-        "emptyMember": "请组织管理员添加飞书机器人。",
-        "emptyTitle": "还没有飞书机器人",
+        "developerConsole": "{{provider}}开发者后台",
+        "dialogAdminRequired": "该应用需要由组织管理员配置。配置完成后，你可以在{{provider}}机器人列表中连接自己的账号。",
+        "emptyMember": "请组织管理员添加{{provider}}机器人。",
+        "emptyTitle": "还没有{{provider}}机器人",
         "events": {
           "callbackLabel": "回调 URL",
-          "continue": "等飞书验证回调 URL 并订阅消息事件后再继续。",
-          "description": "打开「事件配置」，在订阅方式中选择「将事件发送至开发者服务器」。然后打开「回调配置」并粘贴回调 URL。飞书验证通过后，添加「接收消息 v1」事件。",
+          "continue": "等{{provider}}验证回调 URL 并订阅消息事件后再继续。",
+          "description": "打开「事件配置」，在订阅方式中选择「将事件发送至开发者服务器」。然后打开「回调配置」并粘贴回调 URL。{{provider}}验证通过后，添加「接收消息 v1」事件。",
           "requestAlt": "飞书事件配置页面，高亮显示请求 URL 输入框",
           "requestLabel": "填写回调请求 URL",
           "subscriptionAlt": "飞书事件配置页面，高亮显示订阅方式的编辑入口",
@@ -3695,23 +3496,23 @@
           "title": "配置事件推送"
         },
         "faq": {
-          "approvalAnswer": "如果可用范围设为「全体成员」，发布需要飞书管理员审批。飞书会以私聊方式把审批请求发给管理员，在管理员完成审核前，应用会一直处于待审批状态。",
+          "approvalAnswer": "如果可用范围设为「全体成员」，发布需要{{provider}}管理员审批。{{provider}}会以私聊方式把审批请求发给管理员，在管理员完成审核前，应用会一直处于待审批状态。",
           "approvalQuestion": "为什么应用发布一直在等待审批？",
-          "botFeatureAnswer": "在飞书开发者后台打开「应用能力 → 添加应用能力」，在按能力添加中加入机器人能力，然后继续本指南并发布应用。Agent 应用默认已包含机器人能力。",
+          "botFeatureAnswer": "在{{provider}}开发者后台打开「应用能力 → 添加应用能力」，在按能力添加中加入机器人能力，然后继续本指南并发布应用。Agent 应用默认已包含机器人能力。",
           "botFeatureImageAlt": "Lark 开发者后台，显示「添加应用能力」下的机器人能力",
           "botFeatureQuestion": "如果我选的是自定义应用而不是 Agent，该怎么办？",
           "challengeAnswer": "这通常说明在「令牌」步骤保存的 Encrypt Key 或 Verification Token 不正确。返回「令牌」步骤，重新从「事件配置 → 加密策略」中填入这两个值并保存，然后再试一次请求 URL。",
-          "challengeQuestion": "为什么飞书提示「Challenge code didn't get a response」？",
+          "challengeQuestion": "为什么{{provider}}提示「Challenge code didn't get a response」？",
           "title": "配置常见问题"
         },
-        "loadError": "无法加载飞书设置。",
+        "loadError": "无法加载{{provider}}设置。",
         "manage": "管理",
-        "manageDialogTitle": "管理飞书机器人",
+        "manageDialogTitle": "管理{{provider}}机器人",
         "moreOptions": "{{bot}}的更多选项",
         "pageDescription": "管理此工作区的机器人路由",
         "permissions": {
-          "description": "在飞书开发者后台打开「权限管理」，选择「批量导入/导出 > 导入」，粘贴下方的 JSON。其中包含机器人的应用身份权限，以及你所连接账号的用户身份权限。",
-          "hint": "保留两种身份下导入的全部权限，然后创建并发布新的应用版本。可能需要飞书管理员审批。",
+          "description": "在{{provider}}开发者后台打开「权限管理」，选择「批量导入/导出 > 导入」，粘贴下方的 JSON。其中包含机器人的应用身份权限，以及你所连接账号的用户身份权限。",
+          "hint": "保留两种身份下导入的全部权限，然后创建并发布新的应用版本。可能需要{{provider}}管理员审批。",
           "label": "应用与用户权限范围 JSON",
           "menuAlt": "飞书权限管理页面，高亮显示批量导入/导出权限菜单",
           "menuLabel": "打开批量导入/导出权限",
@@ -3730,15 +3531,15 @@
           "title": "发布应用"
         },
         "redirect": {
-          "descriptionAfter": "，打开「开发配置 → 安全设置」。在重定向 URL 中添加下方地址，让工作区成员可以把飞书账号连接到 {{brandName}}。",
+          "descriptionAfter": "，打开「开发配置 → 安全设置」。在重定向 URL 中添加下方地址，让工作区成员可以把{{provider}}账号连接到 {{brandName}}。",
           "descriptionBefore": "在 ",
           "imageAlt": "飞书安全设置页面，显示添加 OAuth 重定向 URL 的位置",
           "label": "OAuth 重定向 URL",
           "title": "配置 OAuth 重定向 URL"
         },
         "reviewGuide": "查看指南",
-        "reviewGuideDescription": "查看此飞书机器人已完成的配置步骤。",
-        "reviewGuideTitle": "飞书配置指南",
+        "reviewGuideDescription": "查看此{{provider}}机器人已完成的配置步骤。",
+        "reviewGuideTitle": "{{provider}}配置指南",
         "setupIncomplete": "配置未完成",
         "steps": {
           "back": "上一步",
@@ -3758,10 +3559,10 @@
           "waiting": "等待回调"
         },
         "toasts": {
-          "botInstalled": "飞书机器人安装成功",
-          "botUninstalled": "已卸载飞书机器人",
-          "connected": "飞书连接成功",
-          "disconnected": "已断开飞书连接"
+          "botInstalled": "{{provider}}机器人安装成功",
+          "botUninstalled": "已卸载{{provider}}机器人",
+          "connected": "{{provider}}连接成功",
+          "disconnected": "已断开{{provider}}连接"
         },
         "tokens": {
           "descriptionAfter": "，选择刚刚创建的应用并进入配置页面。打开「事件配置 → 加密策略」，复制 Encrypt Key 和 Verification Token。",
@@ -3773,138 +3574,14 @@
         },
         "uninstallDescription": "此操作会从工作区卸载{{bot}}，并断开所有使用它的 {{brandName}} 账号。操作无法撤销。",
         "uninstallTargetFallback": "此机器人",
-        "uninstallTitle": "卸载飞书机器人？"
+        "uninstallTitle": "卸载{{provider}}机器人？"
       },
       "lark": {
-        "addBot": "添加机器人",
-        "addDialogDescription": "创建一个 Agent 类型的企业自建应用，然后在 Lark 开发者后台完成以下步骤。",
-        "addDialogTitle": "添加 Lark 机器人",
-        "backToIntegrations": "返回集成",
-        "botFallback": "Lark 机器人",
-        "botIconAlt": "{{bot}}机器人图标",
-        "bots": "Lark 机器人",
-        "callbackStatusVerified": "回调已验证",
-        "callbackStatusWaiting": "等待回调",
-        "configured": "已配置",
-        "copied": "已复制{{label}}",
-        "copy": "复制",
-        "create": {
-          "descriptionAfter": "，创建企业自建应用并选择 Agent 类型。名称和图标可以自行决定；Agent 模板已包含机器人能力。",
-          "descriptionBefore": "在 ",
-          "downloadIcon": "下载可选的 {{brandName}} 图标",
-          "iconAlt": "可选的 {{brandName}} 应用图标",
-          "iconHint": "，也可以使用你喜欢的任意图标。",
-          "iconTitle": "可选的 {{brandName}} 应用图标",
-          "imageAlt": "Lark 创建应用表单，高亮显示应用名称、图标和「创建」按钮",
-          "title": "创建 Agent 应用"
-        },
-        "credentials": {
-          "appId": "App ID",
-          "appSecret": "App Secret",
-          "description": "从「凭证与基础信息」中复制 App ID 和 App Secret。",
-          "imageAlt": "飞书应用创建结果页，显示 App ID 和 App Secret 的位置",
-          "title": "填写应用凭证"
-        },
-        "developerConsole": "Lark 开发者后台",
-        "dialogAdminRequired": "该应用需要由组织管理员配置。配置完成后，你可以在 Lark 机器人列表中连接自己的账号。",
-        "documentTitle": "Lark",
-        "emptyMember": "请组织管理员添加 Lark 机器人。",
-        "emptyTitle": "还没有 Lark 机器人",
-        "events": {
-          "callbackLabel": "回调 URL",
-          "continue": "等 Lark 验证回调 URL 并订阅消息事件后再继续。",
-          "description": "打开「事件配置」，在订阅方式中选择「将事件发送至开发者服务器」。然后打开「回调配置」并粘贴回调 URL。Lark 验证通过后，添加「接收消息 v1」事件。",
-          "requestAlt": "飞书事件配置页面，高亮显示请求 URL 输入框",
-          "requestLabel": "填写回调请求 URL",
-          "subscriptionAlt": "飞书事件配置页面，高亮显示订阅方式的编辑入口",
-          "subscriptionLabel": "选择事件订阅方式",
-          "title": "配置事件推送"
-        },
-        "faq": {
-          "approvalAnswer": "如果可用范围设为「全体成员」，发布需要 Lark 管理员审批。Lark 会以私聊方式把审批请求发给管理员，在管理员完成审核前，应用会一直处于待审批状态。",
-          "approvalQuestion": "为什么应用发布一直在等待审批？",
-          "botFeatureAnswer": "在 Lark 开发者后台打开「应用能力 → 添加应用能力」，在按能力添加中加入机器人能力，然后继续本指南并发布应用。Agent 应用默认已包含机器人能力。",
-          "botFeatureImageAlt": "Lark 开发者后台，显示「添加应用能力」下的机器人能力",
-          "botFeatureQuestion": "如果我选的是自定义应用而不是 Agent，该怎么办？",
-          "challengeAnswer": "这通常说明在「令牌」步骤保存的 Encrypt Key 或 Verification Token 不正确。返回「令牌」步骤，重新从「事件配置 → 加密策略」中填入这两个值并保存，然后再试一次请求 URL。",
-          "challengeQuestion": "为什么 Lark 提示「Challenge code didn't get a response」？",
-          "title": "配置常见问题"
-        },
         "guideReference": "截图以飞书后台为参考。请在 Lark 开发者后台按这些步骤操作。",
-        "loadError": "无法加载 Lark 设置。",
-        "manage": "管理",
-        "manageDialogTitle": "管理 Lark 机器人",
-        "moreOptions": "{{bot}}的更多选项",
         "official": {
           "name": "Okou",
           "popupBlocked": "请允许弹出窗口以连接 Lark 账号。"
-        },
-        "pageDescription": "管理此工作区的机器人路由",
-        "permissions": {
-          "description": "在 Lark 开发者后台打开「权限管理」，选择「批量导入/导出 > 导入」，粘贴下方的 JSON。其中包含机器人的应用身份权限，以及你所连接账号的用户身份权限。",
-          "hint": "保留两种身份下导入的全部权限，然后创建并发布新的应用版本。可能需要 Lark 管理员审批。",
-          "label": "应用与用户权限范围 JSON",
-          "menuAlt": "飞书权限管理页面，高亮显示批量导入/导出权限菜单",
-          "menuLabel": "打开批量导入/导出权限",
-          "reviewAlt": "飞书批量导入/导出权限弹窗，高亮显示导入的 JSON 和确认按钮",
-          "reviewLabel": "粘贴 JSON 并确认新增权限",
-          "title": "导入应用与用户权限"
-        },
-        "publish": {
-          "allMembersAlt": "飞书可用范围设置，已选择全体成员",
-          "allMembersLabel": "把应用开放给全体成员",
-          "createVersionAlt": "飞书版本管理页面，高亮显示「创建版本」按钮",
-          "createVersionLabel": "创建应用版本",
-          "description": "创建并发布应用版本，然后编辑可用范围并选择全体成员。只有在你授权之后，组织中的其他成员才能使用该应用。",
-          "editAvailabilityAlt": "飞书版本详情页，高亮显示可用范围的编辑操作",
-          "editAvailabilityLabel": "编辑可用范围",
-          "title": "发布应用"
-        },
-        "redirect": {
-          "descriptionAfter": "，打开「开发配置 → 安全设置」。在重定向 URL 中添加下方地址，让工作区成员可以把 Lark 账号连接到 {{brandName}}。",
-          "descriptionBefore": "在 ",
-          "imageAlt": "飞书安全设置页面，显示添加 OAuth 重定向 URL 的位置",
-          "label": "OAuth 重定向 URL",
-          "title": "配置 OAuth 重定向 URL"
-        },
-        "reviewGuide": "查看指南",
-        "reviewGuideDescription": "查看此 Lark 机器人已完成的配置步骤。",
-        "reviewGuideTitle": "Lark 配置指南",
-        "setupIncomplete": "配置未完成",
-        "steps": {
-          "back": "上一步",
-          "checking": "检查中…",
-          "close": "关闭",
-          "create": "创建应用",
-          "credentials": "应用凭证",
-          "done": "完成",
-          "events": "事件推送",
-          "next": "下一步",
-          "permissions": "应用权限",
-          "publish": "发布应用",
-          "redirect": "重定向地址",
-          "tokens": "验证令牌",
-          "verify": "验证并继续",
-          "verifying": "验证中…",
-          "waiting": "等待回调"
-        },
-        "toasts": {
-          "botInstalled": "Lark 机器人安装成功",
-          "botUninstalled": "已卸载 Lark 机器人",
-          "connected": "Lark 连接成功",
-          "disconnected": "已断开 Lark 连接"
-        },
-        "tokens": {
-          "descriptionAfter": "，选择刚刚创建的应用并进入配置页面。打开「事件配置 → 加密策略」，复制 Encrypt Key 和 Verification Token。",
-          "descriptionBefore": "打开 ",
-          "encryptKey": "Encrypt Key",
-          "imageAlt": "飞书加密策略页面，显示 Encrypt Key 和 Verification Token",
-          "title": "填写事件验证令牌",
-          "verificationToken": "Verification Token"
-        },
-        "uninstallDescription": "此操作会从工作区卸载{{bot}}，并断开所有使用它的 {{brandName}} 账号。操作无法撤销。",
-        "uninstallTargetFallback": "此机器人",
-        "uninstallTitle": "卸载 Lark 机器人？"
+        }
       },
       "telegram": {
         "loadError": "无法加载 Telegram 设置。",
@@ -3963,10 +3640,7 @@
     "allowedTitle": "Shell 访问已允许",
     "approved": "已授权",
     "blocked": {
-      "chatBusy": "当前聊天正在运行，结束后即可批准。",
-      "computerChanged": "已切换电脑，请选回 {{computer}} 后再批准。",
-      "runActive": "发起申请的运行尚未结束，结束后即可批准。",
-      "runUnavailable": "发起申请的运行已不可用，请在聊天中重新申请。"
+      "computerChanged": "已切换电脑，请选回 {{computer}} 后再批准。"
     },
     "checkFailed": "无法检查访问状态，请稍后重试。",
     "denied": "已拒绝申请",
@@ -4103,6 +3777,36 @@
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "请求失败"
     }
+  },
+  "hostAuthorization": {
+    "allow": "允许当前聊天访问",
+    "blocked": {
+      "chat_busy": "当前聊天正在运行，结束后即可批准。",
+      "host_changed": "主机配置已变更，请重新申请。",
+      "permissions_required": "请先批准配套的连接器权限。",
+      "run_active": "发起申请的运行尚未结束，结束后即可批准。",
+      "run_unavailable": "发起申请的运行已不可用，请在聊天中重新申请。",
+      "ssh_access_required": "请先批准所需的 SSH 主机。"
+    },
+    "continue": "继续任务",
+    "dependencies": "依赖的 SSH 主机（需单独批准）",
+    "details": "访问详情",
+    "effect": {
+      "ssh": "允许以此远程用户执行命令和传输文件，直到关闭访问。",
+      "vnc": "允许查看和控制此桌面，直到访问权限被关闭。依赖的 SSH 主机需单独批准。"
+    },
+    "failed": "操作未完成，请重试以检查权限并继续。",
+    "retry": "重试",
+    "scope": "仅此主机 · 仅当前聊天",
+    "status": {
+      "approved": "已允许 {{protocol}} 访问",
+      "denied": "已拒绝 {{protocol}} 访问",
+      "expired": "{{protocol}} 申请已过期",
+      "pending": "{{protocol}} 访问",
+      "revoked": "已撤销 {{protocol}} 访问",
+      "stale": "{{protocol}} 申请已变更"
+    },
+    "unavailable": "此申请不可用，请重新申请。"
   },
   "ideation": {
     "all": "全部",
@@ -6677,33 +6381,6 @@
     "unavailable": "该账号无法使用 SSH 访问。",
     "username": "SSH 用户名"
   },
-  "sshAuthorization": {
-    "allow": "允许当前聊天访问",
-    "blocked": {
-      "chat_busy": "当前聊天正在运行，结束后即可批准。",
-      "host_changed": "主机配置已变更，请重新申请。",
-      "permissions_required": "请先批准配套的连接器权限。",
-      "run_active": "发起申请的运行尚未结束，结束后即可批准。",
-      "run_unavailable": "发起申请的运行已不可用，请在聊天中重新申请。",
-      "ssh_access_required": "请先批准所需的 SSH 主机。"
-    },
-    "continue": "继续任务",
-    "details": "访问详情",
-    "effect": "允许以此远程用户执行命令和传输文件，直到关闭访问。",
-    "failed": "操作未完成，请重试以检查权限并继续。",
-    "retry": "重试",
-    "scope": "仅此主机 · 仅当前聊天",
-    "status": {
-      "approved": "已允许 SSH 访问",
-      "denied": "已拒绝 SSH 访问",
-      "expired": "SSH 申请已过期",
-      "pending": "SSH 访问",
-      "revoked": "已撤销 SSH 访问",
-      "stale": "SSH 申请已变更"
-    },
-    "title": "SSH 访问",
-    "unavailable": "此申请不可用，请重新申请。"
-  },
   "status": {
     "unread": "未读"
   },
@@ -6987,34 +6664,6 @@
       "via": "SSH 主机："
     },
     "unavailable": "当前工作区不支持 VNC。"
-  },
-  "vncAuthorization": {
-    "allow": "允许当前聊天访问",
-    "blocked": {
-      "chat_busy": "当前聊天正在运行，结束后即可批准。",
-      "host_changed": "主机配置已变更，请重新申请。",
-      "permissions_required": "请先批准配套的连接器权限。",
-      "run_active": "发起申请的运行尚未结束，结束后即可批准。",
-      "run_unavailable": "发起申请的运行已不可用，请在聊天中重新申请。",
-      "ssh_access_required": "请先批准所需的 SSH 主机。"
-    },
-    "continue": "继续任务",
-    "dependencies": "依赖的 SSH 主机（需单独批准）",
-    "details": "访问详情",
-    "effect": "允许查看和控制此桌面，直到访问权限被关闭。依赖的 SSH 主机需单独批准。",
-    "failed": "操作未完成，请重试以检查权限并继续。",
-    "retry": "重试",
-    "scope": "仅此主机 · 仅当前聊天",
-    "status": {
-      "approved": "已允许 VNC 访问",
-      "denied": "已拒绝 VNC 访问",
-      "expired": "VNC 申请已过期",
-      "pending": "VNC 访问",
-      "revoked": "已撤销 VNC 访问",
-      "stale": "VNC 申请已变更"
-    },
-    "title": "VNC 访问",
-    "unavailable": "此申请不可用，请重新申请。"
   },
   "workflows": {
     "automations": {

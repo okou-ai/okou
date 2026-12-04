@@ -824,210 +824,7 @@
       "visibility": {
         "changeLabel": "템플릿 공개 범위 변경"
       },
-      "website": "웹사이트",
-      "workflowCatalog": {
-        "auto-inbox-label": {
-          "description": "Gmail 라벨이 지정되면 실행되어 해당 메일을 처리하는 워크플로를 만듭니다.",
-          "shortDescription": "Gmail 라벨을 붙이면 워크플로를 실행합니다.",
-          "title": "받은편지함 라벨 자동 처리"
-        },
-        "auto-merge-github-prs": {
-          "description": "준비 완료 라벨이 붙은 PR을 검토하고 CI를 기다린 후 병합하고 Slack에 게시합니다.",
-          "shortDescription": "CI가 통과한 PR을 자동으로 머지합니다.",
-          "title": "GitHub PR 자동 병합"
-        },
-        "catch-calendar-conflicts": {
-          "description": "캘린더에서 중복 예약을 찾아 미리 알림을 보냅니다.",
-          "shortDescription": "캘린더의 중복 예약을 미리 찾아냅니다.",
-          "title": "Google 캘린더 충돌 감지"
-        },
-        "catch-leads-gmail": {
-          "description": "새 이메일에서 구매 신호를 찾아 적격 리드를 기록합니다.",
-          "shortDescription": "구매 신호를 찾아 유효 리드를 기록합니다.",
-          "title": "Gmail에서 리드 포착"
-        },
-        "chase-overdue-asana-tasks": {
-          "description": "기한이 지난 Asana 작업을 찾아 소유자에게 Slack으로 알림을 보냅니다.",
-          "shortDescription": "기한이 지난 Asana 작업의 담당자에게 알립니다.",
-          "title": "기한 지난 Asana 작업 챙기기"
-        },
-        "check-posthog-signup-funnel": {
-          "description": "가입 퍼널을 추적하고 가장 큰 이탈 지점을 Slack에 게시합니다.",
-          "shortDescription": "가입 퍼널에서 이탈이 가장 큰 지점을 알려줍니다.",
-          "title": "PostHog 가입 퍼널 확인"
-        },
-        "compare-google-ads-last-month": {
-          "description": "광고비와 ROAS를 지난달과 비교하고 이상 신호를 Slack에 알립니다.",
-          "shortDescription": "광고비와 ROAS를 지난달과 비교합니다.",
-          "title": "Google Ads와 지난달 비교"
-        },
-        "creator-shortlist-to-sheets": {
-          "description": "검토 중인 크리에이터를 도달과 engagement로 평가해 시트 하나에 순위대로 정리합니다.",
-          "shortDescription": "도달과 engagement로 크리에이터 순위를 매깁니다.",
-          "title": "Google 스프레드시트로 크리에이터 후보 목록 만들기"
-        },
-        "daily-standup-report": {
-          "description": "매일 아침 제품과 엔지니어링 지표를 모아 짧은 리포트를 만들고 Slack에 게시합니다.",
-          "shortDescription": "아침마다 제품·엔지니어링 브리핑을 게시합니다.",
-          "title": "일일 스탠드업 리포트"
-        },
-        "draft-github-release-notes-notion": {
-          "description": "마지막 릴리스 이후 병합된 PR을 깔끔한 노트로 Notion에 작성합니다.",
-          "shortDescription": "머지된 PR을 Notion 릴리스 노트로 만듭니다.",
-          "title": "Notion에서 GitHub 릴리스 노트 초안 작성"
-        },
-        "draft-newsletter-mailchimp": {
-          "description": "최근 소식을 모아 Mailchimp에 뉴스레터 초안을 만듭니다.",
-          "shortDescription": "최근 소식을 모아 뉴스레터를 만듭니다.",
-          "title": "Mailchimp에서 뉴스레터 초안 작성"
-        },
-        "feedback-router": {
-          "description": "Slack 채널을 지켜보다가 제품 피드백에 라벨과 담당자를 붙여 Notion으로 보냅니다.",
-          "shortDescription": "Slack의 제품 피드백을 Notion으로 보냅니다.",
-          "title": "피드백 라우터"
-        },
-        "file-gmail-invoices-drive": {
-          "description": "인보이스 이메일을 Drive에 저장하고 각 항목을 시트에 기록합니다.",
-          "shortDescription": "인보이스 메일을 Drive에 저장하고 기록합니다.",
-          "title": "Gmail 인보이스를 Google Drive에 저장"
-        },
-        "file-sentry-crashes-github": {
-          "description": "새 Sentry 오류를 사용자 영향도별로 순위 매기고 심각한 오류를 GitHub 이슈로 등록합니다.",
-          "shortDescription": "심각한 Sentry 오류를 GitHub 이슈로 등록합니다.",
-          "title": "Sentry 충돌을 GitHub 이슈로 등록"
-        },
-        "flagged-gmail-todoist-tasks": {
-          "description": "표시한 이메일을 자동으로 Todoist 작업으로 전환합니다.",
-          "shortDescription": "별표한 메일을 Todoist 작업으로 만듭니다.",
-          "title": "표시한 Gmail을 Todoist 작업으로 전환"
-        },
-        "github-idea-to-notion-spec": {
-          "description": "라벨이 붙은 GitHub 이슈를 구조화된 제품 사양으로 확장합니다.",
-          "shortDescription": "GitHub 이슈를 Notion 기획서로 확장합니다.",
-          "title": "GitHub 아이디어를 Notion 명세로 전환하기"
-        },
-        "github-pr-summarizer": {
-          "description": "머지된 풀 리퀘스트를 모아 Notion에 정리된 리포트로 저장하고 필요하면 Slack에도 게시합니다.",
-          "shortDescription": "머지된 풀 리퀘스트를 리포트로 모읍니다.",
-          "title": "GitHub PR 요약"
-        },
-        "gmail-reconnect-reminders": {
-          "description": "오랫동안 이메일을 보내지 않은 중요한 연락처를 표시합니다.",
-          "shortDescription": "한동안 연락하지 않은 사람을 알려줍니다.",
-          "title": "Gmail 재연결 알림 받기"
-        },
-        "highlight-key-emails-gmail": {
-          "description": "실제로 주의를 기울여야 하는 몇 개의 이메일을 표시합니다.",
-          "shortDescription": "지금 확인해야 할 메일을 골라줍니다.",
-          "title": "Gmail에서 주요 이메일 강조하기"
-        },
-        "keyword-ranks-to-sheets": {
-          "description": "중요한 키워드에서 페이지가 몇 위인지 확인하고 변동을 기록합니다.",
-          "shortDescription": "주간 키워드 순위 변동을 시트에 기록합니다.",
-          "title": "Google 스프레드시트에서 키워드 순위 추적"
-        },
-        "morning-brief": {
-          "description": "Gmail, 캘린더, Notion 업데이트를 짧은 하루 계획으로 만들어 Slack에 보냅니다.",
-          "shortDescription": "메일과 일정을 짧은 하루 계획으로 만듭니다.",
-          "title": "모닝 브리핑"
-        },
-        "new-gmail-contacts-hubspot": {
-          "description": "알 수 없는 이메일 발신자를 HubSpot 연락처로 추가하고 보강합니다.",
-          "shortDescription": "처음 보는 발신자를 HubSpot에 추가합니다.",
-          "title": "새 Gmail 연락처를 HubSpot에 추가하기"
-        },
-        "personal-weekly-digest": {
-          "description": "GitHub, Gmail, 캘린더 활동을 한 주 단위로 정리해 Slack에 보냅니다.",
-          "shortDescription": "GitHub과 Gmail로 한 주를 정리합니다.",
-          "title": "개인 주간 다이제스트"
-        },
-        "post-release-notes-slack": {
-          "description": "최근 배포된 작업에서 변경 로그 초안을 작성해 Slack에 게시합니다.",
-          "shortDescription": "변경 사항을 정리해 Slack에 게시합니다.",
-          "title": "릴리스 노트를 Slack에 게시"
-        },
-        "prep-google-calendar-meetings": {
-          "description": "외부 참석자를 조사하고 회의 전에 준비 요약을 전송합니다.",
-          "shortDescription": "외부 미팅 전에 사전 브리핑을 보냅니다.",
-          "title": "Google 캘린더 회의 준비"
-        },
-        "research-calendar-meetings": {
-          "description": "각 캘린더 이벤트 전에 만나는 사람을 조사합니다.",
-          "shortDescription": "미팅 전에 만날 사람을 조사합니다.",
-          "title": "캘린더 회의 조사"
-        },
-        "send-bugs-github-slack": {
-          "description": "버그 태그가 붙은 보고서를 GitHub 이슈로 등록하고 팀에 Slack 알림을 보냅니다.",
-          "shortDescription": "버그 제보를 GitHub 이슈로 등록합니다.",
-          "title": "버그를 GitHub와 Slack에 전송"
-        },
-        "sentry-issue-digest": {
-          "description": "심각도가 높은 Sentry 이슈를 매일 정리해 Slack으로 보냅니다.",
-          "shortDescription": "심각한 Sentry 이슈를 매일 정리해 보냅니다.",
-          "title": "Sentry 이슈 다이제스트"
-        },
-        "social-posts-to-sheets": {
-          "description": "추적 중인 계정의 공개 게시물과 engagement를 시트 하나에 모읍니다.",
-          "shortDescription": "공개 소셜 게시물을 시트 하나에 모읍니다.",
-          "title": "소셜 게시물을 Google 스프레드시트에 모으기"
-        },
-        "sort-gmail-draft-replies": {
-          "description": "받은편지함을 정리하고 답장이 필요한 이메일에 답장 초안을 작성합니다.",
-          "shortDescription": "받은편지함을 정리하고 답장 초안을 씁니다.",
-          "title": "Gmail 정리 및 답장 초안 작성"
-        },
-        "summarize-gmail-newsletters": {
-          "description": "받은편지함 뉴스레터를 한 줄 요약으로 정리합니다.",
-          "shortDescription": "뉴스레터를 하나의 요약으로 정리합니다.",
-          "title": "Gmail 뉴스레터 요약"
-        },
-        "support-ticket-router": {
-          "description": "고객 문의 메일을 분류해 Notion에 기록하고 긴급 건은 Slack에 알립니다.",
-          "shortDescription": "문의 메일을 분류하고 긴급 건을 표시합니다.",
-          "title": "고객 문의 라우터"
-        },
-        "sync-asana-projects-notion": {
-          "description": "Asana 프로젝트 상태를 Notion의 단일 보드로 집계",
-          "shortDescription": "Asana 프로젝트 현황을 Notion에 모읍니다.",
-          "title": "Asana 프로젝트를 Notion과 동기화"
-        },
-        "sync-linear-roadmap-notion": {
-          "description": "Notion 로드맵을 Linear 이슈 상태와 동기화하세요.",
-          "shortDescription": "Notion 로드맵을 Linear와 동기화합니다.",
-          "title": "Linear 로드맵을 Notion과 동기화"
-        },
-        "track-feature-usage-posthog": {
-          "description": "PostHog에서 주간 기능 사용량의 가장 큰 변화를 표시합니다.",
-          "shortDescription": "이번 주 사용량 변화가 큰 기능을 알려줍니다.",
-          "title": "PostHog로 기능 사용량 추적"
-        },
-        "vercel-deploy-digest": {
-          "description": "Vercel 배포를 모니터링해 GitHub 커밋과 연결하고 실패하면 Slack에 알립니다.",
-          "shortDescription": "Vercel 배포가 실패하면 Slack에 알립니다.",
-          "title": "Vercel 배포 다이제스트"
-        },
-        "web-data-to-sheets": {
-          "description": "지정한 페이지 목록에서 같은 항목을 주기적으로 수집하고 기록을 시트 하나에 남깁니다.",
-          "shortDescription": "페이지 목록에서 항목을 시트 하나로 모읍니다.",
-          "title": "웹 페이지 데이터를 스프레드시트에 모으기"
-        },
-        "x-brand-monitor": {
-          "description": "X에서 브랜드 언급을 추적해 관련 게시물을 Notion에 저장하고 중요한 언급은 Slack에 알립니다.",
-          "shortDescription": "X에서 눈에 띄는 브랜드 언급을 Slack에 알립니다.",
-          "title": "X 브랜드 모니터"
-        }
-      },
-      "workflowCategories": {
-        "CEO": "CEO",
-        "Data": "데이터",
-        "Engineering": "엔지니어링",
-        "Everyone": "모두",
-        "Marketing": "마케팅",
-        "Operations": "운영",
-        "Product": "제품",
-        "Sales": "영업",
-        "Support": "지원"
-      }
+      "website": "웹사이트"
     },
     "title": "아티팩트",
     "toasts": {
@@ -2867,16 +2664,19 @@
           "inbox": {
             "description": "받은편지함을 정리하고 답장이 필요한 이메일에 답장 초안을 작성합니다.",
             "prompt": "다음 워크플로 설정을 도와주세요: Gmail 정리 및 답장 초안 작성. 선택한 받은편지함 범위의 이메일 읽기. 합의한 규칙과 긴급도에 따라 분류. 답장 제안을 Gmail 초안으로 저장. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요. 이메일 답장은 초안으로만 만들고 제가 검토한 뒤 전송합니다.",
+            "templateTitle": "Gmail 정리 및 답장 초안 작성",
             "title": "중요한 이메일에 계속 대응하기"
           },
           "invoices": {
             "description": "인보이스 이메일을 Drive에 저장하고 각 항목을 시트에 기록합니다.",
             "prompt": "다음 워크플로 설정을 도와주세요: Gmail 인보이스를 Google Drive에 저장. 선택한 Gmail 라벨로 청구서 식별. 첨부 청구서를 지정한 Drive 폴더에 저장. 필요하면 Google Sheets에 세부 정보 기록. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요.",
+            "templateTitle": "Gmail 인보이스를 Google Drive에 저장",
             "title": "청구서 정리하기"
           },
           "meetings": {
             "description": "각 캘린더 이벤트 전에 만나는 사람을 조사합니다.",
             "prompt": "다음 워크플로 설정을 도와주세요: 캘린더 회의 조사. 새 일정의 참석자와 세부 정보 읽기. 관련 업무 및 회사 배경 조사. 출처와 논의 사항을 담은 브리핑 준비. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요.",
+            "templateTitle": "캘린더 회의 조사",
             "title": "준비된 상태로 회의에 참석하기"
           },
           "metrics": {
@@ -2887,6 +2687,7 @@
           "morning": {
             "description": "Gmail, 캘린더, Notion 업데이트를 짧은 하루 계획으로 만들어 Slack에 보냅니다.",
             "prompt": "다음 워크플로 설정을 도와주세요: 모닝 브리핑. 중요한 이메일과 오늘의 일정을 읽기. 결정 사항, 후속 작업, 집중 시간의 우선순위 정리. 간단한 아침 계획을 Slack에 전달. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요.",
+            "templateTitle": "모닝 브리핑",
             "title": "명확한 계획으로 하루 시작하기"
           },
           "recap": {
@@ -2902,6 +2703,7 @@
           "weekly": {
             "description": "GitHub, Gmail, 캘린더 활동을 한 주 단위로 정리해 Slack에 보냅니다.",
             "prompt": "다음 워크플로 설정을 도와주세요: 개인 주간 다이제스트. 선택한 자료에서 활동 수집. 성과, 미결정 사항, 후속 작업 정리. 선택한 Slack 위치에 주간 요약 공유. 활성화 전에 자료, 범위, 실행 시점, 전달 위치를 확인해 주세요. 먼저 초안을 만들어 주세요.",
+            "templateTitle": "개인 주간 다이제스트",
             "title": "한 주의 업무를 깔끔하게 정리하기"
           }
         }
@@ -3649,14 +3451,14 @@
       "errors": {
         "githubAuthorizationWindow": "권한 부여 창을 열지 못했습니다"
       },
-      "feishu": {
+      "feishuLark": {
         "addBot": "봇 추가",
-        "addDialogDescription": "Agent 유형의 기업 앱을 만든 다음 Feishu 개발자 콘솔에서 다음 단계를 완료하세요.",
-        "addDialogTitle": "Feishu 봇 추가",
+        "addDialogDescription": "Agent 유형의 기업 앱을 만든 다음 {{provider}} 개발자 콘솔에서 다음 단계를 완료하세요.",
+        "addDialogTitle": "{{provider}} 봇 추가",
         "backToIntegrations": "통합으로 돌아가기",
-        "botFallback": "Feishu 봇",
+        "botFallback": "{{provider}} 봇",
         "botIconAlt": "{{bot}} 봇 아이콘",
-        "bots": "Feishu 봇",
+        "bots": "{{provider}} 봇",
         "callbackStatusVerified": "콜백 확인됨",
         "callbackStatusWaiting": "콜백 대기 중",
         "configured": "구성됨",
@@ -3669,7 +3471,7 @@
           "iconAlt": "선택 사항인 {{brandName}} 앱 아이콘",
           "iconHint": ", 또는 원하는 아이콘을 사용하세요.",
           "iconTitle": "선택 사항인 {{brandName}} 앱 아이콘",
-          "imageAlt": "앱 이름, 아이콘, 생성 버튼이 강조된 Feishu 앱 생성 양식",
+          "imageAlt": "앱 이름, 아이콘, 생성 버튼이 강조된 {{provider}} 앱 생성 양식",
           "title": "Agent 유형의 앱 만들기"
         },
         "credentials": {
@@ -3679,15 +3481,14 @@
           "imageAlt": "앱 ID와 앱 비밀키 위치를 보여주는 Feishu 앱 생성 결과",
           "title": "앱 자격 증명 추가"
         },
-        "developerConsole": "Feishu 개발자 콘솔",
-        "dialogAdminRequired": "조직 관리자가 앱을 구성해야 합니다. 설정 완료 후 Feishu 봇 목록에서 자신의 계정을 연결할 수 있습니다.",
-        "documentTitle": "Feishu",
-        "emptyMember": "조직 관리자에게 Feishu 봇 추가를 요청하세요.",
-        "emptyTitle": "아직 Feishu 봇이 없습니다",
+        "developerConsole": "{{provider}} 개발자 콘솔",
+        "dialogAdminRequired": "조직 관리자가 앱을 구성해야 합니다. 설정 완료 후 {{provider}} 봇 목록에서 자신의 계정을 연결할 수 있습니다.",
+        "emptyMember": "조직 관리자에게 {{provider}} 봇 추가를 요청하세요.",
+        "emptyTitle": "아직 {{provider}} 봇이 없습니다",
         "events": {
           "callbackLabel": "콜백 URL",
-          "continue": "Feishu가 콜백 URL을 확인하고 메시지 이벤트가 구독된 후 계속 진행하세요.",
-          "description": "이벤트 구성을 엽니다. 구독 모드에서 '개발자 서버에 알림 전송'을 선택하세요. 그런 다음 콜백 구성을 열고 콜백 URL을 붙여넣습니다. Feishu가 확인하면 '메시지 수신 v1' 이벤트를 추가하세요.",
+          "continue": "{{provider}}가 콜백 URL을 확인하고 메시지 이벤트가 구독된 후 계속 진행하세요.",
+          "description": "이벤트 구성을 엽니다. 구독 모드에서 '개발자 서버에 알림 전송'을 선택하세요. 그런 다음 콜백 구성을 열고 콜백 URL을 붙여넣습니다. {{provider}}가 확인하면 '메시지 수신 v1' 이벤트를 추가하세요.",
           "requestAlt": "요청 URL 필드가 강조된 Feishu 이벤트 구성 화면",
           "requestLabel": "콜백 요청 URL 추가",
           "subscriptionAlt": "구독 모드 편집 컨트롤이 강조된 Feishu 이벤트 구성 화면",
@@ -3695,23 +3496,23 @@
           "title": "이벤트 전달 구성"
         },
         "faq": {
-          "approvalAnswer": "사용 가능 범위가 모든 구성원으로 설정된 경우 Feishu 관리자가 릴리스를 승인해야 합니다. Feishu는 관리자의 다이렉트 메시지로 승인 요청을 보내며, 관리자가 검토를 완료할 때까지 앱은 대기 상태로 유지됩니다.",
+          "approvalAnswer": "사용 가능 범위가 모든 구성원으로 설정된 경우 {{provider}} 관리자가 릴리스를 승인해야 합니다. {{provider}}는 관리자의 다이렉트 메시지로 승인 요청을 보내며, 관리자가 검토를 완료할 때까지 앱은 대기 상태로 유지됩니다.",
           "approvalQuestion": "앱 게시가 승인을 기다리는 이유는 무엇인가요?",
-          "botFeatureAnswer": "Feishu 개발자 콘솔에서 Features → Add Features를 여세요. By Feature에서 Bot 기능을 추가한 다음 이 가이드의 나머지 단계를 완료하고 앱을 게시하세요. Agent 유형의 앱에는 Bot 기능이 기본으로 포함되어 있습니다.",
+          "botFeatureAnswer": "{{provider}} 개발자 콘솔에서 Features → Add Features를 여세요. By Feature에서 Bot 기능을 추가한 다음 이 가이드의 나머지 단계를 완료하고 앱을 게시하세요. Agent 유형의 앱에는 Bot 기능이 기본으로 포함되어 있습니다.",
           "botFeatureImageAlt": "Add Features 아래의 Bot 기능을 보여주는 Lark 개발자 콘솔",
           "botFeatureQuestion": "Agent 대신 Custom App을 선택했다면 어떻게 하나요?",
           "challengeAnswer": "이는 일반적으로 토큰 단계에서 저장한 암호화 키 또는 검증 토큰이 올바르지 않음을 의미합니다. 토큰 단계로 돌아가 이벤트 구성 → 암호화 전략에서 두 값을 다시 입력하고 저장한 후 요청 URL을 다시 시도하세요.",
-          "challengeQuestion": "Feishu가 \"챌린지 코드에 응답이 없습니다\"를 표시하는 이유는 무엇인가요?",
+          "challengeQuestion": "{{provider}}가 \"챌린지 코드에 응답이 없습니다\"를 표시하는 이유는 무엇인가요?",
           "title": "설정 FAQ"
         },
-        "loadError": "Feishu 설정을 불러올 수 없습니다.",
+        "loadError": "{{provider}} 설정을 불러올 수 없습니다.",
         "manage": "관리",
-        "manageDialogTitle": "Feishu 봇 관리",
+        "manageDialogTitle": "{{provider}} 봇 관리",
         "moreOptions": "{{bot}}에 대한 추가 옵션",
         "pageDescription": "이 워크스페이스의 봇 라우팅 관리",
         "permissions": {
-          "description": "Feishu 개발자 콘솔에서 Permissions & Scopes를 열고 Batch Import/Export > Import를 선택한 다음 아래 JSON을 붙여 넣으세요. 봇의 앱 ID 권한과 연결된 계정의 사용자 ID 권한이 포함되어 있습니다.",
-          "hint": "두 ID에 대해 가져온 모든 권한을 유지한 다음 새 앱 버전을 만들고 게시하세요. Feishu 관리자의 승인이 필요할 수 있습니다.",
+          "description": "{{provider}} 개발자 콘솔에서 Permissions & Scopes를 열고 Batch Import/Export > Import를 선택한 다음 아래 JSON을 붙여 넣으세요. 봇의 앱 ID 권한과 연결된 계정의 사용자 ID 권한이 포함되어 있습니다.",
+          "hint": "두 ID에 대해 가져온 모든 권한을 유지한 다음 새 앱 버전을 만들고 게시하세요. {{provider}} 관리자의 승인이 필요할 수 있습니다.",
           "label": "앱 및 사용자 범위 JSON",
           "menuAlt": "일괄 범위 가져오기/내보내기 메뉴가 강조 표시된 Feishu 권한 및 범위 페이지",
           "menuLabel": "일괄 범위 가져오기/내보내기 열기",
@@ -3730,15 +3531,15 @@
           "title": "앱 게시"
         },
         "redirect": {
-          "descriptionAfter": ", 개발 구성 → 보안 설정을 열고 아래 URL을 리디렉션 URL에 추가하여 워크스페이스 구성원이 Feishu 계정을 {{brandName}}에 연결할 수 있도록 하세요.",
+          "descriptionAfter": ", 개발 구성 → 보안 설정을 열고 아래 URL을 리디렉션 URL에 추가하여 워크스페이스 구성원이 {{provider}} 계정을 {{brandName}}에 연결할 수 있도록 하세요.",
           "descriptionBefore": "에서 ",
           "imageAlt": "OAuth 리디렉션 URL을 추가할 위치를 보여주는 Feishu 보안 설정 페이지",
           "label": "OAuth 리디렉션 URL",
           "title": "OAuth 리디렉션 URL 구성"
         },
         "reviewGuide": "검토 가이드",
-        "reviewGuideDescription": "이 Feishu 봇의 완료된 설정 단계를 검토하세요.",
-        "reviewGuideTitle": "Feishu 검토 가이드",
+        "reviewGuideDescription": "이 {{provider}} 봇의 완료된 설정 단계를 검토하세요.",
+        "reviewGuideTitle": "{{provider}} 검토 가이드",
         "setupIncomplete": "설정 완료되지 않음",
         "steps": {
           "back": "뒤로",
@@ -3758,10 +3559,10 @@
           "waiting": "콜백을 기다리는 중"
         },
         "toasts": {
-          "botInstalled": "Feishu 봇이 성공적으로 설치되었습니다",
-          "botUninstalled": "Feishu 봇이 제거되었습니다",
-          "connected": "Feishu가 성공적으로 연결되었습니다",
-          "disconnected": "Feishu 연결 해제됨"
+          "botInstalled": "{{provider}} 봇이 성공적으로 설치되었습니다",
+          "botUninstalled": "{{provider}} 봇이 제거되었습니다",
+          "connected": "{{provider}}가 성공적으로 연결되었습니다",
+          "disconnected": "{{provider}} 연결 해제됨"
         },
         "tokens": {
           "descriptionAfter": ", 방금 생성한 앱을 선택하고 구성 페이지를 엽니다. 이벤트 구성 → 암호화 전략을 열고 암호화 키와 검증 토큰을 복사하세요.",
@@ -3773,138 +3574,14 @@
         },
         "uninstallDescription": "이 작업은 워크스페이스에서 {{bot}}을(를) 제거하고 이를 사용하는 모든 {{brandName}} 계정의 연결을 해제합니다. 이 작업은 취소할 수 없습니다.",
         "uninstallTargetFallback": "이 봇",
-        "uninstallTitle": "Feishu 봇을 제거하시겠습니까?"
+        "uninstallTitle": "{{provider}} 봇을 제거하시겠습니까?"
       },
       "lark": {
-        "addBot": "봇 추가",
-        "addDialogDescription": "Agent 유형의 기업 앱을 만든 다음 Lark 개발자 콘솔에서 다음 단계를 완료하세요.",
-        "addDialogTitle": "Lark 봇 추가",
-        "backToIntegrations": "통합으로 돌아가기",
-        "botFallback": "Lark 봇",
-        "botIconAlt": "{{bot}} 봇 아이콘",
-        "bots": "Lark 봇",
-        "callbackStatusVerified": "콜백 확인됨",
-        "callbackStatusWaiting": "콜백 대기 중",
-        "configured": "구성됨",
-        "copied": "{{label}} 복사됨",
-        "copy": "복사",
-        "create": {
-          "descriptionAfter": ", 기업 앱을 만들고 Agent 유형을 선택하세요. 원하는 이름과 아이콘을 선택할 수 있으며, Agent 템플릿에는 Bot 기능이 포함되어 있습니다.",
-          "descriptionBefore": "에서 ",
-          "downloadIcon": "선택 사항인 {{brandName}} 아이콘 다운로드",
-          "iconAlt": "선택 사항인 {{brandName}} 앱 아이콘",
-          "iconHint": ", 또는 원하는 아이콘을 사용하세요.",
-          "iconTitle": "선택 사항인 {{brandName}} 앱 아이콘",
-          "imageAlt": "앱 이름, 아이콘, 생성 버튼이 강조된 Lark 앱 생성 양식",
-          "title": "Agent 유형의 앱 만들기"
-        },
-        "credentials": {
-          "appId": "앱 ID",
-          "appSecret": "앱 비밀키",
-          "description": "자격 증명 및 기본 정보에서 앱 ID와 앱 비밀키를 복사하세요.",
-          "imageAlt": "앱 ID와 앱 비밀키 위치를 보여주는 Feishu 앱 생성 결과",
-          "title": "앱 자격 증명 추가"
-        },
-        "developerConsole": "Lark 개발자 콘솔",
-        "dialogAdminRequired": "조직 관리자가 앱을 구성해야 합니다. 설정 완료 후 Lark 봇 목록에서 자신의 계정을 연결할 수 있습니다.",
-        "documentTitle": "Lark",
-        "emptyMember": "조직 관리자에게 Lark 봇 추가를 요청하세요.",
-        "emptyTitle": "아직 Lark 봇이 없습니다",
-        "events": {
-          "callbackLabel": "콜백 URL",
-          "continue": "Lark가 콜백 URL을 확인하고 메시지 이벤트가 구독된 후 계속 진행하세요.",
-          "description": "이벤트 구성을 엽니다. 구독 모드에서 '개발자 서버에 알림 전송'을 선택하세요. 그런 다음 콜백 구성을 열고 콜백 URL을 붙여넣습니다. Lark가 확인하면 '메시지 수신 v1' 이벤트를 추가하세요.",
-          "requestAlt": "요청 URL 필드가 강조된 Feishu 이벤트 구성 화면",
-          "requestLabel": "콜백 요청 URL 추가",
-          "subscriptionAlt": "구독 모드 편집 컨트롤이 강조된 Feishu 이벤트 구성 화면",
-          "subscriptionLabel": "이벤트 구독 모드 선택",
-          "title": "이벤트 전달 구성"
-        },
-        "faq": {
-          "approvalAnswer": "사용 가능 범위가 모든 구성원으로 설정된 경우 Lark 관리자가 릴리스를 승인해야 합니다. Lark는 관리자의 다이렉트 메시지로 승인 요청을 보내며, 관리자가 검토를 완료할 때까지 앱은 대기 상태로 유지됩니다.",
-          "approvalQuestion": "앱 게시가 승인을 기다리는 이유는 무엇인가요?",
-          "botFeatureAnswer": "Lark 개발자 콘솔에서 Features → Add Features를 여세요. By Feature에서 Bot 기능을 추가한 다음 이 가이드의 나머지 단계를 완료하고 앱을 게시하세요. Agent 유형의 앱에는 Bot 기능이 기본으로 포함되어 있습니다.",
-          "botFeatureImageAlt": "Add Features 아래의 Bot 기능을 보여주는 Lark 개발자 콘솔",
-          "botFeatureQuestion": "Agent 대신 Custom App을 선택했다면 어떻게 하나요?",
-          "challengeAnswer": "이는 일반적으로 토큰 단계에서 저장한 암호화 키 또는 검증 토큰이 올바르지 않음을 의미합니다. 토큰 단계로 돌아가 이벤트 구성 → 암호화 전략에서 두 값을 다시 입력하고 저장한 후 요청 URL을 다시 시도하세요.",
-          "challengeQuestion": "Lark가 \"챌린지 코드에 응답이 없습니다\"를 표시하는 이유는 무엇인가요?",
-          "title": "설정 FAQ"
-        },
         "guideReference": "스크린샷은 참고용 Feishu 콘솔입니다. Lark 개발자 콘솔에서 이 단계를 진행하세요.",
-        "loadError": "Lark 설정을 불러올 수 없습니다.",
-        "manage": "관리",
-        "manageDialogTitle": "Lark 봇 관리",
-        "moreOptions": "{{bot}}에 대한 추가 옵션",
         "official": {
           "name": "Okou",
           "popupBlocked": "Lark 계정을 연결하려면 팝업을 허용하세요."
-        },
-        "pageDescription": "이 워크스페이스의 봇 라우팅 관리",
-        "permissions": {
-          "description": "Lark 개발자 콘솔에서 Permissions & Scopes를 열고 Batch Import/Export > Import를 선택한 다음 아래 JSON을 붙여 넣으세요. 봇의 앱 ID 권한과 연결된 계정의 사용자 ID 권한이 포함되어 있습니다.",
-          "hint": "두 ID에 대해 가져온 모든 권한을 유지한 다음 새 앱 버전을 만들고 게시하세요. Lark 관리자의 승인이 필요할 수 있습니다.",
-          "label": "앱 및 사용자 범위 JSON",
-          "menuAlt": "일괄 범위 가져오기/내보내기 메뉴가 강조 표시된 Feishu 권한 및 범위 페이지",
-          "menuLabel": "일괄 범위 가져오기/내보내기 열기",
-          "reviewAlt": "가져온 JSON과 검토 버튼이 강조 표시된 Feishu 일괄 범위 가져오기/내보내기 대화 상자",
-          "reviewLabel": "JSON을 붙여넣고 새 범위 검토",
-          "title": "앱 및 사용자 범위 가져오기"
-        },
-        "publish": {
-          "allMembersAlt": "모든 구성원이 선택된 Feishu 사용 가능 설정",
-          "allMembersLabel": "앱을 모든 구성원이 사용할 수 있도록 설정",
-          "createVersionAlt": "생성 버튼이 강조된 Feishu 버전 관리 페이지",
-          "createVersionLabel": "앱 버전 생성",
-          "description": "앱 버전을 생성 및 게시한 후 사용 가능 범위 설정을 편집하여 모든 구성원을 선택하세요. 권한을 부여한 조직 구성원만 앱을 사용할 수 있습니다.",
-          "editAvailabilityAlt": "사용 가능 설정 편집 작업이 강조된 Feishu 버전 상세 페이지",
-          "editAvailabilityLabel": "사용 가능 설정 편집",
-          "title": "앱 게시"
-        },
-        "redirect": {
-          "descriptionAfter": ", 개발 구성 → 보안 설정을 열고 아래 URL을 리디렉션 URL에 추가하여 워크스페이스 구성원이 Lark 계정을 {{brandName}}에 연결할 수 있도록 하세요.",
-          "descriptionBefore": "에서 ",
-          "imageAlt": "OAuth 리디렉션 URL을 추가할 위치를 보여주는 Feishu 보안 설정 페이지",
-          "label": "OAuth 리디렉션 URL",
-          "title": "OAuth 리디렉션 URL 구성"
-        },
-        "reviewGuide": "검토 가이드",
-        "reviewGuideDescription": "이 Lark 봇의 완료된 설정 단계를 검토하세요.",
-        "reviewGuideTitle": "Lark 검토 가이드",
-        "setupIncomplete": "설정 완료되지 않음",
-        "steps": {
-          "back": "뒤로",
-          "checking": "확인 중…",
-          "close": "닫기",
-          "create": "생성",
-          "credentials": "자격 증명",
-          "done": "완료",
-          "events": "이벤트",
-          "next": "다음",
-          "permissions": "범위",
-          "publish": "게시",
-          "redirect": "리디렉션",
-          "tokens": "토큰",
-          "verify": "확인 및 계속",
-          "verifying": "확인 중…",
-          "waiting": "콜백을 기다리는 중"
-        },
-        "toasts": {
-          "botInstalled": "Lark 봇이 성공적으로 설치되었습니다",
-          "botUninstalled": "Lark 봇이 제거되었습니다",
-          "connected": "Lark가 성공적으로 연결되었습니다",
-          "disconnected": "Lark 연결 해제됨"
-        },
-        "tokens": {
-          "descriptionAfter": ", 방금 생성한 앱을 선택하고 구성 페이지를 엽니다. 이벤트 구성 → 암호화 전략을 열고 암호화 키와 검증 토큰을 복사하세요.",
-          "descriptionBefore": "열기 ",
-          "encryptKey": "암호화 키",
-          "imageAlt": "암호화 키와 검증 토큰이 표시된 Feishu 암호화 전략 화면",
-          "title": "이벤트 검증 토큰 추가",
-          "verificationToken": "검증 토큰"
-        },
-        "uninstallDescription": "이 작업은 워크스페이스에서 {{bot}}을(를) 제거하고 이를 사용하는 모든 {{brandName}} 계정의 연결을 해제합니다. 이 작업은 취소할 수 없습니다.",
-        "uninstallTargetFallback": "이 봇",
-        "uninstallTitle": "Lark 봇을 제거하시겠습니까?"
+        }
       },
       "telegram": {
         "loadError": "Telegram 설정을 불러올 수 없습니다.",
@@ -3963,10 +3640,7 @@
     "allowedTitle": "Shell 액세스 허용됨",
     "approved": "허용됨",
     "blocked": {
-      "chatBusy": "이 채팅에서 실행 중인 Run이 끝난 후 승인하세요.",
-      "computerChanged": "승인하기 전에 {{computer}}를 다시 선택하세요.",
-      "runActive": "요청을 보낸 Run이 끝난 후 승인하세요.",
-      "runUnavailable": "요청을 보낸 Run을 사용할 수 없습니다. 이 채팅에서 새 요청을 부탁하세요."
+      "computerChanged": "승인하기 전에 {{computer}}를 다시 선택하세요."
     },
     "checkFailed": "액세스를 확인할 수 없습니다. 나중에 다시 시도하세요.",
     "denied": "요청 거부됨",
@@ -4103,6 +3777,36 @@
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "요청 실패"
     }
+  },
+  "hostAuthorization": {
+    "allow": "이 채팅에서 허용",
+    "blocked": {
+      "chat_busy": "이 채팅에서 실행 중인 Run이 끝난 후 승인하세요.",
+      "host_changed": "호스트 설정이 변경되었습니다. 새로 요청하세요.",
+      "permissions_required": "먼저 관련 커넥터 권한을 승인하세요.",
+      "run_active": "요청을 보낸 Run이 끝난 후 승인하세요.",
+      "run_unavailable": "요청을 보낸 Run을 사용할 수 없습니다. 이 채팅에서 새 요청을 부탁하세요.",
+      "ssh_access_required": "먼저 필요한 SSH 호스트를 승인하세요."
+    },
+    "continue": "작업 계속",
+    "dependencies": "필요한 SSH 호스트(별도 승인)",
+    "details": "접근 권한 상세",
+    "effect": {
+      "ssh": "액세스를 비활성화할 때까지 이 원격 사용자로 명령 실행 및 파일 전송을 허용합니다.",
+      "vnc": "접근이 비활성화될 때까지 이 데스크톱의 화면 보기와 제어를 허용합니다. SSH 호스트는 별도 승인이 필요합니다."
+    },
+    "failed": "작업을 완료하지 못했습니다. 다시 시도하여 권한을 확인하고 계속하세요.",
+    "retry": "다시 시도",
+    "scope": "이 호스트 · 이 채팅만",
+    "status": {
+      "approved": "{{protocol}} 액세스 허용됨",
+      "denied": "{{protocol}} 액세스 거부됨",
+      "expired": "{{protocol}} 요청 만료됨",
+      "pending": "{{protocol}} 액세스",
+      "revoked": "{{protocol}} 액세스 취소됨",
+      "stale": "{{protocol}} 요청 변경됨"
+    },
+    "unavailable": "이 요청을 사용할 수 없습니다. 새로 요청하세요."
   },
   "ideation": {
     "all": "전체",
@@ -6677,33 +6381,6 @@
     "unavailable": "이 계정에서는 SSH 접근을 사용할 수 없습니다.",
     "username": "SSH 사용자 이름"
   },
-  "sshAuthorization": {
-    "allow": "이 채팅에서 허용",
-    "blocked": {
-      "chat_busy": "이 채팅에서 실행 중인 Run이 끝난 후 승인하세요.",
-      "host_changed": "호스트 설정이 변경되었습니다. 새로 요청하세요.",
-      "permissions_required": "먼저 관련 커넥터 권한을 승인하세요.",
-      "run_active": "요청을 보낸 Run이 끝난 후 승인하세요.",
-      "run_unavailable": "요청을 보낸 Run을 사용할 수 없습니다. 이 채팅에서 새 요청을 부탁하세요.",
-      "ssh_access_required": "먼저 필요한 SSH 호스트를 승인하세요."
-    },
-    "continue": "작업 계속",
-    "details": "접근 권한 상세",
-    "effect": "액세스를 비활성화할 때까지 이 원격 사용자로 명령 실행 및 파일 전송을 허용합니다.",
-    "failed": "작업을 완료하지 못했습니다. 다시 시도하여 권한을 확인하고 계속하세요.",
-    "retry": "다시 시도",
-    "scope": "이 호스트 · 이 채팅만",
-    "status": {
-      "approved": "SSH 액세스 허용됨",
-      "denied": "SSH 액세스 거부됨",
-      "expired": "SSH 요청 만료됨",
-      "pending": "SSH 액세스",
-      "revoked": "SSH 액세스 취소됨",
-      "stale": "SSH 요청 변경됨"
-    },
-    "title": "SSH 액세스",
-    "unavailable": "이 요청을 사용할 수 없습니다. 새로 요청하세요."
-  },
   "status": {
     "unread": "읽지 않음"
   },
@@ -6987,34 +6664,6 @@
       "via": "SSH 호스트:"
     },
     "unavailable": "이 워크스페이스에서는 VNC를 사용할 수 없습니다."
-  },
-  "vncAuthorization": {
-    "allow": "이 채팅에서 허용",
-    "blocked": {
-      "chat_busy": "이 채팅에서 실행 중인 Run이 끝난 후 승인하세요.",
-      "host_changed": "호스트 설정이 변경되었습니다. 새로 요청하세요.",
-      "permissions_required": "먼저 관련 커넥터 권한을 승인하세요.",
-      "run_active": "요청을 보낸 Run이 끝난 후 승인하세요.",
-      "run_unavailable": "요청을 보낸 Run을 사용할 수 없습니다. 이 채팅에서 새 요청을 부탁하세요.",
-      "ssh_access_required": "먼저 필요한 SSH 호스트를 승인하세요."
-    },
-    "continue": "작업 계속",
-    "dependencies": "필요한 SSH 호스트(별도 승인)",
-    "details": "접근 권한 상세",
-    "effect": "접근이 비활성화될 때까지 이 데스크톱의 화면 보기와 제어를 허용합니다. SSH 호스트는 별도 승인이 필요합니다.",
-    "failed": "작업을 완료하지 못했습니다. 다시 시도하여 권한을 확인하고 계속하세요.",
-    "retry": "다시 시도",
-    "scope": "이 호스트 · 이 채팅만",
-    "status": {
-      "approved": "VNC 액세스 허용됨",
-      "denied": "VNC 액세스 거부됨",
-      "expired": "VNC 요청 만료됨",
-      "pending": "VNC 액세스",
-      "revoked": "VNC 액세스 취소됨",
-      "stale": "VNC 요청 변경됨"
-    },
-    "title": "VNC 액세스",
-    "unavailable": "이 요청을 사용할 수 없습니다. 새로 요청하세요."
   },
   "workflows": {
     "automations": {
