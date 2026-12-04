@@ -222,11 +222,13 @@ async def test_abandonment_keeps_only_accepted_prefix_and_reports_incomplete_ins
     await mitm_addon.responseinspection(flow)
     assert quantities == ({"tokens.output": 7} if accepted_prefix else {})
     entries = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
-    failures = [
+    (failure,) = [
         entry for entry in entries if entry.get("reason") == "response_inspection_interrupted"
     ]
-    assert len(failures) == 1
-    assert failures[0]["parse_error"] == "response inspection interrupted"
+    assert failure["parse_error"] == "response inspection interrupted"
+    assert failure["type"] == "usage_event"
+    assert failure["level"] == "warn"
+    assert failure["firewall_billable"] is False
     assert not response_streaming.has_pending_response_inspection(flow)
     assert flow.response is not None
     assert flow.response.stream is False

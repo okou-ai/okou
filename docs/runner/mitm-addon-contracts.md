@@ -130,9 +130,10 @@ the intent is discarded: native teardown already owns connection closure, and a
 second cancellation must not interrupt its `ConnectionClosed` delivery.
 
 Response/error completion joins the same pending owner before finalization and
-cleanup. Cancellation or abandonment closes retained iterators, publishes
-explicit unparsed state and logs an inspection-interruption underbilling risk;
-it never reports the uninspected suffix as observed zero. Previously accepted
+cleanup. Cancellation or abandonment closes retained iterators and publishes
+explicit unparsed state. An interruption on a billable flow logs an underbilling
+risk. Other interruptions log a per-run usage warning. An uninspected suffix is
+never reported as observed zero. Previously accepted
 connector row source events and model usage observations remain intact. Model
 abandonment marks parse_error/interrupted coverage and does not finalize a
 partially inspected trailing SSE event. Reader cancellation preserves native
