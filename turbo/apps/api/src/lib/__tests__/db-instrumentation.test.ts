@@ -45,6 +45,8 @@ const CONNECTION_ATTEMPT_FAILED_COUNT_ATTRIBUTE =
 const CONNECTION_ATTEMPT_TIMEOUT_COUNT_ATTRIBUTE =
   "vm0.db.connection.attempt_timeout_count";
 const CONNECTION_ADDRESS_FAMILY_ATTRIBUTE = "vm0.db.connection.address_family";
+const RESULT_COMMAND_ATTRIBUTE = "vm0.db.result.command";
+const RESULT_ROW_COUNT_ATTRIBUTE = "vm0.db.result.row_count";
 
 const CONNECTION_ATTRIBUTE_NAMES = [
   CONNECTION_LOOKUP_DURATION_ATTRIBUTE,
@@ -174,6 +176,13 @@ function expectConnectionAcquisition(span: ReadableSpan): void {
       noGreaterThanAttemptCountWhenPresent: true,
     },
   });
+}
+
+function queryResult(span: ReadableSpan) {
+  return {
+    command: span.attributes[RESULT_COMMAND_ATTRIBUTE],
+    rowCount: span.attributes[RESULT_ROW_COUNT_ATTRIBUTE],
+  };
 }
 
 function expectNoConnectionAcquisition(span: ReadableSpan): void {
@@ -759,6 +768,67 @@ describe("instrumentPgPool", () => {
         return span.instrumentationScope.name === "worker-runtime-test";
       }),
     ).toBeTruthy();
+  });
+
+  it("records the command and row count of each query result", async () => {
+    const pg = createPgTestResources();
+    const pool = pg.createPool();
+    const lease = await pg.connect(pool);
+    const createStatement =
+      "CREATE TEMP TABLE result_row_count_probe (id integer PRIMARY KEY)";
+    const insertStatement =
+      "INSERT INTO result_row_count_probe SELECT generate_series(1, 3)";
+    const updateStatement =
+      "UPDATE result_row_count_probe SET id = id + 10 WHERE id > 1";
+    const cteStatement =
+      "WITH removed AS (DELETE FROM result_row_count_probe RETURNING id) SELECT count(*) FROM removed";
+    const poolStatement = "SELECT generate_series(1, 5) AS pool_rows";
+
+    await pg.queryClient(lease.client, createStatement);
+    await pg.queryClient(lease.client, insertStatement);
+    await pg.queryClient(lease.client, updateStatement);
+    const cteResult = await pg.queryClient(lease.client, cteStatement);
+    lease.release();
+    await pg.query(pool, poolStatement);
+
+    expect(cteResult.rows).toStrictEqual([{ count: "3" }]);
+    expect(queryResult(pg.findSpan(createStatement))).toStrictEqual({
+      command: "CREATE",
+      rowCount: undefined,
+    });
+    expect(queryResult(pg.findSpan(insertStatement))).toStrictEqual({
+      command: "INSERT",
+      rowCount: 3,
+    });
+    expect(queryResult(pg.findSpan(updateStatement))).toStrictEqual({
+      command: "UPDATE",
+      rowCount: 2,
+    });
+    // Only the top-level command is counted, not rows deleted by the CTE.
+    expect(queryResult(pg.findSpan(cteStatement))).toStrictEqual({
+      command: "SELECT",
+      rowCount: 1,
+    });
+    expect(queryResult(pg.findSpan(poolStatement))).toStrictEqual({
+      command: "SELECT",
+      rowCount: 5,
+    });
+  });
+
+  it("records the query result row count on Workers query spans", async () => {
+    const pg = createPgTestResources();
+    const pool = pg.createPool();
+    const statement = "SELECT generate_series(1, 4) AS worker_rows";
+
+    const result = await pg.runUnderWorkerRuntime(() => {
+      return pg.query(pool, statement);
+    });
+
+    expect(result.rowCount).toBe(4);
+    expect(queryResult(pg.findSpan(statement))).toStrictEqual({
+      command: "SELECT",
+      rowCount: 4,
+    });
   });
 
   it("retains Workers acquisition failures and allows the next query", async () => {
