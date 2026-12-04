@@ -276,11 +276,7 @@ def make_sts_query_sigv4_flow(
 def admitted_aws_sigv4_body(flow: http.HTTPFlow) -> Iterator[None]:
     """Supply the header-hook resource context for direct auth-boundary tests."""
     admission = aws_sigv4_body_admission.reserve(len(flow.request.raw_content or b""))
-    try:
-        aws_sigv4_body_admission.attach_to_flow(flow, admission)
-    except BaseException:
-        aws_sigv4_body_admission.release(admission)
-        raise
+    admission.transfer_to_flow(flow)
     try:
         yield
     finally:
