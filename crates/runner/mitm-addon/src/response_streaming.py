@@ -70,16 +70,29 @@ def _log_response_inspection_interruption(
     *,
     usage_protocol: str | None = None,
 ) -> None:
-    log_usage_underbilling(
-        flow_metadata.proxy_log_path(flow.metadata),
-        message,
-        "response_inspection_interrupted",
-        "risk",
-        run_id=flow_metadata.run_id(flow.metadata),
-        firewall_name=flow_metadata.firewall_name(flow.metadata),
-        **({"usage_protocol": usage_protocol} if usage_protocol is not None else {}),
-        parse_error=error,
-    )
+    proxy_log_path = flow_metadata.proxy_log_path(flow.metadata)
+    billable = flow_metadata.is_firewall_billable(flow.metadata)
+    fields = {
+        "run_id": flow_metadata.run_id(flow.metadata),
+        "firewall_name": flow_metadata.firewall_name(flow.metadata),
+        "firewall_billable": billable,
+        "parse_error": error,
+    }
+    if usage_protocol is not None:
+        fields["usage_protocol"] = usage_protocol
+    if billable:
+        log_usage_underbilling(
+            proxy_log_path, message, "response_inspection_interrupted", "risk", **fields
+        )
+    else:
+        log_proxy_entry(
+            proxy_log_path,
+            "warn",
+            message,
+            type="usage_event",
+            reason="response_inspection_interrupted",
+            **fields,
+        )
 
 
 class _ConnectorResponseFinalizer:
@@ -647,11 +660,18 @@ def start_buffered_response_inspection(flow: http.HTTPFlow, *, interrupted: bool
     return has_pending_response_inspection(flow)
 
 
-def has_pending_response_inspection(flow: http.HTTPFlow) -> bool:
+def _current_response_inspector(
+    flow: http.HTTPFlow,
+) -> response_inspection.CooperativeResponseInspection | None:
     inspection = flow.metadata.get(_RESPONSE_INSPECTION)
-    return isinstance(inspection, response_inspection.CooperativeResponseInspection) and (
-        inspection.has_pending()
-    )
+    if isinstance(inspection, response_inspection.CooperativeResponseInspection):
+        return inspection
+    return None
+
+
+def has_pending_response_inspection(flow: http.HTTPFlow) -> bool:
+    inspection = _current_response_inspector(flow)
+    return inspection is not None and inspection.has_pending()
 
 
 def _require_response_inspection_complete(flow: http.HTTPFlow) -> None:
@@ -660,14 +680,14 @@ def _require_response_inspection_complete(flow: http.HTTPFlow) -> None:
 
 
 async def drain_response_inspection(flow: http.HTTPFlow) -> None:
-    inspection = flow.metadata.get(_RESPONSE_INSPECTION)
-    if isinstance(inspection, response_inspection.CooperativeResponseInspection):
+    inspection = _current_response_inspector(flow)
+    if inspection is not None:
         await inspection.drain()
 
 
 def abandon_response_inspection(flow: http.HTTPFlow) -> None:
-    inspection = flow.metadata.get(_RESPONSE_INSPECTION)
-    if isinstance(inspection, response_inspection.CooperativeResponseInspection):
+    inspection = _current_response_inspector(flow)
+    if inspection is not None:
         inspection.close()
 
 

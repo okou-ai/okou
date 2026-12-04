@@ -23,7 +23,7 @@ starts. Draft and selection include only actual input.
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Outer insets         | 20dp per side on phone, 24dp from 600dp window width. Bottom 14dp on phone, 16dp in two panes shared with Inbox's floating action. Calculate from the available bottom edge after system insets.                                                                                                                                                    |
 | Input interior       | 8dp start, 6dp end. Vertical 5dp per edge in one pane, 3dp in two. Text region has another 2dp start and 10dp end.                                                                                                                                                                                                                                  |
-| Single and multiline | Center a single line in at least 48dp or one line height plus 22dp, whichever is larger. Use 6dp vertical inset for multiple lines, whether wrapped or entered. Anchor expansion upward and scroll within the text area above its cap. A default single-line wide composer has 56dp outer height including border and action area.                  |
+| Single and multiline | Set the ordinary text region's minimum to the larger of 48dp or one line height plus 22dp. Center a single line within it. Give the text 6dp above and below as it grows beyond the minimum, whether wrapped or entered. Anchor expansion upward and scroll the text within its cap. A default single-line two-pane composer has 56dp outer height. |
 | Height cap           | At standard text size cap the text area at 30% of pre-IME window height, clamped to 48–160dp. Measure attachments and outer padding separately. Grow for larger text while preserving available content.                                                                                                                                            |
 | Actions              | `+` at the start uses the standard `IconButton` with 24dp supporting-color icon, 48dp target, and 8dp from the target's end to input text. Keep 6dp gaps for bottom action layout. End action is a Material 3 `FilledIconButton` with a 48dp touch area, 40dp circular visible container and 20dp send symbol. Use its enabled and disabled colors. |
 | Operation feedback   | Place composer-specific status above input with 8dp horizontal inset, 4dp gap and 14/20sp supporting text. Send progress belongs to the pending bubble. Attachments, queue and task failures use their own regions.                                                                                                                                 |
@@ -439,6 +439,10 @@ and gesture context and return once.
   keep one line and count entry across IME, then resize to 480dp and
   retain draft, cursor, upload and reading position. At 200% text in
   short landscape, exercise full-screen review with both actions reachable.
+- In ordinary mode, compare a single line, two entered lines, and two
+  wrapped lines at default and large text. Verify that the one-line field
+  keeps its height and that multiline growth uses 6dp above and below the
+  laid-out text. The lower edge and horizontal bounds follow the keyboard.
 - Open outside Project, existing Project, and pending-name destinations.
   Verify the label starts the chip for Outside Projects. For an existing
   Project or pending name, verify the plain folder or folder with a plus

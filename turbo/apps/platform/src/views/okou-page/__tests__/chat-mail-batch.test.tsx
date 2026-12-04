@@ -749,7 +749,7 @@ test("With MailBatchSend off the batch stays a portable plain link and legacy si
 });
 
 test.each(["batch", "detail"] as const)(
-  "A customer with a stored true override cannot load batch markdown or a direct %s URL",
+  "With batch mail off a customer sees plain batch links and cannot load a direct %s URL",
   async (view) => {
     const id = batchMailId(1);
     const url = batchMailUrl([id], "Private review");
@@ -771,7 +771,7 @@ test.each(["batch", "detail"] as const)(
       context,
       path: `${RUN_PATH}?${params.toString()}`,
       host: "app.okou.ai",
-      ...batchMailPageFixture(true, "customer-mail-user", "org_customer"),
+      ...batchMailPageFixture(false, "customer-mail-user", "org_customer"),
     });
 
     const transcript = await readyChat();

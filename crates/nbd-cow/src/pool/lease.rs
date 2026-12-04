@@ -62,6 +62,8 @@ impl DeviceAcquisition {
 /// This is intentionally move-only: releasing, discarding, or retiring the
 /// device must consume the lease, which owns the underlying `NbdDeviceClaim`.
 /// The copied device index is only diagnostic metadata, not pool authority.
+/// Dropping an acquired lease retires its claim as uncertain through the
+/// originating pool actor.
 pub struct DeviceLease {
     index: u32,
     claim: Option<NbdDeviceClaim>,

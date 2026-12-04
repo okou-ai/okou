@@ -14,6 +14,53 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1224.3](https://github.com/okou-ai/okou/compare/app-v0.1224.2...app-v0.1224.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **org-invite:** cap free invitations and remove their credit bonus ([#54140](https://github.com/okou-ai/okou/issues/54140)) ([7b360a1](https://github.com/okou-ai/okou/commit/7b360a1732a92eb7e7dad956370e8ac8b0ed7971))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.911.0
+    * @okouai/ui bumped to 1.25.3
+
+## [0.1224.2](https://github.com/okou-ai/okou/compare/app-v0.1224.1...app-v0.1224.2) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.0
+    * @okouai/connectors bumped to 3.30.0
+    * @okouai/core bumped to 8.910.1
+    * @okouai/ui bumped to 1.25.2
+
+## [0.1224.1](https://github.com/okou-ai/okou/compare/app-v0.1224.0...app-v0.1224.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* allow lab overrides for four beta switches ([#54134](https://github.com/okou-ai/okou/issues/54134)) ([bcbe280](https://github.com/okou-ai/okou/commit/bcbe2800bf0175a8a513c0c7c4924d4524b3ab81))
+
+
+### Refactoring
+
+* **platform:** add bucketed throttle command and replace chat event sync loop ([#54139](https://github.com/okou-ai/okou/issues/54139)) ([9b32023](https://github.com/okou-ai/okou/commit/9b32023e812b7444f83c26d3096a12f1fbe42e9e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.910.0
+    * @okouai/ui bumped to 1.25.1
+
 ## [0.1224.0](https://github.com/okou-ai/okou/compare/app-v0.1223.1...app-v0.1224.0) (2026-12-04)
 
 

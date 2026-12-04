@@ -321,16 +321,16 @@ function invite() {
 }
 
 describe("member invitations", () => {
-  it("billing-usage-pack-subscriptions-035 blocks member invitations and invitation purchases on a Limited Free workspace", async () => {
+  it("billing-usage-pack-subscriptions-035 invites a member to a Limited Free workspace without a Checkout session and blocks paid package purchases", async () => {
     const owner = bdd.user();
     await bdd.bootstrapLimitedFreeOnboarding(owner);
     context.mocks.clerk.organizations.createOrganizationInvitation.mockResolvedValue(
       { id: `orginv_${randomUUID()}` },
     );
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const expectedForbidden = {
+    const expectedPurchaseForbidden = {
       error: {
-        message: "Upgrade your workspace plan to invite members",
+        message: "Upgrade your workspace plan to purchase a member package",
         code: "FORBIDDEN",
       },
     };
@@ -340,7 +340,7 @@ describe("member invitations", () => {
         headers,
         body: { email: "limited-free-1@example.test", role: "member" },
       }),
-      [403],
+      [200],
     );
     const purchase = await accept(
       invite().previewPurchase({
@@ -362,12 +362,9 @@ describe("member invitations", () => {
       [403],
     );
 
-    expect(invited.body).toStrictEqual(expectedForbidden);
-    expect(purchase.body).toStrictEqual(expectedForbidden);
-    expect(confirmed.body).toStrictEqual(expectedForbidden);
-    expect(
-      context.mocks.clerk.organizations.createOrganizationInvitation,
-    ).not.toHaveBeenCalled();
+    expect(invited.body.message).toContain("limited-free-1@example.test");
+    expect(purchase.body).toStrictEqual(expectedPurchaseForbidden);
+    expect(confirmed.body).toStrictEqual(expectedPurchaseForbidden);
     expect(
       context.mocks.stripe.checkout.sessions.create,
     ).not.toHaveBeenCalled();

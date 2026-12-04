@@ -54,7 +54,6 @@ enum LeaseReturnOperation {
     CleanRelease,
     Discard,
     UncertainRetire,
-    DetachedUncertainRetire,
 }
 
 impl LeaseReturnOperation {
@@ -62,9 +61,7 @@ impl LeaseReturnOperation {
         match self {
             Self::CleanRelease => LeaseReturnAction::ReleaseClean,
             Self::Discard => LeaseReturnAction::Discard,
-            Self::UncertainRetire | Self::DetachedUncertainRetire => {
-                LeaseReturnAction::RetireUncertain
-            }
+            Self::UncertainRetire => LeaseReturnAction::RetireUncertain,
         }
     }
 
@@ -73,9 +70,6 @@ impl LeaseReturnOperation {
             Self::CleanRelease => "device lease missing claim before clean release",
             Self::Discard => "device lease missing claim before discard",
             Self::UncertainRetire => "device lease missing claim before uncertain retire",
-            Self::DetachedUncertainRetire => {
-                "device lease missing claim before detached uncertain retire"
-            }
         }
     }
 
@@ -84,9 +78,6 @@ impl LeaseReturnOperation {
             Self::CleanRelease => "device pool actor stopped before clean release",
             Self::Discard => "device pool actor stopped before discard",
             Self::UncertainRetire => "device pool actor stopped before uncertain retire",
-            Self::DetachedUncertainRetire => {
-                "device pool actor stopped before detached uncertain retire"
-            }
         }
     }
 }
@@ -252,10 +243,6 @@ impl DevicePoolHandle {
         {
             let _ = done_rx.await;
         }
-    }
-
-    pub(crate) fn retire_uncertain_detached(&self, lease: DeviceLease) {
-        let _ = self.enqueue_lease_return(lease, LeaseReturnOperation::DetachedUncertainRetire);
     }
 
     fn enqueue_lease_return(

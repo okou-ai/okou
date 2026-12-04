@@ -1,5 +1,6 @@
 import {
   boolean,
+  type infer as zInfer,
   literal,
   object,
   string,
@@ -33,6 +34,15 @@ export function artifactShareReferencePath(
     filename.toLowerCase().match(/\.[a-z0-9]{1,12}$/u)?.[0] ?? "";
   return `/artifacts/${hash}${extension}`;
 }
+
+const downloadFallbackFromSchema = zEnum([
+  "anonymous",
+  "401",
+  "403",
+  "404",
+  "download_restricted",
+]);
+export type DownloadFallbackFrom = zInfer<typeof downloadFallbackFromSchema>;
 
 const c = initContract();
 export const artifactReferencesContract = c.router({
@@ -113,6 +123,10 @@ export const artifactReferencesContract = c.router({
       reference: string().regex(
         /^(?:[a-f0-9]{32}|[a-z0-9]{10})(?:\.[a-z0-9]{1,12})?$/u,
       ),
+    }),
+    query: object({
+      // Diagnostic context only. Public access never depends on this value.
+      downloadFallbackFrom: downloadFallbackFromSchema.optional(),
     }),
     responses: {
       200: object({

@@ -546,7 +546,11 @@ internal fun MessageArtifactCard(
             Modifier.focusRequester(focus).onGloballyPositioned {
                 if (focus.requestFocus()) restoreFocus()
             }
-    Surface(shape = shape, border = BorderStroke(1.dp, colors.outlineVariant)) {
+    Surface(
+        Modifier.conversationFrame(),
+        shape = shape,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
         Row(
             Modifier.fillMaxWidth()
                 .focusProperties { canFocus = true }
@@ -1219,6 +1223,7 @@ private fun HistoryMarkdownTable(
                 else cellWidth
             }
         Surface(
+            Modifier.conversationFrame(),
             shape = RoundedCornerShape(12.dp),
             color = if (highlighted) colors.secondaryContainer else colors.background,
             contentColor = if (highlighted) colors.onSecondaryContainer else colors.onSurface,

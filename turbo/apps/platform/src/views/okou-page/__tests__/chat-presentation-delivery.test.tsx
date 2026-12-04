@@ -439,27 +439,26 @@ test.each([
   },
 );
 
-test.each([
-  { enabled: false, isStaff: true },
-  { enabled: true, isStaff: false },
-])(
-  "preserves ordinary suggestions with switch $enabled and staff access $isStaff",
-  async ({ enabled, isStaff }) => {
-    setMockFeatureSwitches({
-      [FeatureSwitchKey.PresentationDeliveryActions]: enabled,
-      [FeatureSwitchKey.FollowupPlaceholder]: false,
-    });
-    installRunChat({ chatEvents: firstTurn() });
-    mockGeneralFollowup();
-    await setupPage({
-      context,
-      path: RUN_PATH,
-      auth: isStaff ? staffAuth() : undefined,
-    });
-    await findButton("Create a handout");
-    expect(queryButton(labels[0])).toBeNull();
-  },
-);
+test("preserves ordinary suggestions when presentation delivery actions are off", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: false,
+    [FeatureSwitchKey.FollowupPlaceholder]: false,
+  });
+  installRunChat({ chatEvents: firstTurn() });
+  mockGeneralFollowup();
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  await findButton("Create a handout");
+  expect(queryButton(labels[0])).toBeNull();
+});
+
+test("offers presentation delivery actions to customers who opt in", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+  });
+  installRunChat({ chatEvents: firstTurn() });
+  await setupPage({ context, path: RUN_PATH });
+  await expect(findButton(labels[0])).resolves.toBeInTheDocument();
+});
 
 test("offers suggestions only after the PPTX response finishes", async () => {
   setMockFeatureSwitches({

@@ -26,7 +26,6 @@ import {
 import {
   action,
   billing,
-  findAction,
   setBilling,
   packages,
 } from "./workspace-billing-fixtures.ts";
@@ -85,9 +84,9 @@ function people(role: OrgRole = "admin") {
     },
   });
 }
-function directInvites() {
+function directInvites(tier: "pro" | "limited-free-1" = "pro") {
   setBilling(context, () => {
-    return billing("pro", { showUsagePack: false });
+    return billing(tier, { showUsagePack: false });
   });
 }
 async function inviteForm() {
@@ -126,47 +125,41 @@ test("org-members-tab-005 Opening People as a regular member lands on Preference
   expect(screen.queryByText("Usage pack")).toBeNull();
   expect(screen.queryByLabelText(/^Actions for /)).toBeNull();
 });
-test("org-members-tab-006 A paid workspace without usage packages can invite directly", async () => {
-  roster();
-  directInvites();
-  context.mocks.api(orgInviteContract.invite, ({ body, respond }) => {
-    roster("admin", {
-      pendingInvitations: [
-        pending,
-        {
-          ...pending,
-          id: "inv-new",
-          email: body.email,
-          role: body.role ?? "member",
-        },
-      ],
+test.each([
+  ["006", "pro"],
+  ["030", "limited-free-1"],
+] as const)(
+  "org-members-tab-%s A %s workspace without usage packages can invite directly",
+  async (_id, tier) => {
+    roster();
+    directInvites(tier);
+    context.mocks.api(orgInviteContract.invite, ({ body, respond }) => {
+      roster("admin", {
+        pendingInvitations: [
+          pending,
+          {
+            ...pending,
+            id: "inv-new",
+            email: body.email,
+            role: body.role ?? "member",
+          },
+        ],
+      });
+      return respond(200, { message: "Invited" });
     });
-    return respond(200, { message: "Invited" });
-  });
-  await people();
-  const form = await inviteForm();
-  const email = "legacy.invitee@example.com";
-  await fill(within(form).getByPlaceholderText("email@example.com"), email);
-  expect(within(form).queryByText(/member package/i)).toBeNull();
-  click(await action("Send invitation", form));
-  await expect(screen.findByText(email)).resolves.toBeInTheDocument();
-  await expect(
-    screen.findByText("Invitation sent to " + email),
-  ).resolves.toBeInTheDocument();
-  expect(screen.queryByText("Usage pack")).toBeNull();
-});
-test("org-members-tab-030 A limited-free workspace hides Add member while keeping roster actions", async () => {
-  roster();
-  setBilling(context, () => {
-    return billing("limited-free-1", { showUsagePack: false });
-  });
-  await people();
-  await expect(screen.findByText(alice.email)).resolves.toBeInTheDocument();
-  await expect(screen.findByText(pending.email)).resolves.toBeInTheDocument();
-  expect(findAction("Add member")).toBeUndefined();
-  const { menu } = await openActions(pending.email);
-  expect(within(menu).getByText("Revoke invitation")).toBeInTheDocument();
-});
+    await people();
+    const form = await inviteForm();
+    const email = "legacy.invitee@example.com";
+    await fill(within(form).getByPlaceholderText("email@example.com"), email);
+    expect(within(form).queryByText(/member package/i)).toBeNull();
+    click(await action("Send invitation", form));
+    await expect(screen.findByText(email)).resolves.toBeInTheDocument();
+    await expect(
+      screen.findByText("Invitation sent to " + email),
+    ).resolves.toBeInTheDocument();
+    expect(screen.queryByText("Usage pack")).toBeNull();
+  },
+);
 test.each([
   [
     "008",
@@ -190,6 +183,13 @@ test.each([
     "new@foundry.org",
   ],
   [
+    "031",
+    403,
+    "INVITATION_LIMIT_REACHED",
+    "You have used all 3 member invitation attempts on the free plan. Upgrade your workspace plan to invite more people.",
+    "new@foundry.org",
+  ],
+  [
     "028",
     429,
     "INVITATION_SEND_RATE_LIMITED",
@@ -200,7 +200,9 @@ test.each([
   "org-members-tab-%s Invitation failure %i %s preserves the recipient and retry",
   async (_id, status, code, message, email) => {
     roster();
-    directInvites();
+    directInvites(
+      code === "INVITATION_LIMIT_REACHED" ? "limited-free-1" : "pro",
+    );
     const sentry = context.mocks.sentry();
     initSentry();
     context.mocks.api(orgInviteContract.invite, ({ respond }) => {
@@ -222,6 +224,7 @@ test.each([
       });
     };
     const expectedReports =
+      code === "INVITATION_LIMIT_REACHED" ||
       code === "INVITEE_ALREADY_MEMBER" ||
       code === "INVITATION_SEND_RATE_LIMITED"
         ? []

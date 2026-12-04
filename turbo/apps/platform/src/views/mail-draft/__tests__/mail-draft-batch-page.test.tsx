@@ -206,7 +206,7 @@ test("With MailBatchSend disabled a direct batch link cannot expose review or se
   expect(mailbox.discards).toStrictEqual([]);
 });
 
-test("A customer with a stored true override cannot read a standalone batch URL", async () => {
+test("A customer who opts into batch mail can review a standalone batch URL", async () => {
   const id = batchMailId(1);
   const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
 
@@ -217,10 +217,9 @@ test("A customer with a stored true override cannot read a standalone batch URL"
     ...batchMailPageFixture(true, "customer-mail-user", "org_customer"),
   });
 
-  await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
-  expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-  expect(screen.queryByText("Proposal 1")).toBeNull();
-  expect(mailbox.reads).toStrictEqual([]);
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
+  expect(panel).toHaveAccessibleName("Private review");
   expect(mailbox.sends).toStrictEqual([]);
   expect(mailbox.discards).toStrictEqual([]);
 });

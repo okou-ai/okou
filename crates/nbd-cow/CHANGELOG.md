@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.36](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.35...nbd-cow-v0.5.36) (2026-12-04)
+
+
+### Refactoring
+
+* **nbd-cow:** use the lease owner for abandoned returns ([#54138](https://github.com/okou-ai/okou/issues/54138)) ([92b3262](https://github.com/okou-ai/okou/commit/92b3262f99346d0fd9b31c9b739f3cf039609220))
+
 ## [0.5.35](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.34...nbd-cow-v0.5.35) (2026-12-02)
 
 

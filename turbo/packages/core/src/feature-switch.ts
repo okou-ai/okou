@@ -57,7 +57,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Require a paid plan for image models in the highest price tier, except the default.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.IosChatImageStacks]: {
     maintainer: "yuma@okou.ai",
@@ -101,8 +100,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description:
       "Review an editable task from a private Marketing prefill link.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.RemoteDevices]: {
     maintainer: "liangyou@okou.ai",
@@ -110,24 +108,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.EmailIntegration]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Email Okou and continue each email conversation in its own chat.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    enabledEmailHashes: [
-      fnv1a("yuma@vm0.ai"),
-      fnv1a("qa-signup-20261112-21e53024@okou.io"),
-    ],
-  },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
     description: "Review and send multiple email drafts in one card.",
     enabled: false,
     enabledUserHashes: ["032a75d8"],
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.PresentationDeliveryActions]: {
     maintainer: "bingjie@okou.ai",
@@ -135,7 +121,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show follow-up actions on delivered PowerPoint presentations.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.PresentationSlideCountPaywall]: {
     maintainer: "bingjie@okou.ai",
@@ -143,7 +128,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Require an upgrade for free workspaces to generate presentations longer than 12 slides.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.DailyCheckins]: {
     maintainer: "yuma@okou.ai",
@@ -205,13 +189,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "lancy@okou.ai",
     description:
       "Use interactive shells on an authorized computer with local opt-in.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ArtifactSharingRoles]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Share editable artifact originals with invited people, a workspace, or anyone with the link.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -286,18 +263,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
-  },
-  [FeatureSwitchKey.GiftRedemptionPage]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Redeem an Atom gift for a selected workspace on the standalone gift page.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.UsagePackGiftCodes]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Redeem a standalone member usage pack without changing the workspace plan.",
-    enabled: true,
   },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
@@ -428,6 +393,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Try the official Google Drive file picker without importing files.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
 };
 

@@ -678,9 +678,7 @@ def _reject_encoded_response(
     flow: http.HTTPFlow,
     state: _FlowState,
 ) -> None:
-    _set_not_stored(flow, state, "response_encoding")
-    state.finalized = True
-    _release_flow_capacity(state)
+    _bypass_response(flow, state, "response_encoding")
     flow.response = http.Response.make(
         _HTTP_STATUS_BAD_GATEWAY,
         b"",

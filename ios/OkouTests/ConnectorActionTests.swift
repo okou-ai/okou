@@ -109,7 +109,7 @@ final class ConnectorActionTests: XCTestCase {
       let path = request.url!.path
       let inputPath = "/api/chat-threads/\(FixtureData.threadID)/inputs"
       if path == "/api/connector-account-access/\(FixtureData.accountID)/approve" {
-        XCTAssertEqual(method, "POST")
+        guard method == "POST" else { throw URLError(.unsupportedURL) }
         struct Body: Decodable { let target: ChatConnectorTarget }
         let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
         XCTAssertEqual(body.target, .builtin("slack"))
@@ -119,6 +119,7 @@ final class ConnectorActionTests: XCTestCase {
           body: "{\"connectionId\":\"\(FixtureData.accountID)\",\"enabled\":true}")
       }
       if path == "/api/connector-account-access/policies" {
+        guard method == "GET" else { throw URLError(.unsupportedURL) }
         let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
         XCTAssertEqual(query?.first { $0.name == "connectorSlug" }?.value, "slack")
         XCTAssertNil(query?.first { $0.name == "threadId" })
@@ -127,6 +128,7 @@ final class ConnectorActionTests: XCTestCase {
           body: "[{\"connectionId\":\"\(FixtureData.accountID)\",\"enabled\":\(enabled)}]")
       }
       if path == "\(inputPath)/\(FixtureData.attemptID)/status" {
+        guard method == "GET" else { throw URLError(.unsupportedURL) }
         let sent = callbacks.withLock { $0 > 0 }
         let input =
           sent
@@ -138,6 +140,7 @@ final class ConnectorActionTests: XCTestCase {
             """)
       }
       if request.url!.path == "/api/chat/events" {
+        guard method == "POST" else { throw URLError(.unsupportedURL) }
         XCTAssertTrue(allowed.withLock { $0 })
         let event = try XCTUnwrap(
           JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])

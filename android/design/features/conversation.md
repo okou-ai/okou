@@ -10,7 +10,9 @@ and eligible Share conversation before the divider and management actions.
 The [queue and stop layout](composer.md#send-and-queue) owns the other end slots.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
-phones and 32dp at 600dp window width, with 20dp between messages.
+phones and 32dp at 600dp window width. Start the first item 24dp below
+the top of the transcript, including when it is a queued activity group.
+Use 20dp between ordinary messages. Keep a short transcript top-aligned.
 Render user content in end-aligned `SurfaceContainerHigh` bubbles with 16dp
 corners, up to 85% of the column width, with 16dp horizontal / 8dp vertical
 padding. Use the full available text
@@ -204,10 +206,22 @@ Center icon, status and action vertically. Use a supporting-color clock
 for queue and the [running pulse](inbox.md#running-pulse) at base phase
 for active work. Pause animation outside the foreground and viewport.
 
+At the end of a full transcript, keep 24dp from the last visible activity,
+stopped status, failure or confirmation card border, or completion footer
+to the input frame. Measure from the bottom of the visible artwork, text,
+or outer border. The row can include some of that space below its visible
+content. Keep the whole inline Stop target in the row and continue to move
+the action to the toolbar when the inline target is clipped or covered.
+Reserve the final clearance with the transcript's stable end item and keep
+the reading position relative to its existing 16dp reference. When
+feedback occupies the bottom lane, reserve its measured height as before.
+
 Use `stop_circle` at 20dp in a circular 48 × 48dp target with default
-ripple. Tint the inline glyph with the same `OnSurfaceVariant` as the
-activity text. Use the default Material 3 `IconButton` foreground in
-the app bar. The accessible name is `Stop task`.
+ripple. Tint the inline glyph with the active theme's `OnSurface` at 60%
+opacity, matching the [Okou completion mark](#completion-and-follow-ups).
+Use this tint for both the enabled icon and the glyph retained in the
+row when the app bar owns the action. Use the default Material 3
+`IconButton` foreground in the app bar. The accessible name is `Stop task`.
 Let inline Stop scroll and clip with the message. If its full touch
 area is out of view or occluded, use the app bar Stop in the same message
 scope and transfer keyboard access to the usable target. Remove the
@@ -257,8 +271,12 @@ while a second reply turns a static row into an expandable one.
 
 Keep the reply header and its overflow menu.
 
-Center the finish row after the final reply and results, 14dp below the
-preceding item. From start to end, show a short line, the official 16dp
+Center the finish row after the final reply and results. At default text
+size, target 24dp from the last line's visible text or the last frame's
+outer edge to the visible finish group. Use a 14dp layout gap after text
+and 20dp after an outlined code, table, image, or artifact frame. Text
+leading can change the apparent gap at larger sizes. From start to end,
+show a short line, the official 16dp
 four-petal Okou mark, the normal completion event's local date and time,
 and a second short line. Use 18dp × 1dp `OutlineVariant` lines, 9dp gaps,
 and a minimum row height of 24dp. Render the decorative mark in
@@ -287,14 +305,10 @@ Ellipsize after two lines and expose the full suggestion to accessibility.
 Keep 8dp of space between the bottom of the last visible footer element and
 the end of the footer. Measure from the finish group when it stands alone
 and from the chip outline when a suggestion appears. Count the chip's lower
-touch-target inset toward that space. Keep transcript bottom padding fixed
-at 12dp so changes to the final row preserve the reading anchor. Use the
-transcript's end spacer to retain 16dp of total clearance when the last row
-is a different type and no feedback banner is visible. With the composer
-inset, the completion footer has 24dp of visible clearance at the end of a
-long transcript. Verify the three visible gaps around the finish group and
-chip at default scale. Text leading may affect the visible edge of the
-preceding reply at other font sizes.
+touch-target inset toward that space. The transcript end item and composer
+inset supply the remaining 16dp of visible clearance when the footer is at
+the end of a full transcript. Verify the three visible gaps around the
+finish group and chip at default scale.
 
 On tap, append the full suggestion to the draft on a new line when needed,
 or select an existing complete-line match. Preserve attachments and
@@ -703,6 +717,12 @@ Show ordinary first-page, top bar, and paging feedback. Preview failure
 belongs in the preview. Show full empty only when every section is
 confirmed empty, and `No artifacts yet` when only the artifact section is
 empty. Remove affected records on revocation.
+When a section refresh fails with confirmed results, including an empty
+result or one confirmed Related Chats direction, keep its content in place.
+Use the Resources Snackbar to announce these failures in completion order.
+Dismiss the displayed notice when the list leaves. Announce a still-current
+failure that arrives while covered when the list returns. Keep first-read
+failures and access-loss feedback in their own sections.
 
 Use up to 768dp width, 16dp sides, 13/20sp headings and 16dp group
 spacing. Use shared Material 3 `ListItem` with a 40dp leading area
@@ -729,8 +749,17 @@ are reached through Find.
   pending confirmation, completed, stopped and failed. Scroll Stop
   partially offscreen and then back. Exercise fixed status geometry,
   terminal identity before first reply, and late suggestions.
-- In light and dark appearance, verify the enabled inline Stop glyph
-  and its activity text share the active palette's `OnSurfaceVariant`.
+- Verify the 24dp clearance before the composer at the end of a full
+  transcript in all available activity and terminal states, at default
+  and large text. Compare a short queued-only transcript with a short
+  conversation containing a message. Verify completion after text and
+  framed content with zero, single-line, and multiline suggestions.
+  Check that late completion and suggestions preserve older reading
+  positions and that Snackbar and IME insets keep the last action reachable.
+- In light and dark appearance, verify the enabled and retained inline
+  Stop glyphs match the Okou completion mark at 60% `OnSurface` opacity.
+  Check that activity text uses `OnSurfaceVariant` and the app bar Stop
+  uses the default Material 3 `IconButton` foreground during handoff.
 - Verify categorized recovery, unsafe automatic re-execution avoided
   on an unknown external result, and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
@@ -748,3 +777,8 @@ are reached through Find.
   past the previous viewport. Repeat with the refresh completing
   after Back, with the opening row removed, and with a manual focus
   move while a refresh is pending.
+- Fail refreshes with cached workflows and confirmed empty or partial
+  Related Chats. Verify the Snackbar order and retained content.
+  Cover the list with a preview, fail another section, and verify that
+  Back announces only current, undisplayed feedback. Refresh successfully
+  to clear the notice.

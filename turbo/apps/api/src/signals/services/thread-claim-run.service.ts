@@ -1077,14 +1077,6 @@ export function createThreadClaimRunObjects(
   );
   const emailPromptMaterial$ = computed(
     async (get): Promise<QueuedLaunchMaterial> => {
-      if (
-        !isFeatureEnabled(
-          FeatureSwitchKey.EmailIntegration,
-          await get(bootstrap.featureSwitches$),
-        )
-      ) {
-        throw new QueuedPromptLaunchUnavailableError();
-      }
       const context = await get(threadContext.emailContext$);
       if (!context) {
         throw new QueuedPromptLaunchUnavailableError();

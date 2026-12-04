@@ -46,6 +46,7 @@ final class DesktopModel: ObservableObject {
   ])
   @Published var runtime = RuntimeState()
   @Published var error: String?
+  private var permissionRefreshError: String?
   @Published var busy = false
   @Published var developerToolsAvailable = false
   @Published var developerToolsEnabled = false
@@ -371,7 +372,15 @@ final class DesktopModel: ObservableObject {
   }
   func refreshPermissions() async throws {
     guard !runtime.busy else { return }
-    guard var value = try await executor.permissions() else { return }
+    let refreshed: JSONValue?
+    do { refreshed = try await executor.permissions() } catch {
+      permissionRefreshError = error.localizedDescription
+      throw error
+    }
+    guard var value = refreshed else { return }
+    // A successful refresh retires the banner left by an earlier refresh failure only.
+    if let failed = permissionRefreshError, self.error == failed { self.error = nil }
+    permissionRefreshError = nil
     // macOS cannot inspect browser Automation without probing it. Retain the
     // latest explicit probe for the same UI and heartbeat permission state.
     value["automation"] = .object(browserPermissions)

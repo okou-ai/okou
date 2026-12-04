@@ -151,6 +151,7 @@ internal fun conversationRunControls(
 }
 
 internal val ConversationStopTouchSize = 48.dp
+internal val ConversationStopGlyphSize = 20.dp
 
 internal class ConversationStopPlacement {
     var inline by mutableStateOf(false)
@@ -232,7 +233,8 @@ internal fun ConversationStopButton(
         return
     }
     val colors = IconButtonDefaults.iconButtonColors()
-    val tint = if (inline) MaterialTheme.colorScheme.onSurfaceVariant else colors.contentColor
+    val tint =
+        if (inline) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else colors.contentColor
     if (inline && !placement.inline) {
         // Keep the glyph in the scrolling row while the toolbar owns the usable action.
         Box(Modifier.size(ConversationStopTouchSize), contentAlignment = Alignment.Center) {
@@ -265,5 +267,10 @@ internal fun ConversationStopButton(
 
 @Composable
 private fun StopGlyph(tint: Color) {
-    Icon(painterResource(R.drawable.ic_stop_circle), null, Modifier.size(20.dp), tint)
+    Icon(
+        painterResource(R.drawable.ic_stop_circle),
+        null,
+        Modifier.size(ConversationStopGlyphSize),
+        tint,
+    )
 }

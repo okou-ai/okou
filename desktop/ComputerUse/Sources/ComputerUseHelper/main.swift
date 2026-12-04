@@ -30,7 +30,6 @@ struct ChildSource: Sendable {
 }
 
 let limits = SnapshotLimits()
-let commandTimeoutPolicy = CommandTimeoutPolicy.computerUse
 
 final class AccessibilityReadContext: @unchecked Sendable {
     private let lock = NSLock()
@@ -5211,7 +5210,7 @@ func runStdioSession() {
                     ?? ((request["payload"] as? [String: Any])?["kind"] as? String)
                 var response = commandExecutor.execute(
                     kind: kind,
-                    timeoutPolicy: commandTimeoutPolicy
+                    timeoutPolicy: CommandTimeoutPolicy.forCommand(kind: kind)
                 ) {
                     responseObject(for: request, session: session)
                 }

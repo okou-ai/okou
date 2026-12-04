@@ -506,22 +506,6 @@ describe("Unified artifact access API", () => {
     expect(readOrg.body.visibility).toBe("organization");
 
     await accept(
-      accessClient.updateVisibility({
-        headers,
-        params: { artifactId },
-        body: { visibility: "public" },
-      }),
-      [200],
-    );
-
-    const readPublic = await accept(
-      accessClient.getVisibility({ headers, params: { artifactId } }),
-      [200],
-    );
-    expect(readPublic.body.visibility).toBe("public");
-    expect(readPublic.body.shareUrl).toBeTruthy();
-
-    await accept(
       accessClient.addShare({
         headers,
         params: { artifactId },
@@ -551,6 +535,22 @@ describe("Unified artifact access API", () => {
       [200],
     );
     expect(sharesAfterRemove.body.shares).toStrictEqual([]);
+
+    await accept(
+      accessClient.updateVisibility({
+        headers,
+        params: { artifactId },
+        body: { visibility: "public" },
+      }),
+      [200],
+    );
+
+    const readPublic = await accept(
+      accessClient.getVisibility({ headers, params: { artifactId } }),
+      [200],
+    );
+    expect(readPublic.body.visibility).toBe("public");
+    expect(readPublic.body.shareUrl).toBeTruthy();
     await flushWaitUntilForTest();
   });
 

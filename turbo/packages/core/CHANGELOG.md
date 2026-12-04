@@ -1,5 +1,39 @@
 # Changelog
 
+## [8.911.0](https://github.com/okou-ai/okou/compare/core-v8.910.1...core-v8.911.0) (2026-12-04)
+
+
+### Features
+
+* enable private marketing prefill review for all browser users ([#54151](https://github.com/okou-ai/okou/issues/54151)) ([36078a7](https://github.com/okou-ai/okou/commit/36078a7df0088bf9dc8521685038a4c1437a76fe))
+* expose the free image quota switch in lab beta ([#54145](https://github.com/okou-ai/okou/issues/54145)) ([ae29220](https://github.com/okou-ai/okou/commit/ae29220c2e70f5f6a075914b097c4a07f61ef561))
+
+## [8.910.1](https://github.com/okou-ai/okou/compare/core-v8.910.0...core-v8.910.1) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.0
+
+## [8.910.0](https://github.com/okou-ai/okou/compare/core-v8.909.0...core-v8.910.0) (2026-12-04)
+
+
+### Features
+
+* **app:** enable google drive picker for staff workspaces ([#54136](https://github.com/okou-ai/okou/issues/54136)) ([ee85e9c](https://github.com/okou-ai/okou/commit/ee85e9c8cc602ccbb6d068c45bbc8f57278f0448))
+
+
+### Bug Fixes
+
+* allow lab overrides for four beta switches ([#54134](https://github.com/okou-ai/okou/issues/54134)) ([bcbe280](https://github.com/okou-ai/okou/commit/bcbe2800bf0175a8a513c0c7c4924d4524b3ab81))
+
+
+### Refactoring
+
+* **billing:** retire the gift redemption feature switches ([#54142](https://github.com/okou-ai/okou/issues/54142)) ([ec12d75](https://github.com/okou-ai/okou/commit/ec12d75f965a30b8eda88f1ce71e9bd6e35dfdeb))
+
 ## [8.909.0](https://github.com/okou-ai/okou/compare/core-v8.908.0...core-v8.909.0) (2026-12-04)
 
 

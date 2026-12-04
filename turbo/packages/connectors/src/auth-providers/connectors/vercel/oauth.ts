@@ -1,8 +1,14 @@
-import { object, string } from "zod";
+import { array, number, object, string } from "zod";
 
-import type { ConnectorAuthCodeGrantConfig } from "@okouai/connectors/connector-config";
-import { throwOAuthError } from "../../oauth/error";
+import {
+  OAuthProviderHttpError,
+  standardOAuthErrorCode,
+  throwOAuthError,
+} from "../../oauth/error";
+import { ProviderResponseError } from "../../provider-error";
 
+const VERCEL_RESOLVE_URL =
+  "https://api.vercel.com/v1/integrations/configuration/resolve";
 const VERCEL_TOKEN_URL = "https://api.vercel.com/v2/oauth/access_token";
 
 interface VercelUserInfo {
@@ -13,10 +19,17 @@ interface VercelUserInfo {
 
 interface VercelTokenResult {
   accessToken: string;
-  teamId: string | null;
   installationId: string | null;
-  userInfo: VercelUserInfo;
 }
+
+const installationIdSchema = string().startsWith("icfg_").min(6);
+const installationTokenSchema = object({
+  access_token: string().min(1),
+  expires_in: number().int().positive().max(3600),
+  installation_id: installationIdSchema,
+  team_id: string().min(1).nullable(),
+  scope: string().optional(),
+});
 
 /**
  * Build Vercel Integration OAuth authorization URL.
@@ -40,7 +53,6 @@ export function buildVercelAuthorizationUrl(
  * Exchange authorization code for access token via Vercel Integration OAuth.
  */
 export async function exchangeVercelCode(
-  authCodeGrant: ConnectorAuthCodeGrantConfig,
   clientId: string,
   clientSecret: string,
   code: string,
@@ -66,7 +78,6 @@ export async function exchangeVercelCode(
   const data = object({
     access_token: string().optional(),
     token_type: string().optional(),
-    team_id: string().nullable().optional(),
     installation_id: string().nullable().optional(),
     error: string().optional(),
     error_description: string().optional(),
@@ -80,20 +91,151 @@ export async function exchangeVercelCode(
     throw new Error("No access token in Vercel response");
   }
 
-  const userInfo = await fetchVercelUserInfo(data.access_token);
-
   return {
     accessToken: data.access_token,
-    teamId: data.team_id ?? null,
     installationId: data.installation_id ?? null,
-    userInfo,
   };
+}
+
+export async function requestVercelInstallationToken(
+  args: {
+    readonly clientId: string;
+    readonly clientSecret: string;
+    readonly installationId: string | null;
+  },
+  signal?: AbortSignal,
+): Promise<{
+  accessToken: string;
+  expiresIn: number;
+  teamId: string | null;
+  scope?: string;
+}> {
+  const installationId = installationIdSchema.safeParse(args.installationId);
+  if (!installationId.success) {
+    throw new ProviderResponseError(
+      "Missing or invalid Vercel installation ID",
+    );
+  }
+
+  const response = await fetch(VERCEL_TOKEN_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      client_id: args.clientId,
+      client_secret: args.clientSecret,
+      grant_type: "client_credentials",
+      installation_id: installationId.data,
+    }),
+    redirect: "error",
+    ...(signal ? { signal } : {}),
+  });
+  const payload: unknown = await response.json().catch(() => {
+    signal?.throwIfAborted();
+    return undefined;
+  });
+  if (!response.ok) {
+    const failure = object({
+      code: string().optional(),
+      error: string().optional(),
+    }).safeParse(payload);
+    throw new OAuthProviderHttpError(
+      `Vercel installation token request failed: ${response.status}`,
+      response.status,
+      standardOAuthErrorCode(failure.data?.code ?? failure.data?.error),
+    );
+  }
+
+  const token = installationTokenSchema.safeParse(payload);
+  if (!token.success || token.data.installation_id !== installationId.data) {
+    throw new ProviderResponseError(
+      "Invalid Vercel installation token response",
+    );
+  }
+  return {
+    accessToken: token.data.access_token,
+    expiresIn: token.data.expires_in,
+    teamId: token.data.team_id,
+    ...(token.data.scope === undefined ? {} : { scope: token.data.scope }),
+  };
+}
+
+export async function verifyVercelLegacyInstallation(
+  args: {
+    readonly clientId: string;
+    readonly clientSecret: string;
+    readonly legacyAccessToken: string;
+  },
+  signal: AbortSignal,
+) {
+  const response = await fetch(VERCEL_RESOLVE_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${args.legacyAccessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      client_id: args.clientId,
+      client_secret: args.clientSecret,
+    }),
+    redirect: "error",
+    signal,
+  });
+  if (!response.ok) {
+    throw new OAuthProviderHttpError(
+      `Vercel installation lookup failed: ${response.status}`,
+      response.status,
+    );
+  }
+
+  const resolved = object({ installationId: installationIdSchema }).safeParse(
+    await response.json(),
+  );
+  if (!resolved.success) {
+    throw new ProviderResponseError(
+      "Invalid Vercel installation lookup response",
+    );
+  }
+  const { installationId } = resolved.data;
+  const token = await requestVercelInstallationToken(
+    {
+      clientId: args.clientId,
+      clientSecret: args.clientSecret,
+      installationId,
+    },
+    signal,
+  );
+
+  const url = new URL("https://api.vercel.com/v10/projects");
+  url.searchParams.set("limit", "1");
+  if (token.teamId !== null) {
+    url.searchParams.set("teamId", token.teamId);
+  }
+  const verification = await fetch(url, {
+    headers: { Authorization: `Bearer ${token.accessToken}` },
+    redirect: "error",
+    signal,
+  });
+  if (!verification.ok) {
+    throw new OAuthProviderHttpError(
+      `Vercel project read failed: ${verification.status}`,
+      verification.status,
+    );
+  }
+  const projects = object({
+    projects: array(object({ id: string() })),
+  }).safeParse(await verification.json());
+  if (!projects.success) {
+    throw new ProviderResponseError("Invalid Vercel project list response");
+  }
+  return { ...token, installationId };
 }
 
 /**
  * Fetch the authenticated Vercel user's profile via the REST API.
  */
-async function fetchVercelUserInfo(
+export async function fetchVercelUserInfo(
   accessToken: string,
 ): Promise<VercelUserInfo> {
   const response = await fetch("https://api.vercel.com/v2/user", {

@@ -5,6 +5,7 @@ import { logger } from "../../lib/log";
 import { usageUnderbillingFields } from "../usage-underbilling";
 import type { CreditLowBalanceAlertArgs } from "./credit-low-balance-threshold";
 import { findUsagePricing, usagePricingByKey } from "./built-in-route-pricing";
+import { isPlatformPaidPolicy } from "./platform-paid-run.service";
 
 const L = logger("CreditUsage");
 
@@ -87,8 +88,10 @@ export function priceUsageEvents(
         );
       }
       if (reportErrors) {
-        L.error("Missing usage_pricing — charged zero", {
-          ...usageUnderbillingFields("missing_pricing", "confirmed"),
+        L.error("Missing usage_pricing — priced at zero credits", {
+          ...(record.quantity > 0 &&
+            !isPlatformPaidPolicy(record.creditChargePolicy) &&
+            usageUnderbillingFields("missing_pricing", "confirmed")),
           orgId,
           runId: record.runId,
           idempotencyKey: record.idempotencyKey,
@@ -109,8 +112,10 @@ export function priceUsageEvents(
 
     const { pricing, exact } = lookup;
     if (!exact && reportErrors) {
-      L.error("Missing usage_pricing — billed at fallback rate", {
-        ...usageUnderbillingFields("fallback_pricing", "confirmed"),
+      L.error("Missing usage_pricing — using fallback rate", {
+        ...(record.quantity > 0 &&
+          !isPlatformPaidPolicy(record.creditChargePolicy) &&
+          usageUnderbillingFields("fallback_pricing", "risk")),
         orgId,
         runId: record.runId,
         idempotencyKey: record.idempotencyKey,

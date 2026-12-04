@@ -4,6 +4,7 @@ import { onRef, waitForToken } from "../utils.ts";
 import {
   agentSuggestionListItems$,
   forYouVisitSnapshot$,
+  recordActiveSuggestionImpression$,
   settledFeedOrder$,
   suggestionDirectionItemId$,
 } from "./agent-suggestion-session.ts";
@@ -184,6 +185,7 @@ export const browseForYou$ = command(
     );
     // Preserve the visit snapshot and native modifier-key navigation.
     set(updateSearchParams$, new URLSearchParams({ suggestion: id }));
+    set(recordActiveSuggestionImpression$);
   },
 );
 

@@ -46,6 +46,9 @@ function featureSwitchResponseBody(params: {
         userId: params.userId,
         overrides: switches,
       }),
+      // Already-open gift pages check this field before submitting a code.
+      // Remove once those unversioned clients and their rollback builds retire.
+      giftRedemptionPage: true,
       // Installed CLI builds require this field before calling the domain API.
       // Remove after those Runner builds drain and leave the rollback window.
       hostedSiteCustomDomains: true,
@@ -56,6 +59,9 @@ function featureSwitchResponseBody(params: {
       // Older App builds use this field to show the format preference. Remove
       // once the App floor excludes builds that still read it (#53169).
       presentationOutputFormat: true,
+      // Older web apps read this to show the Email card and resume signed links.
+      // Remove once the App floor and rollback builds exclude those readers (#54161).
+      emailIntegration: true,
     },
   };
 }

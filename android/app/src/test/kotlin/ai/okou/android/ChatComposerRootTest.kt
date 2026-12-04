@@ -53,6 +53,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -829,6 +830,40 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             editor[SemanticsProperties.EditableText].text,
         )
         compose.onNodeWithContentDescription("Send").assertIsDisplayed().assertIsEnabled()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun ordinaryComposerKeepsSingleLineHeightAndPadsMultilineGrowth() {
+        val app = compose.activity.application as ComposerRootApplication
+        app.contextGate.countDown()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        captureOwners()
+        val editor = hasTestTag("message_input") and isEnabled()
+        compose.waitUntilExactlyOneExists(editor, 10_000)
+        val input = compose.onNode(editor)
+        val card = compose.onNodeWithTag("chat_input_card")
+
+        input.performTextReplacement("First line")
+        val single = card.getUnclippedBoundsInRoot()
+        assertEquals(58.dp, single.bottom - single.top)
+
+        for (draft in
+            listOf("First line\nSecond line", "The message wraps onto a second visible line.")) {
+            input.performTextReplacement(draft)
+            val layouts = mutableListOf<TextLayoutResult>()
+            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val text = layouts.single()
+            assertEquals(draft, text.layoutInput.text.text)
+            assertEquals(draft, 2, text.lineCount)
+            val expected = with(compose.density) { text.size.height.toDp() } + 12.dp + 10.dp
+            val grown = card.getUnclippedBoundsInRoot()
+            assertEquals(expected.value, (grown.bottom - grown.top).value, 1f)
+            assertEquals(single.bottom, grown.bottom)
+            assertEquals(single.left, grown.left)
+            assertEquals(single.right, grown.right)
+        }
     }
 
     @Test

@@ -43,6 +43,7 @@ interface ConnectorAuthProviderMethodRegistration {
   readonly connectorSlug: string;
   readonly authMethodId: string;
   readonly contract: ConnectorAuthProviderMethodContract;
+  readonly legacyContract?: ConnectorAuthProviderMethodContract;
 }
 
 // This is Okou's executable compatibility contract, not connector catalog data.
@@ -2060,7 +2061,9 @@ export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
   {
     connectorSlug: "vercel",
     authMethodId: "oauth",
-    contract: {
+    // Accept the old catalog during the API rollout. Remove when only v2 is
+    // active or supported for rollback. See #53400.
+    legacyContract: {
       client: {
         kind: "static-confidential-env",
         clientIdEnv: "VERCEL_OAUTH_CLIENT_ID",
@@ -2076,6 +2079,29 @@ export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
         kind: "static",
         inputNames: [],
         outputNames: [],
+        platformSecrets: [],
+      },
+      revoke: {
+        kind: "none",
+        inputNames: [],
+      },
+    },
+    contract: {
+      client: {
+        kind: "static-confidential-env",
+        clientIdEnv: "VERCEL_OAUTH_CLIENT_ID",
+        clientSecretEnv: "VERCEL_OAUTH_CLIENT_SECRET",
+      },
+      grant: {
+        kind: "auth-code",
+        callbackOrigin: "web",
+        outputNames: ["accessToken", "installationId"],
+        startOptionNames: [],
+      },
+      access: {
+        kind: "refresh-token",
+        inputNames: ["installationId"],
+        outputNames: ["accessToken"],
         platformSecrets: [],
       },
       revoke: {
@@ -2416,17 +2442,33 @@ export type ConnectorAuthProviderClientIdentityFor<
   ConnectorAuthProviderClientConfigFor<ConnectorSlug, AuthMethodId>
 >;
 
+type ProviderGrantOutputValues<Contract> =
+  Contract extends ConnectorAuthProviderMethodContract
+    ? Readonly<
+        Record<
+          Contract["grant"]["outputNames"][number],
+          string | null | undefined
+        >
+      >
+    : never;
+
+type LegacyProviderContract<Registration> = Registration extends {
+  readonly legacyContract: infer Contract;
+}
+  ? Contract
+  : never;
+
 export type ConnectorAuthProviderGrantOutputValuesFor<
   ConnectorSlug extends ConnectorAuthProviderConnectorSlug,
   AuthMethodId extends ConnectorAuthProviderAuthMethodId<ConnectorSlug>,
-> = Readonly<
-  Record<
-    ConnectorAuthProviderMethodRegistrationFor<
+> = ProviderGrantOutputValues<
+  | ConnectorAuthProviderMethodRegistrationFor<
       ConnectorSlug,
       AuthMethodId
-    >["contract"]["grant"]["outputNames"][number],
-    string | null | undefined
-  >
+    >["contract"]
+  | LegacyProviderContract<
+      ConnectorAuthProviderMethodRegistrationFor<ConnectorSlug, AuthMethodId>
+    >
 >;
 
 export type ConnectorAuthProviderRefreshInputValuesFor<

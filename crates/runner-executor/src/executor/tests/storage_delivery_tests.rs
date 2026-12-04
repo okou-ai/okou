@@ -63,21 +63,24 @@ impl DeliveryFixture {
             let url = format!("{prefix}{}", "x".repeat(url_bytes - prefix.len()));
             let archive_dir = config.home.storage_cache_dir(&name, &version);
             std::fs::create_dir_all(&archive_dir).unwrap();
-            std::fs::write(archive_dir.join("archive.tar.gz"), &archive).unwrap();
+            if index >= ready {
+                std::fs::write(archive_dir.join("archive.tar.gz"), &archive).unwrap();
+            }
             drop(
                 runner_host::lock::open_lock_file(&config.home.storage_lock(&name, &version))
                     .unwrap(),
             );
-            if index < ready {
-                config
-                    .decoded_cache
-                    .warm_from_archive(&name, &version)
-                    .await
-                    .unwrap();
-                // Real delivery below validates readiness after archive retirement.
-                std::fs::remove_file(archive_dir.join("archive.tar.gz")).unwrap();
-            }
             storages.push(api_storage(&name, mount.to_str().unwrap(), &version, &url));
+        }
+        if ready != 0 {
+            let entries = storages
+                .iter()
+                .take(ready)
+                .map(|entry| (entry.name.as_str(), entry.vas_version_id.as_str()));
+            config
+                .decoded_cache
+                .seed_decoded_archive_fixture(&archive, entries)
+                .unwrap();
         }
         Self {
             root,

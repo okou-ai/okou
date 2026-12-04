@@ -20,7 +20,6 @@ import {
 } from "@okouai/api-contracts/contracts/integrations-email";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { Webhook } from "svix";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -35,7 +34,6 @@ import {
 import { env, mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { createUniqueEmailSignupAddressFixture } from "../../../test-fixtures/email-signup-identity";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
@@ -65,7 +63,6 @@ import {
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { ClerkUserNotFoundTestError } from "./helpers/clerk-users";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 import {
   generatedStripeSubscriptionId,
@@ -74,6 +71,10 @@ import {
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
+
+function createUniqueEmailSignupAddressFixture(): string {
+  return `signup-${randomUUID()}@example.test`;
+}
 
 const AUTH_HEADERS = Object.freeze({ authorization: "Bearer clerk-session" });
 const EMAIL_CHANNEL_ADDRESS = "okou@okou.io";
@@ -549,23 +550,14 @@ function createEmailHarness() {
         ? createUniqueEmailSignupAddressFixture()
         : `admin-${randomUUID()}@workspace.test`);
     addDirectoryUser({ id: userId, email, orgIds: [orgId] });
-    await Promise.all([
-      postSubscriptionInvoicePaid(context.signal, {
-        orgId,
-        userId,
-        tier: "pro",
-        customerId: apiTestStripeCustomerId(orgId),
-        subscriptionId: generatedStripeSubscriptionId(),
-        currentPeriodEnd: new Date(realWallNow + 30 * 24 * 60 * 60 * 1000),
-      }),
-      options.enableEmailSwitch !== false && !options.useRolloutAddress
-        ? updateFeatureSwitchesForUser(
-            context,
-            { userId, orgId, orgRole: "org:admin" },
-            { [FeatureSwitchKey.EmailIntegration]: true },
-          )
-        : Promise.resolve(),
-    ]);
+    await postSubscriptionInvoicePaid(context.signal, {
+      orgId,
+      userId,
+      tier: "pro",
+      customerId: apiTestStripeCustomerId(orgId),
+      subscriptionId: generatedStripeSubscriptionId(),
+      currentPeriodEnd: new Date(realWallNow + 30 * 24 * 60 * 60 * 1000),
+    });
     syncClerkDirectory();
     return { userId, orgId, email };
   }
@@ -669,11 +661,6 @@ describe("email-native signup", () => {
     const orgTwo = `org_disp_2_${randomUUID()}`;
     const email = `disposable-${randomUUID()}@mailinator.com`;
     harness.addDirectoryUser({ id: userId, email, orgIds: [orgOne, orgTwo] });
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId, orgId: orgOne, orgRole: "org:admin" },
-      { [FeatureSwitchKey.EmailIntegration]: true },
-    );
 
     await harness.deliverInboundEmail({
       from: email,
@@ -737,11 +724,6 @@ describe("email-native signup", () => {
       email: otherEmail,
       orgIds: [otherOrgId],
     });
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: otherUserId, orgId: otherOrgId, orgRole: "org:admin" },
-      { [FeatureSwitchKey.EmailIntegration]: true },
-    );
 
     await harness.deliverInboundEmail({
       from: unknownSender,
@@ -1025,16 +1007,6 @@ describe("Email multi-account connections", () => {
     const orgTwo = `org_two_${randomUUID()}`;
     const email = `member-${randomUUID()}@workspace.test`;
     harness.addDirectoryUser({ id: userId, email, orgIds: [orgOne, orgTwo] });
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId, orgId: orgOne, orgRole: "org:admin" },
-      { [FeatureSwitchKey.EmailIntegration]: true },
-    );
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId, orgId: orgTwo, orgRole: "org:admin" },
-      { [FeatureSwitchKey.EmailIntegration]: true },
-    );
 
     const firstStatus = await harness.getLinkStatus(userId, orgOne);
     expect(firstStatus.emails).toStrictEqual([email]);
@@ -1200,11 +1172,6 @@ describe("Email multi-account connections", () => {
       email: loginEmail,
       orgIds: [orgId],
     });
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId, orgId, orgRole: "org:admin" },
-      { [FeatureSwitchKey.EmailIntegration]: true },
-    );
     await harness.getLinkStatus(userId, orgId);
 
     const { code } = await harness.createLinkCode(userId, orgId);
@@ -1262,16 +1229,6 @@ describe("Email multi-account connections", () => {
       email: secondLogin,
       orgIds: [secondOrgId],
     });
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: firstUserId, orgId: firstOrgId, orgRole: "org:admin" },
-      { [FeatureSwitchKey.EmailIntegration]: true },
-    );
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: secondUserId, orgId: secondOrgId, orgRole: "org:admin" },
-      { [FeatureSwitchKey.EmailIntegration]: true },
-    );
     await harness.getLinkStatus(firstUserId, firstOrgId);
     await harness.getLinkStatus(secondUserId, secondOrgId);
 
@@ -1334,11 +1291,6 @@ describe("Email multi-account connections", () => {
       email: loginEmail,
       orgIds: [orgId],
     });
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId, orgId, orgRole: "org:admin" },
-      { [FeatureSwitchKey.EmailIntegration]: true },
-    );
     await harness.getLinkStatus(userId, orgId);
 
     mockNow(harness.realWallNow - 11 * 60 * 1000);
@@ -1367,11 +1319,6 @@ describe("Email multi-account connections", () => {
       email: loginEmail,
       orgIds: [orgId],
     });
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId, orgId, orgRole: "org:admin" },
-      { [FeatureSwitchKey.EmailIntegration]: true },
-    );
     await harness.getLinkStatus(userId, orgId);
 
     const { code } = await harness.createLinkCode(userId, orgId);
@@ -1385,24 +1332,6 @@ describe("Email multi-account connections", () => {
     expect((await harness.getLinkStatus(userId, orgId)).emails).toStrictEqual([
       loginEmail,
     ]);
-  });
-
-  it("integrations-email-071 does not route an existing mailbox when its workspace switch is disabled", async () => {
-    const harness = createEmailHarness();
-    const admin = await harness.provisionProAdmin({ enableEmailSwitch: false });
-    const gmailAddress = `gmail-off-${randomUUID()}@external.test`;
-    await harness.connectGmailMailbox(admin, gmailAddress);
-
-    await harness.deliverInboundEmail({
-      from: gmailAddress,
-      subject: "Switch is off",
-      text: "Should not route",
-    });
-
-    await expect(
-      harness.listThreadIds(admin.userId, admin.orgId),
-    ).resolves.toHaveLength(0);
-    expect(harness.sentEmails).toHaveLength(0);
   });
 
   it("integrations-email-072 does not route an existing mailbox for a banned account", async () => {
@@ -1440,11 +1369,6 @@ describe("Email multi-account connections", () => {
       email: loginEmail,
       orgIds: [orgId],
     });
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId, orgId, orgRole: "org:admin" },
-      { [FeatureSwitchKey.EmailIntegration]: true },
-    );
 
     const loginConnectionId = await harness.connectGmailMailbox(
       { userId, orgId },
@@ -1493,11 +1417,6 @@ describe("Email multi-account connections", () => {
       email: loginEmail,
       orgIds: [orgId],
     });
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId, orgId, orgRole: "org:admin" },
-      { [FeatureSwitchKey.EmailIntegration]: true },
-    );
 
     const loginConnectionId = await harness.connectGmailMailbox(
       { userId, orgId },
@@ -2246,23 +2165,14 @@ describe("Email integration runs", () => {
       mockNow(realWallNow + 30 * 24 * 60 * 60 * 1000);
       const currentPeriodEnd = nowDate();
       clearMockNow();
-      await Promise.all([
-        postSubscriptionInvoicePaid(context.signal, {
-          orgId,
-          userId,
-          tier: "pro",
-          customerId: apiTestStripeCustomerId(orgId),
-          subscriptionId: generatedStripeSubscriptionId(),
-          currentPeriodEnd,
-        }),
-        options.enableEmailSwitch !== false && !options.useRolloutAddress
-          ? updateFeatureSwitchesForUser(
-              context,
-              { userId, orgId, orgRole: "org:admin" },
-              { [FeatureSwitchKey.EmailIntegration]: true },
-            )
-          : Promise.resolve(),
-      ]);
+      await postSubscriptionInvoicePaid(context.signal, {
+        orgId,
+        userId,
+        tier: "pro",
+        customerId: apiTestStripeCustomerId(orgId),
+        subscriptionId: generatedStripeSubscriptionId(),
+        currentPeriodEnd,
+      });
       if (options.withPersonalClaudeSubscription) {
         await runsApi.ensurePersonalSubscriptionModel(actor);
       }
@@ -3109,11 +3019,6 @@ describe("Email integration runs", () => {
       ]);
       const externalGmail = `first-contact-${randomUUID()}@external.test`;
       await harness.connectGmailMailbox(admin, externalGmail);
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: admin.userId, orgId: admin.orgId, orgRole: "org:admin" },
-        { [FeatureSwitchKey.EmailIntegration]: true },
-      );
 
       const emailId = randomUUID();
       const messageId = `<first-contact-${randomUUID()}@external.test>`;
@@ -3487,15 +3392,6 @@ describe("Email integration runs", () => {
       ]);
       const target = harness.actorFor(admin.userId, targetId, admin.email);
       await runsApi.grantProEntitlement(target);
-      await updateFeatureSwitchesForUser(
-        context,
-        {
-          userId: admin.userId,
-          orgId: targetId,
-          orgRole: "org:admin",
-        },
-        { [FeatureSwitchKey.EmailIntegration]: true },
-      );
       harness.syncClerkDirectory();
       harness.signIn(admin.userId, admin.orgId);
       await accept(
@@ -3944,15 +3840,6 @@ describe("Email integration runs", () => {
         signature: url.searchParams.get("signature") ?? "",
       };
       const client = harness.emailClient();
-      await updateFeatureSwitchesForUser(
-        context,
-        {
-          userId: admin.userId,
-          orgId: admin.orgId,
-          orgRole: "org:admin",
-        },
-        { [FeatureSwitchKey.EmailIntegration]: true },
-      );
       harness.syncClerkDirectory();
       harness.addDirectoryUser({
         id: outsider.userId,

@@ -414,6 +414,7 @@ function storedBuiltinConnectorRowWithRuntimeMethod(args: {
       connectorId: args.row.id,
       connectorSlug: args.connectorSlug,
       authMethodId: args.row.authMethod,
+      storageVersion: args.row.storageVersion,
     },
   });
   if (runtimeMethod === undefined) {
@@ -2371,7 +2372,6 @@ export const finalizeBuiltinConnectorTokenConnection$ = command(
         userId: prepared.userId,
         connectorSlug: prepared.runtimeMethod.connectorSlug,
         email: prepared.userInfo.email,
-        featureSwitchContext: prepared.featureSwitchContext,
       },
       signal,
     );

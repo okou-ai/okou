@@ -261,8 +261,8 @@ const setupForegroundPresence$ = command(
       { signal },
     );
 
-    // A failed write is reported once and not repeated. The next visibility
-    // change requests presence again.
+    // A failed write is not repeated; the next visibility change requests
+    // presence again.
     let requested = false;
     setLoop(
       async (loopSignal) => {

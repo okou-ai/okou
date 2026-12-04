@@ -148,6 +148,8 @@ describe("/api/feature-switches", () => {
       memberConnectorAccountAccess: true,
       hostedSiteCustomDomains: true,
       presentationOutputFormat: true,
+      giftRedemptionPage: true,
+      emailIntegration: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
       [
@@ -156,6 +158,8 @@ describe("/api/feature-switches", () => {
         "memberConnectorAccountAccess",
         "hostedSiteCustomDomains",
         "presentationOutputFormat",
+        "giftRedemptionPage",
+        "emailIntegration",
       ].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
@@ -218,7 +222,7 @@ describe("/api/feature-switches", () => {
     expect(afterReset.effectiveSwitches[threePointTiming]).toBeTruthy();
   });
 
-  it("pf-357 gates mailBatchSend overrides to staff and rollout owner while rejecting external callers without persisting overrides", async () => {
+  it("pf-357 allows lab overrides for mailBatchSend while rejecting external overrides on audience-gated switches", async () => {
     const staffOrgId = createUniqueStaffOrgIdFixture();
     signIn(mailBatchSendOwnerId, staffOrgId, "org:member");
 
@@ -244,18 +248,22 @@ describe("/api/feature-switches", () => {
 
     signIn(newUser(), newOrg(), "org:admin");
     await expect(effective(mailBatchSend)).resolves.toBeFalsy();
+    const optedIn = await update({ [mailBatchSend]: true });
+    expect(optedIn.effectiveSwitches[mailBatchSend]).toBeTruthy();
+
+    const staffOnly = FeatureSwitchKey.GeminiAntigravity;
     const denied = await accept(
       api().update({
         headers,
-        body: { switches: { [mailBatchSend]: true, [dummy]: true } },
+        body: { switches: { [staffOnly]: true, [dummy]: true } },
       }),
       [403],
     );
     expect(denied.body.error.code).toBe("FORBIDDEN");
 
     const afterDenied = await read();
-    expect(afterDenied.switches).not.toHaveProperty(mailBatchSend);
+    expect(afterDenied.switches).not.toHaveProperty(staffOnly);
     expect(afterDenied.switches).not.toHaveProperty(dummy);
-    expect(afterDenied.effectiveSwitches[mailBatchSend]).toBeFalsy();
+    expect(afterDenied.effectiveSwitches[staffOnly]).toBeFalsy();
   });
 });

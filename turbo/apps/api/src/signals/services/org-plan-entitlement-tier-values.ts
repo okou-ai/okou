@@ -9,6 +9,8 @@ interface OrgTierLimits {
   readonly autoRechargeAllowed: boolean;
   readonly restrictedBuiltInModels: boolean;
   readonly workflowWebhookAutomationAllowed: boolean;
+  /** Send attempts per inviter, shared across free workspaces. */
+  readonly memberInvitationLifetimeLimit: number | null;
   readonly audioLifetimeLimit: number | null;
   readonly audioDailyRateLimit: number;
   readonly audioDailyDurationSeconds: number;
@@ -29,6 +31,7 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
     autoRechargeAllowed: false,
     restrictedBuiltInModels: true,
     workflowWebhookAutomationAllowed: false,
+    memberInvitationLifetimeLimit: 3,
     audioLifetimeLimit: 10,
     audioDailyRateLimit: 40,
     audioDailyDurationSeconds: 10 * 60,
@@ -42,6 +45,7 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
     autoRechargeAllowed: true,
     restrictedBuiltInModels: false,
     workflowWebhookAutomationAllowed: false,
+    memberInvitationLifetimeLimit: null,
     audioLifetimeLimit: null,
     audioDailyRateLimit: 300,
     audioDailyDurationSeconds: 200 * 60,
@@ -55,6 +59,7 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
     autoRechargeAllowed: true,
     restrictedBuiltInModels: false,
     workflowWebhookAutomationAllowed: true,
+    memberInvitationLifetimeLimit: null,
     audioLifetimeLimit: null,
     audioDailyRateLimit: 500,
     audioDailyDurationSeconds: 500 * 60,

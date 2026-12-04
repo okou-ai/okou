@@ -57,7 +57,7 @@ export const markOrgOnboardingComplete$ = command(
         ${values.showUsagePack}::boolean, ${values.autoRechargeAllowed}::boolean,
         ${values.restrictedBuiltInModels}::boolean,
         ${values.workflowWebhookTriggerAllowed}::boolean,
-        ${values.audioLifetimeLimit}::integer, ${values.audioDailyRateLimit}::integer,
+        ${values.memberInvitationLifetimeLimit}::integer, ${values.audioLifetimeLimit}::integer, ${values.audioDailyRateLimit}::integer,
         ${values.audioDailyDurationSeconds}::integer, ${values.stripeSubscriptionId},
         ${values.stripePriceId},
         ${sql.param(values.currentPeriodStart, orgPlanEntitlements.currentPeriodStart)}::timestamp,
@@ -76,7 +76,7 @@ export const markOrgOnboardingComplete$ = command(
         plan_key, plan_rank, source, status, base_concurrency_limit,
         can_buy_concurrency, can_buy_credits, show_usage_pack, auto_recharge_allowed,
         restricted_built_in_models, workflow_webhook_trigger_allowed,
-        audio_lifetime_limit, audio_daily_rate_limit, audio_daily_duration_seconds,
+        member_invitation_lifetime_limit, audio_lifetime_limit, audio_daily_rate_limit, audio_daily_duration_seconds,
         stripe_subscription_id, stripe_price_id, current_period_start,
         current_period_end, cancel_at, expires_at, source_metadata, updated_at
       ) AS (VALUES ${sql.join(entitlementRows, sql`, `)}), created_entitlement AS (
@@ -84,7 +84,7 @@ export const markOrgOnboardingComplete$ = command(
           org_id, plan_key, plan_rank, source, status, base_concurrency_limit,
           can_buy_concurrency, can_buy_credits, show_usage_pack, auto_recharge_allowed,
           restricted_built_in_models, workflow_webhook_trigger_allowed,
-          audio_lifetime_limit, audio_daily_rate_limit, audio_daily_duration_seconds,
+          member_invitation_lifetime_limit, audio_lifetime_limit, audio_daily_rate_limit, audio_daily_duration_seconds,
           stripe_subscription_id, stripe_price_id, current_period_start,
           current_period_end, cancel_at, expires_at, source_metadata, updated_at
         ) SELECT created_metadata.org_id, entitlement_values.* FROM created_metadata

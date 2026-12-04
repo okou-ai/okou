@@ -8,6 +8,7 @@ import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.contentReadCacheIsStale
+import ai.okou.android.nextPaneFeedbackOrder
 import android.graphics.Bitmap
 import android.util.Log
 import android.util.LruCache
@@ -99,7 +100,7 @@ internal enum class ArtifactCatalogFailure {
 
 internal data class ConfirmedArtifactCatalog(val page: ArtifactPage, val confirmedAt: Long)
 
-internal class ArtifactRefreshFailure
+internal class ArtifactRefreshFailure(val order: Long = nextPaneFeedbackOrder())
 
 internal class ArtifactCatalogReadRound(val startedAt: TimeMark)
 
@@ -242,9 +243,15 @@ internal constructor(
                             checking = false,
                             syncingStale = false,
                             readStart = null,
+                            refreshFailure = null,
                         ),
                     workflows =
-                        it.workflows.copy(checking = false, syncingStale = false, readStart = null),
+                        it.workflows.copy(
+                            checking = false,
+                            syncingStale = false,
+                            readStart = null,
+                            refreshFailure = null,
+                        ),
                 )
             }
         }
@@ -610,7 +617,8 @@ internal constructor(
         if (!catalogVisible || threadId == missingThread) return
         relatedRefresh.request {
             val startedAt = wallMillis()
-            val base = mutable.value.relatedChats.confirmed ?: restoreRelatedChats(threadId)
+            val previous = mutable.value.relatedChats
+            val base = previous.confirmed ?: restoreRelatedChats(threadId)
             currentCoroutineContext().ensureActive()
             val confirmedAt = base?.oldestConfirmation
             val state =
@@ -620,6 +628,7 @@ internal constructor(
                     syncingStale =
                         confirmedAt != null && contentReadCacheIsStale(confirmedAt, startedAt),
                     readStart = MemorySnapshotClock.markNow(),
+                    refreshFailure = previous.refreshFailure,
                 )
             mutable.update { it.copy(relatedChats = state) }
             try {
@@ -643,6 +652,9 @@ internal constructor(
                         storeCatalog { lease.saveRelatedResources(threadId, updated) }
                     }
                 }
+                val failed = createdResult.isFailure || communicatingResult.isFailure
+                val refreshFailure =
+                    if (failed && updated != null) ArtifactRefreshFailure() else null
                 mutable.update {
                     it.copy(
                         relatedChats =
@@ -650,8 +662,9 @@ internal constructor(
                                 confirmed = updated,
                                 failure =
                                     RelatedChatReadFailure.Temporary.takeIf {
-                                        createdResult.isFailure || communicatingResult.isFailure
+                                        failed && updated == null
                                     },
+                                refreshFailure = refreshFailure,
                             ),
                     )
                 }
@@ -727,6 +740,7 @@ internal constructor(
                     baseline != null && contentReadCacheIsStale(baseline.confirmedAt, startedAt),
                 readStart = MemorySnapshotClock.markNow(),
                 confirmedIds = previous.confirmedIds.takeIf { it == ids },
+                refreshFailure = previous.refreshFailure,
             )
         mutable.update { it.copy(workflows = state) }
         val result =
@@ -746,11 +760,17 @@ internal constructor(
                         ConfirmedWorkflowResources(emptyList(), wallMillis()),
                         confirmedIds = ids,
                     )
-                else WorkflowResourcesState(confirmed = baseline, failed = true)
+                else
+                    WorkflowResourcesState(
+                        confirmed = baseline,
+                        failed = baseline == null,
+                        confirmedIds = state.confirmedIds,
+                        refreshFailure = baseline?.let { ArtifactRefreshFailure() },
+                    )
             }
         currentCoroutineContext().ensureActive()
         val confirmed = result.confirmed
-        if (confirmed != null && !result.failed) {
+        if (confirmed != null && result.refreshFailure == null) {
             cache?.let { lease ->
                 storeCatalog { lease.saveWorkflowResources(threadId, confirmed) }
             }
@@ -877,20 +897,20 @@ internal constructor(
             }
             catalogs.remove(query)
         }
+        val failure =
+            when {
+                removed -> ArtifactCatalogFailure.Missing
+                append -> ArtifactCatalogFailure.More
+                mutable.value.catalog == null -> ArtifactCatalogFailure.Initial
+                else -> ArtifactCatalogFailure.Refresh
+            }
+        val refreshFailure =
+            if (failure == ArtifactCatalogFailure.Refresh) ArtifactRefreshFailure() else null
         mutable.update {
-            val failure =
-                when {
-                    removed -> ArtifactCatalogFailure.Missing
-                    append -> ArtifactCatalogFailure.More
-                    it.catalog == null -> ArtifactCatalogFailure.Initial
-                    else -> ArtifactCatalogFailure.Refresh
-                }
             it.copy(
                 catalog = it.catalog.takeUnless { removed },
                 failedRead = failure,
-                refreshFailure =
-                    if (failure == ArtifactCatalogFailure.Refresh) ArtifactRefreshFailure()
-                    else null,
+                refreshFailure = refreshFailure,
                 reading = null,
                 initialReadRound = null,
             )
