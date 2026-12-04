@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.87.0](https://github.com/okou-ai/okou/compare/ios-v0.86.0...ios-v0.87.0) (2026-12-04)
+
+
+### Features
+
+* **ios:** follow tasks sent from ios in a live activity ([#53158](https://github.com/okou-ai/okou/issues/53158)) ([a1fa546](https://github.com/okou-ai/okou/commit/a1fa546a078afaad9263dbbe4892577680594e28))
+
+
+### Performance Improvements
+
+* **ios:** cache row heights for answers with actions or collapsed work ([#53542](https://github.com/okou-ai/okou/issues/53542)) ([c4815be](https://github.com/okou-ai/okou/commit/c4815be744ce25326c70e00e9501224fc44f5cb8))
+
 ## [0.86.0](https://github.com/okou-ai/okou/compare/ios-v0.85.1...ios-v0.86.0) (2026-12-03)
 
 
