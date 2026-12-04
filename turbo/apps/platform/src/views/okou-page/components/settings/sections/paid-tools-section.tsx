@@ -71,7 +71,7 @@ function ToolToggleRow({
   readonly icon: LucideIcon;
   readonly title: string;
   readonly description: string;
-  /** Extra controls for this tool, shown in the card footer. */
+  /** Extra controls for this tool, shown beside its switch. */
   readonly extra?: ReactNode;
   readonly extraStatus?: ReactNode;
 }) {
@@ -100,9 +100,8 @@ function ToolToggleRow({
     </p>
   ) : null;
   const footer =
-    extra || status || extraStatus ? (
+    status || extraStatus ? (
       <div className="flex flex-col gap-2">
-        {extra}
         {status}
         {extraStatus}
       </div>
@@ -117,15 +116,21 @@ function ToolToggleRow({
       interactive={false}
       action={null}
       indicator={
-        <Switch
-          size="compact"
-          aria-label={title}
-          checked={current}
-          disabled={
-            enabled.state !== "hasData" || pending || !signal || signal.aborted
-          }
-          onCheckedChange={toggle}
-        />
+        <div className="flex shrink-0 items-center gap-1.5">
+          {extra}
+          <Switch
+            size="compact"
+            aria-label={title}
+            checked={current}
+            disabled={
+              enabled.state !== "hasData" ||
+              pending ||
+              !signal ||
+              signal.aborted
+            }
+            onCheckedChange={toggle}
+          />
+        </div>
       }
       footer={footer}
     />
@@ -275,7 +280,7 @@ function ImageModelUpgradeDialog({
   );
 }
 
-/** The image model picker and its save status sit in the image generation card footer. */
+/** The image model picker sits beside the image generation switch; its save status uses the card footer. */
 function useImageModelControl(
   imageModel: ImageModelSettings,
   toolEnabled: PaidToolSettings["enabled$"],
@@ -355,9 +360,9 @@ function useImageModelControl(
       </p>
     </div>
   ) : null;
+  // Negative margin keeps the 28px trigger from making this card taller.
   const picker = (
-    <div className="flex items-center justify-between gap-3">
-      <span className="text-xs text-muted-foreground">{label}</span>
+    <div className="-my-1 shrink-0">
       <Select
         items={options}
         value={current}
@@ -375,8 +380,7 @@ function useImageModelControl(
         <SelectTrigger
           id={IMAGE_MODEL_PICKER_ID}
           aria-label={label}
-          variant="neutral"
-          className="h-8 w-auto max-w-56 gap-1.5 px-2.5 text-xs"
+          className="h-7 w-auto max-w-40 gap-1 border-0 bg-transparent px-2 text-xs text-muted-foreground [&:hover]:bg-state-hover-overlay"
         >
           <SelectValue />
         </SelectTrigger>
