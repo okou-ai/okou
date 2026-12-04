@@ -22,7 +22,6 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.model.MultipleFailureException
@@ -49,7 +48,8 @@ class ScreenshotScenario {
             if (request.requestUrl?.encodedPath?.endsWith("/model-selection") == true) {
                 requested.set(true)
                 check(release.await(15, TimeUnit.SECONDS))
-                MockResponse().setResponseCode(403)
+                jsonResponse("""{"code":"BAD_REQUEST","message":"Unavailable"}""")
+                    .setResponseCode(400)
             } else previousCommand(request)
         }
         fixture.events = { request ->
@@ -66,7 +66,11 @@ class ScreenshotScenario {
                 seq,
                 type = type,
                 payload = payload,
-                run = run,
+                run =
+                    if (run == "first") "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1"
+                    else "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
+                createdAt =
+                    java.time.Instant.now().minusSeconds(if (run == "first") 90 else 30).toString(),
             )
         fixture.setHistoryEvents(
             CHAT_PERSONAL,

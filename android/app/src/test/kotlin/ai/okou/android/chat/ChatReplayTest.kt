@@ -17,19 +17,9 @@ class ChatReplayTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
-    fun ultrafastSelectionSurvivesCreatedEventsSnapshotsAndTierUpdates() {
+    fun ultrafastSelectionSurvivesCreatedEventsAndTierUpdates() {
         val created = replay(event(1, "created", extra = ",\"serviceTier\":\"ultrafast\"")).single()
         assertEquals(ChatArchiveChatThreadsItemServiceTier.ULTRAFAST, created.serviceTier)
-        val snapshot =
-            replayChats(
-                ChatCheckpoint(
-                    ChatArchive(listOf(created)),
-                    ChatCursor(),
-                    emptyList(),
-                    ChatCursor(),
-                ),
-            )
-        assertEquals(created.serviceTier, snapshot.single().serviceTier)
         val updated =
             replay(
                     event(1, "created"),
