@@ -25,8 +25,6 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.ArtifactLinkHoverCard,
     FeatureSwitchKey.ChatListAllFilter,
-    FeatureSwitchKey.PresentationDeliveryActions,
-    FeatureSwitchKey.PresentationSlideCountPaywall,
   ])("limits %s and its Lab overrides to staff workspaces", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     const customer = { orgId: "external-org" };
@@ -78,10 +76,8 @@ describe("isFeatureEnabled", () => {
       expect(getAllFeatureStates(optedOut)[key]).toBe(false);
     }
   });
-  it.each([
-    FeatureSwitchKey.MailBatchSend,
-    FeatureSwitchKey.ProjectArtifactMentions,
-  ])("rejects %s overrides outside the rollout audience", (key) => {
+  it("rejects ProjectArtifactMentions overrides outside the rollout audience", () => {
+    const key = FeatureSwitchKey.ProjectArtifactMentions;
     for (const identity of [
       {},
       {
@@ -106,6 +102,10 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ArtifactLibrary,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.FollowupPlaceholder,
+    FeatureSwitchKey.ImageModelPaywall,
+    FeatureSwitchKey.MailBatchSend,
+    FeatureSwitchKey.PresentationDeliveryActions,
+    FeatureSwitchKey.PresentationSlideCountPaywall,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -117,6 +117,7 @@ describe("isFeatureEnabled", () => {
       [staff, true],
       [{ ...staff, overrides: { [key]: false } }, false],
     ] as const) {
+      expect(isFeatureSwitchAvailable(key, context)).toBe(true);
       expect(isFeatureEnabled(key, context)).toBe(enabled);
       expect(getAllFeatureStates(context)[key]).toBe(enabled);
     }
