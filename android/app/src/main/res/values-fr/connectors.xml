@@ -114,8 +114,8 @@
     <string name="chat_connector_manage">Gérer les connecteurs</string>
     <string name="chat_connector_policy_remaining">%1$s restantes</string>
     <string name="chat_connector_policies_failed">Impossible de charger les règles d’accès.</string>
-    <string name="chat_connector_saving">Enregistrement du choix de connecteur…</string>
-    <string name="chat_connector_save_failed">Impossible d’enregistrer le choix de connecteur.</string>
+    <string name="chat_connector_saving">Enregistrement de la règle d’accès…</string>
+    <string name="chat_connector_save_failed">Impossible d’enregistrer la règle d’accès.</string>
     <string name="connector_device_denied">Le fournisseur a refusé l’autorisation.</string>
     <string name="connector_device_expired">Le code de l’appareil a expiré. Relancez l’autorisation.</string>
     <string name="connector_device_failed">Impossible de terminer l’autorisation de l’appareil.</string>
