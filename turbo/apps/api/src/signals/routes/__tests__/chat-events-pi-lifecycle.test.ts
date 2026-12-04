@@ -64,6 +64,7 @@ import {
 } from "./helpers/google-text";
 import { setPaidToolDisabled } from "./helpers/paid-tools";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import {
   readThreadModelCredits,
@@ -1215,6 +1216,7 @@ describe("chat-events-pi-lifecycle", () => {
           enableRunContextRead: true,
         });
         const { actor } = chatActor;
+        await publicPlanLifecycle(context, actor).update("active");
 
         const run1 = await chatActor.sendChatRun(actor, {
           model: null,
