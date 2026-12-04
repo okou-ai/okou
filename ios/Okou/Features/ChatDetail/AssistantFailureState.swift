@@ -44,9 +44,7 @@ struct AssistantFailureState: Equatable {
       switch route.flatMap(PersonalSubscriptionType.init(rawValue:)) {
       case .codex: .codex
       case .claude: .claude
-      case .antigravity
-      where failure.reason == KnownRunFailureReason.usageLimit.rawValue
-        && models?.configuration?.switches["iosGoogleAIUsageRecovery"] == true:
+      case .antigravity where failure.reason == KnownRunFailureReason.usageLimit.rawValue:
         .antigravity
       default: nil
       }

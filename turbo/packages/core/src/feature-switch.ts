@@ -76,13 +76,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     staffOptInOnly: true,
   },
-  [FeatureSwitchKey.IosGoogleAIUsageRecovery]: {
-    maintainer: "liangyou@okou.ai",
-    description:
-      "Show the active Google AI account and reset times on iOS usage limit cards.",
-    enabled: false,
-    staffOptInOnly: true,
-  },
   [FeatureSwitchKey.ComposerVoiceMessages]: {
     maintainer: "ethan@okou.ai",
     description:

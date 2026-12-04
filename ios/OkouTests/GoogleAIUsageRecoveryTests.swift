@@ -8,7 +8,7 @@ import XCTest
 
 @MainActor
 final class GoogleAIUsageRecoveryTests: XCTestCase {
-  func testUsageRecoveryUsesActiveAccountWhenEnabled() async throws {
+  func testUsageRecoveryUsesActiveAccount() async throws {
     let fixture = FailureRecoveryFixture(reason: "usage_limit", error: "Usage limit")
     let resetAt = "2030-10-25T00:00:00Z"
     fixture.state.value.withLock {
@@ -34,26 +34,13 @@ final class GoogleAIUsageRecoveryTests: XCTestCase {
       models.close()
     }
     let failure = try XCTUnwrap(conversation.messages.last?.failure)
-    let disabled = await conversation.readFailureState(failure)
+    let state = await conversation.readFailureState(failure)
     XCTAssertEqual(conversation.modelSelection?.selection.model, "gemini-model")
-    XCTAssertEqual(disabled.recovery.kind, .usage)
-    XCTAssertNil(disabled.accountLabel)
-    XCTAssertTrue(disabled.resetDetails.isEmpty)
-
-    fixture.state.value.withLock {
-      $0.modelResponses["/api/feature-switches/enabled"] = ChatHTTPResponse(
-        body: #"{"enabled":["subscriptionLinkingEntry","iosGoogleAIUsageRecovery"]}"#)
-    }
-    await models.refresh()
-    try await waitForBusinessResult(watching: models.featureSwitches, in: models.stateStore) {
-      models.lastKnownFeatureSwitches?.isEnabled("iosGoogleAIUsageRecovery") == true
-    }
-    let enabled = await conversation.readFailureState(failure)
-    XCTAssertEqual(conversation.modelSelection?.selection.model, "gemini-model")
-    XCTAssertEqual(enabled.accountLabel, "active@example.invalid")
+    XCTAssertEqual(state.recovery.kind, .usage)
+    XCTAssertEqual(state.accountLabel, "active@example.invalid")
     let date = try XCTUnwrap(ISO8601DateFormatter().date(from: resetAt))
     let resetTime = date.formatted(date: .abbreviated, time: .shortened)
-    XCTAssertEqual(enabled.resetDetails, ["Resets \(resetTime)"])
-    XCTAssertNil(enabled.resetAccountID)
+    XCTAssertEqual(state.resetDetails, ["Resets \(resetTime)"])
+    XCTAssertNil(state.resetAccountID)
   }
 }
