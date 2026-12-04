@@ -1,35 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-bootstrap.catalog-generation-001	600
-src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-lifecycle-billing.bdd-001	600
-src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-lifecycle-automatic.bdd-001	400
-src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-lifecycle-automatic.bdd-002	600
-src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-uploaded-files-publication-001	400
-src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-uploaded-files-publication-002	400
-src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-context-diagnostics-001	400
-src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-context-diagnostics-004	400
-src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	run-context-diagnostics-005	400
-src/signals/routes/__tests__/run-lifecycle-and-context.test.ts	project-run-context-001	600
-src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-024	800
-src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-009	800
-src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-002	400
-src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-006	400
-src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-007	600
-src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-013	600
-src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-014	400
-src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-015	400
-src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-017	600
-src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-018	600
-src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-022	600
-src/signals/routes/__tests__/run-lifecycle-chain.bdd.test.ts	run-lifecycle-chain.bdd-023	600
-src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-lifecycle-chat-events.bdd-004 (1/2)	600
-src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-lifecycle-chat-events.bdd-004 (2/2)	400
-src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-lifecycle-chat-events.bdd-006	400
-src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-lifecycle-chat-events.bdd-002	400
-src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-lifecycle-chat-events.bdd-003	400
-src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-runner-startup.bdd-001	400
-src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-runner-startup.bdd-002	400
-src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-runner-startup.bdd-006	400
-src/signals/routes/__tests__/run-lifecycle-chat-events.bdd.test.ts	run-runner-startup.bdd-008	400
 src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-006	800
 src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-007 (1/3)	400
 src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-007 (2/3)	400

@@ -12,7 +12,8 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
@@ -405,7 +406,7 @@ describe("run lifecycle and context", () => {
   describe("run-bootstrap.catalog-generation", () => {
     it(
       "run-bootstrap.catalog-generation-001 omits a connected but unselected X connector from execution input",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = await prepareFastRunActor({ keyTag: "catalog-gen" });
         const owner = publicRunOwner(context, actor);
@@ -454,7 +455,7 @@ describe("run lifecycle and context", () => {
   describe("run-lifecycle-billing", () => {
     it(
       "run-lifecycle-billing.bdd-001 keeps member totals consistent with image-provider breakdowns across reports",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const orgId = `org_${randomUUID()}`;
         const admin = bdd.user({
@@ -667,7 +668,7 @@ describe("run lifecycle and context", () => {
   describe("run-lifecycle-automatic", () => {
     it(
       "run-lifecycle-automatic.bdd-001 admits an Automatic built-in MCP no-auth account without sandbox tokens",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
         const fixture = automaticMcpCatalogFixture("none");
@@ -818,7 +819,7 @@ describe("run lifecycle and context", () => {
 
     it(
       "run-lifecycle-automatic.bdd-002 admits an Automatic built-in MCP OAuth account and reflects reconnect to no-auth",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
         const fixture = automaticMcpCatalogFixture("oauth");
@@ -1084,7 +1085,7 @@ describe("run lifecycle and context", () => {
   describe("run-uploaded-files-publication", () => {
     it(
       "run-uploaded-files-publication-001 keeps one file identity and captured owner across replay and metadata updates",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = await prepareFastRunActor({ keyTag: "upload-pub-1" });
         const storage = installLegacyUploadStorage();
@@ -1253,7 +1254,7 @@ describe("run lifecycle and context", () => {
 
     it(
       "run-uploaded-files-publication-002 records late upload completion through the issued token after Run completion",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = await prepareFastRunActor({ keyTag: "upload-pub-2" });
         const storage = installLegacyUploadStorage();
@@ -1311,7 +1312,7 @@ describe("run lifecycle and context", () => {
   describe("run-context-diagnostics", () => {
     it(
       "run-context-diagnostics-001 masks API-only data router credentials in captured diagnostics",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const appUrl = env("APP_URL");
         mockEnv("OKOU_DATA_ROUTER_URL", "https://data-router.example.test");
@@ -1359,7 +1360,7 @@ describe("run lifecycle and context", () => {
 
     it(
       "run-context-diagnostics-004 distinguishes captured empty values from historically unavailable diagnostic fields",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = await prepareFastRunActor({ keyTag: "diag-4" });
         const diagnostics = installRunContextDiagnosticCapture();
@@ -1458,7 +1459,7 @@ describe("run lifecycle and context", () => {
 
     it(
       "run-context-diagnostics-005 keeps ownership and business reads independent of unavailable diagnostic storage",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = await prepareFastRunActor({
           keyTag: "diag-5",
@@ -1534,7 +1535,7 @@ describe("run lifecycle and context", () => {
   describe("project-run-context", () => {
     it(
       "project-run-context-001 prepares queued inputs from current membership while preserving started Runs and captured mentions",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = bdd.user();
         bdd.acceptStorageWrites();

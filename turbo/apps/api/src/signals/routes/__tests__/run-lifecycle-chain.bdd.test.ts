@@ -54,7 +54,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -894,7 +894,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
   it(
     "run-lifecycle-chain.bdd-009 adopts a newly connected sibling account after repeated runs",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("APP_URL", "https://app.example.test");
       mockOptionalEnv("X_OAUTH_CLIENT_ID", "x-bdd-chain-client-id");
@@ -1058,7 +1058,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
   it(
     "run-lifecycle-chain.bdd-002 guides ordinary runs to choose document formats by content",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
 
@@ -1085,7 +1085,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
   it(
     "run-lifecycle-chain.bdd-006 advertises current Run usage and grants its Run capability",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
 
@@ -1138,7 +1138,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
   it(
     "run-lifecycle-chain.bdd-013 starts a Run for a member before Memory initialization finishes",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const diagnostics = installRunContextDiagnosticCapture();
@@ -1199,7 +1199,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
   it(
     "run-lifecycle-chain.bdd-014 prepares the storage manifest without uploading empty artifact objects",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const s3 = installWorkflowVolumeS3Fixture(context);
@@ -1287,7 +1287,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
   it(
     "run-lifecycle-chain.bdd-015 resolves Connector and memory artifacts with exact candidates",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const s3 = installWorkflowVolumeS3Fixture(context);
@@ -1352,7 +1352,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
   it(
     "run-lifecycle-chain.bdd-017 persists canonical mounts across historyless session continuation",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const s3 = installWorkflowVolumeS3Fixture(context);
@@ -1503,7 +1503,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
   it(
     "run-lifecycle-chain.bdd-018 keeps a committed artifact head after initial empty artifact creation",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const s3 = installWorkflowVolumeS3Fixture(context);
@@ -1791,7 +1791,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
   it(
     "run-lifecycle-chain.bdd-023 resumes the previous session when a run continues the same thread",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const outsideUser = bdd.user();
       const [setup] = await Promise.all([

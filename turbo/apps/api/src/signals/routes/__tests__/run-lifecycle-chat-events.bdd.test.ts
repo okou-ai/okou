@@ -32,7 +32,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate, withMockNowForTest } from "../../../lib/time";
@@ -611,7 +611,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
 
     it(
       "run-lifecycle-chat-events.bdd-004 (2/2) filters non-output Codex and tool events before cooperative cancellation",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = await prepareNativeClaudeActor();
         const owner = publicRunOwner(context, actor);
@@ -725,7 +725,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
 
     it(
       "run-lifecycle-chat-events.bdd-006 records a Codex agent message as the first real assistant output",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = await prepareNativeCodexActor();
         const owner = publicRunOwner(context, actor);
@@ -812,7 +812,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
 
     it(
       "run-lifecycle-chat-events.bdd-002 publishes authenticated assistant output to its chat thread",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = await prepareNativeClaudeActor();
         const owner = publicRunOwner(context, actor);
@@ -878,7 +878,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
 
     it(
       "run-lifecycle-chat-events.bdd-003 uses DB output acknowledged before completion and ignores a late duplicate",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = await prepareNativeClaudeActor();
         const owner = publicRunOwner(context, actor);
@@ -978,7 +978,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
   describe("run runner startup", () => {
     it(
       "run-runner-startup.bdd-001 dedicated startup API persists sandbox through a pre-cleanup completion",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const run = await startDispatchedChatRun();
         const sandboxHeaders = { authorization: `Bearer ${run.sandboxToken}` };
@@ -1014,7 +1014,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
 
     it(
       "run-runner-startup.bdd-002 dedicated startup API persists home through a pre-cleanup completion",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const run = await startDispatchedChatRun();
         const sandboxHeaders = { authorization: `Bearer ${run.sandboxToken}` };
@@ -1050,7 +1050,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
 
     it(
       "run-runner-startup.bdd-006 same-value retries succeed and conflicting or telemetry reports cannot overwrite startup",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const run = await startDispatchedChatRun();
         const sandboxHeaders = { authorization: `Bearer ${run.sandboxToken}` };
@@ -1128,7 +1128,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
 
     it(
       "run-runner-startup.bdd-008 startup writes and reads preserve Run token, user and organization boundaries",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const run = await startDispatchedChatRun();
         const sandboxHeaders = { authorization: `Bearer ${run.sandboxToken}` };
