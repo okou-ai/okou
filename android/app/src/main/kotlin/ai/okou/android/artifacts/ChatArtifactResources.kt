@@ -356,7 +356,7 @@ internal fun ChatArtifactResources(
             Modifier.fillMaxWidth().weight(1f),
             contentAlignment = Alignment.TopCenter,
         ) {
-            val viewport = (maxHeight - 32.dp).coerceAtLeast(0.dp)
+            val viewport = (maxHeight - 36.dp).coerceAtLeast(0.dp)
             LazyColumn(
                 state = position,
                 modifier =
