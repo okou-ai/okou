@@ -106,8 +106,8 @@
     <string name="chat_connector_manage">管理连接器</string>
     <string name="chat_connector_policy_remaining">剩余 %1$s</string>
     <string name="chat_connector_policies_failed">暂时无法加载访问策略。</string>
-    <string name="chat_connector_saving">正在保存连接器选择…</string>
-    <string name="chat_connector_save_failed">暂时无法保存连接器选择。</string>
+    <string name="chat_connector_saving">正在保存访问策略…</string>
+    <string name="chat_connector_save_failed">暂时无法保存访问策略。</string>
     <string name="connector_device_denied">服务方已拒绝授权。</string>
     <string name="connector_device_expired">设备码已过期，请重新发起授权。</string>
     <string name="connector_device_failed">暂时无法完成设备授权。</string>

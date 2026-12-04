@@ -151,7 +151,14 @@ class ConnectorModel(
             viewModelScope,
             authorized,
             snapshotClock,
-            ::reportSessionFailure,
+            onPolicySaved = { slug, id, saved ->
+                replaceAccount(ConnectorAccountTarget(slug, id), id) { it.copy(policy = saved) }
+                if (canLoad()) {
+                    refreshDirectory()
+                    refreshDetail()
+                }
+            },
+            onError = ::reportSessionFailure,
         )
     private val recentMatches =
         LinkedHashMap<ConnectorBrowseFilter, ConnectorRead<ConnectorBrowse>>(
@@ -582,11 +589,10 @@ class ConnectorModel(
 
     internal fun setMemberPolicy(id: String, choice: ConnectorAccountPolicyRequestPolicy) {
         val target = currentAccount(id) ?: return
+        if (!canStart()) return
         if (mutableState.value.accountsFor(target.slug).find { it.id == id }?.policy == null) return
-        change(target) {
-            val saved = service.setAccountPolicy(target.slug, id, choice)
-            replaceAccount(target, id) { it.copy(policy = saved) }
-            chatOptions.applyPolicyReceipt(target.slug, id, saved)
+        runAction(ConnectorAction(target), refreshOnFailure = false) {
+            chatOptions.updateMemberPolicy(target.slug, id, choice)
         }
     }
 
@@ -602,12 +608,17 @@ class ConnectorModel(
 
     private fun change(
         target: ConnectorAccountTarget,
-        result: ConnectorResult? = null,
+        result: ConnectorResult,
         write: suspend () -> Unit,
     ) {
         if (!canStart()) return
         runAction(ConnectorAction(target), refreshOnFailure = false) {
-            write()
+            try {
+                write()
+            } catch (error: ApiFailure) {
+                if (error.hasUncertainResponse()) invalidatePicker(target, result)
+                throw error
+            }
             if (!authorized()) return@runAction
             complete(target, result)
             if (open && foreground) {
@@ -1156,6 +1167,7 @@ class ConnectorModel(
                     // The user can inspect the saved accounts after closing the form.
                     // A read started before the attempt cannot establish that list.
                     invalidateConnectionReads()
+                    chatOptions.invalidate(action.target.slug, action.target.connectionId)
                     mutableState.update { state ->
                         if (state.slug != action.target.slug) state
                         else
@@ -1214,15 +1226,19 @@ class ConnectorModel(
         }
     }
 
-    private fun complete(target: ConnectorAccountTarget, result: ConnectorResult?) {
+    private fun complete(target: ConnectorAccountTarget, result: ConnectorResult) {
         authorizationDeadline = null
         verificationFailures = 0
+        invalidatePicker(target, result)
+        mutableState.update { it.copy(action = ConnectorAction(target, result = result)) }
+    }
+
+    private fun invalidatePicker(target: ConnectorAccountTarget, result: ConnectorResult) {
         val changedConnection =
             target.connectionId.takeIf {
                 result == ConnectorResult.Authorized || result == ConnectorResult.Disconnected
             }
         chatOptions.invalidate(target.slug, changedConnection)
-        mutableState.update { it.copy(action = ConnectorAction(target, result = result)) }
     }
 
     private fun updateAction(update: (ConnectorAction) -> ConnectorAction) {

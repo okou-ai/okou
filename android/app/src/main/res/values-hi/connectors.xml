@@ -110,8 +110,8 @@
     <string name="chat_connector_manage">कनेक्टर प्रबंधित करें</string>
     <string name="chat_connector_policy_remaining">%1$s शेष</string>
     <string name="chat_connector_policies_failed">पहुँच नीतियाँ लोड नहीं हो सकीं।</string>
-    <string name="chat_connector_saving">कनेक्टर का चुनाव सेव हो रहा है…</string>
-    <string name="chat_connector_save_failed">कनेक्टर का चुनाव सेव नहीं हो सका।</string>
+    <string name="chat_connector_saving">पहुँच नीति सेव की जा रही है…</string>
+    <string name="chat_connector_save_failed">पहुँच नीति सेव नहीं की जा सकी।</string>
     <string name="connector_device_denied">सेवा प्रदाता ने अनुमति देने से मना कर दिया।</string>
     <string name="connector_device_expired">डिवाइस कोड की समय-सीमा समाप्त हो गई। अनुमति की प्रक्रिया फिर शुरू करें।</string>
     <string name="connector_device_failed">डिवाइस को अनुमति देने की प्रक्रिया पूरी नहीं हो सकी।</string>

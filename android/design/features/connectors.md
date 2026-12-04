@@ -121,13 +121,14 @@ while access is still authorized.
 Keep the service overview, each service's accounts, and each account's member
 policy in memory for the signed-in account and active workspace. Each entry
 is valid for ten minutes after its own successful read or confirmed update.
-Opening the picker from any chat or draft reuses fresh entries immediately;
-read only missing, invalidated or expired data. Coalesce in-flight reads
+Opening the picker from any chat or draft reuses fresh entries immediately.
+Read only missing, invalidated or expired data. Coalesce in-flight reads
 across visits. While the panel stays open, keep its displayed content.
 On reentry after expiry, use first-read feedback for the expired portion.
 A policy receipt updates only the affected account's policy lifetime.
 Connecting, repairing, renaming or disconnecting an account invalidates
-the affected service data. An access denial clears the affected read.
+the affected service data. If a connection change has an unknown outcome,
+read the affected data on the next visit. An access denial clears the affected read.
 Signing out or changing the signed-in account, workspace or membership
 permissions discards the workspace cache.
 

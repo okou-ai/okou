@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal data class ChatConnectorSummary(
     val entry: ConnectorEntry,
@@ -32,6 +34,8 @@ internal enum class ChatConnectorSavePhase {
 }
 
 internal data class ChatConnectorSave(
+    val composerKey: String,
+    val slug: String,
     val connectionId: String,
     val phase: ChatConnectorSavePhase,
 ) {
@@ -40,7 +44,6 @@ internal data class ChatConnectorSave(
 }
 
 internal data class ChatConnectorOptionsState(
-    val target: String? = null,
     val overview: ConnectorRead<List<ChatConnectorSummary>> = ConnectorRead(),
     val details: Map<String, ChatConnectorDetails> = emptyMap(),
     val revision: Long = 0,
@@ -54,12 +57,13 @@ private data class ConfirmedMemberPolicy(
 
 private class MemberPolicyRead(val accountIds: Set<String>, val job: Job)
 
-/** The workspace owns member policies and the reads for the active composer. */
+/** All composers in the authorized workspace share these reads and policy receipts. */
 internal class ChatConnectorOptions(
     private val service: ConnectorService,
     private val scope: CoroutineScope,
     private val authorized: () -> Boolean,
     private val clock: TimeSource,
+    private val onPolicySaved: (String, String, ConnectorMemberPolicy) -> Unit = { _, _, _ -> },
     private val onError: (Exception) -> Unit,
 ) {
     private val mutable = MutableStateFlow(ChatConnectorOptionsState())
@@ -68,29 +72,13 @@ internal class ChatConnectorOptions(
     private val accountRequests = mutableMapOf<String, Job>()
     private val policyRequests = mutableMapOf<String, MemberPolicyRead>()
     private val recentPolicies = mutableMapOf<String, Map<String, ConfirmedMemberPolicy>>()
-    private var targetGeneration = 0L
+    private val policyWrites = Mutex()
     private var readFailureRound = 0L
 
-    fun activate(key: String?) {
-        val previous = mutable.value
-        if (previous.target == key) return
-        targetGeneration++
-        overviewRequest?.cancel()
-        overviewRequest = null
-        accountRequests.values.forEach { it.cancel() }
-        accountRequests.clear()
-        mutable.value =
-            ChatConnectorOptionsState(
-                target = key,
-                revision = previous.revision + 1,
-                policySave = previous.policySave?.takeIf { it.saving },
-            )
-    }
-
     fun invalidate(slug: String, changedConnection: String? = null) {
+        if (!authorized()) return
         changedConnection?.let { forgetPolicy(slug, it) }
         cancelDetails(slug)
-        if (mutable.value.target == null) return
         overviewRequest?.cancel()
         overviewRequest = null
         val previous = mutable.value
@@ -102,16 +90,13 @@ internal class ChatConnectorOptions(
             )
     }
 
-    fun showOverview(target: ComposerTarget, opening: Boolean) {
-        if (!canRead(target)) return
+    fun showOverview(opening: Boolean) {
+        if (!authorized()) return
         val snapshot = mutable.value
         val previous = snapshot.overview
-        val fresh = previous.forEntry()
-        val active = overviewRequest?.isActive == true
-        if (!opening && (fresh.data != null || active)) return
-        val visible = if (opening) fresh else previous.confirmed()
+        val visible = if (opening) previous.forEntry() else previous.confirmed()
         if (visible != previous) mutable.value = snapshot.copy(overview = visible)
-        if (active) return
+        if (visible.confirmedAt.isFreshMemorySnapshot() || overviewRequest?.isActive == true) return
         val request =
             scope.launch(start = CoroutineStart.LAZY) {
                 withConnectorReadClock<List<ChatConnectorSummary>>(
@@ -121,36 +106,34 @@ internal class ChatConnectorOptions(
                         mutable.value = current.copy(overview = transform(current.overview))
                     },
                 ) {
-                    readOverview(target, previous.data)
+                    readOverview(previous.data)
                 }
             }
         overviewRequest = request
         request.start()
     }
 
-    private suspend fun readOverview(
-        target: ComposerTarget,
-        previous: List<ChatConnectorSummary>?,
-    ) {
+    private suspend fun readOverview(previous: List<ChatConnectorSummary>?) {
         retryConnectorRead(
             read = { service.chatOverview() },
-            canRead = { canRead(target) },
+            canRead = authorized,
             onError = onError,
             publish = { next ->
                 val snapshot = mutable.value
                 val details =
                     if (next.data != null || next.failure == ConnectorReadFailure.Unavailable) {
                         val incoming = next.data.orEmpty().associateBy { it.entry.slug }
-                        val old = previous.orEmpty().associateBy { it.entry.slug }
-                        if (next.data != null) {
-                            retainOverviewPolicies(incoming)
-                            for (slug in policyRequests.keys - incoming.keys) cancelPolicyRead(slug)
-                        }
-                        val changed =
-                            (snapshot.details.keys + accountRequests.keys).filter {
-                                incoming[it] == null || incoming[it] != old[it]
+                        val old =
+                            (snapshot.overview.data ?: previous).orEmpty().associateBy {
+                                it.entry.slug
                             }
-                        for (slug in changed) accountRequests.remove(slug)?.cancel()
+                        retainOverviewPolicies(incoming)
+                        val changed =
+                            (snapshot.details.keys + accountRequests.keys + policyRequests.keys)
+                                .filter {
+                                    incoming[it] == null || incoming[it] != old[it]
+                                }
+                        changed.forEach(::cancelDetails)
                         snapshot.details - changed
                     } else snapshot.details
                 mutable.value =
@@ -162,8 +145,8 @@ internal class ChatConnectorOptions(
         )
     }
 
-    fun showAccounts(target: ComposerTarget, slug: String, opening: Boolean) {
-        if (!canRead(target)) return
+    fun showAccounts(slug: String, opening: Boolean) {
+        if (!authorized()) return
         val snapshot = mutable.value
         val summary = snapshot.overview.data?.find { it.entry.slug == slug } ?: return
         val previous = snapshot.details[slug] ?: ChatConnectorDetails()
@@ -179,7 +162,7 @@ internal class ChatConnectorOptions(
             } else previous
         if (visible != previous) updateDetails(slug) { visible }
         if (visible.accounts.data != null) {
-            showPolicies(target, slug)
+            showPolicies(slug)
             return
         }
         if (accountRequests[slug]?.isActive == true) return
@@ -195,7 +178,7 @@ internal class ChatConnectorOptions(
                 ) {
                     retryConnectorRead(
                         read = { service.chatAccounts(summary) },
-                        canRead = { canRead(target) },
+                        canRead = authorized,
                         onError = onError,
                         publish = { next ->
                             val accounts = next.cached()
@@ -223,14 +206,14 @@ internal class ChatConnectorOptions(
                         },
                     )
                 }
-                showPolicies(target, slug)
+                showPolicies(slug)
             }
         accountRequests[slug] = request
         request.start()
     }
 
-    private fun showPolicies(target: ComposerTarget, slug: String) {
-        if (!canRead(target)) return
+    private fun showPolicies(slug: String) {
+        if (!authorized()) return
         val details = mutable.value.details[slug] ?: return
         val accounts = details.accounts.data ?: return
         val inFlight = policyRequests[slug]?.takeIf { it.job.isActive }
@@ -308,10 +291,13 @@ internal class ChatConnectorOptions(
 
     private fun retainOverviewPolicies(incoming: Map<String, ChatConnectorSummary>) {
         recentPolicies.entries.removeAll { entry ->
-            val ids = incoming[entry.key]?.accounts.orEmpty().mapTo(HashSet()) { it.connectionId }
+            val accounts = incoming[entry.key]?.accounts.orEmpty().associateBy { it.connectionId }
             val retained =
                 entry.value.filter { (id, policy) ->
-                    id in ids && policy.confirmedAt.isFreshMemorySnapshot()
+                    val account = accounts[id]
+                    account != null &&
+                        policy.confirmedAt.isFreshMemorySnapshot() &&
+                        (policy.value == null || policy.value.enabled == account.enabled)
                 }
             if (retained.isNotEmpty()) entry.setValue(retained)
             retained.isEmpty()
@@ -333,10 +319,10 @@ internal class ChatConnectorOptions(
         policyRequests.remove(slug)?.job?.cancel()
     }
 
-    fun dismissFailure(target: ComposerTarget) {
+    fun dismissFailure() {
         val snapshot = mutable.value
         val save = snapshot.policySave ?: return
-        if (!current(target) || save.saving) return
+        if (save.saving) return
         mutable.value = snapshot.copy(policySave = null)
     }
 
@@ -346,68 +332,104 @@ internal class ChatConnectorOptions(
         connectionId: String,
         policy: ConnectorAccountPolicyRequestPolicy,
     ) {
-        if (!current(target) || saveInProgress()) return
+        if (!authorized() || mutable.value.policySave?.saving == true) return
         val details = mutable.value.details[slug] ?: return
         val accounts = details.accounts.data ?: return
         if (details.policies.data?.containsKey(connectionId) != true) return
         if (accounts.none { it.id == connectionId }) return
-        cancelDetails(slug)
-        val generation = targetGeneration
-        fun active() = current(target) && targetGeneration == generation
-        val saving = ChatConnectorSave(connectionId, ChatConnectorSavePhase.Saving)
+        val saving =
+            ChatConnectorSave(target.key, slug, connectionId, ChatConnectorSavePhase.Saving)
         mutable.value = mutable.value.copy(policySave = saving)
         scope.launch {
-            val saved =
-                try {
-                    service.setAccountPolicy(slug, connectionId, policy)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    onError(error)
-                    if (authorized()) {
-                        if (error is ApiFailure.Http && error.status in 403..404) {
-                            forgetPolicy(slug, connectionId)
-                            if (mutable.value.details[slug] != null)
-                                updateDetails(slug) {
-                                    it.copy(
-                                        policies =
-                                            it.policies.copy(
-                                                data = it.policies.data?.minus(connectionId),
-                                                confirmedAt = null,
-                                            ),
-                                    )
-                                }
-                        }
-                        mutable.value =
-                            mutable.value.copy(
-                                policySave =
-                                    saving.copy(phase = ChatConnectorSavePhase.Failed).takeIf {
-                                        active()
-                                    },
-                            )
-                    }
-                    return@launch
+            try {
+                updateMemberPolicy(slug, connectionId, policy)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                onError(error)
+                if (authorized()) {
+                    mutable.value =
+                        mutable.value.copy(
+                            policySave = saving.copy(phase = ChatConnectorSavePhase.Failed),
+                        )
                 }
-            if (!authorized()) return@launch
-            applyPolicyReceipt(slug, connectionId, saved)
-            mutable.value = mutable.value.copy(policySave = null)
+                return@launch
+            }
+            if (authorized()) mutable.value = mutable.value.copy(policySave = null)
         }
     }
 
-    fun applyPolicyReceipt(slug: String, connectionId: String, value: ConnectorMemberPolicy) {
-        if (!authorized()) return
+    // The directory can submit another change while a dismissed picker's save is pending.
+    suspend fun updateMemberPolicy(
+        slug: String,
+        connectionId: String,
+        policy: ConnectorAccountPolicyRequestPolicy,
+    ) = policyWrites.withLock {
+        if (!authorized()) return@withLock
+        val saved =
+            try {
+                service.setAccountPolicy(slug, connectionId, policy)
+            } catch (error: ApiFailure.Http) {
+                if (authorized() && error.status in 403..404) {
+                    cancelPolicyRead(slug)
+                    forgetPolicy(slug, connectionId)
+                    updateDetails(slug) {
+                        it.copy(
+                            policies =
+                                it.policies.copy(
+                                    data = it.policies.data?.minus(connectionId),
+                                    confirmedAt = null,
+                                ),
+                        )
+                    }
+                }
+                throw error
+            }
+        if (!authorized()) return@withLock
+        applyPolicyReceipt(slug, connectionId, saved)
+        onPolicySaved(slug, connectionId, saved)
+    }
+
+    private fun applyPolicyReceipt(
+        slug: String,
+        connectionId: String,
+        value: ConnectorMemberPolicy,
+    ) {
+        // An overview already in flight may still report the pre-save effective access.
+        val refreshOverview = overviewRequest?.isActive == true
+        if (refreshOverview) overviewRequest?.cancel()
+        val interrupted = policyRequests[slug]?.job?.isActive == true
         cancelPolicyRead(slug)
         recentPolicies[slug] =
             recentPolicies[slug].orEmpty() +
                 (connectionId to ConfirmedMemberPolicy(value, clock.markNow()))
-        val accounts = mutable.value.details[slug]?.accounts?.data ?: return
-        if (accounts.none { it.id == connectionId }) return
-        updateDetails(slug) {
-            it.copy(
-                policies =
-                    it.policies.copy(data = it.policies.data.orEmpty() + (connectionId to value)),
-            )
-        }
+        val snapshot = mutable.value
+        val overview = snapshot.overview
+        val summaries =
+            overview.data?.map { summary ->
+                if (summary.entry.slug != slug) summary
+                else
+                    summary.copy(
+                        accounts =
+                            summary.accounts.map {
+                                if (it.connectionId == connectionId)
+                                    it.copy(enabled = value.enabled)
+                                else it
+                            },
+                    )
+            }
+        val detail = snapshot.details[slug]
+        val details =
+            if (detail?.accounts?.data?.any { it.id == connectionId } == true) {
+                val policies =
+                    detail.policies.copy(
+                        data = detail.policies.data.orEmpty() + (connectionId to value),
+                    )
+                snapshot.details + (slug to detail.copy(policies = policies))
+            } else snapshot.details
+        mutable.value = snapshot.copy(overview = overview.copy(data = summaries), details = details)
+        if (refreshOverview) showOverview(opening = false)
+        if (interrupted) showPolicies(slug)
     }
 
     private fun updateDetails(
@@ -421,17 +443,10 @@ internal class ChatConnectorOptions(
             mutable.value = snapshot.copy(details = snapshot.details + (slug to next))
     }
 
-    private fun canRead(target: ComposerTarget) =
-        current(target) && mutable.value.policySave?.saving != true
-
-    private fun saveInProgress() = mutable.value.policySave?.saving == true
-
     private fun <T> ConnectorRead<T>.cached() =
         when {
             data != null -> copy(confirmedAt = clock.markNow())
             failure == ConnectorReadFailure.Unavailable -> this
             else -> copy(failureRound = ++readFailureRound)
         }
-
-    private fun current(target: ComposerTarget) = authorized() && mutable.value.target == target.key
 }

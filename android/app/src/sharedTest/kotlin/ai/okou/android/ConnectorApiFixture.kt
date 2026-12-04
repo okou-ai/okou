@@ -83,6 +83,8 @@ internal class ConnectorApiFixture(
     @Volatile var rejectPolicyWrite: Int? = null
     val policyWriteReplyStarted = CountDownLatch(1)
     @Volatile var overviewReplyGate: CountDownLatch? = null
+    @Volatile var overviewReplyStarted: CountDownLatch? = null
+    @Volatile var accountsReplyGate: CountDownLatch? = null
     @Volatile var inspectionReplyGate: CountDownLatch? = null
     @Volatile var failChatOverview = false
     val chatConnectorReads = CopyOnWriteArrayList<Pair<String, String?>>()
@@ -226,8 +228,8 @@ internal class ConnectorApiFixture(
                                 url.encodedPath to url.queryParameter("connectorSlug"),
                             )
                     }
-                    if (url.encodedPath == "/api/connector-account-access")
-                        overviewReplyGate?.await()
+                    if (url.encodedPath == "/api/connector-accounts/connections")
+                        accountsReplyGate?.await()
                     if (url.encodedPath == "/api/connector-catalog/discovery") {
                         val keyword = url.queryParameter("keyword")
                         discoveryRequested.countDown()
@@ -290,6 +292,11 @@ internal class ConnectorApiFixture(
                         }
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (url.encodedPath == "/api/connector-account-access") {
+                        val gate = overviewReplyGate
+                        overviewReplyStarted?.countDown()
+                        gate?.await()
+                    }
                     if (url.pathSegments.getOrNull(2) == "oauth-completions")
                         oauthCompletionReplyGate?.await()
                     if (url.encodedPath == "/api/connector-accounts/inspect")
@@ -764,6 +771,7 @@ internal class ConnectorApiFixture(
         discoveryGate?.countDown()
         detailReplyGate?.countDown()
         overviewReplyGate?.countDown()
+        accountsReplyGate?.countDown()
         inspectionReplyGate?.countDown()
         policyReadReplyGate?.countDown()
         policyWriteReplyGate?.countDown()
