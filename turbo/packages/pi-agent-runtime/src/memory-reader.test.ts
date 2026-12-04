@@ -97,6 +97,11 @@ describe("personal Memory session reader", () => {
         join(f.memory, "MEMORY.md"),
         "Index-only hidden detail pointer: notes/fact.md",
       );
+      await mkdir(join(f.memory, "notes"));
+      await writeFile(
+        join(f.memory, "notes/user-profile.md"),
+        "Lead with the recommendation.",
+      );
       const session = await f.session(snapshot);
       expect(session.systemPrompt).toContain("A remembered overview 🐱");
       expect(session.systemPrompt).toContain("lower-priority context");
@@ -104,6 +109,18 @@ describe("personal Memory session reader", () => {
       expect(session.systemPrompt).not.toContain(
         "Index-only hidden detail pointer",
       );
+      expect(session.systemPrompt).toContain(
+        "memories_read on notes/user-profile.md",
+      );
+      expect(session.systemPrompt).not.toContain(
+        "Lead with the recommendation.",
+      );
+      expect(
+        await call(session, "memories_read", {
+          path: "notes/user-profile.md",
+          query: "",
+        }),
+      ).toContain("Lead with the recommendation.");
       expect(session.getActiveToolNames()).toEqual(
         expect.arrayContaining([
           "memories_list",

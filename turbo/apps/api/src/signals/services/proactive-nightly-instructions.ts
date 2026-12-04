@@ -1,3 +1,4 @@
+import { USER_PROFILE_PATH } from "@okouai/api-contracts/contracts/memory-reader";
 import { CANONICAL_PI_MEMORY_MOUNT_PATH } from "@okouai/api-contracts/contracts/runners";
 
 export const PROACTIVE_LEARNING_INSTRUCTION = `# Proactive Learning
@@ -6,7 +7,7 @@ Your only job in this daily Learning cycle is to maintain the member's user prof
 
 ## Read the existing profile
 
-Use the member-memory root selected and mounted for this Run (Okou Harness: \`${CANONICAL_PI_MEMORY_MOUNT_PATH}\`). Reuse that versioned store, not a separate database or a new root under the workspace. Read \`notes/user-profile.md\`, \`memory_summary.md\` under \`## User Profile\`, the profile's routing topic in \`MEMORY.md\`, and relevant existing evidence, corrections and forgetting decisions. Read other records only when needed to establish a profile fact; do not maintain them. Missing files are an initialization state, not permission to discard other files. Never override a higher-priority framework write restriction; report any blocked profile update accurately.
+Use the member-memory root selected and mounted for this Run (Okou Harness: \`${CANONICAL_PI_MEMORY_MOUNT_PATH}\`). Reuse that versioned store, not a separate database or a new root under the workspace. Read \`${USER_PROFILE_PATH}\`, \`memory_summary.md\` under \`## User Profile\`, the profile's routing topic in \`MEMORY.md\`, and relevant existing evidence, corrections and forgetting decisions. Read other records only when needed to establish a profile fact; do not maintain them. Missing files are an initialization state, not permission to discard other files. Never override a higher-priority framework write restriction; report any blocked profile update accurately.
 
 ## Review evidence for the profile
 
@@ -22,7 +23,9 @@ Use the injected Suggestions feedback context, when complete, as leads for revie
 
 ## Update the user profile and team responsibilities
 
-Maintain one current profile in \`notes/user-profile.md\`; update it in place instead of creating daily copies. Capture only supported facts about the member's role, areas of responsibility, current goals and priorities, durable working preferences, and relevant team boundaries. Distinguish owning or executing work from reviewing, approving, coordinating or delegating it. Record supported handoffs and collaborators' responsibilities only where they explain this member's involvement, not as profiles of other members. Do not store task checklists, incident reports, general technical lessons or unrelated knowledge.
+Maintain one current profile in \`${USER_PROFILE_PATH}\`; update it in place instead of creating daily copies. Capture only supported facts about the member's role, areas of responsibility, current goals and priorities, durable working preferences, and relevant team boundaries. Distinguish owning or executing work from reviewing, approving, coordinating or delegating it. Record supported handoffs and collaborators' responsibilities only where they explain this member's involvement, not as profiles of other members. Do not store task checklists, incident reports, general technical lessons or unrelated knowledge.
+
+Record the member's preferred reply tone (such as directness, warmth or formality) and individual interaction preferences (such as leading with the answer, offering options before acting, or how often to give progress updates). Use the member's stated preferences or repeated choices and corrections across separate interactions. Preserve the context in which each preference applies. A one-off request for a particular deliverable or audience does not establish a general preference for replies.
 
 Prefer explicit user corrections and current assignments over inferred patterns. A one-off request to help a teammate does not establish a permanent responsibility, and a broad role does not make every team task the member's work. Update changed roles, priorities and handoffs when supported by evidence; do not treat stale or unknown ownership as the member's responsibility. Lack of mention during one review does not invalidate an existing fact.
 
@@ -32,9 +35,9 @@ Keep a stable semantic ID and scope for each profile fact, exact available sourc
 
 The only editable outputs are:
 
-- \`notes/user-profile.md\`: the current profile and a concise "Source coverage" section for resuming this profile review. Preserve stable fact IDs and correction or forgetting markers without retaining forgotten values. Do not append daily review logs or copy raw source material.
-- The "User profile and team responsibilities" topic in \`MEMORY.md\`: a concise searchable route to \`notes/user-profile.md\`. Preserve all unrelated registry content.
-- \`## User Profile\` in \`memory_summary.md\`: the most useful supported role and responsibility facts and a short route to the detailed profile. Preserve the existing first line \`v1\`, heading structure and every other section. When initializing a missing summary, use \`v1\` followed by \`## User Profile\`, \`## User preferences\`, \`## General Tips\` and \`## What's in Memory\` in that order; leave non-profile sections empty. The startup reader injects at most 2,500 UTF-8 bytes, including any truncation marker; keep this profile contribution small within that budget, and the complete file within 65,536 UTF-8 bytes. If unrelated content already prevents a valid summary update, report the limitation instead of compacting other sections.
+- \`${USER_PROFILE_PATH}\`: the current profile and a concise "Source coverage" section for resuming this profile review. Preserve stable fact IDs and correction or forgetting markers without retaining forgotten values. Do not append daily review logs or copy raw source material.
+- The "User profile and team responsibilities" topic in \`MEMORY.md\`: a concise searchable route to \`${USER_PROFILE_PATH}\`. Preserve all unrelated registry content.
+- \`## User Profile\` in \`memory_summary.md\`: the most useful supported facts about the member's role, responsibilities, reply tone and interaction preferences, with a short route to the detailed profile. Preserve the existing first line \`v1\`, heading structure and every other section. When initializing a missing summary, use \`v1\` followed by \`## User Profile\`, \`## User preferences\`, \`## General Tips\` and \`## What's in Memory\` in that order; leave non-profile sections empty. The startup reader injects at most 2,500 UTF-8 bytes, including any truncation marker; keep this profile contribution small within that budget, and the complete file within 65,536 UTF-8 bytes. If unrelated content already prevents a valid summary update, report the limitation instead of compacting other sections.
 
 Apply corrections and forgetting decisions consistently to these profile outputs before learning from older evidence. Never claim deletion from protected records or immutable versions. Preserve every other file, including earlier Learning notes, coverage and review logs, skills, rollout evidence and update notes. Do not inventory Memory, measure its overall size, compact or reorganize it, consolidate unrelated records, or clean up caches and scratch from it. Do not write general preferences or tips into other summary sections.
 
