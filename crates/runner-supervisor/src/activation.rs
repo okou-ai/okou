@@ -17,7 +17,7 @@ use runner_lifecycle::resource_budget::{BudgetLease, ResourceBudget};
 use runner_lifecycle::status::{StatusPersistenceError, StatusTracker};
 use runner_provider::{ExecutionJob, JobProvider, RunCancellationRegistration};
 use runner_types::ids::RunId;
-use runner_types::types::{CompleteRequest, ExecutionContext, SandboxReuseResult};
+use runner_types::types::{ExecutionContext, SandboxReuseResult};
 use sandbox::{DeviceRateLimits, SandboxId};
 use tokio::sync::Notify;
 use tracing::warn;
@@ -27,7 +27,7 @@ use crate::idle_lifecycle::{
     IdleDestroyTracker, add_preparing_run_with_idle_status_snapshot,
     add_running_run_with_idle_status_snapshot,
 };
-use crate::job_lifecycle::completion_failure_reason;
+use crate::job_lifecycle::report_pre_executor_failure;
 use crate::orphan_reap::OrphanedActiveRuns;
 use crate::ownership::{OwnershipTransitions, RunSandbox};
 
@@ -325,22 +325,13 @@ async fn recover_activation_failure(
         recovery_outcome = "destroy_or_release",
         "recovering job activation before executor handoff"
     );
-    ctx.provider
-        .complete(
-            CompleteRequest {
-                run_id,
-                exit_code: execution_failure.exit_code,
-                failure_reason: completion_failure_reason(
-                    execution_failure.exit_code,
-                    false,
-                    Some(&execution_failure),
-                ),
-                error: Some(execution_failure.error),
-                sandbox_id: None,
-            },
-            completion_auth,
-        )
-        .await;
+    report_pre_executor_failure(
+        ctx.provider.as_ref(),
+        run_id,
+        completion_auth,
+        execution_failure,
+    )
+    .await;
     let cleanup_completed = if let Some(reuse_entry) = reuse_entry {
         let cleanup = reuse_entry
             .into_destroy_job(factory, active_lease, reason)
