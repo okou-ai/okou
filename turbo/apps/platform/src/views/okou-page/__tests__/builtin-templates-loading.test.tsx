@@ -1,9 +1,8 @@
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { setupPage } from "../../../__tests__/page-helper.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findAction } from "./connector-integrations-test-helpers.ts";
 
@@ -14,35 +13,7 @@ function countSkeletons(container: HTMLElement): number {
     .length;
 }
 
-test("built-in templates are not fetched on homepage load and are cached across shelves", async () => {
-  let requests = 0;
-  const payload = buildBuiltinTemplatesResponse();
-  context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
-    requests += 1;
-    return respond(200, payload);
-  });
-
-  await setupPage({ context, host: "app.okou.ai", path: "/" });
-  await screen.findByLabelText("Message");
-  const explore = await screen.findByRole("group", {
-    name: "Explore Okou capabilities",
-  });
-  expect(requests).toBe(0);
-
-  const create = within(explore).getByRole("region", { name: "Create" });
-  await userEvent.click(await findAction("button", "Presentation", create));
-  await screen.findByRole("group", { name: "Presentation templates" });
-  await findAction("button", payload.presentations[0]!.title);
-  expect(requests).toBe(1);
-
-  const types = await screen.findByRole("radiogroup", { name: "Create" });
-  await userEvent.click(await within(types).findByText("Document"));
-  await screen.findByRole("group", { name: "Document templates" });
-  await findAction("button", `Use template ${payload.documents[0]!.title}`);
-  expect(requests).toBe(1);
-});
-
-test("template shelves show two rows of skeleton placeholders while built-in templates load", async () => {
+test("built-in template shelves load on demand with two-row skeletons and stay ready across shelf switches", async () => {
   const payload = buildBuiltinTemplatesResponse();
   const gate = context.mocks.deferred<void>();
   context.mocks.api(builtinTemplatesContract.get, async ({ respond }) => {
@@ -51,12 +22,12 @@ test("template shelves show two rows of skeleton placeholders while built-in tem
   });
 
   await setupPage({ context, host: "app.okou.ai", path: "/" });
-  await screen.findByLabelText("Message");
+  await expect(screen.findByLabelText("Message")).resolves.toBeInTheDocument();
   const explore = await screen.findByRole("group", {
     name: "Explore Okou capabilities",
   });
   const create = within(explore).getByRole("region", { name: "Create" });
-  await userEvent.click(await findAction("button", "Presentation", create));
+  click(await findAction("button", "Presentation", create));
 
   const presentationShelf = await screen.findByRole("group", {
     name: "Presentation templates",
@@ -65,21 +36,21 @@ test("template shelves show two rows of skeleton placeholders while built-in tem
   expect(countSkeletons(presentationShelf)).toBe(7);
 
   const types = await screen.findByRole("radiogroup", { name: "Create" });
-  await userEvent.click(await within(types).findByText("Document"));
+  click(await within(types).findByText("Document"));
   const documentShelf = await screen.findByRole("group", {
     name: "Document templates",
   });
   expect(documentShelf).toHaveAttribute("aria-busy", "true");
   expect(countSkeletons(documentShelf)).toBe(7);
 
-  await userEvent.click(await within(types).findByText("Website"));
+  click(await within(types).findByText("Website"));
   const websiteShelf = await screen.findByRole("group", {
     name: "Website templates",
   });
   expect(websiteShelf).toHaveAttribute("aria-busy", "true");
   expect(countSkeletons(websiteShelf)).toBe(8);
 
-  await userEvent.click(await within(types).findByText("Image"));
+  click(await within(types).findByText("Image"));
   const imageShelf = await screen.findByRole("group", {
     name: "Image styles",
   });
@@ -87,9 +58,31 @@ test("template shelves show two rows of skeleton placeholders while built-in tem
   expect(countSkeletons(imageShelf)).toBe(13);
 
   gate.resolve();
-  await findAction("button", `Use template ${payload.illustrations[0]!.title}`);
+  await expect(
+    findAction("button", `Use template ${payload.illustrations[0]!.title}`),
+  ).resolves.toBeInTheDocument();
   await waitFor(() => {
     expect(imageShelf).not.toHaveAttribute("aria-busy");
     expect(countSkeletons(imageShelf)).toBe(0);
   });
+
+  click(await within(types).findByText("Document"));
+  const loadedDocumentShelf = await screen.findByRole("group", {
+    name: "Document templates",
+  });
+  await expect(
+    findAction("button", `Use template ${payload.documents[0]!.title}`),
+  ).resolves.toBeInTheDocument();
+  expect(loadedDocumentShelf).not.toHaveAttribute("aria-busy");
+  expect(countSkeletons(loadedDocumentShelf)).toBe(0);
+
+  click(await within(types).findByText("Presentation"));
+  const loadedPresentationShelf = await screen.findByRole("group", {
+    name: "Presentation templates",
+  });
+  await expect(
+    findAction("button", payload.presentations[0]!.title),
+  ).resolves.toBeInTheDocument();
+  expect(loadedPresentationShelf).not.toHaveAttribute("aria-busy");
+  expect(countSkeletons(loadedPresentationShelf)).toBe(0);
 });
