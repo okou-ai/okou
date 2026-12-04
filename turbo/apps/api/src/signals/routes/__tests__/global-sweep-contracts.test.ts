@@ -23,7 +23,6 @@ import { cronCleanupXResourceReadsRoutes } from "../cron-cleanup-x-resource-read
 import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-thread-snapshots";
 import { cronVercelInstallationBackfillRoutes } from "../cron-vercel-installation-backfill";
 import { cronConnectorOauthStateCleanupRoutes } from "../cron-connector-oauth-state-cleanup";
-import { cronDrainEmailOutboxRoutes } from "../cron-drain-email-outbox";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
 import { cronRenewGmailWatchesRoutes } from "../cron-renew-gmail-watches";
 import { cronReconcileBillingEntitlementsRoutes } from "../cron-reconcile-billing-entitlements";
@@ -287,15 +286,6 @@ describe("production-global sweep route contracts", () => {
       context,
       cronReconcileBillingEntitlementsRoutes,
       "/api/cron/reconcile-billing-entitlements",
-    );
-  });
-
-  it("rejects email-outbox drain requests without authorization", async () => {
-    expect.hasAssertions();
-    await expectGlobalSweepMissingAuth(
-      context,
-      cronDrainEmailOutboxRoutes,
-      "/api/cron/drain-email-outbox",
     );
   });
 

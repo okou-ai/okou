@@ -225,7 +225,6 @@ beforeEach(() => {
   mockEnv("RESEND_FROM_DOMAIN", "okou.io");
   mockEnv("RESEND_WEBHOOK_SECRET", "whsec_test");
   mockEnv("APP_URL", "https://app.okou.ai");
-  mockOptionalEnv("EMAIL_OUTBOX_DRAIN_DELAY_MS", "0");
   context.mocks.resend.send.mockResolvedValue({
     data: { id: randomUUID() },
     error: null,
@@ -1977,46 +1976,6 @@ describe("Email integration", () => {
       [404],
     );
     expect(sentEmails()).toStrictEqual([]);
-  });
-
-  it("replays the identical attachment and provider idempotency key after a transient rejection", async () => {
-    const { token } = await startEmailFileExecution();
-    const file = await prepareEmailFile(token);
-    context.mocks.resend.send
-      .mockResolvedValueOnce({
-        data: null,
-        error: {
-          name: "rate_limit_exceeded",
-          message: "Retry after the provider limit",
-        },
-      })
-      .mockResolvedValue({ data: { id: "resend-file-accepted" }, error: null });
-    const request = () => {
-      return accept(
-        emailUploadClient().complete({
-          headers: { authorization: `Bearer ${token}` },
-          body: { uploadId: file.id },
-        }),
-        [200],
-      );
-    };
-    const first = await request();
-    await flushWaitUntilForTest();
-    mockNow(now() + 60_000);
-    await request();
-    await flushWaitUntilForTest();
-    const result = await request();
-    expect(result.body.operationId).toBe(first.body.operationId);
-    expect(result.body.delivery).toStrictEqual({
-      status: "accepted",
-      providerId: "resend-file-accepted",
-    });
-    const attempts = context.mocks.resend.send.mock.calls;
-    expect(attempts).toHaveLength(2);
-    expect(attempts[1]).toStrictEqual(attempts[0]);
-    expect(sentEmails()[1]?.attachments).toMatchObject([
-      { filename: "report.txt", path: expect.stringContaining("sig=bdd") },
-    ]);
   });
 
   it("checks the stored object's actual size before attaching it", async () => {

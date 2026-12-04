@@ -4243,6 +4243,13 @@
       "when": 1796350567275,
       "tag": "1684_member_invitation_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 1685,
+      "version": "7",
+      "when": 1796363463520,
+      "tag": "1685_drop_email_outbox",
+      "breakpoints": true
     }
   ]
 }

@@ -342,7 +342,7 @@ export const consumeEmailConnectionCode$ = command(
     if (linked) {
       await publishUserSignal([code.userId], "email:changed");
       signal.throwIfAborted();
-      return { kind: "linked", link: linked } as const;
+      return { kind: "linked", link: linked, replayed: false } as const;
     }
     return await set(replayEmailConnectionCode$, { ...args, codeHash }, signal);
   },
@@ -488,6 +488,6 @@ const replayEmailConnectionCode$ = command(
     }
     await publishUserSignal([code.userId], "email:changed");
     signal.throwIfAborted();
-    return { kind: "linked", link } as const;
+    return { kind: "linked", link, replayed: true } as const;
   },
 );

@@ -11,7 +11,6 @@ import type {
   cronComputerUseScreenshotCleanupContract as OriginalCronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract as OriginalCronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
-  cronDrainEmailOutboxContract as OriginalCronDrainEmailOutboxContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
   cronProactiveContract as OriginalCronProactiveContract,
@@ -156,19 +155,6 @@ export const cronConnectorOauthStateCleanupContract: ClientDescriptor<
   cleanup: {
     method: "GET",
     path: "/api/cron/connector-oauth-state-cleanup",
-    statuses: {
-      200: true,
-      401: true,
-    },
-  },
-};
-
-export const cronDrainEmailOutboxContract: ClientDescriptor<
-  typeof OriginalCronDrainEmailOutboxContract
-> = {
-  drain: {
-    method: "GET",
-    path: "/api/cron/drain-email-outbox",
     statuses: {
       200: true,
       401: true,

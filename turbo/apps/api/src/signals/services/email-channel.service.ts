@@ -42,7 +42,7 @@ import {
   pickEnqueuedChatThread$,
   notifyRunningChatRunOfPendingInput$,
 } from "./chat-thread-queue-drain.service";
-import { enqueueEmailText$ } from "./email-channel-delivery.service";
+import { sendEmailText$ } from "./email-channel-delivery.service";
 import {
   linkEmailIdentity$,
   consumeEmailConnectionCode$,
@@ -145,7 +145,7 @@ export function validEmailConnectionSignature(
 }
 
 const sendEmailConnectPrompt$ = command(
-  async (
+  (
     { set },
     message: typeof emailChannelMessages.$inferSelect,
     signal: AbortSignal,
@@ -162,8 +162,8 @@ const sendEmailConnectPrompt$ = command(
       "signature",
       emailConnectionSignature(message.id, message.sender, expires),
     );
-    await set(
-      enqueueEmailText$,
+    set(
+      sendEmailText$,
       {
         id: uuidv5(`connect:${message.id}`, EVENT_NAMESPACE),
         to: message.sender,
@@ -673,11 +673,14 @@ const handleEmailConnectionCode$ = command(
         emailConnectionCodeFromText(args.text) !== null || !args.text.trim()
       );
     }
-    if (result.kind === "ignored") {
+    if (
+      result.kind === "ignored" ||
+      (result.kind === "linked" && result.replayed)
+    ) {
       return true;
     }
-    await set(
-      enqueueEmailText$,
+    set(
+      sendEmailText$,
       {
         id: uuidv5(`email-code:${id}`, EVENT_NAMESPACE),
         to: sender,
@@ -723,7 +726,7 @@ const dispatchEmailChannelMessage$ = command(
         return;
       }
       if (!signup.orgId) {
-        await set(sendEmailConnectPrompt$, signup.original, signal);
+        set(sendEmailConnectPrompt$, signup.original, signal);
         return;
       }
       const signupLink = await set(
@@ -742,7 +745,7 @@ const dispatchEmailChannelMessage$ = command(
           signal,
         );
       } else {
-        await set(sendEmailSignupConnectionConflict$, message, signal);
+        set(sendEmailSignupConnectionConflict$, message, signal);
       }
     } else if (link) {
       await set(processEmailChannelMessage$, { message, link }, signal);
@@ -754,7 +757,7 @@ const dispatchEmailChannelMessage$ = command(
       if (needsSignup) {
         await set(sendEmailSignupConfirmation$, message, signal);
       } else {
-        await set(sendEmailConnectPrompt$, message, signal);
+        set(sendEmailConnectPrompt$, message, signal);
       }
       signal.throwIfAborted();
     }

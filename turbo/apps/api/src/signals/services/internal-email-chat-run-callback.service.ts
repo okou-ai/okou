@@ -18,7 +18,7 @@ import {
   emailChatCallbackPayloadSchema,
   type EmailDeliveryTarget,
 } from "./email-chat-callback-payload";
-import { enqueueEmailText$ } from "./email-channel-delivery.service";
+import { sendEmailText$ } from "./email-channel-delivery.service";
 import {
   canonicalChatEventContent,
   canonicalChatEventError,
@@ -145,8 +145,8 @@ export const deliverEmailChatAdmissionFailure$ = command(
       })
       .onConflictDoNothing({ target: emailChannelMessages.id });
     signal.throwIfAborted();
-    await set(
-      enqueueEmailText$,
+    set(
+      sendEmailText$,
       {
         id,
         to: source.sender,
