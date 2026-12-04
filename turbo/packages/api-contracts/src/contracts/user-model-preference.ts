@@ -12,6 +12,8 @@ import {
 const c = initContract();
 const defaultServiceTierSchema = zEnum(["priority"]).nullable();
 // Installed clients may still send the retired ID. The API clears it on write.
+// Remove after replacement clients are live and enforced floors exclude the
+// old Web, iOS and Android request shapes (okou-ai/okou#44294).
 const imageModelPreferenceInputSchema = zEnum([
   "gpt-image-1",
   ...IMAGE_MODEL_IDS,
