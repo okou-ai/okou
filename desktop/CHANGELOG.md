@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.58.4](https://github.com/okou-ai/okou/compare/desktop-v0.58.3...desktop-v0.58.4) (2026-12-04)
+
+
+### Bug Fixes
+
+* **desktop:** report where computer use permission checks stall ([#54166](https://github.com/okou-ai/okou/issues/54166)) ([0f9ee03](https://github.com/okou-ai/okou/commit/0f9ee036b263b0be187c9b207071424b6e2270b9)) [#54119](https://github.com/okou-ai/okou/issues/54119)
+
 ## [0.58.3](https://github.com/okou-ai/okou/compare/desktop-v0.58.2...desktop-v0.58.3) (2026-12-02)
 
 

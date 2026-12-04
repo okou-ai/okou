@@ -14,6 +14,34 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1225.0](https://github.com/okou-ai/okou/compare/app-v0.1224.3...app-v0.1225.0) (2026-12-04)
+
+
+### Features
+
+* roll out the email integration and remove its feature switch ([#54165](https://github.com/okou-ai/okou/issues/54165)) ([b1db4ee](https://github.com/okou-ai/okou/commit/b1db4ee1c1732edabb36af5a48c77e8c3c1e5975))
+
+
+### Bug Fixes
+
+* handle unavailable attachment downloads ([#54157](https://github.com/okou-ai/okou/issues/54157)) ([154eee4](https://github.com/okou-ai/okou/commit/154eee4ebc611611c0e725d8d1f2a1d233ab246d))
+* **platform:** handle foreground presence updates as best-effort ([#54171](https://github.com/okou-ai/okou/issues/54171)) ([e8cbbcc](https://github.com/okou-ai/okou/commit/e8cbbcc5dca76429644281d28bd77bf7cd05d9ea))
+
+
+### Refactoring
+
+* **app:** remove IntersectionObserver usages and ban DOM observers ([#54167](https://github.com/okou-ai/okou/issues/54167)) ([d8c538a](https://github.com/okou-ai/okou/commit/d8c538ade3ada7f21bad15e86ffaa4c35cf6e2c5))
+* remove the artifact sharing roles feature switch ([#54163](https://github.com/okou-ai/okou/issues/54163)) ([2af2b01](https://github.com/okou-ai/okou/commit/2af2b01e3d3af29b56eeae906e5410b104017835))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.1
+    * @okouai/core bumped to 8.912.0
+    * @okouai/ui bumped to 1.25.4
+
 ## [0.1224.3](https://github.com/okou-ai/okou/compare/app-v0.1224.2...app-v0.1224.3) (2026-12-04)
 
 
