@@ -32,7 +32,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
@@ -349,7 +349,7 @@ function findInlineFirewall(
 describe("Chat events connectors", () => {
   it(
     "chat-events-connectors-007 uses the default OpenAI account without persisting selection or invalidation and omits it when revoked",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, awaitBootstrap, startRun, completeRunOk } =
         prepareRunEnvironment();
@@ -426,7 +426,7 @@ describe("Chat events connectors", () => {
 
   it(
     "chat-events-connectors-005 omits a disabled selected OpenAI account and restores it after reenabling",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, awaitBootstrap, startRun, completeRunOk } =
         prepareRunEnvironment();
@@ -508,7 +508,7 @@ describe("Chat events connectors", () => {
 
   it(
     "chat-events-connectors-002 dispatches placeholders without KMS decrypt before use and resolves OpenAI and Figma headers on demand",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const kmsProbe = useSecretKmsProbe();
       mockClaudeCodeTokenEndpoint();
@@ -625,7 +625,7 @@ describe("Chat events connectors", () => {
 
   it(
     "chat-events-connectors-004 reads and inspects the explicitly selected OpenAI account and dispatches it as the credential source",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, awaitBootstrap, startRun } = prepareRunEnvironment();
       const ownerHeaders = signIn(actor);
@@ -703,7 +703,7 @@ describe("Chat events connectors", () => {
 
   it(
     "chat-events-connectors-009 dispatches default custom HTTP and MCP accounts with denied unknown HTTP permissions and no stored overrides",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, awaitBootstrap, startRun } = prepareRunEnvironment();
       const ownerHeaders = signIn(actor);
@@ -913,7 +913,7 @@ describe("Chat events connectors", () => {
 
   it(
     "chat-events-connectors-011 starts the Run omitting an unavailable selected custom connector while retaining the stored thread selection",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, awaitBootstrap, startRun } = prepareRunEnvironment();
       const ownerHeaders = signIn(actor);

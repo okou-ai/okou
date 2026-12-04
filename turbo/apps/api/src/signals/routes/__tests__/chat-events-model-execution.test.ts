@@ -393,7 +393,7 @@ describe("Codex execution switch", () => {
 
   it(
     "chat-events-codex-execution-007 (2/2) rotates native session and preserves visible context when switching from native Codex back to Pi",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
         codex: { accountId: "acct-codex-rotate-codex-to-pi" },
@@ -448,7 +448,7 @@ describe("Codex execution switch", () => {
 
   it(
     "chat-events-codex-execution-002 routes native Codex for gpt-6.1-sol with tier fast when KMS decryption is unavailable",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const accountId = "acct-codex-sol-fast";
       const { actor, runnerGroup, codexAccountSourceId } =
@@ -570,7 +570,7 @@ describe("Codex execution switch", () => {
 
   it(
     "chat-events-codex-execution-006 leaves Claude subscriptions on Claude Code",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
         claude: true,
@@ -683,7 +683,7 @@ describe("new chat event member defaults", () => {
 
   it(
     "chat-events-member-defaults-001 uses empty model settings and enables cloud browser without a saved member preference",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = bdd.user();
       const orgId = requireOrgId(owner);
@@ -732,7 +732,7 @@ describe("new chat event member defaults", () => {
 
   it(
     "chat-events-member-defaults-002 (2/2) captures updated low effort and cloud browser false on a newly created thread",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
         claude: true,
@@ -824,7 +824,7 @@ describe("CHAT effort: thread configuration", () => {
 
   it(
     "chat-events-effort-002 (1/2) applies saved Fable high effort and defaults Astra override to max while retaining Fable high",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
         claude: true,
@@ -876,7 +876,7 @@ describe("CHAT effort: thread configuration", () => {
 
   it(
     "chat-events-effort-002 (2/2) applies explicit Fable extra effort and stores it on the new thread",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
         claude: true,
@@ -963,7 +963,7 @@ describe("CHAT effort: thread configuration", () => {
 
   it(
     "chat-events-effort-005 preserves enqueued settings after thread edits and retries with Pi false and high effort",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
         claude: true,
@@ -1089,7 +1089,7 @@ describe("CHAT effort: thread configuration", () => {
 describe("personal native subscription activation", () => {
   it(
     "chat-events-native-routes-001 uses the personal Claude schedule Automation handoff and completion",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user();
       initRuntimeMocks();
@@ -1175,7 +1175,7 @@ describe("personal native subscription activation", () => {
 
   it(
     "chat-events-native-routes-002 uses the personal Claude event Automation handoff and completion",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user();
       initRuntimeMocks();

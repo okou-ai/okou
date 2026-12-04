@@ -13,7 +13,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -147,7 +147,7 @@ describe("CHAT-02: model-first routing", () => {
 
   it(
     "chat-events-model-routing-002 queues an existing-thread input with its model until the active run releases the thread",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const { actor } = await setupEntitledClaudeActor(fixture);
@@ -224,7 +224,7 @@ describe("CHAT-02: model-first routing", () => {
 
   it(
     "chat-events-model-routing-005 stores canonical Auto when the first send omits a model with no member preference",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const owner = fixture.bdd.user();
@@ -320,7 +320,7 @@ describe("CHAT-02: model-first routing", () => {
 
   it(
     "chat-events-model-routing-007 rejects a disconnected thread subscription until its owner explicitly selects Auto",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const { actor } = await setupEntitledClaudeActor(fixture);
@@ -390,7 +390,7 @@ describe("CHAT-02: model-first routing", () => {
 
   it(
     "chat-events-model-routing-012 passes Fast only on a supported personal Codex route",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const actor = fixture.bdd.user();

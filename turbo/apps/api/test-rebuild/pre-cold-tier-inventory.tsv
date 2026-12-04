@@ -1,39 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/routes/__tests__/chat-events-connector-snapshot.test.ts	chat-events-connector-snapshot-001	800
-src/signals/routes/__tests__/chat-events-connector-snapshot.test.ts	chat-events-connector-snapshot-002	400
-src/signals/routes/__tests__/chat-events-connectors.test.ts	chat-events-connectors-007	600
-src/signals/routes/__tests__/chat-events-connectors.test.ts	chat-events-connectors-005	600
-src/signals/routes/__tests__/chat-events-connectors.test.ts	chat-events-connectors-002	400
-src/signals/routes/__tests__/chat-events-connectors.test.ts	chat-events-connectors-004	400
-src/signals/routes/__tests__/chat-events-connectors.test.ts	chat-events-connectors-009	400
-src/signals/routes/__tests__/chat-events-connectors.test.ts	chat-events-connectors-011	400
-src/signals/routes/__tests__/chat-events-custom-domains-prompt.test.ts	chat-events-custom-domains-prompt-002	600
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-codex-execution-007 (1/2)	800
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-codex-execution-007 (2/2)	600
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-codex-execution-002	400
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-codex-execution-005	600
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-codex-execution-006	400
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-member-defaults-002 (1/2)	600
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-member-defaults-001	400
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-member-defaults-002 (2/2)	400
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-effort-001	400
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-effort-002 (1/2)	600
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-effort-002 (2/2)	400
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-effort-003	600
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-effort-005	600
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-native-routes-001	600
-src/signals/routes/__tests__/chat-events-model-execution.test.ts	chat-events-native-routes-002	600
-src/signals/routes/__tests__/chat-events-model-routing.test.ts	chat-events-model-routing-002	600
-src/signals/routes/__tests__/chat-events-model-routing.test.ts	chat-events-model-routing-005	400
-src/signals/routes/__tests__/chat-events-model-routing.test.ts	chat-events-model-routing-007	400
-src/signals/routes/__tests__/chat-events-model-routing.test.ts	chat-events-model-routing-012	600
-src/signals/routes/__tests__/chat-events-model-snapshot.test.ts	chat-events-model-snapshot-001	800
-src/signals/routes/__tests__/chat-events-model-source-context.test.ts	chat-events-model-source-context-004	400
-src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (3/5)	800
-src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (1/5)	600
-src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (2/5)	600
-src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (4/5)	600
-src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (5/5)	600
 src/signals/routes/__tests__/chat-events-pi-responses.test.ts	chat-events-pi-responses-001 (1/2)	1000
 src/signals/routes/__tests__/chat-events-pi-responses.test.ts	chat-events-pi-responses-001 (2/2)	600
 src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-002	400
