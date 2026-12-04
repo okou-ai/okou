@@ -17,6 +17,7 @@
  * This contract defines reading only; each writer owns its authorization rules.
  */
 export const PI_MEMORY_ROOT = "/home/user/.pi/agent/memory";
+export const USER_PROFILE_PATH = "notes/user-profile.md";
 export const PI_MEMORY_SUMMARY_FILE = "memory_summary.md";
 export const PI_MEMORY_INDEX_FILE = "MEMORY.md";
 export const PI_MEMORY_SUMMARY_SOURCE_BYTES = 64 * 1024;
