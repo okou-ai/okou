@@ -1995,7 +1995,9 @@
       "placeholder": "ワークフローの自動化、タスクの管理を依頼してください...",
       "presentationFormat": {
         "html": "Webスライド",
+        "htmlDescription": "ブラウザーで発表し、リンクで共有できます。",
         "pptx": "PowerPoint",
+        "pptxDescription": ".pptx ファイルをダウンロードして PowerPoint で編集できます。",
         "saveFailed": "既定の形式を保存できませんでした。もう一度お試しください。"
       },
       "selectedModelUnavailable": "選択されたモデルは使用できません。送信する前に設定してください。",

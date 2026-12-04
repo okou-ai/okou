@@ -84,11 +84,32 @@ function PresentationFormatSelect() {
       >
         <SelectValue />
       </SelectTrigger>
-      <SelectContent side="top" align="start">
+      <SelectContent
+        side="top"
+        align="start"
+        className="w-72 max-w-[calc(100vw-2rem)]"
+      >
         {items.map(({ value, label }) => {
+          const description =
+            value === "html"
+              ? t(($) => {
+                  return $.chat.composer.presentationFormat.htmlDescription;
+                })
+              : t(($) => {
+                  return $.chat.composer.presentationFormat.pptxDescription;
+                });
           return (
-            <SelectItem key={value} value={value} label={label}>
-              {label}
+            <SelectItem
+              key={value}
+              value={value}
+              label={label}
+              aria-label={label}
+              aria-description={description}
+            >
+              <span className="block">{label}</span>
+              <span className="block text-xs text-muted-foreground">
+                {description}
+              </span>
             </SelectItem>
           );
         })}

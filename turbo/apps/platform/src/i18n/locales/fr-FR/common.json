@@ -2031,7 +2031,9 @@
       "placeholder": "Demandez-moi d’automatiser des workflows, de gérer des tâches...",
       "presentationFormat": {
         "html": "Diapositives web",
+        "htmlDescription": "Présentez dans le navigateur et partagez un lien.",
         "pptx": "PowerPoint",
+        "pptxDescription": "Téléchargez un fichier .pptx à modifier dans PowerPoint.",
         "saveFailed": "Impossible d’enregistrer le format par défaut. Réessayez."
       },
       "selectedModelUnavailable": "Le modèle sélectionné n'est pas disponible. Configurez-le avant d'envoyer.",

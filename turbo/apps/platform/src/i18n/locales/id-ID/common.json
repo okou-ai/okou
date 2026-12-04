@@ -1995,7 +1995,9 @@
       "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas...",
       "presentationFormat": {
         "html": "Slide web",
+        "htmlDescription": "Presentasikan di browser dan bagikan tautannya.",
         "pptx": "PowerPoint",
+        "pptxDescription": "Unduh file .pptx untuk diedit di PowerPoint.",
         "saveFailed": "Format default tidak dapat disimpan. Coba lagi."
       },
       "selectedModelUnavailable": "Model yang dipilih tidak tersedia. Konfigurasikan sebelum mengirim.",

@@ -2001,7 +2001,9 @@
       "placeholder": "Bitten Sie mich, Workflows zu automatisieren und Aufgaben zu verwalten...",
       "presentationFormat": {
         "html": "Web-Folien",
+        "htmlDescription": "Im Browser präsentieren und per Link teilen.",
         "pptx": "PowerPoint",
+        "pptxDescription": "Eine .pptx-Datei herunterladen und in PowerPoint bearbeiten.",
         "saveFailed": "Das Standardformat konnte nicht gespeichert werden. Versuche es erneut."
       },
       "selectedModelUnavailable": "Das ausgewählte Modell ist nicht verfügbar. Konfigurieren Sie es vor dem Senden.",

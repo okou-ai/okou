@@ -1995,7 +1995,9 @@
       "placeholder": "讓我自動化工作流、管理任務…",
       "presentationFormat": {
         "html": "網頁簡報",
+        "htmlDescription": "在瀏覽器中播放，分享連結即可檢視。",
         "pptx": "PowerPoint",
+        "pptxDescription": "下載 .pptx 檔案，在 PowerPoint 中繼續編輯。",
         "saveFailed": "無法儲存預設格式，請重試。"
       },
       "selectedModelUnavailable": "所選模型當前不可用。配置好之後再傳送。",

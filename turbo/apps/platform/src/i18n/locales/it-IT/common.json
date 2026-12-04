@@ -2031,7 +2031,9 @@
       "placeholder": "Chiedimi di automatizzare i flussi di lavoro, gestire le attività...",
       "presentationFormat": {
         "html": "Diapositive web",
+        "htmlDescription": "Presenta nel browser e condividi un link.",
         "pptx": "PowerPoint",
+        "pptxDescription": "Scarica un file .pptx da modificare in PowerPoint.",
         "saveFailed": "Impossibile salvare il formato predefinito. Riprova."
       },
       "selectedModelUnavailable": "Il modello selezionato non è disponibile. Configuralo prima dell'invio.",
