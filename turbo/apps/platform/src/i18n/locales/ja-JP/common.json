@@ -1995,7 +1995,7 @@
       "placeholder": "ワークフローの自動化、タスクの管理を依頼してください...",
       "presentationFormat": {
         "html": "Webスライド",
-        "htmlDescription": "リンクで共有できるインタラクティブなスライド。",
+        "htmlDescription": "ブラウザーで発表し、リンクで共有できます。",
         "pptx": "PowerPoint",
         "pptxDescription": "チームで編集・再利用しやすい PowerPoint 形式のスライドです。",
         "saveFailed": "既定の形式を保存できませんでした。もう一度お試しください。"

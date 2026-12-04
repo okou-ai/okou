@@ -2001,7 +2001,7 @@
       "placeholder": "Ask me to automate workflows, manage tasks...",
       "presentationFormat": {
         "html": "Web slides",
-        "htmlDescription": "Interactive slides you can share with a link.",
+        "htmlDescription": "Present in your browser and share with a link.",
         "pptx": "PowerPoint",
         "pptxDescription": "Native slides your team can edit and reuse.",
         "saveFailed": "Could not save your default format. Try again."
