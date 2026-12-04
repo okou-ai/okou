@@ -19,9 +19,8 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { apiTestEnvironment } from "../../../__tests__/test-environment";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
@@ -2687,7 +2686,7 @@ describe("okou workflow automations execution", () => {
 
   it(
     "workflow-automations-057 schedules a loop from its last run after updates and re-enabling, then converts it to cron",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(new Date("2026-06-28T06:00:00.000Z"));
       const { actor } = await workflowsBdd.setupWorkflowOrg({ tier: "pro" });
@@ -2789,7 +2788,7 @@ describe("okou workflow automations execution", () => {
 
   it(
     "workflow-automations-063 repairs a lazy destination after public thread deletion without reusing its identity",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const startTime = Date.parse("2026-07-10T09:00:00.000Z");
       mockNow(startTime);

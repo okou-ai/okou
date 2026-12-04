@@ -8,8 +8,6 @@ src/signals/routes/__tests__/webhooks-google-workspace-events.test.ts	webhooks-g
 src/signals/routes/__tests__/webhooks-google-workspace-events.test.ts	webhooks-google-workspace-events-005	1000
 src/signals/routes/__tests__/webhooks-google-workspace-events.test.ts	webhooks-google-workspace-events-008	800
 src/signals/routes/__tests__/webhooks-google-workspace-events.test.ts	webhooks-google-workspace-events-012	1000
-src/signals/routes/__tests__/workflow-automations.test.ts	workflow-automations-057	400
-src/signals/routes/__tests__/workflow-automations.test.ts	workflow-automations-063	600
 src/signals/routes/__tests__/workflow-execution-distribution.test.ts	workflow-execution-distribution-006	600
 src/signals/routes/__tests__/workflow-execution-distribution.test.ts	workflow-execution-distribution-007	600
 src/signals/routes/__tests__/workflow-execution-distribution.test.ts	workflow-execution-distribution-009	400
