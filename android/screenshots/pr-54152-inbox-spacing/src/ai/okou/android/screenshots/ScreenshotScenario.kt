@@ -30,8 +30,8 @@ import org.junit.runners.model.MultipleFailureException
 @RunWith(AndroidJUnit4::class)
 class ScreenshotScenario {
     @Test fun phone() = capture("phone.png", "440x892")
-    @Test fun wideFloating() = capture("wide-floating.png", "900x450")
-    @Test fun wideInline() = capture("wide-inline.png", "900x300", expand = false)
+    @Test fun wideFloating() = capture("wide-floating.png", "900x470", expand = false)
+    @Test fun wideInline() = capture("wide-inline.png", "900x360", expand = false)
     @Test fun twoPane() = capture("two-pane.png", "1000x620")
 
     private fun capture(file: String, size: String, expand: Boolean = true) {
@@ -74,6 +74,9 @@ class ScreenshotScenario {
             if (expand) {
                 await("Research").click()
                 await("Project chat")
+                await("Personal chat")
+            } else if (file == "wide-floating.png") {
+                await("Research")
                 await("Personal chat")
             }
             val action = await(app.getString(R.string.composer_new))
