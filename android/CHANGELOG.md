@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.87.2](https://github.com/okou-ai/okou/compare/android-v0.87.1...android-v0.87.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **android:** align inbox new chat with list rows ([#54154](https://github.com/okou-ai/okou/issues/54154)) ([77f4171](https://github.com/okou-ai/okou/commit/77f417101edc9a9328ca4e27891767937fd5da59))
+* **android:** match the inline stop icon to the completion mark ([#54158](https://github.com/okou-ai/okou/issues/54158)) ([7667fc8](https://github.com/okou-ai/okou/commit/7667fc8c52b3f8d89c580f8bd0850e493f7c67bc))
+
 ## [0.87.1](https://github.com/okou-ai/okou/compare/android-v0.87.0...android-v0.87.1) (2026-12-04)
 
 

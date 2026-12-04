@@ -11,6 +11,34 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.173.0](https://github.com/okou-ai/okou/compare/api-v2.172.0...api-v2.173.0) (2026-12-04)
+
+
+### Features
+
+* roll out the email integration and remove its feature switch ([#54165](https://github.com/okou-ai/okou/issues/54165)) ([b1db4ee](https://github.com/okou-ai/okou/commit/b1db4ee1c1732edabb36af5a48c77e8c3c1e5975))
+
+
+### Bug Fixes
+
+* **billing:** classify underbilling alerts by charge eligibility ([#54146](https://github.com/okou-ai/okou/issues/54146)) ([3e28117](https://github.com/okou-ai/okou/commit/3e28117c9b3fa9a9ed558cbf9bf2bd556a990663))
+* handle unavailable attachment downloads ([#54157](https://github.com/okou-ai/okou/issues/54157)) ([154eee4](https://github.com/okou-ai/okou/commit/154eee4ebc611611c0e725d8d1f2a1d233ab246d))
+
+
+### Refactoring
+
+* remove the artifact sharing roles feature switch ([#54163](https://github.com/okou-ai/okou/issues/54163)) ([2af2b01](https://github.com/okou-ai/okou/commit/2af2b01e3d3af29b56eeae906e5410b104017835))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.1
+    * @okouai/core bumped to 8.912.0
+    * @okouai/db bumped to 2.82.4
+    * @okouai/pi-agent-runtime bumped to 1.52.159
+
 ## [2.172.0](https://github.com/okou-ai/okou/compare/api-v2.171.2...api-v2.172.0) (2026-12-04)
 
 

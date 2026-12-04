@@ -1428,7 +1428,7 @@ async fn populate_storage_plan(
         startup_path,
         SandboxStartupPath::Blank | SandboxStartupPath::Cold
     ) || (startup_path == SandboxStartupPath::Home
-        && plan.can_inline_home_artifact_replacement())
+        && plan.can_retain_home_archives())
     {
         crate::storage_cache::populate_cache_retaining_warm_archives(
             plan,
