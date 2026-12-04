@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.16](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.15...runner-lifecycle-v0.19.16) (2026-12-04)
+
+
+### Refactoring
+
+* **runner-lifecycle:** share exact idle sandbox reservation ([#54315](https://github.com/okou-ai/okou/issues/54315)) ([ae88510](https://github.com/okou-ai/okou/commit/ae885107f25aea85bdf91add8a89805d96824f4c))
+
 ## [0.19.15](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.14...runner-lifecycle-v0.19.15) (2026-12-04)
 
 ## [0.19.14](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.13...runner-lifecycle-v0.19.14) (2026-12-04)

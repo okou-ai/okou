@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.88.3](https://github.com/okou-ai/okou/compare/android-v0.88.2...android-v0.88.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **android:** align outlined icons and the shared component spec ([#54289](https://github.com/okou-ai/okou/issues/54289)) ([882111b](https://github.com/okou-ai/okou/commit/882111b3d40b7ae9e9928ed440baae641616b1f4))
+* **android:** keep composer feedback with the message ([#54300](https://github.com/okou-ai/okou/issues/54300)) ([d579731](https://github.com/okou-ai/okou/commit/d5797315f37a2529fedc5cb3a7ca12d9da888dab))
+* **android:** keep optimistic settings saves silent ([#54328](https://github.com/okou-ai/okou/issues/54328)) ([33d3c81](https://github.com/okou-ai/okou/commit/33d3c812a0730beacc9cdbbe56c6315c1cf5ef92))
+* **android:** keep the zoomed detail in place when the original loads ([#54312](https://github.com/okou-ai/okou/issues/54312)) ([256afa8](https://github.com/okou-ai/okou/commit/256afa84d26caa7414759925f5bbc0a5a2e34134))
+* **android:** make chat row swipe resistance noticeable before release ([#54316](https://github.com/okou-ai/okou/issues/54316)) ([60f24e3](https://github.com/okou-ai/okou/commit/60f24e3eec219adfb52f68483ecb4d01f55cc296))
+* **android:** remove duplicated composer action spacing ([#54333](https://github.com/okou-ai/okou/issues/54333)) ([6159bd0](https://github.com/okou-ai/okou/commit/6159bd019cad5a494665c2ec4cfaa4188629fc75))
+* **android:** reuse authorized images when paging through previews ([#54290](https://github.com/okou-ai/okou/issues/54290)) ([3b21f31](https://github.com/okou-ai/okou/commit/3b21f31401d2d1ddc86c75c29a6ba6049a055452))
+* **android:** reuse member connector reads across chats ([#54301](https://github.com/okou-ai/okou/issues/54301)) ([f95abfc](https://github.com/okou-ai/okou/commit/f95abfc74f11860316a3c45827b912f881fc9528))
+* **android:** show google ai model accounts during the pilot ([#54325](https://github.com/okou-ai/okou/issues/54325)) ([1783a6e](https://github.com/okou-ai/okou/commit/1783a6ebfa9400b75ccb22aa6aa558760ca33eff))
+* **android:** unify catalog and search layouts ([#54188](https://github.com/okou-ai/okou/issues/54188)) ([2bce2e2](https://github.com/okou-ai/okou/commit/2bce2e2c3f88df2c63eaf2d0ae0c3f2676834804))
+
 ## [0.88.2](https://github.com/okou-ai/okou/compare/android-v0.88.1...android-v0.88.2) (2026-12-04)
 
 

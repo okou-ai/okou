@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.116.22](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.21...guest-agent-v0.116.22) (2026-12-04)
+
+
+### Bug Fixes
+
+* **guest-agent:** fail runs on antigravity executor errors ([#54326](https://github.com/okou-ai/okou/issues/54326)) ([7d944b0](https://github.com/okou-ai/okou/commit/7d944b0489633f79cc806cbd6f12793982a0ef78))
+* **guest-agent:** keep antigravity system prompts scoped to the current run ([#54302](https://github.com/okou-ai/okou/issues/54302)) ([315ac91](https://github.com/okou-ai/okou/commit/315ac91c8aefb98278f21ad51ce24c0780a7b31c))
+
 ## [0.116.21](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.20...guest-agent-v0.116.21) (2026-12-04)
 
 

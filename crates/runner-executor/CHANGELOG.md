@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.23](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.22...runner-executor-v0.28.23) (2026-12-04)
+
+
+### Refactoring
+
+* **runner-executor:** share guest runtime preparation outcomes ([#54329](https://github.com/okou-ai/okou/issues/54329)) ([d34ed4d](https://github.com/okou-ai/okou/commit/d34ed4d0b154ca9d702a9364bbce619eba1ba461))
+
 ## [0.28.22](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.21...runner-executor-v0.28.22) (2026-12-04)
 
 ## [0.28.21](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.20...runner-executor-v0.28.21) (2026-12-04)

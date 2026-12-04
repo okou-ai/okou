@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.5](https://github.com/okou-ai/okou/compare/ios-v0.87.4...ios-v0.87.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ios:** correct google ai model and usage recovery ([#54324](https://github.com/okou-ai/okou/issues/54324)) ([a9f621c](https://github.com/okou-ai/okou/commit/a9f621c4b92d6ae2c003f0510456a151ab31429d))
+
 ## [0.87.4](https://github.com/okou-ai/okou/compare/ios-v0.87.3...ios-v0.87.4) (2026-12-04)
 
 
