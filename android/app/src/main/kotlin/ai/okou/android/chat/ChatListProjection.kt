@@ -169,13 +169,14 @@ internal class ChatListProjection {
         return true
     }
 
-    fun acknowledgedEventIds(): Set<String> =
-        if (rowEdits.isEmpty() && acknowledgedModels.isEmpty()) emptySet()
+    fun acknowledgedEventIds(includeRenames: Boolean): Set<String> =
+        if (acknowledgedModels.isEmpty() && (!includeRenames || rowEdits.isEmpty())) emptySet()
         else
             buildSet {
-                for (pending in rowEdits) {
-                    if (pending.renameAcknowledgement != null) add(pending.edit.eventId)
-                }
+                if (includeRenames)
+                    for (pending in rowEdits) {
+                        if (pending.renameAcknowledgement != null) add(pending.edit.eventId)
+                    }
                 for (receipts in acknowledgedModels.values) {
                     for (receipt in receipts) add(receipt.edit.lastEventId)
                 }

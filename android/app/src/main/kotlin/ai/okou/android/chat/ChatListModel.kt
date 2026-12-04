@@ -1941,7 +1941,7 @@ class ChatListModel(
             val reconciliation = completedActivityReconciliation
             val finishedActivity =
                 if (reconciliation != null) projection.completedOutgoingAttempts() else emptyMap()
-            val acknowledgedBeforeRead = projection.acknowledgedEventIds()
+            val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRenames = true)
             val result = sync.synchronize(confirmed?.checkpoint)
             publishList(
                 result,
@@ -2025,7 +2025,7 @@ class ChatListModel(
     }
 
     private fun startListRebase(checkpoint: ChatCheckpoint) {
-        val acknowledgedBeforeRead = projection.acknowledgedEventIds()
+        val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRenames = false)
         listRebaseJob = viewModelScope.launch {
             try {
                 val rebased = sync.rebase(checkpoint) ?: return@launch
