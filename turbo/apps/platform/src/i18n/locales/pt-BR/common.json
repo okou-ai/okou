@@ -6235,7 +6235,6 @@
       "description": "Estas ferramentas consomem créditos integrados, e o Okou as usa automaticamente enquanto trabalha nas suas tarefas. Desative uma ferramenta para que o Okou não a use.",
       "disabledForCreation": "{{tool}} está desativado para você",
       "imageModel": {
-        "description": "A geração de imagens integrada usa este modelo nas suas tarefas.",
         "label": "Modelo",
         "saveError": "Seu modelo de imagem não foi salvo."
       },

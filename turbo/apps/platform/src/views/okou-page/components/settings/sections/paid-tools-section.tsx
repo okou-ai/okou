@@ -11,6 +11,7 @@ import {
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import {
   Dialog,
   DialogContent,
@@ -65,13 +66,17 @@ function ToolToggleRow({
   icon: Icon,
   title,
   description,
-  grouped = false,
+  accessory,
+  extraStatus,
+  className,
 }: {
   readonly tool: PaidToolSettings | DataFamilySettings;
   readonly icon: LucideIcon;
   readonly title: string;
   readonly description: string;
-  readonly grouped?: boolean;
+  readonly accessory?: ReactNode;
+  readonly extraStatus?: ReactNode;
+  readonly className?: string;
 }) {
   const { t } = useTranslation();
   const enabled = useLastLoadable(tool.enabled$);
@@ -87,8 +92,8 @@ function ToolToggleRow({
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 bg-card p-4",
-        !grouped && "rounded-xl border border-surface-border",
+        "flex flex-col gap-2 rounded-xl border border-surface-border bg-card p-4",
+        className,
       )}
     >
       <div className="flex items-center gap-3">
@@ -98,6 +103,7 @@ function ToolToggleRow({
         <div className="min-w-0 flex-1 text-sm font-medium text-foreground">
           {title}
         </div>
+        {accessory}
         <Switch
           aria-label={title}
           checked={current}
@@ -124,24 +130,18 @@ function ToolToggleRow({
             </p>
           </div>
         ) : null}
+        {extraStatus}
       </div>
     </div>
   );
 }
 
-function PaidToolRow({
-  tool,
-  grouped = false,
-}: {
-  readonly tool: PaidToolSettings;
-  readonly grouped?: boolean;
-}) {
+function PaidToolRow({ tool }: { readonly tool: PaidToolSettings }) {
   const { t } = useTranslation();
   return (
     <ToolToggleRow
       tool={tool}
       icon={getToolCapabilityIcon(tool.toolId)}
-      grouped={grouped}
       title={t(($) => {
         return $.settings.paidTools.tools[tool.toolId].name;
       })}
@@ -279,13 +279,11 @@ function ImageModelUpgradeDialog({
   );
 }
 
-function ImageModelRow({
-  imageModel,
-  toolEnabled,
-}: {
-  readonly imageModel: ImageModelSettings;
-  readonly toolEnabled: PaidToolSettings["enabled$"];
-}) {
+/** The image model picker sits in the image generation card header; its save status sits under the description. */
+function useImageModelControl(
+  imageModel: ImageModelSettings,
+  toolEnabled: PaidToolSettings["enabled$"],
+): { readonly picker: ReactNode; readonly status: ReactNode } {
   const { t } = useTranslation();
   const selected = useLastLoadable(imageModel.selected$);
   const enabled = useLastLoadable(toolEnabled);
@@ -346,78 +344,80 @@ function ImageModelRow({
     }
     submit(model);
   };
-  return (
-    <div className="flex flex-col gap-3 bg-card px-4 pb-4 sm:flex-row sm:items-center sm:gap-4">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="text-sm font-medium text-foreground">{label}</div>
-        <div className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.settings.paidTools.imageModel.description;
-          })}
-        </div>
-        {pending ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.settings.paidTools.saving;
-            })}
-          </p>
-        ) : save.state === "hasError" && draft ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p role="alert" className="text-sm text-destructive">
-              {t(($) => {
-                return $.settings.paidTools.imageModel.saveError;
-              })}
-            </p>
-          </div>
-        ) : null}
-      </div>
-      <div className="w-full shrink-0 sm:w-56">
-        <Select
-          items={options}
-          value={current}
-          disabled={
-            current === null ||
-            (paywallEnabled && billing.state !== "hasData") ||
-            enabled.state !== "hasData" ||
-            !enabled.data ||
-            pending ||
-            !signal ||
-            signal.aborted
-          }
-          onValueChange={handleChange}
+  const status = pending ? (
+    <p role="status" className="text-sm text-muted-foreground">
+      {t(($) => {
+        return $.settings.paidTools.saving;
+      })}
+    </p>
+  ) : save.state === "hasError" && draft ? (
+    <div className="flex flex-wrap items-center gap-2">
+      <p role="alert" className="text-sm text-destructive">
+        {t(($) => {
+          return $.settings.paidTools.imageModel.saveError;
+        })}
+      </p>
+    </div>
+  ) : null;
+  const picker = (
+    <div className="w-40 shrink-0 sm:w-56">
+      <Select
+        items={options}
+        value={current}
+        disabled={
+          current === null ||
+          (paywallEnabled && billing.state !== "hasData") ||
+          enabled.state !== "hasData" ||
+          !enabled.data ||
+          pending ||
+          !signal ||
+          signal.aborted
+        }
+        onValueChange={handleChange}
+      >
+        <SelectTrigger
+          id={IMAGE_MODEL_PICKER_ID}
+          aria-label={label}
+          variant="neutral"
         >
-          <SelectTrigger
-            id={IMAGE_MODEL_PICKER_ID}
-            aria-label={label}
-            variant="neutral"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className="max-h-72">
-            <ImageModelItems options={options} isRestricted={isRestricted} />
-          </SelectContent>
-        </Select>
-        <ImageModelUpgradeDialog
-          open={showUpgrade}
-          onOpenChange={setShowUpgrade}
-        />
-      </div>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent className="max-h-72">
+          <ImageModelItems options={options} isRestricted={isRestricted} />
+        </SelectContent>
+      </Select>
+      <ImageModelUpgradeDialog
+        open={showUpgrade}
+        onOpenChange={setShowUpgrade}
+      />
     </div>
   );
+  return { picker, status };
 }
 
-function ImageGenerationRows({
+function ImageGenerationRow({
   tool,
   imageModel,
 }: {
   readonly tool: PaidToolSettings;
   readonly imageModel: ImageModelSettings;
 }) {
+  const { t } = useTranslation();
+  const model = useImageModelControl(imageModel, tool.enabled$);
   return (
-    <div className="overflow-hidden rounded-xl border border-surface-border lg:col-span-2">
-      <PaidToolRow tool={tool} grouped />
-      <ImageModelRow imageModel={imageModel} toolEnabled={tool.enabled$} />
-    </div>
+    <ToolToggleRow
+      tool={tool}
+      icon={getToolCapabilityIcon(tool.toolId)}
+      className="lg:col-span-2"
+      title={t(($) => {
+        return $.settings.paidTools.tools[tool.toolId].name;
+      })}
+      description={t(($) => {
+        return $.settings.paidTools.tools[tool.toolId].description;
+      })}
+      accessory={model.picker}
+      extraStatus={model.status}
+    />
   );
 }
 
@@ -461,12 +461,12 @@ function PaidToolsContent({
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <PaidToolRow tool={settings.webSearch} />
-            <DataFamilyRows settings={settings} />
-            <ImageGenerationRows
+            <ImageGenerationRow
               tool={settings.imageGeneration}
               imageModel={settings.imageModel}
             />
+            <PaidToolRow tool={settings.webSearch} />
+            <DataFamilyRows settings={settings} />
           </div>
           <p className="text-xs text-muted-foreground">
             {workspace.state === "hasData" && workspace.data && (

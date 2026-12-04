@@ -6158,7 +6158,6 @@
       "description": "These tools use built-in credits, and Okou uses them automatically as it works on your tasks. Turn a tool off and Okou won't use it.",
       "disabledForCreation": "{{tool}} is off for you",
       "imageModel": {
-        "description": "Built-in image generation uses this model for your tasks.",
         "label": "Model",
         "saveError": "Your image model was not saved."
       },

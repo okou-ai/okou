@@ -6132,7 +6132,6 @@
       "description": "Alat-alat ini menggunakan kredit bawaan, dan Okou menggunakannya secara otomatis saat mengerjakan tugas Anda. Matikan alat agar Okou tidak menggunakannya.",
       "disabledForCreation": "{{tool}} nonaktif untuk Anda",
       "imageModel": {
-        "description": "Pembuatan gambar bawaan menggunakan model ini untuk tugas Anda.",
         "label": "Model",
         "saveError": "Model gambar Anda tidak tersimpan."
       },

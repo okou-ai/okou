@@ -6235,7 +6235,6 @@
       "description": "Ces outils consomment des crédits intégrés, et Okou les utilise automatiquement pendant qu'il travaille sur vos tâches. Désactivez un outil pour qu'Okou ne l'utilise pas.",
       "disabledForCreation": "{{tool}} est désactivé pour vous",
       "imageModel": {
-        "description": "La génération d’images intégrée utilise ce modèle pour vos tâches.",
         "label": "Modèle",
         "saveError": "Votre modèle d’image n’a pas été enregistré."
       },
