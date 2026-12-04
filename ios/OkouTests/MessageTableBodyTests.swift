@@ -98,6 +98,23 @@ final class MessageTableBodyTests: XCTestCase {
       [280, 100])
   }
 
+  func testOnlyCellsWithShortCodeOutsideLinksNeedChips() throws {
+    let options = AttributedString.MarkdownParsingOptions(
+      interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    let chipped = try AttributedString(markdown: "Run `make` first", options: options)
+    XCTAssertTrue(chipped.hasInlineCodeChips)
+    XCTAssertNotEqual(chipped.withInlineCodeChips(), chipped)
+    for markdown in [
+      "**Aiko** and [the docs](https://example.com/a)",
+      "Open [`make`](https://example.com/a)",
+      "`\(String(repeating: "x", count: 41))`"
+    ] {
+      let plain = try AttributedString(markdown: markdown, options: options)
+      XCTAssertFalse(plain.hasInlineCodeChips, markdown)
+      XCTAssertEqual(plain.withInlineCodeChips(), plain, markdown)
+    }
+  }
+
   private func plan(_ source: String) async -> MessageRenderPlan {
     let markdown = MessageMarkdownCache(baseURL: webURL)
     let content = await markdown.content(for: source)

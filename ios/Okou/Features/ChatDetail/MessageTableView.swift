@@ -4,10 +4,12 @@ import UIKit
 
 /// Draws a lifted Markdown table in one layout pass, styled like Web `.wmde-markdown table`:
 /// gray-400 border with an 8 pt radius, gray-100 header row, every second row at gray-100 / 50 %,
-/// and no cell dividers. Each cell is an `InlineText`, so links, inline code chips and inline
-/// styles match the rest of the message. Cell-level selection is off: the table's `Overflow`
-/// owns one character-level selection across all cells, as it does for Textual's tables,
-/// without Textual's grid, per-cell style wrappers and geometry preferences.
+/// and no cell dividers. The table's `Overflow` owns one character-level selection across all
+/// cells, as it does for Textual's tables, without Textual's grid.
+///
+/// A cell is a `PlainInlineText`: one `Text` with the message's inline styles and tappable links,
+/// and none of `InlineText`'s per-cell state, overlays and geometry observers. Only a cell with
+/// an inline code chip stays an `InlineText`, because chips are attachments that only it draws.
 struct MessageTableView: View {
   let table: MessageTable
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -49,17 +51,20 @@ struct MessageTableView: View {
   private func cell(row: Int, column: Int) -> some View {
     let content = table.rows[row][column]
     let alignment = table.alignments[column]
-    return InlineText(
-      String(content.characters),
-      parser: MessageTableCellParser(content: content, drawsInlineCode: !voiceOver)
-    )
+    return Group {
+      if !voiceOver && content.hasInlineCodeChips {
+        InlineText(String(content.characters), parser: MessageTableCellParser(content: content))
+          .textual.textSelection(.disabled)
+      } else {
+        PlainInlineText(content)
+      }
+    }
     .fontWeight(row == 0 ? .semibold : .regular)
     .lineSpacing(lineSpacing)
     .multilineTextAlignment(alignment.text)
     .padding(.vertical, MessageTableLayout.verticalPadding)
     .padding(.horizontal, MessageTableLayout.horizontalPadding)
     .frame(maxWidth: .infinity, alignment: alignment.frame)
-    .textual.textSelection(.disabled)
   }
 
   /// The widest word of each column at the reader's body size, so narrow columns break between
@@ -82,14 +87,13 @@ struct MessageTableView: View {
   }
 }
 
-/// A cell's prepared content. Lifted tables carry no local times, so only the chips differ
+/// A chip cell's prepared content. Lifted tables carry no local times, so only the chips differ
 /// from `PreparedMessageParser`.
 private struct MessageTableCellParser: MarkupParser {
   let content: AttributedString
-  let drawsInlineCode: Bool
 
   func attributedString(for input: String) throws -> AttributedString {
-    drawsInlineCode ? content.withInlineCodeChips() : content
+    content.withInlineCodeChips()
   }
 }
 
