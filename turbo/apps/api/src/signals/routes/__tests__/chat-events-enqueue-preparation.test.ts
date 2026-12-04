@@ -4,6 +4,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import {
   assistantEvent,
   createChatEventsFixture,
+  userMessages,
 } from "./helpers/chat-events-fixture";
 
 const context = testContext();
@@ -13,6 +14,7 @@ const {
   entitledNativeChatActor,
   sendChatRun,
   runExecution,
+  waitForThreadMessages,
   completeChatRunOk,
   cancelChatRun,
 } = createChatEventsFixture(context);
@@ -172,8 +174,16 @@ describe("chat enqueue preparation receipts", () => {
     });
     await flushWaitUntilForTest();
 
-    const events = await chat.listThreadEvents(actor, thread.id);
-    const queuedLaunch = events.events.find((event) => {
+    const events = await waitForThreadMessages(actor, thread.id, (items) => {
+      return userMessages(items).some((event) => {
+        return (
+          event.eventType === "input.prompt" &&
+          event.runId !== undefined &&
+          event.runId !== first.runId
+        );
+      });
+    });
+    const queuedLaunch = userMessages(events.events).find((event) => {
       return (
         event.eventType === "input.prompt" &&
         event.runId !== undefined &&
