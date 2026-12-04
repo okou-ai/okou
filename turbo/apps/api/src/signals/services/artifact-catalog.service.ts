@@ -48,6 +48,7 @@ import {
   type ArtifactVisibility,
 } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
+import { projects } from "@okouai/db/schema/project";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
@@ -717,6 +718,7 @@ interface ListArtifactCatalogArgs {
   readonly kind?: ArtifactCatalogListQueryKind;
   readonly category?: ArtifactCatalogCategory;
   readonly chatThreadId?: string;
+  readonly projectId?: string;
   readonly keyword?: string;
   readonly direction?: ArtifactCatalogDirection;
 }
@@ -788,6 +790,7 @@ function artifactCatalogQueryHash(
         args.keyword ?? null,
         direction,
         ...(args.category === undefined ? [] : [args.category]),
+        ...(args.projectId ? [{ projectId: args.projectId }] : []),
       ]),
     )
     .digest("hex");
@@ -916,6 +919,30 @@ function librarySummary(
   };
 }
 
+export function artifactProjectThreadFilter(scope: {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly projectId: string;
+}) {
+  const ownedProject = new QueryBuilder()
+    .select({ id: projects.id })
+    .from(projects)
+    .where(
+      and(
+        eq(projects.id, scope.projectId),
+        eq(projects.orgId, scope.orgId),
+        eq(projects.userId, scope.userId),
+      ),
+    );
+  return and(
+    eq(chatThreads.projectId, scope.projectId),
+    eq(chatThreads.orgId, scope.orgId),
+    eq(chatThreads.userId, scope.userId),
+    eq(chatThreads.hidden, false),
+    inArray(chatThreads.projectId, ownedProject),
+  );
+}
+
 export const listArtifactCatalog$ = command(
   async (
     { get },
@@ -925,7 +952,9 @@ export const listArtifactCatalog$ = command(
     const db = get(db$);
     const limit = args.limit ?? ARTIFACT_CATALOG_DEFAULT_LIMIT;
     const libraryQuery =
-      args.direction !== undefined || args.category !== undefined;
+      args.direction !== undefined ||
+      args.category !== undefined ||
+      args.projectId !== undefined;
     const includeLibraryMetadata = args.direction !== undefined;
     const direction = args.direction ?? "desc";
     const queryHash = artifactCatalogQueryHash(args, direction);
@@ -955,6 +984,9 @@ export const listArtifactCatalog$ = command(
       keywordFilter,
       cursorFilter,
     );
+    const projectFilter = args.projectId
+      ? artifactProjectThreadFilter({ ...args, projectId: args.projectId })
+      : undefined;
     const ownerScope = and(
       eq(artifacts.orgId, args.orgId),
       artifactCatalogOwnerFilter(args.userId),
@@ -989,7 +1021,7 @@ export const listArtifactCatalog$ = command(
             eq(chatThreads.hidden, false),
           ),
         )
-        .where(and(filters, scope))
+        .where(and(filters, projectFilter, scope))
         .orderBy(...artifactLibraryOrderBy(direction))
         .limit(limit + 1);
     };
