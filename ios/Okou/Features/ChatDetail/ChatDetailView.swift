@@ -198,13 +198,11 @@ struct ChatDetailView: View {
     .sheet(item: $usageDetails) { selection in
       ConversationRunUsageDetails(
         usage: conversation.runUsage, runID: selection.id,
-        catalog: conversation.modelSelection?.models.catalog,
         retry: { conversation.runUsage.retry(selection.id) }
       )
       .presentationDetents([.medium, .large])
       .presentationDragIndicator(.visible)
       .okouSheetBackground()
-      .task { await conversation.modelSelection?.models.loadCatalog() }
     }
     .connectorAuthorization(
       store: conversation.connectorActions, failureTitle: "Unable to open connection"
@@ -648,15 +646,15 @@ private struct ConversationModelChangeLabel: View {
       // session Store that keeps the model configuration.
       StoreProvider(models.stateStore) { NamedModelChangeLabel(change: change, models: models) }
     } else {
-      Self.label(change, catalog: nil)
+      Self.label(change, configuration: nil)
     }
   }
 
-  static func label(_ change: ChatModelChange, catalog: ModelCatalog?) -> some View {
+  static func label(_ change: ChatModelChange, configuration: ChatModelConfiguration?) -> some View {
     let label: String
     switch change {
     case .model(let model):
-      let name = catalog?.name(model.id) ?? model.id
+      let name = configuration?.name(model.id) ?? model.id
       label = "Model: \(name)" + (model.isFast ? " · Fast" : "")
     case .fastMode(let enabled): label = enabled ? "Fast mode on" : "Fast mode off"
     }
@@ -679,7 +677,7 @@ private struct NamedModelChangeLabel: View {
 
   var body: some View {
     ConversationModelChangeLabel.label(
-      change, catalog: (snapshot ?? models.snapshot).configuration?.catalog)
+      change, configuration: (snapshot ?? models.snapshot).configuration)
   }
 }
 

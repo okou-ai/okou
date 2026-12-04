@@ -24,11 +24,10 @@ import {
   updateWorkflowAutomation,
 } from "../../../lib/api/domains/workflows";
 import { getChatThread } from "../../../lib/api/domains/chat";
-import { getModelCatalog } from "../../../lib/api/domains/model-catalog";
+import { listV2Models } from "../../../lib/api/domains/run-models";
 import {
   AUTO_MODEL_LABEL,
-  getCatalogModelDisplayName,
-  resolveCatalogModel,
+  getModelDisplayName,
 } from "../../../lib/domain/model-catalog-display";
 import { withErrorHandler } from "../../../lib/command/with-error-handler";
 import { parseDurationSeconds } from "../../shared/duration";
@@ -159,9 +158,9 @@ async function loadWorkflowAutomationThreadModel(
     return undefined;
   }
 
-  const [thread, catalog] = await Promise.all([
+  const [thread, { models }] = await Promise.all([
     getChatThread({ threadId: automation.chatThreadId }),
-    getModelCatalog(),
+    listV2Models(),
   ]);
   if (
     thread.selectedModel === null ||
@@ -173,11 +172,11 @@ async function loadWorkflowAutomationThreadModel(
       serviceTier: thread.serviceTier,
     };
   }
-  const modelId = resolveCatalogModel(catalog, thread.selectedModel);
+  const modelId = thread.selectedModel;
 
   return {
     id: modelId,
-    label: getCatalogModelDisplayName(catalog, modelId),
+    label: getModelDisplayName(models, modelId),
     serviceTier: thread.serviceTier,
   };
 }

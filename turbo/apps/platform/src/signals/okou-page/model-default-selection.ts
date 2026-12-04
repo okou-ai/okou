@@ -1,150 +1,109 @@
-import { isMemberRunModelConfigurable } from "@okouai/api-contracts/contracts/member-run-model";
 import type {
-  AvailableRunModel,
-  AvailableRunModelsResponse,
-} from "@okouai/api-contracts/contracts/model-providers";
-import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
+  V2ModelItem,
+  V2ModelsResponse,
+  V2ModelTier,
+} from "@okouai/api-contracts/contracts/models";
 import {
-  isAutoSelectedModel,
-  sameSelectedModel,
-} from "@okouai/core/auto-run-model";
+  isV2ModelConfigurable,
+  v2ModelSupportsTier,
+} from "@okouai/api-contracts/contracts/v2-model-helpers";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
-import type { ModelCatalog } from "../external/model-catalog.ts";
-import { availableRunModels$ } from "../external/run-models.ts";
-import { memberRunModelAllowedForPlan } from "./model-plan-capabilities.ts";
+import {
+  findUserModel,
+  userModelAllowedForPlan,
+  userModels$,
+} from "../external/user-models.ts";
 import { withChatModelSettings } from "./model-reasoning-effort.ts";
 import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
 
-interface UserModelDefaultSource {
-  selectedModel: string | null;
-  serviceTier?: "priority" | "ultrafast" | null;
-  modelSettings?: ModelSettings;
-}
-
-/**
- * A stored selection (member preference, thread pin) resolves along the
- * catalog replacement chain; null is Auto. Unknown models are not selectable.
- */
-function createModelFirstSelection(
-  selectedModel: string | null | undefined,
-  catalog: ModelCatalog | null | undefined,
-  modelSettings: ModelSettings = {},
-): ModelProviderSelection | null {
-  if (selectedModel === null || isAutoSelectedModel(selectedModel)) {
-    return { selectedModel: null, modelSettings };
-  }
-  const resolvedModel = catalog?.resolve(selectedModel);
-  if (!resolvedModel) {
-    return null;
-  }
-  return {
-    selectedModel: resolvedModel,
-    modelSettings,
-  };
-}
-
 /** Whether the selected subscription model offers the service tier. */
 export function isServiceTierAvailableForSelection(params: {
-  readonly models: AvailableRunModelsResponse | null | undefined;
+  readonly models: V2ModelsResponse | null | undefined;
   readonly selectedModel: string | null | undefined;
-  readonly tier: "priority" | "ultrafast";
+  readonly tier: V2ModelTier;
 }): boolean {
-  const runModel = params.models?.models.find((candidate) => {
-    return sameSelectedModel(candidate.model, params.selectedModel);
-  });
+  const runModel = findUserModel(params.models, params.selectedModel);
   // Availability can change without changing this model's Fast capability.
   // Preserve the saved choice through reconnect and plan restrictions; send
   // readiness and admission own whether it can run now.
-  return params.tier === "ultrafast"
-    ? runModel?.subscriptionOptions?.ultrafastAvailable === true
-    : runModel?.subscriptionOptions?.serviceTier === params.tier;
+  return runModel !== undefined && v2ModelSupportsTier(runModel, params.tier);
 }
 
-/** Whether a configurable runModel row offers the Fast (priority) toggle. */
+/** Whether a configurable model row offers the Fast (priority) toggle. */
 export function isRunModelFastModeAvailable(
-  runModel: AvailableRunModel | undefined,
+  runModel: V2ModelItem | undefined,
 ): boolean {
   return (
     !!runModel &&
-    runModel.model !== null &&
-    !isAutoSelectedModel(runModel.model) &&
-    isMemberRunModelConfigurable(runModel) &&
-    runModel.subscriptionOptions?.serviceTier === "priority"
+    !isAutoSelectedModel(runModel.id) &&
+    isV2ModelConfigurable(runModel) &&
+    v2ModelSupportsTier(runModel, "priority")
   );
 }
 
 export function isCodexFastModeAvailableForSelection(params: {
-  readonly models: AvailableRunModelsResponse | null | undefined;
+  readonly models: V2ModelsResponse | null | undefined;
   readonly selectedModel: string | null | undefined;
 }): boolean {
   return isServiceTierAvailableForSelection({ ...params, tier: "priority" });
 }
 
 function hasUsableModelRoute(
-  models: AvailableRunModelsResponse | null | undefined,
+  models: V2ModelsResponse | null | undefined,
   model: string | null,
 ): boolean {
-  // Before models load there is no route evidence to reject the preference.
-  // Auto is always offered.
   if (!models || model === null || isAutoSelectedModel(model)) {
     return true;
   }
   // A plan-restricted route stays selected so the composer can offer the
   // upgrade instead of silently switching models.
-  return models.models.some((runModel) => {
-    return (
-      runModel.model === model &&
-      (isMemberRunModelConfigurable(runModel) ||
-        runModel.memberEffective.availability === "plan_restricted")
-    );
-  });
+  return findUserModel(models, model) !== undefined;
 }
 
 /**
- * Default for a new chat: the member's saved preference (resolved through the
- * catalog) when its route is usable, otherwise Auto. Null until the catalog
- * loads: a saved preference cannot be resolved without it.
+ * Default for a new chat: the member's saved preference when its route is
+ * usable, otherwise Auto. Null until `GET /api/v2/models` loads.
  */
-export function resolveDefaultModelSelection(params: {
-  userPreference: UserModelDefaultSource | null | undefined;
-  models: AvailableRunModelsResponse | null | undefined;
-  catalog: ModelCatalog | null | undefined;
-}): ModelProviderSelection | null {
-  if (!params.catalog) {
+export function resolveDefaultModelSelection(
+  userModels: V2ModelsResponse | null | undefined,
+): ModelProviderSelection | null {
+  if (!userModels) {
     return null;
   }
-  const userSelection = resolveModelFirstStoredUserSelection(params);
+  const userSelection = resolveModelFirstStoredUserSelection(userModels);
   if (
     userSelection &&
-    hasUsableModelRoute(params.models, userSelection.selectedModel)
+    hasUsableModelRoute(userModels, userSelection.selectedModel)
   ) {
     return userSelection;
   }
   return {
     selectedModel: null,
-    modelSettings: params.userPreference?.modelSettings ?? {},
+    modelSettings: userModels.preference.modelSettings,
   };
 }
 
-export function resolveModelFirstStoredUserSelection(params: {
-  userPreference: UserModelDefaultSource | null | undefined;
-  models: AvailableRunModelsResponse | null | undefined;
-  catalog: ModelCatalog | null | undefined;
-}): ModelProviderSelection | null {
-  const userSelection = createModelFirstSelection(
-    params.userPreference?.selectedModel,
-    params.catalog,
-    params.userPreference?.modelSettings,
-  );
-  if (!userSelection) {
+export function resolveModelFirstStoredUserSelection(
+  userModels: V2ModelsResponse | null | undefined,
+): ModelProviderSelection | null {
+  if (!userModels) {
     return null;
   }
+  const { preference } = userModels;
+  const rawModel = preference.selectedModel;
+  const selectedModel =
+    rawModel === null || isAutoSelectedModel(rawModel) ? null : rawModel;
+  const userSelection: ModelProviderSelection = {
+    selectedModel,
+    modelSettings: preference.modelSettings,
+  };
   if (
-    params.userPreference?.serviceTier === "priority" &&
+    preference.serviceTier === "priority" &&
     isCodexFastModeAvailableForSelection({
-      models: params.models,
-      selectedModel: userSelection.selectedModel,
+      models: userModels,
+      selectedModel,
     })
   ) {
     return { ...userSelection, codexServiceTier: "fast" };
@@ -182,15 +141,15 @@ const resolveExplicitModelSelection$ = command(
     },
     signal: AbortSignal,
   ): Promise<ExplicitModelSelectionResult> => {
-    const models = await get(availableRunModels$);
+    const models = await get(userModels$);
     signal.throwIfAborted();
-    const selectedModel = params.selection?.selectedModel;
-    const selectedRunModel = models.models.find((runModel) => {
-      return sameSelectedModel(runModel.model, selectedModel);
-    });
+    const selectedRunModel = findUserModel(
+      models,
+      params.selection?.selectedModel,
+    );
     if (
       selectedRunModel !== undefined &&
-      !memberRunModelAllowedForPlan(selectedRunModel)
+      !userModelAllowedForPlan(selectedRunModel)
     ) {
       return { kind: "compare-plans" };
     }

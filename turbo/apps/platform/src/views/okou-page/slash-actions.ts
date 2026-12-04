@@ -26,9 +26,13 @@ import {
   Sun,
   type LucideIcon,
 } from "lucide-react";
-import { isMemberRunModelConfigurable } from "@okouai/api-contracts/contracts/member-run-model";
-import type { AvailableRunModel } from "@okouai/api-contracts/contracts/model-providers";
+import type { V2ModelItem } from "@okouai/api-contracts/contracts/models";
+import { isV2ModelConfigurable } from "@okouai/api-contracts/contracts/v2-model-helpers";
 import { withModelReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import {
+  isAutoSelectedModel,
+  sameSelectedModel,
+} from "@okouai/core/auto-run-model";
 import { useTranslation } from "react-i18next";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -45,8 +49,10 @@ import { setChatThreadArchivedWithFeedback$ } from "../../signals/chat-page/chat
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import { startComposerThreadSharing$ } from "../../signals/okou-page/slash-actions.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
-import { modelCatalog$ } from "../../signals/external/model-catalog.ts";
-import { availableRunModels$ } from "../../signals/external/run-models.ts";
+import {
+  findUserModel,
+  userModels$,
+} from "../../signals/external/user-models.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -85,7 +91,7 @@ export interface SlashSubmenuItem {
   readonly label: string;
   readonly Icon?: LucideIcon;
   /** A model row draws the model picker's own row content. */
-  readonly runModel?: AvailableRunModel;
+  readonly runModel?: V2ModelItem;
   readonly checked?: boolean;
   readonly disabled?: boolean;
   readonly run: () => void;
@@ -131,12 +137,12 @@ export function useSlashActionsEnabled(): boolean {
  * slot follows, so Model and Effort never point at a control that is absent.
  */
 function useModelPickerShown(composer: ComposerSignals): boolean {
-  const models = useLastResolved(availableRunModels$);
+  const models = useLastResolved(userModels$);
   const selection = useLastLoadable(composer.model.modelSelection$);
   return (
     models !== undefined &&
     models.models.some((runModel) => {
-      return runModel.model !== null;
+      return !isAutoSelectedModel(runModel.id);
     }) &&
     selection.state === "hasData" &&
     selection.data !== null
@@ -162,8 +168,7 @@ function useModelSubmenus(
   selection: ModelProviderSelection | null,
   leave: () => void,
 ): { readonly model: SlashSubmenu; readonly effort: SlashSubmenu } {
-  const models = useLastResolved(availableRunModels$);
-  const catalog = useLastResolved(modelCatalog$);
+  const models = useLastResolved(userModels$);
   const onChange = useModelSelectionChange(composer);
   const changeModel = useExplicitModelSelectionChange({
     value: selection,
@@ -176,29 +181,31 @@ function useModelSubmenus(
   const state = resolveModelFirstModelPickerState({
     value: selection,
     modelsResponse: models,
-    catalog,
   });
-  const selectedRunModel = state.models.find((runModel) => {
-    return runModel.model === selection.selectedModel;
-  });
+  const selectedRunModel = findUserModel(models, selection.selectedModel);
   const configurable =
-    selectedRunModel !== undefined &&
-    isMemberRunModelConfigurable(selectedRunModel);
+    selectedRunModel !== undefined && isV2ModelConfigurable(selectedRunModel);
   return {
     model: {
       items: state.models.map((runModel) => {
+        const targetModel = isAutoSelectedModel(runModel.id)
+          ? null
+          : runModel.id;
         return {
-          id: selectedModelControlValue(runModel.model),
-          label: selectedModelDisplayName(catalog, runModel.model),
+          id: selectedModelControlValue(runModel.id),
+          label: selectedModelDisplayName(models, runModel.id),
           runModel,
-          checked: state.selection?.selectedModel === runModel.model,
-          disabled: !isMemberRunModelConfigurable(runModel),
+          checked: sameSelectedModel(
+            state.selection?.selectedModel ?? null,
+            runModel.id,
+          ),
+          disabled: !isV2ModelConfigurable(runModel),
           run: () => {
             leave();
             changeModel(
-              selection.selectedModel === runModel.model
+              sameSelectedModel(selection.selectedModel, targetModel)
                 ? selection
-                : { selectedModel: runModel.model },
+                : { selectedModel: targetModel },
             );
           },
         };

@@ -27,8 +27,7 @@ const APP_API_PREFETCH_PATHS = [
   "/api/user-preferences",
   "/api/onboarding/status",
   "/api/org",
-  "/api/run-models",
-  "/api/user-model-preference",
+  "/api/v2/models",
 ];
 const APP_API_PREFETCH_MARKER = "<!--okou-app-api-prefetch-->";
 // The deferred app module waits for HTML EOF, so prefetch must not extend the

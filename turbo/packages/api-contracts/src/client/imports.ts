@@ -1292,6 +1292,42 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "models",
+    contracts: ["modelsV2Contract"],
+    bindings: [
+      {
+        name: "isV2ModelAvailable",
+        source: "contracts/v2-model-helpers",
+        imported: "isV2ModelAvailable",
+      },
+      {
+        name: "isV2ModelConfigurable",
+        source: "contracts/v2-model-helpers",
+        imported: "isV2ModelConfigurable",
+      },
+      {
+        name: "subscriptionTypeToV2ModelProvider",
+        source: "contracts/v2-model-helpers",
+        imported: "subscriptionTypeToV2ModelProvider",
+      },
+      {
+        name: "v2ModelAvailability",
+        source: "contracts/v2-model-helpers",
+        imported: "v2ModelAvailability",
+      },
+      {
+        name: "v2ModelProviderToSubscriptionType",
+        source: "contracts/v2-model-helpers",
+        imported: "v2ModelProviderToSubscriptionType",
+      },
+      {
+        name: "v2ModelSupportsTier",
+        source: "contracts/v2-model-helpers",
+        imported: "v2ModelSupportsTier",
+      },
+    ],
+  },
+  {
     module: "morning-brief-preference",
     contracts: ["morningBriefPreferenceContract"],
     bindings: [

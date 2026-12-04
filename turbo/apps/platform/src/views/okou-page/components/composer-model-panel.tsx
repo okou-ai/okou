@@ -1,11 +1,17 @@
 import { LoadingSkeleton } from "../../components/loading-skeleton.tsx";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { ScrollArea } from "@base-ui/react/scroll-area";
-import { isMemberRunModelConfigurable } from "@okouai/api-contracts/contracts/member-run-model";
-import type {
-  AvailableRunModel,
-  PersonalSubscriptionProviderType,
-} from "@okouai/api-contracts/contracts/model-providers";
+import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-providers";
+import type { V2ModelItem } from "@okouai/api-contracts/contracts/models";
+import {
+  isV2ModelConfigurable,
+  v2ModelProviderToSubscriptionType,
+  v2ModelSupportsTier,
+} from "@okouai/api-contracts/contracts/v2-model-helpers";
+import {
+  isAutoSelectedModel,
+  sameSelectedModel,
+} from "@okouai/core/auto-run-model";
 import {
   Button,
   MENU_ROW_HEIGHT_CLASS,
@@ -26,8 +32,10 @@ import { ChevronDown, Loader2, Settings, Zap } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { modelCatalog$ } from "../../../signals/external/model-catalog.ts";
-import { availableRunModels$ } from "../../../signals/external/run-models.ts";
+import {
+  findUserModel,
+  userModels$,
+} from "../../../signals/external/user-models.ts";
 import { isRunModelFastModeAvailable } from "../../../signals/okou-page/model-default-selection.ts";
 import {
   openSubscriptionLinkingSettings$,
@@ -91,19 +99,16 @@ function ComposerModelPanelBody({
   const { t } = useTranslation();
   const subscriptionLinkingEnabled =
     useLastResolved(subscriptionLinkingEnabled$) ?? false;
-  const modelsLoadable = useLastLoadable(availableRunModels$);
-  const catalogLoadable = useLastLoadable(modelCatalog$);
-  const modelsResponse = useLastResolved(availableRunModels$);
-  const catalog = useLastResolved(modelCatalog$);
+  const modelsLoadable = useLastLoadable(userModels$);
+  const modelsResponse = useLastResolved(userModels$);
   const changeModel = useExplicitModelSelectionChange({ value, onChange });
   const chatModelsLabel = t(($) => {
     return $.settings.models.picker.chatModels;
   });
-  if (modelsResponse === undefined || catalog === undefined) {
+  if (modelsResponse === undefined) {
     return (
       <>
-        {modelsLoadable.state === "loading" ||
-        catalogLoadable.state === "loading" ? (
+        {modelsLoadable.state === "loading" ? (
           <LoadingSkeleton
             className="px-2 py-3"
             label={t(($) => {
@@ -123,18 +128,13 @@ function ComposerModelPanelBody({
   const state = resolveModelFirstModelPickerState({
     value,
     modelsResponse,
-    catalog,
   });
-  const selectedRunModel = state.models.find((runModel) => {
-    return runModel.model === value.selectedModel;
-  });
+  const selectedRunModel = findUserModel(modelsResponse, value.selectedModel);
   const configurable =
-    selectedRunModel !== undefined &&
-    isMemberRunModelConfigurable(selectedRunModel);
+    selectedRunModel !== undefined && isV2ModelConfigurable(selectedRunModel);
   const fastAvailable = isRunModelFastModeAvailable(selectedRunModel);
   const ultrafastAvailable =
-    configurable &&
-    selectedRunModel.subscriptionOptions?.ultrafastAvailable === true;
+    configurable && v2ModelSupportsTier(selectedRunModel, "ultrafast");
   return (
     <>
       {/*
@@ -220,7 +220,7 @@ function ComposerModelRadioRows({
   selectedModel,
   showPlans,
 }: {
-  models: readonly AvailableRunModel[];
+  models: readonly V2ModelItem[];
   selectedModel: string | null | undefined;
   showPlans: boolean;
 }) {
@@ -242,10 +242,10 @@ function ComposerModelRadioRows({
         {group.models.map((runModel) => {
           return (
             <ComposerModelRow
-              key={selectedModelControlValue(runModel.model)}
+              key={selectedModelControlValue(runModel.id)}
               runModel={runModel}
-              selected={selectedModel === runModel.model}
-              detail={runModel.model === null ? autoDetail : undefined}
+              selected={sameSelectedModel(selectedModel ?? null, runModel.id)}
+              detail={isAutoSelectedModel(runModel.id) ? autoDetail : undefined}
             />
           );
         })}
@@ -259,14 +259,14 @@ function ComposerModelRow({
   selected,
   detail,
 }: {
-  runModel: AvailableRunModel;
+  runModel: V2ModelItem;
   selected: boolean;
   detail?: string;
 }) {
   return (
     <RadioPrimitive.Root
-      value={selectedModelControlValue(runModel.model)}
-      disabled={!isMemberRunModelConfigurable(runModel)}
+      value={selectedModelControlValue(runModel.id)}
+      disabled={!isV2ModelConfigurable(runModel)}
       nativeButton
       render={<button type="button" />}
       className={cn(
@@ -287,17 +287,17 @@ function ComposerModelRow({
 interface ComposerModelPlanGroupData {
   /** Null for Auto, which runs on Okou credits rather than a plan. */
   readonly providerType: PersonalSubscriptionProviderType | null;
-  readonly models: readonly AvailableRunModel[];
+  readonly models: readonly V2ModelItem[];
 }
 
 function groupModelsByProvider(
-  models: readonly AvailableRunModel[],
+  models: readonly V2ModelItem[],
 ): ComposerModelPlanGroupData[] {
   return [
     {
       providerType: null,
       models: models.filter((runModel) => {
-        return runModel.model === null;
+        return isAutoSelectedModel(runModel.id);
       }),
     },
     // Antigravity models reach only staff members with a connected account.
@@ -307,8 +307,9 @@ function groupModelsByProvider(
           providerType,
           models: models.filter((runModel) => {
             return (
-              runModel.model !== null &&
-              runModel.memberEffective.providerType === providerType
+              !isAutoSelectedModel(runModel.id) &&
+              v2ModelProviderToSubscriptionType(runModel.provider) ===
+                providerType
             );
           }),
         };
@@ -438,7 +439,7 @@ function ComposerModelPlanActions({
   models,
   onClose,
 }: {
-  models: readonly AvailableRunModel[];
+  models: readonly V2ModelItem[];
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -449,7 +450,10 @@ function ComposerModelPlanActions({
     <div className="flex flex-col gap-0.5 pb-1">
       {SUBSCRIPTION_PROVIDERS.filter((providerType) => {
         return !models.some((runModel) => {
-          return runModel.memberEffective.providerType === providerType;
+          return (
+            v2ModelProviderToSubscriptionType(runModel.provider) ===
+            providerType
+          );
         });
       }).map((providerType) => {
         const detailId = `composer-model-panel-${providerType}-plans`;
@@ -613,12 +617,12 @@ export function ComposerModelPanel({
 }: ComposerModelPanelProps) {
   const { t } = useTranslation();
   const { effort } = useChatEffort(value);
-  const catalog = useLastResolved(modelCatalog$);
+  const models = useLastResolved(userModels$);
   const fastLabel = t(($) => {
     return $.settings.models.picker.fast;
   });
   const triggerAriaLabel = [
-    selectedModelDisplayName(catalog, value.selectedModel),
+    selectedModelDisplayName(models, value.selectedModel),
     effort === undefined ? undefined : formatChatEffort(effort),
     value.codexServiceTier === "fast"
       ? fastLabel

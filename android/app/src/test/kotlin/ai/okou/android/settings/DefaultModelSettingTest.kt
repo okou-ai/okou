@@ -472,10 +472,10 @@ class DefaultModelSettingTest {
                 var catalogFails = false
                 val service =
                     object : WorkspaceSession by api.service {
-                        override suspend fun recoveryCatalog() =
+                        override suspend fun userModels() =
                             initialCatalog.await().let {
                                 if (catalogFails) throw ApiFailure.Http(400, null, null, null)
-                                api.service.recoveryCatalog()
+                                api.service.userModels()
                             }
 
                         override suspend fun updateDefaultModelPreference(

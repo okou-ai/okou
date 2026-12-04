@@ -3,8 +3,9 @@ import {
   createMarketingHandoffDraft$,
   finishMarketingHandoff$,
 } from "./marketing-handoff.ts";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
-import { modelCatalog$ } from "../external/model-catalog.ts";
+import { findUserModel, userModels$ } from "../external/user-models.ts";
 import type { MarketingHandoffManifest } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import { ILLUSTRATION_TEMPLATE_ITEMS } from "@okouai/core/illustration-template-items";
@@ -157,6 +158,26 @@ function promptRequestContent(
  * workspace already exists: consume the prompt exactly like the
  * onboarding "Try It" action and route into the new optimistic chat thread.
  */
+function resolvePromptModelSelection(
+  models: Parameters<typeof findUserModel>[0],
+  requestedModel: string | null,
+): {
+  selectedModel: string | null;
+  modelSettings: Record<string, never>;
+} | null {
+  if (!requestedModel) {
+    return null;
+  }
+  const matched = findUserModel(models, requestedModel);
+  if (!matched) {
+    return null;
+  }
+  return {
+    selectedModel: isAutoSelectedModel(matched.id) ? null : matched.id,
+    modelSettings: {},
+  };
+}
+
 export const setupPromptPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     set(
@@ -194,9 +215,12 @@ export const setupPromptPage$ = command(
       return;
     }
 
-    const catalog = await get(modelCatalog$);
+    const models = await get(userModels$);
     signal.throwIfAborted();
-    const resolvedRequestedModel = catalog.resolve(requestedModel);
+    const modelSelection = resolvePromptModelSelection(
+      models,
+      requestedModel ?? null,
+    );
 
     const cleaned = new URLSearchParams(params);
     cleaned.delete("prompt");
@@ -229,9 +253,7 @@ export const setupPromptPage$ = command(
               },
             }
           : {}),
-        modelSelection: resolvedRequestedModel
-          ? { selectedModel: resolvedRequestedModel, modelSettings: {} }
-          : null,
+        modelSelection,
         generationTemplate: resolvedGenerationTemplate?.template,
         generationTemplateTitleSnapshot:
           resolvedGenerationTemplate?.titleSnapshot,

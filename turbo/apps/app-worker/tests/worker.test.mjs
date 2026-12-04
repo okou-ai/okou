@@ -1394,7 +1394,7 @@ const prefetchWorker = workerModule.createWorker(
       method: init?.method,
       url,
     });
-    if (observedApiRequests.length === 8) {
+    if (observedApiRequests.length === 7) {
       apiRequestsStarted.resolve();
     }
     if (url.pathname === "/api/org") {
@@ -1438,9 +1438,8 @@ assert.deepEqual(
     "/api/feed/summary?creditExpiry=1",
     "/api/onboarding/status",
     "/api/org",
-    "/api/run-models",
-    "/api/user-model-preference",
     "/api/user-preferences",
+    "/api/v2/models",
   ],
 );
 for (const { headers, method, url } of observedApiRequests) {
@@ -2205,7 +2204,7 @@ for (const identity of ["pr-25304", "staging"]) {
       userId: "user_public_preview",
       sessionId: "sess_public_preview",
     });
-    assert.equal(apiRequests.length, 8);
+    assert.equal(apiRequests.length, 7);
     for (const { url, headers } of apiRequests) {
       assert.equal(url.origin, `https://${identity}-api.vm6.ai`);
       assert.equal(headers.get("Origin"), publicOrigin);

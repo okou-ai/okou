@@ -9,6 +9,7 @@ import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature
 
 import { mockApi } from "../msw-contract.ts";
 import { server } from "../server.ts";
+import { setCurrentMockFeatureSwitches } from "./api-feature-switches.ts";
 
 export function setMockFeatureSwitches(
   switches: Partial<Record<string, boolean>>,
@@ -19,6 +20,7 @@ export function setMockFeatureSwitches(
       sanitized[key] = value;
     }
   }
+  setCurrentMockFeatureSwitches(sanitized);
   server.use(
     mockApi(featureSwitchesContract.get, ({ respond }) => {
       return respond(200, {

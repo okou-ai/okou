@@ -188,21 +188,6 @@ final class ChatModelStore {
     await load()
   }
 
-  /// Reporting resolves model names from the shared catalog read, even when the model picker has
-  /// never opened. Reading it does not activate model selection or load subscription quotas.
-  var catalog: Computed<Task<ModelCatalog, Error>> { resources.catalogValue }
-
-  /// Retries a failed catalog read for a reporting view and reports a new failure once.
-  func loadCatalog() async {
-    guard !closed, !Task.isCancelled else { return }
-    do {
-      _ = try await resources.loadCatalog().value
-    } catch is CancellationError {
-    } catch {
-      guard !closed, !Task.isCancelled else { return }
-      didFail(error)
-    }
-  }
   func report(_ failure: Error) {
     guard !closed else { return }
     didFail(failure)
@@ -360,7 +345,7 @@ final class ChatModelSelectionStore {
     } else if let configuration {
       allowsSending =
         !status.isSaving && status.hasLoaded && !status.uncertain
-        && configuration.row(for: selection)?.memberEffective.availability == "available"
+        && configuration.row(for: selection)?.effectiveAvailability == "available"
     } else {
       allowsSending = false
     }

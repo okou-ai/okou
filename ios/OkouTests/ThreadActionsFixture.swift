@@ -189,13 +189,7 @@ final class ThreadActionsFixture: Sendable {
     _ request: URLRequest, path: String, state: StateBox, muted: Bool
   ) throws -> ChatHTTPResponse {
     switch path {
-    case "/api/user-model-preference":
-      return ChatHTTPResponse(
-        body:
-          "{\"selectedModel\":null,\"serviceTier\":null,\"modelSettings\":{},\"selectedImageModel\":null,\"updatedAt\":null}"
-      )
-    case "/api/run-models": return runModelsResponse()
-    case "/api/model-catalog": return modelCatalogResponse()
+    case "/api/v2/models": return userModelsResponse()
     case "/api/chat-threads/\(Self.thread)/metadata":
       return ChatHTTPResponse(
         body:

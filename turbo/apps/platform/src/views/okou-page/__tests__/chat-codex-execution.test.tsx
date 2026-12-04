@@ -5,6 +5,7 @@ import { act, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { setCurrentMockFeatureSwitches } from "../../../mocks/handlers/api-feature-switches.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { accountModels } from "./chat-account-model-fixture.ts";
 import { openModelPanel } from "./chat-model-panel-test-helpers.ts";
@@ -78,6 +79,7 @@ test("chat-codex-execution-003 returning from Lab restores the saved Ultra effor
       [FeatureSwitchKey.Lab]: true,
       [FeatureSwitchKey.CodexExecution]: codexEnabled,
     };
+    setCurrentMockFeatureSwitches(switches);
     return { switches, effectiveSwitches: switches };
   }
   context.mocks.api(featureSwitchesContract.get, ({ respond }) => {

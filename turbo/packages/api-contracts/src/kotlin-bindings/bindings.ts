@@ -42,8 +42,11 @@ import { chatInputStatusContract } from "../contracts/chat-input-status";
 import { onboardingStatusContract } from "../contracts/onboarding";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { sessionOutputDeltaSchema } from "../validators/realtime";
-import { modelCatalogContract } from "../contracts/model-catalog";
-import { runModelsMainContract } from "../contracts/run-models";
+import {
+  modelsV2Contract,
+  v2ModelPreferenceSchema,
+  v2ModelsResponseSchema,
+} from "../contracts/models";
 import {
   imageModelPreferenceSchema,
   userModelPreferenceContract,
@@ -446,19 +449,9 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: chatThreadByIdContract.patch,
   },
   {
-    name: "recoveryCatalog",
-    response: "RecoveryCatalog",
-    route: modelCatalogContract.get,
-  },
-  {
-    name: "recoveryModels",
-    response: "RecoveryModels",
-    route: runModelsMainContract.list,
-  },
-  {
-    name: "defaultModelPreference",
-    response: "DefaultModelPreference",
-    route: userModelPreferenceContract.get,
+    name: "userModels",
+    response: "UserModels",
+    route: modelsV2Contract.list,
   },
   {
     name: "updateDefaultModelPreference",
@@ -1114,19 +1107,25 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
-    name: "RecoveryCatalog",
-    schema: modelCatalogContract.get.responses[200],
-    direction: "output",
-  },
-  {
-    name: "RecoveryModels",
-    schema: runModelsMainContract.list.responses[200],
+    name: "UserModels",
+    schema: modelsV2Contract.list.responses[200],
+    readSchema: v2ModelsResponseSchema.extend({
+      preference: v2ModelPreferenceSchema
+        .pick({
+          selectedModel: true,
+          serviceTier: true,
+          modelSettings: true,
+          updatedAt: true,
+        })
+        // Image catalog changes must remain decodable by the chat-model picker.
+        .extend({ selectedImageModel: string().nullish() }),
+    }),
     direction: "output",
   },
   {
     name: "DefaultModelPreference",
-    schema: userModelPreferenceContract.get.responses[200],
-    readSchema: userModelPreferenceContract.get.responses[200]
+    schema: userModelPreferenceContract.update.responses[200],
+    readSchema: userModelPreferenceContract.update.responses[200]
       .pick({ selectedModel: true, serviceTier: true, modelSettings: true })
       // Image catalog changes must remain decodable by the chat-model picker.
       .extend({ selectedImageModel: string().nullish() }),

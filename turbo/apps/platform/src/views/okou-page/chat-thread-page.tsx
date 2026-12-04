@@ -159,10 +159,11 @@ import type {
   ChatThreadWorkflowAutomation,
   WorkflowSchedule,
 } from "@okouai/api-contracts/contracts/workflows";
+import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import {
-  modelCatalog$,
-  type ModelCatalog,
-} from "../../signals/external/model-catalog.ts";
+  userModelDisplayName,
+  userModels$,
+} from "../../signals/external/user-models.ts";
 import {
   emptyAutomationsImg,
   emptyChatImg,
@@ -427,10 +428,9 @@ type UserMessageAnnotationRenderPart = Extract<
 function runModelDisplayName(
   t: TFunction<"common">,
   selection: ChatRunModelSelection,
-  catalog: ModelCatalog | undefined,
+  models: V2ModelsResponse | undefined,
 ): string {
-  const model =
-    catalog?.displayName(selection.selectedModel) ?? selection.selectedModel;
+  const model = userModelDisplayName(models, selection.selectedModel);
   if (selection.serviceTier === "ultrafast") {
     return t(
       ($) => {
@@ -2963,7 +2963,7 @@ function ActiveRunModelNotice({
   const selectedSelection = useLastResolved(
     thread.composer.model.modelSelection$,
   );
-  const catalog = useLastResolved(modelCatalog$);
+  const models = useLastResolved(userModels$);
   if (!selectedSelection) {
     return null;
   }
@@ -2986,7 +2986,7 @@ function ActiveRunModelNotice({
       ($) => {
         return $.chat.run.selectedModelAppliesAfterCurrentRun;
       },
-      { model: runModelDisplayName(t, selectedRunSelection, catalog) },
+      { model: runModelDisplayName(t, selectedRunSelection, models) },
     );
   } else if (
     selectedRunSelection.serviceTier !== runningSelection.serviceTier &&
@@ -2998,7 +2998,7 @@ function ActiveRunModelNotice({
         return $.chat.run.selectedModelAppliesAfterCurrentRun;
       },
       {
-        model: runModelDisplayName(t, selectedRunSelection, catalog),
+        model: runModelDisplayName(t, selectedRunSelection, models),
       },
     );
   } else if (
@@ -3239,14 +3239,14 @@ function RunSectionDividerRow({
 
 function ModelChangeDividerRow({ change }: { change: RunModelChange }) {
   const { t } = useTranslation();
-  const catalog = useLastResolved(modelCatalog$);
-  return <RunSectionDividerRow label={modelChangeLabel(t, change, catalog)} />;
+  const models = useLastResolved(userModels$);
+  return <RunSectionDividerRow label={modelChangeLabel(t, change, models)} />;
 }
 
 function modelChangeLabel(
   t: TFunction<"common">,
   change: RunModelChange,
-  catalog: ModelCatalog | undefined,
+  models: V2ModelsResponse | undefined,
 ): string {
   if (change.kind === "speed") {
     return t(
@@ -3273,7 +3273,7 @@ function modelChangeLabel(
         ($) => {
           return $.chat.run.modelChangedTo;
         },
-        { model: runModelDisplayName(t, change.selection, catalog) },
+        { model: runModelDisplayName(t, change.selection, models) },
       )
     : change.enabled
       ? t(($) => {
@@ -3286,10 +3286,10 @@ function modelChangeLabel(
 
 function FoldedModelChangeDivider({ change }: { change: RunModelChange }) {
   const { t } = useTranslation();
-  const catalog = useLastResolved(modelCatalog$);
+  const models = useLastResolved(userModels$);
   return (
     <RunSectionDivider
-      label={modelChangeLabel(t, change, catalog)}
+      label={modelChangeLabel(t, change, models)}
       labelPosition="right"
     />
   );
@@ -8186,18 +8186,19 @@ function UsageChip({
 }) {
   const numberFormat = useGet(numberFormat$);
   const total = numberFormat.format(usage.totalCredits);
-  const catalog = useLastResolved(modelCatalog$);
   const displayRows = buildCreditUsageDisplayRows(
     usage.breakdown.flatMap((kindBreakdown) => {
       return kindBreakdown.providers.map((providerBreakdown) => {
         return {
           kind: kindBreakdown.kind,
           provider: providerBreakdown.provider,
+          ...(providerBreakdown.displayName !== undefined
+            ? { displayName: providerBreakdown.displayName }
+            : {}),
           credits: Math.max(0, providerBreakdown.credits),
         };
       });
     }),
-    catalog,
   );
 
   return (

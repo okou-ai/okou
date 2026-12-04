@@ -236,10 +236,8 @@ private final class ForkFixture: Sendable {
           ])
         case ("GET", "/api/indicators"):
           return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
-        case ("GET", "/api/user-model-preference"):
-          return ChatHTTPResponse(body: "{}")
-        case ("GET", "/api/run-models"), ("GET", "/api/model-catalog"):
-          return ChatHTTPResponse(body: #"{"models":[],"routes":[]}"#)
+        case ("GET", "/api/v2/models"):
+          return userModelsResponse()
         case ("POST", "/api/chat-threads"):
           let data = chatRequestBody(request)
           let input = try JSONDecoder().decode(Create.self, from: data)

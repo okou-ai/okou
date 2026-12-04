@@ -13,9 +13,7 @@ import type { PresentationOutputFormat } from "@okouai/core/presentation-output-
 import { useTranslation } from "react-i18next";
 
 import { cloudBrowserEnabledByDefault$ } from "../../../../../signals/cloud-browser-preference.ts";
-import { modelCatalog$ } from "../../../../../signals/external/model-catalog.ts";
-import { availableRunModels$ } from "../../../../../signals/external/run-models.ts";
-import { userModelPreference$ } from "../../../../../signals/external/user-model-preference.ts";
+import { userModels$ } from "../../../../../signals/external/user-models.ts";
 import { resolveModelFirstStoredUserSelection } from "../../../../../signals/okou-page/model-default-selection.ts";
 import { updateCloudBrowserEnabledByDefault$ } from "../../../../../signals/okou-page/settings/cloud-browser-preference.ts";
 import { updateDefaultModelPreference$ } from "../../../../../signals/okou-page/settings/default-model-preference.ts";
@@ -32,18 +30,12 @@ const SEND_OPTIONS: readonly SendMode[] = ["enter", "cmd-enter"];
 
 function DefaultModelPreference() {
   const { t } = useTranslation();
-  const userPreference = useLastResolved(userModelPreference$);
-  const models = useLastResolved(availableRunModels$);
-  const catalog = useLastResolved(modelCatalog$);
+  const models = useLastResolved(userModels$);
   const [updateLoadable, updatePreference] = useLoadableSet(
     updateDefaultModelPreference$,
   );
   const pageSignal = useGet(pageSignal$);
-  const current = resolveModelFirstStoredUserSelection({
-    userPreference,
-    models,
-    catalog,
-  });
+  const current = resolveModelFirstStoredUserSelection(models);
   const mutating = updateLoadable.state === "loading";
 
   const handleChange = (selection: Parameters<typeof updatePreference>[0]) => {
@@ -64,12 +56,7 @@ function DefaultModelPreference() {
         value={current}
         onChange={handleChange}
         triggerClassName="h-9 w-full sm:w-[260px]"
-        disabled={
-          userPreference === undefined ||
-          models === undefined ||
-          catalog === undefined ||
-          mutating
-        }
+        disabled={models === undefined || mutating}
       />
     </PreferenceCardRow>
   );

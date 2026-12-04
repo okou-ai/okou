@@ -3,7 +3,7 @@ import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
-import { invalidateAvailableRunModels$ } from "./run-models.ts";
+import { invalidateUserModels$ } from "./user-models.ts";
 
 const internalReloadThirdPartySubscriptions$ = state(0);
 
@@ -18,7 +18,7 @@ const internalThirdPartySubscriptionsRefreshedAt$ = state<number | null>(null);
 
 /** Mutations and realtime updates bypass the opportunistic refresh window. */
 export const reloadThirdPartySubscriptions$ = command(({ set }) => {
-  set(invalidateAvailableRunModels$);
+  set(invalidateUserModels$);
   set(internalThirdPartySubscriptionsRefreshedAt$, now());
   set(internalReloadThirdPartySubscriptions$, (value) => {
     return value + 1;

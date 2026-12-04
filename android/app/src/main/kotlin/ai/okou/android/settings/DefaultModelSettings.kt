@@ -4,14 +4,18 @@ import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.generated.DefaultModelPreference
-import ai.okou.android.api.generated.RecoveryCatalog
-import ai.okou.android.api.generated.RecoveryModels
-import ai.okou.android.api.generated.RecoveryModelsModelsItemMemberEffectiveAvailability
-import ai.okou.android.api.generated.RecoveryModelsModelsItemSubscriptionOptionsServiceTier
+import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValue
+import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValueEffort
+import ai.okou.android.api.generated.DefaultModelPreferenceServiceTier
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateDefaultModelPreferenceModelSettingsPatch
 import ai.okou.android.api.generated.UpdateDefaultModelPreferenceModelSettingsPatchEffort
 import ai.okou.android.api.generated.UpdateDefaultModelPreferenceServiceTier
+import ai.okou.android.api.generated.UserModels
+import ai.okou.android.api.generated.UserModelsModelsItemAvailability
+import ai.okou.android.api.generated.UserModelsModelsItemTiersItem
+import ai.okou.android.api.generated.UserModelsPreference
+import ai.okou.android.api.generated.UserModelsPreferenceServiceTier
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.markContentReadStart
@@ -22,7 +26,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -52,76 +55,64 @@ internal data class DefaultModelChoice(
 
 internal data class DefaultModelOptions(
     val choices: List<DefaultModelChoice>,
-    val replacements: Map<String, String>,
 ) {
-    fun resolve(id: String?): String? = id?.let(replacements::get)?.takeUnless(::isAutoDefaultModel)
+    fun resolve(id: String?): String? = id?.takeUnless(::isAutoDefaultModel)
 }
 
-private fun modelOptions(
-    models: RecoveryModels,
-    catalog: RecoveryCatalog,
-    codexExecution: Boolean,
-): DefaultModelOptions {
-    val available = models.models.associateBy { it.model }
-    val choices =
-        catalog.models
-            .sortedBy { it.sortOrder }
-            .mapNotNull { model ->
-                if (model.replacedBy != null || isAutoDefaultModel(model.model)) {
-                    return@mapNotNull null
-                }
-                val run = available[model.model] ?: return@mapNotNull null
-                val effective = run.memberEffective
-                val provider = effective.providerType.name.lowercase().replace('_', '-')
-                val runtime = effective.runtimeProviderType?.name?.lowercase()?.replace('_', '-')
-                val routes =
-                    catalog.routes
-                        .filter {
-                            it.model == model.model &&
-                                it.enabled &&
-                                it.providerType == provider &&
-                                it.concreteProviderType == runtime
-                        }
-                        .sortedBy { it.priority }
-                val subscription = run.subscriptionOptions
-                val admitted = subscription?.efforts?.map { it.name }
-                val usesPi = !codexExecution && routes.any { it.piRuntimeCapable == true }
-                val efforts =
-                    routes
-                        .flatMap { route -> route.efforts }
-                        .mapNotNull { wire ->
-                            ModelEffort.entries.find { it.name.equals(wire, ignoreCase = true) }
-                        }
-                        .filter {
-                            it != ModelEffort.ULTRACODE &&
-                                (!usesPi || it != ModelEffort.ULTRA) &&
-                                (admitted == null || it.name in admitted)
-                        }
-                        .distinct()
-                val defaultEffort = routes.firstNotNullOfOrNull { it.defaultEffort }
-                val canSelect =
-                    effective.availability !=
-                        RecoveryModelsModelsItemMemberEffectiveAvailability.PLAN_RESTRICTED
-                DefaultModelChoice(
-                    model.model,
-                    model.displayName,
-                    canSelect,
-                    efforts,
-                    efforts.firstOrNull { it.name.equals(defaultEffort, ignoreCase = true) },
-                    model.runOptions?.fast?.chatGptUsageMultiplier?.takeIf {
-                        canSelect &&
-                            it.isFinite() &&
-                            it > 0 &&
-                            subscription?.serviceTier ==
-                                RecoveryModelsModelsItemSubscriptionOptionsServiceTier.PRIORITY &&
-                            routes.any { route ->
-                                route.subscriptionType == provider &&
-                                    "priority" in route.serviceTiers
+internal fun UserModelsPreference.toDefaultModelPreference(): DefaultModelPreference =
+    DefaultModelPreference(
+        selectedModel = selectedModel,
+        serviceTier =
+            when (serviceTier) {
+                UserModelsPreferenceServiceTier.PRIORITY ->
+                    DefaultModelPreferenceServiceTier.PRIORITY
+                null -> null
+            },
+        modelSettings =
+            modelSettings.mapValues { (_, setting) ->
+                DefaultModelPreferenceModelSettingsValue(
+                    effort =
+                        setting.effort?.let { effort ->
+                            DefaultModelPreferenceModelSettingsValueEffort.entries.find {
+                                it.name == effort.name
                             }
-                    },
+                        },
                 )
+            },
+        selectedImageModel = selectedImageModel,
+    )
+
+private fun modelOptions(response: UserModels): DefaultModelOptions {
+    val choices =
+        response.models.mapNotNull { model ->
+            if (isAutoDefaultModel(model.id)) {
+                return@mapNotNull null
             }
-    return DefaultModelOptions(choices, catalog.models.associate { it.model to it.resolvedModel })
+            val canSelect =
+                model.availability != UserModelsModelsItemAvailability.PLAN_RESTRICTED
+            val efforts =
+                model.efforts.orEmpty().mapNotNull { wire ->
+                    ModelEffort.entries.find { it.name == wire.name }
+                }
+            val defaultEffort =
+                model.defaultEffort?.let { wire -> efforts.firstOrNull { it.name == wire.name } }
+            val fastMultiplier =
+                model.fastMultiplier?.takeIf {
+                    canSelect &&
+                        it.isFinite() &&
+                        it > 0 &&
+                        UserModelsModelsItemTiersItem.PRIORITY in model.tiers.orEmpty()
+                }
+            DefaultModelChoice(
+                model.id,
+                model.name,
+                canSelect,
+                efforts,
+                defaultEffort,
+                fastMultiplier,
+            )
+        }
+    return DefaultModelOptions(choices)
 }
 
 internal enum class DefaultModelNotice {
@@ -358,7 +349,7 @@ internal class DefaultModelSettings(
                     val current = mutable.value
                     if (current.save != null || current.record?.lastRefreshMillis != last)
                         return@withLock
-                    val remote = service.defaultModelPreference()
+                    val remote = service.userModels().preference.toDefaultModelPreference()
                     currentCoroutineContext().ensureActive()
                     if (!authorized()) return
                     if (mutable.value.save != null) return@withLock
@@ -561,25 +552,7 @@ internal class DefaultModelSettings(
         if (updated != state.record) store.save(identity, updated)
     }
 
-    private suspend fun loadOptions() = coroutineScope {
-        val catalog = async { service.recoveryCatalog() }
-        val models = async { service.recoveryModels() }
-        val available = models.await()
-        val currentCatalog = catalog.await()
-        val hasPiUltra =
-            currentCatalog.routes.any { route ->
-                route.piRuntimeCapable == true &&
-                    "ultra" in route.efforts &&
-                    available.models.any { run ->
-                        run.model == route.model &&
-                            run.memberEffective.availability !=
-                                RecoveryModelsModelsItemMemberEffectiveAvailability.PLAN_RESTRICTED
-                    }
-            }
-        val codexExecution =
-            hasPiUltra && service.featureSwitches().effectiveSwitches["_codexExecution"] == true
-        modelOptions(available, currentCatalog, codexExecution)
-    }
+    private suspend fun loadOptions(): DefaultModelOptions = modelOptions(service.userModels())
 }
 
 private fun DefaultModelRecord.confirm(

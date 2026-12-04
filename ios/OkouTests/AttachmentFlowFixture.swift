@@ -176,9 +176,7 @@ final class AttachmentFlowFixture: Sendable {
           #"{"computerUseHosts":[],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":false,"sshHosts":[],"vncHosts":[]}"#
       )
     case "/api/feature-switches": return ChatHTTPResponse(body: #"{"effectiveSwitches":{}}"#)
-    case "/api/user-model-preference": return ChatHTTPResponse(body: "{}")
-    case "/api/run-models", "/api/model-catalog":
-      return ChatHTTPResponse(body: "{\"models\":[],\"routes\":[]}")
+    case "/api/v2/models": return userModelsResponse()
     case let path where path.hasSuffix("/connector-selections"):
       return ChatHTTPResponse(body: "{\"selections\":[]}")
     case let path where path.hasSuffix("/metadata"):

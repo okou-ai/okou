@@ -126,7 +126,13 @@ describe("Billing model reporting", () => {
               {
                 kind: "model",
                 credits: 10,
-                providers: [{ provider: "@preset/okou-1-0", credits: 10 }],
+                providers: [
+                  {
+                    provider: "@preset/okou-1-0",
+                    displayName: "Auto",
+                    credits: 10,
+                  },
+                ],
               },
             ],
           },
@@ -222,7 +228,13 @@ describe("Billing model reporting", () => {
                 {
                   kind: "model",
                   credits: 10,
-                  providers: [{ provider: "@preset/okou-1-0", credits: 10 }],
+                  providers: [
+                    {
+                      provider: "@preset/okou-1-0",
+                      displayName: "Auto",
+                      credits: 10,
+                    },
+                  ],
                 },
               ],
             },
@@ -335,6 +347,7 @@ describe("Billing model reporting", () => {
           providers: [
             {
               provider: "@preset/okou-1-0",
+              displayName: "Auto",
               credits: 10,
               usageKinds: [{ kind: "model", credits: 10 }],
             },
@@ -381,7 +394,13 @@ describe("Billing model reporting", () => {
               {
                 kind: "model",
                 credits: 10,
-                providers: [{ provider: "@preset/okou-1-0", credits: 10 }],
+                providers: [
+                  {
+                    provider: "@preset/okou-1-0",
+                    displayName: "Auto",
+                    credits: 10,
+                  },
+                ],
               },
             ],
           },

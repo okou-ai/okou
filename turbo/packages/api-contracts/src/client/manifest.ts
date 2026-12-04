@@ -572,6 +572,10 @@ export const clientDescriptorManifest = [
     contracts: ["modelCatalogContract"],
   },
   {
+    module: "models",
+    contracts: ["modelsV2Contract"],
+  },
+  {
     module: "morning-brief-preference",
     contracts: ["morningBriefPreferenceContract"],
   },

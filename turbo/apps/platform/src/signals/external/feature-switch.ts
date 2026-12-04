@@ -10,6 +10,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { authenticatedSessionKey$, clerk$ } from "../auth";
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
+import { invalidateUserModels$ } from "./user-models.ts";
 
 type FeatureSwitchClerk = Pick<Clerk, "organization" | "session" | "user">;
 
@@ -118,6 +119,7 @@ export const setFeatureSwitch$ = command(
     );
     signal.throwIfAborted();
     await set(reloadFeatureSwitch$, signal);
+    set(invalidateUserModels$);
   },
 );
 
@@ -130,5 +132,6 @@ export const resetFeatureSwitches$ = command(
     await accept(client.delete({ fetchOptions: { signal } }), [200]);
     signal.throwIfAborted();
     await set(reloadFeatureSwitch$, signal);
+    set(invalidateUserModels$);
   },
 );

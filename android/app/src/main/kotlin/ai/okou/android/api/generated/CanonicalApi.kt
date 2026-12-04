@@ -21,556 +21,277 @@ import retrofit2.http.QueryMap
 
 internal interface CanonicalApi {
     @GET("/api/connector-catalog/discovery")
-    suspend fun `connectorDiscovery`(
-        @Header("Authorization") token: String,
-        @Query("keyword") `queryKeyword`: String? = null,
-        @Query("category") `queryCategory`: String? = null,
-    ): Response<ConnectorDiscovery>
+    suspend fun `connectorDiscovery`(@Header("Authorization") token: String, @Query("keyword") `queryKeyword`: String? = null, @Query("category") `queryCategory`: String? = null): Response<ConnectorDiscovery>
 
     @GET("/api/connector-catalog/{connectorSlug}")
-    suspend fun `connectorDetail`(
-        @Header("Authorization") token: String,
-        @Path("connectorSlug") `pathConnectorSlug`: String,
-    ): Response<ConnectorDetail>
+    suspend fun `connectorDetail`(@Header("Authorization") token: String, @Path("connectorSlug") `pathConnectorSlug`: String): Response<ConnectorDetail>
 
     @GET("/api/connector-catalog/{connectorSlug}/permissions")
-    suspend fun `connectorPermissions`(
-        @Header("Authorization") token: String,
-        @Path("connectorSlug") `pathConnectorSlug`: String,
-    ): Response<ConnectorPermissions>
+    suspend fun `connectorPermissions`(@Header("Authorization") token: String, @Path("connectorSlug") `pathConnectorSlug`: String): Response<ConnectorPermissions>
 
     @GET("/api/connector-account-access")
-    suspend fun `memberConnectorOverview`(
-        @Header("Authorization") token: String,
-    ): Response<ConnectorOverview>
+    suspend fun `memberConnectorOverview`(@Header("Authorization") token: String): Response<ConnectorOverview>
 
     @GET("/api/connector-account-access/policies")
-    suspend fun `connectorAccountPoliciesWire`(
-        @Header("Authorization") token: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ConnectorAccountPolicies>
+    suspend fun `connectorAccountPoliciesWire`(@Header("Authorization") token: String, @QueryMap parameters: Map<String, String>): Response<ConnectorAccountPolicies>
 
     @PUT("/api/connector-account-access/{connectionId}/policy")
-    suspend fun `connectorAccountPolicyUpdate`(
-        @Header("Authorization") token: String,
-        @Path("connectionId") `pathConnectionId`: String,
-        @Body body: ConnectorAccountPolicyRequest,
-    ): Response<ConnectorAccountPolicy>
+    suspend fun `connectorAccountPolicyUpdate`(@Header("Authorization") token: String, @Path("connectionId") `pathConnectionId`: String, @Body body: ConnectorAccountPolicyRequest): Response<ConnectorAccountPolicy>
 
     @GET("/api/connector-accounts/connections")
-    suspend fun `connectorAccountsWire`(
-        @Header("Authorization") token: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ConnectorAccounts>
+    suspend fun `connectorAccountsWire`(@Header("Authorization") token: String, @QueryMap parameters: Map<String, String>): Response<ConnectorAccounts>
 
     @GET("/api/connector-accounts/{connectionId}")
-    suspend fun `connectorAccountWire`(
-        @Header("Authorization") token: String,
-        @Path("connectionId") `pathConnectionId`: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ConnectorAccount>
+    suspend fun `connectorAccountWire`(@Header("Authorization") token: String, @Path("connectionId") `pathConnectionId`: String, @QueryMap parameters: Map<String, String>): Response<ConnectorAccount>
 
     @POST("/api/connector-accounts/inspect")
-    suspend fun `connectorAccountInspectWire`(
-        @Header("Authorization") token: String,
-        @Body body: ConnectorAccountInspectionRequest,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ConnectorAccountInspection>
+    suspend fun `connectorAccountInspectWire`(@Header("Authorization") token: String, @Body body: ConnectorAccountInspectionRequest, @QueryMap parameters: Map<String, String>): Response<ConnectorAccountInspection>
 
     @PATCH("/api/connector-accounts/{connectionId}")
-    suspend fun `connectorAccountRename`(
-        @Header("Authorization") token: String,
-        @Path("connectionId") `pathConnectionId`: String,
-        @Body body: ConnectorAccountRenameRequest,
-    ): Response<ConnectorAccount>
+    suspend fun `connectorAccountRename`(@Header("Authorization") token: String, @Path("connectionId") `pathConnectionId`: String, @Body body: ConnectorAccountRenameRequest): Response<ConnectorAccount>
 
     @GET("/api/connector-accounts/{connectionId}/deletion-impact")
-    suspend fun `connectorAccountImpactWire`(
-        @Header("Authorization") token: String,
-        @Path("connectionId") `pathConnectionId`: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ConnectorAccountImpact>
+    suspend fun `connectorAccountImpactWire`(@Header("Authorization") token: String, @Path("connectionId") `pathConnectionId`: String, @QueryMap parameters: Map<String, String>): Response<ConnectorAccountImpact>
 
     @HTTP(method = "DELETE", path = "/api/connector-accounts/{connectionId}", hasBody = true)
-    suspend fun `connectorAccountDelete`(
-        @Header("Authorization") token: String,
-        @Path("connectionId") `pathConnectionId`: String,
-        @Body body: ConnectorAccountTargetRequest,
-    ): Response<ConnectorAccountDeletion>
+    suspend fun `connectorAccountDelete`(@Header("Authorization") token: String, @Path("connectionId") `pathConnectionId`: String, @Body body: ConnectorAccountTargetRequest): Response<ConnectorAccountDeletion>
 
     @GET("/api/connector-accounts/oauth-completions/{attemptId}")
-    suspend fun `connectorOauthCompletionWire`(
-        @Header("Authorization") token: String,
-        @Path("attemptId") `pathAttemptId`: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ConnectorOauthCompletion>
+    suspend fun `connectorOauthCompletionWire`(@Header("Authorization") token: String, @Path("attemptId") `pathAttemptId`: String, @QueryMap parameters: Map<String, String>): Response<ConnectorOauthCompletion>
 
     @POST("/api/connectors/{connectorSlug}/oauth/start")
-    suspend fun `connectorOauthStart`(
-        @Header("Authorization") token: String,
-        @Path("connectorSlug") `pathConnectorSlug`: String,
-        @Body body: ConnectorOauthStartRequest,
-    ): Response<ConnectorOauthStart>
+    suspend fun `connectorOauthStart`(@Header("Authorization") token: String, @Path("connectorSlug") `pathConnectorSlug`: String, @Body body: ConnectorOauthStartRequest): Response<ConnectorOauthStart>
 
     @POST("/api/connectors/{connectorSlug}/openid/start")
-    suspend fun `connectorOpenIdStart`(
-        @Header("Authorization") token: String,
-        @Path("connectorSlug") `pathConnectorSlug`: String,
-        @Body body: ConnectorOpenIdStartRequest,
-    ): Response<ConnectorOauthStart>
+    suspend fun `connectorOpenIdStart`(@Header("Authorization") token: String, @Path("connectorSlug") `pathConnectorSlug`: String, @Body body: ConnectorOpenIdStartRequest): Response<ConnectorOauthStart>
 
     @POST("/api/connectors/{connectorSlug}/automatic/start")
-    suspend fun `connectorAutomaticStart`(
-        @Header("Authorization") token: String,
-        @Path("connectorSlug") `pathConnectorSlug`: String,
-        @Body body: ConnectorAutomaticStartRequest,
-    ): Response<ConnectorAutomaticStart>
+    suspend fun `connectorAutomaticStart`(@Header("Authorization") token: String, @Path("connectorSlug") `pathConnectorSlug`: String, @Body body: ConnectorAutomaticStartRequest): Response<ConnectorAutomaticStart>
 
     @POST("/api/connectors/{connectorSlug}/no-auth")
-    suspend fun `connectorNoAuth`(
-        @Header("Authorization") token: String,
-        @Path("connectorSlug") `pathConnectorSlug`: String,
-        @Body body: ConnectorNoAuthRequest,
-    ): Response<ConnectorGrant>
+    suspend fun `connectorNoAuth`(@Header("Authorization") token: String, @Path("connectorSlug") `pathConnectorSlug`: String, @Body body: ConnectorNoAuthRequest): Response<ConnectorGrant>
 
     @POST("/api/connectors/{connectorSlug}/manual-grant")
-    suspend fun `connectorManual`(
-        @Header("Authorization") token: String,
-        @Path("connectorSlug") `pathConnectorSlug`: String,
-        @Body body: ConnectorManualRequest,
-    ): Response<ConnectorGrant>
+    suspend fun `connectorManual`(@Header("Authorization") token: String, @Path("connectorSlug") `pathConnectorSlug`: String, @Body body: ConnectorManualRequest): Response<ConnectorGrant>
 
     @POST("/api/connectors/{connectorSlug}/oauth/device/sessions")
-    suspend fun `connectorDeviceStart`(
-        @Header("Authorization") token: String,
-        @Path("connectorSlug") `pathConnectorSlug`: String,
-        @Body body: ConnectorDeviceStartRequest,
-    ): Response<ConnectorDeviceStart>
+    suspend fun `connectorDeviceStart`(@Header("Authorization") token: String, @Path("connectorSlug") `pathConnectorSlug`: String, @Body body: ConnectorDeviceStartRequest): Response<ConnectorDeviceStart>
 
     @POST("/api/connectors/{connectorSlug}/oauth/device/sessions/{sessionId}/poll")
-    suspend fun `connectorDevicePoll`(
-        @Header("Authorization") token: String,
-        @Path("connectorSlug") `pathConnectorSlug`: String,
-        @Path("sessionId") `pathSessionId`: String,
-        @Body body: ConnectorDevicePollRequest,
-    ): Response<ConnectorDevicePoll>
+    suspend fun `connectorDevicePoll`(@Header("Authorization") token: String, @Path("connectorSlug") `pathConnectorSlug`: String, @Path("sessionId") `pathSessionId`: String, @Body body: ConnectorDevicePollRequest): Response<ConnectorDevicePoll>
 
     @POST("/api/connectors/{connectorSlug}/external-code/sessions")
-    suspend fun `connectorExternalStart`(
-        @Header("Authorization") token: String,
-        @Path("connectorSlug") `pathConnectorSlug`: String,
-        @Body body: ConnectorExternalStartRequest,
-    ): Response<ConnectorExternalStart>
+    suspend fun `connectorExternalStart`(@Header("Authorization") token: String, @Path("connectorSlug") `pathConnectorSlug`: String, @Body body: ConnectorExternalStartRequest): Response<ConnectorExternalStart>
 
     @POST("/api/connectors/{connectorSlug}/external-code/sessions/{sessionId}/complete")
-    suspend fun `connectorExternalComplete`(
-        @Header("Authorization") token: String,
-        @Path("connectorSlug") `pathConnectorSlug`: String,
-        @Path("sessionId") `pathSessionId`: String,
-        @Body body: ConnectorExternalCompleteRequest,
-    ): Response<ConnectorExternalComplete>
+    suspend fun `connectorExternalComplete`(@Header("Authorization") token: String, @Path("connectorSlug") `pathConnectorSlug`: String, @Path("sessionId") `pathSessionId`: String, @Body body: ConnectorExternalCompleteRequest): Response<ConnectorExternalComplete>
 
     @GET("/api/artifacts/catalog")
-    suspend fun `artifactCatalogWire`(
-        @Header("Authorization") token: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ArtifactCatalog>
+    suspend fun `artifactCatalogWire`(@Header("Authorization") token: String, @QueryMap parameters: Map<String, String>): Response<ArtifactCatalog>
 
     @GET("/api/artifacts/catalog/{artifactId}")
-    suspend fun `artifactDetailWire`(
-        @Header("Authorization") token: String,
-        @Path("artifactId") `pathArtifactId`: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ArtifactDetail>
+    suspend fun `artifactDetailWire`(@Header("Authorization") token: String, @Path("artifactId") `pathArtifactId`: String, @QueryMap parameters: Map<String, String>): Response<ArtifactDetail>
 
     @GET("/api/artifact-references/{reference}")
-    suspend fun `resolveArtifactReferenceWire`(
-        @Header("Authorization") token: String,
-        @Path("reference") `pathReference`: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ArtifactReference>
+    suspend fun `resolveArtifactReferenceWire`(@Header("Authorization") token: String, @Path("reference") `pathReference`: String, @QueryMap parameters: Map<String, String>): Response<ArtifactReference>
 
     @GET("/api/artifact-references/{reference}/download")
-    suspend fun `artifactDownload`(
-        @Header("Authorization") token: String,
-        @Path("reference") `pathReference`: String,
-    ): Response<ArtifactDownload>
+    suspend fun `artifactDownload`(@Header("Authorization") token: String, @Path("reference") `pathReference`: String): Response<ArtifactDownload>
 
     @GET("/api/host/sites/{publicSlug}/preview")
-    suspend fun `artifactSitePreview`(
-        @Header("Authorization") token: String,
-        @Path("publicSlug") `pathPublicSlug`: String,
-        @Query("hostname") `queryHostname`: String,
-    ): Response<ArtifactSitePreview>
+    suspend fun `artifactSitePreview`(@Header("Authorization") token: String, @Path("publicSlug") `pathPublicSlug`: String, @Query("hostname") `queryHostname`: String): Response<ArtifactSitePreview>
 
     @GET("/api/artifacts/{artifactId}/visibility")
-    suspend fun `artifactVisibility`(
-        @Header("Authorization") token: String,
-        @Path("artifactId") `pathArtifactId`: String,
-    ): Response<ArtifactVisibility>
+    suspend fun `artifactVisibility`(@Header("Authorization") token: String, @Path("artifactId") `pathArtifactId`: String): Response<ArtifactVisibility>
 
     @PATCH("/api/artifacts/{artifactId}/visibility")
-    suspend fun `updateArtifactVisibility`(
-        @Header("Authorization") token: String,
-        @Path("artifactId") `pathArtifactId`: String,
-        @Body body: ArtifactVisibilityUpdate,
-    ): Response<ArtifactVisibility>
+    suspend fun `updateArtifactVisibility`(@Header("Authorization") token: String, @Path("artifactId") `pathArtifactId`: String, @Body body: ArtifactVisibilityUpdate): Response<ArtifactVisibility>
 
     @GET("/api/host/sites/{publicSlug}/url")
-    suspend fun `artifactSiteUrl`(
-        @Header("Authorization") token: String,
-        @Path("publicSlug") `pathPublicSlug`: String,
-        @Query("hostname") `queryHostname`: String? = null,
-    ): Response<ArtifactSiteUrl>
+    suspend fun `artifactSiteUrl`(@Header("Authorization") token: String, @Path("publicSlug") `pathPublicSlug`: String, @Query("hostname") `queryHostname`: String? = null): Response<ArtifactSiteUrl>
 
     @GET("/api/connectors/connected")
-    suspend fun `connectedConnectors`(
-        @Header("Authorization") token: String,
-    ): Response<ConnectedConnectors>
+    suspend fun `connectedConnectors`(@Header("Authorization") token: String): Response<ConnectedConnectors>
 
     @GET("/api/workflows")
-    suspend fun `workflowsWire`(
-        @Header("Authorization") token: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<Workflows>
+    suspend fun `workflowsWire`(@Header("Authorization") token: String, @QueryMap parameters: Map<String, String>): Response<Workflows>
 
     @GET("/api/workflows/for-composer")
-    suspend fun `composerWorkflows`(
-        @Header("Authorization") token: String,
-    ): Response<ComposerWorkflows>
+    suspend fun `composerWorkflows`(@Header("Authorization") token: String): Response<ComposerWorkflows>
 
     @GET("/api/workflows/recent")
-    suspend fun `recentComposerWorkflows`(
-        @Header("Authorization") token: String,
-    ): Response<RecentComposerWorkflows>
+    suspend fun `recentComposerWorkflows`(@Header("Authorization") token: String): Response<RecentComposerWorkflows>
 
     @POST("/api/workflows/recent/use")
-    suspend fun `recordComposerWorkflowUse`(
-        @Header("Authorization") token: String,
-        @Body body: RecordComposerWorkflowUseRequest,
-    ): Response<RecordedComposerWorkflowUse>
+    suspend fun `recordComposerWorkflowUse`(@Header("Authorization") token: String, @Body body: RecordComposerWorkflowUseRequest): Response<RecordedComposerWorkflowUse>
 
     @GET("/api/workflows/{workflowId}")
-    suspend fun `workflow`(
-        @Header("Authorization") token: String,
-        @Path("workflowId") `pathWorkflowId`: String,
-    ): Response<WorkflowDetail>
+    suspend fun `workflow`(@Header("Authorization") token: String, @Path("workflowId") `pathWorkflowId`: String): Response<WorkflowDetail>
 
     @GET("/api/workflows/{workflowId}/run-history")
-    suspend fun `workflowRunHistory`(
-        @Header("Authorization") token: String,
-        @Path("workflowId") `pathWorkflowId`: String,
-        @Query("cursor") `queryCursor`: String? = null,
-    ): Response<WorkflowRunHistory>
+    suspend fun `workflowRunHistory`(@Header("Authorization") token: String, @Path("workflowId") `pathWorkflowId`: String, @Query("cursor") `queryCursor`: String? = null): Response<WorkflowRunHistory>
 
     @PATCH("/api/workflows/{workflowId}")
-    suspend fun `updateWorkflow`(
-        @Header("Authorization") token: String,
-        @Path("workflowId") `pathWorkflowId`: String,
-        @Body body: UpdateWorkflowRequest,
-    ): Response<WorkflowDetail>
+    suspend fun `updateWorkflow`(@Header("Authorization") token: String, @Path("workflowId") `pathWorkflowId`: String, @Body body: UpdateWorkflowRequest): Response<WorkflowDetail>
 
     @GET("/api/workflow-automations")
-    suspend fun `workspaceWorkflowAutomations`(
-        @Header("Authorization") token: String,
-    ): Response<WorkspaceWorkflowAutomations>
+    suspend fun `workspaceWorkflowAutomations`(@Header("Authorization") token: String): Response<WorkspaceWorkflowAutomations>
 
     @GET("/api/workflow-automations/{id}")
-    suspend fun `workflowAutomation`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<WorkflowAutomation>
+    suspend fun `workflowAutomation`(@Header("Authorization") token: String, @Path("id") `pathId`: String): Response<WorkflowAutomation>
 
     @POST("/api/workflows/{workflowId}/automations")
-    suspend fun `createWorkflowAutomation`(
-        @Header("Authorization") token: String,
-        @Path("workflowId") `pathWorkflowId`: String,
-        @Body body: CreateWorkflowAutomationRequest,
-    ): Response<WorkflowAutomation>
+    suspend fun `createWorkflowAutomation`(@Header("Authorization") token: String, @Path("workflowId") `pathWorkflowId`: String, @Body body: CreateWorkflowAutomationRequest): Response<WorkflowAutomation>
 
     @PATCH("/api/workflow-automations/{id}")
-    suspend fun `updateWorkflowAutomation`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: UpdateWorkflowAutomationRequest,
-    ): Response<WorkflowAutomation>
+    suspend fun `updateWorkflowAutomation`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: UpdateWorkflowAutomationRequest): Response<WorkflowAutomation>
 
     @POST("/api/workflow-automations/{id}/enable")
-    suspend fun `enableWorkflowAutomation`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<WorkflowAutomation>
+    suspend fun `enableWorkflowAutomation`(@Header("Authorization") token: String, @Path("id") `pathId`: String): Response<WorkflowAutomation>
 
     @POST("/api/workflow-automations/{id}/disable")
-    suspend fun `disableWorkflowAutomation`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<WorkflowAutomation>
+    suspend fun `disableWorkflowAutomation`(@Header("Authorization") token: String, @Path("id") `pathId`: String): Response<WorkflowAutomation>
 
     @GET("/api/chat/search")
-    suspend fun `searchChatMessages`(
-        @Header("Authorization") token: String,
-        @Query("keyword") `queryKeyword`: String,
-    ): Response<ChatMessageSearchResponse>
+    suspend fun `searchChatMessages`(@Header("Authorization") token: String, @Query("keyword") `queryKeyword`: String): Response<ChatMessageSearchResponse>
 
     @GET("/api/chat-drafts/composer")
     suspend fun `workspaceDraft`(@Header("Authorization") token: String): Response<ComposerDraft>
 
     @GET("/api/chat-threads/{id}/draft")
-    suspend fun `threadDraft`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<ThreadDraft>
+    suspend fun `threadDraft`(@Header("Authorization") token: String, @Path("id") `pathId`: String): Response<ThreadDraft>
 
     @PATCH("/api/chat-drafts/composer")
-    suspend fun `saveWorkspaceDraft`(
-        @Header("Authorization") token: String,
-        @Body body: SaveWorkspaceDraft,
-    ): Response<Unit>
+    suspend fun `saveWorkspaceDraft`(@Header("Authorization") token: String, @Body body: SaveWorkspaceDraft): Response<Unit>
 
     @PATCH("/api/chat-threads/{id}")
-    suspend fun `saveThreadDraft`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: SaveThreadDraft,
-    ): Response<Unit>
+    suspend fun `saveThreadDraft`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: SaveThreadDraft): Response<Unit>
 
-    @GET("/api/model-catalog")
-    suspend fun `recoveryCatalog`(@Header("Authorization") token: String): Response<RecoveryCatalog>
-
-    @GET("/api/run-models")
-    suspend fun `recoveryModels`(@Header("Authorization") token: String): Response<RecoveryModels>
-
-    @GET("/api/user-model-preference")
-    suspend fun `defaultModelPreference`(
-        @Header("Authorization") token: String,
-    ): Response<DefaultModelPreference>
+    @GET("/api/v2/models")
+    suspend fun `userModels`(@Header("Authorization") token: String): Response<UserModels>
 
     @PUT("/api/user-model-preference")
-    suspend fun `updateDefaultModelPreference`(
-        @Header("Authorization") token: String,
-        @Body body: UpdateDefaultModelPreference,
-    ): Response<DefaultModelPreference>
+    suspend fun `updateDefaultModelPreference`(@Header("Authorization") token: String, @Body body: UpdateDefaultModelPreference): Response<DefaultModelPreference>
 
     @PATCH("/api/user-model-preference")
-    suspend fun `updateImageModelPreference`(
-        @Header("Authorization") token: String,
-        @Body body: UpdateImageModelPreference,
-    ): Response<DefaultModelPreference>
+    suspend fun `updateImageModelPreference`(@Header("Authorization") token: String, @Body body: UpdateImageModelPreference): Response<DefaultModelPreference>
 
     @GET("/api/paid-tools")
-    suspend fun `paidToolPreferences`(
-        @Header("Authorization") token: String,
-    ): Response<PaidToolPreferences>
+    suspend fun `paidToolPreferences`(@Header("Authorization") token: String): Response<PaidToolPreferences>
 
     @PATCH("/api/paid-tools/{toolId}")
-    suspend fun `updatePaidTool`(
-        @Header("Authorization") token: String,
-        @Path("toolId") `pathToolId`: String,
-        @Body body: UpdatePaidTool,
-    ): Response<PaidToolUpdate>
+    suspend fun `updatePaidTool`(@Header("Authorization") token: String, @Path("toolId") `pathToolId`: String, @Body body: UpdatePaidTool): Response<PaidToolUpdate>
 
     @GET("/api/preferences/email-subscription")
-    suspend fun `emailSubscription`(
-        @Header("Authorization") token: String,
-    ): Response<EmailSubscription>
+    suspend fun `emailSubscription`(@Header("Authorization") token: String): Response<EmailSubscription>
 
     @PUT("/api/preferences/email-subscription")
-    suspend fun `updateEmailSubscription`(
-        @Header("Authorization") token: String,
-        @Body body: UpdateEmailSubscriptionRequest,
-    ): Response<EmailSubscriptionUpdate>
+    suspend fun `updateEmailSubscription`(@Header("Authorization") token: String, @Body body: UpdateEmailSubscriptionRequest): Response<EmailSubscriptionUpdate>
 
     @GET("/api/feature-switches")
     suspend fun `featureSwitches`(@Header("Authorization") token: String): Response<FeatureSwitches>
 
     @GET("/api/preferences/morning-brief")
-    suspend fun `morningBriefPreference`(
-        @Header("Authorization") token: String,
-    ): Response<MorningBriefPreference>
+    suspend fun `morningBriefPreference`(@Header("Authorization") token: String): Response<MorningBriefPreference>
 
     @PUT("/api/preferences/morning-brief")
-    suspend fun `updateMorningBriefPreference`(
-        @Header("Authorization") token: String,
-        @Body body: SetMorningBriefPreference,
-    ): Response<MorningBriefPreference>
+    suspend fun `updateMorningBriefPreference`(@Header("Authorization") token: String, @Body body: SetMorningBriefPreference): Response<MorningBriefPreference>
 
     @GET("/api/preferences/proactive-suggestions")
-    suspend fun `proactiveSuggestionsPreference`(
-        @Header("Authorization") token: String,
-    ): Response<ProactiveSuggestionsPreference>
+    suspend fun `proactiveSuggestionsPreference`(@Header("Authorization") token: String): Response<ProactiveSuggestionsPreference>
 
     @PUT("/api/preferences/proactive-suggestions/with-feed")
-    suspend fun `updateProactiveSuggestionsWithFeed`(
-        @Header("Authorization") token: String,
-        @Body body: SetProactiveSuggestionsPreference,
-    ): Response<ProactiveSuggestionsPreference>
+    suspend fun `updateProactiveSuggestionsWithFeed`(@Header("Authorization") token: String, @Body body: SetProactiveSuggestionsPreference): Response<ProactiveSuggestionsPreference>
 
     @GET("/api/feed/sources")
-    suspend fun `suggestionFeedSources`(
-        @Header("Authorization") token: String,
-    ): Response<SuggestionFeedSources>
+    suspend fun `suggestionFeedSources`(@Header("Authorization") token: String): Response<SuggestionFeedSources>
 
     @GET("/api/feed/summary")
-    suspend fun `forYouSummaryWire`(
-        @Header("Authorization") token: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ForYouSummary>
+    suspend fun `forYouSummaryWire`(@Header("Authorization") token: String, @QueryMap parameters: Map<String, String>): Response<ForYouSummary>
 
     @GET("/api/feed/items")
-    suspend fun `forYouCardsWire`(
-        @Header("Authorization") token: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ForYouCards>
+    suspend fun `forYouCardsWire`(@Header("Authorization") token: String, @QueryMap parameters: Map<String, String>): Response<ForYouCards>
 
     @POST("/api/feed/items/{id}/read")
-    suspend fun `markForYouRead`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<ForYouRead>
+    suspend fun `markForYouRead`(@Header("Authorization") token: String, @Path("id") `pathId`: String): Response<ForYouRead>
 
     @POST("/api/feed/items/{id}/suggestion/consume")
-    suspend fun `forYouConsume`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: ForYouConsumeRequest,
-    ): Response<ForYouConsumedCard>
+    suspend fun `forYouConsume`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: ForYouConsumeRequest): Response<ForYouConsumedCard>
 
     @POST("/api/feed/items/{id}/suggestion/feedback")
-    suspend fun `forYouFeedback`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: ForYouFeedbackRequest,
-    ): Response<ForYouFeedbackResult>
+    suspend fun `forYouFeedback`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: ForYouFeedbackRequest): Response<ForYouFeedbackResult>
 
     @POST("/api/feed/items/{id}/dismiss")
-    suspend fun `dismissForYouEvent`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<Unit>
+    suspend fun `dismissForYouEvent`(@Header("Authorization") token: String, @Path("id") `pathId`: String): Response<Unit>
 
     @GET("/api/chat-threads/{id}/metadata")
-    suspend fun `chatThreadMetadata`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<ChatThreadMetadata>
+    suspend fun `chatThreadMetadata`(@Header("Authorization") token: String, @Path("id") `pathId`: String): Response<ChatThreadMetadata>
 
     @GET("/api/me/3rd-party-subscriptions")
-    suspend fun `recoverySubscriptions`(
-        @Header("Authorization") token: String,
-    ): Response<RecoverySubscriptions>
+    suspend fun `recoverySubscriptions`(@Header("Authorization") token: String): Response<RecoverySubscriptions>
 
     @GET("/api/billing/status")
     suspend fun `recoveryBilling`(@Header("Authorization") token: String): Response<RecoveryBilling>
 
     @GET("/api/billing/usage-pack-credits")
-    suspend fun `usagePackCredits`(
-        @Header("Authorization") token: String,
-    ): Response<UsagePackCredits>
+    suspend fun `usagePackCredits`(@Header("Authorization") token: String): Response<UsagePackCredits>
 
     @POST("/api/me/model-provider-accounts/{id}/activate")
-    suspend fun `activateModelAccount`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: ActivateModelAccountRequest,
-    ): Response<ActivatedModelAccount>
+    suspend fun `activateModelAccount`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: ActivateModelAccountRequest): Response<ActivatedModelAccount>
 
     @POST("/api/me/model-provider-accounts/{id}/subscription-reset")
-    suspend fun `resetSubscription`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: ResetSubscriptionRequest,
-    ): Response<ResetSubscriptionResult>
+    suspend fun `resetSubscription`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: ResetSubscriptionRequest): Response<ResetSubscriptionResult>
 
-    @GET("/api/android/updates") suspend fun `androidUpdates`(): Response<AndroidUpdates>
+    @GET("/api/android/updates")
+    suspend fun `androidUpdates`(): Response<AndroidUpdates>
 
     @POST("/api/chat-threads")
-    suspend fun `createThread`(
-        @Header("Authorization") token: String,
-        @Body body: CreateThreadRequest,
-    ): Response<CreatedThread>
+    suspend fun `createThread`(@Header("Authorization") token: String, @Body body: CreateThreadRequest): Response<CreatedThread>
 
     @POST("/api/chat/events")
-    suspend fun `sendInput`(
-        @Header("Authorization") token: String,
-        @Body body: SendRequest,
-    ): Response<AcceptedInput>
+    suspend fun `sendInput`(@Header("Authorization") token: String, @Body body: SendRequest): Response<AcceptedInput>
 
     @POST("/api/chat-threads/{id}/activity-summary")
-    suspend fun `summarizeRunActivity`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: RunActivityRequest,
-    ): Response<RunActivitySummary>
+    suspend fun `summarizeRunActivity`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: RunActivityRequest): Response<RunActivitySummary>
 
     @POST("/api/chat-threads/{id}/followup")
-    suspend fun `suggestFollowup`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: FollowupSuggestionRequest,
-    ): Response<FollowupSuggestion>
+    suspend fun `suggestFollowup`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: FollowupSuggestionRequest): Response<FollowupSuggestion>
 
     @GET("/api/chat-threads/{threadId}/inputs/{eventId}/status")
-    suspend fun `inputStatus`(
-        @Header("Authorization") token: String,
-        @Path("threadId") `pathThreadId`: String,
-        @Path("eventId") `pathEventId`: String,
-    ): Response<InputStatus>
+    suspend fun `inputStatus`(@Header("Authorization") token: String, @Path("threadId") `pathThreadId`: String, @Path("eventId") `pathEventId`: String): Response<InputStatus>
 
     @GET("/api/onboarding/status")
-    suspend fun `onboardingStatus`(
-        @Header("Authorization") token: String,
-    ): Response<OnboardingStatus>
+    suspend fun `onboardingStatus`(@Header("Authorization") token: String): Response<OnboardingStatus>
 
     @GET("/api/instructions")
-    suspend fun `personalInstructions`(
-        @Header("Authorization") token: String,
-    ): Response<PersonalInstructions>
+    suspend fun `personalInstructions`(@Header("Authorization") token: String): Response<PersonalInstructions>
 
     @PUT("/api/instructions")
-    suspend fun `updatePersonalInstructions`(
-        @Header("Authorization") token: String,
-        @Body body: UpdateInstructionsRequest,
-    ): Response<PersonalInstructions>
+    suspend fun `updatePersonalInstructions`(@Header("Authorization") token: String, @Body body: UpdateInstructionsRequest): Response<PersonalInstructions>
 
     @GET("/api/org")
     suspend fun `organization`(@Header("Authorization") token: String): Response<Organization>
 
     @POST("/api/realtime/token")
-    suspend fun `realtimeToken`(
-        @Header("Authorization") token: String,
-        @Body body: RealtimeTokenRequest,
-    ): Response<RealtimeToken>
+    suspend fun `realtimeToken`(@Header("Authorization") token: String, @Body body: RealtimeTokenRequest): Response<RealtimeToken>
 
     @GET("/api/user-preferences")
     suspend fun `preferences`(@Header("Authorization") token: String): Response<UserPreferences>
 
     @POST("/api/user-preferences/initialize")
-    suspend fun `initializePreferences`(
-        @Header("Authorization") token: String,
-        @Body body: InitializePreferencesRequest,
-    ): Response<UserPreferences>
+    suspend fun `initializePreferences`(@Header("Authorization") token: String, @Body body: InitializePreferencesRequest): Response<UserPreferences>
 
     @POST("/api/user-preferences")
-    suspend fun `updatePreferences`(
-        @Header("Authorization") token: String,
-        @Body body: UpdatePreferencesRequest,
-    ): Response<UserPreferences>
+    suspend fun `updatePreferences`(@Header("Authorization") token: String, @Body body: UpdatePreferencesRequest): Response<UserPreferences>
 
     @GET("/api/chat-threads/snapshot")
     suspend fun `chatSnapshot`(@Header("Authorization") token: String): Response<ChatSnapshot>
 
     @GET("/api/chat-threads/events")
-    suspend fun `chatEvents`(
-        @Header("Authorization") token: String,
-        @Query("sinceSeqId") `querySinceSeqId`: Long? = null,
-    ): Response<ChatEvents>
+    suspend fun `chatEvents`(@Header("Authorization") token: String, @Query("sinceSeqId") `querySinceSeqId`: Long? = null): Response<ChatEvents>
 
     @GET("/api/indicators")
-    suspend fun `indicators`(
-        @Header("Authorization") token: String,
-        @Query("includeActiveUnread") `queryIncludeActiveUnread`: String? = null,
-    ): Response<Indicators>
+    suspend fun `indicators`(@Header("Authorization") token: String, @Query("includeActiveUnread") `queryIncludeActiveUnread`: String? = null): Response<Indicators>
 
     @GET("/api/chat-thread-drafts")
     suspend fun `chatDraftIndex`(@Header("Authorization") token: String): Response<ChatDraftIndex>
@@ -579,789 +300,212 @@ internal interface CanonicalApi {
     suspend fun `projectSnapshot`(@Header("Authorization") token: String): Response<ProjectSnapshot>
 
     @GET("/api/projects/events")
-    suspend fun `projectEvents`(
-        @Header("Authorization") token: String,
-        @Query("sinceSeqId") `querySinceSeqId`: Long,
-    ): Response<ProjectEvents>
+    suspend fun `projectEvents`(@Header("Authorization") token: String, @Query("sinceSeqId") `querySinceSeqId`: Long): Response<ProjectEvents>
 
     @GET("/api/chat-threads/{id}/relations/children")
-    suspend fun `relatedCreatedChats`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<RelatedCreatedChats>
+    suspend fun `relatedCreatedChats`(@Header("Authorization") token: String, @Path("id") `pathId`: String): Response<RelatedCreatedChats>
 
     @GET("/api/chat-threads/{id}/relations/communications")
-    suspend fun `relatedCommunicatingChats`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<RelatedCommunicatingChats>
+    suspend fun `relatedCommunicatingChats`(@Header("Authorization") token: String, @Path("id") `pathId`: String): Response<RelatedCommunicatingChats>
 
     @POST("/api/chat/events/catch-up")
-    suspend fun `historyCatchUp`(
-        @Header("Authorization") token: String,
-        @Body body: HistoryCatchUpRequest,
-    ): Response<HistoryCatchUp>
+    suspend fun `historyCatchUp`(@Header("Authorization") token: String, @Body body: HistoryCatchUpRequest): Response<HistoryCatchUp>
 
     @GET("/api/chat-threads/{threadId}/event-snapshot")
-    suspend fun `historySnapshot`(
-        @Header("Authorization") token: String,
-        @Path("threadId") `pathThreadId`: String,
-    ): Response<HistorySnapshot>
+    suspend fun `historySnapshot`(@Header("Authorization") token: String, @Path("threadId") `pathThreadId`: String): Response<HistorySnapshot>
 
     @GET("/api/chat-threads/{threadId}/event-rows")
-    suspend fun `historyRowsWire`(
-        @Header("Authorization") token: String,
-        @Path("threadId") `pathThreadId`: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<HistoryRows>
+    suspend fun `historyRowsWire`(@Header("Authorization") token: String, @Path("threadId") `pathThreadId`: String, @QueryMap parameters: Map<String, String>): Response<HistoryRows>
 
     @GET("/api/chat-threads/{id}")
-    suspend fun `threadDetail`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<ThreadDetail>
+    suspend fun `threadDetail`(@Header("Authorization") token: String, @Path("id") `pathId`: String): Response<ThreadDetail>
 
     @POST("/api/chat-threads/{id}/mark-read")
-    suspend fun `markRead`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Query("throughEventId") `queryThroughEventId`: String? = null,
-    ): Response<ReadState>
+    suspend fun `markRead`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Query("throughEventId") `queryThroughEventId`: String? = null): Response<ReadState>
 
     @POST("/api/chat-thread-unreads/mark-read")
-    suspend fun `markAllRead`(
-        @Header("Authorization") token: String,
-        @Body body: MarkAllReadRequest,
-    ): Response<Unit>
+    suspend fun `markAllRead`(@Header("Authorization") token: String, @Body body: MarkAllReadRequest): Response<Unit>
 
     @POST("/api/chat-threads/{id}/mark-unread")
-    suspend fun `markUnread`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<ReadState>
+    suspend fun `markUnread`(@Header("Authorization") token: String, @Path("id") `pathId`: String): Response<ReadState>
 
     @POST("/api/chat-threads/{id}/mute")
-    suspend fun `muteThread`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Query("eventId") `queryEventId`: String? = null,
-    ): Response<Unit>
+    suspend fun `muteThread`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Query("eventId") `queryEventId`: String? = null): Response<Unit>
 
     @POST("/api/chat-threads/{id}/unmute")
-    suspend fun `unmuteThread`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Query("eventId") `queryEventId`: String? = null,
-    ): Response<Unit>
+    suspend fun `unmuteThread`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Query("eventId") `queryEventId`: String? = null): Response<Unit>
 
     @POST("/api/chat-threads/{id}/archive")
-    suspend fun `archiveThread`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Query("eventId") `queryEventId`: String? = null,
-    ): Response<Unit>
+    suspend fun `archiveThread`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Query("eventId") `queryEventId`: String? = null): Response<Unit>
 
     @POST("/api/chat-threads/{id}/unarchive")
-    suspend fun `unarchiveThread`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Query("eventId") `queryEventId`: String? = null,
-    ): Response<Unit>
+    suspend fun `unarchiveThread`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Query("eventId") `queryEventId`: String? = null): Response<Unit>
 
     @POST("/api/chat-threads/{id}/rename")
-    suspend fun `renameThread`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: RenameThreadRequest,
-    ): Response<Unit>
+    suspend fun `renameThread`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: RenameThreadRequest): Response<Unit>
 
     @POST("/api/uploads/prepare")
-    suspend fun `prepareChatUpload`(
-        @Header("Authorization") token: String,
-        @Body body: PrepareChatUploadRequest,
-    ): Response<PrepareChatUploadResult>
+    suspend fun `prepareChatUpload`(@Header("Authorization") token: String, @Body body: PrepareChatUploadRequest): Response<PrepareChatUploadResult>
 
     @POST("/api/uploads/complete")
-    suspend fun `completeChatUpload`(
-        @Header("Authorization") token: String,
-        @Body body: CompleteChatUploadRequest,
-    ): Response<CompleteChatUploadResult>
+    suspend fun `completeChatUpload`(@Header("Authorization") token: String, @Body body: CompleteChatUploadRequest): Response<CompleteChatUploadResult>
 
     @POST("/api/uploads/multipart/complete")
-    suspend fun `completeChatMultipartUpload`(
-        @Header("Authorization") token: String,
-        @Body body: CompleteChatMultipartUploadRequest,
-    ): Response<CompleteChatMultipartUploadResult>
+    suspend fun `completeChatMultipartUpload`(@Header("Authorization") token: String, @Body body: CompleteChatMultipartUploadRequest): Response<CompleteChatMultipartUploadResult>
 
     @POST("/api/uploads/multipart/abort")
-    suspend fun `abortChatMultipartUpload`(
-        @Header("Authorization") token: String,
-        @Body body: AbortChatMultipartUploadRequest,
-    ): Response<AbortChatMultipartUploadResult>
+    suspend fun `abortChatMultipartUpload`(@Header("Authorization") token: String, @Body body: AbortChatMultipartUploadRequest): Response<AbortChatMultipartUploadResult>
 
     @GET("/api/web/file-url")
-    suspend fun `chatUploadedFile`(
-        @Header("Authorization") token: String,
-        @Query("file_id") `queryFile_id`: String,
-    ): Response<ChatUploadedFile>
+    suspend fun `chatUploadedFile`(@Header("Authorization") token: String, @Query("file_id") `queryFile_id`: String): Response<ChatUploadedFile>
 
     @POST("/api/chat-threads/{id}/model-selection")
-    suspend fun `setThreadModel`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: SetThreadModelRequest,
-    ): Response<Unit>
+    suspend fun `setThreadModel`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: SetThreadModelRequest): Response<Unit>
 
     @POST("/api/projects")
-    suspend fun `createProject`(
-        @Header("Authorization") token: String,
-        @Body body: CreateProjectRequest,
-    ): Response<ProjectRecord>
+    suspend fun `createProject`(@Header("Authorization") token: String, @Body body: CreateProjectRequest): Response<ProjectRecord>
 
     @GET("/api/projects/{id}")
-    suspend fun `projectDetail`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-    ): Response<ProjectRecord>
+    suspend fun `projectDetail`(@Header("Authorization") token: String, @Path("id") `pathId`: String): Response<ProjectRecord>
 
     @PATCH("/api/projects/{id}")
-    suspend fun `renameProject`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: RenameProjectRequest,
-    ): Response<ProjectRecord>
+    suspend fun `renameProject`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: RenameProjectRequest): Response<ProjectRecord>
 
     @POST("/api/projects/{id}/reorder")
-    suspend fun `reorderProject`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: ReorderProjectRequest,
-    ): Response<Unit>
+    suspend fun `reorderProject`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: ReorderProjectRequest): Response<Unit>
 
     @PUT("/api/chat-threads/{id}/project")
-    suspend fun `moveThreadToProject`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: MoveThreadToProjectRequest,
-    ): Response<ProjectMembership>
+    suspend fun `moveThreadToProject`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: MoveThreadToProjectRequest): Response<ProjectMembership>
 
     @HTTP(method = "DELETE", path = "/api/projects/{id}", hasBody = true)
-    suspend fun `deleteProject`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: DeleteProjectRequest,
-    ): Response<Unit>
+    suspend fun `deleteProject`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: DeleteProjectRequest): Response<Unit>
 
     @DELETE("/api/chat-threads/{id}")
-    suspend fun `deleteThread`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Query("eventId") `queryEventId`: String? = null,
-    ): Response<Unit>
+    suspend fun `deleteThread`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Query("eventId") `queryEventId`: String? = null): Response<Unit>
 
     @POST("/api/chat-threads/{id}/pin")
-    suspend fun `pinThread`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Query("eventId") `queryEventId`: String? = null,
-        @Query("pinOrder") `queryPinOrder`: String? = null,
-    ): Response<Unit>
+    suspend fun `pinThread`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Query("eventId") `queryEventId`: String? = null, @Query("pinOrder") `queryPinOrder`: String? = null): Response<Unit>
 
     @POST("/api/chat-threads/{id}/unpin")
-    suspend fun `unpinThread`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Query("eventId") `queryEventId`: String? = null,
-    ): Response<Unit>
+    suspend fun `unpinThread`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Query("eventId") `queryEventId`: String? = null): Response<Unit>
 
     @POST("/api/chat-threads/{id}/pin-order")
-    suspend fun `reorderPinnedThread`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Body body: ReorderPinnedThreadRequest,
-    ): Response<Unit>
+    suspend fun `reorderPinnedThread`(@Header("Authorization") token: String, @Path("id") `pathId`: String, @Body body: ReorderPinnedThreadRequest): Response<Unit>
 }
 
-internal suspend fun CanonicalApi.`connectorAccountPolicies`(
-    token: String,
-    query: ConnectorAccountPoliciesQuery,
-): Response<ConnectorAccountPolicies> =
+internal suspend fun CanonicalApi.`connectorAccountPolicies`(token: String, query: ConnectorAccountPoliciesQuery): Response<ConnectorAccountPolicies> =
     `connectorAccountPoliciesWire`(token, query.toQueryParameters())
 
 internal fun ConnectorAccountPoliciesQuery.toQueryParameters(): Map<String, String> {
-    val value =
-        Json.encodeToJsonElement(ConnectorAccountPoliciesQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("kind", "connectorSlug") } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "builtin")
-                    } &&
-                    value["connectorSlug"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
-                            Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
-                    }),
-                (value.keys.all { it in setOf("kind", "customConnectorId") } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "custom")
-                    } &&
-                    value["customConnectorId"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            Regex(
-                                    "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                )
-                                .containsMatchIn(field.content))
-                    }),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ConnectorAccountPoliciesQuery"
-    }
+    val value = Json.encodeToJsonElement(ConnectorAccountPoliciesQuery.serializer(), this) as JsonObject
+    require(listOf((value.keys.all { it in setOf("kind", "connectorSlug") } && value["kind"].let { field -> (field is JsonPrimitive && field.isString && field.content == "builtin") } && value["connectorSlug"].let { field -> (field is JsonPrimitive && field.isString && field.content.length >= 1 && field.content.length <= 64 && Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content)) }), (value.keys.all { it in setOf("kind", "customConnectorId") } && value["kind"].let { field -> (field is JsonPrimitive && field.isString && field.content == "custom") } && value["customConnectorId"].let { field -> (field is JsonPrimitive && field.isString && Regex("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$").containsMatchIn(field.content)) })).count { it } == 1) { "Invalid ConnectorAccountPoliciesQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`connectorAccounts`(
-    token: String,
-    query: ConnectorAccountsQuery,
-): Response<ConnectorAccounts> = `connectorAccountsWire`(token, query.toQueryParameters())
+internal suspend fun CanonicalApi.`connectorAccounts`(token: String, query: ConnectorAccountsQuery): Response<ConnectorAccounts> =
+    `connectorAccountsWire`(token, query.toQueryParameters())
 
 internal fun ConnectorAccountsQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ConnectorAccountsQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all {
-                    it in
-                        setOf(
-                            "kind",
-                            "connectorSlug",
-                            "includeScopeMismatch",
-                            "cursor",
-                            "limit",
-                            "search",
-                        )
-                } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "builtin")
-                    } &&
-                    value["connectorSlug"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
-                            Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
-                    } &&
-                    (!value.containsKey("includeScopeMismatch") ||
-                        value["includeScopeMismatch"].let { field ->
-                            (field is JsonPrimitive && field.isString && field.content == "true")
-                        }) &&
-                    (!value.containsKey("cursor") ||
-                        value["cursor"].let { field ->
-                            (field is JsonPrimitive && field.isString && field.content.length >= 1)
-                        }) &&
-                    value["limit"].let { field ->
-                        (field is JsonPrimitive &&
-                            !field.isString &&
-                            field.doubleOrNull?.let {
-                                it.isFinite() && it % 1.0 == 0.0 && it >= 1.0 && it <= 100.0
-                            } == true)
-                    } &&
-                    (!value.containsKey("search") ||
-                        value["search"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content.length >= 1 &&
-                                field.content.length <= 255)
-                        })),
-                (value.keys.all {
-                    it in setOf("kind", "customConnectorId", "cursor", "limit", "search")
-                } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "custom")
-                    } &&
-                    value["customConnectorId"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            Regex(
-                                    "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                )
-                                .containsMatchIn(field.content))
-                    } &&
-                    (!value.containsKey("cursor") ||
-                        value["cursor"].let { field ->
-                            (field is JsonPrimitive && field.isString && field.content.length >= 1)
-                        }) &&
-                    value["limit"].let { field ->
-                        (field is JsonPrimitive &&
-                            !field.isString &&
-                            field.doubleOrNull?.let {
-                                it.isFinite() && it % 1.0 == 0.0 && it >= 1.0 && it <= 100.0
-                            } == true)
-                    } &&
-                    (!value.containsKey("search") ||
-                        value["search"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content.length >= 1 &&
-                                field.content.length <= 255)
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ConnectorAccountsQuery"
-    }
+    require(listOf((value.keys.all { it in setOf("kind", "connectorSlug", "includeScopeMismatch", "cursor", "limit", "search") } && value["kind"].let { field -> (field is JsonPrimitive && field.isString && field.content == "builtin") } && value["connectorSlug"].let { field -> (field is JsonPrimitive && field.isString && field.content.length >= 1 && field.content.length <= 64 && Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content)) } && (!value.containsKey("includeScopeMismatch") || value["includeScopeMismatch"].let { field -> (field is JsonPrimitive && field.isString && field.content == "true") }) && (!value.containsKey("cursor") || value["cursor"].let { field -> (field is JsonPrimitive && field.isString && field.content.length >= 1) }) && value["limit"].let { field -> (field is JsonPrimitive && !field.isString && field.doubleOrNull?.let { it.isFinite() && it % 1.0 == 0.0 && it >= 1.0 && it <= 100.0 } == true) } && (!value.containsKey("search") || value["search"].let { field -> (field is JsonPrimitive && field.isString && field.content.length >= 1 && field.content.length <= 255) })), (value.keys.all { it in setOf("kind", "customConnectorId", "cursor", "limit", "search") } && value["kind"].let { field -> (field is JsonPrimitive && field.isString && field.content == "custom") } && value["customConnectorId"].let { field -> (field is JsonPrimitive && field.isString && Regex("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$").containsMatchIn(field.content)) } && (!value.containsKey("cursor") || value["cursor"].let { field -> (field is JsonPrimitive && field.isString && field.content.length >= 1) }) && value["limit"].let { field -> (field is JsonPrimitive && !field.isString && field.doubleOrNull?.let { it.isFinite() && it % 1.0 == 0.0 && it >= 1.0 && it <= 100.0 } == true) } && (!value.containsKey("search") || value["search"].let { field -> (field is JsonPrimitive && field.isString && field.content.length >= 1 && field.content.length <= 255) }))).count { it } == 1) { "Invalid ConnectorAccountsQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`connectorAccount`(
-    token: String,
-    `pathConnectionId`: String,
-    query: ConnectorAccountQuery,
-): Response<ConnectorAccount> =
+internal suspend fun CanonicalApi.`connectorAccount`(token: String, `pathConnectionId`: String, query: ConnectorAccountQuery): Response<ConnectorAccount> =
     `connectorAccountWire`(token, `pathConnectionId`, query.toQueryParameters())
 
 internal fun ConnectorAccountQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ConnectorAccountQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("kind", "connectorSlug") } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "builtin")
-                    } &&
-                    value["connectorSlug"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
-                            Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
-                    }),
-                (value.keys.all { it in setOf("kind", "customConnectorId") } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "custom")
-                    } &&
-                    value["customConnectorId"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            Regex(
-                                    "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                )
-                                .containsMatchIn(field.content))
-                    }),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ConnectorAccountQuery"
-    }
+    require(listOf((value.keys.all { it in setOf("kind", "connectorSlug") } && value["kind"].let { field -> (field is JsonPrimitive && field.isString && field.content == "builtin") } && value["connectorSlug"].let { field -> (field is JsonPrimitive && field.isString && field.content.length >= 1 && field.content.length <= 64 && Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content)) }), (value.keys.all { it in setOf("kind", "customConnectorId") } && value["kind"].let { field -> (field is JsonPrimitive && field.isString && field.content == "custom") } && value["customConnectorId"].let { field -> (field is JsonPrimitive && field.isString && Regex("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$").containsMatchIn(field.content)) })).count { it } == 1) { "Invalid ConnectorAccountQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`connectorAccountInspect`(
-    token: String,
-    body: ConnectorAccountInspectionRequest,
-    query: ConnectorAccountInspectQuery,
-): Response<ConnectorAccountInspection> =
+internal suspend fun CanonicalApi.`connectorAccountInspect`(token: String, body: ConnectorAccountInspectionRequest, query: ConnectorAccountInspectQuery): Response<ConnectorAccountInspection> =
     `connectorAccountInspectWire`(token, body, query.toQueryParameters())
 
 internal fun ConnectorAccountInspectQuery.toQueryParameters(): Map<String, String> {
-    val value =
-        Json.encodeToJsonElement(ConnectorAccountInspectQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("includeReconnectAction") } &&
-                    (!value.containsKey("includeReconnectAction") ||
-                        value["includeReconnectAction"].let { field ->
-                            (field is JsonPrimitive && field.isString && field.content == "true")
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ConnectorAccountInspectQuery"
-    }
+    val value = Json.encodeToJsonElement(ConnectorAccountInspectQuery.serializer(), this) as JsonObject
+    require(listOf((value.keys.all { it in setOf("includeReconnectAction") } && (!value.containsKey("includeReconnectAction") || value["includeReconnectAction"].let { field -> (field is JsonPrimitive && field.isString && field.content == "true") }))).count { it } == 1) { "Invalid ConnectorAccountInspectQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`connectorAccountImpact`(
-    token: String,
-    `pathConnectionId`: String,
-    query: ConnectorAccountImpactQuery,
-): Response<ConnectorAccountImpact> =
+internal suspend fun CanonicalApi.`connectorAccountImpact`(token: String, `pathConnectionId`: String, query: ConnectorAccountImpactQuery): Response<ConnectorAccountImpact> =
     `connectorAccountImpactWire`(token, `pathConnectionId`, query.toQueryParameters())
 
 internal fun ConnectorAccountImpactQuery.toQueryParameters(): Map<String, String> {
-    val value =
-        Json.encodeToJsonElement(ConnectorAccountImpactQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("kind", "connectorSlug") } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "builtin")
-                    } &&
-                    value["connectorSlug"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
-                            Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
-                    }),
-                (value.keys.all { it in setOf("kind", "customConnectorId") } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "custom")
-                    } &&
-                    value["customConnectorId"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            Regex(
-                                    "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                )
-                                .containsMatchIn(field.content))
-                    }),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ConnectorAccountImpactQuery"
-    }
+    val value = Json.encodeToJsonElement(ConnectorAccountImpactQuery.serializer(), this) as JsonObject
+    require(listOf((value.keys.all { it in setOf("kind", "connectorSlug") } && value["kind"].let { field -> (field is JsonPrimitive && field.isString && field.content == "builtin") } && value["connectorSlug"].let { field -> (field is JsonPrimitive && field.isString && field.content.length >= 1 && field.content.length <= 64 && Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content)) }), (value.keys.all { it in setOf("kind", "customConnectorId") } && value["kind"].let { field -> (field is JsonPrimitive && field.isString && field.content == "custom") } && value["customConnectorId"].let { field -> (field is JsonPrimitive && field.isString && Regex("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$").containsMatchIn(field.content)) })).count { it } == 1) { "Invalid ConnectorAccountImpactQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`connectorOauthCompletion`(
-    token: String,
-    `pathAttemptId`: String,
-    query: ConnectorOauthCompletionQuery,
-): Response<ConnectorOauthCompletion> =
+internal suspend fun CanonicalApi.`connectorOauthCompletion`(token: String, `pathAttemptId`: String, query: ConnectorOauthCompletionQuery): Response<ConnectorOauthCompletion> =
     `connectorOauthCompletionWire`(token, `pathAttemptId`, query.toQueryParameters())
 
 internal fun ConnectorOauthCompletionQuery.toQueryParameters(): Map<String, String> {
-    val value =
-        Json.encodeToJsonElement(ConnectorOauthCompletionQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("kind", "connectorSlug") } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "builtin")
-                    } &&
-                    value["connectorSlug"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            field.content.length >= 1 &&
-                            field.content.length <= 64 &&
-                            Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
-                    }),
-                (value.keys.all { it in setOf("kind", "customConnectorId") } &&
-                    value["kind"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "custom")
-                    } &&
-                    value["customConnectorId"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            Regex(
-                                    "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                )
-                                .containsMatchIn(field.content))
-                    }),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ConnectorOauthCompletionQuery"
-    }
+    val value = Json.encodeToJsonElement(ConnectorOauthCompletionQuery.serializer(), this) as JsonObject
+    require(listOf((value.keys.all { it in setOf("kind", "connectorSlug") } && value["kind"].let { field -> (field is JsonPrimitive && field.isString && field.content == "builtin") } && value["connectorSlug"].let { field -> (field is JsonPrimitive && field.isString && field.content.length >= 1 && field.content.length <= 64 && Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content)) }), (value.keys.all { it in setOf("kind", "customConnectorId") } && value["kind"].let { field -> (field is JsonPrimitive && field.isString && field.content == "custom") } && value["customConnectorId"].let { field -> (field is JsonPrimitive && field.isString && Regex("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$").containsMatchIn(field.content)) })).count { it } == 1) { "Invalid ConnectorOauthCompletionQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`artifactCatalog`(
-    token: String,
-    query: ArtifactCatalogQuery,
-): Response<ArtifactCatalog> = `artifactCatalogWire`(token, query.toQueryParameters())
+internal suspend fun CanonicalApi.`artifactCatalog`(token: String, query: ArtifactCatalogQuery): Response<ArtifactCatalog> =
+    `artifactCatalogWire`(token, query.toQueryParameters())
 
 internal fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ArtifactCatalogQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all {
-                    it in
-                        setOf(
-                            "limit",
-                            "cursor",
-                            "kind",
-                            "category",
-                            "chatThreadId",
-                            "keyword",
-                            "direction",
-                        )
-                } &&
-                    (!value.containsKey("limit") ||
-                        value["limit"].let { field ->
-                            (field is JsonPrimitive &&
-                                !field.isString &&
-                                field.doubleOrNull?.let {
-                                    it.isFinite() && it % 1.0 == 0.0 && it <= 200.0 && it > 0.0
-                                } == true)
-                        }) &&
-                    (!value.containsKey("cursor") ||
-                        value["cursor"].let { field ->
-                            (field is JsonPrimitive && field.isString)
-                        }) &&
-                    (!value.containsKey("kind") ||
-                        value["kind"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content in
-                                    setOf(
-                                        "file",
-                                        "hosted-site",
-                                        "image",
-                                        "avatar",
-                                        "presentation",
-                                        "shared-thread",
-                                        "video",
-                                    ))
-                        }) &&
-                    (!value.containsKey("category") ||
-                        value["category"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content in
-                                    setOf(
-                                        "document",
-                                        "presentation",
-                                        "website",
-                                        "spreadsheet",
-                                        "image",
-                                        "video",
-                                        "audio",
-                                        "other",
-                                    ))
-                        }) &&
-                    (!value.containsKey("chatThreadId") ||
-                        value["chatThreadId"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                Regex(
-                                        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                    )
-                                    .containsMatchIn(field.content))
-                        }) &&
-                    (!value.containsKey("keyword") ||
-                        value["keyword"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content.length >= 1 &&
-                                field.content.length <= 256)
-                        }) &&
-                    (!value.containsKey("direction") ||
-                        value["direction"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content in setOf("asc", "desc"))
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ArtifactCatalogQuery"
-    }
+    require(listOf((value.keys.all { it in setOf("limit", "cursor", "kind", "category", "chatThreadId", "keyword", "direction") } && (!value.containsKey("limit") || value["limit"].let { field -> (field is JsonPrimitive && !field.isString && field.doubleOrNull?.let { it.isFinite() && it % 1.0 == 0.0 && it <= 200.0 && it > 0.0 } == true) }) && (!value.containsKey("cursor") || value["cursor"].let { field -> (field is JsonPrimitive && field.isString) }) && (!value.containsKey("kind") || value["kind"].let { field -> (field is JsonPrimitive && field.isString && field.content in setOf("file", "hosted-site", "image", "avatar", "presentation", "shared-thread", "video")) }) && (!value.containsKey("category") || value["category"].let { field -> (field is JsonPrimitive && field.isString && field.content in setOf("document", "presentation", "website", "spreadsheet", "image", "video", "audio", "other")) }) && (!value.containsKey("chatThreadId") || value["chatThreadId"].let { field -> (field is JsonPrimitive && field.isString && Regex("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$").containsMatchIn(field.content)) }) && (!value.containsKey("keyword") || value["keyword"].let { field -> (field is JsonPrimitive && field.isString && field.content.length >= 1 && field.content.length <= 256) }) && (!value.containsKey("direction") || value["direction"].let { field -> (field is JsonPrimitive && field.isString && field.content in setOf("asc", "desc")) }))).count { it } == 1) { "Invalid ArtifactCatalogQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`artifactDetail`(
-    token: String,
-    `pathArtifactId`: String,
-    query: ArtifactDetailQuery,
-): Response<ArtifactDetail> =
+internal suspend fun CanonicalApi.`artifactDetail`(token: String, `pathArtifactId`: String, query: ArtifactDetailQuery): Response<ArtifactDetail> =
     `artifactDetailWire`(token, `pathArtifactId`, query.toQueryParameters())
 
 internal fun ArtifactDetailQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ArtifactDetailQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("sourceKind", "chatThreadId", "forChat") } &&
-                    (!value.containsKey("sourceKind") ||
-                        value["sourceKind"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content == "shared-thread")
-                        }) &&
-                    (!value.containsKey("chatThreadId") ||
-                        value["chatThreadId"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                Regex(
-                                        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                    )
-                                    .containsMatchIn(field.content))
-                        }) &&
-                    (!value.containsKey("forChat") ||
-                        value["forChat"].let { field ->
-                            (field is JsonPrimitive && field.isString && field.content == "1")
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ArtifactDetailQuery"
-    }
+    require(listOf((value.keys.all { it in setOf("sourceKind", "chatThreadId", "forChat") } && (!value.containsKey("sourceKind") || value["sourceKind"].let { field -> (field is JsonPrimitive && field.isString && field.content == "shared-thread") }) && (!value.containsKey("chatThreadId") || value["chatThreadId"].let { field -> (field is JsonPrimitive && field.isString && Regex("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$").containsMatchIn(field.content)) }) && (!value.containsKey("forChat") || value["forChat"].let { field -> (field is JsonPrimitive && field.isString && field.content == "1") }))).count { it } == 1) { "Invalid ArtifactDetailQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`resolveArtifactReference`(
-    token: String,
-    `pathReference`: String,
-    query: ResolveArtifactReferenceQuery,
-): Response<ArtifactReference> =
+internal suspend fun CanonicalApi.`resolveArtifactReference`(token: String, `pathReference`: String, query: ResolveArtifactReferenceQuery): Response<ArtifactReference> =
     `resolveArtifactReferenceWire`(token, `pathReference`, query.toQueryParameters())
 
 internal fun ResolveArtifactReferenceQuery.toQueryParameters(): Map<String, String> {
-    val value =
-        Json.encodeToJsonElement(ResolveArtifactReferenceQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("kind") } &&
-                    (!value.containsKey("kind") ||
-                        value["kind"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content in setOf("file", "html", "artifact", "editable-file"))
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ResolveArtifactReferenceQuery"
-    }
+    val value = Json.encodeToJsonElement(ResolveArtifactReferenceQuery.serializer(), this) as JsonObject
+    require(listOf((value.keys.all { it in setOf("kind") } && (!value.containsKey("kind") || value["kind"].let { field -> (field is JsonPrimitive && field.isString && field.content in setOf("file", "html", "artifact", "editable-file")) }))).count { it } == 1) { "Invalid ResolveArtifactReferenceQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`workflows`(
-    token: String,
-    query: WorkflowsQuery,
-): Response<Workflows> = `workflowsWire`(token, query.toQueryParameters())
+internal suspend fun CanonicalApi.`workflows`(token: String, query: WorkflowsQuery): Response<Workflows> =
+    `workflowsWire`(token, query.toQueryParameters())
 
 internal fun WorkflowsQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(WorkflowsQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("scope") } &&
-                    (!value.containsKey("scope") ||
-                        value["scope"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content == "workspace")
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid WorkflowsQuery"
-    }
+    require(listOf((value.keys.all { it in setOf("scope") } && (!value.containsKey("scope") || value["scope"].let { field -> (field is JsonPrimitive && field.isString && field.content == "workspace") }))).count { it } == 1) { "Invalid WorkflowsQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`forYouSummary`(
-    token: String,
-    query: ForYouSummaryQuery,
-): Response<ForYouSummary> = `forYouSummaryWire`(token, query.toQueryParameters())
+internal suspend fun CanonicalApi.`forYouSummary`(token: String, query: ForYouSummaryQuery): Response<ForYouSummary> =
+    `forYouSummaryWire`(token, query.toQueryParameters())
 
 internal fun ForYouSummaryQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ForYouSummaryQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("creditExpiry") } &&
-                    (!value.containsKey("creditExpiry") ||
-                        value["creditExpiry"].let { field ->
-                            (field is JsonPrimitive && field.isString && field.content == "1")
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ForYouSummaryQuery"
-    }
+    require(listOf((value.keys.all { it in setOf("creditExpiry") } && (!value.containsKey("creditExpiry") || value["creditExpiry"].let { field -> (field is JsonPrimitive && field.isString && field.content == "1") }))).count { it } == 1) { "Invalid ForYouSummaryQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`forYouCards`(
-    token: String,
-    query: ForYouCardsQuery,
-): Response<ForYouCards> = `forYouCardsWire`(token, query.toQueryParameters())
+internal suspend fun CanonicalApi.`forYouCards`(token: String, query: ForYouCardsQuery): Response<ForYouCards> =
+    `forYouCardsWire`(token, query.toQueryParameters())
 
 internal fun ForYouCardsQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ForYouCardsQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("type", "creditExpiry", "cursor") } &&
-                    (!value.containsKey("type") ||
-                        value["type"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content in setOf("suggestion", "event"))
-                        }) &&
-                    (!value.containsKey("creditExpiry") ||
-                        value["creditExpiry"].let { field ->
-                            (field is JsonPrimitive && field.isString && field.content == "1")
-                        }) &&
-                    (!value.containsKey("cursor") ||
-                        value["cursor"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content.length >= 1 &&
-                                field.content.length <= 256)
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ForYouCardsQuery"
-    }
+    require(listOf((value.keys.all { it in setOf("type", "creditExpiry", "cursor") } && (!value.containsKey("type") || value["type"].let { field -> (field is JsonPrimitive && field.isString && field.content in setOf("suggestion", "event")) }) && (!value.containsKey("creditExpiry") || value["creditExpiry"].let { field -> (field is JsonPrimitive && field.isString && field.content == "1") }) && (!value.containsKey("cursor") || value["cursor"].let { field -> (field is JsonPrimitive && field.isString && field.content.length >= 1 && field.content.length <= 256) }))).count { it } == 1) { "Invalid ForYouCardsQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-internal suspend fun CanonicalApi.`historyRows`(
-    token: String,
-    `pathThreadId`: String,
-    query: HistoryRowsQuery,
-): Response<HistoryRows> = `historyRowsWire`(token, `pathThreadId`, query.toQueryParameters())
+internal suspend fun CanonicalApi.`historyRows`(token: String, `pathThreadId`: String, query: HistoryRowsQuery): Response<HistoryRows> =
+    `historyRowsWire`(token, `pathThreadId`, query.toQueryParameters())
 
 internal fun HistoryRowsQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(HistoryRowsQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("sinceSeqId", "sinceEventId", "limit") } &&
-                    value["sinceSeqId"].let { field ->
-                        (field is JsonPrimitive &&
-                            !field.isString &&
-                            field.doubleOrNull?.let { it.isFinite() && it == 0.0 } == true)
-                    } &&
-                    !value.containsKey("sinceEventId") &&
-                    value["limit"].let { field ->
-                        (field is JsonPrimitive &&
-                            !field.isString &&
-                            field.doubleOrNull?.let { it.isFinite() && it >= 1.0 && it <= 50.0 } ==
-                                true)
-                    }),
-                (value.keys.all { it in setOf("sinceSeqId", "sinceEventId", "limit") } &&
-                    value["sinceSeqId"].let { field ->
-                        (field is JsonPrimitive &&
-                            !field.isString &&
-                            field.doubleOrNull?.let {
-                                it.isFinite() &&
-                                    it % 1.0 == 0.0 &&
-                                    it <= 9007199254740991.0 &&
-                                    it > 0.0
-                            } == true)
-                    } &&
-                    value["sinceEventId"].let { field ->
-                        (field is JsonPrimitive &&
-                            field.isString &&
-                            Regex(
-                                    "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                )
-                                .containsMatchIn(field.content))
-                    } &&
-                    value["limit"].let { field ->
-                        (field is JsonPrimitive &&
-                            !field.isString &&
-                            field.doubleOrNull?.let { it.isFinite() && it >= 1.0 && it <= 50.0 } ==
-                                true)
-                    }),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid HistoryRowsQuery"
-    }
+    require(listOf((value.keys.all { it in setOf("sinceSeqId", "sinceEventId", "limit") } && value["sinceSeqId"].let { field -> (field is JsonPrimitive && !field.isString && field.doubleOrNull?.let { it.isFinite() && it == 0.0 } == true) } && !value.containsKey("sinceEventId") && value["limit"].let { field -> (field is JsonPrimitive && !field.isString && field.doubleOrNull?.let { it.isFinite() && it >= 1.0 && it <= 50.0 } == true) }), (value.keys.all { it in setOf("sinceSeqId", "sinceEventId", "limit") } && value["sinceSeqId"].let { field -> (field is JsonPrimitive && !field.isString && field.doubleOrNull?.let { it.isFinite() && it % 1.0 == 0.0 && it <= 9007199254740991.0 && it > 0.0 } == true) } && value["sinceEventId"].let { field -> (field is JsonPrimitive && field.isString && Regex("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$").containsMatchIn(field.content)) } && value["limit"].let { field -> (field is JsonPrimitive && !field.isString && field.doubleOrNull?.let { it.isFinite() && it >= 1.0 && it <= 50.0 } == true) })).count { it } == 1) { "Invalid HistoryRowsQuery" }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }

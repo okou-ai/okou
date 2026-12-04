@@ -52,7 +52,7 @@ import {
   capturePaidOnboardingRedirectToStripe$,
 } from "../bootstrap/paid-funnel-telemetry.ts";
 import { refreshOrgMembers$ } from "../external/org-members.ts";
-import { invalidateAvailableRunModels$ } from "../external/run-models.ts";
+import { invalidateUserModels$ } from "../external/user-models.ts";
 import { monthDayYearFormat$ } from "../locale-formatters.ts";
 import { isOrgAdmin$ } from "../org.ts";
 import { setAblyLoop$ } from "../realtime.ts";
@@ -461,7 +461,7 @@ export const usagePackMigrationAsync$ = computed(
 
 /** Force a refetch of billing status (e.g. after onboarding creates the org row). */
 export const reloadBillingStatus$ = command(({ set }) => {
-  set(invalidateAvailableRunModels$);
+  set(invalidateUserModels$);
   set(billingReload$, (x) => {
     return x + 1;
   });

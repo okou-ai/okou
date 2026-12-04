@@ -209,33 +209,7 @@ public func unavailableFollowupResponse(_ request: URLRequest, threadID: String)
   return ChatHTTPResponse(body: #"{"userEventId":"\#(id)","followup":null,"status":"unavailable"}"#)
 }
 
-/// `/api/model-catalog` fixture with one retired model.
-public func modelCatalogResponse() -> ChatHTTPResponse {
-  struct Entry {
-    let model: String
-    let displayName: String
-    let replacedBy: String?
-  }
-  let entries = [
-    Entry(model: "okou-1.0", displayName: "Auto", replacedBy: nil),
-    Entry(model: "gpt-5.6-sol", displayName: "GPT-5.6 Sol", replacedBy: nil),
-    Entry(model: "claude-opus-5-5", displayName: "Claude Opus 5.5", replacedBy: nil),
-    Entry(model: "claude-opus-4-8", displayName: "Claude Opus 4.8", replacedBy: "claude-opus-5-5")
-  ]
-  let models = entries.enumerated().map { index, entry -> String in
-    let replacement = entry.replacedBy.map { "\"\($0)\"" } ?? "null"
-    return """
-      {"model":"\(entry.model)","displayName":"\(entry.displayName)","sortOrder":\(index),\
-      "replacedBy":\(replacement),"resolvedModel":"\(entry.replacedBy ?? entry.model)"}
-      """
-  }
-  return ChatHTTPResponse(
-    body:
-      "{\"systemDefaultModel\":\"okou-1.0\",\"models\":[\(models.joined(separator: ","))],\"routes\":[]}"
-  )
-}
-
-/// A connected personal-subscription row in a `/api/run-models` response.
+/// A connected personal-subscription row in a `/api/v2/models` response.
 public struct SubscriptionRunModel {
   public let model: String
   public let providerType: String
@@ -253,24 +227,30 @@ public struct SubscriptionRunModel {
   }
 }
 
-/// `/api/run-models` fixture: Auto plus the member's connected subscription rows.
-public func runModelsResponse(_ subscriptions: [SubscriptionRunModel] = []) -> ChatHTTPResponse {
-  let auto = """
-    {"model":null,"modelLabel":"Auto","modelProviderId":null,\
-    "memberEffective":{"providerType":"built-in","runtimeProviderType":"openrouter-codex",\
-    "credentialScope":"org","availability":"available","accountSelection":"not_applicable"}}
-    """
+/// `/api/v2/models` fixture: saved preference plus Auto and connected subscription rows.
+public func userModelsResponse(
+  preference: String =
+    #"{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null}"#,
+  subscriptions: [SubscriptionRunModel] = []
+) -> ChatHTTPResponse {
+  let auto = #"{"id":"auto","name":"Auto","provider":"built-in"}"#
   let rows = subscriptions.map { row -> String in
-    let tier = row.serviceTier.map { "\"\($0)\"" } ?? "null"
+    let provider: String
+    switch row.providerType {
+    case "claude-code-oauth-token": provider = "claude"
+    case "codex-oauth-token": provider = "codex"
+    case "antigravity": provider = "antigravity"
+    default: provider = "built-in"
+    }
+    let availability =
+      row.availability == "available" ? "" : #","availability":"\#(row.availability)""#
+    let tiers = row.serviceTier.map { #","tiers":["\#($0)"]"# } ?? ""
     return """
-      {"model":"\(row.model)","modelLabel":"\(row.model)","modelProviderId":null,\
-      "memberEffective":{"providerType":"\(row.providerType)","runtimeProviderType":"\(row.providerType)",\
-      "credentialScope":"member","availability":"\(row.availability)","accountSelection":"capture_required"},\
-      "subscriptionOptions":{"efforts":["low","medium","high"],"serviceTier":\(tier)}}
+      {"id":"\(row.model)","name":"\(row.model)","provider":"\(provider)"\(availability),\
+      "efforts":["low","medium","high"],"defaultEffort":"medium"\(tiers)}
       """
   }
   return ChatHTTPResponse(
-    body:
-      "{\"models\":[\(([auto] + rows).joined(separator: ","))]}"
+    body: "{\"preference\":\(preference),\"models\":[\(([auto] + rows).joined(separator: ","))]}"
   )
 }
