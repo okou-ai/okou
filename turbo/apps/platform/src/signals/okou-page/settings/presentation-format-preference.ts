@@ -1,10 +1,13 @@
 import { command, state } from "ccstate";
 import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
-import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
-import { updateUserPreference$ } from "./user-preferences.ts";
+import {
+  authenticatedSessionKey$,
+  authenticatedSessionGuard$,
+} from "../../auth.ts";
+import { updateUserPreferenceWithOptions$ } from "./user-preferences.ts";
 
 const pending$ = state<{
-  client: ApiClientFactory;
+  sessionKey: string;
   save: Promise<void>;
 } | null>(null);
 
@@ -14,25 +17,38 @@ export const updatePresentationFormat$ = command(
     format: PresentationOutputFormat,
     signal: AbortSignal,
   ) => {
-    const client = get(apiClient$);
+    const sessionKey = get(authenticatedSessionKey$);
+    if (!sessionKey) {
+      return;
+    }
+    const guard = get(authenticatedSessionGuard$);
     const previous = get(pending$);
-    // Preserve selection order when the user switches again during a write.
     const save = (async () => {
-      if (previous?.client === client) {
-        await previous.save;
+      if (previous?.sessionKey === sessionKey) {
+        await Promise.allSettled([previous.save]);
       }
-      if (!signal.aborted && get(apiClient$) === client) {
-        // Saving the default is best effort; the message carries the draft's choice.
-        await Promise.allSettled([
-          set(updateUserPreference$, { presentationFormat: format }, signal),
-        ]);
-      }
+      const assertCurrent = await guard;
+      signal.throwIfAborted();
+      assertCurrent();
+      await set(
+        updateUserPreferenceWithOptions$,
+        { presentationFormat: format },
+        {
+          assertCurrent,
+          showErrorToast: false,
+        },
+        signal,
+      );
     })();
-    set(pending$, { client, save });
-    await save.finally(() => {
-      if (get(pending$)?.save === save) {
-        set(pending$, null);
-      }
-    });
+    set(pending$, { sessionKey, save });
+    using _pending = {
+      [Symbol.dispose]() {
+        if (get(pending$)?.save === save) {
+          set(pending$, null);
+        }
+      },
+    };
+    await Promise.allSettled([save]);
+    signal.throwIfAborted();
   },
 );

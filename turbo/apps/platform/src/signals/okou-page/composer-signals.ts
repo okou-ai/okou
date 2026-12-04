@@ -1117,7 +1117,7 @@ function createSubmitCurrentInput({
       const additionalInfo = joinAdditionalInfo(
         callerAdditionalInfo,
         composerAdditionalInfo,
-        mode === "presentation" && selection.format
+        selection.format
           ? `User-selected presentation format: ${selection.format}`
           : undefined,
       );
@@ -1129,6 +1129,7 @@ function createSubmitCurrentInput({
               ),
               additionalInfo,
               voiceClipIds,
+              selection.format,
             )
           : submission.editorDocument;
       const nextSubmission: ComposerSubmission = {

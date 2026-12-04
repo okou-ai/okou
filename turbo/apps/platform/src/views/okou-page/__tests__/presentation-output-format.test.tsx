@@ -166,6 +166,37 @@ test.each([
   },
 );
 
+test("A format switch overrides the saved preference on an attached presentation template", async () => {
+  context.mocks.data.userPreferences({ presentationFormat: "pptx" });
+  const submission = captureTemplateSubmission(context);
+  await setupPage({ context, path: "/" });
+  await selectPresentation();
+  await fill(await findComposerEditor(), "Prepare a launch deck");
+  click(
+    button(
+      deck.title,
+      screen.getByRole("group", { name: "Presentation templates" }),
+    ),
+  );
+  const trigger = screen.getByRole("combobox", { name: "Output format" });
+  await waitFor(() => {
+    return expect(trigger).toHaveTextContent("PowerPoint");
+  });
+  click(trigger);
+  click(screen.getByRole("option", { name: "Web slides" }));
+  click(button("Send"));
+  expect((await submission.promise).userMessage?.parts).toContainEqual({
+    ...presentationPart(),
+    template: {
+      ...presentationPart().template,
+      selection: {
+        ...presentationPart().template.selection,
+        outputFormat: "html",
+      },
+    },
+  });
+});
+
 test("A template attached to a question keeps the question with mode context instead of a create instruction", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "pptx" });
   const submission = captureTemplateSubmission(context);
