@@ -16,6 +16,8 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
     @Volatile var account = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     @Volatile var credits = 2
     @Volatile var provider = "codex-oauth-token"
+    @Volatile var googleAiPilotEnabled = false
+    @Volatile var subscriptions: String? = null
     @Volatile var model: String? = "gpt-recovery"
     @Volatile var readStatus = 200
     @Volatile var reset: (JsonObject) -> MockResponse = { jsonResponse("""{"outcome":"reset"}""") }
@@ -50,10 +52,16 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
                         """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[$modelItem]}""",
                     )
                 }
+                path == "/api/feature-switches/enabled" -> {
+                    val enabled =
+                        if (googleAiPilotEnabled) listOf("_geminiAntigravity") else emptyList()
+                    read(Json.encodeToString(mapOf("enabled" to enabled)))
+                }
                 path == "/api/billing/status" -> read(billing)
                 path == "/api/me/3rd-party-subscriptions" ->
                     read(
-                        """{"subscriptions":[{"id":"$account","type":"codex-oauth-token","framework":"codex","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":"fixture@example.test","subscriptionResetCredits":$credits,"subscriptionUsage":{"fiveHour":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-18T00:00:00.000Z","windowSeconds":18000},"weekly":null},"needsReconnect":false,"lastRefreshErrorCode":null}]}""",
+                        subscriptions
+                            ?: """{"subscriptions":[{"id":"$account","type":"codex-oauth-token","framework":"codex","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":"fixture@example.test","subscriptionResetCredits":$credits,"subscriptionUsage":{"fiveHour":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-18T00:00:00.000Z","windowSeconds":18000},"weekly":null},"needsReconnect":false,"lastRefreshErrorCode":null}]}""",
                     )
                 path.endsWith("/subscription-reset") -> {
                     val body = request.bodyObject()

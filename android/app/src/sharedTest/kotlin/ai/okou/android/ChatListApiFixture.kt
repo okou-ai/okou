@@ -317,7 +317,11 @@ class ChatListApiFixture : Closeable {
                     "member",
                 )
             service =
-                CanonicalWorkspaceSession(identity, WorkspaceTokenProvider { "fixture-token" })
+                CanonicalWorkspaceSession(
+                    identity,
+                    WorkspaceTokenProvider { "fixture-token" },
+                    ::testImageContext,
+                )
         } catch (error: Throwable) {
             try {
                 transport.close()

@@ -36,6 +36,7 @@ enum class FailureKind {
 enum class RecoveryFramework {
     Codex,
     Claude,
+    Antigravity,
 }
 
 enum class RecoveryLimit {

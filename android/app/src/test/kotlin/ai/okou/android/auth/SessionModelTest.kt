@@ -29,6 +29,7 @@ import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.testAuthenticationState
+import ai.okou.android.testImageContext
 import ai.okou.android.testOrganization
 import ai.okou.android.testPreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -81,7 +82,7 @@ abstract class SessionModelTestFixture {
         ai.okou.android.chat.WorkspaceSearchService by ai.okou.android.EmptyWorkspaceSearchService,
         ChatComposerService by composerService {
         var closed = false
-        private val canonical = CanonicalWorkspaceSession(identity, tokens)
+        private val canonical = CanonicalWorkspaceSession(identity, tokens, ::testImageContext)
         override val artifacts = canonical.artifacts
 
         override suspend fun usagePackCredits() = canonical.usagePackCredits()

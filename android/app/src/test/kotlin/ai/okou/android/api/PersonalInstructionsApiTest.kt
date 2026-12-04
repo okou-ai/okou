@@ -4,6 +4,7 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.InstructionsApiFixture
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.auth.CanonicalWorkspaceSession
+import ai.okou.android.testImageContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -54,6 +55,7 @@ class PersonalInstructionsApiTest {
                     CanonicalWorkspaceSession(
                         fixture.identity.copy(workspaceId = "another-org"),
                         WorkspaceTokenProvider { "fixture-token" },
+                        ::testImageContext,
                     )
                 try {
                     rejected = false

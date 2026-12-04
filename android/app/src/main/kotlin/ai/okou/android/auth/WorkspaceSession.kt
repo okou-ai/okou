@@ -12,7 +12,6 @@ import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.EmailSubscription
 import ai.okou.android.api.generated.EmailSubscriptionUpdate
-import ai.okou.android.api.generated.EnabledFeatureSwitches
 import ai.okou.android.api.generated.FollowupSuggestionFollowupKind
 import ai.okou.android.api.generated.FollowupSuggestionStatus
 import ai.okou.android.api.generated.InitializePreferencesRequest
@@ -147,8 +146,6 @@ interface WorkspaceSession :
 
     suspend fun updateEmailSubscription(subscribed: Boolean): EmailSubscriptionUpdate
 
-    suspend fun featureSwitches(): EnabledFeatureSwitches
-
     suspend fun updatePreferences(update: UpdatePreferencesRequest): UserPreferences
 
     /**
@@ -165,6 +162,7 @@ fun interface WorkspaceSessionFactory {
 class CanonicalWorkspaceSession(
     private val identity: WorkspaceIdentity,
     tokens: WorkspaceTokenProvider,
+    imageContext: () -> android.content.Context,
     private val locale: InitializePreferencesRequestLocale = initialLocale(Locale.getDefault()),
     private val timezone: String? = initialTimezone(),
     onUpdateRequired: (RequiredUpdate) -> Unit = {},
@@ -199,7 +197,7 @@ class CanonicalWorkspaceSession(
 
     override val connectors = ConnectorService(api)
     private val transfers = SignedTransferClient()
-    override val artifacts = ArtifactService(api, transfers, identity.apiOrigin)
+    override val artifacts = ArtifactService(api, transfers, identity.apiOrigin, imageContext)
     private val archiveJson = Json {
         ignoreUnknownKeys = true
         explicitNulls = true
@@ -607,6 +605,7 @@ class CanonicalWorkspaceSession(
         }
 
     override fun close() {
+        artifacts.images.close()
         try {
             api.close()
         } finally {

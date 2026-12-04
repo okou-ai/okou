@@ -328,9 +328,19 @@ internal fun ArtifactPreviewSequence(
                                         .value
                                 else {
                                     val url = entry.item?.thumbnail
-                                    produceState<Bitmap?>(null, model, url) {
+                                    produceState<Bitmap?>(
+                                            null,
+                                            model,
+                                            url,
+                                            entry.item?.catalogImageIdentity,
+                                            model.thumbnailRevision,
+                                        ) {
                                             value = url?.let {
-                                                model.thumbnail(it, cacheOnly = true)
+                                                model.thumbnail(
+                                                    it,
+                                                    cacheOnly = true,
+                                                    item = entry.item,
+                                                )
                                             }
                                         }
                                         .value
@@ -346,7 +356,7 @@ internal fun ArtifactPreviewSequence(
                                 Modifier.fillMaxSize(),
                                 animationScale,
                                 localFile = entry.localFile,
-                                thumbnail = thumbnail,
+                                thumbnail = thumbnail.takeIf { model.canUseOpeningThumbnail(id) },
                                 pagingActions = pagingActions,
                                 focusForPaging = active && visit.hasPaging,
                                 preserveEntryFocus = { active && restoreSourceFocus },

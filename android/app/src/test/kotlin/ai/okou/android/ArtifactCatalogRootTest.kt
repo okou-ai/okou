@@ -2830,6 +2830,13 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Artifacts").performClick()
         awaitText(fixture.image.title)
         compose.onNodeWithText(fixture.image.title).performClick()
+        // Exercise the wide-layout controls after the original has replaced the list thumbnail.
+        compose.waitUntil(8_000) {
+            compose.runOnIdle {
+                (artifactModel.state.value.preview?.content as? ArtifactContent.OriginalImage)
+                    ?.fallback != null
+            }
+        }
         val image = awaitZoomableImage(fixture.image.title)
 
         val viewport = compose.onNodeWithTag("artifact_preview_surface")
@@ -2951,7 +2958,15 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun missingOriginalKeepsAnAuthorizedThumbnailAndRemovesOriginalActions() {
-        val fixture = ArtifactApiFixture(app.fixture, imageDownloadAllowed = true)
+        val cover = InlineImageFixture(app.fixture)
+        cover.install(earlier = false)
+        val fixture =
+            ArtifactApiFixture(
+                app.fixture,
+                imageDownloadAllowed = true,
+                imageThumbnailUrl =
+                    app.fixture.server.url("/artifacts/${cover.readyReference}").toString(),
+            )
         val releaseOriginal = CountDownLatch(1)
         val authorityRead = CountDownLatch(1)
         val releaseAuthority = CountDownLatch(1)
@@ -2978,6 +2993,13 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             awaitText(fixture.sourceTitle)
             compose.onNodeWithContentDescription("Artifacts").performClick()
             awaitText(fixture.image.title)
+            compose.waitUntil(10_000) {
+                compose.runOnIdle {
+                    val item =
+                        artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
+                    item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) } != null
+                }
+            }
             compose.onNodeWithText(fixture.image.title).performClick()
             val actions = compose.onNodeWithContentDescription("Image actions")
             compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
@@ -2995,6 +3017,8 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithContentDescription(fixture.image.title).assertIsDisplayed()
             actions.assertDoesNotExist()
             compose.onNodeWithText("Image unavailable").assertDoesNotExist()
+            assertEquals(listOf(cover.readyReference), cover.originals.toList())
+            assertTrue(cover.thumbnails.isEmpty())
             assertTrue(fixture.requestedDownloads.isEmpty())
         } finally {
             releaseOriginal.countDown()

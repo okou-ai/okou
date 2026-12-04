@@ -32,7 +32,9 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -325,6 +327,28 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
             fixture.references.toList(),
         )
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
+        assertTrue(fixture.originals.isEmpty())
+    }
+
+    @Test
+    fun aNewDeliveryVersionReplacesTheInlineThumbnailWithTheSameFileId() {
+        val fixture = InlineImageFixture(app.fixture)
+        val source = "/artifacts/${fixture.readyReference}"
+        fixture.install(latest = "![]($source)", earlier = false)
+        openConversation()
+        val images = ready.chatArtifacts.inlineImages
+        compose.waitUntil(8_000) {
+            compose.runOnIdle { images.thumbnail(CHAT_PERSONAL, source) != null }
+        }
+        val first = images.thumbnail(CHAT_PERSONAL, source)
+        fixture.revisedImage = "edited.png"
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) {
+            compose.runOnIdle {
+                images.thumbnail(CHAT_PERSONAL, source)?.let { it !== first } == true
+            }
+        }
+        assertEquals(listOf(fixture.readyReference, "edited.png"), fixture.thumbnails.toList())
         assertTrue(fixture.originals.isEmpty())
     }
 
@@ -702,5 +726,148 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         app.responseGate.countDown()
         awaitText("Personal chat")
         compose.onNodeWithText("Personal chat").performClick()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h1000dp", application = ChatListApplication::class)
+internal class ConversationInlineCoverRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun temporaryCoverFailureKeepsTheOriginalActionAndRetiresAReplacedImage() {
+        val fixture = InlineImageFixture(app.fixture)
+        val source = "/artifacts/${fixture.readyReference}"
+        val coverPath = "/api/artifact-references/${fixture.earlierReference}"
+        fixture.install(
+            latest = "![Comparison]($source)",
+            earlier = false,
+            posterUrls =
+                mapOf(
+                    fixture.readyReference to
+                        app.fixture.server.url("/artifacts/${fixture.earlierReference}").toString(),
+                ),
+        )
+        val coverUnavailable = AtomicBoolean(true)
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == coverPath && coverUnavailable.get()) {
+                jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Cover unavailable"}}""")
+                    .setResponseCode(503)
+            } else respond(request)
+        }
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        val original = hasContentDescription("Comparison") and hasClickAction()
+        val missing =
+            original and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "No thumbnail")
+        compose.waitUntilExactlyOneExists(missing, 8_000)
+        assertTrue(fixture.originals.isEmpty())
+
+        coverUnavailable.set(false)
+        resumeArtifactRoute()
+        val rendered =
+            original and SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+        compose.waitUntilExactlyOneExists(rendered, 8_000)
+        assertEquals(listOf(fixture.earlierReference), fixture.originals.toList())
+
+        coverUnavailable.set(true)
+        fixture.filename = "renamed-original.png"
+        resumeArtifactRoute()
+        val images = ready.chatArtifacts.inlineImages
+        compose.waitUntil(8_000) {
+            compose.runOnIdle { images.authorizedNames(CHAT_PERSONAL)[source] == fixture.filename }
+        }
+        compose.onNode(rendered).assertIsDisplayed()
+
+        fixture.revisedImage = "edited-original.png"
+        resumeArtifactRoute()
+        compose.waitUntilExactlyOneExists(missing, 8_000)
+        assertNull(compose.runOnIdle { images.thumbnail(CHAT_PERSONAL, source) })
+        compose.onNode(missing).performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_image_transform") and hasContentDescription("Comparison"),
+            8_000,
+        )
+        assertEquals(
+            listOf(fixture.earlierReference, "edited-original.png"),
+            fixture.originals.toList(),
+        )
+    }
+
+    @Test
+    fun rechecksASeparateCoverAndKeepsTheOriginalActionAfterTheCoverIsRevoked() {
+        val fixture = InlineImageFixture(app.fixture)
+        val source = "/artifacts/${fixture.earlierReference}"
+        val poster = app.fixture.server.url("/artifacts/${fixture.readyReference}")
+        fixture.install(
+            latest = "![Comparison]($source)",
+            earlier = false,
+            posterUrls = mapOf(fixture.earlierReference to poster.toString()),
+        )
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        val images = ready.chatArtifacts.inlineImages
+        fun current() = compose.runOnIdle { images.thumbnail(CHAT_PERSONAL, source) }
+        compose.waitUntil(8_000) { current() != null }
+        val first = current()
+        assertEquals(listOf(fixture.readyReference), fixture.originals.toList())
+
+        fixture.revisedImage = "updated-cover.png"
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) { current()?.let { it !== first } == true }
+        assertEquals(
+            listOf(fixture.readyReference, "updated-cover.png"),
+            fixture.originals.toList(),
+        )
+
+        fixture.readyReferenceDenied = true
+        resumeArtifactRoute()
+        val unavailableCover =
+            hasContentDescription("Comparison") and
+                hasClickAction() and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "No thumbnail")
+        compose.waitUntilExactlyOneExists(unavailableCover, 8_000)
+        assertNull(current())
+        compose.onNode(unavailableCover).performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_image_transform") and hasContentDescription("Comparison"),
+            8_000,
+        )
+        assertTrue(fixture.earlierReference in fixture.originals)
+    }
+
+    @Test
+    fun deniedCoverTransferLeavesTheSeparatelyAuthorizedOriginalAvailable() {
+        val fixture = InlineImageFixture(app.fixture)
+        val source = "/artifacts/${fixture.earlierReference}"
+        val cover = "unavailable-cover.png"
+        fixture.deniedExternalFilename = cover
+        fixture.install(
+            latest = "![Comparison]($source)",
+            earlier = false,
+            posterUrls =
+                mapOf(
+                    fixture.earlierReference to
+                        app.fixture.server.url("/inline-thumbnail/$cover").toString(),
+                ),
+        )
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        val fallback =
+            hasContentDescription("Comparison") and
+                hasClickAction() and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "No thumbnail")
+        compose.waitUntilExactlyOneExists(fallback, 8_000)
+        assertEquals(listOf(cover), fixture.thumbnails.toList())
+        assertTrue(fixture.originals.isEmpty())
+        compose.onNode(fallback).performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_image_transform") and hasContentDescription("Comparison"),
+            8_000,
+        )
+        assertTrue(fixture.earlierReference in fixture.originals)
     }
 }

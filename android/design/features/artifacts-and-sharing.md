@@ -88,7 +88,24 @@ Prioritize the current item. Prepare the immediately adjacent items'
 first-screen preview and metadata. Use ready art or thumbnail in the
 moving page and the type's stable loading frame otherwise. Adjacent
 audio/video stays paused. Upgrade original image after settling and
-reuse ongoing reads. Save reading and playback position on departure.
+reuse ongoing reads. When returning to an image, immediately show its
+best authorized cached preview. A thumbnail read fills an empty image
+preview. Reuse a retained original for the same confirmed file version. If the
+original has been evicted, keep the available preview visible while
+reading it again. Catalog rows, chat images and the viewer share an
+authorized original-file cache within the workspace. Prefer the
+dedicated thumbnail when available. A thumbnail link that points to
+the artifact itself reuses the authorized original in the list and viewer.
+A separate thumbnail follows its own file version and access. If it
+becomes unavailable, the user can still open the authorized original.
+After a temporary thumbnail failure, keep the last confirmed image
+while its original version still matches.
+Keep recently read originals in byte-bounded private file storage beyond
+the neighboring pages. Reuse a same-size thumbnail still in memory after
+its source file is evicted. Reuse a fitted decode at the same size and use
+the local file for zoom tiles. Foreground reauthorization for the same version can
+reuse both results. A replacement or denial retires the old image
+and its thumbnails. Save reading and playback position on departure.
 A different image starts at fit. Cancel work outside the current or
 adjacent range. Terminal failure or single-item access loss removes
 restricted content and actions but retains page, Back and page

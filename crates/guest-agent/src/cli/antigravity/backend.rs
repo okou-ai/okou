@@ -323,6 +323,10 @@ async fn run_antigravity_acp(
                         Ok(result) => {
                             let flushed = projector.record_prompt_response(&result);
                             sink.ingest_all(flushed).await?;
+                            if active_input_open && projector.has_executor_failure() {
+                                active_input.close_terminal();
+                                active_input_open = false;
+                            }
                             if in_flight_prompts.is_empty() {
                                 if active_input_open
                                     && let Some(frame) = active_input.try_next_frame()
