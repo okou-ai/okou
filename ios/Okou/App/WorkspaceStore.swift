@@ -88,7 +88,9 @@ final class WorkspaceStore {
       }
     }
     set {
-      if sidebarInteraction.showsChat, selectedThreadID != newValue {
+      let changed = selectedThreadID != newValue
+      if changed, newValue != nil { PerfTrace.beginThreadSwitch() }
+      if sidebarInteraction.showsChat, changed {
         sidebarInteraction.beginVisit()
       }
       let previous = selectedConversation

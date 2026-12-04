@@ -296,6 +296,8 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     layout: ConversationMeasurementLayout, generation: UUID,
     preparedMeasurements initial: [String: Measurement]
   ) async {
+    let measureToken = PerfTrace.begin("conversation.measure")
+    defer { PerfTrace.end(measureToken, count: missing.count) }
     guard
       let result = await measurer.prepareMissingRows(
         missing, source: source, layout: layout, preparedMeasurements: initial,
@@ -369,6 +371,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     snapshot.appendSections([0])
     snapshot.appendItems(rows.map(\.id))
     snapshot.reconfigureItems(changed)
+    let snapshotToken = PerfTrace.begin("conversation.snapshot_apply")
     dataSource.apply(snapshot, animatingDifferences: false) { [weak self] in
       guard let self, !stopped else { return }
       appliesRows = false
@@ -378,6 +381,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
         setSharingTrailingSpace(0)
       }
       collection.layoutIfNeeded()
+      PerfTrace.finishSnapshot(snapshotToken, rowCount: rows.count)
       loading.update()
       let firstItemID = rows.first(where: { $0.readingContentTopSpacing != nil })?.id
       DispatchQueue.main.async { [weak self] in
