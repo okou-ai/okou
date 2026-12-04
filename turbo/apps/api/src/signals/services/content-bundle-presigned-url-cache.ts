@@ -1,4 +1,4 @@
-import { PRESIGNED_URL_TTL_SECONDS } from "@okouai/api-contracts/contracts/presigned-urls";
+import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
 import { contentBundleKey } from "@okouai/core/content-bundle";
 import { systemStoragePresignedUrlCache } from "@okouai/db/runtime/system-storage-presigned-url-cache";
 import { computed } from "ccstate";

@@ -3,7 +3,7 @@ import {
   runnersBuiltinFirewallCatalogContract,
   type RunnerBuiltinFirewallCatalogResponse,
 } from "@okouai/api-contracts/contracts/runners";
-import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "@okouai/api-contracts/contracts/model-provider-firewalls";
+import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../../lib/model-provider-firewalls";
 import {
   createRunnerRuntimeFirewallCatalog,
   projectRunnerConnectorFirewall,

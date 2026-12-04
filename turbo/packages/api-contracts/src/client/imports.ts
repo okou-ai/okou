@@ -1748,13 +1748,7 @@ export const clientContractImportManifest = [
   {
     module: "skill-import",
     contracts: ["skillImportSessionsContract", "skillImportSkillsContract"],
-    bindings: [
-      {
-        name: "SKILL_IMPORT_SESSION_TTL_SECONDS",
-        source: "contracts/skill-import-session",
-        imported: "SKILL_IMPORT_SESSION_TTL_SECONDS",
-      },
-    ],
+    bindings: [],
   },
   {
     module: "slack-channels",

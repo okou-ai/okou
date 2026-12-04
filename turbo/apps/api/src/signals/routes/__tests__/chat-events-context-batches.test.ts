@@ -2,7 +2,7 @@ import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "@okouai/api-contracts/contracts/model-providers";
+import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "@okouai/api-contracts/contracts/model-provider-env-placeholders";
 import { testContext } from "../../../__tests__/test-context";
 import { now } from "../../../lib/time";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";

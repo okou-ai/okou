@@ -12,6 +12,7 @@
     "tsBuildInfoFile": "./.typecheck/foundation.tsbuildinfo"
   },
   "include": [
+    "src/lib/browser-constants.ts",
     "src/lib/desktop-compatibility.json",
     "src/lib/desktop-compatibility.ts",
     "src/lib/desktop-version.ts",
@@ -19,9 +20,12 @@
     "src/lib/db-raw-rows.ts",
     "src/lib/db-structured-result.ts",
     "src/lib/db.ts",
+    "src/lib/get-started-constants.ts",
     "src/lib/marketing-metadata.ts",
     "src/lib/marketing-reward-events.ts",
+    "src/lib/model-provider-config.ts",
     "src/lib/pg-errors.ts",
+    "src/lib/proactive-constants.ts",
     "src/lib/retry-after.ts",
     "src/lib/run-failure.ts",
     "src/lib/sql-span-name.ts",
