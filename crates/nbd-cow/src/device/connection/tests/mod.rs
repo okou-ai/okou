@@ -82,11 +82,7 @@ async fn assert_connect_cleanup(
     expected_connection_id: Uuid,
 ) {
     let (pool, lease, _lock_dir) = acquired_test_lease().await;
-    let mut outcome = ConnectDeviceOutcome::new(
-        TEST_DEVICE_INDEX,
-        DeferredLease::new(pool.clone(), lease),
-        result,
-    );
+    let mut outcome = ConnectDeviceOutcome::new(TEST_DEVICE_INDEX, lease, result);
     let ownership_calls = std::cell::Cell::new(0);
     let disconnect_calls = std::cell::Cell::new(0);
 
@@ -122,11 +118,7 @@ async fn assert_connect_cleanup_skipped(
     result: std::result::Result<netlink::ConnectDeviceSuccess, netlink::ConnectDeviceError>,
 ) {
     let (pool, lease, _lock_dir) = acquired_test_lease().await;
-    let mut outcome = ConnectDeviceOutcome::new(
-        TEST_DEVICE_INDEX,
-        DeferredLease::new(pool.clone(), lease),
-        result,
-    );
+    let mut outcome = ConnectDeviceOutcome::new(TEST_DEVICE_INDEX, lease, result);
 
     let ((), captured) = capture_events(|| {
         assert!(outcome.take_unobserved_cleanup().is_none());
@@ -181,7 +173,7 @@ async fn consumed_connect_outcome_returns_lease_without_drop_cleanup() {
     let connection_id = test_connection_id();
     let outcome = ConnectDeviceOutcome::new(
         TEST_DEVICE_INDEX,
-        DeferredLease::new(pool.clone(), lease),
+        lease,
         Ok(netlink::ConnectDeviceSuccess { connection_id }),
     );
 
@@ -200,7 +192,7 @@ async fn dropped_owned_disconnect_error_is_observed() {
     let (pool, lease, _lock_dir) = acquired_test_lease().await;
     let outcome = OwnedDisconnectResultOutcome::new(
         TEST_DEVICE_INDEX,
-        DeferredLease::new(pool.clone(), lease),
+        lease,
         Err(error::NbdCowError::Io(std::io::Error::other(
             "owned disconnect failed",
         ))),
@@ -226,7 +218,7 @@ async fn dropped_owned_foreign_disconnect_is_observed() {
     let (pool, lease, _lock_dir) = acquired_test_lease().await;
     let outcome = OwnedDisconnectResultOutcome::new(
         TEST_DEVICE_INDEX,
-        DeferredLease::new(pool.clone(), lease),
+        lease,
         Ok(OwnedDisconnectState::Foreign),
     );
 
@@ -254,13 +246,13 @@ async fn successful_and_consumed_disconnect_outcomes_are_not_observed() {
     let (consumed, captured) = capture_events(|| {
         drop(OwnedDisconnectResultOutcome::new(
             TEST_DEVICE_INDEX,
-            DeferredLease::new(owned_pool.clone(), owned_lease),
+            owned_lease,
             Ok(OwnedDisconnectState::Disconnected),
         ));
 
         OwnedDisconnectResultOutcome::new(
             TEST_DEVICE_INDEX,
-            DeferredLease::new(consumed_owned_pool.clone(), consumed_owned_lease),
+            consumed_owned_lease,
             Ok(OwnedDisconnectState::Foreign),
         )
         .into_parts()

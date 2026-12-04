@@ -56,35 +56,9 @@ where
     }
 }
 
-struct DeferredLease {
-    pool: pool::DevicePoolHandle,
-    lease: Option<pool::DeviceLease>,
-}
-
-impl DeferredLease {
-    fn new(pool: pool::DevicePoolHandle, lease: pool::DeviceLease) -> Self {
-        Self {
-            pool,
-            lease: Some(lease),
-        }
-    }
-
-    fn take(&mut self) -> Option<pool::DeviceLease> {
-        self.lease.take()
-    }
-}
-
-impl Drop for DeferredLease {
-    fn drop(&mut self) {
-        if let Some(lease) = self.lease.take() {
-            self.pool.retire_uncertain_detached(lease);
-        }
-    }
-}
-
 pub(super) struct ConnectDeviceOutcome<K: CreateKernel = NativeKernel> {
     device_index: u32,
-    lease: DeferredLease,
+    lease: Option<pool::DeviceLease>,
     result: Option<std::result::Result<netlink::ConnectDeviceSuccess, netlink::ConnectDeviceError>>,
     kernel: K,
     runtime: tokio::runtime::Handle,
@@ -92,19 +66,12 @@ pub(super) struct ConnectDeviceOutcome<K: CreateKernel = NativeKernel> {
 
 pub(super) struct DeferredCreateCleanup {
     connected: ConnectedDevice,
-    lease: DeferredLease,
+    lease: Option<pool::DeviceLease>,
 }
 
 impl DeferredCreateCleanup {
-    pub(super) fn new(
-        connected: ConnectedDevice,
-        pool: pool::DevicePoolHandle,
-        lease: Option<pool::DeviceLease>,
-    ) -> Self {
-        Self {
-            connected,
-            lease: DeferredLease { pool, lease },
-        }
+    pub(super) fn new(connected: ConnectedDevice, lease: Option<pool::DeviceLease>) -> Self {
+        Self { connected, lease }
     }
 
     pub(super) fn dispatch(self, runtime: &tokio::runtime::Handle, kernel: impl CreateKernel) {
@@ -154,7 +121,7 @@ impl<K: CreateKernel> ConnectDeviceCriticalSectionResult<K> {
 impl ConnectDeviceOutcome {
     fn new(
         device_index: u32,
-        lease: DeferredLease,
+        lease: pool::DeviceLease,
         result: std::result::Result<netlink::ConnectDeviceSuccess, netlink::ConnectDeviceError>,
     ) -> Self {
         Self::with_kernel(device_index, lease, result, NativeKernel)
@@ -164,13 +131,13 @@ impl ConnectDeviceOutcome {
 impl<K: CreateKernel> ConnectDeviceOutcome<K> {
     fn with_kernel(
         device_index: u32,
-        lease: DeferredLease,
+        lease: pool::DeviceLease,
         result: std::result::Result<netlink::ConnectDeviceSuccess, netlink::ConnectDeviceError>,
         kernel: K,
     ) -> Self {
         Self {
             device_index,
-            lease,
+            lease: Some(lease),
             result: Some(result),
             kernel,
             runtime: tokio::runtime::Handle::current(),
@@ -223,7 +190,6 @@ impl<K: CreateKernel> ConnectDeviceOutcome<K> {
                 index: self.device_index,
                 connection_id,
             },
-            self.lease.pool.clone(),
             self.lease.take(),
         ))
     }
@@ -243,16 +209,14 @@ pub(super) async fn connect_device_with_state_critical_section<K: CreateKernel>(
     client_fds: Vec<std::os::fd::OwnedFd>,
     size: u64,
     block_size: u64,
-    pool: pool::DevicePoolHandle,
     lease: pool::DeviceLease,
     kernel: K,
 ) -> ConnectDeviceCriticalSectionResult<K> {
-    let deferred_lease = DeferredLease::new(pool, lease);
     let critical_section =
         run_netlink_critical_section_with_queue_timing("NBD connect", move || {
             let (result, timing) = kernel.connect(device_index, &client_fds, size, block_size);
             (
-                ConnectDeviceOutcome::with_kernel(device_index, deferred_lease, result, kernel),
+                ConnectDeviceOutcome::with_kernel(device_index, lease, result, kernel),
                 timing,
             )
         })
@@ -280,15 +244,19 @@ pub(super) async fn connect_device_with_state_critical_section<K: CreateKernel>(
 
 pub(super) struct OwnedDisconnectResultOutcome {
     device_index: u32,
-    lease: DeferredLease,
+    lease: Option<pool::DeviceLease>,
     result: Option<Result<OwnedDisconnectState>>,
 }
 
 impl OwnedDisconnectResultOutcome {
-    fn new(device_index: u32, lease: DeferredLease, result: Result<OwnedDisconnectState>) -> Self {
+    fn new(
+        device_index: u32,
+        lease: pool::DeviceLease,
+        result: Result<OwnedDisconnectState>,
+    ) -> Self {
         Self {
             device_index,
-            lease,
+            lease: Some(lease),
             result: Some(result),
         }
     }
@@ -340,24 +308,20 @@ pub(super) async fn disconnect_connected_if_owned_result_with_kernel(
 
 pub(super) async fn disconnect_connected_if_owned_result_with_lease_critical_section(
     connected: ConnectedDevice,
-    pool: pool::DevicePoolHandle,
     lease: pool::DeviceLease,
 ) -> Result<OwnedDisconnectResultOutcome> {
-    disconnect_connected_if_owned_result_with_lease_and_kernel(connected, pool, lease, NativeKernel)
-        .await
+    disconnect_connected_if_owned_result_with_lease_and_kernel(connected, lease, NativeKernel).await
 }
 
 pub(super) async fn disconnect_connected_if_owned_result_with_lease_and_kernel(
     connected: ConnectedDevice,
-    pool: pool::DevicePoolHandle,
     lease: pool::DeviceLease,
     kernel: impl CreateKernel,
 ) -> Result<OwnedDisconnectResultOutcome> {
-    let deferred_lease = DeferredLease::new(pool, lease);
     run_netlink_critical_section("owned NBD disconnect", move || {
         OwnedDisconnectResultOutcome::new(
             connected.index,
-            deferred_lease,
+            lease,
             disconnect_connected_if_owned_result_with(
                 connected,
                 |index, id| kernel.ownership(index, id),
