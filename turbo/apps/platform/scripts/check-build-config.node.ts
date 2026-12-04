@@ -379,7 +379,7 @@ await test("production build isolates the configured lazy dependency", async () 
   );
 });
 
-await test("workers and Pandoc stay on the app origin and PDF fonts use the default asset URL", async () => {
+await test("workers, Pandoc, and capability masks stay on the app origin", async () => {
   const loaded = await productionConfigPromise;
 
   assert.ok(loaded);
@@ -402,7 +402,14 @@ await test("workers and Pandoc stay on the app origin and PDF fonts use the defa
   assert.deepEqual(renderBuiltUrl("assets/pandoc-AbCd1234.wasm", context), {
     runtime: 'location.origin + "/okou-app/assets/pandoc-AbCd1234.wasm"',
   });
+  for (const brush of ["dash", "drop", "loop", "stripe"]) {
+    const filename = `assets/capability-brush-${brush}-AbCd1234.webp`;
+    assert.deepEqual(renderBuiltUrl(filename, context), {
+      runtime: `location.origin + "/okou-app/${filename}"`,
+    });
+  }
   for (const filename of [
+    "assets/other-image-AbCd1234.webp",
     "assets/NotoSansCJKsc-Regular-AbCd1234.otf",
     "assets/index-AbCd1234.js",
     "assets/other-worker-AbCd1234.js",

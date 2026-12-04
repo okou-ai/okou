@@ -48,6 +48,11 @@ function checkStaticAssets() {
     "public/icons/icon-192.png",
     "public/icons/icon-512-maskable.png",
     "public/icons/icon-512.png",
+    // CSS masks must load from the page origin on previews and desktop.
+    "src/views/okou-page/capability-brushes/capability-brush-dash.webp",
+    "src/views/okou-page/capability-brushes/capability-brush-drop.webp",
+    "src/views/okou-page/capability-brushes/capability-brush-loop.webp",
+    "src/views/okou-page/capability-brushes/capability-brush-stripe.webp",
   ]);
   const violations = [];
 

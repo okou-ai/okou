@@ -1,5 +1,16 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@okouai/ui";
+import dashBrushUrl from "./capability-brushes/capability-brush-dash.webp?no-inline";
+import dropBrushUrl from "./capability-brushes/capability-brush-drop.webp?no-inline";
+import loopBrushUrl from "./capability-brushes/capability-brush-loop.webp?no-inline";
+import stripeBrushUrl from "./capability-brushes/capability-brush-stripe.webp?no-inline";
+
+const brushMasks = {
+  "--okou-capability-brush-dash": `url("${dashBrushUrl}")`,
+  "--okou-capability-brush-drop": `url("${dropBrushUrl}")`,
+  "--okou-capability-brush-loop": `url("${loopBrushUrl}")`,
+  "--okou-capability-brush-stripe": `url("${stripeBrushUrl}")`,
+} as CSSProperties;
 
 /**
  * The capability cards' art: a cut-paper collage per card. Each is a few
@@ -393,6 +404,7 @@ export function CapabilityArt({ card }: { readonly card: CapabilityCard }) {
     <span
       aria-hidden
       className={cn("pointer-events-none absolute inset-0 @container", ground)}
+      style={brushMasks}
     >
       <Collage />
     </span>
