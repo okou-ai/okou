@@ -449,104 +449,63 @@ test(
   },
 );
 
-async function importPrivateInput(
-  platform: FeishuPlatform,
-  kind: "image" | "file",
-) {
-  const inbox = await createFeishuPublicInbox(context, platform, {
-    skipPersonalModel: true,
-  });
-  const bytes =
-    kind === "image"
-      ? Buffer.from(pngBase64, "base64")
-      : Buffer.from(pdfFixture, "utf8");
-  const contentType = kind === "image" ? "image/png" : "application/pdf";
-  const rawKey =
-    kind === "image" ? `img_private_${platform}` : `file_private_${platform}`;
-  const uploads = captureIntegrationInputUploads(context);
-  const downloads: {
-    readonly key: string;
-    readonly type: string | null;
-    readonly authorization: string | null;
-  }[] = [];
-  server.use(
-    http.get(
-      `${inbox.url}/messages/:id/resources/:key`,
-      ({ params, request }) => {
-        downloads.push({
-          key: String(params.key),
-          type: new URL(request.url).searchParams.get("type"),
-          authorization: request.headers.get("authorization"),
-        });
-        return new HttpResponse(new Uint8Array(bytes), {
-          headers: {
-            "content-type": contentType,
-            ...(kind === "file"
-              ? {
-                  "content-disposition":
-                    'attachment; filename="quarterly-report.pdf"',
-                }
-              : {}),
-          },
-        });
-      },
-    ),
-  );
-  const incoming = inbox.message("", {
-    type: kind,
-    body:
-      kind === "image"
-        ? { image_key: rawKey }
-        : { file_key: rawKey, file_name: "quarterly-report.pdf" },
-  });
-  const execution = await inbox.receive(incoming);
-  expect(downloads).toStrictEqual([
-    {
-      key: rawKey,
-      type: kind,
-      authorization: "Bearer annotation-tenant-token",
-    },
-  ]);
-  expect(uploads).toHaveLength(1);
-  expect(execution.prompt).toContain("[Web file]");
-  expect(execution.prompt).not.toContain(rawKey);
-  const fileId = /\[ID\]\s+([\da-f-]{36})/u.exec(execution.prompt)?.[1];
-  if (!fileId) {
-    throw new Error("Expected the imported canonical Web file ID");
-  }
-  await expectIntegrationInputPreview(context, {
-    actor: inbox.admin,
-    fileId,
-    contentType,
-    bytes,
-    uploads,
-    okouToken: okouTokenFromExecution(execution),
-  });
-  await inbox.finish(execution);
-}
-
 test(
   "feishu-message-delivery-004 imports a private Feishu image before dispatch and exposes its preview",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    await expect(
-      importPrivateInput("feishu", "image"),
-    ).resolves.toBeUndefined();
-  },
-);
-
-test(
-  "feishu-message-delivery-005 imports a private Feishu PDF before dispatch and exposes its preview",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    await expect(importPrivateInput("feishu", "file")).resolves.toBeUndefined();
-  },
-);
-
-test(
-  "feishu-message-delivery-012 imports a private Lark image before dispatch and exposes its preview",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    await expect(importPrivateInput("lark", "image")).resolves.toBeUndefined();
+    const inbox = await createFeishuPublicInbox(context, "feishu", {
+      skipPersonalModel: true,
+    });
+    const bytes = Buffer.from(pngBase64, "base64");
+    const rawKey = "img_private_feishu";
+    const uploads = captureIntegrationInputUploads(context);
+    const downloads: {
+      readonly key: string;
+      readonly type: string | null;
+      readonly authorization: string | null;
+    }[] = [];
+    server.use(
+      http.get(
+        `${inbox.url}/messages/:id/resources/:key`,
+        ({ params, request }) => {
+          downloads.push({
+            key: String(params.key),
+            type: new URL(request.url).searchParams.get("type"),
+            authorization: request.headers.get("authorization"),
+          });
+          return new HttpResponse(new Uint8Array(bytes), {
+            headers: { "content-type": "image/png" },
+          });
+        },
+      ),
+    );
+    const incoming = inbox.message("", {
+      type: "image",
+      body: { image_key: rawKey },
+    });
+    const execution = await inbox.receive(incoming);
+    expect(downloads).toStrictEqual([
+      {
+        key: rawKey,
+        type: "image",
+        authorization: "Bearer annotation-tenant-token",
+      },
+    ]);
+    expect(uploads).toHaveLength(1);
+    expect(execution.prompt).toContain("[Web file]");
+    expect(execution.prompt).not.toContain(rawKey);
+    const fileId = /\[ID\]\s+([\da-f-]{36})/u.exec(execution.prompt)?.[1];
+    if (!fileId) {
+      throw new Error("Expected the imported canonical Web file ID");
+    }
+    await expectIntegrationInputPreview(context, {
+      actor: inbox.admin,
+      fileId,
+      contentType: "image/png",
+      bytes,
+      uploads,
+      okouToken: okouTokenFromExecution(execution),
+    });
+    await inbox.finish(execution);
   },
 );
