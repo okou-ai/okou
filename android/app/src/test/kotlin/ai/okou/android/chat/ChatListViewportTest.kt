@@ -78,6 +78,7 @@ class ChatListViewportTest {
                 ChatListViewport(
                     Modifier.fillMaxWidth().height(height).testTag("viewport"),
                     listState,
+                    contentInset = 16.dp,
                     contentChangeKey = null,
                     syncing = false,
                     filter = ChatListFilter.Inbox,
@@ -134,6 +135,53 @@ class ChatListViewportTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w900dp-h460dp")
+    fun newChatSharesTheRowEndAcrossTheShortHeightBreakpoint() {
+        val height = mutableStateOf(320.dp)
+        val inset = 24.dp
+        compose.setContent {
+            OkouTheme {
+                val listState = rememberLazyListState()
+                ChatListViewport(
+                    Modifier.fillMaxWidth().height(height.value).testTag("viewport"),
+                    listState,
+                    contentInset = inset,
+                    contentChangeKey = null,
+                    syncing = false,
+                    filter = ChatListFilter.Inbox,
+                    newChatEnabled = true,
+                    newChat = {},
+                    feedback = {},
+                ) { _, bottomSpace, inline ->
+                    LazyColumn(
+                        Modifier.fillMaxWidth(),
+                        state = listState,
+                        contentPadding =
+                            PaddingValues(start = inset, end = inset, bottom = bottomSpace),
+                    ) {
+                        if (inline != null) item(content = { inline() })
+                        item {
+                            Box(Modifier.fillMaxWidth().height(56.dp).testTag("chat_row"))
+                        }
+                    }
+                }
+            }
+        }
+        val action = compose.onNode(hasText("New chat") and hasClickAction())
+        val row = compose.onNodeWithTag("chat_row")
+        val viewport = compose.onNodeWithTag("viewport").getUnclippedBoundsInRoot()
+        val floating = action.getUnclippedBoundsInRoot()
+        assertEquals(114.dp, viewport.right - floating.right)
+        assertEquals(16.dp, viewport.bottom - floating.bottom)
+        assertEquals(row.getUnclippedBoundsInRoot().right, floating.right)
+
+        compose.runOnIdle { height.value = 200.dp }
+        val inline = action.getUnclippedBoundsInRoot()
+        assertEquals(floating.right, inline.right)
+        assertEquals(row.getUnclippedBoundsInRoot().right, inline.right)
+    }
+
+    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun reducedMotionPreservesTheActiveSegmentAndProgressSemantics() {
         animationScale.floatValue = 0f
@@ -142,6 +190,7 @@ class ChatListViewportTest {
                 ChatListViewport(
                     Modifier.fillMaxWidth().height(280.dp),
                     rememberLazyListState(),
+                    contentInset = 16.dp,
                     contentChangeKey = null,
                     syncing = true,
                     filter = ChatListFilter.Inbox,
@@ -174,6 +223,7 @@ class ChatListViewportTest {
                 ChatListViewport(
                     Modifier.fillMaxWidth().height(280.dp).testTag("viewport"),
                     rememberLazyListState(),
+                    contentInset = 16.dp,
                     contentChangeKey = null,
                     syncing = syncing.value,
                     filter = filter.value,
@@ -272,6 +322,7 @@ class ChatListViewportTest {
                 ChatListViewport(
                     Modifier.fillMaxWidth().height(height.value),
                     listState,
+                    contentInset = 16.dp,
                     contentChangeKey = projectCount.value to "chat_${rowCount.value - 1}",
                     syncing = syncing.value,
                     filter = ChatListFilter.Inbox,
