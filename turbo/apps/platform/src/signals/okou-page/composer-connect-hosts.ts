@@ -10,7 +10,7 @@ import type { ComposerConnectorSignals } from "./connectors.ts";
 export interface ComposerConnectHost {
   readonly connector: Pick<ComposerConnectorSignals, "updateConnectorUiState$">;
   readonly refreshConnectors$: Command<void, []>;
-  readonly builtinConnected$?: Command<void, [ConnectorSlug]>;
+  readonly builtinConnected$: Command<void, [ConnectorSlug]>;
 }
 
 const internalComposerConnectHosts$ = state<

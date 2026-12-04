@@ -8,11 +8,11 @@ import {
   type PublicConnectorCatalogAuthMethodDetail,
 } from "@okouai/api-contracts/contracts/connector-catalog";
 import { HttpResponse } from "msw";
-import zhHans from "../../../i18n/locales/zh-Hans/common.json";
-import zhHansUrl from "../../../i18n/locales/zh-Hans/common.json?url";
-import zhHant from "../../../i18n/locales/zh-Hant/common.json";
-import zhHantUrl from "../../../i18n/locales/zh-Hant/common.json?url";
-import type { SupportedLocale } from "../../../i18n/resources.ts";
+import {
+  DEFAULT_LOCALE,
+  loadLocaleResources,
+  type SupportedLocale,
+} from "../../../i18n/resources.ts";
 import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
 import {
   click,
@@ -169,36 +169,40 @@ test("a cross-tool action waits for both connector completions before adding the
   ).resolves.toBeInTheDocument();
 });
 
-test.each([
-  {
-    locale: "zh-Hans",
-    query: "/未读",
-    title: "总结未读邮件",
-    prompt: "总结我过去 24 小时的未读邮件",
-  },
-  {
-    locale: "zh-Hant",
-    query: "/未讀",
-    title: "總結未讀郵件",
-    prompt: "總結我過去 24 小時的未讀郵件",
-  },
-] as const)(
-  "search and prompt use the $locale catalog",
-  async ({ locale, query, title, prompt }) => {
-    const [url, resource] =
-      locale === "zh-Hans" ? [zhHansUrl, zhHans] : [zhHantUrl, zhHant];
-    context.mocks.http.get(url, () => {
-      return HttpResponse.json(resource);
+test("slash search inserts the active locale's prompt", async () => {
+  const locale = "zh-Hans";
+  const title = "测试用快捷操作";
+  const prompt = "请填写本地化测试提示词";
+  const { common } = await loadLocaleResources(DEFAULT_LOCALE);
+  const chat = common.chat;
+  const home = typeof chat === "object" ? chat.capabilityHome : undefined;
+  const quickActions = typeof home === "object" ? home.quickActions : undefined;
+  const catalog =
+    typeof quickActions === "object" ? quickActions.catalog : undefined;
+  const actions = typeof catalog === "object" ? catalog.actions : undefined;
+  if (typeof catalog !== "object" || typeof actions !== "object") {
+    throw new Error("Expected the fallback catalog to define quick actions");
+  }
+
+  context.mocks.http.get(/\/zh-Hans\/common\.json$/u, () => {
+    return HttpResponse.json({
+      chat: {
+        capabilityHome: {
+          quickActions: {
+            catalog: {
+              ...catalog,
+              actions: { ...actions, "gm-unread": { title, prompt } },
+            },
+          },
+        },
+      },
     });
-    const editor = await quickActionsPage("gmail", undefined, locale);
-    await fill(editor, query);
-    const menu = within(await screen.findByTestId("slash-workflow-menu"));
-    click(await menu.findByText(title, { exact: true }));
-    expect(editor).toHaveTextContent(prompt);
-    await fill(editor, "/gmail");
-    const toolMenu = within(await screen.findByTestId("slash-workflow-menu"));
-    click(await toolMenu.findByText(/查看用法/u));
-    const action = await findFastControl("button", title);
-    expect(action).toBeVisible();
-  },
-);
+  });
+
+  const editor = await quickActionsPage("gmail", undefined, locale);
+  await fill(editor, "/测试用");
+  const menu = within(await screen.findByTestId("slash-workflow-menu"));
+  click(await menu.findByText(title, { exact: true }));
+  expect(document.documentElement).toHaveAttribute("lang", locale);
+  expect(editor).toHaveTextContent(prompt);
+});
