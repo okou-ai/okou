@@ -122,6 +122,7 @@ function ToolToggleRow({
         )
       }
       showDescription
+      relaxedDescription
       interactive={false}
       action={null}
       indicator={

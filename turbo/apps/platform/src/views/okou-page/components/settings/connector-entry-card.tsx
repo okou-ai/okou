@@ -48,6 +48,7 @@ export function ConnectorEntryCard({
   footer,
   action,
   interactive,
+  relaxedDescription = false,
 }: {
   readonly icon: ReactNode;
   readonly label: string;
@@ -59,6 +60,8 @@ export function ConnectorEntryCard({
   readonly footer?: ReactNode;
   readonly action: ReactNode;
   readonly interactive: boolean;
+  /** Adds space between the title row and the description. */
+  readonly relaxedDescription?: boolean;
 }) {
   return (
     <div
@@ -88,7 +91,9 @@ export function ConnectorEntryCard({
         {indicator}
       </div>
       {showDescription ? (
-        <div className="px-5 pb-4 pt-1">
+        <div
+          className={cn("px-5 pb-4", relaxedDescription ? "pt-2.5" : "pt-1")}
+        >
           <div
             data-testid="connector-help-text"
             className="line-clamp-2 text-xs text-muted-foreground"
