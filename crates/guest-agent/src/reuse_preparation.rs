@@ -20,17 +20,15 @@
 //!    recursively populated only by the helper's workload leaf.
 //! 3. Open the runtime parent and every protected runtime directory, require them to share a mount,
 //!    and record their identities before deletion.
-//! 4. Remove Okou-managed Codex authentication from the canonical Codex home without following
-//!    symlinks.
+//! 4. Remove the managed Codex and Antigravity login files without following symlinks.
 //! 5. Measure rootfs capacity, recursively remove every unprotected direct child of the runtime
 //!    parent, revalidate each protected identity, and measure capacity again.
 //! 6. Inspect home and, only below its byte/inode reserve, reclaim the fixed disposable package
 //!    caches once. Terminal history evidence is captured in memory before runtime deletion and
 //!    persisted after reclamation; the final report includes capacity after those writes.
 //!
-//! Codex startup reconciliation establishes the current Codex run's auth mode, but it cannot
-//! replace this final scrub: idle sandbox reuse is not scoped to a CLI framework, so a non-Codex
-//! successor would not run Codex setup before gaining workload access.
+//! The next Run can use a different CLI framework and skip the previous framework's startup
+//! reconciliation, so both login files are removed during preparation.
 //!
 //! Runtime paths are opened component by component without following symlinks, and child opens and
 //! deletions are descriptor-relative. Recursive removal refuses to cross filesystem or mount
@@ -64,6 +62,7 @@ use guest_contracts::reuse_preparation::{
 };
 
 use crate::nofollow_fs::{Dir, FileIdentity};
+use crate::paths::{ANTIGRAVITY_CREDENTIAL_FILE, antigravity_config_dir};
 
 const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 const CGROUP_EVENTS_FILE: &str = "cgroup.events";
@@ -160,9 +159,9 @@ struct ProtectedRuntime {
 ///
 /// # Cleanup
 ///
-/// After proving process containment, this function removes managed Codex authentication, protects
-/// the current and optional retained runtime directories, and recursively removes every other
-/// direct child of their common parent. Traversal does not follow symlinks or cross mount
+/// After proving process containment, this function removes managed Codex and Antigravity auth,
+/// protects the current and optional retained runtime directories, and recursively removes every
+/// other direct child of their common parent. Traversal does not follow symlinks or cross mount
 /// boundaries, and the protected directory identities are revalidated after cleanup.
 ///
 /// # Returns
@@ -317,7 +316,13 @@ fn prepare(
     } else {
         None
     };
-    remove_managed_codex_auth().map_err(ReusePreparationError::Cleanup)?;
+    remove_managed_auth_file(&managed_codex_home_path(), CODEX_AUTH_FILENAME)
+        .map_err(ReusePreparationError::Cleanup)?;
+    remove_managed_auth_file(
+        &antigravity_config_dir(home_path()),
+        ANTIGRAVITY_CREDENTIAL_FILE,
+    )
+    .map_err(ReusePreparationError::Cleanup)?;
 
     let before = rootfs_capacity().map_err(ReusePreparationError::Inspection)?;
     let removed_entries = if let Some((parent, parent_identity)) = &parent {
@@ -416,36 +421,38 @@ fn cache_runtime_parent() -> PathBuf {
     )
 }
 
-fn remove_managed_codex_auth() -> io::Result<()> {
-    let codex_home_path = managed_codex_home_path();
-    let codex_home = match Dir::open_absolute(&codex_home_path) {
+fn remove_managed_auth_file(parent_path: &Path, filename: &str) -> io::Result<()> {
+    let parent = match Dir::open_absolute(parent_path) {
         Ok(directory) => directory,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
             return Err(io::Error::new(
                 error.kind(),
-                format!("canonical Codex home is unsafe: {error}"),
+                format!(
+                    "cannot open managed auth directory {}: {error}",
+                    parent_path.display()
+                ),
             ));
         }
     };
-    let auth_name = OsStr::new(CODEX_AUTH_FILENAME);
-    let auth_file = match codex_home.open_child_file(auth_name) {
+    let auth_name = OsStr::new(filename);
+    let auth_file = match parent.open_child_file(auth_name) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
             return Err(io::Error::new(
                 error.kind(),
-                format!("managed Codex auth entry is unsafe: {error}"),
+                format!("cannot open managed auth file {filename}: {error}"),
             ));
         }
     };
     if !auth_file.metadata()?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "managed Codex auth entry is not a regular file",
+            format!("managed auth entry {filename} is not a regular file"),
         ));
     }
-    codex_home.unlink_child_file(auth_name)
+    parent.unlink_child_file(auth_name)
 }
 
 fn managed_codex_home_path() -> PathBuf {
