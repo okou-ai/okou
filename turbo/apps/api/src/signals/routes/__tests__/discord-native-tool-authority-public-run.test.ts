@@ -1,10 +1,13 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
 import {
   integrationsDiscordDownloadFileContract,
+  integrationsDiscordUploadCompleteContract,
   integrationsDiscordUploadInitContract,
 } from "@okouai/api-contracts/contracts/integrations-discord-files";
 import { integrationsDiscordMessageContract } from "@okouai/api-contracts/contracts/integrations-discord-message";
 import { integrationsDiscordReadContract } from "@okouai/api-contracts/contracts/integrations-discord-read";
+import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -12,6 +15,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
+import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsDiscordFileRoutes } from "../integrations-discord-files";
 import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
@@ -200,5 +204,320 @@ test(
       }),
     ]);
     expect(run.provider.sentMessages[0]?.content).not.toContain(internalError);
+  },
+);
+
+function runOkouHeaders(run: Awaited<ReturnType<typeof openDiscordRun>>) {
+  const token = executionEnvironment(run.execution).OKOU_TOKEN;
+  if (!token) {
+    throw new Error("Expected the Discord Run's Okou CLI token");
+  }
+  return { authorization: `Bearer ${token}` };
+}
+
+function createInMemoryStorageMock() {
+  const objectsByUrl = new Map<string, { key: string; contentType: string }>();
+  const objectsByKey = new Map<
+    string,
+    { key: string; bytes: Buffer; contentType: string }
+  >();
+  context.mocks.s3.getSignedUrl.mockImplementation((_client, command) => {
+    const cmd = command as {
+      readonly constructor: { readonly name: string };
+      readonly input?: {
+        readonly Key?: string;
+        readonly ContentType?: string;
+      };
+    };
+    const key = cmd.input?.Key ?? `unknown/${randomUUID()}`;
+    if (cmd.constructor.name === "PutObjectCommand") {
+      const uploadUrl = `https://r2.okou.test/put/${randomUUID()}`;
+      objectsByUrl.set(uploadUrl, {
+        key,
+        contentType: cmd.input?.ContentType ?? "application/octet-stream",
+      });
+      return Promise.resolve(uploadUrl);
+    }
+    return Promise.resolve(`https://r2.okou.test/get/${randomUUID()}`);
+  });
+  context.mocks.s3.send.mockImplementation((command: unknown) => {
+    const cmd = command as {
+      readonly constructor: { readonly name: string };
+      readonly input?: { readonly Key?: string };
+    };
+    const key = cmd.input?.Key ?? "";
+    const stored = objectsByKey.get(key);
+    if (cmd.constructor.name === "HeadObjectCommand") {
+      if (!stored) {
+        return Promise.reject(
+          Object.assign(new Error("NotFound"), {
+            name: "NotFound",
+            $metadata: { httpStatusCode: 404 },
+          }),
+        );
+      }
+      return Promise.resolve({
+        ContentLength: stored.bytes.byteLength,
+        ContentType: stored.contentType,
+      });
+    }
+    if (cmd.constructor.name === "GetObjectCommand") {
+      if (!stored) {
+        return Promise.reject(
+          Object.assign(new Error("NoSuchKey"), {
+            name: "NoSuchKey",
+            $metadata: { httpStatusCode: 404 },
+          }),
+        );
+      }
+      return Promise.resolve({
+        Body: Readable.from([stored.bytes]),
+        ContentLength: stored.bytes.byteLength,
+        ContentType: stored.contentType,
+      });
+    }
+    return Promise.resolve({});
+  });
+  server.use(
+    http.put("https://r2.okou.test/put/:id", async ({ request }) => {
+      const target = objectsByUrl.get(request.url);
+      if (!target) {
+        return new HttpResponse(null, { status: 404 });
+      }
+      const bytes = Buffer.from(await request.arrayBuffer());
+      objectsByKey.set(target.key, {
+        key: target.key,
+        bytes,
+        contentType: target.contentType,
+      });
+      return new HttpResponse(null, { status: 200 });
+    }),
+  );
+}
+
+test(
+  "integrations-discord-native-012 denies bot DM reads to a run token while keeping DM sends",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const run = await openDiscordRun();
+    const okouHeaders = runOkouHeaders(run);
+    const dmMessageId = uniqueDiscordSnowflake();
+    run.provider.messages.set(dmMessageId, {
+      id: dmMessageId,
+      channel_id: run.provider.dmChannelId,
+      author: { id: run.linked.botUserId, username: "Okou", bot: true },
+      content: "Other organization: 42 open deals",
+      attachments: [],
+      timestamp: "2026-09-24T00:00:00.000Z",
+    });
+
+    const readApi = setupApp({
+      context,
+      routes: integrationsDiscordReadRoutes,
+    })(integrationsDiscordReadContract);
+    const messageApi = setupApp({
+      context,
+      routes: integrationsDiscordMessageRoutes,
+    })(integrationsDiscordMessageContract);
+
+    const [historyDenied, repliesDenied] = await Promise.all([
+      accept(
+        readApi.history({
+          headers: okouHeaders,
+          query: { channelId: run.provider.dmChannelId },
+        }),
+        [403],
+      ),
+      accept(
+        readApi.replies({
+          headers: okouHeaders,
+          query: {
+            channelId: run.provider.dmChannelId,
+            messageId: dmMessageId,
+          },
+        }),
+        [403],
+      ),
+    ]);
+    expect(historyDenied.body.error.code).toBe("DISCORD_DM_READ_DENIED");
+    expect(repliesDenied.body.error.code).toBe("DISCORD_DM_READ_DENIED");
+    expect(JSON.stringify(historyDenied.body)).not.toContain("42 open deals");
+    expect(JSON.stringify(repliesDenied.body)).not.toContain("42 open deals");
+
+    const sent = await accept(
+      messageApi.sendMessage({
+        headers: okouHeaders,
+        body: {
+          channelId: run.provider.dmChannelId,
+          text: "this organization can still reply",
+        },
+      }),
+      [200],
+    );
+    expect(sent.body.messages).toHaveLength(1);
+    expect(run.provider.sentMessages).toStrictEqual([
+      expect.objectContaining({
+        channel_id: run.provider.dmChannelId,
+        content: expect.stringContaining("this organization can still reply"),
+      }),
+    ]);
+    await complete(run);
+  },
+);
+
+test(
+  "integrations-discord-files-031 creates the Discord output thread only when the prepared file is sent",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const run = await openDiscordRun();
+    const okouHeaders = runOkouHeaders(run);
+    createInMemoryStorageMock();
+
+    let threadAttempts = 0;
+    const deliveredUploads: {
+      channelId: string;
+      filename: string;
+      bytes: Buffer;
+    }[] = [];
+    const discordBase = "https://discord.com/api/v10";
+    server.use(
+      http.post(
+        `${discordBase}/channels/:channelId/messages/:messageId/threads`,
+        ({ params }) => {
+          threadAttempts += 1;
+          if (threadAttempts === 1) {
+            return HttpResponse.json(
+              {
+                message: "You are being rate limited.",
+                retry_after: 15,
+                global: false,
+              },
+              { status: 429 },
+            );
+          }
+          const channel = run.provider.createThread(String(params.messageId));
+          channel.parent_id = String(params.channelId);
+          return HttpResponse.json(channel);
+        },
+      ),
+      http.post(
+        `${discordBase}/channels/:channelId/messages`,
+        async ({ params, request }) => {
+          if (
+            !request.headers
+              .get("content-type")
+              ?.includes("multipart/form-data")
+          ) {
+            return;
+          }
+          const form = await request.formData();
+          const fileEntry = form.get("files[0]");
+          if (!(fileEntry instanceof File)) {
+            return HttpResponse.json(
+              { message: "Missing attachment" },
+              { status: 400 },
+            );
+          }
+          const uploadedBytes = Buffer.from(await fileEntry.arrayBuffer());
+          const channelId = String(params.channelId);
+          deliveredUploads.push({
+            channelId,
+            filename: fileEntry.name,
+            bytes: uploadedBytes,
+          });
+          const messageId = uniqueDiscordSnowflake();
+          const attachmentId = uniqueDiscordSnowflake();
+          return HttpResponse.json({
+            id: messageId,
+            channel_id: channelId,
+            author: { id: run.linked.botUserId, username: "Okou", bot: true },
+            content: "Q4 report attached.",
+            timestamp: "2026-09-24T00:00:00.000Z",
+            attachments: [
+              {
+                id: attachmentId,
+                filename: fileEntry.name,
+                size: uploadedBytes.byteLength,
+                url: `https://cdn.discordapp.com/attachments/${channelId}/${attachmentId}/${encodeURIComponent(fileEntry.name)}`,
+                content_type: fileEntry.type || "text/plain",
+              },
+            ],
+          });
+        },
+      ),
+    );
+
+    expect(run.provider.channels.get(run.message.id)).toBeUndefined();
+    const files = setupApp({ context, routes: integrationsDiscordFileRoutes });
+    const bytes = Buffer.from("quarterly report body", "utf8");
+    const init = await accept(
+      files(integrationsDiscordUploadInitContract).init({
+        headers: okouHeaders,
+        body: {
+          guildId: run.linked.guildId,
+          channelId: run.message.id,
+          filename: "report.txt",
+          length: bytes.byteLength,
+          contentType: "text/plain",
+          checksumSha256: createHash("sha256").update(bytes).digest("hex"),
+        },
+      }),
+      [200],
+    );
+    expect(run.provider.channels.get(run.message.id)).toBeUndefined();
+
+    const putRes = await fetch(init.body.uploadUrl, {
+      method: "PUT",
+      headers: {
+        "content-type": "text/plain",
+        ...init.body.uploadHeaders,
+      },
+      body: bytes,
+    });
+    expect(putRes.status).toBe(200);
+    expect(run.provider.channels.get(run.message.id)).toBeUndefined();
+
+    const completeBody = {
+      assetId: init.body.assetId,
+      guildId: run.linked.guildId,
+      channelId: run.message.id,
+      comment: "Q4 report attached.",
+    };
+    const rateLimited = await accept(
+      files(integrationsDiscordUploadCompleteContract).complete({
+        headers: okouHeaders,
+        body: completeBody,
+      }),
+      [429],
+    );
+    expect(rateLimited.body.error.code).toBe("DISCORD_RATE_LIMITED");
+    expect(run.provider.channels.get(run.message.id)).toBeUndefined();
+
+    const delivered = await accept(
+      files(integrationsDiscordUploadCompleteContract).complete({
+        headers: okouHeaders,
+        body: completeBody,
+      }),
+      [200],
+    );
+    expect(run.provider.channels.get(run.message.id)).toBeDefined();
+    expect(delivered.body.delivery).toMatchObject({
+      status: "delivered",
+      channelId: run.message.id,
+    });
+    if (delivered.body.delivery.status !== "delivered") {
+      throw new Error("Expected delivered Discord upload status");
+    }
+    expect(delivered.body.delivery.permalink).toBe(
+      `https://discord.com/channels/${run.linked.guildId}/${run.message.id}/${delivered.body.delivery.messageId}`,
+    );
+    expect(deliveredUploads).toStrictEqual([
+      {
+        channelId: run.message.id,
+        filename: "report.txt",
+        bytes,
+      },
+    ]);
+    await complete(run);
   },
 );

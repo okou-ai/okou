@@ -85,14 +85,13 @@ export async function setupConnectedDiscordActor(
   runsApi.acceptStorageDownloads();
   const [runnerGroup] = await Promise.all([
     runsApi.configureRunnerGroup(),
-    ...(options.reuseOrganization
-      ? [authOrgApi.completeOnboarding(actor)]
-      : [
-          runsApi.grantProEntitlement(actor),
-          runsApi.ensurePersonalSubscriptionModel(actor, {
+    options.reuseOrganization
+      ? authOrgApi.completeOnboarding(actor)
+      : runsApi.grantProEntitlement(actor).then(() => {
+          return runsApi.ensurePersonalSubscriptionModel(actor, {
             model: "claude-fable-5-1",
-          }),
-        ]),
+          });
+        }),
   ]);
   mockDiscordMemberships(context, [{ userId, orgId, orgRole: "org:admin" }]);
   const fixture = await createPublicDiscordBinding(context, {
