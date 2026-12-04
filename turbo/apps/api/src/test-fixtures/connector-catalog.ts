@@ -14,12 +14,6 @@ export const API_TEST_CONNECTOR_CATALOG = connectorCatalogArtifactSchema.parse(
 
 validateConnectorCatalogArtifact(API_TEST_CONNECTOR_CATALOG);
 
-export const API_TEST_CONNECTOR_FIREWALL_CONFIGS =
-  API_TEST_CONNECTOR_CATALOG.connectors.flatMap((connector) => {
-    const firewall = connectorCatalogFirewallConfig(connector);
-    return firewall === null ? [] : [firewall];
-  });
-
 export const API_TEST_CONNECTOR_CATALOG_SOURCE = connectorCatalogSource();
 
 export function mockApiTestConnectorProviderConfiguration(): void {

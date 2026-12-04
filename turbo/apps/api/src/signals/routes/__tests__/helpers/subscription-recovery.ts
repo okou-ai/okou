@@ -62,16 +62,3 @@ export async function addRecoverySubscription(
   }
   return completed.body.provider.id;
 }
-
-export async function switchRecoverySubscription(
-  context: TestContext,
-  actor: ApiTestUser,
-  type:
-    "claude-code-oauth-token" | "codex-oauth-token" = "claude-code-oauth-token",
-) {
-  const id = await addRecoverySubscription(context, actor, type);
-  await createAuthDeviceSupportApi(
-    context,
-  ).activatePersonalModelProviderAccount(actor, id);
-  return id;
-}

@@ -59,10 +59,6 @@ export function generatedStripeSubscriptionId(): string {
   return `sub_${randomUUID().slice(0, 8)}`;
 }
 
-export function subscriptionCredits(tier: "pro" | "team"): number {
-  return tier === "team" ? 120_000 : 20_000;
-}
-
 function configureBillingWebhookEnv(): void {
   mockStripeClient(getApiTestMocks().stripe as unknown as StripeSDK);
   mockEnv("OKOU_PRICE_PRO", TEST_PRICE_PRO);
@@ -345,41 +341,6 @@ export async function postCreditPurchaseInvoicePaid(
           creditsExpiresAt: (
             args.expiresAt ?? defaultCreditExpiresAt()
           ).toISOString(),
-        },
-        parent: null,
-        lines: {
-          has_more: false,
-          data: [],
-        },
-      },
-    },
-  });
-}
-
-export async function postAutoRechargeInvoicePaid(
-  signal: AbortSignal,
-  args: {
-    readonly orgId: string;
-    readonly credits: number;
-    readonly invoiceId?: string;
-  },
-): Promise<void> {
-  if (args.credits <= 0) {
-    return;
-  }
-
-  configureBillingWebhookEnv();
-  await postStripeEvent(signal, {
-    type: "invoice.paid",
-    data: {
-      object: {
-        id: args.invoiceId ?? `in_auto_${randomUUID().slice(0, 8)}`,
-        customer: null,
-        subtotal: 0,
-        metadata: {
-          type: "auto_recharge",
-          orgId: args.orgId,
-          creditsAmount: String(args.credits),
         },
         parent: null,
         lines: {
