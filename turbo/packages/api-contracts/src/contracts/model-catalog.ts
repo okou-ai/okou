@@ -72,6 +72,7 @@ export const modelCatalogResponseSchema = object({
 
 export type ModelCatalogResponse = zInfer<typeof modelCatalogResponseSchema>;
 
+/** @deprecated Use `modelsV2Contract.list` (`GET /api/v2/models`) for clients. Retained for legacy installed native apps. */
 export const modelCatalogContract = c.router({
   get: {
     method: "GET",

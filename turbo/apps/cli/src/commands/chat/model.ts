@@ -1,7 +1,8 @@
 import type { ChatThreadMetadata } from "@okouai/api-contracts/contracts/chat-threads";
-import { isMemberRunModelAvailable } from "@okouai/api-contracts/contracts/member-run-model";
-import type { ModelCatalogResponse } from "@okouai/api-contracts/contracts/model-catalog";
-import type { AvailableRunModel } from "@okouai/api-contracts/contracts/model-providers";
+import {
+  isV2ModelAvailable,
+  type V2ModelItem,
+} from "@okouai/api-contracts/contracts/models";
 import {
   isAutoSelectedModel,
   sameSelectedModel,
@@ -12,20 +13,13 @@ import {
   getChatThread,
   updateChatThreadModelSelection,
 } from "../../lib/api/domains/chat";
-import { getModelCatalog } from "../../lib/api/domains/model-catalog";
-import { listRunModels } from "../../lib/api/domains/run-models";
+import { listV2Models } from "../../lib/api/domains/run-models";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import {
-  AUTO_MODEL_LABEL,
-  formatCatalogModelSelection,
-  formatCatalogThreadModel,
+  formatModelSelection,
   formatModelSelectionArgument,
-  getCatalogModelDisplayName,
-  getCatalogModelEfforts,
-  isCatalogModelActive,
+  formatThreadModel,
   parseModelSelectionArgument,
-  resolveCatalogModel,
-  sortByCatalogOrder,
 } from "../../lib/domain/model-catalog-display";
 import {
   formatModelProviderRoute,
@@ -51,56 +45,31 @@ function printUsageError(message: string, hint: string): never {
   process.exit(1);
 }
 
-/** Pickers only offer active catalog models the member can use. */
-function switchablePolicies(
-  catalog: ModelCatalogResponse,
-  models: readonly AvailableRunModel[],
-) {
-  return sortByCatalogOrder(
-    catalog,
-    models.filter((runModel) => {
-      return (
-        isCatalogModelActive(catalog, runModel.model) &&
-        isMemberRunModelAvailable(runModel)
-      );
-    }),
-  );
+/** Pickers only offer active models the member can currently use. */
+function switchableModels(models: readonly V2ModelItem[]): V2ModelItem[] {
+  return models.filter((runModel) => {
+    return isV2ModelAvailable(runModel);
+  });
 }
 
 /** The display name with the argument that selects it, such as `Auto (auto)`. */
-function formatModelName(
-  catalog: ModelCatalogResponse,
-  model: string | null,
-): string {
-  const name =
-    model === null
-      ? AUTO_MODEL_LABEL
-      : getCatalogModelDisplayName(catalog, model);
-  return `${name} ${chalk.dim(`(${formatModelSelectionArgument(model)})`)}`;
+function formatModelName(runModel: V2ModelItem): string {
+  return `${runModel.name} ${chalk.dim(`(${formatModelSelectionArgument(runModel.id)})`)}`;
 }
 
-function printSwitchableModels(
-  catalog: ModelCatalogResponse,
-  models: readonly AvailableRunModel[],
-): void {
-  const switchable = switchablePolicies(catalog, models);
+function printSwitchableModels(models: readonly V2ModelItem[]): void {
+  const switchable = switchableModels(models);
   if (switchable.length === 0) {
     console.log(chalk.dim("No switchable models are available for this user"));
     return;
   }
 
   for (const runModel of switchable) {
-    const defaultMarker =
-      runModel.model === null || isAutoSelectedModel(runModel.model)
-        ? chalk.dim(" (default)")
-        : "";
-    const efforts = getCatalogModelEfforts(
-      catalog,
-      resolveCatalogModel(catalog, runModel.model),
-    );
-    console.log(
-      `  - ${formatModelName(catalog, runModel.model)}${defaultMarker}`,
-    );
+    const defaultMarker = isAutoSelectedModel(runModel.id)
+      ? chalk.dim(" (default)")
+      : "";
+    const efforts = runModel.efforts ?? [];
+    console.log(`  - ${formatModelName(runModel)}${defaultMarker}`);
     console.log(`    provider: ${formatModelProviderRoute(runModel)}`);
     console.log(
       `    efforts: ${efforts.length > 0 ? efforts.join(", ") : "none"}`,
@@ -110,27 +79,24 @@ function printSwitchableModels(
 
 function printCurrentModel(
   thread: ChatThreadMetadata,
-  catalog: ModelCatalogResponse,
+  models: readonly V2ModelItem[],
 ): void {
   console.log(chalk.green("✓ Chat thread loaded"));
   console.log(chalk.dim(`  Thread: ${thread.id}`));
   console.log(chalk.dim(`  Title:  ${thread.title ?? "(untitled)"}`));
   console.log(
     chalk.dim(
-      `  Model:  ${formatCatalogThreadModel(catalog, thread.selectedModel, thread.modelSettings)}`,
+      `  Model:  ${formatThreadModel(models, thread.selectedModel, thread.modelSettings)}`,
     ),
   );
 }
 
 async function printModelHelp(command: Command): Promise<void> {
-  const [result, catalog] = await Promise.all([
-    listRunModels(),
-    getModelCatalog(),
-  ]);
+  const { models } = await listV2Models();
   console.log(command.helpInformation().trimEnd());
   console.log();
   console.log(chalk.bold("Switchable models:"));
-  printSwitchableModels(catalog, result.models);
+  printSwitchableModels(models);
   console.log();
   console.log(
     "Effort levels depend on the model; Claude uses extra where Codex uses xhigh.",
@@ -147,16 +113,15 @@ async function printModelHelp(command: Command): Promise<void> {
 }
 
 async function printCurrentModelAndChoices(threadId: string): Promise<void> {
-  const [thread, result, catalog] = await Promise.all([
+  const [thread, { models }] = await Promise.all([
     getChatThread({ threadId }),
-    listRunModels(),
-    getModelCatalog(),
+    listV2Models(),
   ]);
 
-  printCurrentModel(thread, catalog);
+  printCurrentModel(thread, models);
   console.log();
   console.log(chalk.bold("Switchable models:"));
-  printSwitchableModels(catalog, result.models);
+  printSwitchableModels(models);
   console.log();
   console.log("Switch models:");
   console.log(chalk.cyan(`  okou chat model --thread ${threadId} <model>`));
@@ -167,21 +132,9 @@ async function switchModel(
   model: string | null,
   effort?: string,
 ): Promise<void> {
-  const [result, catalog] = await Promise.all([
-    listRunModels(),
-    getModelCatalog(),
-  ]);
-  if (model !== null) {
-    const resolved = resolveCatalogModel(catalog, model);
-    if (resolved !== model) {
-      printUsageError(
-        `Model is retired: ${model}`,
-        `Use its replacement: okou chat model ${resolved}`,
-      );
-    }
-  }
-  const runModel = result.models.find((candidate) => {
-    return sameSelectedModel(candidate.model, model);
+  const { models } = await listV2Models();
+  const runModel = models.find((candidate) => {
+    return sameSelectedModel(candidate.id, model);
   });
 
   const argument = formatModelSelectionArgument(model);
@@ -192,7 +145,7 @@ async function switchModel(
     );
   }
 
-  if (!isMemberRunModelAvailable(runModel)) {
+  if (!isV2ModelAvailable(runModel)) {
     const status = formatRunModelStatus(runModel);
     const reason = status ? ` (${status})` : "";
     printUsageError(
@@ -204,7 +157,7 @@ async function switchModel(
   const reasoningEffort =
     effort === undefined
       ? undefined
-      : parseChatEffort(effort, { catalog, model });
+      : parseChatEffort(effort, { models, model });
   const updated = await updateChatThreadModelSelection({
     threadId,
     model,
@@ -215,7 +168,7 @@ async function switchModel(
   console.log(chalk.dim(`  Thread: ${updated.threadId}`));
   console.log(
     chalk.dim(
-      `  Model:  ${formatCatalogModelSelection(catalog, model)}${reasoningEffort ? ` · effort ${reasoningEffort}` : ""}`,
+      `  Model:  ${formatModelSelection(models, model)}${reasoningEffort ? ` · effort ${reasoningEffort}` : ""}`,
     ),
   );
 }
@@ -224,16 +177,15 @@ async function updateCurrentEffort(
   threadId: string,
   effort: string,
 ): Promise<void> {
-  const [thread, catalog] = await Promise.all([
+  const [thread, { models }] = await Promise.all([
     getChatThread({ threadId }),
-    getModelCatalog(),
+    listV2Models(),
   ]);
-  // A retired selection runs as its replacement, so the effort applies there.
   const model =
     thread.selectedModel === null || isAutoSelectedModel(thread.selectedModel)
       ? null
-      : resolveCatalogModel(catalog, thread.selectedModel);
-  const reasoningEffort = parseChatEffort(effort, { catalog, model });
+      : thread.selectedModel;
+  const reasoningEffort = parseChatEffort(effort, { models, model });
   await updateChatThreadModelSelection({
     threadId,
     model,
@@ -243,7 +195,7 @@ async function updateCurrentEffort(
   console.log(chalk.dim(`  Thread: ${threadId}`));
   console.log(
     chalk.dim(
-      `  Model:  ${formatCatalogModelSelection(catalog, model)} · effort ${reasoningEffort}`,
+      `  Model:  ${formatModelSelection(models, model)} · effort ${reasoningEffort}`,
     ),
   );
 }

@@ -244,7 +244,7 @@ class AssistantRecoveryModelTest {
             val reads = AtomicInteger()
             f.api.commandResponse = { request ->
                 if (
-                    request.requestUrl?.encodedPath == "/api/model-catalog" &&
+                    request.requestUrl?.encodedPath == "/api/v2/models" &&
                         reads.incrementAndGet() == 2
                 ) {
                     jsonResponse(

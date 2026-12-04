@@ -4,12 +4,12 @@ import {
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
-import { isMemberRunModelConfigurable } from "@okouai/api-contracts/contracts/member-run-model";
+import type { ModelProviderType } from "@okouai/api-contracts/contracts/model-providers";
 import type {
-  AvailableRunModel,
-  AvailableRunModelsResponse,
-  ModelProviderType,
-} from "@okouai/api-contracts/contracts/model-providers";
+  V2ModelItem,
+  V2ModelsResponse,
+} from "@okouai/api-contracts/contracts/models";
+import { isV2ModelConfigurable } from "@okouai/api-contracts/contracts/v2-model-helpers";
 import {
   cn,
   Select,
@@ -29,18 +29,18 @@ import {
 import { Check, Cpu } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { i18n } from "../../../i18n/index.ts";
 import {
-  modelCatalog$,
-  type ModelCatalog,
-} from "../../../signals/external/model-catalog.ts";
-import { availableRunModels$ } from "../../../signals/external/run-models";
+  findUserModel,
+  userModelAllowedForPlan,
+  userModelDisplayName,
+  userModelIconType,
+  userModels$,
+  v2ModelProviderIconType,
+} from "../../../signals/external/user-models.ts";
 import { selectExplicitModel$ } from "../../../signals/okou-page/model-default-selection";
-import { memberRunModelAllowedForPlan } from "../../../signals/okou-page/model-plan-capabilities";
 import { pageSignal$ } from "../../../signals/page-signal";
 import { detach, Reason } from "../../../signals/utils";
 import { ProviderIcon } from "./settings/provider-icons";
-import { getModelBrandIconType } from "./settings/provider-ui-config";
 
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 
@@ -148,46 +148,28 @@ function stripInteractiveClasses(cls: string | undefined): string | undefined {
     .join(" ");
 }
 
-function getModelFirstIconType(
-  model: string | null,
-  catalog: ModelCatalog | null | undefined,
-): ModelProviderType | undefined {
-  if (model === null || isAutoSelectedModel(model)) {
-    return "built-in";
-  }
-  return catalog?.has(model)
-    ? getModelBrandIconType(model, catalog)
-    : undefined;
-}
-
 /** The display name of a selected model; null is Auto. */
 export function selectedModelDisplayName(
-  catalog: ModelCatalog | null | undefined,
+  models: V2ModelsResponse | null | undefined,
   model: string | null,
 ): string {
-  if (model === null || isAutoSelectedModel(model)) {
-    return i18n.t(($) => {
-      return $.settings.models.picker.auto;
-    });
-  }
-  return catalog?.displayName(model) ?? model;
+  return userModelDisplayName(models, model);
 }
 
 function selectionAllowedValue(
   value: ModelProviderSelection | null,
-  models: AvailableRunModel[],
-  catalog: ModelCatalog | null | undefined,
+  models: readonly V2ModelItem[],
 ): ModelProviderSelection | null {
-  if (
-    !value ||
-    (value.selectedModel !== null && !catalog?.isActive(value.selectedModel))
-  ) {
+  if (!value) {
     return null;
   }
   const runModel = models.find((candidate) => {
-    return sameSelectedModel(candidate.model, value.selectedModel);
+    return sameSelectedModel(candidate.id, value.selectedModel);
   });
-  return runModel === undefined || memberRunModelAllowedForPlan(runModel)
+  if (value.selectedModel !== null && runModel === undefined) {
+    return null;
+  }
+  return runModel === undefined || userModelAllowedForPlan(runModel)
     ? value
     : null;
 }
@@ -203,7 +185,7 @@ export function ModelFirstTriggerLabel({
   mobileIcon: boolean;
   iconOnly?: boolean;
 }) {
-  const catalog = useLastResolved(modelCatalog$);
+  const models = useLastResolved(userModels$);
   if (!selection) {
     return (
       <ResponsiveTriggerContent
@@ -214,7 +196,7 @@ export function ModelFirstTriggerLabel({
       />
     );
   }
-  const iconType = getModelFirstIconType(selection.selectedModel, catalog);
+  const iconType = userModelIconType(models, selection.selectedModel);
   return (
     <ResponsiveTriggerContent
       mobileIcon={mobileIcon}
@@ -222,7 +204,7 @@ export function ModelFirstTriggerLabel({
       iconType={iconType}
       label={
         <span className="min-w-0 truncate">
-          {selectedModelDisplayName(catalog, selection.selectedModel)}
+          {selectedModelDisplayName(models, selection.selectedModel)}
         </span>
       }
     />
@@ -239,9 +221,9 @@ function ModelFirstDisabledPickerLabel({
 > & {
   placeholder: string;
 }) {
-  const catalog = useLastResolved(modelCatalog$);
+  const models = useLastResolved(userModels$);
   const label = value
-    ? selectedModelDisplayName(catalog, value.selectedModel)
+    ? selectedModelDisplayName(models, value.selectedModel)
     : placeholder;
   return (
     <span
@@ -276,19 +258,20 @@ export function ModelFirstRunModelRowContent({
   showSelectedIndicator = false,
   detail,
 }: {
-  runModel: AvailableRunModel;
+  runModel: V2ModelItem;
   selected?: boolean;
   showSelectedIndicator?: boolean;
   /** A muted second line, such as what the model is paid with. */
   detail?: string;
 }) {
-  const catalog = useLastResolved(modelCatalog$);
-  const iconType = getModelFirstIconType(runModel.model, catalog);
-  const restricted = !memberRunModelAllowedForPlan(runModel);
-  const name = selectedModelDisplayName(catalog, runModel.model);
+  const iconType = v2ModelProviderIconType(runModel.provider);
+  const restricted = !userModelAllowedForPlan(runModel);
+  const name = isAutoSelectedModel(runModel.id)
+    ? userModelDisplayName(null, null)
+    : runModel.name;
   return (
     <span className="flex w-full min-w-0 items-center gap-2">
-      {iconType && <ProviderIcon type={iconType} size={16} />}
+      <ProviderIcon type={iconType} size={16} />
       {detail === undefined ? (
         <span className="min-w-0 flex-1 truncate">{name}</span>
       ) : (
@@ -310,36 +293,20 @@ export function ModelFirstRunModelRowContent({
 }
 
 /**
- * Pickers offer Auto first, then the active catalog models
- * (`replacedBy === null`) routed through the member's personal subscriptions,
- * in catalog `sortOrder`.
+ * Pickers show the server-ordered list from `GET /api/v2/models` (Auto first,
+ * followed by the member's active subscription models in catalog `sortOrder`).
  */
 export function resolveModelFirstModelPickerState({
   value,
   modelsResponse,
-  catalog,
 }: {
   value: ModelProviderSelection | null;
-  modelsResponse: AvailableRunModelsResponse | null | undefined;
-  catalog: ModelCatalog | null | undefined;
+  modelsResponse: V2ModelsResponse | null | undefined;
 }) {
-  const models = (modelsResponse?.models ?? [])
-    .filter((runModel) => {
-      return (
-        runModel.model === null ||
-        (runModel.memberEffective.credentialScope === "member" &&
-          (catalog?.isActive(runModel.model) ?? false))
-      );
-    })
-    .sort((left, right) => {
-      if (left.model === null || right.model === null) {
-        return left.model === right.model ? 0 : left.model === null ? -1 : 1;
-      }
-      return catalog ? catalog.compare(left.model, right.model) : 0;
-    });
+  const models = modelsResponse?.models ?? [];
   return {
     models,
-    selection: selectionAllowedValue(value, models, catalog),
+    selection: selectionAllowedValue(value, models),
   };
 }
 
@@ -378,20 +345,17 @@ function EnabledExplicitModelFirstModelPicker({
     value,
     onChange,
   });
-  const modelsLoadable = useLastLoadable(availableRunModels$);
-  const catalogLoadable = useLastLoadable(modelCatalog$);
-  const modelsResponse = useLastResolved(availableRunModels$);
-  const catalog = useLastResolved(modelCatalog$);
+  const modelsLoadable = useLastLoadable(userModels$);
+  const modelsResponse = useLastResolved(userModels$);
   const { models } = resolveModelFirstModelPickerState({
     value,
     modelsResponse,
-    catalog,
   });
   const selectValue = value
     ? selectedModelControlValue(value.selectedModel)
     : null;
   const label = value
-    ? selectedModelDisplayName(catalog, value.selectedModel)
+    ? selectedModelDisplayName(modelsResponse, value.selectedModel)
     : placeholder;
   const handleRawValueChange: NonNullable<
     ComponentProps<typeof Select<string>>["onValueChange"]
@@ -406,7 +370,10 @@ function EnabledExplicitModelFirstModelPicker({
       return;
     }
     const selectedModel = selectedModelFromControlValue(raw);
-    if (selectedModel !== null && !catalog?.isActive(selectedModel)) {
+    if (
+      selectedModel !== null &&
+      findUserModel(modelsResponse, selectedModel) === undefined
+    ) {
       details.cancel();
       return;
     }
@@ -418,8 +385,7 @@ function EnabledExplicitModelFirstModelPicker({
         : { selectedModel },
     );
   };
-  const loading =
-    modelsLoadable.state === "loading" || catalogLoadable.state === "loading";
+  const loading = modelsLoadable.state === "loading";
   return (
     <Select
       value={selectValue}
@@ -441,7 +407,7 @@ function EnabledExplicitModelFirstModelPicker({
         </SelectValue>
       </SelectTrigger>
       <SelectContent className="min-w-[260px] max-h-[var(--available-height)]">
-        {modelsResponse === undefined || catalog === undefined ? (
+        {modelsResponse === undefined ? (
           loading ? (
             <LoadingSkeleton
               className="px-2 py-2"
@@ -472,9 +438,9 @@ function EnabledExplicitModelFirstModelPicker({
             {models.map((runModel) => {
               return (
                 <SelectItem
-                  key={selectedModelControlValue(runModel.model)}
-                  value={selectedModelControlValue(runModel.model)}
-                  disabled={!isMemberRunModelConfigurable(runModel)}
+                  key={selectedModelControlValue(runModel.id)}
+                  value={selectedModelControlValue(runModel.id)}
+                  disabled={!isV2ModelConfigurable(runModel)}
                 >
                   <ModelFirstRunModelRowContent runModel={runModel} />
                 </SelectItem>

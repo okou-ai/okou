@@ -294,7 +294,7 @@ private final class RealtimeResourceHarness {
             return handler
           }
           await onRequest?()
-        } else if path == "/api/user-model-preference" {
+        } else if path == "/api/v2/models" {
           result.body = result.body.replacingOccurrences(
             of: "\"selectedModel\":\"codex-model\"",
             with: "\"selectedModel\":\"\(metadata.remoteModel.withLock { $0 })\"")
@@ -349,10 +349,7 @@ private final class RealtimeResourceHarness {
   }
 
   func expectedRequests(rounds: Int) -> [String: Int] {
-    [
-      "/api/user-model-preference": rounds, "/api/run-models": rounds,
-      "/api/model-catalog": rounds, "/api/feature-switches/enabled": rounds
-    ]
+    ["/api/v2/models": rounds, "/api/feature-switches/enabled": rounds]
   }
 }
 
@@ -493,7 +490,7 @@ final class WorkspaceModelRecoveryTests: XCTestCase {
     }
 
     var expected = fixture.http.expectedModelRequests(rounds: 1)
-    expected["/api/user-model-preference"] = 2
+    expected["/api/v2/models"] = 2
     XCTAssertEqual(fixture.http.modelRequests, expected)
   }
 }

@@ -1,5 +1,5 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { suggestionContextPart } from "@okouai/api-contracts/contracts/suggestion-context";
@@ -1576,8 +1576,16 @@ test("For you keeps the first and second cards in order when the model list is e
   const first = proposal("Tidal survey", 20);
   const second = proposal("Harbor lights", 10);
   feed([first, second]);
-  context.mocks.api(runModelsMainContract.list, ({ respond }) => {
-    return respond(200, { models: [] });
+  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+    return respond(200, {
+      preference: {
+        selectedModel: null,
+        serviceTier: null,
+        modelSettings: {},
+        selectedImageModel: null,
+      },
+      models: [],
+    });
   });
 
   await openDeck();
@@ -1605,22 +1613,15 @@ test("agent-suggestions-015 a member with only built-in Auto can send the first 
       return sent.resolve(prompt);
     },
   });
-  context.mocks.api(runModelsMainContract.list, ({ respond }) => {
+  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
     return respond(200, {
-      models: [
-        {
-          model: "auto",
-          modelLabel: "Auto",
-          modelProviderId: null,
-          memberEffective: {
-            providerType: "built-in",
-            runtimeProviderType: "openrouter-codex",
-            credentialScope: "org",
-            availability: "available",
-            accountSelection: "not_applicable",
-          },
-        },
-      ],
+      preference: {
+        selectedModel: null,
+        serviceTier: null,
+        modelSettings: {},
+        selectedImageModel: null,
+      },
+      models: [{ id: "auto", name: "Auto", provider: "built-in" }],
     });
   });
   await openDeck();

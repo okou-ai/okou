@@ -154,6 +154,28 @@ export {
   type ModelCatalogResponse,
 } from "./model-catalog";
 export {
+  isV2ModelAvailable,
+  isV2ModelConfigurable,
+  modelsV2Contract,
+  subscriptionTypeToV2ModelProvider,
+  v2ModelAvailability,
+  v2ModelAvailabilitySchema,
+  v2ModelItemSchema,
+  v2ModelPreferenceSchema,
+  v2ModelProviderSchema,
+  v2ModelProviderToSubscriptionType,
+  v2ModelsResponseSchema,
+  v2ModelSupportsTier,
+  v2ModelTierSchema,
+  type ModelsV2Contract,
+  type V2ModelAvailability,
+  type V2ModelItem,
+  type V2ModelPreference,
+  type V2ModelProvider,
+  type V2ModelsResponse,
+  type V2ModelTier,
+} from "./models";
+export {
   BUILTIN_DOCUMENT_TEMPLATE_CATEGORIES,
   builtinDocumentTemplateCategorySchema,
   builtinDocumentTemplateItemSchema,

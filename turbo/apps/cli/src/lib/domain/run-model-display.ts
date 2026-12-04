@@ -1,38 +1,37 @@
 import {
   getModelProviderPresentationLabel,
-  isBuiltInModelProviderType,
-  type AvailableRunModel,
   type ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
+import {
+  v2ModelAvailability,
+  v2ModelProviderToSubscriptionType,
+  type V2ModelItem,
+} from "@okouai/api-contracts/contracts/models";
 
 type ModelProviderRouteKind = "built-in" | "subscription";
 
 export function getModelProviderRouteKind(
-  runModel: AvailableRunModel,
+  runModel: V2ModelItem,
 ): ModelProviderRouteKind {
-  const route = runModel.memberEffective;
-  if (isBuiltInModelProviderType(route.providerType)) {
-    return "built-in";
-  }
-
-  return "subscription";
+  return runModel.provider === "built-in" ? "built-in" : "subscription";
 }
 
 export function getModelProviderTypeLabel(type: ModelProviderType): string {
   return getModelProviderPresentationLabel(type);
 }
 
-export function formatModelProviderRoute(runModel: AvailableRunModel): string {
+export function formatModelProviderRoute(runModel: V2ModelItem): string {
   const kind = getModelProviderRouteKind(runModel);
-  const route = runModel.memberEffective;
-  const label = getModelProviderTypeLabel(route.providerType);
-  return `${kind} (${label}; ${route.providerType})`;
+  const providerType: ModelProviderType =
+    runModel.provider === "built-in"
+      ? "built-in"
+      : (v2ModelProviderToSubscriptionType(runModel.provider) ?? "built-in");
+  const label = getModelProviderTypeLabel(providerType);
+  return `${kind} (${label}; ${providerType})`;
 }
 
-export function formatRunModelStatus(
-  runModel: AvailableRunModel,
-): string | null {
-  switch (runModel.memberEffective.availability) {
+export function formatRunModelStatus(runModel: V2ModelItem): string | null {
+  switch (v2ModelAvailability(runModel)) {
     case "available":
       return null;
     case "reconnect_required":

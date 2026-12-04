@@ -13,8 +13,8 @@ enum CreditUsageDisplay {
   }
 
   /// Match PWA UsageChip: merge managed capabilities by kind and model aliases
-  /// by their recorded catalog identity. Never resolve a retired model's successor.
-  static func rows(_ usage: ChatRunUsage, catalog: ModelCatalog?) -> [CreditUsageDisplayRow] {
+  /// by their server-resolved display name. Never resolve a retired model's successor.
+  static func rows(_ usage: ChatRunUsage) -> [CreditUsageDisplayRow] {
     var result: [CreditUsageDisplayRow] = []
     for kind in usage.breakdown {
       for provider in kind.providers {
@@ -23,7 +23,8 @@ enum CreditUsageDisplay {
           parsed.kind.split(separator: "/", omittingEmptySubsequences: false).first ?? "")
         let managed = managedName(base)
         let identity =
-          parsed.kind == "model" ? modelIdentity(parsed.provider, catalog: catalog) : nil
+          parsed.kind == "model"
+          ? modelIdentity(parsed.provider, displayName: provider.displayName) : nil
         let id = managed != nil ? "kind:\(base)" : "\(parsed.kind):\(identity ?? parsed.provider)"
         if let index = result.firstIndex(where: { $0.id == id }) {
           result[index].credits += provider.credits
@@ -32,7 +33,8 @@ enum CreditUsageDisplay {
             CreditUsageDisplayRow(
               id: id,
               label: managed
-                ?? name(kind: parsed.kind, provider: parsed.provider, catalog: catalog),
+                ?? name(
+                  kind: parsed.kind, provider: parsed.provider, displayName: provider.displayName),
               credits: provider.credits))
         }
       }
@@ -54,14 +56,14 @@ enum CreditUsageDisplay {
     return embedded.isEmpty ? (kind, provider) : (base, embedded)
   }
 
-  private static func name(kind: String, provider: String, catalog: ModelCatalog?) -> String {
+  private static func name(kind: String, provider: String, displayName: String?) -> String {
     guard !provider.isEmpty, provider != "unknown" else { return title(kind) }
     let value = provider.trimmingCharacters(in: .whitespacesAndNewlines)
     if kind == "model" {
       if let special = specialName(value) { return special }
-      guard let catalog else { return String(localized: "Models") }
-      let identity = modelIdentity(value, catalog: catalog)
-      return catalog.models.first { $0.model == identity }?.displayName ?? value
+      if isAuto(value) { return String(localized: "Auto") }
+      if let displayName, !displayName.isEmpty { return displayName }
+      return value
     }
     if kind == "image" || kind == "video" {
       if let special = specialName(value) { return special }
@@ -76,35 +78,16 @@ enum CreditUsageDisplay {
     return title(value)
   }
 
-  private static func modelIdentity(_ raw: String, catalog: ModelCatalog?) -> String? {
-    let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    if value == "auto" || value == "okou-1.0"
+  private static func isAuto(_ value: String) -> Bool {
+    value == "auto" || value == "okou-1.0"
       || (value.hasPrefix("@preset/") && value.count > 8 && value.count <= 255)
-    {
-      return "auto"
-    }
-    guard let catalog else { return nil }
-    if catalog.models.contains(where: { $0.model == value }) { return value }
-    var historical = value
-    for prefix in ["openai/", "anthropic/", "google/", "deepseek/"] where value.hasPrefix(prefix) {
-      historical = String(value.dropFirst(prefix.count))
-      break
-    }
-    var candidates = Set(
-      catalog.routes.filter {
-        $0.upstreamModel == value || $0.upstreamModel == historical
-      }.map(\.model))
-    for model in catalog.models {
-      let dotted = model.model.replacingOccurrences(
-        of: #"-(\d+)-(\d+)$"#, with: "-$1.$2", options: .regularExpression)
-      if model.model == historical || (model.model.hasPrefix("claude-") && dotted == historical) {
-        candidates.insert(model.model)
-      }
-    }
-    guard candidates.count == 1, let identity = candidates.first,
-      catalog.models.contains(where: { $0.model == identity })
-    else { return nil }
-    return identity
+  }
+
+  private static func modelIdentity(_ raw: String, displayName: String?) -> String {
+    let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if isAuto(value) { return "auto" }
+    if let displayName, !displayName.isEmpty { return displayName }
+    return value
   }
 
   private static func specialName(_ value: String) -> String? {

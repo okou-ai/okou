@@ -13,7 +13,7 @@ final class ChatModelEntryTests: XCTestCase {
     let (responses, response) = AsyncStream<Void>.makeStream()
     defer { response.finish() }
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/run-models" {
+      if request.url?.path == "/api/v2/models" {
         requested.fulfill()
         for await _ in responses { break }
       }

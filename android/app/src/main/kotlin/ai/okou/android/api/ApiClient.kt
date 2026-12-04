@@ -334,9 +334,7 @@ class ApiClient(
 
     internal suspend fun resolveChatUpload(id: String) = read { chatUploadedFile(it, id) }
 
-    suspend fun recoveryCatalog() = read { recoveryCatalog(it) }
-
-    suspend fun recoveryModels() = read { recoveryModels(it) }
+    suspend fun userModels() = read { userModels(it) }
 
     suspend fun recoverySubscriptions() = read { recoverySubscriptions(it) }
 
@@ -507,8 +505,6 @@ class ApiClient(
     }
 
     suspend fun preferences(): UserPreferences = read { preferences(it) }
-
-    suspend fun defaultModelPreference() = read { defaultModelPreference(it) }
 
     suspend fun updateDefaultModelPreference(update: UpdateDefaultModelPreference) = write {
         updateDefaultModelPreference(it, update)

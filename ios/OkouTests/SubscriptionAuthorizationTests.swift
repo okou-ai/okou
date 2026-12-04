@@ -74,7 +74,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
         return ChatHTTPResponse(body: ModelHTTPFixtures.subscriptions)
       }
       var response = try XCTUnwrap(ModelHTTPFixtures.response(path))
-      if path == "/api/user-model-preference", linked.withLock({ $0 }) {
+      if path == "/api/v2/models", linked.withLock({ $0 }) {
         response.body = response.body.replacingOccurrences(
           of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
       }

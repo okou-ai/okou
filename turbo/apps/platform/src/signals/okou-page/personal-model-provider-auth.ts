@@ -1,6 +1,6 @@
-import { isMemberRunModelAvailable } from "@okouai/api-contracts/contracts/member-run-model";
+import { isV2ModelAvailable } from "@okouai/api-contracts/contracts/v2-model-helpers";
 import { command, computed, type Computed } from "ccstate";
-import { availableRunModels$ } from "../external/run-models.ts";
+import { findUserModel, userModels$ } from "../external/user-models.ts";
 import {
   personalModelProvider$,
   reloadPersonalModelProvider$,
@@ -20,12 +20,10 @@ export function createPersonalModelProviderAuthSignals(
     if (selectedModel === null) {
       return true;
     }
-    const { models } = await get(availableRunModels$);
-    const runModel = models.find((candidate) => {
-      return candidate.model === selectedModel;
-    });
-    if (runModel?.memberEffective) {
-      return isMemberRunModelAvailable(runModel);
+    const models = await get(userModels$);
+    const runModel = findUserModel(models, selectedModel);
+    if (runModel) {
+      return isV2ModelAvailable(runModel);
     }
     const status = (await get(personalModelProvider$))[selectedModel];
     return status === undefined || status.status === "connected";

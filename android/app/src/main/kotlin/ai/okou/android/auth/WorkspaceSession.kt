@@ -140,8 +140,6 @@ interface WorkspaceSession :
 
     suspend fun preferences(): UserPreferences
 
-    suspend fun defaultModelPreference(): DefaultModelPreference
-
     suspend fun updateDefaultModelPreference(
         update: UpdateDefaultModelPreference,
     ): DefaultModelPreference
@@ -361,11 +359,7 @@ class CanonicalWorkspaceSession(
 
     override suspend fun sendControl(request: SendRequest) = api.sendInput(request)
 
-    override suspend fun recoveryCatalog() = api.recoveryCatalog()
-
-    override suspend fun recoveryModels() = api.recoveryModels()
-
-    override suspend fun defaultModelPreference() = api.defaultModelPreference()
+    override suspend fun userModels() = api.userModels()
 
     override suspend fun updateDefaultModelPreference(update: UpdateDefaultModelPreference) =
         api.updateDefaultModelPreference(update)

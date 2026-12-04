@@ -14,6 +14,7 @@ import {
   buildMockLabItems,
   enabledKeysFromStates,
   evaluateMockFeatureStates,
+  setCurrentMockFeatureSwitches,
 } from "./api-feature-switches.ts";
 
 export function setMockFeatureSwitches(
@@ -25,6 +26,7 @@ export function setMockFeatureSwitches(
       sanitized[key] = value;
     }
   }
+  setCurrentMockFeatureSwitches(sanitized);
   const typedOverrides = sanitized as Partial<
     Record<FeatureSwitchKey, boolean>
   >;

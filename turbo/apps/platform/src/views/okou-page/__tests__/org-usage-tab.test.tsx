@@ -228,7 +228,12 @@ test("org-usage-tab-008 Alice's team ledger moves only data search into Connecto
             {
               kind: "model",
               credits: 10,
-              providers: [provider("gpt-5.6-sol", 10)],
+              providers: [
+                {
+                  ...provider("gpt-5.6-sol", 10),
+                  displayName: "GPT 5.6 Sol",
+                },
+              ],
             },
           ],
         },

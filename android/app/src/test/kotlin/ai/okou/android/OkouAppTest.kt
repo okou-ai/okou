@@ -586,9 +586,7 @@ class OkouAppTest {
                 val defaultResponse = api.commandResponse
                 val failCatalog = AtomicBoolean(false)
                 api.commandResponse = { request ->
-                    if (
-                        failCatalog.get() && request.requestUrl?.encodedPath == "/api/model-catalog"
-                    )
+                    if (failCatalog.get() && request.requestUrl?.encodedPath == "/api/v2/models")
                         MockResponse().setResponseCode(400)
                     else defaultResponse(request)
                 }

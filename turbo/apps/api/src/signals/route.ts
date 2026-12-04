@@ -178,6 +178,7 @@ import { meModelProvidersResetSubscriptionRoutes } from "./routes/me-model-provi
 import { meModelProvidersUpsertRoutes } from "./routes/me-model-providers-upsert";
 import { modelCatalogRoutes } from "./routes/model-catalog";
 import { builtinTemplatesRoutes } from "./routes/builtin-templates";
+import { modelsV2Routes } from "./routes/models";
 import { morningBriefPreferenceRoutes } from "./routes/morning-brief-preference";
 import { proactiveSuggestionsRoutes } from "./routes/proactive-preferences";
 import { onboardingCompleteRoutes } from "./routes/onboarding-complete";
@@ -422,6 +423,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...browserAuthorizationRoutes,
   ...browserUserActionRoutes,
   ...modelCatalogRoutes,
+  ...modelsV2Routes,
   ...builtinTemplatesRoutes,
   ...runModelsRoutes,
   ...runPhaseTimingRoutes,

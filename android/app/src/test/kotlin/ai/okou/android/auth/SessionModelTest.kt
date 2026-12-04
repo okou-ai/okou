@@ -86,8 +86,6 @@ abstract class SessionModelTestFixture {
 
         override suspend fun usagePackCredits() = canonical.usagePackCredits()
 
-        override suspend fun defaultModelPreference() = canonical.defaultModelPreference()
-
         override suspend fun featureSwitches() = canonical.featureSwitches()
 
         override suspend fun updateDefaultModelPreference(

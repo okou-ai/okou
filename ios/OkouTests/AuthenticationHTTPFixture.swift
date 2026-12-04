@@ -44,12 +44,8 @@ final class AuthenticationHTTPFixture: Sendable {
       return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
     case ("GET", "/api/indicators"):
       return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
-    case ("GET", "/api/user-model-preference"):
-      return ChatHTTPResponse(body: "{}")
-    case ("GET", "/api/run-models"):
-      return runModelsResponse()
-    case ("GET", "/api/model-catalog"):
-      return modelCatalogResponse()
+    case ("GET", "/api/v2/models"):
+      return userModelsResponse()
     case ("POST", "/api/realtime/token"):
       // Exercise startup without authorizing a connection to the external realtime service.
       return ChatHTTPResponse(

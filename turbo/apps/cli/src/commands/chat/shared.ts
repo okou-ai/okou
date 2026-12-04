@@ -1,13 +1,12 @@
 import chalk from "chalk";
-import type { ModelCatalogResponse } from "@okouai/api-contracts/contracts/model-catalog";
+import type { V2ModelItem } from "@okouai/api-contracts/contracts/models";
 import {
   reasoningEffortSchema,
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import {
   AUTO_MODEL_LABEL,
-  getCatalogModelEfforts,
-  resolveCatalogModel,
+  getModelEfforts,
 } from "../../lib/domain/model-catalog-display";
 
 import { isUuid } from "../../lib/utils/uuid";
@@ -20,23 +19,19 @@ export function printChatUsageError(message: string, hint: string): never {
 }
 
 /**
- * Parse `--effort`. With a target model, the catalog routes of that model are
- * the authority for which efforts it accepts; Auto (null) uses the routes of
- * the model it runs.
+ * Parse `--effort`. With a target model, the server-narrowed efforts from
+ * `GET /api/v2/models` validate what that model accepts; Auto (null) accepts none.
  */
 export function parseChatEffort(
   value: string,
   target?: {
-    readonly catalog: ModelCatalogResponse;
+    readonly models: readonly V2ModelItem[];
     readonly model: string | null;
   },
 ): ReasoningEffort {
   const effort = reasoningEffortSchema.safeParse(value);
   const supported = target
-    ? getCatalogModelEfforts(
-        target.catalog,
-        target.model ?? resolveCatalogModel(target.catalog, null),
-      )
+    ? getModelEfforts(target.models, target.model)
     : undefined;
   if (!effort.success || (supported && !supported.includes(effort.data))) {
     if (target) {

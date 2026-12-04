@@ -3,19 +3,17 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.RecoveryBilling
-import ai.okou.android.api.generated.RecoveryCatalog
-import ai.okou.android.api.generated.RecoveryModelsModelsItemMemberEffectiveProviderType
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
+import ai.okou.android.api.generated.UserModelsModelsItem
+import ai.okou.android.api.generated.UserModelsModelsItemProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -30,7 +28,7 @@ data class FailureRecoveryData(
     val selection: RecoverySelection,
     val failure: AssistantFailure,
     val classification: FailureClassification,
-    val catalog: RecoveryCatalog? = null,
+    val models: List<UserModelsModelsItem>? = null,
     val account: RecoverySubscriptionsSubscriptionsItem? = null,
     val billing: RecoveryBilling? = null,
     val resetTimes: List<String> = emptyList(),
@@ -188,26 +186,16 @@ class AssistantRecoveryModel(
                 (failure is AssistantFailure.Run || selected.model == null)
         )
             return FailureRecoveryData(selected, failure, initial)
-        val (catalog, models) =
-            coroutineScope {
-                val catalog = async { service.recoveryCatalog() }
-                val models = async { service.recoveryModels() }
-                catalog.await() to models.await()
-            }
+        val userModels = service.userModels()
         requireCurrent(selected)
         val route =
             selected.model?.let { selectedModel ->
-                models.models
-                    .firstOrNull { it.model == selectedModel }
-                    ?.memberEffective
-                    ?.providerType
+                userModels.models.firstOrNull { it.id == selectedModel }?.provider
             }
         val personal =
             when (route) {
-                RecoveryModelsModelsItemMemberEffectiveProviderType.CODEX_OAUTH_TOKEN ->
-                    RecoveryFramework.Codex
-                RecoveryModelsModelsItemMemberEffectiveProviderType.CLAUDE_CODE_OAUTH_TOKEN ->
-                    RecoveryFramework.Claude
+                UserModelsModelsItemProvider.CODEX -> RecoveryFramework.Codex
+                UserModelsModelsItemProvider.CLAUDE -> RecoveryFramework.Claude
                 else -> null
             }
         val classification = classifyFailure(failure, personal)
@@ -221,15 +209,11 @@ class AssistantRecoveryModel(
                     it.isActive != false &&
                         !it.needsReconnect &&
                         (it.type == RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN &&
-                            route ==
-                                RecoveryModelsModelsItemMemberEffectiveProviderType
-                                    .CODEX_OAUTH_TOKEN ||
+                            route == UserModelsModelsItemProvider.CODEX ||
                             it.type ==
                                 RecoverySubscriptionsSubscriptionsItemType
                                     .CLAUDE_CODE_OAUTH_TOKEN &&
-                                route ==
-                                    RecoveryModelsModelsItemMemberEffectiveProviderType
-                                        .CLAUDE_CODE_OAUTH_TOKEN) &&
+                                route == UserModelsModelsItemProvider.CLAUDE) &&
                         when (it.framework) {
                             RecoverySubscriptionsSubscriptionsItemFramework.CODEX ->
                                 personal == RecoveryFramework.Codex
@@ -262,7 +246,7 @@ class AssistantRecoveryModel(
             selected,
             failure,
             classification,
-            catalog,
+            userModels.models,
             account,
             resetTimes = times,
         )

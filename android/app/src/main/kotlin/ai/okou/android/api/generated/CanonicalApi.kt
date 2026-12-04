@@ -335,16 +335,8 @@ internal interface CanonicalApi {
         @Body body: SaveThreadDraft,
     ): Response<Unit>
 
-    @GET("/api/model-catalog")
-    suspend fun `recoveryCatalog`(@Header("Authorization") token: String): Response<RecoveryCatalog>
-
-    @GET("/api/run-models")
-    suspend fun `recoveryModels`(@Header("Authorization") token: String): Response<RecoveryModels>
-
-    @GET("/api/user-model-preference")
-    suspend fun `defaultModelPreference`(
-        @Header("Authorization") token: String,
-    ): Response<DefaultModelPreference>
+    @GET("/api/v2/models")
+    suspend fun `userModels`(@Header("Authorization") token: String): Response<UserModels>
 
     @PUT("/api/user-model-preference")
     suspend fun `updateDefaultModelPreference`(

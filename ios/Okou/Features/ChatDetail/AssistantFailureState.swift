@@ -39,7 +39,7 @@ struct AssistantFailureState: Equatable {
   ) -> Self {
     let models = models ?? selection?.presentation
     let chosen = models?.selection ?? ChatModelSelection()
-    let route = models?.configuration?.row(for: chosen)?.memberEffective.providerType
+    let route = models?.configuration?.row(for: chosen)?.providerType
     let framework: ChatFailure.Framework? =
       route == PersonalSubscriptionType.codex.rawValue
       ? .codex

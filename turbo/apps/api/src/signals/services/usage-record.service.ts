@@ -36,6 +36,7 @@ import {
   MODEL_TOKEN_CATEGORIES,
   MODEL_TOKEN_USAGE_KINDS,
 } from "./model-token-categories";
+import { modelCatalog$ } from "./model-catalog.service";
 import { getOrgBillingPeriod$ } from "./org-billing-period.service";
 import {
   buildUsageBreakdowns,
@@ -349,7 +350,7 @@ function usageRecordBreakdownQuery(
 
 export const usageRecord$ = command(
   async (
-    { set },
+    { get, set },
     args: UsageRecordArgs,
     signal: AbortSignal,
   ): Promise<UsageRecordResponse> => {
@@ -415,7 +416,13 @@ export const usageRecord$ = command(
               asc(breakdownQuery.usageKind),
             );
     signal.throwIfAborted();
-    const breakdownByRow = buildUsageBreakdowns(breakdown);
+    const catalog = breakdown.some((row) => {
+      return row.kind === "model";
+    })
+      ? await get(modelCatalog$)
+      : undefined;
+    signal.throwIfAborted();
+    const breakdownByRow = buildUsageBreakdowns(breakdown, catalog);
     const [totals] = await db.select().from(usageRecordTotalsQuery(relations));
     signal.throwIfAborted();
     const total = totals?.total ?? 0;

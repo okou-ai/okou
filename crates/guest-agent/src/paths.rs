@@ -19,6 +19,14 @@ pub use api_contracts::generated::constants::runners::paths::{
 pub use guest_contracts::runtime_paths::{ensure_parent_dir, write_private};
 use std::path::{Path, PathBuf};
 
+/// File backing `agy`'s `standalone-oauth-token` item on Linux guests without a system keyring.
+pub(crate) const ANTIGRAVITY_CREDENTIAL_FILE: &str = "antigravity-oauth-token";
+
+/// Directory shared by Antigravity's native login, settings and conversations.
+pub(crate) fn antigravity_config_dir(home: impl AsRef<Path>) -> PathBuf {
+    home.as_ref().join(".gemini/antigravity-cli")
+}
+
 /// Immutable run-scoped guest paths derived from one runtime directory.
 #[derive(Clone, Debug)]
 pub struct GuestPaths {

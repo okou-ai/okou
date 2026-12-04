@@ -157,9 +157,18 @@ open class TestOkouApplication : OkouApplication() {
             override suspend fun usagePackCredits() =
                 (fixture ?: canonical.value).usagePackCredits()
 
-            override suspend fun defaultModelPreference() =
-                fixture?.defaultModelPreference()
-                    ?: ai.okou.android.api.generated.DefaultModelPreference(null, null, emptyMap())
+            override suspend fun userModels() =
+                if (recoveryService !is TestAssistantRecoveryService) recoveryService.userModels()
+                else
+                    fixture?.userModels()
+                        ?: ai.okou.android.api.generated.UserModels(
+                            ai.okou.android.api.generated.UserModelsPreference(
+                                null,
+                                null,
+                                emptyMap(),
+                            ),
+                            emptyList(),
+                        )
 
             override suspend fun updateDefaultModelPreference(
                 update: ai.okou.android.api.generated.UpdateDefaultModelPreference,

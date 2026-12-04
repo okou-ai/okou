@@ -12,6 +12,10 @@ import {
   zodEnumDriverValueDecoder,
 } from "../../lib/db-structured-result";
 import type { FinalizedUsageRelation } from "./finalized-usage-relation";
+import {
+  resolveUsageModelDisplayName,
+  type ModelCatalog,
+} from "./model-catalog.service";
 
 const REPORTING_KINDS = ["model", "image", "video", "connector"] as const;
 const usageRecordKindDecoder = zodEnumDriverValueDecoder(usageRecordKindSchema);
@@ -26,6 +30,7 @@ export interface UsageBreakdownSqlRow {
 
 interface ProviderAccumulator {
   readonly provider: string;
+  readonly displayName?: string;
   credits: number;
   readonly usageKinds: {
     readonly kind: string;
@@ -60,6 +65,7 @@ export function safeUsageIntegerSum(value: SQLWrapper) {
 
 export function buildUsageBreakdowns(
   rows: readonly UsageBreakdownSqlRow[],
+  catalog?: ModelCatalog,
 ): Map<string, UsageRecordKindBreakdown[]> {
   const byKey = new Map<
     string,
@@ -69,11 +75,19 @@ export function buildUsageBreakdowns(
   for (const row of rows) {
     const kinds = byKey.get(row.key) ?? new Map();
     const providers = kinds.get(row.kind) ?? new Map();
-    const provider = providers.get(row.provider) ?? {
-      provider: row.provider,
-      credits: 0,
-      usageKinds: [],
-    };
+    let provider = providers.get(row.provider);
+    if (!provider) {
+      const displayName =
+        row.kind === "model" && catalog
+          ? resolveUsageModelDisplayName(catalog, row.provider)
+          : undefined;
+      provider = {
+        provider: row.provider,
+        ...(displayName !== undefined ? { displayName } : {}),
+        credits: 0,
+        usageKinds: [],
+      };
+    }
     provider.credits += row.credits;
     provider.usageKinds.push({
       kind: row.usageKind,

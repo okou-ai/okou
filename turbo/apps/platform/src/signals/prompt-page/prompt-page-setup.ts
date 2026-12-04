@@ -3,12 +3,12 @@ import {
   createMarketingHandoffDraft$,
   finishMarketingHandoff$,
 } from "./marketing-handoff.ts";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
 import {
   builtinTemplateCatalog$,
   type BuiltinTemplateCatalog,
 } from "../external/builtin-template-catalog.ts";
-import { modelCatalog$ } from "../external/model-catalog.ts";
 import type { MarketingHandoffManifest } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import { i18n } from "../../i18n/index.ts";
@@ -160,6 +160,22 @@ function promptRequestContent(
  * workspace already exists: consume the prompt exactly like the
  * onboarding "Try It" action and route into the new optimistic chat thread.
  */
+function promptModelSelectionFromParam(
+  requestedModel: string | null | undefined,
+): {
+  selectedModel: string | null;
+  modelSettings: Record<string, never>;
+} | null {
+  const normalized = requestedModel?.trim();
+  if (!normalized) {
+    return null;
+  }
+  return {
+    selectedModel: isAutoSelectedModel(normalized) ? null : normalized,
+    modelSettings: {},
+  };
+}
+
 export const setupPromptPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     set(
@@ -204,9 +220,7 @@ export const setupPromptPage$ = command(
       return;
     }
 
-    const catalog = await get(modelCatalog$);
-    signal.throwIfAborted();
-    const resolvedRequestedModel = catalog.resolve(requestedModel);
+    const modelSelection = promptModelSelectionFromParam(requestedModel);
 
     const cleaned = new URLSearchParams(params);
     cleaned.delete("prompt");
@@ -239,9 +253,7 @@ export const setupPromptPage$ = command(
               },
             }
           : {}),
-        modelSelection: resolvedRequestedModel
-          ? { selectedModel: resolvedRequestedModel, modelSettings: {} }
-          : null,
+        modelSelection,
         generationTemplate: resolvedGenerationTemplate?.template,
         generationTemplateTitleSnapshot:
           resolvedGenerationTemplate?.titleSnapshot,

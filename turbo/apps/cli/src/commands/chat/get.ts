@@ -2,8 +2,8 @@ import chalk from "chalk";
 import { Command } from "commander";
 
 import { getChatThread } from "../../lib/api/domains/chat";
-import { getModelCatalog } from "../../lib/api/domains/model-catalog";
-import { formatCatalogThreadModel } from "../../lib/domain/model-catalog-display";
+import { listV2Models } from "../../lib/api/domains/run-models";
+import { formatThreadModel } from "../../lib/domain/model-catalog-display";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import { resolveChatThreadId } from "./shared";
@@ -68,10 +68,10 @@ Notes:
       console.log(chalk.dim(`  Thread: ${thread.id}`));
       console.log(chalk.cyan(`  URL:    [Open chat](${url})`));
       console.log(chalk.dim(`  Title:  ${thread.title ?? "(untitled)"}`));
-      const catalog = await getModelCatalog();
+      const { models } = await listV2Models();
       console.log(
         chalk.dim(
-          `  Model:  ${formatCatalogThreadModel(catalog, thread.selectedModel, thread.modelSettings)}`,
+          `  Model:  ${formatThreadModel(models, thread.selectedModel, thread.modelSettings)}`,
         ),
       );
     }),

@@ -38,11 +38,8 @@ public actor ChatCommands {
         model: modelSelection.model, serviceTier: modelSelection.serviceTier,
         reasoningEffort: reasoningEffort)
     } else {
-      async let preference: ModelPreference = client.request("/api/user-model-preference")
-      async let models: AvailableRunModels = client.request("/api/run-models")
-      async let catalog: ModelCatalog = client.request("/api/model-catalog")
-      selection = try await resolveThreadModelSelection(
-        preference: preference, availableModels: models, catalog: catalog)
+      let userModels: UserModelsResponse = try await client.request("/api/v2/models")
+      selection = resolveThreadModelSelection(userModels: userModels)
     }
     let body = CreateThreadBody(
       clientThreadId: clientThreadID,

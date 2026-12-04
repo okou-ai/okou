@@ -1,4 +1,4 @@
-import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorCatalogConnectItem } from "../../../mocks/handlers/api-connectors.ts";
 import { expect, test } from "vitest";
@@ -12,6 +12,7 @@ import {
 import { billingRedeemCodeContract } from "@okouai/api-contracts/contracts/billing";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import { buildMockV2ModelsResponse } from "../../../mocks/handlers/api-models.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
@@ -184,7 +185,7 @@ test.each([
       });
       return respond(200, { needsOnboarding: false, onboardingComplete: true });
     });
-    context.mocks.api(userModelPreferenceContract.get, async ({ respond }) => {
+    context.mocks.api(modelsV2Contract.list, async ({ respond }) => {
       if (completed) {
         if (!held.settled()) {
           held.resolve();
@@ -192,11 +193,14 @@ test.each([
         await release.promise;
       }
       return respond(200, {
-        selectedModel: null,
-        serviceTier: null,
-        modelSettings: {},
-        selectedImageModel: null,
-        updatedAt: null,
+        ...buildMockV2ModelsResponse(),
+        preference: {
+          selectedModel: null,
+          serviceTier: null,
+          modelSettings: {},
+          selectedImageModel: null,
+          updatedAt: null,
+        },
       });
     });
     const sent = receiveFirstChat(context);

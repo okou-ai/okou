@@ -34,12 +34,23 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
         api.commandResponse = { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             when {
-                path == "/api/model-catalog" -> read(catalog)
-                path == "/api/billing/status" -> read(billing)
-                path == "/api/run-models" ->
+                path == "/api/v2/models" -> {
+                    val v2Provider =
+                        when (provider) {
+                            "codex-oauth-token" -> "codex"
+                            "claude-code-oauth-token" -> "claude"
+                            "antigravity" -> "antigravity"
+                            else -> "built-in"
+                        }
+                    val modelItem =
+                        model?.let {
+                            """{"id":"$it","name":"Recovery model","provider":"$v2Provider"}"""
+                        } ?: """{"id":"auto","name":"Auto","provider":"built-in"}"""
                     read(
-                        """{"models":[{"model":${model?.let { JsonPrimitive(it) } ?: JsonNull},"modelLabel":"Recovery model","modelProviderId":null,"memberEffective":{"providerType":"$provider","runtimeProviderType":null,"credentialScope":"member","availability":"available","accountSelection":"not_applicable"}}]}""",
+                        """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[$modelItem]}""",
                     )
+                }
+                path == "/api/billing/status" -> read(billing)
                 path == "/api/me/3rd-party-subscriptions" ->
                     read(
                         """{"subscriptions":[{"id":"$account","type":"codex-oauth-token","framework":"codex","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":"fixture@example.test","subscriptionResetCredits":$credits,"subscriptionUsage":{"fiveHour":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-18T00:00:00.000Z","windowSeconds":18000},"weekly":null},"needsReconnect":false,"lastRefreshErrorCode":null}]}""",
@@ -87,8 +98,6 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
 
     companion object {
         const val FAILURE = "ffffffff-ffff-4fff-8fff-ffffffffffff"
-        val catalog =
-            """{"models":[{"model":"gpt-recovery","displayName":"Recovery model","sortOrder":1,"replacedBy":null,"resolvedModel":"gpt-recovery","builtInOnRestrictedPlans":false,"piRouteClass":null}],"routes":[],"systemDefaultModel":"gpt-recovery"}"""
         val billing =
             """{"tier":"free","status":"active","canBuyConcurrency":false,"concurrencyPurchaseReviewAvailable":false,"canBuyCredits":false,"showUsagePack":false,"autoRechargeAllowed":false,"restrictedBuiltInModels":true,"workflowWebhookAutomationAllowed":false,"credits":0,"onboardingPaymentPending":false,"subscriptionStatus":null,"currentPeriodEnd":null,"cancelAtPeriodEnd":false,"scheduledChange":null,"canRestorePlan":false,"hasSubscription":false,"autoRecharge":{"enabled":false,"threshold":null,"amount":null},"creditExpiry":{"expiringNextCycle":0,"nextExpiryDate":null},"creditBreakdown":[],"creditGrants":[],"concurrencyLimit":1,"concurrencySubscriptions":[]}"""
 

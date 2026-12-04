@@ -2,10 +2,10 @@ import chalk from "chalk";
 import { Command } from "commander";
 
 import { createChatThread, getChatThread } from "../../lib/api/domains/chat";
-import { getModelCatalog } from "../../lib/api/domains/model-catalog";
+import { listV2Models } from "../../lib/api/domains/run-models";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import {
-  formatCatalogThreadModel,
+  formatThreadModel,
   parseModelSelectionArgument,
 } from "../../lib/domain/model-catalog-display";
 import { isUuid } from "../../lib/utils/uuid";
@@ -76,7 +76,7 @@ Model, effort and priority use your existing preferences unless specified.
               options.effort,
               model === undefined
                 ? undefined
-                : { catalog: await getModelCatalog(), model },
+                : { models: (await listV2Models()).models, model },
             );
       let thread;
       try {
@@ -118,13 +118,13 @@ Model, effort and priority use your existing preferences unless specified.
       console.log(chalk.green("✓ Chat thread created"));
       console.log(chalk.dim(`  Thread: ${thread.threadId}`));
       console.log(chalk.dim(`  Title:  ${title}`));
-      const [metadata, catalog] = await Promise.all([
+      const [metadata, { models }] = await Promise.all([
         getChatThread({ threadId: thread.threadId }),
-        getModelCatalog(),
+        listV2Models(),
       ]);
       console.log(
         chalk.dim(
-          `  Model:  ${formatCatalogThreadModel(catalog, metadata.selectedModel, metadata.modelSettings)}`,
+          `  Model:  ${formatThreadModel(models, metadata.selectedModel, metadata.modelSettings)}`,
         ),
       );
       const priority =

@@ -1131,6 +1131,14 @@ export const activatePersonalModelProviderAccount$ = command(
     | ReturnType<typeof conflict>
   > => {
     const db = set(writeDb$);
+    const eligibleAccount = and(
+      exactConnectedPersonalAccountCondition(args),
+      inArray(modelProviderAccounts.type, [
+        CODEX_TYPE,
+        CLAUDE_CODE_TYPE,
+        ANTIGRAVITY_TYPE,
+      ]),
+    );
     const target = db.$with("activation_target").as(
       db
         .select({
@@ -1142,12 +1150,7 @@ export const activatePersonalModelProviderAccount$ = command(
           modelProviders,
           eq(modelProviderAccounts.modelProviderId, modelProviders.id),
         )
-        .where(
-          and(
-            exactConnectedPersonalAccountCondition(args),
-            inArray(modelProviderAccounts.type, [CODEX_TYPE, CLAUDE_CODE_TYPE]),
-          ),
-        ),
+        .where(eligibleAccount),
     );
     const siblings = and(
       inArray(
@@ -1173,8 +1176,7 @@ export const activatePersonalModelProviderAccount$ = command(
         .set({ isActive: true, updatedAt: changedAt })
         .where(
           and(
-            exactConnectedPersonalAccountCondition(args),
-            inArray(modelProviderAccounts.type, [CODEX_TYPE, CLAUDE_CODE_TYPE]),
+            eligibleAccount,
             inArray(
               modelProviderAccounts.modelProviderId,
               db.select({ id: target.modelProviderId }).from(target),

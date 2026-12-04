@@ -1,7 +1,6 @@
 import { pushSubscriptionsContract } from "@okouai/api-contracts/contracts/push-subscriptions";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
-import { mockAutoRunModel } from "../../../mocks/handlers/api-run-models.ts";
-import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -57,9 +56,15 @@ test("chat-run-composer-004 submits the full launch board with the Auto message"
       submitted.resolve(body.userMessage);
     },
   });
-  context.mocks.api(runModelsMainContract.list, ({ respond }) => {
+  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
     return respond(200, {
-      models: [{ ...mockAutoRunModel(), model: AUTO_SELECTED_MODEL }],
+      preference: {
+        selectedModel: null,
+        serviceTier: null,
+        modelSettings: {},
+        selectedImageModel: null,
+      },
+      models: [{ id: AUTO_SELECTED_MODEL, name: "Auto", provider: "built-in" }],
     });
   });
   const file = new File([new Uint8Array(12_000_000)], "launch-board.png", {

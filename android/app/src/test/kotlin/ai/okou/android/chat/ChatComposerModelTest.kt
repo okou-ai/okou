@@ -1260,11 +1260,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
                 defaultEffort = ModelEffort.MEDIUM,
                 fastMultiplier = null,
             )
-        val options =
-            DefaultModelOptions(
-                listOf(choice),
-                mapOf("current-model" to "current-model", "retired-model" to "current-model"),
-            )
+        val options = DefaultModelOptions(listOf(choice))
         val confirmed =
             DefaultModelPreference(
                 selectedModel = "current-model",
