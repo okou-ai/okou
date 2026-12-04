@@ -1,7 +1,7 @@
 import type { UserMessageDocument, UserMessagePart } from "./chat-threads";
 import { isImageModelId, type ImageModelId } from "./image-models";
 
-const PREFIX = "Okou image model v1: ";
+const PREFIX = "Okou image model: ";
 
 // Use the existing agent-only context part so older chat readers can read the message.
 export function imageModelContextPart(
