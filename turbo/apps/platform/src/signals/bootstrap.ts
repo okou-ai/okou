@@ -55,10 +55,8 @@ import { setupWorkflowDetailPage$ } from "./workflows-page/workflow-detail-page-
 import { setupWorksPage$ } from "./works-page/works-page-setup.ts";
 import { setupHomeChatPage$ } from "./okou-page/home-chat-page-setup.ts";
 import { setupProjectPage$ } from "./projects/project-page-setup.ts";
-import {
-  hydrateProjects$,
-  revealCurrentThreadProject$,
-} from "./projects/projects.ts";
+import { restoreProjectExpansion$ } from "./projects/project-expansion.ts";
+import { revealCurrentThreadProject$ } from "./projects/projects.ts";
 import { setupChatPage$ } from "./chat-page/chat-page-setup.ts";
 import { clearChatThreadPanes$ } from "./chat-page/chat-thread-panes.ts";
 import { setupPromptPage$ } from "./prompt-page/prompt-page-setup.ts";
@@ -169,11 +167,12 @@ function setupSettingsParamAfterStableRoute(
   return command(async ({ get, set }, signal: AbortSignal) => {
     set(resetProjectUi$);
     const initialPathname = get(pathname$);
-    const hydrateSidebar = get(activeRoute$) !== "project";
-    // Sidebar freshness must not wait for a thread's draft or transcript.
+    const restoreExpansion = get(activeRoute$) !== "project";
+    // Sidebar expansion state must restore before revealing the active chat's
+    // Project, without re-fetching Projects on route setup.
     await Promise.all([
       set(setupPage, signal),
-      hydrateSidebar ? set(hydrateProjects$, signal) : undefined,
+      restoreExpansion ? set(restoreProjectExpansion$, signal) : undefined,
     ]);
     signal.throwIfAborted();
     if (get(pathname$) !== initialPathname) {
