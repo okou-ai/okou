@@ -603,11 +603,9 @@ function editorDocToDraftDocument(
  */
 export function createEditorDocumentSnapshot(
   document: ProseMirrorNode,
-  additionalInfoParts: readonly Extract<
-    UserMessagePart,
-    { type: "additional_info" }
-  >[] = [],
+  additionalInfo?: string,
   defaultVoiceClipIds?: readonly string[],
+  promptContext?: Extract<UserMessagePart, { type: "additional_info" }>,
 ): EditorDocumentSnapshot {
   const toDraft = (
     context: EditorDocumentContext = {},
@@ -617,13 +615,19 @@ export function createEditorDocumentSnapshot(
       ...context,
       ...(voiceClipIds ? { voiceClipIds } : {}),
     });
-    if (!draft || additionalInfoParts.length === 0) {
+    if (!draft || (!additionalInfo && !promptContext)) {
       return draft;
     }
     return {
       userMessage: withoutPresentationPreferenceContext({
         ...draft.userMessage,
-        parts: [...additionalInfoParts, ...draft.userMessage.parts],
+        parts: [
+          ...(promptContext ? [promptContext] : []),
+          ...(additionalInfo
+            ? [{ type: "additional_info" as const, text: additionalInfo }]
+            : []),
+          ...draft.userMessage.parts,
+        ],
       }),
     };
   };

@@ -427,38 +427,6 @@ describe("POST /api/image-io/generate", () => {
     });
   });
 
-  it("uses the composer selection in both the run prompt and image provider request", async () => {
-    const fixture = await createImageRun("gpt-image-2", 0, {
-      requestedImageModel: "ideogram/v4",
-    });
-    expect(fixture.execution.appendSystemPrompt).toContain(
-      "Built-in image generation uses `ideogram-4` for this run.",
-    );
-
-    await fixture.run(async () => {
-      let ideogramCalls = 0;
-      server.use(
-        http.post(FAL_IDEOGRAM_4_URL, () => {
-          ideogramCalls += 1;
-          return HttpResponse.json(falQueueHandle("composer-image"));
-        }),
-      );
-      const response = await fixture.request(
-        createImageIoTestApp(),
-        "/api/image-io/generate",
-        {
-          method: "POST",
-          headers: { authorization: `Bearer ${fixture.token}` },
-          body: JSON.stringify({
-            prompt: "Use the run's selected image model",
-          }),
-        },
-      );
-      expect(response.status).toBe(202);
-      expect(ideogramCalls).toBe(1);
-    });
-  });
-
   it("uses the current member model for a direct request from an image-disabled Run", async () => {
     const fixture = await createImageRun("fal-ai/flux-pro/v1.1", 0, {
       imageGenerationDisabled: true,

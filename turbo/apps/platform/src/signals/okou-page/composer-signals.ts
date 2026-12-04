@@ -21,7 +21,6 @@ import type {
   UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
-import type { ImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import {
   checkPaidToolForCreation$,
   templatePaidTool,
@@ -1004,16 +1003,11 @@ function createComposerPrimaryActionSignals(args: {
   return { actionsByInput$, inputState$, primaryAction$ } as const;
 }
 
-/**
- * Keep the model selection separate from the combined task guidance.
- */
-function composerAdditionalInfoParts(
+function composerAdditionalInfo(
   callerAdditionalInfo: string | undefined,
   mode: ComposerCreateMode | null,
   taskSelection: ComposerTaskSelection,
-  imageModel: ImageModelId | undefined,
-) {
-  const parts = imageModel ? [imageModelContextPart(imageModel)] : [];
+): string | undefined {
   const text = [
     callerAdditionalInfo,
     buildComposerAdditionalInfo(
@@ -1028,10 +1022,7 @@ function composerAdditionalInfoParts(
       return block !== undefined && block.length > 0;
     })
     .join("\n\n");
-  if (text.length > 0) {
-    parts.push({ type: "additional_info", text });
-  }
-  return parts;
+  return text || undefined;
 }
 
 function createReadComposerTaskSelection(
@@ -1158,20 +1149,20 @@ function createSubmitCurrentInput({
           ? await get(composerImageModelForRun$)
           : undefined;
       signal.throwIfAborted();
-      const additionalInfoParts = composerAdditionalInfoParts(
+      const additionalInfo = composerAdditionalInfo(
         callerAdditionalInfo,
         mode,
         taskSelection,
-        imageModel,
       );
       const editorDocument =
-        additionalInfoParts.length > 0 || voiceClipIds.length > 0
+        additionalInfo || imageModel || voiceClipIds.length > 0
           ? createEditorDocumentSnapshot(
               workflowComposer.editor.schema.nodeFromJSON(
                 submission.editorDocument.toEditorDocument(),
               ),
-              additionalInfoParts,
+              additionalInfo,
               voiceClipIds,
+              imageModel ? imageModelContextPart(imageModel) : undefined,
             )
           : submission.editorDocument;
       const nextSubmission: ComposerSubmission = {

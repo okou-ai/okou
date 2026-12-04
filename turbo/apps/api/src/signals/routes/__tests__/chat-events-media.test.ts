@@ -1,12 +1,18 @@
 import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { mockEnv } from "../../../lib/env";
+import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import type { ApiTestUser } from "./helpers/api-bdd";
-import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import {
+  createChatEventsFixture,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { createImageIoTestApp, tokenRequest } from "./helpers/public-image-run";
 
 const context = testContext();
 const {
@@ -101,7 +107,7 @@ describe("CHAT-02: run image model through public prompts", () => {
     await cancelChatRun(actor, picked.runId);
   }, 90_000);
 
-  it("keeps a queued image model choice when the member preference changes", async () => {
+  it("uses a queued image model choice in the run prompt and provider request", async () => {
     const { actor } = await entitledNativeChatActor();
     if (!actor.orgId) {
       throw new Error("An image model selection requires a workspace");
@@ -129,9 +135,30 @@ describe("CHAT-02: run image model through public prompts", () => {
     await cancelChatRun(actor, blocker.runId);
     await flushWaitUntilForTest();
     const picked = await waiting.launchedRun();
-    expect(
-      (await api.executionInput(picked.runId)).appendSystemPrompt,
-    ).toContain("Built-in image generation uses `ideogram-4` for this run.");
+    const execution = await api.executionInput(picked.runId);
+    expect(execution.appendSystemPrompt).toContain(
+      "Built-in image generation uses `ideogram-4` for this run.",
+    );
+    let ideogramCalls = 0;
+    server.use(
+      http.post("https://queue.fal.run/ideogram/v4", () => {
+        ideogramCalls += 1;
+        return new HttpResponse(null, { status: 429 });
+      }),
+    );
+    context.mocks.ably.createTokenRequest.mockResolvedValue(tokenRequest);
+    const response = await createImageIoTestApp(context).request(
+      "/api/image-io/generate",
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+        },
+        body: JSON.stringify({ prompt: text }),
+      },
+    );
+    expect(response.status).toBe(502);
+    expect(ideogramCalls).toBe(1);
     await cancelChatRun(actor, picked.runId);
   }, 90_000);
 });
