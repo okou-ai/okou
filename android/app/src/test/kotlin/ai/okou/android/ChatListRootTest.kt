@@ -910,6 +910,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         project.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val header = project.getUnclippedBoundsInRoot()
         val collapsedTop = followingChat.getUnclippedBoundsInRoot().top
+        assertEquals(8.dp, collapsedTop - header.bottom)
         compose.mainClock.autoAdvance = false
         try {
             fun toggle(key: Key, newAction: SemanticsPropertyKey<*>) {
@@ -934,6 +935,8 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             )
 
             val child = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").getUnclippedBoundsInRoot()
+            assertEquals(header.bottom, child.top)
+            assertEquals(8.dp, expandedTop - child.bottom)
             assertEquals(24f, (child.left - header.left).value, 1f)
             assertEquals(56f, (child.bottom - child.top).value, 1f)
 
@@ -1324,10 +1327,10 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             val projectInset = projectChat.fetchSemanticsNode().boundsInRoot.left
             compose.onNodeWithText("Research").assertDoesNotExist()
 
-            // The header will replace 160 rows, taking the anchor outside Compose's key window.
-            list.performScrollToIndex(165)
+            // The header will replace 160 rows and add a gap ahead of the anchored outside chat.
+            list.performScrollToIndex(161)
             list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 12f) }
-            val anchor = compose.onNodeWithText("Startup chat 185")
+            val anchor = compose.onNodeWithText("Startup chat 190")
             anchor.assertIsDisplayed()
             val anchorBounds = anchor.getUnclippedBoundsInRoot()
             assertTrue(projectInset > anchor.fetchSemanticsNode().boundsInRoot.left)
