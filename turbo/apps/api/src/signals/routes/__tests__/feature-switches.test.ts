@@ -26,7 +26,7 @@ function client() {
 }
 
 describe("/api/feature-switches", () => {
-  it("makes gift redemption and usage pack codes available in a new workspace", async () => {
+  it("advertises workspace-bound redemption to already-open gift pages", async () => {
     createRouteMocks(context).clerk.session(
       `user_${randomUUID()}`,
       `org_${randomUUID()}`,
@@ -38,7 +38,6 @@ describe("/api/feature-switches", () => {
     );
     expect(response.body.effectiveSwitches).toMatchObject({
       giftRedemptionPage: true,
-      usagePackGiftCodes: true,
     });
   });
 
@@ -402,6 +401,7 @@ describe("/api/feature-switches", () => {
       expect(Object.keys(updated.body.effectiveSwitches).sort()).toStrictEqual(
         [
           ...Object.values(FeatureSwitchKey),
+          "giftRedemptionPage",
           "hostedSiteCustomDomains",
           "batchConnectorPermissions",
           "memberConnectorAccountAccess",

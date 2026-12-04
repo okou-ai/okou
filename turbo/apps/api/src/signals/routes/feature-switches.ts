@@ -46,6 +46,9 @@ function featureSwitchResponseBody(params: {
         userId: params.userId,
         overrides: switches,
       }),
+      // Already-open gift pages check this field before submitting a code.
+      // Remove once those unversioned clients and their rollback builds retire.
+      giftRedemptionPage: true,
       // Installed CLI builds require this field before calling the domain API.
       // Remove after those Runner builds drain and leave the rollback window.
       hostedSiteCustomDomains: true,
