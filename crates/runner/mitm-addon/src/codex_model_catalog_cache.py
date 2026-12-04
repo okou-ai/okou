@@ -98,6 +98,7 @@ import codex_model_catalog_validation as catalog_validation
 import content_encoding
 import flow_metadata
 import http_header_syntax
+import response_streaming
 import stream_capture
 from runtime_url_parsing import split_runtime_url
 from thread_pool import start_thread_pool
@@ -132,7 +133,6 @@ _MAX_MODELS_ETAG_VALUE_BYTES = 8 * 1024
 _MAX_TELEMETRY_MILLISECONDS = 2_147_483_647
 _HTTP_STATUS_SWITCHING_PROTOCOLS = 101
 _HTTP_STATUS_OK = 200
-_HTTP_STATUS_BAD_GATEWAY = 502
 _FLOW_STATE = "_codex_model_catalog_cache_state"
 _FLOW_TELEMETRY = "_codex_model_catalog_cache_telemetry"
 _PREFETCH_REQUEST = "_codex_model_catalog_prefetch_request"
@@ -670,21 +670,12 @@ def _bypass_response(
     _release_flow_capacity(state)
 
 
-def _discard_upstream_response_body(_chunk: bytes) -> bytes:
-    return b""
-
-
 def _reject_encoded_response(
     flow: http.HTTPFlow,
     state: _FlowState,
 ) -> None:
     _bypass_response(flow, state, "response_encoding")
-    flow.response = http.Response.make(
-        _HTTP_STATUS_BAD_GATEWAY,
-        b"",
-        {"Content-Type": "text/plain"},
-    )
-    flow.response.stream = _discard_upstream_response_body
+    response_streaming.reject_uninspectable_response(flow)
 
 
 def handle_response_headers(flow: http.HTTPFlow) -> bool:

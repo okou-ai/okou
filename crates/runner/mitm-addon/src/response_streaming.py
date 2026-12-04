@@ -595,7 +595,8 @@ def _discard_uninspectable_response_body(_chunk: bytes) -> bytes:
     return b""
 
 
-def _reject_uninspectable_response(flow: http.HTTPFlow) -> None:
+def reject_uninspectable_response(flow: http.HTTPFlow) -> None:
+    """Replace the response with an empty 502 and discard the upstream body."""
     flow.response = http.Response.make(
         _HTTP_STATUS_BAD_GATEWAY,
         b"",
@@ -627,7 +628,7 @@ def configure_response_stream(
     if setup.rejection_reason is not None:
         upstream_status_code = flow.response.status_code
         # Diagnostics must not prevent rejection.
-        _reject_uninspectable_response(flow)
+        reject_uninspectable_response(flow)
         _log_response_encoding_fail_closed(flow, upstream_status_code, setup.rejection_reason)
         return
 
