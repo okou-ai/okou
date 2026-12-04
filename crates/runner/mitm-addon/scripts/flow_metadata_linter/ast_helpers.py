@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 
 _STATIC_ITERABLE_WRAPPER_CALLS = {
     "frozenset",
@@ -402,18 +403,24 @@ def _static_mapping_key_outcomes(node: ast.AST, *, include_all: bool) -> _Static
         return _merge_static_alternatives(
             [_static_mapping_key_outcomes(value, include_all=include_all) for value in branches]
         )
-    if isinstance(node, ast.Dict):
-        if include_all:
-            return _static_dict_display_key_outcomes(node)
-        return _static_dict_display_first_key_outcomes(node)
     if isinstance(node, ast.DictComp):
         return _static_outcomes((node.key,), may_be_empty=True)
-    if not isinstance(node, ast.Call):
+    if isinstance(node, ast.Call):
+        return _static_mapping_call_outcomes(node, include_all=include_all)
+    if not isinstance(node, ast.Dict):
         return _static_outcomes((), may_be_empty=True)
-    return _static_mapping_call_outcomes(node, include_all=include_all)
+    if include_all:
+        result: list[ast.AST] = []
+        may_be_empty = True
+        for key, value in zip(node.keys, node.values, strict=True):
+            if key is None:
+                projected = _static_mapping_key_outcomes(value, include_all=True)
+            else:
+                projected = _static_outcomes((key,), may_be_empty=False)
+            result.extend(projected.nodes)
+            may_be_empty = may_be_empty and projected.may_be_empty
+        return _static_outcomes(result, may_be_empty=may_be_empty)
 
-
-def _static_dict_display_first_key_outcomes(node: ast.Dict) -> _StaticIterableOutcomes:
     outcomes: list[ast.AST | None] = [None]
     for key, value in zip(node.keys, node.values, strict=True):
         if not any(outcome is None for outcome in outcomes):
@@ -424,19 +431,6 @@ def _static_dict_display_first_key_outcomes(node: ast.Dict) -> _StaticIterableOu
             key_outcomes = (key,)
         outcomes = _continue_ordered_outcomes(outcomes, key_outcomes)
     return _StaticIterableOutcomes(tuple(outcomes))
-
-
-def _static_dict_display_key_outcomes(node: ast.Dict) -> _StaticIterableOutcomes:
-    result: list[ast.AST] = []
-    may_be_empty = True
-    for key, value in zip(node.keys, node.values, strict=True):
-        if key is None:
-            outcomes = _static_mapping_key_outcomes(value, include_all=True)
-        else:
-            outcomes = _static_outcomes((key,), may_be_empty=False)
-        result.extend(outcomes.nodes)
-        may_be_empty = may_be_empty and outcomes.may_be_empty
-    return _static_outcomes(result, may_be_empty=may_be_empty)
 
 
 def _static_mapping_call_outcomes(node: ast.Call, *, include_all: bool) -> _StaticIterableOutcomes:
@@ -462,9 +456,10 @@ def _static_fromkeys_outcomes(node: ast.Call, *, include_all: bool) -> _StaticIt
 def _static_unbound_mapping_outcomes(
     node: ast.Call, *, include_all: bool
 ) -> _StaticIterableOutcomes:
+    # Keep projection from adding a Python frame for each nested mapping call.
     return _static_projected_first_argument_outcomes(
         node.args,
-        lambda argument: _static_mapping_key_outcomes(argument, include_all=include_all),
+        partial(_static_mapping_key_outcomes, include_all=include_all),
     )
 
 
