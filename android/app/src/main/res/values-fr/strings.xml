@@ -64,7 +64,6 @@
     <string name="instructions_draft_clear_failed">Impossible d’effacer le brouillon local.</string>
     <string name="instructions_save_rejected">Impossible d’enregistrer. Vos modifications sont conservées.</string>
     <string name="instructions_invalid">Le texte contient un caractère non pris en charge.</string>
-    <string name="instructions_checking">Vérification du résultat de l’enregistrement…</string>
     <string name="instructions_save">Enregistrer</string>
     <string name="instructions_discard">Abandonner les modifications</string>
     <string name="composer_new">Nouvelle discussion</string>

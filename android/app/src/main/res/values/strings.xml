@@ -65,7 +65,6 @@
     <string name="instructions_draft_clear_failed">Couldn’t clear the local draft.</string>
     <string name="instructions_save_rejected">Couldn’t save. Your changes are kept.</string>
     <string name="instructions_invalid">The text contains an unsupported character.</string>
-    <string name="instructions_checking">Checking the save result…</string>
     <string name="instructions_save">Save</string>
     <string name="instructions_discard">Discard changes</string>
     <string name="composer_new">New chat</string>

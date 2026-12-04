@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -36,7 +35,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -173,7 +171,6 @@ private fun ToolSwitch(
         onCheckedChange =
             if (actionsEnabled && state.enabled(id) != null) ({ model?.toggle(id, it) }) else null,
     )
-    if (id in state.savingTools) LinearProgressIndicator(Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -186,15 +183,11 @@ private fun ImageModelPicker(
     generationFocus: FocusRequester,
 ) {
     val title = stringResource(R.string.settings_tool_image_model)
-    val selectedModel = state.displayedImage
+    val imageEnabled = state.enabled(imageGenerationTool) == true
+    val selectedModel = if (imageEnabled) state.displayedImage else state.confirmedImage
     val selected = imageToolOptions.firstOrNull { it.id == selectedModel }
     val value = selected?.title ?: selectedModel
-    val imageEnabled = state.enabled(imageGenerationTool) == true
-    val enabled =
-        actionsEnabled &&
-            selectedModel != null &&
-            imageEnabled &&
-            imageGenerationTool !in state.savingTools
+    val enabled = actionsEnabled && selectedModel != null && imageEnabled
     Box {
         if (!enabled) {
             SettingsRow(
@@ -251,14 +244,6 @@ private fun ImageModelPicker(
                     },
                 )
             }
-        }
-        if (state.pendingImage != null) {
-            val saving = stringResource(R.string.settings_saving)
-            LinearProgressIndicator(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().semantics {
-                    contentDescription = saving
-                },
-            )
         }
     }
     if (state.imageUnavailable && imageEnabled)

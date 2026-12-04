@@ -38,6 +38,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -573,11 +574,16 @@ class DefaultModelSettingTest {
                 assertEquals(listTop, auto.getUnclippedBoundsInRoot().top)
                 claude.assertIsEnabled().performClick().assertIsSelected()
                 assertTrue(fixture.writes.isEmpty())
+                compose.onNodeWithText("Saving…").assertDoesNotExist()
+                val panel = compose.onNodeWithTag("model-picker")
+                val pendingBounds = panel.getUnclippedBoundsInRoot()
                 compose.runOnIdle { pendingSave.complete(Unit) }
                 compose.waitUntil(10_000) {
                     compose.runOnIdle { model.state.value.pending == null }
                 }
                 assertEquals(1, fixture.writes.size)
+                claude.assertIsSelected()
+                assertEquals(pendingBounds, panel.getUnclippedBoundsInRoot())
             }
         } finally {
             scope.cancel()

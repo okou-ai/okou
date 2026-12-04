@@ -3,16 +3,10 @@ package ai.okou.android.settings
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import android.graphics.Insets
-import android.view.View
 import android.view.WindowInsets as PlatformInsets
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -20,11 +14,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
@@ -36,18 +32,8 @@ class ModelPickerSheetGestureTest {
         val open = mutableStateOf(true)
         val choices =
             List(40) { DefaultModelChoice("model-$it", "Model $it", true, emptyList(), null, null) }
-        lateinit var activityView: View
-        lateinit var dialogView: View
-        var activityTop = 0
-        var dialogTop = 0
         compose.setContent {
             OkouTheme(false) {
-                val host = LocalView.current
-                val hostTop = WindowInsets.safeDrawing.getTop(LocalDensity.current)
-                SideEffect {
-                    activityView = host
-                    activityTop = hostTop
-                }
                 if (open.value) {
                     ModelPickerSheet(
                         title = "Model",
@@ -59,14 +45,7 @@ class ModelPickerSheetGestureTest {
                         selectEffort = {},
                         selectFast = {},
                         dismiss = { open.value = false },
-                    ) {
-                        val view = LocalView.current
-                        val top = WindowInsets.safeDrawing.getTop(LocalDensity.current)
-                        SideEffect {
-                            dialogView = view
-                            dialogTop = top
-                        }
-                    }
+                    )
                 }
             }
         }
@@ -79,15 +58,14 @@ class ModelPickerSheetGestureTest {
                     .setVisible(statusBars, true)
                     .build()
             // The modal reads the outer inset in the activity and the content inset in the dialog.
-            activityView.dispatchApplyWindowInsets(insets)
-            dialogView.dispatchApplyWindowInsets(insets)
-        }
-        compose.runOnIdle {
-            assertEquals(statusBarHeight, activityTop)
-            assertEquals(statusBarHeight, dialogTop)
+            compose.activity.window.decorView.dispatchApplyWindowInsets(insets)
+            checkNotNull(ShadowDialog.getLatestDialog().window)
+                .decorView
+                .dispatchApplyWindowInsets(insets)
         }
         val firstOption = compose.onNodeWithText("Auto", useUnmergedTree = true)
         val sheet = compose.onNodeWithTag("model-picker")
+        assertTrue(sheet.getUnclippedBoundsInRoot().top >= 24.dp)
         firstOption.performTouchInput { down(center) }
         repeat(2) {
             firstOption.performTouchInput { moveBy(Offset(0f, 12.dp.toPx())) }
