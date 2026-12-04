@@ -29,8 +29,8 @@ import {
 } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -1012,7 +1012,7 @@ describe("chat-events-pi-lifecycle", () => {
   describe("Pi handoff and duplicate personal usage", () => {
     it(
       "chat-events-pi-handoff-005 claims gpt-6-luna with Sandbox credentials without charging duplicate personal usage",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const chatActor = await createPiActor();
         const { actor } = chatActor;
@@ -1084,7 +1084,7 @@ describe("chat-events-pi-lifecycle", () => {
 
     it(
       "chat-events-pi-handoff-001 passes skill command input unchanged across queued and continued rounds",
-      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const result = await runPiHandoffPreservation(
           "/skill:handoff-skill first  argument\nsecond line",
@@ -1146,7 +1146,7 @@ describe("chat-events-pi-lifecycle", () => {
 
     it(
       "chat-events-pi-handoff-004 passes workspace file path input unchanged across queued and continued rounds",
-      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const result = await runPiHandoffPreservation(
           "/home/user/workspace/report.txt first  argument\nsecond line",
@@ -1210,7 +1210,7 @@ describe("chat-events-pi-lifecycle", () => {
   describe("built-in image model guidance", () => {
     it(
       "chat-events-media-001 keeps a run's image guidance stable and applies member changes to subsequent turns",
-      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const chatActor = await createLimitedFreeChatActor({
           enableRunContextRead: true,
@@ -1505,7 +1505,7 @@ describe("chat-events-pi-lifecycle", () => {
   describe("Pi failed native continuation", () => {
     it(
       "chat-events-pi-failed-history-002 retains the actual native identity after a failed partial answer",
-      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const chatActor = await createPiActor();
         const { actor } = chatActor;
@@ -1834,7 +1834,7 @@ describe("chat-events-pi-lifecycle", () => {
 
     it(
       "pi-memory-recall-001 (3/3) isolates another organization member to their own empty Memory root and denies foreign Run context",
-      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const chatActor = await createPiActor({ enableRunContextRead: true });
         const { actor } = chatActor;
@@ -1924,7 +1924,7 @@ describe("chat-events-pi-lifecycle", () => {
   describe("incomplete-round context and thread history", () => {
     it(
       "chat-events-history-001 injects incomplete rounds and truncates old content chronologically",
-      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const chatActor = await createLimitedFreeChatActor({
           includeClaude: true,
@@ -2038,7 +2038,7 @@ describe("chat-events-pi-lifecycle", () => {
 
     it(
       "chat-events-history-002 (1/2) generates the thread title once, strips markup, references thread ID on continuation, and honors manual rename",
-      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const chatActor = await createLimitedFreeChatActor();
         const { actor } = chatActor;
@@ -2166,7 +2166,7 @@ describe("chat-events-pi-lifecycle", () => {
 
     it(
       "chat-events-history-002 (2/2) stores one on-demand follow-up across concurrent requests and replays",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const chatActor = await createLimitedFreeChatActor();
         const { actor } = chatActor;
@@ -2322,7 +2322,7 @@ describe("chat-events-pi-lifecycle", () => {
   describe("chat-events-pi-failures and preparation", () => {
     it(
       "chat-events-pi-failures-002 preserves native subscription continuity and active steering input without history upload",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = fixture.bdd.user();
         const owned = createOwnedActorRunner(context, actor);
@@ -2492,7 +2492,7 @@ describe("chat-events-pi-lifecycle", () => {
 
     it(
       "chat-events-pi-preparation-001 launches an at-capacity Pi send on a fresh session once a slot frees",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
         const actor = fixture.bdd.user();

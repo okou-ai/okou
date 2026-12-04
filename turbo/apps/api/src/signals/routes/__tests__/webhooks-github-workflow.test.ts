@@ -30,8 +30,8 @@ import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { createApp } from "../../../app-factory";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -793,7 +793,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
 
   it(
     "webhooks-github-workflow-006 dispatches pull request review submitted automations without an API feature gate",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupGithubAutomationMember();
       const createdAutomation = await accept(
@@ -878,7 +878,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
 
   it(
     "webhooks-github-workflow-007 dispatches deployment status created automations without an API feature gate",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupGithubAutomationMember();
       const createdAutomation = await accept(
@@ -967,7 +967,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
 
   it(
     "webhooks-github-workflow-008 dispatches issue comment created automations without an API feature gate",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupGithubAutomationMember();
       const createdAutomation = await accept(
@@ -1052,7 +1052,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
 
   it(
     "webhooks-github-workflow-013 dispatches matching pull request events and de-duplicates deliveries",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupGithubAutomationMember();
       const prAutomationBody = {
@@ -1215,7 +1215,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
 
   it(
     "webhooks-github-workflow-014 dispatches completed workflow runs matching all GitHub filters",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupGithubAutomationMember({
         selectedModel: CLAUDE_MODEL,

@@ -24,10 +24,39 @@ export function publicPlanLifecycle(
   let subscriptionId = existing?.subscriptionId ?? `sub_plan_${randomUUID()}`;
   let created = existing !== undefined;
   let canceled = false;
+  function mockClerkOrgLimit() {
+    if (!actor.orgId) {
+      return;
+    }
+    const clerkOrg = {
+      id: actor.orgId,
+      slug: `plan-${actor.orgId.slice(-8)}`,
+      name: "Public plan lifecycle",
+      createdBy: actor.userId,
+      createdAt: now(),
+      maxAllowedMemberships: 3,
+    };
+    context.mocks.clerk.organizations.getOrganization.mockResolvedValue(
+      clerkOrg,
+    );
+    context.mocks.clerk.organizations.updateOrganization.mockImplementation(
+      (
+        organizationId: string,
+        params: { readonly maxAllowedMemberships?: number },
+      ) => {
+        return Promise.resolve({
+          ...clerkOrg,
+          id: organizationId,
+          maxAllowedMemberships: params.maxAllowedMemberships ?? 0,
+        });
+      },
+    );
+  }
   onTestFinished(async () => {
     if (!created) {
       return;
     }
+    mockClerkOrgLimit();
     const webhooks = createWebhookCallbackApi(context);
     webhooks.configureStripeBillingEnv();
     await webhooks.postStripeEvent(
@@ -79,6 +108,7 @@ export function publicPlanLifecycle(
         id: customerId,
         metadata: { orgId: actor.orgId },
       });
+      mockClerkOrgLimit();
       const subscription = {
         id: subscriptionId,
         customer: customerId,

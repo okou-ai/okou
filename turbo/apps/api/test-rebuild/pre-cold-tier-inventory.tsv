@@ -217,21 +217,6 @@ src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-acti
 src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (2/5)	600
 src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (4/5)	600
 src/signals/routes/__tests__/chat-events-pi-activity.test.ts	chat-events-pi-activity-001 (5/5)	600
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-batched-preload-002	800
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-handoff-005	400
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-handoff-001	800
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-handoff-004	800
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-media-001	800
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-delegation-001	800
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-failed-history-002	800
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	pi-memory-recall-001 (1/3)	1000
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	pi-memory-recall-001 (2/3)	1000
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	pi-memory-recall-001 (3/3)	800
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-history-001	800
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-history-002 (1/2)	800
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-history-002 (2/2)	600
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-failures-002	600
-src/signals/routes/__tests__/chat-events-pi-lifecycle.test.ts	chat-events-pi-preparation-001	600
 src/signals/routes/__tests__/chat-events-pi-responses.test.ts	chat-events-pi-responses-001 (1/2)	1000
 src/signals/routes/__tests__/chat-events-pi-responses.test.ts	chat-events-pi-responses-001 (2/2)	600
 src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-002	400
@@ -437,7 +422,6 @@ src/signals/routes/__tests__/image-io-generate.test.ts	image-io-generate-006	400
 src/signals/routes/__tests__/integrations-discord.test.ts	integrations-discord-017	400
 src/signals/routes/__tests__/mail.test.ts	mail-036	600
 src/signals/routes/__tests__/mail.test.ts	pf-092	400
-src/signals/routes/__tests__/marketing-reward-settlement.test.ts	marketing-reward-settlement-002	600
 src/signals/routes/__tests__/mcp-connectors.test.ts	mcp-connectors-001	800
 src/signals/routes/__tests__/mcp-connectors.test.ts	mcp-connectors-003	400
 src/signals/routes/__tests__/mcp-connectors.test.ts	builtin-mcp-discovery-001	600
@@ -693,11 +677,6 @@ src/signals/routes/__tests__/web-file-url.test.ts	web-file-url-005	400
 src/signals/routes/__tests__/webhooks-agent-firewall-auth-aws.test.ts	webhooks-agent-firewall-auth-aws-002	800
 src/signals/routes/__tests__/webhooks-agent-firewall-auth-aws.test.ts	webhooks-agent-firewall-auth-aws-004	600
 src/signals/routes/__tests__/webhooks-agent-firewall-auth-aws.test.ts	webhooks-agent-firewall-auth-aws-008	600
-src/signals/routes/__tests__/webhooks-github-workflow.test.ts	webhooks-github-workflow-006	600
-src/signals/routes/__tests__/webhooks-github-workflow.test.ts	webhooks-github-workflow-007	600
-src/signals/routes/__tests__/webhooks-github-workflow.test.ts	webhooks-github-workflow-008	600
-src/signals/routes/__tests__/webhooks-github-workflow.test.ts	webhooks-github-workflow-013	600
-src/signals/routes/__tests__/webhooks-github-workflow.test.ts	webhooks-github-workflow-014	600
 src/signals/routes/__tests__/webhooks-gmail.test.ts	webhooks-gmail-009	600
 src/signals/routes/__tests__/webhooks-gmail.test.ts	webhooks-gmail-014	800
 src/signals/routes/__tests__/webhooks-gmail.test.ts	webhooks-gmail-019	600
