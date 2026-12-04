@@ -267,6 +267,11 @@ fn reusable_source_reservation_classifies_exact_misses() {
         ),
         Err(ExactIdleReservationMiss::ProfileMismatch)
     ));
+    assert!(!pool.has_reusable("session-generation", "vm0/default", &None));
+    assert!(
+        pool.reserve_reusable("session-generation", "vm0/default", &None)
+            .is_none()
+    );
     assert!(matches!(
         pool.reserve_reusable_source(
             "session-generation",
@@ -297,6 +302,7 @@ fn reusable_source_reservation_classifies_exact_misses() {
         )
         .expect("the exact generation should reserve");
     assert_eq!(pool.len(), 0);
+    assert_eq!(pool.status_snapshot().revision, parked_revision + 1);
 }
 
 #[tokio::test]
