@@ -98,8 +98,8 @@ scopes, borders, and backgrounds when changing these surfaces.
 | [Settings group](../features/settings.md#settings-layout)                                                                                      | `SurfaceContainerLow` and `OutlineVariant` express grouping                                                                                                                                                                                                                 |
 | Selected and current rows                                                                                                                      | Settings, workspaces, models, accounts, current two-pane row, and workflow candidates use `SecondaryContainer` with `OnSecondaryContainer` across the row. Hover on a selected row adds 8% `OnSecondaryContainer`. Preserve selection marker and default control semantics. |
 | [Inline Stop](../features/conversation.md#activity-and-stop) and [Okou completion mark](../features/conversation.md#completion-and-follow-ups) | Enabled and retained inline glyphs use `OnSurface` at 60% opacity. App bar `Stop` uses `IconButton` defaults.                                                                                                                                                               |
-| [For You read-only Send to](../features/for-you.md#directions-and-send-outcomes)                                                               | Read-only `InputChip` keeps enabled selected colors (`SecondaryContainer` container and `OnSecondaryContainer` content) throughout editing and submission instead of disabled graying.                                                                                      |
-| [App update preparing and downloading action](../features/app-updates.md#action-and-progress-appearance)                                       | In-place progress retains the primary button frame with `SurfaceContainerHigh` container, `OnSurface` label, and a 2dp bottom `Primary` / `SecondaryContainer` progress line.                                                                                               |
+| [For You read-only Send to](../features/for-you.md#directions-and-send-outcomes)                                                               | The read-only `InputChip` retains the enabled selected colors, including its `SecondaryContainer` background, throughout editing and submission.                                                                                                                            |
+| [App update preparing and downloading action](../features/app-updates.md#action-and-progress-appearance)                                       | Keep the primary button frame with a `SurfaceContainerHigh` container and `OnSurface` label. Once byte progress is known, show a 2dp line along the bottom with `Primary` fill on a `SecondaryContainer` track.                                                             |
 | [Workflow command label](../features/workflows.md#catalog-and-detail)                                                                          | Detail command badge uses `TertiaryContainer` container and `OnTertiaryContainer` text.                                                                                                                                                                                     |
 
 Clerk's native fields obtain their surface and focus styling through its SDK
@@ -336,27 +336,30 @@ directional navigation. A toolbar icon is 24dp and the stop icon is 20dp.
 Standalone icons have localized action names. Decorative icons inherit a
 visible label or parent semantics.
 
-| Use                                                                   | Symbol                                                                                          |
-| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Filter, Search, Settings, More                                        | `filter_list`, `search`, `settings`, `more_horiz`                                               |
-| Insert, Photo/video, File, Remove                                     | `add`, `image`, `folder`, `close`                                                               |
-| Back, New chat, Send, Latest, Source chat                             | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward`                  |
-| Archive/Unarchive, Pin/Unpin, Mute/Unmute, Mark all read              | `archive`, `unarchive`, `keep`, `keep_off`, `notifications_off`, `notifications`, `done_all`    |
-| Read and unread actions                                               | `mark_chat_read`, `mark_chat_unread`                                                            |
-| Inbox, Unread, Archived, Muted filters                                | `inbox`, `mail`, `archive`, `notifications_off`                                                 |
-| Draft attachment, Rename/Edit, Delete, Disclosure chevrons            | `folder_open`, `edit`, `delete`, `chevron_right`, `expand_more`                                 |
-| Draft, New Project, closed/open Project                               | `edit_note`, `create_new_folder`, `folder`, `folder_open`                                       |
-| Reply actions, Copy, Share                                            | `more_vert`, `content_copy`, `share`                                                            |
-| Stop, Stopped, Follow-up, Selected choice                             | `stop_circle`, `stop`, `lightbulb`, `check`                                                     |
-| Queued/Queue, Replying, Completed, Rejected send and failed, Confirm  | `schedule`, `manufacturing`, `check_circle`, `error`, `shield`                                  |
-| Viewer and full-code fullscreen, Open external, Play/Pause, Chat link | `fullscreen`, `fullscreen_exit`, `open_in_new`, `play_arrow`, `pause`, `chat`                   |
-| Document, Website, Presentation, Video, Audio artifacts               | `description`, `language`, `slideshow`, `videocam`, `audio_file`                                |
-| Workflow, Connector, Artifact, Schedule, Event trigger                | `account_tree`, `extension`, `inventory_2`, `event`, `bolt`                                     |
-| For You, Existing-chat destination, Feedback and credit confirmation  | `volunteer_activism`, `chat_bubble`, `check_circle`, `block`, `schedule`, `thumb_down`, `close` |
-| Mode, Palette, Language, Time zone                                    | `brightness_6`, `palette`, `translate`, `schedule`                                              |
-| Credits, Model, Accounts, Security, Sign out                          | `paid`, `memory`, `account_circle`, `shield`, `logout`                                          |
-| Cloud Browser, Built-in tools, Data categories, Proactive, Brief      | `language`, `build`, `contacts`, `location_on`, `auto_awesome`, `wb_twilight`                   |
-| App update and download                                               | `update`, `download`                                                                            |
+| Use                                                                       | Symbol                                                                                       |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Filter, Search, Settings, More                                            | `filter_list`, `search`, `settings`, `more_horiz`                                            |
+| Insert, Photo/video, File, Remove                                         | `add`, `image`, `folder`, `close`                                                            |
+| Back, New chat, Send, Latest, Source chat                                 | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward`               |
+| Archive/Unarchive, Pin/Unpin, Mute/Unmute, Mark all read                  | `archive`, `unarchive`, `keep`, `keep_off`, `notifications_off`, `notifications`, `done_all` |
+| Read and unread actions                                                   | `mark_chat_read`, `mark_chat_unread`                                                         |
+| Inbox, Unread, Archived, Muted filters                                    | `inbox`, `mail`, `archive`, `notifications_off`                                              |
+| Draft attachment, Rename/Edit, Delete, Disclosure chevrons                | `folder_open`, `edit`, `delete`, `chevron_right`, `expand_more`                              |
+| Draft, New Project, closed/open Project                                   | `edit_note`, `create_new_folder`, `folder`, `folder_open`                                    |
+| Reply actions, Copy, Share                                                | `more_vert`, `content_copy`, `share`                                                         |
+| Stop, Stopped, Follow-up, Selected choice                                 | `stop_circle`, `stop`, `lightbulb`, `check`                                                  |
+| Queued, Replying, Completed, Rejected send or failed reply                | `schedule`, `manufacturing`, `check_circle`, `error`                                         |
+| Enter or exit fullscreen in a viewer or full-code panel                   | `fullscreen`, `fullscreen_exit`                                                              |
+| Open externally, Play, Pause, Chat link                                   | `open_in_new`, `play_arrow`, `pause`, `chat`                                                 |
+| Document, Website, Presentation, Video, Audio artifacts                   | `description`, `language`, `slideshow`, `videocam`, `audio_file`                             |
+| Workflow, Connector, Artifact, Schedule, Event trigger                    | `account_tree`, `extension`, `inventory_2`, `event`, `bolt`                                  |
+| For You, Send to existing chat, Acknowledge expiring credits              | `volunteer_activism`, `chat_bubble`, `check_circle`                                          |
+| Already done, Unplanned, Later, Fewer similar, Dismiss (For You feedback) | `check_circle`, `block`, `schedule`, `thumb_down`, `close`                                   |
+| Mode, Palette, Language, Time zone                                        | `brightness_6`, `palette`, `translate`, `schedule`                                           |
+| Credits, Model, Accounts, Security, Sign out                              | `paid`, `memory`, `account_circle`, `shield`, `logout`                                       |
+| Cloud Browser, Built-in tools, Proactive, Morning brief                   | `language`, `build`, `auto_awesome`, `wb_twilight`                                           |
+| Contacts or creators, Places and weather                                  | `contacts`, `location_on`                                                                    |
+| Update status or loop trigger, Download                                   | `update`, `download`                                                                         |
 
 [Material Symbols](https://fonts.google.com/icons) · [Android icon engineering](../../../docs/android/android-development.md#interface-icons)
 

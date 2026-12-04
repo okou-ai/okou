@@ -217,9 +217,9 @@ the reading position relative to its existing 16dp reference. When
 feedback occupies the bottom lane, reserve its measured height as before.
 
 Use `stop_circle` at 20dp in a circular 48 × 48dp target with default
-ripple. Tint the inline glyph with the [color exception](../shared/components.md#color-exceptions)
-of active-theme `OnSurface` at 60% opacity, matching the
-[Okou completion mark](#completion-and-follow-ups).
+ripple. Tint the inline glyph with the active theme's
+[`OnSurface` at 60% opacity](../shared/components.md#color-exceptions),
+matching the [Okou completion mark](#completion-and-follow-ups).
 Use this tint for both the enabled icon and the glyph retained in the
 row when the app bar owns the action. Use the default Material 3
 `IconButton` foreground in the app bar. The accessible name is `Stop task`.
@@ -280,9 +280,9 @@ leading can change the apparent gap at larger sizes. From start to end,
 show a short line, the official 16dp
 four-petal Okou mark, the normal completion event's local date and time,
 and a second short line. Use 18dp × 1dp `OutlineVariant` lines, 9dp gaps,
-and a minimum row height of 24dp. Render the decorative mark with the
-[color exception](../shared/components.md#color-exceptions) `OnSurface` at 60%
-opacity. Vertically center all items in the row.
+and a minimum row height of 24dp. Render the decorative mark in
+[`OnSurface` at 60% opacity](../shared/components.md#color-exceptions).
+Vertically center all items in the row.
 
 Use 12/16sp regular `OnSurfaceVariant` text, the app locale, device time
 zone, and system hour cycle. Allow the timestamp to wrap within its slot
@@ -298,10 +298,10 @@ Use the standard outlined Material 3 `SuggestionChip` and
 the Material Symbols Outlined `lightbulb`. Use the default `labelLarge`
 style, icon size, and icon-to-label gap. Keep 8dp horizontal padding and add
 4dp at the top and bottom inside the border for both single-line and
-multiline labels (see [action geometry](../shared/components.md#tool-directory-and-actions)). Keep the native touch target and 32dp minimum visible
-height. At default text size, a single line stays at 32dp and two lines
-measure about 48dp. Let the chip grow with the measured content at larger
-text sizes.
+multiline labels (see [action geometry](../shared/components.md#tool-directory-and-actions)).
+Keep the native touch target and 32dp minimum visible height. At default
+text size, a single line stays at 32dp and two lines measure about 48dp.
+Let the chip grow with the measured content at larger text sizes.
 Ellipsize after two lines and expose the full suggestion to accessibility.
 
 Keep 8dp of space between the bottom of the last visible footer element and

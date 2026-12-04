@@ -82,8 +82,8 @@ overflowing. Close or system Back dismisses detail.
 
 Use a native filled Material 3 `Button` for the primary action with
 its pill shape, `labelLarge`, `Primary` / `OnPrimary` and enabled or
-disabled feedback. The in-place preparing or downloading [color exception](../shared/components.md#color-exceptions)
-retains that frame and uses `SurfaceContainerHigh` and `OnSurface`.
+disabled feedback. The in-place preparing or downloading treatment retains
+that frame with [`OnSurface` text on `SurfaceContainerHigh`](../shared/components.md#color-exceptions).
 Before byte progress it shows only preparation text. With confirmed
 byte progress show tabular percent and 2dp bottom progress line,
 `Primary` fill on `SecondaryContainer`. Use a neutral 2dp inset
