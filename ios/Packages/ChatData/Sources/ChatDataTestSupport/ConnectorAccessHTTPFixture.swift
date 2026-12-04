@@ -310,14 +310,17 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       }
       return ChatHTTPResponse(body: try json(state.accountIDs.map { policy($0, state: state) }))
     default:
-      guard parts.count == 4, parts[1] == "connector-account-access" else { return nil }
-      if request.httpMethod == "POST", parts[3] == "approve" {
-        return try approveAccount(request, id: parts[2], state: &state)
+      guard parts.count == 4 else { return nil }
+      let id = parts[2]
+      // Compare the whole path: segment checks alone would accept another prefix or empty segments.
+      switch (request.httpMethod, request.url?.path) {
+      case ("POST", "/api/connector-account-access/\(id)/approve"):
+        return try approveAccount(request, id: id, state: &state)
+      case ("PUT", "/api/connector-account-access/\(id)/policy"):
+        return try updatePolicy(request, id: id, state: &state)
+      default:
+        return nil
       }
-      if request.httpMethod == "PUT", parts[3] == "policy" {
-        return try updatePolicy(request, id: parts[2], state: &state)
-      }
-      return nil
     }
   }
 }
