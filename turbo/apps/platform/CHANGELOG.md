@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1224.3](https://github.com/okou-ai/okou/compare/app-v0.1224.2...app-v0.1224.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **org-invite:** cap free invitations and remove their credit bonus ([#54140](https://github.com/okou-ai/okou/issues/54140)) ([7b360a1](https://github.com/okou-ai/okou/commit/7b360a1732a92eb7e7dad956370e8ac8b0ed7971))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.911.0
+    * @okouai/ui bumped to 1.25.3
+
 ## [0.1224.2](https://github.com/okou-ai/okou/compare/app-v0.1224.1...app-v0.1224.2) (2026-12-04)
 
 
