@@ -222,7 +222,7 @@ class Host:
                 and entry.name.endswith(".service")
             )
         # A loaded unit can still use a generation after its binary was unlinked.
-        states = self.states(units, properties=(*PROPERTIES, "ExecStart"))
+        states = self.states(units, include_exec_start=True)
         references = {state["ExecStart"] for state in states.values()}
         references.update(
             line.split()[4]
@@ -311,9 +311,10 @@ class Host:
             raise RuntimeError(f"cannot establish cgroup population: {group}")
         return events["populated"] == "1"
 
-    def states(self, names, properties=PROPERTIES):
+    def states(self, names, *, include_exec_start=False):
         states = {}
         names = sorted(names)
+        properties = (*PROPERTIES, "ExecStart") if include_exec_start else PROPERTIES
         for offset in range(0, len(names), 100):
             selected = names[offset : offset + 100]
             result = command(
@@ -330,7 +331,7 @@ class Host:
                     line.split("=", 1) for line in block.splitlines() if "=" in line
                 )
                 if fields.get("Id") not in selected or any(
-                    key not in fields for key in properties
+                    key not in fields for key in PROPERTIES
                 ):
                     raise RuntimeError("incomplete systemd unit state")
                 if fields["LoadState"] not in {
@@ -350,6 +351,11 @@ class Host:
                     or bool(fields["Job"])
                     or self.populated(fields["ControlGroup"])
                 )
+                if include_exec_start and "ExecStart" not in fields:
+                    # systemctl omits the empty command array for a missing unit.
+                    if fields["LoadState"] != "not-found" or fields["busy"]:
+                        raise RuntimeError("incomplete systemd unit state")
+                    fields["ExecStart"] = ""
                 states[fields["Id"]] = fields
             if any(name not in states for name in selected):
                 raise RuntimeError("systemd omitted a requested unit")

@@ -251,11 +251,11 @@ elif op=='show':
    (root/'run/systemd/transient'/name).unlink(missing_ok=True)
    del jobs[name]
  statefile.write_text(json.dumps(states));jobsfile.write_text(json.dumps(jobs))
+ include_exec_start=any(a.startswith('--property=') and 'ExecStart' in a for a in args)
  missing=False
  for name in names:
   state={'Id':name,'LoadState':'loaded' if name in files else 'not-found','ActiveState':'inactive','MainPID':'0','ControlGroup':'','FragmentPath':files.get(name,''),'Job':''};state.update(states.get(name,{}))
-  if any(a.startswith('--property=') and 'ExecStart' in a for a in args):state.setdefault('ExecStart','')
-  missing=missing or state['LoadState']=='not-found'
+  missing=missing or (not include_exec_start and state['LoadState']=='not-found')
   print('\n'.join(k+'='+str(v) for k,v in state.items()));print()
  if missing:sys.exit(4)
 elif op in ('stop','reset-failed'):
@@ -1104,6 +1104,11 @@ class CleanupTests(unittest.TestCase):
             ActiveState="active",
             MainPID="123",
             ExecStart=f"{{ path=/obsolete/runner ; argv[]=/obsolete/runner start --config {runners}/{names['service']}/runner.yaml ; }}",
+        )
+        self.state(
+            "vm0-runner-staging-test-systemd-reload-a.service",
+            LoadState="not-found",
+            ActiveState="failed",
         )
         self.resource(
             "proc/self/mountinfo",
