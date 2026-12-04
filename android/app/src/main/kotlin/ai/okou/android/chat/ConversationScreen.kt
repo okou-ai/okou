@@ -108,7 +108,7 @@ private data class ConversationActivityRow(
     @StringRes val label: Int,
     val showHeader: Boolean,
     val runId: String?,
-    val modelChange: HistoryModelChange?,
+    val modelNotice: String?,
 ) : ConversationTimelineRow {
     override val key = TimelineActivity
 }
@@ -224,6 +224,9 @@ internal fun ConversationRoute(
         remember(transcript, selectedChat, modelEdits) {
             selectedChat?.let { transcript?.activeModelChange(it.withModelEdits(modelEdits)) }
         }
+    val nextModelNotice = nextModelChange?.let {
+        conversationModelNoticeLabel(it, modelOptions, preview = true)
+    }
     val completion = presentation.completion.takeIf { !missing && activity == null }
     // Request a follow-up only where it can be inserted, and show it only for the current key.
     val followupKey = completion?.followupKey?.takeIf { onFollowup != null }
@@ -233,7 +236,7 @@ internal fun ConversationRoute(
         visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf { it.key == followupKey }
             ?: followupKey?.let { model.cachedFollowup(threadId, state.generation, it) }
     val incomingTimeline =
-        remember(content, activity, activeMessage, completion, activeRun, nextModelChange) {
+        remember(content, activity, activeMessage, completion, activeRun, nextModelNotice) {
             val messages = content.asReversed()
             buildList<ConversationTimelineRow> {
                 addAll(messages)
@@ -256,7 +259,7 @@ internal fun ConversationRoute(
                             !replying &&
                                 messages.getOrNull(anchorIndex)?.feedbackHeaderPhase == null,
                             activeRun,
-                            nextModelChange,
+                            nextModelNotice,
                         ),
                     )
                 }
@@ -426,7 +429,7 @@ internal fun ConversationRoute(
                         (ConversationTaskEndSpace - ConversationCompletionEndInset).roundToPx()
                     !alignTail -> DefaultTimelineEndClearance.roundToPx()
                     // Read confirmation requires the end item to be visible at the viewport edge.
-                    tail is ConversationActivityRow && tail.modelChange != null ->
+                    tail is ConversationActivityRow && tail.modelNotice != null ->
                         ConversationTaskEndSpace.roundToPx()
                     tail is ConversationActivityRow ||
                         tail is ConversationMessage && tail.message.status == "run.cancelled" ->
@@ -661,7 +664,10 @@ internal fun ConversationRoute(
                         presentedTimeline.value,
                         timeline,
                         completionAnchor,
-                        keepOffset = lateFollowup,
+                        keepOffset =
+                            lateFollowup ||
+                                presentedTimeline.value.activeModelNotice() !=
+                                    timeline.activeModelNotice(),
                     )
                 }
                 if (visible && latestAtReadingEdge) {
@@ -865,12 +871,11 @@ internal fun ConversationRoute(
                                             controls.takeIf { it?.currentRunId == entry.runId },
                                         stopPlacement = stopPlacement,
                                         alignTail =
-                                            index == 0 && alignTail && entry.modelChange == null,
+                                            index == 0 && alignTail && entry.modelNotice == null,
                                     )
-                                    entry.modelChange?.let {
+                                    entry.modelNotice?.let {
                                         ConversationModelNotice(
                                             it,
-                                            modelOptions,
                                             Modifier.padding(top = 8.dp),
                                             preview = true,
                                         )
@@ -915,8 +920,11 @@ internal fun ConversationRoute(
                                 ) {
                                     entry.message.modelChange?.let {
                                         ConversationModelNotice(
-                                            it,
-                                            modelOptions,
+                                            conversationModelNoticeLabel(
+                                                it,
+                                                modelOptions,
+                                                preview = false,
+                                            ),
                                             Modifier.padding(bottom = 12.dp),
                                         )
                                     }
@@ -1114,6 +1122,9 @@ internal fun ConversationRoute(
 
 private val TimelineFixedKeys =
     setOf(TimelineEnd, TimelineStart, TimelineInitial, TimelineActivity, ConversationCompletionKey)
+
+private fun List<ConversationTimelineRow>.activeModelNotice(): String? =
+    (firstOrNull { it.key == TimelineActivity } as? ConversationActivityRow)?.modelNotice
 
 private data class ReadingPosition(val anchor: ConversationAnchor?)
 

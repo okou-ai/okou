@@ -27,6 +27,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -181,6 +182,20 @@ class ConversationModelNoticeRouteTest {
         fixture.setHistoryEvents(CHAT_PERSONAL, rows)
         open()
         val history = compose.onNodeWithTag("conversation")
+        // At the end, the new notice follows into view.
+        compose.onNodeWithText("Choose model").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Next run will use Gemini 4 Carbon"), 5_000)
+        compose.onNodeWithTag("conversation_next_model").assertIsDisplayed()
+        compose.onNodeWithText("Use Auto").performClick()
+        // Just above the end, the activity is the anchor and its size can change.
+        history.performScrollToIndex(1)
+        val latestReply = compose.onNodeWithTag("message_${id(59)}")
+        val atEdge = latestReply.getUnclippedBoundsInRoot()
+        compose.onNodeWithText("Choose model").performClick()
+        compose.waitForIdle()
+        assertEquals(atEdge, latestReply.getUnclippedBoundsInRoot())
+        compose.onNodeWithText("Use Auto").performClick()
+        assertEquals(atEdge, latestReply.getUnclippedBoundsInRoot())
         history.performScrollToNode(hasTestTag("message_${id(35)}"))
         val anchor = compose.onNodeWithTag("message_${id(35)}")
         val before = anchor.getUnclippedBoundsInRoot()

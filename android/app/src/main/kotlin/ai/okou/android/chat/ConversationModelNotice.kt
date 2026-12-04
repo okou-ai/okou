@@ -27,12 +27,10 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun ConversationModelNotice(
-    change: HistoryModelChange,
-    options: DefaultModelOptions?,
+    label: String,
     modifier: Modifier = Modifier,
     preview: Boolean = false,
 ) {
-    val label = conversationModelNoticeLabel(change, options, preview)
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier
@@ -61,7 +59,7 @@ internal fun ConversationModelNotice(
 }
 
 @Composable
-private fun conversationModelNoticeLabel(
+internal fun conversationModelNoticeLabel(
     change: HistoryModelChange,
     options: DefaultModelOptions?,
     preview: Boolean,
