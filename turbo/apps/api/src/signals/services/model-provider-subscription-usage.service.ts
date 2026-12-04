@@ -438,9 +438,12 @@ const refreshAntigravityProvider$ = command(
         grant.error.lastRefreshErrorCode !== undefined
       ) {
         return {
-          ...args.provider,
-          needsReconnect: true,
-          lastRefreshErrorCode: grant.error.lastRefreshErrorCode,
+          provider: {
+            ...args.provider,
+            needsReconnect: true,
+            lastRefreshErrorCode: grant.error.lastRefreshErrorCode,
+          },
+          cacheSnapshot: null,
         };
       }
       throw grant.error;

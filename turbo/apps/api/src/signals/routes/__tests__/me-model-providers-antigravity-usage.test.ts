@@ -148,16 +148,22 @@ async function signInGoogleAccount(body: {
   return completed.body.provider;
 }
 
-async function listAccounts() {
+async function listAccounts(forceRefresh = false) {
   const client = setupApp({ context, routes: meModelProvidersListRoutes })(
     personalModelProvidersMainContract,
   );
-  const listed = await accept(client.list({ headers: authHeaders() }), [200]);
+  const listed = await accept(
+    client.list({
+      headers: authHeaders(),
+      query: forceRefresh ? { refresh: "true" } : {},
+    }),
+    [200],
+  );
   return listed.body.modelProviders;
 }
 
-async function listGoogleAccount() {
-  return (await listAccounts()).find((provider) => {
+async function listGoogleAccount(forceRefresh = false) {
+  return (await listAccounts(forceRefresh)).find((provider) => {
     return provider.type === "antigravity";
   });
 }
@@ -211,12 +217,17 @@ describe("Google AI subscription usage", () => {
   it("reports a rejected Google grant immediately and skips later refresh attempts", async () => {
     mockGoogle();
     const account = await connectGoogleAccount();
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: account.id,
+      needsReconnect: false,
+      subscriptionUsageCachedAt: expect.any(String),
+    });
     server.use(
       http.post(TOKEN_URL, () => {
         return new HttpResponse(null, { status: 503 });
       }),
     );
-    await expect(listGoogleAccount()).resolves.toMatchObject({
+    await expect(listGoogleAccount(true)).resolves.toMatchObject({
       id: account.id,
       needsReconnect: false,
       lastRefreshErrorCode: null,
@@ -233,8 +244,9 @@ describe("Google AI subscription usage", () => {
       id: account.id,
       needsReconnect: true,
       lastRefreshErrorCode: "invalid_grant",
+      subscriptionUsageCachedAt: null,
     };
-    await expect(listGoogleAccount()).resolves.toMatchObject(rejected);
+    await expect(listGoogleAccount(true)).resolves.toMatchObject(rejected);
     await expect(listGoogleAccount()).resolves.toMatchObject(rejected);
     expect(rejectedRefreshes).toBe(1);
   });
