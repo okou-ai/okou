@@ -120,6 +120,7 @@ import java.text.NumberFormat
 private const val ProjectMotionMillis = 250
 private val ChatListContentInset = 16.dp
 private val ChatListSectionGap = 8.dp
+private const val OutsideProjectGapKey = "outside_project_section_gap"
 private val ChatListLeadingIconSize = 18.dp
 private val ChatListLeadingIconGap = 8.dp
 private val ChatListRowFocusInset = 3.dp
@@ -606,6 +607,11 @@ internal fun ChatListScreen(
                     val group = section.group
                     val project = group.project
                     val pending = section.provisionalChats
+                    if (section.hasOutsideProjectGap(hasProjectSections)) {
+                        item(key = OutsideProjectGapKey) {
+                            Spacer(Modifier.height(ChatListSectionGap))
+                        }
+                    }
                     if (project != null) {
                         val deleting = state.projectList.isDeleting(project.id)
                         val key = projectRowKey(project.id)
@@ -784,13 +790,8 @@ internal fun ChatListScreen(
                                     fadeOutSpec = projectChildFade.takeIf { project != null },
                                 )
                             Column(
-                                when {
-                                    group.projectId != null ->
-                                        rowModifier.projectChildIndent(outline)
-                                    hasProjectSections && index == 0 ->
-                                        rowModifier.padding(top = ChatListSectionGap)
-                                    else -> rowModifier
-                                },
+                                if (group.projectId == null) rowModifier
+                                else rowModifier.projectChildIndent(outline),
                             ) {
                                 val provisional = pending.getOrNull(index - firstPending)
                                 val threadIndex = confirmedIndex(index)
@@ -1014,7 +1015,12 @@ private fun List<ChatListSection>.findScrollAnchor(
     allowCollapsedChat: Boolean = true,
 ): ChatListScrollAnchor? {
     var row = 1 // The stable list header occupies the first lazy item.
+    val hasProjectSections = any { it.group.project != null }
     for (section in this) {
+        if (section.hasOutsideProjectGap(hasProjectSections)) {
+            if (key == OutsideProjectGapKey) return ChatListScrollAnchor(row, offset)
+            row++
+        }
         val project = section.group.project
         val header = row
         if (project != null) {
@@ -1043,6 +1049,11 @@ private fun List<ChatListSection>.findScrollAnchor(
     }
     return null
 }
+
+private fun ChatListSection.hasOutsideProjectGap(hasProjectSections: Boolean): Boolean =
+    hasProjectSections &&
+        group.projectId == null &&
+        (group.threads.isNotEmpty() || provisionalChats.isNotEmpty())
 
 @Composable
 private fun ForYouRow(entry: ForYouEntry, modifier: Modifier) {
