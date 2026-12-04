@@ -92,19 +92,18 @@ function ToolToggleRow({
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 rounded-xl border border-surface-border bg-card p-4",
+        "flex flex-col gap-1.5 rounded-xl border border-surface-border bg-card p-4",
         className,
       )}
     >
-      <div className="flex items-center gap-3">
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-muted-foreground">
-          <Icon size={18} />
-        </div>
+      <div className="flex items-center gap-2.5">
+        <Icon size={18} className="shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1 text-sm font-medium text-foreground">
           {title}
         </div>
         {accessory}
         <Switch
+          size="compact"
           aria-label={title}
           checked={current}
           disabled={
