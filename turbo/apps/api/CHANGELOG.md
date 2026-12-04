@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.174.0](https://github.com/okou-ai/okou/compare/api-v2.173.2...api-v2.174.0) (2026-12-04)
+
+
+### Features
+
+* roll out free-plan generation limits and remove their switches ([#54212](https://github.com/okou-ai/okou/issues/54212)) ([3206085](https://github.com/okou-ai/okou/commit/3206085a6a32c51e74cd7f404fd73b323e6213bb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.914.0
+    * @okouai/db bumped to 2.82.7
+    * @okouai/pi-agent-runtime bumped to 1.52.162
+
 ## [2.173.2](https://github.com/okou-ai/okou/compare/api-v2.173.1...api-v2.173.2) (2026-12-04)
 
 
