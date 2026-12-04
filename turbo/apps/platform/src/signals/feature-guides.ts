@@ -49,6 +49,17 @@ export interface FeatureGuideSnapshot {
   readonly selection: ReturnType<typeof createFeatureGuideSelection>;
 }
 
+const featureGuidePreview$ = computed((get) => {
+  return get(searchParams$).get("featureGuidePreview") === "1";
+});
+
+const featureGuidePreviewEdition$ = computed((get) => {
+  if (!get(featureGuidePreview$)) {
+    return undefined;
+  }
+  return get(searchParams$).get("featureGuideEdition") ?? undefined;
+});
+
 const dismissed$ = state<{
   readonly owner: string;
   readonly editionId: string;
@@ -57,9 +68,8 @@ const dismissed$ = state<{
 export const featureGuide$ = computed(
   async (get): Promise<FeatureGuideSnapshot | null> => {
     const owner = get(authenticatedSessionKey$);
-    const searchParams = get(searchParams$);
-    const preview = searchParams.get("featureGuidePreview") === "1";
-    const edition = searchParams.get("featureGuideEdition") ?? undefined;
+    const preview = get(featureGuidePreview$);
+    const edition = get(featureGuidePreviewEdition$);
     if (!owner) {
       return null;
     }

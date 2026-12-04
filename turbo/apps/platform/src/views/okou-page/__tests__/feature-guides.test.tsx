@@ -237,3 +237,60 @@ test("The Discord guide shows the edition image and opens its advertised setup l
   await screen.findByRole("heading", { name: "Connect to Discord" });
   expect(dialog).not.toBeInTheDocument();
 });
+
+function prefetchCurrentFeatureGuide(body: unknown) {
+  const bootstrap = document.createElement("script");
+  bootstrap.type = "application/json";
+  bootstrap.dataset.okouApiBootstrap = "";
+  bootstrap.dataset.method = "GET";
+  bootstrap.dataset.path = encodeURIComponent("/api/feature-guides/current");
+  bootstrap.dataset.contentType = "application/json";
+  bootstrap.textContent = JSON.stringify(body);
+  document.head.append(bootstrap);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      bootstrap.remove();
+    },
+    { once: true },
+  );
+}
+
+test("A prefetched feature guide renders without fetching and route navigation does not refetch", async () => {
+  let currentCalls = 0;
+  context.mocks.api(featureGuidesContract.current, ({ respond }) => {
+    currentCalls += 1;
+    return respond(200, { edition: null });
+  });
+  context.mocks.api(featureGuidesContract.seen, ({ respond }) => {
+    return respond(200, { seen: true });
+  });
+  prefetchCurrentFeatureGuide({
+    edition: {
+      id: "harbor-edition",
+      revisionId: "1adbe1fa-7a46-4110-be8a-b1fb52e90a1a",
+      content: {
+        schemaVersion: 1,
+        title: "Harbor guide",
+        description: "New features",
+        items: [
+          {
+            featureId: "discord",
+            title: "Set up your server",
+            description: "Bring chat to Discord",
+            action: { type: "connect-discord", label: "Explore Discord" },
+          },
+        ],
+      },
+    },
+  });
+  await setupPage({ context, path: "/", host: "app.okou.ai" });
+  const dialog = await screen.findByRole("dialog", {
+    name: "Set up your server",
+  });
+  expect(currentCalls).toBe(0);
+  click(await findFastControl("link", "Explore Discord", dialog));
+  await screen.findByRole("heading", { name: "Connect to Discord" });
+  expect(dialog).not.toBeInTheDocument();
+  expect(currentCalls).toBe(0);
+});
