@@ -2001,7 +2001,7 @@
       "placeholder": "Bitten Sie mich, Workflows zu automatisieren und Aufgaben zu verwalten...",
       "presentationFormat": {
         "html": "Web-Folien",
-        "htmlDescription": "Flexible Animationen und Interaktionen für Online-Präsentationen.",
+        "htmlDescription": "Interaktive Folien, die sich per Link teilen lassen.",
         "pptx": "PowerPoint",
         "pptxDescription": "Native Folien, die Ihr Team bearbeiten und wiederverwenden kann.",
         "saveFailed": "Das Standardformat konnte nicht gespeichert werden. Versuche es erneut."

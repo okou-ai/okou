@@ -1995,7 +1995,7 @@
       "placeholder": "让我自动化工作流、管理任务…",
       "presentationFormat": {
         "html": "网页演示",
-        "htmlDescription": "动画与交互更灵活，适合在线演示。",
+        "htmlDescription": "可交互的幻灯片，用链接就能分享。",
         "pptx": "PowerPoint",
         "pptxDescription": "原生幻灯片，方便团队改稿和复用。",
         "saveFailed": "无法保存默认格式，请重试。"

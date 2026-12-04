@@ -1995,7 +1995,7 @@
       "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas...",
       "presentationFormat": {
         "html": "Slide web",
-        "htmlDescription": "Animasi dan interaksi yang fleksibel untuk presentasi daring.",
+        "htmlDescription": "Slide interaktif yang bisa dibagikan lewat tautan.",
         "pptx": "PowerPoint",
         "pptxDescription": "Slide asli PowerPoint yang dapat tim Anda edit dan gunakan kembali.",
         "saveFailed": "Format default tidak dapat disimpan. Coba lagi."
