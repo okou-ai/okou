@@ -42,7 +42,7 @@ import { getStripeClient } from "../external/stripe-client";
 import { BillingClerkReadRateLimitError } from "../services/billing-clerk-directory.service";
 import { parseBillingPaymentMethodPreviewToken } from "../services/billing-purchase-preview-token.service";
 import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "../services/org-plan-entitlement-tier-values";
-import { runtimeStatusForEntitlement } from "../services/org-plan-entitlement-read.service";
+import { orgPlanCapabilitiesFromRow } from "../services/org-plan-entitlement-read.service";
 import {
   confirmUsagePackInvitationPurchase$,
   createUsagePackInvitationPreview$,
@@ -330,14 +330,15 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
 
-  const capabilities = await set(invitationPlanState$, auth.orgId, signal);
+  const capabilities = await get(invitationPlanState$);
   signal.throwIfAborted();
   if (capabilities?.status !== "active") {
     return activePlanRequired;
   }
   const isFreePlan = capabilities.planKey === FREE_PLAN_KEY;
-  // Older billing writers may omit the limit on bootstrap or retain the
-  // previous tier's value across a plan change during a rolling release.
+  // Pre-1684 billing writers can omit the cap or leave the previous tier's
+  // value. Retire this guard once those writers have drained, their builds
+  // are no longer rollback targets, and affected snapshots are normalized.
   const limit = isFreePlan
     ? (capabilities.memberInvitationLifetimeLimit ??
       ORG_PLAN_ENTITLEMENT_TIER_VALUES[FREE_PLAN_KEY]
@@ -521,18 +522,11 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const invitationPlanState$ = command(
-  async (
-    { set },
-    orgId: string,
-    signal: AbortSignal,
-  ): Promise<{
-    readonly planKey: string;
-    readonly memberInvitationLifetimeLimit: number | null;
-    readonly status: "active" | "suspended";
-  } | null> => {
-    const db = set(writeDb$);
-    const [capabilities] = await db
+const invitationPlanState$ = computed((get) => {
+  const { orgId } = get(organizationAuthContext$);
+  const db = get(db$);
+  return (async () => {
+    const [plan] = await db
       .select({
         planKey: orgPlanEntitlements.planKey,
         memberInvitationLifetimeLimit:
@@ -543,31 +537,20 @@ const invitationPlanState$ = command(
       .from(orgPlanEntitlements)
       .where(eq(orgPlanEntitlements.orgId, orgId))
       .limit(1);
-    signal.throwIfAborted();
-    if (!capabilities) {
-      const [org] = await db
-        .select({ orgId: orgMetadata.orgId })
-        .from(orgMetadata)
-        .where(eq(orgMetadata.orgId, orgId))
-        .limit(1);
-      signal.throwIfAborted();
-      if (org) {
-        throw new Error(`Missing org plan entitlement for ${orgId}`);
-      }
-      return null;
+    if (plan) {
+      return orgPlanCapabilitiesFromRow(plan, orgId);
     }
-    if (capabilities.restrictedBuiltInModels === null) {
-      throw new Error(
-        `Unexpected NULL restricted_built_in_models for org plan entitlement ${orgId}`,
-      );
+    const [org] = await db
+      .select({ orgId: orgMetadata.orgId })
+      .from(orgMetadata)
+      .where(eq(orgMetadata.orgId, orgId))
+      .limit(1);
+    if (org) {
+      throw new Error(`Missing org plan entitlement for ${orgId}`);
     }
-    return {
-      planKey: capabilities.planKey,
-      memberInvitationLifetimeLimit: capabilities.memberInvitationLifetimeLimit,
-      status: runtimeStatusForEntitlement(capabilities.status),
-    };
-  },
-);
+    return null;
+  })();
+});
 
 const invitationPurchaseBilling$ = command(
   async ({ set }, orgId: string, signal: AbortSignal) => {
@@ -613,13 +596,12 @@ const purchasePreviewInner$ = command(
       return providerUnavailable("Billing not configured");
     }
     signal.throwIfAborted();
-    const planRejection = invitationPurchasePlanRejection(
-      await set(invitationPlanState$, auth.orgId, signal),
-    );
+    const capabilities = await get(invitationPlanState$);
+    signal.throwIfAborted();
+    const planRejection = invitationPurchasePlanRejection(capabilities);
     if (planRejection) {
       return planRejection;
     }
-    signal.throwIfAborted();
     const body = await get(purchasePreviewBody$);
     signal.throwIfAborted();
     if (!body.ok) {
@@ -798,7 +780,7 @@ const purchaseConfirmInner$ = command(
       return providerUnavailable("Billing not configured");
     }
     signal.throwIfAborted();
-    const capabilities = await set(invitationPlanState$, auth.orgId, signal);
+    const capabilities = await get(invitationPlanState$);
     signal.throwIfAborted();
     const planRejection = invitationPurchasePlanRejection(capabilities);
     if (planRejection) {
