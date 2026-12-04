@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,6 +98,7 @@ internal fun ChatDraftAttachments(
     restoreImage: String?,
     onImageFocusRestored: () -> Unit,
     canRemove: Boolean = true,
+    horizontalContentPadding: Dp = 0.dp,
 ) {
     var previewKey by rememberDraftAttachmentPreview()
     val preview = attachments.firstOrNull { it.key == previewKey }
@@ -108,9 +110,10 @@ internal fun ChatDraftAttachments(
             }
         else Modifier
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val attachmentWidth = maxWidth
+        val attachmentWidth = maxWidth - horizontalContentPadding * 2
         LazyRow(
             Modifier.fillMaxWidth().then(fallbackFocus).testTag("chat-draft-attachments"),
+            contentPadding = PaddingValues(horizontal = horizontalContentPadding),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(attachments, key = { it.key }) { attachment ->

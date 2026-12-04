@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -286,6 +287,13 @@ internal fun ChatComposerField(
     var inputBeforeOptions by remember(target.key) { mutableStateOf<TextFieldValue?>(null) }
     val hasDraft = state.journal != null
     val workflowCatalog = model.workflowCatalog
+    val showOptions =
+        workspacePreparing ||
+            connectorOptions != null ||
+            defaultModel != null ||
+            attachmentPicker != null ||
+            workflowCatalog != null
+    val showAttachmentCount = compactAttachments && attachments.isNotEmpty()
     val workflowState =
         workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
     val workflowToken =
@@ -499,20 +507,16 @@ internal fun ChatComposerField(
                         composerBounds = it.boundsInRoot()
                     }
                     .testTag("chat_input_card")
+                    .clip(cardShape)
                     .background(colors.surfaceContainerLow, cardShape)
                     .border(
                         width = if (inputFocused) 2.dp else cardOutline,
                         color = if (inputFocused) colors.primary else colors.outline,
                         shape = cardShape,
                     )
-                    .padding(
-                        start = 8.dp,
-                        top = cardVerticalPadding,
-                        end = 6.dp,
-                        bottom = cardVerticalPadding,
-                    ),
+                    .padding(vertical = cardVerticalPadding),
             ) {
-                val attachmentContent: @Composable () -> Unit = {
+                val attachmentContent: @Composable (Dp) -> Unit = { horizontalPadding ->
                     ChatDraftAttachments(
                         model,
                         attachments,
@@ -540,6 +544,7 @@ internal fun ChatComposerField(
                         restoreImage = returnImage,
                         onImageFocusRestored = { returnImage = null },
                         canRemove = editAvailable,
+                        horizontalContentPadding = horizontalPadding,
                     )
                 }
                 // Opening the sheet can dismiss the IME and switch to the inline layout.
@@ -548,22 +553,15 @@ internal fun ChatComposerField(
                 if (attachmentsOpen?.value == true)
                     ChatDraftAttachmentsSheet(
                         dismiss = { attachmentsOpen.value = false },
-                        content = attachmentContent,
+                        content = { attachmentContent(0.dp) },
                     )
                 else if (!compactAttachments && attachments.isNotEmpty())
-                    Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) { attachmentContent() }
+                    Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) { attachmentContent(8.dp) }
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Modifier.fillMaxWidth().padding(end = if (wide) 4.dp else 5.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    if (
-                        workspacePreparing ||
-                            connectorOptions != null ||
-                            defaultModel != null ||
-                            attachmentPicker != null ||
-                            workflowCatalog != null
-                    )
+                    if (showOptions)
                         ChatConnectorOptionsButton(
                             connectorOptions,
                             model,
@@ -599,7 +597,7 @@ internal fun ChatComposerField(
                                     }
                                 },
                         )
-                    if (compactAttachments && attachmentsOpen != null)
+                    if (showAttachmentCount && attachmentsOpen != null)
                         ChatDraftAttachmentCount(attachments) { attachmentsOpen.value = true }
                     // Scroll state saved by Compose belongs to this orientation.
                     key(shortWindow) {
@@ -688,9 +686,14 @@ internal fun ChatComposerField(
                                 Box(
                                     Modifier.fillMaxWidth()
                                         .padding(
-                                            start = 2.dp,
+                                            start =
+                                                when {
+                                                    showAttachmentCount -> 4.dp
+                                                    showOptions -> 0.dp
+                                                    else -> 16.dp
+                                                },
                                             top = textPadding,
-                                            end = 10.dp,
+                                            end = 8.dp,
                                             bottom = textPadding,
                                         ),
                                     contentAlignment = Alignment.CenterStart,
