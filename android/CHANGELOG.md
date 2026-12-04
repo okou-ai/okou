@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.88.2](https://github.com/okou-ai/okou/compare/android-v0.88.1...android-v0.88.2) (2026-12-04)
+
+
+### Performance Improvements
+
+* **models:** unify startup model endpoints into get /api/v2/models ([#54280](https://github.com/okou-ai/okou/issues/54280)) ([ceaa263](https://github.com/okou-ai/okou/commit/ceaa263c5acec9ce1d5f8b8c675e1db0c04bfc10))
+
 ## [0.88.1](https://github.com/okou-ai/okou/compare/android-v0.88.0...android-v0.88.1) (2026-12-04)
 
 

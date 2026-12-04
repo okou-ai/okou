@@ -1,5 +1,27 @@
 # Changelog
 
+## [10.55.10](https://github.com/okou-ai/okou/compare/cli-v10.55.9...cli-v10.55.10) (2026-12-04)
+
+
+### Bug Fixes
+
+* support google ai subscription management ([#54291](https://github.com/okou-ai/okou/issues/54291)) ([f45b9b1](https://github.com/okou-ai/okou/commit/f45b9b1421236996c818fd71c5cc3aa491c42d8e))
+
+
+### Performance Improvements
+
+* **models:** unify startup model endpoints into get /api/v2/models ([#54280](https://github.com/okou-ai/okou/issues/54280)) ([ceaa263](https://github.com/okou-ai/okou/commit/ceaa263c5acec9ce1d5f8b8c675e1db0c04bfc10))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.166.2
+    * @okouai/connectors bumped to 3.30.2
+    * @okouai/core bumped to 8.915.2
+    * @okouai/pi-agent-runtime bumped to 1.52.165
+
 ## [10.55.9](https://github.com/okou-ai/okou/compare/cli-v10.55.8...cli-v10.55.9) (2026-12-04)
 
 

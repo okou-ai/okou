@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.116.21](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.20...guest-agent-v0.116.21) (2026-12-04)
+
+
+### Bug Fixes
+
+* **guest-agent:** launch Antigravity ACP with custom okou agent and chunked rules ([#54307](https://github.com/okou-ai/okou/issues/54307)) ([2ebb590](https://github.com/okou-ai/okou/commit/2ebb590878d1285bc1fac63576e2af1b8aeb9e5b))
+* **guest-agent:** scrub antigravity login before sandbox reuse ([#54292](https://github.com/okou-ai/okou/issues/54292)) ([c5823bb](https://github.com/okou-ai/okou/commit/c5823bbc2ce29696526cadd19febb25946486888))
+
 ## [0.116.20](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.19...guest-agent-v0.116.20) (2026-12-04)
 
 ## [0.116.19](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.18...guest-agent-v0.116.19) (2026-12-04)

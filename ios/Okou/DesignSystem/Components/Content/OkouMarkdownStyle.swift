@@ -172,20 +172,27 @@ extension AttributedString {
   /// it keeps the link's colour and tap; a long one stays text so it can wrap.
   func withInlineCodeChips() -> AttributedString {
     var result = self
-    var spans: [(Range<AttributedString.Index>, String)] = []
-    for run in result.runs {
-      guard run.inlinePresentationIntent?.contains(.code) == true, run.link == nil,
-        run.textual.attachment == nil
-      else { continue }
-      let code = String(result[run.range].characters)
-      if code.count > OkouInlineCodeChip.maximumLength || code.contains("\n") { continue }
-      spans.append((run.range, code))
-    }
+    let spans = runs.compactMap { run in inlineCodeChip(run).map { (run.range, $0) } }
     // Attributes only: the characters, and so every collected range, stay put.
     for (range, code) in spans {
       result[range].textual.attachment = AnyAttachment(OkouInlineCodeChip(code: code))
     }
     return result
+  }
+
+  /// Whether `withInlineCodeChips()` draws any span of this text as a chip.
+  var hasInlineCodeChips: Bool {
+    runs.contains { inlineCodeChip($0) != nil }
+  }
+
+  /// The code a run's chip shows, or `nil` when the run stays text.
+  private func inlineCodeChip(_ run: Runs.Run) -> String? {
+    guard run.inlinePresentationIntent?.contains(.code) == true, run.link == nil,
+      run.textual.attachment == nil
+    else { return nil }
+    let code = String(self[run.range].characters)
+    if code.count > OkouInlineCodeChip.maximumLength || code.contains("\n") { return nil }
+    return code
   }
 }
 

@@ -55,12 +55,19 @@ final class AblyCommandNotifications: CommandNotifications {
             let value = try await tokenProvider()
             try Task.checkCancellation()
             guard let self, generation == expected else { return }
-            let data = try JSONEncoder().encode(value)
-            guard let json = String(data: data, encoding: .utf8) else {
-              throw DesktopFailure("invalid_response", "Invalid realtime token response")
+            if let tokenValue = value.object?["token"] {
+              guard let token = tokenValue.string, !token.isEmpty else {
+                throw DesktopFailure("invalid_response", "Invalid realtime token response")
+              }
+              completion(token as NSString, nil)
+            } else {
+              let data = try JSONEncoder().encode(value)
+              guard let json = String(data: data, encoding: .utf8) else {
+                throw DesktopFailure("invalid_response", "Invalid realtime token response")
+              }
+              let request = try ARTTokenRequest.fromJson(json as ARTJsonCompatible)
+              completion(request, nil)
             }
-            let request = try ARTTokenRequest.fromJson(json as ARTJsonCompatible)
-            completion(request, nil)
           } catch {
             if let self, generation == expected, !Task.isCancelled {
               completion(nil, error)

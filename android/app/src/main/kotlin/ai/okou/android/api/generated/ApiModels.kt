@@ -13876,17 +13876,9 @@ typealias HistoryCatchUpRequest = List<HistoryCatchUpRequestItem>
 
 @Serializable data object MarkAllReadRequest
 
-@Serializable data object RealtimeTokenRequest
-
 @Serializable
-data class RealtimeToken(
-    val `keyName`: String,
-    val `ttl`: Double? = null,
-    val `timestamp`: Double,
-    val `capability`: String,
-    val `clientId`: String? = null,
-    val `nonce`: String,
-    val `mac`: String,
+data class RealtimeJwt(
+    val `token`: String,
 )
 
 @Serializable

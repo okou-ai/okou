@@ -1674,7 +1674,752 @@
       "explore": "Jelajahi",
       "exploreWhatsNew": "Lihat yang baru",
       "quickActions": {
-        "title": "Tindakan cepat"
+        "automate": "Otomatiskan",
+        "catalog": {
+          "actions": {
+            "ad-auto-alert": {
+              "prompt": "Periksa pembelanjaan iklan setiap hari dan beri tahu saya jika pembelanjaan kampanye melonjak atau konversi turun tajam. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Peringatan pembelanjaan iklan"
+            },
+            "ad-auto-weekly": {
+              "prompt": "Setiap Senin pagi, rangkum pembelanjaan Google Ads minggu lalu, konversi, perubahan biaya, dan anomali. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan Google Ads mingguan"
+            },
+            "ad-best": {
+              "prompt": "Temukan kampanye dan kata kunci Google Ads terbaik saya selama 30 hari terakhir dan jelaskan mana yang berhasil.",
+              "title": "Temukan iklan teratas"
+            },
+            "ad-budget": {
+              "prompt": "Gunakan biaya per konversi kampanye selama 30 hari untuk merekomendasikan perubahan anggaran. Jelaskan alasan Anda dan tunggu persetujuan sebelum menerapkannya.",
+              "title": "Menyeimbangkan kembali anggaran iklan"
+            },
+            "ad-copy": {
+              "prompt": "Gunakan iklan saya yang berkinerja terbaik untuk menulis lima kumpulan judul dan deskripsi untuk [produk atau kampanye]. Ikuti batas karakter Google Ads.",
+              "title": "Tulis salinan iklan"
+            },
+            "ad-perf": {
+              "prompt": "Bandingkan performa Google Ads saya selama 7 hari terakhir dengan minggu sebelumnya. Mencakup pembelanjaan, klik, konversi, dan biaya per konversi.",
+              "title": "Periksa kinerja iklan"
+            },
+            "ad-terms": {
+              "prompt": "Tinjau istilah penelusuran yang memicu iklan saya selama 30 hari terakhir. Tandai orang-orang yang berkonversi dan orang-orang yang tidak relevan.",
+              "title": "Tinjau istilah pencarian"
+            },
+            "ad-waste": {
+              "prompt": "Temukan kata kunci Google Ads, istilah penelusuran, dan grup iklan yang menghabiskan banyak uang tanpa melakukan konversi dalam 30 hari terakhir. Perkirakan penghematan bulanan dan sarankan kata kunci negatif serta perubahan anggaran untuk disetujui.",
+              "title": "Temukan pembelanjaan iklan yang terbuang"
+            },
+            "an-auto": {
+              "prompt": "Setiap hari Senin, perbarui tautan dasbor yang sama dengan lalu lintas situs, sumber, konversi, dan anomali. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Dasbor lalu lintas mingguan"
+            },
+            "an-optimize": {
+              "prompt": "Temukan halaman dengan lalu lintas tinggi dengan rasio konversi rendah atau rasio pentalan tinggi. Berikan saran khusus untuk memperbaikinya.",
+              "title": "Temukan halaman untuk ditingkatkan"
+            },
+            "an-overview": {
+              "prompt": "Bandingkan 7 hari terakhir situs web saya dengan minggu sebelumnya. Sertakan kunjungan, pengguna, rasio pentalan, dan konversi.",
+              "title": "Tinjau lalu lintas situs"
+            },
+            "an-pages": {
+              "prompt": "Cantumkan halaman yang paling banyak dikunjungi selama 30 hari terakhir. Tunjukkan juga halaman mana yang menghasilkan waktu yang dihabiskan dan konversi.",
+              "title": "Temukan halaman teratas"
+            },
+            "an-source": {
+              "prompt": "Tunjukkan sumber lalu lintas utama saya dan saluran mana yang mendatangkan pengguna yang paling mungkin melakukan konversi.",
+              "title": "Temukan sumber lalu lintas"
+            },
+            "an-why": {
+              "prompt": "Jelaskan apa yang mendorong perubahan terkini pada lalu lintas situs. Kelompokkan perubahan berdasarkan saluran, halaman, dan wilayah.",
+              "title": "Menjelaskan perubahan lalu lintas"
+            },
+            "ca-add": {
+              "prompt": "Tambahkan acara kalender untuk [apa, kapan, dan siapa]. Tunjukkan acaranya sebelum mengirim undangan.",
+              "title": "Tambahkan acara kalender"
+            },
+            "ca-auto-brief": {
+              "prompt": "Saat rapat eksternal baru masuk dalam kalender saya, beri saya ringkasan sehari ke depan dengan latar belakang peserta, email yang relevan, dan pertanyaan yang ingin diajukan. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Ringkasan rapat persiapan otomatis"
+            },
+            "ca-brief": {
+              "prompt": "Buat ringkasan satu halaman untuk pertemuan eksternal saya [berikutnya]. Gunakan sumber publik untuk mengetahui latar belakang peserta, rekap email kami, tautkan dokumen yang relevan, dan sertakan tujuan dan tiga pertanyaan untuk diajukan.",
+              "title": "Mempersiapkan ringkasan pertemuan"
+            },
+            "ca-conflict": {
+              "prompt": "Temukan konflik dan hari-hari yang kelebihan beban di kalender saya minggu ini. Sarankan perubahan dan buat draf pesan penjadwalan ulang. Tunggu persetujuan sebelum mengedit acara.",
+              "title": "Selesaikan konflik"
+            },
+            "ca-focus": {
+              "prompt": "Temukan dua jam waktu fokus per hari minggu ini di sekitar rapat saya yang ada. Tunjukkan rencananya sebelum menambahkan blok.",
+              "title": "Blokir waktu fokus"
+            },
+            "ca-free": {
+              "prompt": "Temukan tiga pembukaan 45 menit [minggu depan], hindari waktu makan siang. Sertakan tanggal dan zona waktu.",
+              "title": "Temukan slot waktu"
+            },
+            "ca-review": {
+              "prompt": "Tinjau dua minggu terakhir kalender saya. Uraikan waktu dalam rapat dan jeda singkat, sarankan rapat berulang untuk dipersingkat atau dibatalkan, dan rekomendasikan perubahan untuk minggu depan.",
+              "title": "Tinjau waktu saya"
+            },
+            "ca-schedule": {
+              "prompt": "Baca [email] untuk memahami permintaan pertemuan. Periksa kalender saya dan buat draf balasan dengan tiga opsi. Saya akan meminta Anda mengirimkan undangan setelah mereka memilih waktu.",
+              "title": "Temukan waktu pertemuan"
+            },
+            "ca-today": {
+              "prompt": "Buatlah daftar pertemuan hari ini sesuai dengan pesertanya. Tandai konflik dan pertemuan yang memerlukan persiapan.",
+              "title": "Lihat jadwal hari ini"
+            },
+            "ct-build": {
+              "prompt": "Temukan orang-orang yang saya kirimi email dalam tiga bulan terakhir yang tidak ada dalam kontak saya. Kelompokkan dan tanyakan sebelum menambahkannya.",
+              "title": "Temukan kontak di email"
+            },
+            "ct-dedupe": {
+              "prompt": "Temukan kontak duplikat atau tidak lengkap. Usulkan penggabungan dan tunggu persetujuan sebelum menerapkannya.",
+              "title": "Gabungkan kontak duplikat"
+            },
+            "ct-fill": {
+              "prompt": "Gunakan tanda tangan email untuk mengisi kekosongan di perusahaan, jabatan, dan nomor telepon kontak saya. Tunjukkan pada saya perubahan yang diusulkan terlebih dahulu.",
+              "title": "Isi rincian kontak"
+            },
+            "ct-find": {
+              "prompt": "Temukan detail kontak untuk [orang] dan rangkum interaksi terkini kami.",
+              "title": "Temukan kontak"
+            },
+            "ct-group": {
+              "prompt": "Kelompokkan kontak saya berdasarkan [pelanggan, rekan kerja, pemasok]. Tunjukkan pada saya kelompok yang diusulkan terlebih dahulu.",
+              "title": "Kontak grup"
+            },
+            "dc-auto-weekly": {
+              "prompt": "Setiap hari Jumat jam 5 sore, tulis laporan status Google Dokumen dari email yang saya kirim, rapat, dan dokumen yang saya edit minggu itu. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan status mingguan"
+            },
+            "dc-diff": {
+              "prompt": "Bandingkan [dokumen A] dan [dokumen B]. Cantumkan perubahan material pada jumlah, ruang lingkup, tanggal, atau tanggung jawab dan tandai segala hal yang tidak menguntungkan bagi kami.",
+              "title": "Bandingkan dua draf"
+            },
+            "dc-format": {
+              "prompt": "Bersihkan tingkat judul dan gaya daftar di [tautan dokumen] dan tambahkan daftar isi. Beri tahu saya apa yang akan berubah sebelum mengedit.",
+              "title": "Format dokumen"
+            },
+            "dc-polish": {
+              "prompt": "Tulis ulang [tautan dokumen] untuk kejelasan dan singkatnya sambil mempertahankan maknanya. Simpan revisi sebagai dokumen baru.",
+              "title": "Poles dokumen"
+            },
+            "dc-ppt": {
+              "prompt": "Buatlah dek 8–10 slide dari [link doc]. Simpan angka-angka penting dan tambahkan catatan pembicara pada setiap slide.",
+              "title": "Ubah dokumen menjadi slide"
+            },
+            "dc-review": {
+              "prompt": "Tinjau [tautan dokumen] untuk mengetahui kesenjangan logika, bagian yang tidak jelas, dan data yang hilang. Tinggalkan tanggapan Anda sebagai komentar di dokumen.",
+              "title": "Tinjau dokumen"
+            },
+            "dc-sum": {
+              "prompt": "Ringkaslah [tautan dokumen]. Pimpin dengan kesimpulan dalam satu kalimat, lalu buat daftar poin-poin penting dan langkah selanjutnya.",
+              "title": "Ringkaslah sebuah dokumen"
+            },
+            "dc-translate": {
+              "prompt": "Terjemahkan [tautan dokumen] ke dalam [bahasa target]. Pertahankan format judul, daftar, dan tabel, dan simpan sebagai dokumen baru.",
+              "title": "Terjemahkan dokumen"
+            },
+            "dc-write": {
+              "prompt": "Gunakan [tempel catatan] untuk menulis [proposal, penjelasan, atau ringkasan] di Google Dokumen.",
+              "title": "Menulis dari catatan"
+            },
+            "dr-ask": {
+              "prompt": "Gunakan file Drive saya untuk menjawab [pertanyaan Anda]. Kutip file yang Anda gunakan.",
+              "title": "Temukan jawabannya di file"
+            },
+            "dr-auto-tidy": {
+              "prompt": "Setiap hari Jumat, arsipkan item Drive baru dari minggu itu di folder yang tepat menggunakan aturan pengarsipan dan beri tahu saya apa yang dipindahkan. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Ajukan dokumen baru setiap minggu"
+            },
+            "dr-find": {
+              "prompt": "Temukan [jelaskan file, mis. penawaran harga kuartal terakhir untuk klien] di Drive. Cantumkan kecocokan terdekat dengan tautan dan tanggal modifikasi terakhir.",
+              "title": "Temukan file"
+            },
+            "dr-organize": {
+              "prompt": "Tinjau [folder] dan usulkan struktur folder dan konvensi penamaan. Tunjukkan rencananya sebelum memindahkan atau mengganti nama file.",
+              "title": "Atur folder"
+            },
+            "dr-ppt": {
+              "prompt": "Buatlah kira-kira 10 slide dari [link folder atau file]. Pimpin dengan kesimpulan dan kutip sumber-sumber untuk tokoh-tokoh kunci.",
+              "title": "Ubah file menjadi slide"
+            },
+            "dr-recent": {
+              "prompt": "Cantumkan file yang diperbarui di Drive atau yang baru dibagikan kepada saya dalam seminggu terakhir. Katakan siapa yang mengubah setiap file dan rangkum perubahannya.",
+              "title": "Lihat perubahan file terkini"
+            },
+            "dr-report": {
+              "prompt": "Gabungkan [tautan file] menjadi satu laporan. Hapus pengulangan, tandai detail yang bertentangan, dan akhiri dengan keputusan yang masih harus diambil.",
+              "title": "Buat laporan dari file"
+            },
+            "dr-share": {
+              "prompt": "Temukan file Drive yang dibagikan dengan siapa saja yang memiliki tautan atau dengan orang di luar perusahaan saya. Buat daftar dan rekomendasikan izin mana yang harus dicabut.",
+              "title": "Tinjau akses file"
+            },
+            "dr-space": {
+              "prompt": "Temukan file besar, duplikat, dan file besar yang jarang saya buka. Perkirakan penghematan penyimpanan dan tunjukkan daftarnya sebelum menghapus apa pun.",
+              "title": "Kosongkan ruang Drive"
+            },
+            "dr-sum": {
+              "prompt": "Ringkaslah [Tautan Drive]. Pimpin dengan kesimpulan dalam satu kalimat, lalu berikan 3–5 poin penting.",
+              "title": "Meringkas sebuah file"
+            },
+            "fm-auto": {
+              "prompt": "Ketika [formulir] mendapat tanggapan baru, kirimkan saya ringkasan singkat dan buat draf balasan jika diperlukan tindak lanjut. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Tinjau otomatis tanggapan baru"
+            },
+            "fm-follow": {
+              "prompt": "Draf email yang dipersonalisasi untuk setiap responden ke [formulir]. Simpan draf untuk ditinjau.",
+              "title": "Draf email tindak lanjut"
+            },
+            "fm-make": {
+              "prompt": "Buat formulir [pendaftaran, survei, atau umpan balik] yang mengumpulkan [bidang]. Beri saya tautan untuk mengulasnya.",
+              "title": "Buat formulir"
+            },
+            "fm-sheet": {
+              "prompt": "Masukkan tanggapan dari [formulir] ke dalam Google Spreadsheet dan rangkum berdasarkan [pertanyaan].",
+              "title": "Ekspor ke Spreadsheet"
+            },
+            "fm-sum": {
+              "prompt": "Ringkas tanggapan terhadap [tautan formulir]. Sertakan temuan utama, persentase respons, dan kutipan representatif.",
+              "title": "Ringkas tanggapan formulir"
+            },
+            "gh-auto-ci": {
+              "prompt": "Ketika CI gagal di [repo], baca log, identifikasi masalah kode atau pengujian yang tidak stabil jika memungkinkan, dan sarankan perbaikan. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Diagnosis otomatis kegagalan CI"
+            },
+            "gh-auto-review": {
+              "prompt": "Tinjau PR baru di [repo] secara otomatis dan kirimkan temuannya kepada saya. Tanyakan sebelum mengirim komentar. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Tinjau otomatis PR baru"
+            },
+            "gh-auto-weekly": {
+              "prompt": "Setiap hari Jumat, tulis laporan tentang gabungan PR minggu ini dan isu-isu yang ditutup di [repo]. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan teknik mingguan"
+            },
+            "gh-ci": {
+              "prompt": "Baca log CI terbaru yang gagal untuk [repo atau PR]. Periksa apakah kegagalan berasal dari kode atau pengujian yang tidak stabil dan sarankan perbaikan.",
+              "title": "Diagnosis kegagalan CI"
+            },
+            "gh-issues": {
+              "prompt": "Tinjau masalah terbuka di [repo]. Tandai duplikat, item basi, dan masalah mendesak. Menyarankan label dan prioritas untuk persetujuan.",
+              "title": "Masalah triase"
+            },
+            "gh-pr-sum": {
+              "prompt": "Ringkaslah [tautan PR], termasuk apa yang berubah, alasannya, dan risiko apa yang perlu diperiksa.",
+              "title": "Ringkaslah sebuah PR"
+            },
+            "gh-release": {
+              "prompt": "Tulis catatan rilis yang dapat dilihat pelanggan dari PR yang digabungkan dalam [repo] sejak rilis terakhir. Sertakan fitur, peningkatan, perbaikan, dan catatan peningkatan.",
+              "title": "Tulis catatan rilis"
+            },
+            "gh-review": {
+              "prompt": "Tinjau [tautan PR] untuk bug, masalah keamanan, dan tes yang hilang. Buat daftar temuan berdasarkan tingkat keparahannya dan tanyakan sebelum memberikan komentar.",
+              "title": "Tinjau PR"
+            },
+            "gh-review-q": {
+              "prompt": "Cantumkan PR yang menunggu ulasan saya, yang terlama terlebih dahulu. Ringkaslah setiap perubahan dalam satu baris.",
+              "title": "Lihat PR menunggu tinjauan"
+            },
+            "gh-week": {
+              "prompt": "Ringkaslah PR yang digabungkan dalam [repo] minggu ini. Kelompokkan berdasarkan fitur, peningkatan, dan perbaikan.",
+              "title": "Lihat penggabungan minggu ini"
+            },
+            "gm-auto-alert": {
+              "prompt": "Siapkan peringatan untuk email dari [pengirim] atau berisi [kata kunci]. Sertakan ringkasan satu baris di setiap peringatan. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Peringatan email penting"
+            },
+            "gm-auto-draft": {
+              "prompt": "Siapkan alur kerja yang menyusun balasan sesuai nada saya ketika email baru membutuhkan jawaban. Simpan setiap balasan sebagai draf untuk ditinjau. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Balasan draf otomatis"
+            },
+            "gm-auto-invoice": {
+              "prompt": "Saat faktur atau tanda terima diterima melalui email, simpan lampiran ke [Folder Drive] dan tambahkan baris ke [spreadsheet]. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Faktur file otomatis"
+            },
+            "gm-auto-morning": {
+              "prompt": "Siapkan ringkasan harian pukul 08.30 yang berisi rapat hari ini, email penting, balasan utang saya, dan semua hal yang harus diselesaikan hari ini. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Ringkasan pekerjaan sehari-hari"
+            },
+            "gm-batch": {
+              "prompt": "Temukan semua email menunggu balasan saya. Draf setiap tanggapan sesuai nada saya dan kelompokkan draf tersebut untuk ditinjau sebelum dikirim.",
+              "title": "Draf balasan secara massal"
+            },
+            "gm-client": {
+              "prompt": "Buat ringkasan satu halaman tentang [klien] menggunakan email, rapat, dan dokumen. Sertakan garis waktu, komitmen kami, masalah yang terbuka, dan langkah selanjutnya. Simpan email tindak lanjut sebagai draf.",
+              "title": "Buat ringkasan klien"
+            },
+            "gm-find": {
+              "prompt": "Temukan [jelaskan emailnya, mis. faktur Stripe bulan lalu]. Tautkan ke sana dan rangkum poin-poin penting.",
+              "title": "Temukan email"
+            },
+            "gm-followup": {
+              "prompt": "Temukan email yang saya kirim dalam dua minggu terakhir yang masih belum mendapat balasan. Pilih yang layak untuk ditindaklanjuti dan simpan draf tindak lanjut yang sopan.",
+              "title": "Draf tindak lanjut"
+            },
+            "gm-invoice": {
+              "prompt": "Temukan faktur dan tanda terima di email saya dari bulan lalu. Catat tanggal, vendor, jumlah, dan mata uang di Google Spreadsheet. Simpan lampiran ke [Folder Drive].",
+              "title": "Catat faktur & tanda terima"
+            },
+            "gm-promo": {
+              "prompt": "Temukan pengirim email promosi dan pemberitahuan teratas saya selama 30 hari terakhir. Sertakan tautan berhenti berlangganan dan sarankan email lama untuk diarsipkan. Tunggu persetujuan sebelum mengarsipkan.",
+              "title": "Email promo yang rapi"
+            },
+            "gm-reply": {
+              "prompt": "Ringkas apa yang diinginkan pengirim di [email ini atau email terbaru seseorang]. Draf balasan sesuai nada saya dan simpan untuk ditinjau.",
+              "title": "Draf balasan"
+            },
+            "gm-space": {
+              "prompt": "Temukan apa yang menggunakan penyimpanan kotak masuk saya, termasuk lampiran berukuran besar dan tumpukan email promo atau notifikasi. Perkirakan ruang yang bisa saya kosongkan. Cadangkan lampiran penting ke Drive dan tanyakan sebelum menghapus apa pun.",
+              "title": "Kosongkan ruang kotak masuk"
+            },
+            "gm-thread": {
+              "prompt": "Tinjau riwayat email saya dengan [orang atau perusahaan]. Buatlah daftar peristiwa-peristiwa penting, komitmen kedua belah pihak, dan isu-isu terbuka secara berurutan.",
+              "title": "Tinjau riwayat email"
+            },
+            "gm-toreply": {
+              "prompt": "Temukan email dari 7 hari terakhir yang masih memerlukan balasan saya. Urutkan berdasarkan urgensinya dan sebutkan apa yang ditunggu oleh setiap pengirim.",
+              "title": "Temukan email untuk dibalas"
+            },
+            "gm-unread": {
+              "prompt": "Ringkaslah email saya yang belum dibaca dari 24 jam terakhir. Beri peringkat berdasarkan kepentingannya, gunakan satu baris per email, dan tandai apa pun yang memerlukan perhatian saya.",
+              "title": "Ringkaslah surat yang belum dibaca"
+            },
+            "gm-write": {
+              "prompt": "Tulis email yang ramah dan profesional kepada [penerima] tentang [poin-poin penting]. Simpan sebagai draf untuk ditinjau.",
+              "title": "Tulis email"
+            },
+            "ma-auto": {
+              "prompt": "Setiap hari Senin, buat laporan mingguan untuk iklan Facebook dan Instagram saya. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan Iklan Meta Mingguan"
+            },
+            "ma-copy": {
+              "prompt": "Gunakan iklan saya yang berkinerja terbaik sebagai inspirasi untuk lima opsi salinan baru untuk [produk atau kampanye].",
+              "title": "Tulis salinan iklan"
+            },
+            "ma-creative": {
+              "prompt": "Temukan materi iklan terbaik dan terburuk dari 30 hari terakhir. Jelaskan apa yang membedakannya.",
+              "title": "Temukan materi iklan teratas"
+            },
+            "ma-cut": {
+              "prompt": "Temukan iklan dengan pembelanjaan tinggi dan pemirsa yang berkinerja buruk. Perkirakan kemungkinan penghematan dan sarankan perubahan untuk disetujui.",
+              "title": "Temukan iklan untuk dijeda"
+            },
+            "ma-perf": {
+              "prompt": "Bandingkan 7 hari terakhir iklan Meta saya dengan minggu sebelumnya. Sertakan pembelanjaan, jangkauan, klik, konversi, dan biaya.",
+              "title": "Periksa kinerja iklan"
+            },
+            "ma-vs": {
+              "prompt": "Bandingkan pembelanjaan 30 hari dan biaya per konversi di iklan Google dan Meta saya. Identifikasi saluran mana yang memberikan nilai lebih baik.",
+              "title": "Bandingkan iklan Google & Meta"
+            },
+            "mp-compare": {
+              "prompt": "Bandingkan [alamat] berdasarkan fasilitas terdekat, transportasi, dan waktu perjalanan ke [tujuan]. Merekomendasikan pilihan terbaik.",
+              "title": "Bandingkan lokasi"
+            },
+            "mp-day": {
+              "prompt": "Rencanakan hari di [kota] yang mencakup [tempat untuk dikunjungi]. Atur pemberhentian dan waktu di sekitar rute yang paling efisien.",
+              "title": "Rencanakan perjalanan sehari"
+            },
+            "mp-meet": {
+              "prompt": "Saya bertemu [orang] di [area] [besok]. Sarankan tiga tempat yang baik untuk berbicara dan masukkan waktu perjalanan ke dalam jadwal.",
+              "title": "Pilih tempat pertemuan"
+            },
+            "mp-near": {
+              "prompt": "Temukan [kafe, restoran, atau ruang kerja bersama] di dekat [lokasi]. Urutkan berdasarkan peringkat dan sertakan jam dan jarak.",
+              "title": "Temukan tempat terdekat"
+            },
+            "mp-time": {
+              "prompt": "Bandingkan waktu mengemudi, transit, dan berjalan kaki dari [mulai] ke [tujuan]. Periksa lalu lintas untuk [waktu keberangkatan].",
+              "title": "Periksa waktu perjalanan"
+            },
+            "mt-auto": {
+              "prompt": "Saat transkrip rapat sudah siap, rangkum catatan dan item tindakan, lalu kirimkan kepada saya. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Kirim catatan rapat secara otomatis"
+            },
+            "mt-common": {
+              "prompt": "Tinjau [pertemuan pelanggan baru-baru ini]. Urutkan kebutuhan dan kekhawatiran yang berulang berdasarkan frekuensinya dan sertakan kutipan yang representatif.",
+              "title": "Temukan tema umum"
+            },
+            "mt-pack": {
+              "prompt": "Gunakan [transkrip rapat] untuk membuat Google Dokumen yang berisi catatan, keputusan, dan item tindakan. Simpan email tindak lanjut sebagai draf.",
+              "title": "Tindak lanjut pertemuan persiapan"
+            },
+            "mt-quote": {
+              "prompt": "Telusuri transkrip terbaru untuk mengetahui apa yang dikatakan [orang] tentang [topik]. Sertakan kutipan persisnya.",
+              "title": "Temukan kutipan pertemuan"
+            },
+            "mt-sum": {
+              "prompt": "Ringkaslah [nama atau waktu rapat], termasuk hal-hal yang perlu diambil, keputusan, dan hal-hal yang masih terbuka.",
+              "title": "Ringkaslah sebuah pertemuan"
+            },
+            "mt-todo": {
+              "prompt": "Tarik item tindakan dari [transkrip rapat]. Cantumkan pemilik dan tanggal jatuh tempo dan tandai apa pun yang memerlukan konfirmasi.",
+              "title": "Buat daftar item tindakan rapat"
+            },
+            "no-ask": {
+              "prompt": "Cari Gagasan saya untuk [pertanyaan Anda]. Sertakan tautan ke halaman yang Anda gunakan.",
+              "title": "Temukan jawabannya di Notion"
+            },
+            "no-auto-enrich": {
+              "prompt": "Ketika entri baru seperti perusahaan atau kandidat ditambahkan ke [database Notion], gunakan informasi publik untuk mengisi kolom yang hilang. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Isi otomatis entri baru"
+            },
+            "no-auto-meet": {
+              "prompt": "Saat transkrip rapat sudah siap, rangkum dan simpan catatan di [halaman Gagasan]. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Catatan rapat file otomatis"
+            },
+            "no-db": {
+              "prompt": "Ubah [materi] menjadi database Notion. Pilih bidang yang berguna dan isi dari sumbernya.",
+              "title": "Bangun database Gagasan"
+            },
+            "no-notes": {
+              "prompt": "Atur [tempel catatan] ke dalam halaman Gagasan di bawah [halaman induk] dengan ringkasan, poin-poin penting, dan item tindakan.",
+              "title": "Ubah catatan menjadi halaman"
+            },
+            "no-stale": {
+              "prompt": "Tinjau konten di bawah [spasi atau halaman]. Tandai halaman yang sudah usang, duplikat, atau bertentangan dan sarankan pembaruan atau penggabungan.",
+              "title": "Temukan halaman usang"
+            },
+            "no-sum": {
+              "prompt": "Ringkaslah [Tautan halaman Gagasan], termasuk poin-poin penting dan item tindakan.",
+              "title": "Ringkaslah sebuah halaman"
+            },
+            "oc-brief": {
+              "prompt": "Buatlah ringkasan satu halaman untuk pertemuan eksternal saya [berikutnya] dengan latar belakang peserta, rekap email sebelumnya, tujuan, dan tiga pertanyaan untuk diajukan.",
+              "title": "Mempersiapkan ringkasan pertemuan"
+            },
+            "oc-focus": {
+              "prompt": "Temukan dua jam waktu fokus per hari di sekitar rapat Outlook saya minggu ini. Tunjukkan rencananya sebelum menambahkan blok.",
+              "title": "Blokir waktu fokus"
+            },
+            "oc-free": {
+              "prompt": "Temukan tiga lowongan berdurasi 45 menit di kalender Outlook saya [minggu depan]. Sertakan tanggal dan zona waktu.",
+              "title": "Temukan slot waktu"
+            },
+            "oc-today": {
+              "prompt": "Tinjau kalender Outlook hari ini dan tandai konflik serta rapat yang memerlukan persiapan.",
+              "title": "Lihat jadwal hari ini"
+            },
+            "ol-auto": {
+              "prompt": "Siapkan ringkasan harian pukul 08.30 yang berisi rapat hari ini, email penting Outlook, dan balasan yang harus saya terima. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Ringkasan pekerjaan sehari-hari"
+            },
+            "ol-batch": {
+              "prompt": "Temukan semua email Outlook menunggu balasan saya. Draf tanggapan untuk masing-masing dan kelompokkan draf tersebut untuk ditinjau sebelum dikirim.",
+              "title": "Draf balasan secara massal"
+            },
+            "ol-followup": {
+              "prompt": "Temukan email Outlook yang saya kirim dalam dua minggu terakhir yang masih belum mendapat balasan. Simpan draf tindak lanjut yang sopan.",
+              "title": "Draf tindak lanjut"
+            },
+            "ol-reply": {
+              "prompt": "Ringkas apa yang diinginkan pengirim di [Email Outlook]. Draf balasan sesuai nada saya dan simpan untuk ditinjau.",
+              "title": "Draf balasan"
+            },
+            "ol-toreply": {
+              "prompt": "Temukan email Outlook dari 7 hari terakhir yang masih memerlukan balasan saya. Urutkan berdasarkan urgensinya dan sebutkan apa yang ditunggu oleh setiap pengirim.",
+              "title": "Temukan email untuk dibalas"
+            },
+            "ol-unread": {
+              "prompt": "Ringkaslah email Outlook saya yang belum dibaca dari 24 jam terakhir. Beri peringkat berdasarkan kepentingannya, gunakan satu baris per email, dan tandai apa yang perlu saya perhatikan.",
+              "title": "Ringkaslah surat yang belum dibaca"
+            },
+            "sc-auto": {
+              "prompt": "Setiap hari Senin, rangkum perubahan dalam kinerja penelusuran situs saya dan tandai masalah baru. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan SEO mingguan"
+            },
+            "sc-grow": {
+              "prompt": "Temukan halaman dengan peringkat 5–20 dengan tayangan tinggi dan klik rendah. Sarankan perubahan judul, deskripsi, dan konten untuk setiap halaman.",
+              "title": "Temukan peluang SEO"
+            },
+            "sc-index": {
+              "prompt": "Temukan halaman yang belum diindeks Google atau memiliki kesalahan pengindeksan. Jelaskan apa yang terjadi dan bagaimana cara memperbaikinya.",
+              "title": "Periksa masalah pengindeksan"
+            },
+            "sc-perf": {
+              "prompt": "Tinjau kinerja Google Penelusuran situs saya selama 28 hari terakhir. Bandingkan tayangan, klik, rasio klik-tayang, dan rata-rata posisi dengan periode sebelumnya.",
+              "title": "Tinjau kinerja pencarian"
+            },
+            "sc-queries": {
+              "prompt": "Cantumkan kueri yang mendorong klik terbanyak dan kueri dengan tayangan tinggi namun sedikit klik.",
+              "title": "Temukan kueri penelusuran teratas"
+            },
+            "sh-auto-enrich": {
+              "prompt": "Periksa [link lembar] setiap hari untuk baris baru dan gunakan informasi publik untuk mengisi kolom yang hilang. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Isi otomatis baris baru"
+            },
+            "sh-auto-report": {
+              "prompt": "Setiap Senin pagi, gunakan data terbaru dari [sheet link] untuk membuat laporan mingguan. Bandingkan dengan minggu sebelumnya dan kirimkan kepada saya. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan lembar mingguan"
+            },
+            "sh-chart": {
+              "prompt": "Pilih bagan yang paling menjelaskan data di [link lembar]. Tambahkan takeaway satu baris.",
+              "title": "Buat bagan"
+            },
+            "sh-clean": {
+              "prompt": "Temukan baris duplikat, nilai yang hilang, dan tanggal atau format mata uang yang tidak konsisten di [link sheet]. Buat daftar perubahan untuk disetujui sebelum diedit.",
+              "title": "Bersihkan selembar kertas"
+            },
+            "sh-dash": {
+              "prompt": "Ubah [tautan lembar] menjadi dasbor web yang dapat dibagikan dengan 4–6 bagan, tiga kesimpulan, dan tanda untuk anomali.",
+              "title": "Bangun dasbor"
+            },
+            "sh-enrich": {
+              "prompt": "Gunakan sumber publik untuk mengisi situs web, industri, ukuran, dan berita terkini untuk [kolom perusahaan atau nama] di [tautan lembar]. Mulailah dengan 20 baris pertama untuk ditinjau.",
+              "title": "Isi data yang hilang"
+            },
+            "sh-formula": {
+              "prompt": "Tulis rumus di [tautan lembar] untuk menghitung [apa yang harus dihitung]. Jelaskan cara menggunakannya.",
+              "title": "Tulis rumusnya"
+            },
+            "sh-insight": {
+              "prompt": "Analisis [tautan lembar]. Beri saya tiga temuan utama, outlier apa saja, dan data apa yang hilang.",
+              "title": "Temukan wawasan dalam selembar kertas"
+            },
+            "sh-mailmerge": {
+              "prompt": "Gunakan nama dan detail di [link lembar] untuk mempersonalisasi satu email per orang. Simpan semua email sebagai draf untuk ditinjau sebelum dikirim.",
+              "title": "Draf email dari selembar kertas"
+            },
+            "sh-reconcile": {
+              "prompt": "Rekonsiliasi [lembar A] dengan [lembar B], misalnya pesanan dan pembayaran. Buat daftar catatan yang hilang, duplikat, dan ketidakcocokan jumlah. Sorot mereka di lembar sumber.",
+              "title": "Rekonsiliasi dua lembar"
+            },
+            "sh-sum": {
+              "prompt": "Di [tautan lembar], kelompokkan [nilai] berdasarkan [kolom]. Buatlah tabel ringkasan dengan total, rata-rata, dan bagian dari total.",
+              "title": "Ringkaslah berdasarkan kelompok"
+            },
+            "sl-announce": {
+              "prompt": "Tulis pengumuman Slack yang singkat dan ramah untuk [saluran] tentang [poin-poin penting]. Tunjukkan kepada saya sebelum memposting.",
+              "title": "Draf pengumuman"
+            },
+            "sl-auto-mail": {
+              "prompt": "Kirimi saya DM Slack dengan ringkasan satu baris ketika email datang dari [pengirim] atau berisi [kata kunci]. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Peringatan email di Slack"
+            },
+            "sl-auto-weekly": {
+              "prompt": "Setiap Jumat sore, rangkum kemajuan minggu ini dari email, rapat, dan dokumen, lalu poskan pembaruannya di [saluran Slack]. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Pembaruan Slack mingguan"
+            },
+            "sl-dm": {
+              "prompt": "Tulis DM Slack ke [rekan satu tim] tentang [poin-poin penting]. Tunjukkan pada saya sebelum mengirim.",
+              "title": "Draf pesan Slack"
+            },
+            "sl-later": {
+              "prompt": "Jadwalkan [pesan] untuk [saluran atau rekan satu tim] pada [waktu]. Tunjukkan detailnya kepada saya sebelum menjadwalkannya.",
+              "title": "Jadwalkan pesan"
+            },
+            "sl-share": {
+              "prompt": "Format [ringkasan atau hasil] untuk Slack dan tunjukkan drafnya sebelum memposting ke [saluran].",
+              "title": "Bagikan hasil di Slack"
+            },
+            "tt-auto": {
+              "prompt": "Setiap hari Senin, rangkum metrik TikTok minggu lalu dan video teratas. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan TikTok mingguan"
+            },
+            "tt-next": {
+              "prompt": "Gunakan penampilan terbaru saya untuk menyarankan lima ide TikTok untuk minggu depan. Sertakan skrip untuk masing-masing tiga detik pertama.",
+              "title": "Lakukan brainstorming ide video"
+            },
+            "tt-perf": {
+              "prompt": "Tinjau penayangan, suka, komentar, dan bagikan di 20 video TikTok terbaru saya. Identifikasi yang berkinerja terbaik.",
+              "title": "Tinjau kinerja video"
+            },
+            "tt-why": {
+              "prompt": "Bandingkan video TikTok teratas saya untuk topik umum, kaitan, durasi, dan waktu pengeposan.",
+              "title": "Analisis video teratas"
+            },
+            "x-auto": {
+              "prompt": "Periksa X setiap hari untuk postingan yang menyebutkan [merek] dan beri tahu saya jika ada yang memerlukan tanggapan. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Kumpulan penyebutan harian"
+            },
+            "x-buzz": {
+              "prompt": "Tinjau apa yang dikatakan orang-orang di X tentang [merek atau produk] selama seminggu terakhir. Ringkaslah sentimen dan tandai postingan yang layak untuk ditanggapi.",
+              "title": "Lacak penyebutan merek"
+            },
+            "x-perf": {
+              "prompt": "Review views, like, dan repost pada 20 postingan X terbaru saya. Jelaskan mana yang terbaik dan mengapa.",
+              "title": "Tinjau kinerja posting"
+            },
+            "x-thread": {
+              "prompt": "Ubah [tautan artikel] menjadi rangkaian 5–8 postingan. Tunjukkan drafnya kepada saya sebelum diposting.",
+              "title": "Draf utas"
+            },
+            "x-write": {
+              "prompt": "Tulis tiga postingan X berdasarkan [topik atau tautan] dengan nada [santai atau profesional]. Tunjukkan pada saya drafnya sebelum diposting.",
+              "title": "Draf X postingan"
+            },
+            "yt-auto": {
+              "prompt": "Rangkum komentar saluran baru setiap hari, tandai komentar yang memerlukan balasan, dan buat draf tanggapan. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Kumpulan komentar harian"
+            },
+            "yt-comments": {
+              "prompt": "Ringkaslah komentar di [link video atau video terbaru saya]. Sertakan apa yang disukai pemirsa, pertanyaan yang mereka ajukan, dan kritik umum.",
+              "title": "Ringkaslah komentar video"
+            },
+            "yt-next": {
+              "prompt": "Gunakan metrik saluran saya dan pertanyaan dari komentar untuk menyarankan lima topik untuk video saya berikutnya.",
+              "title": "Lakukan brainstorming ide video"
+            },
+            "yt-perf": {
+              "prompt": "Tinjau penayangan YouTube saya, perubahan pelanggan, dan video teratas selama 30 hari terakhir.",
+              "title": "Tinjau statistik saluran"
+            },
+            "yt-reply": {
+              "prompt": "Draf balasan untuk komentar yang belum terjawab di [video]. Tunjukkan pada saya drafnya sebelum diposting.",
+              "title": "Draf balasan komentar"
+            },
+            "yt-title": {
+              "prompt": "Gunakan video saya yang berkinerja terbaik untuk menulis tiga opsi judul dan deskripsi untuk [video]. Sarankan tag juga.",
+              "title": "Edit judul & deskripsi"
+            }
+          },
+          "aliases": {
+            "github": "pr, kode, repo",
+            "gmail": "email google, email, surat, kotak masuk",
+            "google-ads": "adwords, iklan, periklanan",
+            "google-analytics": "google analitik, ga4, lalu lintas",
+            "google-calendar": "kalender google, jadwal, agenda",
+            "google-contacts": "kontak google, buku alamat",
+            "google-docs": "google dokumen, dokumen, dokumen",
+            "google-drive": "google drive, penyimpanan cloud, file, folder",
+            "google-forms": "formulir google, survei, kuesioner",
+            "google-maps": "peta google, peta, rute",
+            "google-meet": "google meet, rapat, transkrip",
+            "google-search-console": "seo, pengindeksan",
+            "google-sheets": "lembar google, spreadsheet, excel",
+            "meta-ads": "facebook, instagram, iklan, iklan",
+            "notion": "catatan, wiki",
+            "outlook-calendar": "kalender, jadwal, agenda",
+            "outlook-mail": "email, surat, kotak masuk",
+            "x": "twitter"
+          },
+          "tools": {
+            "github": {
+              "intro": "Tinjau PR, triase masalah, dan debug CI. Setujui komentar sebelum memposting.",
+              "name": "GitHub",
+              "pitch": "Hubungkan GitHub untuk meninjau PR, men-debug CI, dan menulis catatan rilis."
+            },
+            "gmail": {
+              "intro": "Membaca, menyusun, dan mengatur email. Anda menyetujui setiap pengiriman.",
+              "name": "Gmail",
+              "pitch": "Hubungkan Gmail untuk menerima email dan draf balasan."
+            },
+            "google-ads": {
+              "intro": "Lihat apa yang berhasil dan temukan pembelanjaan yang sia-sia. Anda menyetujui perubahan anggaran dan tawaran.",
+              "name": "Google Ads",
+              "pitch": "Hubungkan Google Ads untuk meninjau kinerja dan menemukan pembelanjaan yang sia-sia."
+            },
+            "google-analytics": {
+              "intro": "Lihat apa yang mendorong perubahan lalu lintas dan konversi.",
+              "name": "Analytics",
+              "pitch": "Hubungkan Analytics untuk meninjau lalu lintas, saluran, dan konversi."
+            },
+            "google-calendar": {
+              "intro": "Periksa jadwal dan persiapan rapat Anda. Anda menyetujui perubahan kalender.",
+              "name": "Calendar",
+              "pitch": "Hubungkan Kalender untuk mencari waktu dan persiapan rapat."
+            },
+            "google-contacts": {
+              "intro": "Atur kontak dan isi detail yang hilang. Anda meninjau perubahan terlebih dahulu.",
+              "name": "Contacts",
+              "pitch": "Hubungkan Kontak untuk mengatur dan memperbarui kontak Anda."
+            },
+            "google-docs": {
+              "intro": "Membaca, menulis, dan mengedit dokumen. Tinjau perubahan sebelum mengedit aslinya.",
+              "name": "Docs",
+              "pitch": "Hubungkan Dokumen untuk meringkas, menulis ulang, atau menerjemahkan dokumen."
+            },
+            "google-drive": {
+              "intro": "Temukan dan atur file, atau ubah menjadi laporan dan slide.",
+              "name": "Drive",
+              "pitch": "Hubungkan Drive untuk menemukan file dan mengubahnya menjadi laporan atau slide."
+            },
+            "google-forms": {
+              "intro": "Buat formulir, tinjau tanggapan, dan buat draf tindak lanjut.",
+              "name": "Forms",
+              "pitch": "Hubungkan Formulir untuk membuat formulir dan meringkas respons."
+            },
+            "google-maps": {
+              "intro": "Temukan tempat, bandingkan waktu perjalanan, dan rencanakan rute.",
+              "name": "Maps",
+              "pitch": "Hubungkan Maps untuk menemukan tempat dan merencanakan perjalanan."
+            },
+            "google-meet": {
+              "intro": "Ubah transkrip rapat menjadi catatan dan item tindakan.",
+              "name": "Meet",
+              "pitch": "Hubungkan Meet untuk meringkas rapat dengan transkrip."
+            },
+            "google-search-console": {
+              "intro": "Lacak kinerja pencarian dan temukan masalah pengindeksan.",
+              "name": "Search Console",
+              "pitch": "Hubungkan Search Console untuk menemukan cara meningkatkan lalu lintas penelusuran."
+            },
+            "google-sheets": {
+              "intro": "Analisis data dan buat bagan atau dasbor yang dapat dibagikan.",
+              "name": "Sheets",
+              "pitch": "Hubungkan Spreadsheet untuk membersihkan dan memvisualisasikan data Anda."
+            },
+            "meta-ads": {
+              "intro": "Tinjau hasil iklan Facebook dan Instagram. Anda menyetujui perubahan.",
+              "name": "Meta Ads",
+              "pitch": "Hubungkan Meta Ads untuk membandingkan kinerja iklan Facebook dan Instagram."
+            },
+            "notion": {
+              "intro": "Temukan jawaban, tulis halaman, dan selalu perbarui database.",
+              "name": "Notion",
+              "pitch": "Hubungkan Notion untuk menemukan jawaban, menulis halaman, dan mengelola database."
+            },
+            "outlook-calendar": {
+              "intro": "Tinjau jadwal Anda, cari waktu, dan persiapan rapat.",
+              "name": "Outlook Calendar",
+              "pitch": "Hubungkan Kalender Outlook untuk memeriksa jadwal Anda dan menemukan waktu."
+            },
+            "outlook-mail": {
+              "intro": "Baca email dan draf balasan. Anda menyetujui setiap pengiriman.",
+              "name": "Outlook",
+              "pitch": "Hubungkan Outlook untuk mengikuti email dan draf balasan."
+            },
+            "slack": {
+              "intro": "Bagikan pembaruan di saluran atau DM. Tinjau pesan sebelum mengirim.",
+              "name": "Slack",
+              "pitch": "Hubungkan Slack untuk membagikan pekerjaan Anda di saluran atau DM."
+            },
+            "tiktok": {
+              "intro": "Lihat video mana yang memiliki performa terbaik dan kesamaannya.",
+              "name": "TikTok",
+              "pitch": "Hubungkan TikTok untuk mengulas video dan mendapatkan ide untuk postingan Anda berikutnya."
+            },
+            "x": {
+              "intro": "Lacak kinerja dan draf postingan. Tinjau draf sebelum memposting.",
+              "name": "X",
+              "pitch": "Hubungkan X untuk meninjau kinerja postingan dan membuat draf postingan baru."
+            },
+            "youtube": {
+              "intro": "Tinjau saluran Anda dan buat draf balasan. Anda menyetujui setiap balasan.",
+              "name": "YouTube",
+              "pitch": "Hubungkan YouTube untuk meninjau kinerja saluran dan komentar."
+            }
+          },
+          "topics": {
+            "billing": "penagihan",
+            "budget": "anggaran",
+            "expense": "biaya",
+            "minutes": "menit",
+            "morning": "pagi hari",
+            "report": "laporan",
+            "retrospective": "retrospektif",
+            "topics": "topik"
+          }
+        },
+        "connect": "Hubungkan",
+        "do": "Kerjakan",
+        "explore": "Jelajahi",
+        "scrollLeft": "Gulir alat ke kiri",
+        "scrollRight": "Gulir alat ke kanan",
+        "title": "Tindakan cepat",
+        "tools": "Alat",
+        "viewActions": "Lihat tindakan"
       },
       "research": {
         "description": "Trafik, iklan, produk, topik",

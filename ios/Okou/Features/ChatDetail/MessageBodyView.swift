@@ -250,6 +250,8 @@ private struct MessageRenderUnitView: View {
           viewer: viewer, images: resources, group: message.artifactGroup,
           loadsContent: message.loadsActions)
       }
+    case .table(let table):
+      MessageTableView(table: table)
     case .diagram(let code, let original):
       MessageMermaidView(
         code: code, original: original, renderer: message.markdown.diagrams,

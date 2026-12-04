@@ -21,7 +21,7 @@ final class RealtimeService {
 
   private let userID: String
   private let workspaceID: String
-  private let tokenProvider: @Sendable () async throws -> Data
+  private let tokenProvider: @Sendable () async throws -> String
   private let onChange: @MainActor (ChatInvalidation) -> Void
   private let onConnection: @MainActor (RealtimeConnectionStatus) -> Void
   private let createRealtime: ClientFactory
@@ -50,7 +50,7 @@ final class RealtimeService {
 
   init(
     userID: String, workspaceID: String,
-    tokenProvider: @escaping @Sendable () async throws -> Data,
+    tokenProvider: @escaping @Sendable () async throws -> String,
     onChange: @escaping @MainActor (ChatInvalidation) -> Void,
     onConnection: @escaping @MainActor (RealtimeConnectionStatus) -> Void,
     createRealtime: ClientFactory? = nil,
@@ -140,13 +140,12 @@ final class RealtimeService {
           defer { self?.tokenRequests[id] = nil }
           do {
             try Task.checkCancellation()
-            let data = try await tokenProvider()
+            let token = try await tokenProvider()
             try Task.checkCancellation()
-            guard let json = String(data: data, encoding: .utf8) else {
+            guard !token.isEmpty else {
               throw APIClientError.invalidResponse
             }
-            let request = try ARTTokenRequest.fromJson(json as ARTJsonCompatible)
-            completion(request, nil)
+            completion(token as NSString, nil)
           } catch { completion(nil, error) }
         }
         lifecycleTasks.track(task)

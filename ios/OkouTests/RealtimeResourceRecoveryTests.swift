@@ -223,14 +223,7 @@ private final class RealtimeResourceHarness {
 
   lazy var service = RealtimeService(
     userID: userID, workspaceID: workspaceID,
-    tokenProvider: { [userID] in
-      let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
-      return try JSONSerialization.data(withJSONObject: [
-        "keyName": "fixture.key", "timestamp": timestamp, "ttl": 3_600_000,
-        "nonce": "fixture-nonce", "mac": "ZmFrZQ==", "clientId": userID,
-        "capability": "{\"*\":[\"subscribe\"]}"
-      ])
-    },
+    tokenProvider: { "fixture.jwt.token" },
     onChange: { [weak self] change in
       guard let self else { return }
       if change == .realtimeResume || change == .realtimeGap {
@@ -528,14 +521,9 @@ final class ModelRecoveryFixture {
       guard action == 10, channel == expectedChannel else { return }
       onChannelAttach()
     }
-    let token = try JSONSerialization.data(withJSONObject: [
-      "keyName": "fixture.key", "timestamp": Int64(Date().timeIntervalSince1970 * 1000),
-      "ttl": 3_600_000, "nonce": "fixture-nonce", "mac": "ZmFrZQ==",
-      "clientId": userID, "capability": "{\"*\":[\"subscribe\"]}"
-    ])
     http = WorkspaceStartupFixture(
       beforeRealtimeToken: beforeRealtimeToken,
-      realtimeToken: String(data: token, encoding: .utf8)!, indicators: indicators)
+      realtimeToken: #"{"token":"fixture.jwt.token"}"#, indicators: indicators)
   }
 
   func start(loadModels: Bool = true) async throws {

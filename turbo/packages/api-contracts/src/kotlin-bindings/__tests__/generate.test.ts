@@ -73,22 +73,29 @@ describe("selected Kotlin wire generation", () => {
     }).toThrow(/unsupported.*union/u);
   });
 
-  it("represents the consumed empty token body as a serializable singleton", () => {
+  it("represents a consumed empty request body as a serializable singleton", () => {
     const files = renderKotlinFiles();
     expect(files.get("ApiModels.kt")).toContain(
-      "@Serializable\ndata object RealtimeTokenRequest",
+      "@Serializable\ndata object MarkAllReadRequest",
     );
     expect(files.get("CanonicalApi.kt")).toContain(
-      '@POST("/api/realtime/token")',
+      '@POST("/api/chat-thread-unreads/mark-read")',
     );
     expect(files.get("CanonicalApi.kt")).toContain(
-      "@Body body: RealtimeTokenRequest",
+      "@Body body: MarkAllReadRequest",
     );
   });
 
   it("binds the selected bootstrap methods to generated DTOs", () => {
     const files = renderKotlinFiles();
     expect(files.get("CanonicalApi.kt")).toContain('@GET("/api/org")');
+    expect(files.get("CanonicalApi.kt")).toContain(
+      '@GET("/api/realtime/token")',
+    );
+    expect(files.get("CanonicalApi.kt")).toContain(
+      "suspend fun `realtimeJwt`(",
+    );
+    expect(files.get("ApiModels.kt")).toContain("data class RealtimeJwt(");
     expect(files.get("CanonicalApi.kt")).toContain(
       '@POST("/api/user-preferences/initialize")',
     );

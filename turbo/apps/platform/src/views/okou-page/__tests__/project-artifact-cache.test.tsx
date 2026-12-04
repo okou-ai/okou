@@ -151,6 +151,7 @@ async function openChat(
     expect(screen.getByTestId("chat-thread-header-title")).toHaveTextContent(
       thread.title!,
     );
+    expect(screen.queryByTestId("chat-thread-suggestion-menu")).toBeNull();
   });
   return await findComposerEditor();
 }
@@ -219,6 +220,7 @@ test("complete Project directories load on first mention and survive typing, Cha
   await findArtifactMenu(atlasPlan.title);
   expect(requests).toHaveLength(1);
 
+  // The first chat restores its draft when we return to it.
   await dismissMentions("Atlas draft");
   const siblingEditor = await openChat(sibling, atlas.name);
   await fill(siblingEditor, "@");
@@ -226,7 +228,6 @@ test("complete Project directories load on first mention and survive typing, Cha
   expect(within(panel).getByText(atlasMetrics.title)).toBeInTheDocument();
   expect(requests).toHaveLength(1);
 
-  await dismissMentions("Research draft");
   const otherEditor = await openChat(other, beacon.name);
   expect(requests).toHaveLength(1);
   await fill(otherEditor, "@");
@@ -234,7 +235,6 @@ test("complete Project directories load on first mention and survive typing, Cha
   expect(within(panel).queryByText(atlasPlan.title)).toBeNull();
   expect(requests).toHaveLength(2);
 
-  await dismissMentions("Beacon draft");
   const returningEditor = await openChat(first, atlas.name);
   await fill(returningEditor, "@");
   panel = await findArtifactMenu(atlasPlan.title);

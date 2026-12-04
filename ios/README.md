@@ -42,7 +42,8 @@ notifications, appearance, language, support and version, and offers sign-out.
 The Account footer links to the web security page where users can confirm account deletion.
 
 Conversation history renders durable user messages and assistant results using
-the official Textual 0.5.0 release. The renderer supports Markdown headings, lists,
+Textual 0.5.0 from the `okou-ai/textual` fork, which adds `PlainInlineText` for
+lightweight table cells. The renderer supports Markdown headings, lists,
 quotes, tables, links, images, and code blocks, with text selection, code copying, and
 horizontal overflow for wide tables and code. Ably notifications trigger fresh API reads.
 While a visible chat runs, its `run-output` channel streams text (Pi runs emit it) until

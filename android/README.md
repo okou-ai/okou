@@ -915,10 +915,10 @@ recoveries on STOP or retirement.
 The native conversation uses canonical history to show reading progress. Once
 history sync progress appears, it stays visible through retries and task
 activity until the read finishes or is canceled. The workspace observes realtime
-transport independently of that UI. The generated empty-object
-`POST /api/realtime/token` consumer uses the existing authenticated API transport
-and required-update handling. SDK callbacks obtain fresh single-use signed token
-requests for renewal; no API credentials are sent to Ably.
+transport independently of that UI. The generated `GET /api/realtime/token`
+consumer uses the existing authenticated API transport and required-update
+handling. SDK callbacks obtain fresh locally signed Ably JWTs for initial
+connect and renewal; no API credentials are sent to Ably.
 A failed canonical token request closes that observation. The foreground owner
 reopens it after backoff for a retryable failure. Authentication and required
 updates follow the session flow. A connected SDK requests canonical catch-up.

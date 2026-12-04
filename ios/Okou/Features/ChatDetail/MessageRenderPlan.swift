@@ -54,6 +54,7 @@ struct MessageRenderPlan: Sendable {
     case remoteDeviceApproval(ChatRemoteDeviceApprovalAction)
     case result(MessageArtifactBody.Card)
     case diagram(code: String, original: AttributedString)
+    case table(MessageTable)
 
     var hasStableHeight: Bool {
       switch self {
@@ -62,6 +63,9 @@ struct MessageRenderPlan: Sendable {
       case .markdown(_, let stableHeight): stableHeight
       case .result:
         // Artifact cards reserve the preview and information sizes before loading metadata.
+        true
+      case .table:
+        // Only tables without attachments or local times are lifted out of Markdown.
         true
       case .connector, .permission, .permissionBatch, .unavailablePermission, .mailDraft,
         .mailDraftBatch,
@@ -82,6 +86,7 @@ struct MessageRenderPlan: Sendable {
       case .markdown(let content, true) where content.characters.prefix(4_097).count <= 4_096:
         .markdown(content)
       case .result(let card) where card.stack == nil: .artifact(card.resource, label: card.label)
+      case .table(let table): .table(table)
       default: nil
       }
     }
@@ -90,6 +95,7 @@ struct MessageRenderPlan: Sendable {
   enum SizeKey: Hashable {
     case markdown(AttributedString)
     case artifact(ChatArtifact, label: String)
+    case table(MessageTable)
   }
 
   let root: Unit
@@ -153,12 +159,26 @@ struct MessageRenderPlan: Sendable {
   private static func diagramUnits(_ content: AttributedString, source: String) -> Unit {
     let units = MessageMermaidBody.blocks(content, source: source).map { block -> Unit in
       switch block {
-      case .markdown(let fragment):
-        .markdown(fragment, stableHeight: stableMarkdownHeight(fragment))
+      case .markdown(let fragment): tableUnits(fragment)
       case .diagram(let code, let original): .diagram(code: code, original: original)
       }
     }
     return .group(units, spacing: 0)
+  }
+
+  /// Top-level tables become their own units; Textual's grid costs about 100 ms per row rebuild.
+  private static func tableUnits(_ content: AttributedString) -> Unit {
+    let blocks = MessageTableBody.blocks(content, liftable: stableMarkdownHeight)
+    let units = blocks.compactMap { block -> Unit? in
+      switch block {
+      case .markdown(let fragment):
+        guard blocks.count == 1 || hasText(fragment) else { return nil }
+        return .markdown(fragment, stableHeight: stableMarkdownHeight(fragment))
+      case .table(let table): return .table(table)
+      }
+    }
+    // OkouSpace.lg: Web's 16 px block margin, which Textual applies only between its own blocks.
+    return units.count == 1 ? units[0] : .group(units, spacing: 16)
   }
 
   private static func stableMarkdownHeight(_ content: AttributedString) -> Bool {

@@ -62,7 +62,12 @@ export default defineConfig(({ command }) => ({
         hostType === "js" &&
         type === "asset" &&
         (MESSAGE_PDF_WORKER_FILE_PATTERN.test(filename) ||
-          /^assets\/pandoc-[^/]+\.wasm$/u.test(filename))
+          /^assets\/pandoc-[^/]+\.wasm$/u.test(filename) ||
+          // These are fetched during bootstrap, so preview must use its app
+          // origin rather than relying on the production CDN's CORS policy.
+          /^assets\/(?:common|de-DE|es-ES|fr-FR|hi-IN|id-ID|it-IT|ja-JP|ko-KR|pt-BR|zh-Hans|zh-Hant)-[\w-]+\.json$/u.test(
+            filename,
+          ))
       ) {
         const assetPath = sameOriginAssetPath(filename, APP_ASSET_BASE);
         return { runtime: `location.origin + ${JSON.stringify(assetPath)}` };

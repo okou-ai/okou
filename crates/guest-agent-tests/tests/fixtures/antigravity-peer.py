@@ -45,13 +45,50 @@ mode = os.environ["AGY_TEST_CASE"]
 directory = Path(os.environ["AGY_TEST_DIR"])
 
 assert args[0] == "acp"
+assert "--agent" in args
+assert args[args.index("--agent") + 1] == "okou"
 assert "--dangerously-skip-permissions" in args
 assert "--disable-telemetry" in args
+assert "--include-default-customizations=false" in args
 add_dirs = [args[i + 1] for i, a in enumerate(args) if a == "--add-dir"]
 assert "/home/user/workspace" in add_dirs
 rules = Path(add_dirs[0])
+assert rules == Path(os.environ["HOME"]) / ".okou-antigravity-runtime"
 (directory / "rules-dir").write_text(str(rules))
 assert Path.cwd() == Path("/home/user/workspace")
+
+custom_agent = (rules / ".agents" / "agents" / "okou.md").read_text()
+assert "name: okou" in custom_agent
+assert "mainAgent: true" in custom_agent
+assert "inheritCustomizations: true" in custom_agent
+assert "excludeDefaultComponents" not in custom_agent
+
+hooks = json.loads((rules / ".agents" / "hooks.json").read_text())
+matcher = hooks["okou-tool-policy"]["PreToolUse"][0]["matcher"]
+assert "swarm" in matcher
+
+skills_manifest = json.loads((rules / ".agents" / "skills.json").read_text())
+for builtin in (
+    "agy-customizations",
+    "antigravity_guide",
+    "conversations",
+    "run-workflow",
+    "swarm_monitor",
+    "swarm_pane",
+):
+    assert builtin in skills_manifest["exclude"]
+
+
+def read_okou_rules():
+    rules_dir = rules / ".agents" / "rules"
+    files = sorted(rules_dir.glob("okou-*.md"))
+    contents = []
+    for path in files:
+        text = path.read_text()
+        assert text.startswith("---\ntrigger: always_on\n")
+        assert len(text.encode("utf-8")) <= 20_000
+        contents.append(text)
+    return "\n".join(contents)
 
 settings_path = Path(os.environ["HOME"]) / ".gemini" / "antigravity-cli" / "settings.json"
 settings = json.loads(settings_path.read_text())
@@ -82,20 +119,16 @@ session_req = read_msg()
 if mode == "resume":
     assert session_req["method"] == "session/resume"
     assert session_req["params"]["sessionId"] == session
-    append_prompt = (
-        session_req["params"]
-        .get("_meta", {})
-        .get("antigravity", {})
-        .get("systemPrompt", {})
-        .get("append", "")
-    )
-    assert append_prompt == "Use the run-specific system rule."
-    assert "Previous chat messages go here." not in append_prompt
+    assert "_meta" not in session_req["params"]
+    rule_text = read_okou_rules()
+    assert "Use the run-specific system rule." in rule_text
+    assert "Previous chat messages go here." not in rule_text
     send_result(session_req["id"], {"sessionId": session})
     mode = "success"
 elif mode == "resume-missing":
     assert session_req["method"] == "session/resume"
     assert session_req["params"]["sessionId"] == session
+    assert "_meta" not in session_req["params"]
     send_error(
         session_req["id"],
         -32603,
@@ -103,20 +136,16 @@ elif mode == "resume-missing":
     )
     fallback_req = read_msg()
     assert fallback_req["method"] == "session/new"
-    append_prompt = (
-        fallback_req["params"]
-        .get("_meta", {})
-        .get("antigravity", {})
-        .get("systemPrompt", {})
-        .get("append", "")
-    )
-    assert append_prompt.startswith("Use the run-specific system rule.")
-    assert "Previous chat messages go here." in append_prompt
+    assert "_meta" not in fallback_req["params"]
+    rule_text = read_okou_rules()
+    assert "Use the run-specific system rule." in rule_text
+    assert "Previous chat messages go here." in rule_text
     send_result(fallback_req["id"], {"sessionId": session})
     mode = "success"
 elif mode == "resume-mismatch":
     assert session_req["method"] == "session/resume"
     assert session_req["params"]["sessionId"] == session
+    assert "_meta" not in session_req["params"]
     send_result(
         session_req["id"],
         {"sessionId": "11111111-1111-4111-8111-111111111111"},
@@ -126,6 +155,7 @@ elif mode == "resume-mismatch":
 elif mode in ("resume-missing-no-recovery", "resume-missing-empty-recovery"):
     assert session_req["method"] == "session/resume"
     assert session_req["params"]["sessionId"] == session
+    assert "_meta" not in session_req["params"]
     send_error(
         session_req["id"],
         -32603,
@@ -135,16 +165,11 @@ elif mode in ("resume-missing-no-recovery", "resume-missing-empty-recovery"):
     sys.exit(0)
 else:
     assert session_req["method"] == "session/new"
-    append_prompt = (
-        session_req["params"]
-        .get("_meta", {})
-        .get("antigravity", {})
-        .get("systemPrompt", {})
-        .get("append", "")
-    )
-    assert append_prompt.startswith("Use the run-specific system rule.")
+    assert "_meta" not in session_req["params"]
+    rule_text = read_okou_rules()
+    assert "Use the run-specific system rule." in rule_text
     if mode == "recovery":
-        assert "Previous chat messages go here." in append_prompt
+        assert "Previous chat messages go here." in rule_text
         mode = "success"
 
     if mode == "auth":

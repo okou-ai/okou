@@ -114,7 +114,7 @@ internal class RealtimeTokenBridge(
         try {
             runBlocking(job + Dispatchers.IO) {
                 ensureActive()
-                Auth.TokenRequest.fromJson(token())
+                token().also { require(it.isNotEmpty()) { "Realtime JWT must not be empty" } }
             }
         } catch (cancelled: CancellationException) {
             throw AblyException.fromThrowable(cancelled)
