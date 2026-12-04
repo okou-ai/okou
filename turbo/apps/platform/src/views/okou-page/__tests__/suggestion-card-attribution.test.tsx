@@ -669,70 +669,56 @@ async function activeForYouCard(title: string): Promise<HTMLElement> {
 test("A hidden For you page leaves its card unread until the member sees it", async () => {
   mockPool();
   const visibility = context.mocks.browser.visibilityState("hidden");
-  const Observer = window.IntersectionObserver;
-  vi.spyOn(window, "IntersectionObserver").mockImplementation(
-    class extends Observer {
-      constructor(private readonly notify: IntersectionObserverCallback) {
-        super(notify);
-      }
-      override observe(target: Element) {
-        const bounds = target.getBoundingClientRect();
-        this.notify(
-          [
-            {
-              target,
-              isIntersecting: true,
-              intersectionRatio: 1,
-              boundingClientRect: bounds,
-              intersectionRect: bounds,
-              rootBounds: null,
-              time: 0,
-            },
-          ],
-          this,
-        );
-      }
-    },
-  );
   await setupPage({
     context,
     path: suggestionPath,
   });
   await activeForYouCard("Review the pending decision");
+  expect(cardEvents("suggestion_card_shown")).toHaveLength(1);
+  const [firstVisit] = cardEvents("suggestion_card_shown");
+  expect(firstVisit?.impression_id).toStrictEqual(expect.any(String));
   click(link("/workflows"));
   await screen.findByRole("heading", { name: "Workflows" });
   await within(link(suggestionPath)).findByText("Unread");
   click(link(suggestionPath));
   await activeForYouCard("Review the pending decision");
-  expect(cardEvents("suggestion_card_shown")).toHaveLength(0);
   visibility.changeTo("visible");
   await waitFor(() => {
     return expect(
       within(link(suggestionPath)).queryByText("Unread"),
     ).not.toBeInTheDocument();
   });
-  const [first] = cardEvents("suggestion_card_shown");
-  expect(first?.impression_id).toStrictEqual(expect.any(String));
+  const afterReturn = cardEvents("suggestion_card_shown");
+  expect(afterReturn).toHaveLength(2);
+  expect(afterReturn[1]?.impression_id).not.toBe(firstVisit?.impression_id);
   visibility.changeTo("hidden");
   visibility.changeTo("visible");
-  expect(cardEvents("suggestion_card_shown")).toHaveLength(1);
-  click(link("/workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
-  click(link(suggestionPath));
-  await activeForYouCard("Review the pending decision");
-  const impressions = cardEvents("suggestion_card_shown");
-  expect(impressions).toHaveLength(2);
-  expect(impressions[1]?.impression_id).not.toBe(first?.impression_id);
+  expect(cardEvents("suggestion_card_shown")).toHaveLength(2);
   expect(screen.getByText("1 to go")).toBeInTheDocument();
   click(screen.getByLabelText("View source"));
   expect(cardEvents("suggestion_card_action_clicked")).toStrictEqual([
     {
       surface: "home_suggestions",
       suggestion_id: makeSuggestion().id,
-      impression_id: impressions[1]?.impression_id,
+      impression_id: afterReturn[1]?.impression_id,
       action: "view_source",
     },
   ]);
+});
+test("Paging between For you cards records an impression for each newly active card", async () => {
+  const items = numberedSuggestions(2);
+  mockPool(items);
+  await openForYou();
+  await activeForYouCard(items[0].content.title);
+  const initial = cardEvents("suggestion_card_shown");
+  expect(initial).toHaveLength(1);
+  expect(initial[0]?.suggestion_id).toBe(items[0].id);
+  await userEvent.keyboard("{ArrowRight}");
+  await activeForYouCard(items[1].content.title);
+  const afterNext = cardEvents("suggestion_card_shown");
+  expect(afterNext).toHaveLength(2);
+  expect(afterNext[1]?.suggestion_id).toBe(items[1].id);
+  expect(afterNext[1]?.impression_id).not.toBe(initial[0]?.impression_id);
 });
 test("Later records a request to revisit the suggestion and Undo targets that feedback", async () => {
   const items = numberedSuggestions(2);

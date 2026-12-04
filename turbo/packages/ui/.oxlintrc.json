@@ -20,6 +20,18 @@
       {
         "name": "ResizeObserver",
         "message": "ResizeObserver turns layout into a render side effect. Continue the orchestration in the command that causes the change; see docs/app/resize-observer.md."
+      },
+      {
+        "name": "IntersectionObserver",
+        "message": "IntersectionObserver turns visibility into a render side effect. Orchestrate in setup/commands, use document.visibilitychange, or use pre-rendered media; see docs/react.md and docs/app/resize-observer.md."
+      },
+      {
+        "name": "MutationObserver",
+        "message": "MutationObserver turns DOM mutations into a render side effect. Continue the orchestration in the command that causes the change; see docs/react.md and docs/app/resize-observer.md."
+      },
+      {
+        "name": "PerformanceObserver",
+        "message": "PerformanceObserver is not allowed in Platform or @okouai/ui. Measure explicitly at command boundaries or offline; see docs/react.md and docs/app/resize-observer.md."
       }
     ],
     "no-restricted-properties": [
@@ -33,6 +45,36 @@
         "object": "globalThis",
         "property": "ResizeObserver",
         "message": "ResizeObserver turns layout into a render side effect. Continue the orchestration in the command that causes the change; see docs/app/resize-observer.md."
+      },
+      {
+        "object": "window",
+        "property": "IntersectionObserver",
+        "message": "IntersectionObserver turns visibility into a render side effect. Orchestrate in setup/commands, use document.visibilitychange, or use pre-rendered media; see docs/react.md and docs/app/resize-observer.md."
+      },
+      {
+        "object": "globalThis",
+        "property": "IntersectionObserver",
+        "message": "IntersectionObserver turns visibility into a render side effect. Orchestrate in setup/commands, use document.visibilitychange, or use pre-rendered media; see docs/react.md and docs/app/resize-observer.md."
+      },
+      {
+        "object": "window",
+        "property": "MutationObserver",
+        "message": "MutationObserver turns DOM mutations into a render side effect. Continue the orchestration in the command that causes the change; see docs/react.md and docs/app/resize-observer.md."
+      },
+      {
+        "object": "globalThis",
+        "property": "MutationObserver",
+        "message": "MutationObserver turns DOM mutations into a render side effect. Continue the orchestration in the command that causes the change; see docs/react.md and docs/app/resize-observer.md."
+      },
+      {
+        "object": "window",
+        "property": "PerformanceObserver",
+        "message": "PerformanceObserver is not allowed in Platform or @okouai/ui. Measure explicitly at command boundaries or offline; see docs/react.md and docs/app/resize-observer.md."
+      },
+      {
+        "object": "globalThis",
+        "property": "PerformanceObserver",
+        "message": "PerformanceObserver is not allowed in Platform or @okouai/ui. Measure explicitly at command boundaries or offline; see docs/react.md and docs/app/resize-observer.md."
       }
     ]
   }

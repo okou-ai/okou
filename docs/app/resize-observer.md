@@ -1,10 +1,12 @@
 # ResizeObserver: Orchestrate Where the Change Happens
 
-**Do not use `ResizeObserver` in Platform or `@okouai/ui`.** Lint reports every
-reference as an error, including `window.ResizeObserver` and
-`globalThis.ResizeObserver`, and links to this guide. No exception is approved,
-so do not suppress the rule. If a change seems to need an observer, the cause of
-the size change has not been found yet.
+**Do not use `ResizeObserver`, `IntersectionObserver`, `MutationObserver`, or
+`PerformanceObserver` in Platform or `@okouai/ui`.** Lint reports every
+reference as an error, including `window.*` and `globalThis.*` property access
+(Platform test harnesses retain `MutationObserver` only for transient DOM
+assertions), and links to this guide. No production exception is approved, so do
+not suppress the rule. If a change seems to need a DOM observer, the cause of
+the transition has not been found yet.
 
 A size change is a rendering result. Reacting to it is a rendering side effect.
 Continue the orchestration in the command that caused the change. Do not use a
