@@ -82,7 +82,6 @@ import { cronCompactChatThreadSnapshotsRoutes } from "./routes/cron-compact-chat
 import { cronCompactUsageEventsRoutes } from "./routes/cron-compact-usage-events";
 import { cronComputerUseScreenshotCleanupRoutes } from "./routes/cron-computer-use-screenshot-cleanup";
 import { cronConnectorCatalogRoutes } from "./routes/cron-connector-catalog";
-import { cronVercelInstallationBackfillRoutes } from "./routes/cron-vercel-installation-backfill";
 import { cronConnectorOauthStateCleanupRoutes } from "./routes/cron-connector-oauth-state-cleanup";
 import { cronCleanupSuggestionsRoutes } from "./routes/cron-cleanup-suggestions";
 import { cronProactiveRoutes } from "./routes/cron-proactive";
@@ -321,7 +320,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronCleanupSandboxesRoutes,
   ...cronCleanupXResourceReadsRoutes,
   ...cronConnectorCatalogRoutes,
-  ...cronVercelInstallationBackfillRoutes,
   ...cronConnectorOauthStateCleanupRoutes,
   ...cronCleanupSuggestionsRoutes,
   ...cronExecuteWorkflowAutomationsRoutes,
