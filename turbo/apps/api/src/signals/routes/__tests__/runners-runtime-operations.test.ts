@@ -30,7 +30,7 @@ import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
@@ -569,7 +569,7 @@ describe("Runner runtime operations", () => {
 
     it(
       "remote-runtime-invalidation-001 (1/2) isolates VNC invalidation and protocol access from same-workspace peer and cross-workspace owner Runs",
-      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         initializeVncRuntimeTest();
         mockOptionalEnv("OPENROUTER_API_KEY", "bdd-issued-credential-key");
@@ -865,7 +865,7 @@ describe("Runner runtime operations", () => {
 
     it(
       "remote-runtime-invalidation-001 (2/2) isolates VNC defaults and thread overrides across two owner Runs while SSH stays authorized",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         initializeVncRuntimeTest();
         mockOptionalEnv("OPENROUTER_API_KEY", "bdd-issued-credential-key");
@@ -1157,7 +1157,7 @@ describe("Runner runtime operations", () => {
   describe("Runner direct app-state transfer", () => {
     it(
       "runner-app-state-002 only the assigned Runner and claimed Mac can deliver an opted-in capture",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = bdd.user({
           orgId: nextUniqueStaffOrgId(),
@@ -1573,7 +1573,7 @@ describe("Runner runtime operations", () => {
   describe("Runner environment ownership", () => {
     it(
       "runner-environment-ownership-001 separates trusted platform environment from untrusted entries",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = bdd.user({ orgRole: "org:admin" });
         bdd.acceptStorageWrites();

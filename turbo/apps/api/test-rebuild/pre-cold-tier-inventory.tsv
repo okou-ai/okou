@@ -1,19 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/routes/__tests__/runners-execution-and-firewalls.test.ts	runners-thread-binding-005	800
-src/signals/routes/__tests__/runners-execution-and-firewalls.test.ts	runners-thread-binding-001	800
-src/signals/routes/__tests__/runners-execution-and-firewalls.test.ts	runners-thread-binding-002	800
-src/signals/routes/__tests__/runners-execution-defaults.test.ts	runners-execution-defaults-001	1000
-src/signals/routes/__tests__/runners-member-instructions.test.ts	runners-member-instructions-001	1000
-src/signals/routes/__tests__/runners-member-instructions.test.ts	runners-member-instructions-003	400
-src/signals/routes/__tests__/runners-personal-instructions.test.ts	runners-personal-instructions-001	600
-src/signals/routes/__tests__/runners-personal-instructions.test.ts	runners-personal-instructions-003 (1/2)	400
-src/signals/routes/__tests__/runners-personal-instructions.test.ts	runners-personal-instructions-003 (2/2)	600
-src/signals/routes/__tests__/runners-run-lookups.test.ts	runners-run-lookups-001	800
-src/signals/routes/__tests__/runners-runtime-operations.test.ts	remote-runtime-invalidation-001 (1/2)	800
-src/signals/routes/__tests__/runners-runtime-operations.test.ts	remote-runtime-invalidation-001 (2/2)	600
-src/signals/routes/__tests__/runners-runtime-operations.test.ts	runner-app-state-002	600
-src/signals/routes/__tests__/runners-runtime-operations.test.ts	runner-environment-ownership-001	400
-src/signals/routes/__tests__/runners-unavailable-execution.test.ts	runners-unavailable-execution-001	800
 src/signals/routes/__tests__/shared-thread-artifacts.test.ts	shared-thread-artifacts-004	600
 src/signals/routes/__tests__/shared-thread-artifacts.test.ts	shared-thread-artifacts-005	400
 src/signals/routes/__tests__/shared-thread-artifacts.test.ts	shared-thread-artifacts-012	400

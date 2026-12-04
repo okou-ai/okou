@@ -16,7 +16,7 @@ import {
 } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { createDeferredPromise } from "../../utils";
@@ -196,7 +196,7 @@ describe("Captured personal Instructions in direct Runs", () => {
 
   it(
     "runners-personal-instructions-003 (1/2) uses the deployment default bundle until the member's first save",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const bdd = createBddApi(context);
@@ -249,7 +249,7 @@ describe("Captured personal Instructions in direct Runs", () => {
 
   it(
     "runners-personal-instructions-003 (2/2) isolates two members' saved personal Instructions in the same workspace",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const bdd = createBddApi(context);

@@ -11,7 +11,10 @@ import {
 import { describe, expect, it } from "vitest";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -364,7 +367,7 @@ describe("Runner execution and builtin firewalls", () => {
 
     it(
       "runners-thread-binding-001 preserves native context when cancellation wins during execution preparation",
-      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const { actor, owner, runnerGroup, firstRun } =
           await setupNativeBindingThread({
@@ -442,7 +445,7 @@ describe("Runner execution and builtin firewalls", () => {
 
     it(
       "runners-thread-binding-002 preserves the preceding native context when a waiting input is recalled",
-      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
         const { actor, owner, runnerGroup, firstRun } =

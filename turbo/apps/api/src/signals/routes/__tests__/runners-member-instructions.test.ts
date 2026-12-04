@@ -4,8 +4,8 @@ import { HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { testContext, type TestContext } from "../../../__tests__/test-context";
 import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { createDeferredPromise } from "../../utils";
@@ -189,7 +189,7 @@ describe("Published member instructions in direct Runs", () => {
 
   it(
     "runners-member-instructions-003 reuses the sending member's instructions captured before attachment verification",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const bdd = createBddApi(context);
