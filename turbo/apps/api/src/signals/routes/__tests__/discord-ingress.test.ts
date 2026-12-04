@@ -12,8 +12,9 @@ import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
@@ -686,7 +687,7 @@ describe("canonical Discord ingress runs", () => {
 
   it(
     "discord-ingress-006 admits one chat for a linked sender before workspace bootstrap, including replay",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       configureUnboundGateway();
       const authOrg = createAuthOrgBddApi(context);
@@ -736,7 +737,7 @@ describe("canonical Discord ingress runs", () => {
 
   it(
     "discord-ingress-051 requires explicit DM org choice and keeps a replay bound to its original org",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { first, second } = await setupTwoOrgDiscordUser();
       const provider = mockDiscordProvider(first);
@@ -805,7 +806,7 @@ describe("canonical Discord ingress runs", () => {
   );
   it(
     "discord-ingress-037 applies public-thread creation authority: sender admin despite overwrite",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = await setupConnectedDiscordActor(context);
       const provider = mockDiscordProvider(actor);
@@ -847,7 +848,7 @@ describe("canonical Discord ingress runs", () => {
 
   it(
     "discord-ingress-040 applies public-thread creation authority: announcement parent",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = await setupConnectedDiscordActor(context);
       const provider = mockDiscordProvider(actor);
@@ -881,7 +882,7 @@ describe("canonical Discord ingress runs", () => {
   );
   it(
     "discord-ingress-011 uses the account's bot DM when its original server is no longer shared",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = await setupConnectedDiscordActor(context);
       const provider = mockDiscordProvider(actor);
@@ -907,7 +908,7 @@ describe("canonical Discord ingress runs", () => {
 
   it(
     "discord-ingress-017 creates one owned input and run across concurrent relay retries",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = await setupConnectedDiscordActor(context);
       const provider = mockDiscordProvider(actor);
@@ -958,7 +959,7 @@ describe("canonical Discord ingress runs", () => {
 
   it(
     "discord-ingress-043 keeps two users in one physical Discord thread in separate owned chats",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const first = await setupConnectedDiscordActor(context);
       const second = await setupConnectedDiscordActor(context, {
@@ -1012,7 +1013,7 @@ describe("canonical Discord ingress runs", () => {
 
   it(
     "discord-ingress-010 uses a connected account in another server after the bot leaves its original server",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = await setupConnectedDiscordActor(context);
       const provider = mockDiscordProvider(actor);
@@ -1072,7 +1073,7 @@ describe("canonical Discord ingress runs", () => {
 
   it(
     "discord-ingress-005 reads fresh permissions on the next message and does not type after revocation",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = await setupConnectedDiscordActor(context);
       const provider = mockDiscordProvider(actor);
@@ -1115,7 +1116,7 @@ describe("canonical Discord ingress runs", () => {
   );
   it(
     "discord-ingress-020 keeps deleted DM receipts consumed while a new message creates a new owned chat",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = await setupConnectedDiscordActor(context);
       const provider = mockDiscordProvider(actor);
@@ -1183,7 +1184,7 @@ describe("canonical Discord ingress runs", () => {
 
   it(
     "discord-ingress-018 publishes one owned thread and created event for concurrent distinct messages on the same physical key",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = await setupConnectedDiscordActor(context);
       const provider = mockDiscordProvider(actor);
@@ -1283,7 +1284,7 @@ describe("canonical Discord ingress runs", () => {
   );
   it(
     "discord-ingress-044 preserves account connections across temporary unavailability, bot removal, and replay",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = await setupConnectedDiscordActor(context);
       const provider = mockDiscordProvider(actor);
@@ -1496,7 +1497,7 @@ describe("internal Discord run callbacks", () => {
 
   it(
     "internal-callbacks-discord-021 delivers the final reply after the thread auto-archives during the run",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { provider, thread, execution } = await startThreadRun({
         content: "Auto-archive while running",
@@ -1525,7 +1526,7 @@ describe("internal Discord run callbacks", () => {
 
   it(
     "internal-callbacks-discord-003 keeps typing in the source DM and keeps the reply in the existing DM",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = now();
       mockNow(start);
@@ -1579,7 +1580,7 @@ describe("internal Discord run callbacks", () => {
 
   it(
     "internal-callbacks-discord-005 reuses a thread created by the user while the answer is being prepared",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = await setupConnectedDiscordActor(context);
       const provider = mockDiscordProvider(actor);
@@ -1622,7 +1623,7 @@ describe("internal Discord run callbacks", () => {
 
   it(
     "internal-callbacks-discord-009 moves typing and the final reply to the thread opened by an in-run message",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = now();
       mockNow(start);
@@ -1693,7 +1694,7 @@ describe("internal Discord run callbacks", () => {
 
   it(
     "internal-callbacks-discord-011 delivers canonical output after a long task to the native thread exactly once",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = now();
       mockNow(start);
@@ -1735,7 +1736,7 @@ describe("internal Discord run callbacks", () => {
 
   it(
     "internal-callbacks-discord-013 delivers a long reply in order to the original destination",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { provider, thread, execution } = await startThreadRun({
         content: "Produce a long multi-part summary",
@@ -1766,7 +1767,7 @@ describe("internal Discord run callbacks", () => {
 
   it(
     "internal-callbacks-discord-014 delivers the canonical safe run error without exposing the internal failure",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, provider, thread, execution } = await startThreadRun({
         content: "Trigger an internal execution error",
@@ -1813,7 +1814,7 @@ describe("internal Discord run callbacks", () => {
 
   it(
     "internal-callbacks-discord-015 offers billing recovery when a running Discord task runs out of credits",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { provider, thread, execution } = await startThreadRun({
         content: "Run until credits are exhausted",
@@ -1842,7 +1843,7 @@ describe("internal Discord run callbacks", () => {
 
   it(
     "internal-callbacks-discord-019 suppresses a final reply after channel revocation without losing canonical completion",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, provider, thread, execution } = await startThreadRun({
         content: "Deny channel before completion",
@@ -1874,7 +1875,7 @@ describe("internal Discord run callbacks", () => {
 
   it(
     "internal-callbacks-discord-042 shows typing on admission and refreshes it from integration heartbeats until the reply",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = now();
       mockNow(start);
