@@ -115,6 +115,22 @@ test("the address field searches text and opens dotted addresses or completed na
   }
 });
 
+test.each([
+  "user:example-password@host.example",
+  String.raw`C:\folder\draft.txt`,
+])(
+  "the address field leaves a malformed address editable without searching for it (%s)",
+  async (draft) => {
+    const { openPage, cdp } = arrangeNativePage(context);
+    await openPage();
+    await expectStreamingAt("https://example.com");
+    const address = openAddress(draft);
+    await screen.findByRole("alert");
+    expect(address).toHaveValue(draft);
+    expect(cdp.targets[0]?.url).toBe("https://example.com");
+  },
+);
+
 test("browser-navigation-regression-04.01 opening a working URL dismisses the reload failure", async () => {
   const { openPage, cdp } = arrangeNativePage(context);
   await openPage();

@@ -25,8 +25,8 @@ export function addressBarDestination(
     }
     if (
       explicitAddress.test(value) ||
-      value.startsWith("/") ||
-      value.startsWith("\\")
+      /^(?:[a-z]:)?[/\\]/i.test(value) ||
+      /^[^\s/:@]*:[^\s/@]*@[^\s/]/.test(value)
     ) {
       return null;
     }
