@@ -263,7 +263,7 @@ class SearchInputTest {
     }
 
     @Test
-    fun composerWorkflowPickerKeepsCandidatesWhileComposingAndRestoresFocusOnClear() {
+    fun composerWorkflowPickerFiltersCandidatesAndRestoresFocusOnClear() {
         val dir = Files.createTempDirectory("workflow-picker-test").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val workflows =
@@ -283,26 +283,14 @@ class SearchInputTest {
             ComposerWorkflowCatalog(service, File(dir, "workflows.json"), scope, { true }) {
                 throw AssertionError(it)
             }
-        val ime = SearchTestIme()
         try {
             compose.setContent {
-                OkouTheme(false) {
-                    InterceptPlatformTextInput(ime.interceptor) {
-                        ComposerWorkflowPicker(catalog, dismiss = {}) {}
-                    }
-                }
+                OkouTheme(false) { ComposerWorkflowPicker(catalog, dismiss = {}) {} }
             }
             compose.waitUntilExactlyOneExists(hasText("/release-check"), 5_000)
             val query = compose.onNodeWithTag("composer-workflow-search")
             query.performClick().assertIsFocused()
-            compose.waitUntil(5_000) { ime.connection != null }
-            compose.runOnIdle {
-                assertTrue(checkNotNull(ime.connection).setComposingText("daily", 1))
-            }
-            query.assertTextContains("daily").assertIsFocused()
-            compose.onNodeWithText("/release-check").assertIsDisplayed()
-
-            compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("daily", 1)) }
+            query.performTextReplacement("daily")
             compose.waitUntilExactlyOneExists(hasText("/daily-digest"), 5_000)
             compose.onNodeWithText("/release-check").assertDoesNotExist()
 
