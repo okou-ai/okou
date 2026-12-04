@@ -23,6 +23,7 @@ import type {
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   connectorCatalogFirewallConfig,
+  deriveConnectorCatalogFirewallBaseUrls,
   deriveConnectorCatalogFirewallPermissions,
   deriveConnectorCatalogFirewallRouting,
   type ConnectorCatalogFirewallRouting,
@@ -374,13 +375,13 @@ function acceptedPlaceholderValues(args: {
 
 function acceptedBaseUrlTemplates(args: {
   readonly firewall: AcceptedServerFirewall;
-  readonly routing: ConnectorCatalogFirewallRouting;
+  readonly baseUrlTemplates: readonly ConnectorServerFirewallExecutionBaseUrlTemplate[];
 }): readonly ConnectorServerFirewallExecutionBaseUrlTemplate[] {
   const templates = new Map<
     string,
     ConnectorServerFirewallExecutionBaseUrlTemplate
   >();
-  for (const template of args.routing.baseUrlTemplates) {
+  for (const template of args.baseUrlTemplates) {
     const existing = templates.get(template.base);
     if (
       existing &&
@@ -403,22 +404,24 @@ function acceptedBaseUrlTemplates(args: {
   });
 }
 
-function acceptedExecutionMetadata(args: {
-  readonly firewall: AcceptedServerFirewall;
-  readonly routing: ConnectorCatalogFirewallRouting;
-  readonly methods: readonly ConnectorAuthMethodRuntimeConfig[];
-}): ConnectorServerFirewallExecutionMetadata {
+function acceptedExecutionMetadata(
+  entry: AcceptedConnectorServerFirewallEntry,
+): ConnectorServerFirewallExecutionMetadata {
+  const firewall = acceptedEntryFirewall(entry);
+  const baseUrls =
+    entry.routing ??
+    deriveConnectorCatalogFirewallBaseUrls(firewall.firewall.apis);
   const placeholderValues = acceptedPlaceholderValues({
-    firewall: args.firewall.firewall,
-    methods: args.methods,
+    firewall: firewall.firewall,
+    methods: entry.runtimeMethods(),
   });
   return {
-    connectorSlug: args.firewall.connectorSlug,
-    billable: args.firewall.billable,
-    baseUrlVarNames: args.routing.baseUrlVarNames,
+    connectorSlug: firewall.connectorSlug,
+    billable: firewall.billable,
+    baseUrlVarNames: baseUrls.baseUrlVarNames,
     baseUrlTemplates: acceptedBaseUrlTemplates({
-      firewall: args.firewall,
-      routing: args.routing,
+      firewall,
+      baseUrlTemplates: baseUrls.baseUrlTemplates,
     }),
     secretPlaceholderNames: Object.keys(placeholderValues),
     placeholderValues,
@@ -580,12 +583,7 @@ function acceptedEntryExecutionMetadata(
     ? sharedFirewallDerivations(entry)
     : undefined;
   const executionMetadata =
-    shared?.executionMetadata ??
-    acceptedExecutionMetadata({
-      firewall: acceptedEntryFirewall(entry),
-      routing: acceptedEntryRouting(entry),
-      methods: entry.runtimeMethods(),
-    });
+    shared?.executionMetadata ?? acceptedExecutionMetadata(entry);
   entry.executionMetadata = executionMetadata;
   if (shared) {
     shared.executionMetadata = executionMetadata;
