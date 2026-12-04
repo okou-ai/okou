@@ -9,6 +9,11 @@ public enum DesktopTelemetry {
     let budget: TimeInterval
     let elapsed: TimeInterval
     let awakeElapsed: TimeInterval
+    // Locate a stall: never handed to the helper, never answered, or answered
+    // but not processed in time. Byte counts start when the request was created.
+    let requestWritten: Bool
+    let stdoutBytes: Int
+    let stdoutBytesProcessed: Int
   }
 
   public static func start(
@@ -95,6 +100,9 @@ public enum DesktopTelemetry {
       diagnostics["elapsedMs"] = timeout.elapsed * 1000
       diagnostics["awakeElapsedMs"] = timeout.awakeElapsed * 1000
       diagnostics["systemSuspendedMs"] = max(0, timeout.elapsed * 1000 - timeout.awakeElapsed * 1000)
+      diagnostics["requestWritten"] = timeout.requestWritten
+      diagnostics["stdoutBytesSinceRequest"] = timeout.stdoutBytes
+      diagnostics["stdoutBytesProcessedSinceRequest"] = timeout.stdoutBytesProcessed
     }
     if reason == .invalidJSON || reason == .missingRequestID {
       diagnostics["diagnosticAttachments"] = attachments == nil ? "rate_limited" : "included"
@@ -150,5 +158,6 @@ enum NativeHelperFailure: String {
   case missingRequestID = "missing_request_id"
   case responseLimit = "response_limit"
   case timeout
+  case permissionCheckUnresponsive = "permission_check_unresponsive"
   case unexpectedExit = "unexpected_exit"
 }
