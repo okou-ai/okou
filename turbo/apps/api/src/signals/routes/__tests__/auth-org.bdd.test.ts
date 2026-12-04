@@ -211,7 +211,7 @@ describe("ORG-01 and ORG-02", () => {
     const admin = api.user();
     await withOwnedInvitationOrg(async () => {
       await onboardAdmin(admin);
-      await publicPlanLifecycle(context, admin).update("active");
+      await runsApi.grantProEntitlement(admin);
 
       const inviteEmail = `okou-invite-${shortId()}@example.test`;
       context.mocks.clerk.organizations.createOrganizationInvitation.mockResolvedValueOnce(
@@ -250,7 +250,7 @@ describe("ORG-01 and ORG-02", () => {
       const requestId = `req_${shortId()}`;
 
       await onboardAdmin(admin, { slug: baseSlug, name: "BDD Org" });
-      await publicPlanLifecycle(context, admin).update("active");
+      await runsApi.grantProEntitlement(admin);
       api.mockClerkOrg(admin, {
         slug: baseSlug,
         name: "BDD Org",
