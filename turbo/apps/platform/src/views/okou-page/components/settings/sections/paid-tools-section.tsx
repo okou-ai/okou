@@ -1,5 +1,4 @@
 import { LoadingSkeleton } from "../../../../components/loading-skeleton.tsx";
-import { cn } from "@okouai/ui";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
 import {
   useGet,
@@ -57,6 +56,7 @@ import { isOrgAdmin$ } from "../../../../../signals/org.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { getToolCapabilityIcon } from "../../../../components/tool-capability-icons.ts";
 import { ProBadge } from "../../model-provider-picker.tsx";
+import { ConnectorEntryCard } from "../connector-entry-card.tsx";
 import { getMediaModelPriceTierLabel } from "../provider-ui-config.ts";
 
 function ToolToggleRow({
@@ -71,7 +71,7 @@ function ToolToggleRow({
   readonly icon: LucideIcon;
   readonly title: string;
   readonly description: string;
-  /** Extra controls for this tool, shown under its description. */
+  /** Extra controls for this tool, shown in the card footer. */
   readonly extra?: ReactNode;
   readonly extraStatus?: ReactNode;
 }) {
@@ -81,59 +81,54 @@ function ToolToggleRow({
   const signal = useGet(settingsActionSignal$);
   const pending = save.state === "loading";
   const current = enabled.state === "hasData" ? enabled.data : false;
-  const off = enabled.state === "hasData" && !enabled.data;
   const toggle = (checked: boolean) => {
     if (signal) {
       detach(update(checked, signal), Reason.DomCallback);
     }
   };
-  return (
-    <div
-      className="flex items-center gap-3 rounded-xl border border-surface-border bg-card px-4 py-3"
-    >
-      <Icon
-        size={18}
-        className={cn(
-          "shrink-0",
-          off ? "text-gray-500" : "text-muted-foreground",
-        )}
-      />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div
-          className={cn(
-            "text-sm font-medium",
-            off ? "text-muted-foreground" : "text-foreground",
-          )}
-        >
-          {title}
-        </div>
-        <p className="text-xs text-muted-foreground">{description}</p>
+  const status = pending ? (
+    <p role="status" className="text-xs text-muted-foreground">
+      {t(($) => {
+        return $.settings.paidTools.saving;
+      })}
+    </p>
+  ) : save.state === "hasError" ? (
+    <p role="alert" className="text-xs text-destructive">
+      {t(($) => {
+        return $.settings.paidTools.saveError;
+      })}
+    </p>
+  ) : null;
+  const footer =
+    extra || status || extraStatus ? (
+      <div className="flex flex-col gap-2">
         {extra}
-        {pending ? (
-          <p role="status" className="text-xs text-muted-foreground">
-            {t(($) => {
-              return $.settings.paidTools.saving;
-            })}
-          </p>
-        ) : save.state === "hasError" ? (
-          <p role="alert" className="text-xs text-destructive">
-            {t(($) => {
-              return $.settings.paidTools.saveError;
-            })}
-          </p>
-        ) : null}
+        {status}
         {extraStatus}
       </div>
-      <Switch
-        size="compact"
-        aria-label={title}
-        checked={current}
-        disabled={
-          enabled.state !== "hasData" || pending || !signal || signal.aborted
-        }
-        onCheckedChange={toggle}
-      />
-    </div>
+    ) : undefined;
+  // Same card as the connector directory; the switch takes the indicator slot.
+  return (
+    <ConnectorEntryCard
+      icon={<Icon size={18} className="text-muted-foreground" />}
+      label={title}
+      description={description}
+      showDescription
+      interactive={false}
+      action={null}
+      indicator={
+        <Switch
+          size="compact"
+          aria-label={title}
+          checked={current}
+          disabled={
+            enabled.state !== "hasData" || pending || !signal || signal.aborted
+          }
+          onCheckedChange={toggle}
+        />
+      }
+      footer={footer}
+    />
   );
 }
 
@@ -179,7 +174,7 @@ function DataFamilyRows({
   const families = useLoadable(settings.dataFamilies$);
   if (families.state !== "hasData") {
     return (
-      <div className="lg:col-span-2">
+      <div className="sm:col-span-2">
         <PaidToolsLoadStatus failed={families.state === "hasError"} />
       </div>
     );
@@ -280,7 +275,7 @@ function ImageModelUpgradeDialog({
   );
 }
 
-/** The image model picker and its save status sit under the image generation description. */
+/** The image model picker and its save status sit in the image generation card footer. */
 function useImageModelControl(
   imageModel: ImageModelSettings,
   toolEnabled: PaidToolSettings["enabled$"],
@@ -361,7 +356,8 @@ function useImageModelControl(
     </div>
   ) : null;
   const picker = (
-    <div className="mt-2 w-full max-w-56">
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-xs text-muted-foreground">{label}</span>
       <Select
         items={options}
         value={current}
@@ -380,6 +376,7 @@ function useImageModelControl(
           id={IMAGE_MODEL_PICKER_ID}
           aria-label={label}
           variant="neutral"
+          className="h-8 w-auto max-w-56 gap-1.5 px-2.5 text-xs"
         >
           <SelectValue />
         </SelectTrigger>
@@ -456,7 +453,7 @@ function PaidToolsContent({
     return <PaidToolsLoadStatus failed={loadable.state === "hasError"} />;
   }
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <ImageGenerationRow
         tool={settings.imageGeneration}
         imageModel={settings.imageModel}
