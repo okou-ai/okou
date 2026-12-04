@@ -14,8 +14,8 @@ query, category, position and source focus.
 
 When Artifact Library is off, Images uses Image-kind directory results
 and Files uses File-kind results. File-kind photos and videos returned
-by All or Files keep the file row type and icon. Open based on detail
-MIME type, using the image viewer or video preview. Continue the same
+by All or Files keep the file row type and icon. Open images and videos
+in the shared viewer based on the detail MIME type. Continue the same
 directory query with server order. Audio stays reachable in All, search
 and mixed message sequences when it has a preview. Reuse available
 same-query rows and use shared feedback for new reads and paging.
@@ -27,16 +27,17 @@ conversation resources and chat cards. Preserve its source on two-pane
 open. See [sequence scope](#continuous-browsing) for full-screen rules.
 
 Recognized video chat cards use the [video preview tile](conversation.md#video-preview-blocks).
-The standard chat card below applies to the other result types.
+Use the standard chat card for other result types. The detail layout below
+applies to files other than images and videos.
 
 | Area                    | Specification                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chat card               | Full reply width with `Surface`, 1dp `OutlineVariant`, at least 60dp high and 16dp corners. Use 12dp horizontal and 8dp vertical padding, 12dp from preceding text and 8dp between cards. Use 20dp type icon or 32 × 32dp thumbnail with 8dp corners, 8dp text gap, 14/20sp title and 12/16sp supporting type. Let large text wrap and grow. Whole card opens.                                |
-| Non-image frame         | Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. App bar minimum 64dp, Back target 48dp and horizontal inset 12dp one pane or 28dp wide. Ordinary preview page uses the 20/28sp app bar style. In a sequence use the browsing scope label below.                                                                |
+| File detail frame       | Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. App bar minimum 64dp, Back target 48dp and horizontal inset 12dp one pane or 28dp wide. Ordinary preview page uses the 20/28sp app bar style. In a sequence use the browsing scope label below.                                                                |
 | Item title and metadata | 20dp type icon, 8dp gap, one-line `titleLarge` (22/28sp) in `OnSurface`. Expose full title when ellipsized. Type, available creation time, and `Preview only` are supporting `bodyMedium` (14/20sp) 4dp below.                                                                                                                                                                                |
 | Source chat             | Show the accessible known title in a start-aligned [inline text action](conversation.md#inline-text-actions) in metadata. Include a 16dp supporting `arrow_forward` 8dp from label, and announce `View source conversation` and full chat title. Return from the chat to the same item, scroll and focus.                                                                                     |
 | Actions                 | Keep image actions in its app bar. Files, site links and access management use the common `DropdownMenu` from `more_vert`. Use `OutlinedButton` for `Open in browser` 12dp from metadata or source.                                                                                                                                                                                           |
-| Content                 | Preview starts 12dp after heading and actions and fills the column. Document uses the page surface and 16/24sp text, with 16/28sp list leading where needed. Slides keep 16:9 proportions, 16–32dp inner inset and `SurfaceContainerHigh`. Play audio and video on explicit input.                                                                                                            |
+| Content                 | Preview starts 12dp after heading and actions and fills the column. Document uses the page surface and 16/24sp text, with 16/28sp list leading where needed. Slides keep 16:9 proportions, 16–32dp inner inset and `SurfaceContainerHigh`. Start audio on explicit input.                                                                                                                     |
 | Waiting and failure     | Hold the type's geometry and use the shared wait threshold. In the same region center wrapping 14/20sp supporting `Temporarily unable to load preview`, `No preview is available for this file` or `Source unavailable` as applicable. Preserve readable cached content. Keep authorized Save or Open Original and source actions. Show local save feedback 8dp from preview when applicable. |
 
 Website detail uses only a static server cover at full content width
@@ -46,11 +47,14 @@ the system browser. Returning preserves preview state and action focus.
 Use shared loading, failure and cache access rules for other types.
 Back from preview returns to its original catalog, search or message.
 
-For a video opened from the directory, search, or conversation resources,
-fit the available authorized poster behind Play in the playback frame.
-Keep Play available if the cover is missing or fails to load. Only an
-explicit Play action starts playback, including the Play target on a
-message or Markdown video tile. Visiting another page, refreshing access
+Open videos in the same full-screen viewer as images. Center the entire
+poster or video at its original aspect ratio in the space below the toolbar.
+Wide panes use the same expand and collapse controls as images. The toolbar
+holds available file, link and source actions. Show preview-only and export
+feedback in the viewport. For directory, search and conversation resources,
+show Play over the authorized poster. Keep Play available if the poster is
+missing. Only an explicit Play action starts playback, including Play on
+a message or Markdown video tile. Visiting another page, refreshing access
 or returning to the foreground keeps playback paused.
 
 ## Continuous browsing
@@ -74,9 +78,9 @@ actions. In the center show one identifying scope label only when useful:
 Artifacts or active category, Search Results, or Conversation Resources.
 Leave it blank for message images and attachments. A standalone
 named diagram can use its name. Use `OnSurface` `labelLarge` (14/20sp,
-500), one line, full accessible label. Keep item type and name in
-non-image body header. Omit page and total counters. Change item
-description, state, and permitted actions after the new page settles.
+500), one line, full accessible label. For types other than images and videos,
+keep the item type and name in the body header. Omit page and total counters.
+Change the item description, state and permitted actions after the new page settles.
 Use full screen on phone and from workspace search. Wide chat,
 draft and resources use the conversation pane. Wide catalog uses
 the detail pane. A pane preview supports expand to full window and
@@ -232,6 +236,8 @@ cancelling system UI restores item, zoom, scroll and focus.
   and directory. Verify Play with and without a poster, one-tap playback
   from a video tile, paused browsing from a directory, preservation of
   outer links, and no original video reads while scrolling the transcript.
+  Check portrait and landscape media fit the full viewport, plus expand
+  and collapse in a wide pane.
 
 - Compare document, slide, website with and without cover, photo,
   audio and video from chat, results and directory. Verify variant,

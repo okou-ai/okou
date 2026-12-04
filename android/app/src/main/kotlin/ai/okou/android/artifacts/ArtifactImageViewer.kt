@@ -380,14 +380,14 @@ internal fun ImageViewerPage(
         if (skeleton && data != null) {
             key(data) { produceState(4f / 3f) { value = viewerImageRatio(data) ?: value }.value }
         } else 4f / 3f
-    ImageViewport(
-        hasImage = image != null,
-        problem = problem,
-        skeleton = skeleton,
-        skeletonRatio = ratio,
-        skeletonAnimationScale = if (adjacent) 0f else animationScale,
-        loadingLabel = loading,
-        previewOnly = preview?.access?.previewOnly == true,
+    MediaViewerViewport(
+        status =
+            if (image != null)
+                problem
+                    ?: R.string.artifact_preview_only.takeIf {
+                        preview?.access?.previewOnly == true
+                    }
+            else null,
         saveResult = saveResult,
         shareSnackbar = shareSnackbar,
         sharing = sharing,
@@ -410,6 +410,11 @@ internal fun ImageViewerPage(
             } else if (image != null) {
                 FittedViewerImage(image, Modifier.fillMaxSize())
             }
+        }
+        if (image == null && problem != null) {
+            ContentReadFailure(problem, Modifier.fillMaxSize())
+        } else if (skeleton) {
+            ImageLoadingSkeleton(ratio, if (adjacent) 0f else animationScale, loading)
         }
     }
 }
@@ -650,14 +655,8 @@ private suspend fun ZoomableState.restoreViewpoint(point: ArtifactImageViewpoint
 }
 
 @Composable
-private fun ImageViewport(
-    hasImage: Boolean,
-    @StringRes problem: Int?,
-    skeleton: Boolean,
-    skeletonRatio: Float,
-    skeletonAnimationScale: Float,
-    loadingLabel: Boolean,
-    previewOnly: Boolean,
+internal fun MediaViewerViewport(
+    @StringRes status: Int?,
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
@@ -669,11 +668,6 @@ private fun ImageViewport(
         contentAlignment = Alignment.Center,
     ) {
         content()
-        if (!hasImage && problem != null) {
-            ContentReadFailure(problem, Modifier.fillMaxSize())
-        } else if (!hasImage && skeleton) {
-            ImageLoadingSkeleton(skeletonRatio, skeletonAnimationScale, loadingLabel)
-        }
         val feedback =
             if (sharing) R.string.artifact_share_preparing
             else
@@ -682,10 +676,7 @@ private fun ImageViewport(
                     ArtifactSaveResult.Denied -> R.string.artifact_save_denied
                     ArtifactSaveResult.Failed -> R.string.artifact_save_failed
                     ArtifactSaveResult.Saved,
-                    null ->
-                        if (hasImage) {
-                            problem ?: R.string.artifact_preview_only.takeIf { previewOnly }
-                        } else null
+                    null -> status
                 }
         Column(
             Modifier.align(Alignment.BottomCenter),

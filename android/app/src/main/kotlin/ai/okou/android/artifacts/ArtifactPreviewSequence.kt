@@ -227,6 +227,8 @@ internal fun ArtifactPreviewSequence(
         }
     }
     val image = current?.item?.kind?.let { it == ArtifactKind.Image } ?: selectedEntry.isImage
+    val visualMedia =
+        image || (current?.isVideo ?: (selectedEntry.item?.kind == ArtifactKind.Video))
     val original = current?.access?.save.takeIf { revoked == null }
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
@@ -278,9 +280,15 @@ internal fun ArtifactPreviewSequence(
     val finishSourceReturn: () -> Unit = {
         if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
     }
-    val imageSource = sourceChat(current).takeIf { image && revoked == null && onSource != null }
+    val toolbarSource =
+        sourceChat(current).takeIf {
+            visualMedia &&
+                revoked == null &&
+                onSource != null &&
+                !current?.problem.isImageUnavailable
+        }
     val linkSource = current?.linkSource.takeIf { revoked == null }
-    val hasImageActions = imageSource != null || original != null || linkSource != null
+    val hasToolbarActions = toolbarSource != null || original != null || linkSource != null
     val reading: @Composable (ChatArtifactActions?) -> Unit = { documentActions ->
         visit.readingHistory.Content { savedPages ->
             ImageViewerGroup(
@@ -311,13 +319,13 @@ internal fun ArtifactPreviewSequence(
                             export.enabled,
                             original?.let { { export.save(it) } },
                             export.share,
-                            onSource = imageSource?.let { { openSource(it) } },
+                            onSource = toolbarSource?.let { { openSource(it) } },
                             links = links,
-                            restoreSourceFocus = restoreSourceFocus && image,
+                            restoreSourceFocus = restoreSourceFocus && visualMedia,
                             onSourceFocusRestored = finishSourceReturn,
                             scopeTitle = scopeTitle,
                             imageActions = image,
-                            wideDetailInset = !image,
+                            wideDetailInset = !visualMedia,
                         )
                     }
                 },
@@ -377,7 +385,7 @@ internal fun ArtifactPreviewSequence(
                                     finishSourceReturn.takeIf {
                                         active &&
                                             restoreSourceFocus &&
-                                            !hasImageActions &&
+                                            !hasToolbarActions &&
                                             preview?.hasReadResult == true
                                     },
                                 saveResult = export.result.takeIf { active },

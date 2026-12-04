@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -12,8 +13,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.lifecycle.Lifecycle
+import java.util.concurrent.atomic.AtomicBoolean
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -92,13 +96,77 @@ internal class ConversationVideoRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun aSentBinaryMp4WithNoCoverPlaysFromItsAttachment() {
+    fun audioInAnMp4ContainerStillOpensFromItsResultCard() {
+        val fixture = InlineImageFixture(app.fixture, "audio00001.mp4", "audio/mp4")
+        fixture.filename = "Interview.mp4"
+        fixture.install(
+            latest = "[Listen to the interview](/artifacts/${fixture.readyReference})",
+            earlier = false,
+        )
+        openChat()
+        val card = hasText("Listen to the interview") and hasText("File")
+        compose.waitUntilExactlyOneExists(card, 8_000)
+        compose.onNode(card).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_audio_player"), 8_000)
+        assertNull(compose.runOnIdle { compose.activity.window.decorView.videoPreview() })
+    }
+
+    @Test
+    fun aFileCardOpensPausedWhenVideoAccessReturns() {
+        val fixture = InlineImageFixture(app.fixture, "video00001.mp4", "video/mp4")
+        fixture.readyReferenceDenied = true
+        fixture.install(
+            latest = "[Watch the interview](/artifacts/${fixture.readyReference})",
+            earlier = false,
+        )
+        openChat()
+        val card = hasText("Watch the interview") and hasText("File")
+        compose.waitUntilExactlyOneExists(card, 8_000)
+        fixture.readyReferenceDenied = false
+        compose.onNode(card).performClick()
+        awaitText("Play")
+        assertNull(compose.runOnIdle { compose.activity.window.decorView.videoPreview() })
+        compose.onNodeWithText("Play").performClick()
+        awaitVideoPlayback()
+    }
+
+    @Test
+    fun revisitingChatRecoversAFailedVideoPoster() {
+        val fixture = InlineImageFixture(app.fixture, "video00001", "video/mp4")
+        val source = "/artifacts/${fixture.readyReference}"
+        fixture.invalidReadyThumbnail = true
+        fixture.install(latest = "![Demo]($source)", earlier = false)
+        openChat()
+        val play = playTile("Demo")
+        compose.waitUntilExactlyOneExists(play, 8_000)
+        compose.waitUntil("first cover requested", 8_000) { fixture.thumbnails.isNotEmpty() }
+        compose.onNode(play).performClick()
+        awaitVideoPlayback()
+        fixture.invalidReadyThumbnail = false
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(play, 8_000)
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntil("authorized cover recovered", 8_000) {
+            compose.runOnIdle {
+                ready.chatArtifacts.inlineImages.thumbnail(CHAT_PERSONAL, source) != null
+            }
+        }
+        compose.onNode(play).assertExists()
+    }
+
+    @Test
+    fun aSentBinaryMp4WithNoCoverPlaysUntilTheFileGrantIsRevoked() {
         val api = app.fixture
         val name = "Walkthrough.mp4"
         val url = api.server.url("/artifact-bytes/recording")
+        val revoked = AtomicBoolean()
         val respond = api.commandResponse
         api.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/api/web/file-url")
+            if (request.requestUrl?.encodedPath == "/api/web/file-url" && revoked.get())
+                MockResponse().setResponseCode(404)
+            else if (request.requestUrl?.encodedPath == "/api/web/file-url")
                 jsonResponse(
                     """{"url":"$url","downloadUrl":"$url","expiresAt":"2099-01-01T00:00:00.000Z","publicUrl":null}""",
                 )
@@ -122,6 +190,14 @@ internal class ConversationVideoRootTest : ArtifactCatalogRootTestFixture() {
         compose.waitUntilExactlyOneExists(play, 8_000)
         compose.onNode(play).performClick()
         assertEquals(url.toString(), shadowOf(awaitVideoPlayback()).videoURIString)
+        revoked.set(true)
+        awaitFileAction("Share file")
+        compose.onNodeWithText("Share file").performClick()
+        awaitText("Source unavailable")
+        assertNull(compose.runOnIdle { compose.activity.window.decorView.videoPreview() })
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(hasContentDescription(name), 8_000)
+        compose.onNode(play).assertDoesNotExist()
     }
 
     private fun openChat() {

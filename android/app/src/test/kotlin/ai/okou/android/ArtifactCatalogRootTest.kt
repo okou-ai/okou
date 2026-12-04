@@ -3076,7 +3076,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun mediaStartsOnlyAfterPlayAndKeepsItsFrameWhenPlaybackFails() {
+    fun videoFillsTheViewerBeforePlayDuringPlaybackAndAfterFailure() {
         val server = app.fixture.server
         val fixture =
             installVideoGrantFixture(server.url("/artifact-bytes/site-cover").toString()) {
@@ -3087,7 +3087,13 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
         val surface = compose.onNodeWithTag("artifact_preview_surface")
         val frame = surface.getUnclippedBoundsInRoot()
-        assertTrue(abs(frame.height.value - frame.width.value * 9 / 16) <= 1)
+        val pane = compose.onNodeWithTag("artifact_preview").getUnclippedBoundsInRoot()
+        val toolbar = compose.onNodeWithTag("artifact_image_toolbar").getUnclippedBoundsInRoot()
+        assertEquals(pane.left, frame.left)
+        assertEquals(pane.right, frame.right)
+        assertEquals(toolbar.bottom, frame.top)
+        assertEquals(pane.bottom, frame.bottom)
+        compose.onNodeWithTag("artifact_preview_title").assertDoesNotExist()
         compose.waitUntil("video poster requested", 8_000) {
             fixture.requestedSiteCovers.isNotEmpty()
         }
@@ -3114,6 +3120,30 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
         compose.onNodeWithText(videoTitle).assertIsDisplayed()
         compose.onNodeWithText("Files").assertIsSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun wideVideoExpandsAndCollapsesAtTheCurrentPlaybackPosition() {
+        openVideoPreview()
+        val surface = compose.onNodeWithTag("artifact_preview_surface")
+        val pane = surface.getUnclippedBoundsInRoot()
+        compose.onNodeWithContentDescription("Expand preview").performClick()
+        compose.onNodeWithText("Play").assertIsDisplayed()
+        assertTrue(surface.getUnclippedBoundsInRoot().width > pane.width)
+        compose.onNodeWithContentDescription("Collapse preview").performClick()
+        assertEquals(pane, surface.getUnclippedBoundsInRoot())
+        assertNull(compose.runOnIdle { compose.activity.window.decorView.videoPreview() })
+        compose.onNodeWithText("Play").performClick()
+        val player = awaitVideoPlayback()
+        compose.runOnIdle { player.seekTo(1_500) }
+        compose.onNodeWithContentDescription("Expand preview").performClick()
+        compose.onNodeWithContentDescription("Collapse preview").performClick()
+        compose.runOnIdle {
+            val restored = checkNotNull(compose.activity.window.decorView.videoPreview())
+            shadowOf(restored).onPreparedListener.onPrepared(null)
+            assertEquals(1_500, restored.currentPosition)
+        }
     }
 
     @Test
@@ -3179,7 +3209,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Play").performClick()
         val decor = compose.activity.window.decorView
         val position = 1_500
-        compose.runOnIdle { checkNotNull(decor.videoPreview()).seekTo(position) }
+        val oldListener = compose.runOnIdle {
+            val player = checkNotNull(decor.videoPreview())
+            player.seekTo(position)
+            shadowOf(player).onErrorListener
+        }
 
         grant.set(2)
         resumeArtifactRoute()
@@ -3189,6 +3223,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 decor.videoPreview()?.let { shadowOf(it).videoURIString } == refreshedUrl
             }
         }
+        compose.runOnIdle { oldListener.onError(null, MediaPlayer.MEDIA_ERROR_UNKNOWN, 0) }
         compose.runOnIdle {
             val view = checkNotNull(decor.videoPreview())
             shadowOf(view).onPreparedListener.onPrepared(null)
