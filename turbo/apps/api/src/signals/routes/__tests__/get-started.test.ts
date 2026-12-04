@@ -8,6 +8,10 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow } from "../../../lib/time";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { getStartedRoutes } from "../get-started";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
+import { createBddApi } from "./helpers/api-bdd";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -183,4 +187,65 @@ test("a personal check-in bonus is visible without a purchased Usage Pack and di
     totalCredits: 0,
     creditGrants: [],
   });
+});
+
+test("omits the invite quest on limited-free workspaces and includes it on paid plans", async () => {
+  server.use(
+    http.post(
+      "https://marketing-consumer.example.test/api/internal/marketing/get-started/status",
+      () => {
+        return HttpResponse.json({
+          serverNow: "2026-09-15T12:00:00.000Z",
+          nextResetAt: "2026-09-16T00:00:00.000Z",
+          claimedToday: false,
+          checkinStreak: 0,
+          recentGrants: [],
+          quests: [
+            {
+              key: "connector",
+              earnedCredits: 0,
+              claimedCount: 0,
+              pendingCount: 0,
+              limit: 10,
+              canEarnMore: true,
+              rewardAmount: 100,
+              rewardTarget: "user",
+            },
+            {
+              key: "invite",
+              earnedCredits: 0,
+              claimedCount: 0,
+              pendingCount: 0,
+              limit: 15,
+              canEarnMore: true,
+              rewardAmount: 100,
+              rewardTarget: "user",
+            },
+          ],
+        });
+      },
+    ),
+  );
+  const bdd = createBddApi(context);
+  const orgId = `org_${randomUUID()}`;
+  const actor = bdd.user({ orgId });
+  await bdd.completeOnboarding(actor);
+  signedInSession(actor.userId, orgId, "org:admin");
+
+  const freeStatus = await accept(client().status({ headers }), [200]);
+  expect(
+    freeStatus.body.quests.map((quest) => {
+      return quest.key;
+    }),
+  ).toStrictEqual(["connector"]);
+
+  await publicPlanLifecycle(context, actor).update("active");
+  signedInSession(actor.userId, orgId, "org:admin");
+
+  const paidStatus = await accept(client().status({ headers }), [200]);
+  expect(
+    paidStatus.body.quests.map((quest) => {
+      return quest.key;
+    }),
+  ).toStrictEqual(["connector", "invite"]);
 });

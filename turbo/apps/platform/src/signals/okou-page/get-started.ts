@@ -21,6 +21,7 @@ import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { agentPhoneLinkStatus$ } from "./agentphone.ts";
 import { reloadSlackOrg$, slackOrgData$ } from "./slack.ts";
+import { orgPlanCapabilities$ } from "./org-plan-capabilities.ts";
 
 export type GetStartedQuestStatus = "todo" | "inReview" | "done";
 export interface GetStartedQuest {
@@ -179,7 +180,7 @@ export const getStartedQuests$ = computed(
     if (!data) {
       return [];
     }
-    const quests = data.quests.map((quest): GetStartedQuest => {
+    const mappedQuests = data.quests.map((quest): GetStartedQuest => {
       let status: GetStartedQuestStatus = (
         quest.key === "checkin" ? data.claimedToday : quest.claimedCount > 0
       )
@@ -197,6 +198,17 @@ export const getStartedQuests$ = computed(
       }
       return { ...quest, status };
     });
+    const hasInviteQuest = mappedQuests.some((quest) => {
+      return quest.key === "invite";
+    });
+    const canInviteMembers = hasInviteQuest
+      ? (await get(orgPlanCapabilities$)).canInviteMembers
+      : true;
+    const quests = canInviteMembers
+      ? mappedQuests
+      : mappedQuests.filter((quest) => {
+          return quest.key !== "invite";
+        });
     const slack = quests.find((quest) => {
       return quest.key === "slack";
     });

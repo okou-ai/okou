@@ -26,6 +26,7 @@ import {
 import {
   action,
   billing,
+  findAction,
   setBilling,
   packages,
 } from "./workspace-billing-fixtures.ts";
@@ -86,7 +87,7 @@ function people(role: OrgRole = "admin") {
 }
 function directInvites() {
   setBilling(context, () => {
-    return billing("limited-free-1", { showUsagePack: false });
+    return billing("pro", { showUsagePack: false });
   });
 }
 async function inviteForm() {
@@ -125,7 +126,7 @@ test("org-members-tab-005 Opening People as a regular member lands on Preference
   expect(screen.queryByText("Usage pack")).toBeNull();
   expect(screen.queryByLabelText(/^Actions for /)).toBeNull();
 });
-test("org-members-tab-006 A limited-free workspace can invite without buying a package", async () => {
+test("org-members-tab-006 A paid workspace without usage packages can invite directly", async () => {
   roster();
   directInvites();
   context.mocks.api(orgInviteContract.invite, ({ body, respond }) => {
@@ -153,6 +154,18 @@ test("org-members-tab-006 A limited-free workspace can invite without buying a p
     screen.findByText("Invitation sent to " + email),
   ).resolves.toBeInTheDocument();
   expect(screen.queryByText("Usage pack")).toBeNull();
+});
+test("org-members-tab-030 A limited-free workspace hides Add member while keeping roster actions", async () => {
+  roster();
+  setBilling(context, () => {
+    return billing("limited-free-1", { showUsagePack: false });
+  });
+  await people();
+  await expect(screen.findByText(alice.email)).resolves.toBeInTheDocument();
+  await expect(screen.findByText(pending.email)).resolves.toBeInTheDocument();
+  expect(findAction("Add member")).toBeUndefined();
+  const { menu } = await openActions(pending.email);
+  expect(within(menu).getByText("Revoke invitation")).toBeInTheDocument();
 });
 test.each([
   [

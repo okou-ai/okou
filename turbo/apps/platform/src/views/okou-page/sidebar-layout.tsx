@@ -37,6 +37,7 @@ import { activeRoute$ } from "../../signals/active-route.ts";
 import { mobileBreadcrumb$ } from "../../signals/okou-page/mobile-breadcrumb.ts";
 import { Link } from "../router/link.tsx";
 import { isOrgAdmin$ } from "../../signals/org.ts";
+import { orgPlanCapabilities$ } from "../../signals/okou-page/org-plan-capabilities.ts";
 import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -106,10 +107,14 @@ function ThreadComposerDialogsMount() {
 function InviteButtonLeaf() {
   const isAdminLoadable = useLastLoadable(isOrgAdmin$);
   const isAdmin = isAdminLoadable.state === "hasData" && isAdminLoadable.data;
+  const capabilitiesLoadable = useLastLoadable(orgPlanCapabilities$);
+  const canInviteMembers =
+    capabilitiesLoadable.state === "hasData" &&
+    capabilitiesLoadable.data.canInviteMembers;
   const openSettings = useSet(openSettingsDialogAt$);
   const pageSignal = useGet(pageSignal$);
   const { t } = useTranslation();
-  if (!isAdmin) {
+  if (!isAdmin || !canInviteMembers) {
     return null;
   }
   return (
