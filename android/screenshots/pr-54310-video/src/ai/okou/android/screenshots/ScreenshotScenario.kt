@@ -10,10 +10,12 @@ import ai.okou.android.R
 import ai.okou.android.ScreenshotCapture
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.awaitChatList
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.testAuthenticationState
+import ai.okou.android.testPreferences
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.util.Log
@@ -56,8 +58,29 @@ class ScreenshotScenario {
 
     @Test fun portraitPlayback() = chatPlayback(portrait = true)
 
-    private fun chatPlayback(portrait: Boolean) {
-        withFixture("chat") { api, launch ->
+    @Test fun darkPlayback() = chatPlayback(portrait = false, dark = true)
+
+    @Test
+    fun audioControls() {
+        withFixture("audio") { api, launch ->
+            val audio = InlineImageFixture(api, "audio00001.mp4", "audio/mp4")
+            audio.filename = "Release audio.mp4"
+            audio.install(
+                latest = "[Release audio](/artifacts/${audio.readyReference})",
+                earlier = false,
+            )
+            launch()
+            text("Personal chat").click()
+            text("File")
+            text("Release audio").click()
+            await(By.pkg(app.packageName).textStartsWith("Audio"))
+            await(By.desc(app.getString(R.string.artifact_play)))
+            capture("08-audio-controls")
+        }
+    }
+
+    private fun chatPlayback(portrait: Boolean, dark: Boolean = false) {
+        withFixture("chat", dark = dark) { api, launch ->
             val clip = InlineImageFixture(api, "video00001", "video/mp4")
             clip.filename = "Release walkthrough.mp4"
             clip.install(
@@ -92,7 +115,7 @@ class ScreenshotScenario {
                     clip.thumbnails.contains(clip.readyReference),
             )
             check(!originalRequested.get())
-            if (!portrait) capture("01-chat-video-poster")
+            if (!portrait && !dark) capture("01-chat-video-poster")
 
             // MediaHTTPConnection uses the platform HTTPS client. Use the live fixture's trust
             // manager for this test client and restore the previous socket factory afterward.
@@ -132,8 +155,14 @@ class ScreenshotScenario {
                         "Fitted ${player.width}x${player.height} in ${viewport.width}x${viewport.height}",
                     )
                 }
-                capture(if (portrait) "05-portrait-playback" else "04-native-playback")
-                if (!portrait) checkTransportControls(activity)
+                capture(
+                    when {
+                        dark -> "07-dark-playback"
+                        portrait -> "05-portrait-playback"
+                        else -> "04-native-playback"
+                    },
+                )
+                if (!portrait && !dark) checkTransportControls(activity)
             } finally {
                 HttpsURLConnection.setDefaultSSLSocketFactory(oldFactory)
             }
@@ -221,16 +250,23 @@ class ScreenshotScenario {
 
     private fun withFixture(
         name: String,
+        dark: Boolean = false,
         scenario: (ChatListApiFixture, () -> ActivityScenario<MainActivity>) -> Unit,
     ) {
         val auth = app.authentication as TestAuthentication
         val oldAuth = auth.state.value
         val oldService = app.chatService
         val preferences = app.snapshotApiPreferences()
+        val initialPreferences = app.initialPreferences
         val cache = ChatCacheSnapshot(app.noBackupFilesDir.resolve("chat-list"), app.chatCache)
         val api = ChatListApiFixture()
         var activity: ActivityScenario<MainActivity>? = null
         try {
+            app.initialPreferences =
+                testPreferences()
+                    .copy(
+                        theme = if (dark) UserPreferencesTheme.DARK else UserPreferencesTheme.LIGHT,
+                    )
             app.chatService = api.service
             auth.state.value = testAuthenticationState(user = "video-${UUID.randomUUID()}")
             scenario(api) {
@@ -260,6 +296,7 @@ class ScreenshotScenario {
             api.close()
             cache.restore()
             app.restoreApiPreferences(preferences)
+            app.initialPreferences = initialPreferences
             app.chatService = oldService
             auth.state.value = oldAuth
         }
@@ -293,19 +330,16 @@ class ScreenshotScenario {
         }
 
     private fun checkTransportControls(scenario: ActivityScenario<MainActivity>) {
-        val center = IntArray(2)
-        scenario.onActivity { owner ->
-            val player = checkNotNull(owner.window.decorView.video())
-            player.getLocationOnScreen(center)
-            center[0] += player.width / 2
-            center[1] += player.height / 2
-        }
-        val toggle = By.res("android", "pause")
-        if (!device.hasObject(toggle)) device.click(center[0], center[1])
-        await(toggle).click()
+        await(By.desc(app.getString(R.string.artifact_pause))).click()
         scenario.onActivity { owner -> check(owner.window.decorView.video()?.isPlaying == false) }
-        val seek = await(By.res("android", "mediacontroller_progress")).visibleBounds
-        device.click(seek.left + seek.width() * 2 / 3, seek.centerY())
+        val seek = await(By.desc(app.getString(R.string.artifact_play_media))).visibleBounds
+        device.swipe(
+            seek.left + seek.width() / 5,
+            seek.centerY(),
+            seek.left + seek.width() * 2 / 3,
+            seek.centerY(),
+            12,
+        )
         check(
             device.wait(
                 object : Condition<UiDevice, Boolean> {
@@ -322,12 +356,13 @@ class ScreenshotScenario {
                 5_000,
             ),
         )
-        await(toggle).click()
-        awaitPlayback(scenario)
-        Log.i("VideoAcceptance", "Paused, sought and resumed using the on-screen controls")
+        capture("06-m3-controls-paused")
+        await(By.desc(app.getString(R.string.artifact_play))).click()
+        awaitPlayback(scenario, minimumStart = 5_000)
+        Log.i("VideoAcceptance", "Paused, sought and resumed using the Material 3 controls")
     }
 
-    private fun awaitPlayback(scenario: ActivityScenario<MainActivity>) {
+    private fun awaitPlayback(scenario: ActivityScenario<MainActivity>, minimumStart: Int = 0) {
         var lastPosition = -1
         var firstPosition: Int? = null
         check(
@@ -340,8 +375,12 @@ class ScreenshotScenario {
                             if (player?.isPlaying == true && player.duration in 9900..10100) {
                                 lastPosition = player.currentPosition
                                 val first = firstPosition
-                                if (first == null) firstPosition = lastPosition
-                                else advanced = lastPosition - first >= 500
+                                if (first == null) {
+                                    check(lastPosition >= minimumStart) {
+                                        "Playback started at $lastPosition ms, expected at least $minimumStart ms"
+                                    }
+                                    firstPosition = lastPosition
+                                } else advanced = lastPosition - first >= 500
                             }
                         }
                         return advanced

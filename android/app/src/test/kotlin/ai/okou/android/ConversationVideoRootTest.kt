@@ -2,6 +2,7 @@ package ai.okou.android
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.mockwebserver.MockResponse
@@ -41,6 +43,9 @@ internal class ConversationVideoRootTest : ArtifactCatalogRootTestFixture() {
         assertTrue(fixture.originals.isEmpty())
         compose.onNode(play).performClick()
         val view = awaitVideoPlayback()
+        val frame = compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
+        val access = compose.onNodeWithText("Preview only").getUnclippedBoundsInRoot()
+        assertTrue(access.bottom < frame.top + frame.height / 2)
         assertEquals(
             app.fixture.server.url("/inline-original/video00001").toString(),
             shadowOf(view).videoURIString,

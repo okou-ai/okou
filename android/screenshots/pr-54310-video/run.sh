@@ -10,4 +10,4 @@ trap 'rm -f -- "$fixture" "$portrait"' EXIT
 cp "$scenario/walkthrough.mp4" "$fixture"
 cp "$scenario/portrait.mp4" "$portrait"
 bash android/scripts/capture-screenshot-scenario.sh "$scenario" \
-  01-chat-video-poster.png 02-attachment-no-poster.png 03-artifact-video-poster.png 04-native-playback.png 05-portrait-playback.png
+  01-chat-video-poster.png 02-attachment-no-poster.png 03-artifact-video-poster.png 04-native-playback.png 05-portrait-playback.png 06-m3-controls-paused.png 07-dark-playback.png 08-audio-controls.png

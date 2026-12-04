@@ -48,10 +48,17 @@ Use shared loading, failure and cache access rules for other types.
 Back from preview returns to its original catalog, search or message.
 
 Open videos in the same full-screen viewer as images. Center the entire
-poster or video at its original aspect ratio in the space below the toolbar.
+poster or video at its original aspect ratio between the toolbar and playback controls.
 Wide panes use the same expand and collapse controls as images. The toolbar
-holds available file, link and source actions. Show preview-only and export
-feedback in the viewport. For directory, search and conversation resources,
+holds available file, link and source actions. Place preview-only and export
+feedback at the top of the video viewport. Audio and video share Material 3
+play/pause buttons, a seek slider and elapsed/total time in the app theme.
+Keep the controls visible. Video uses a bottom `Surface` with 12dp horizontal
+and 8dp vertical padding. Reserve its space so it keeps the entire video visible.
+Use the standard 48dp button target, wrapping `bodyMedium` times and the default
+Material 3 slider. Disable seeking until the duration is known and the player
+is active. Pause on departure and keep the last playback position.
+For directory, search and conversation resources,
 show Play over the authorized poster. Keep Play available if the poster is
 missing. Only an explicit Play action starts playback, including Play on
 a message or Markdown video tile. Visiting another page, refreshing access

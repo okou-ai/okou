@@ -392,6 +392,7 @@ internal fun ImageViewerPage(
         shareSnackbar = shareSnackbar,
         sharing = sharing,
         modifier = modifier.then(emptyPageFocus),
+        feedbackAlignment = Alignment.BottomCenter,
     ) {
         val viewport = IntSize(constraints.maxWidth, constraints.maxHeight)
         Box(Modifier.fillMaxSize().then(imageSize)) {
@@ -661,6 +662,7 @@ internal fun MediaViewerViewport(
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
     modifier: Modifier,
+    feedbackAlignment: Alignment,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     BoxWithConstraints(
@@ -679,7 +681,7 @@ internal fun MediaViewerViewport(
                     null -> status
                 }
         Column(
-            Modifier.align(Alignment.BottomCenter),
+            Modifier.align(feedbackAlignment),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (feedback != null) {

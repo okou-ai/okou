@@ -3147,6 +3147,39 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun videoControlsPauseSeekAndReplayAfterCompletion() {
+        openVideoPreview()
+        val seek = compose.onNodeWithContentDescription("Media playback")
+        seek.assertIsNotEnabled()
+        compose.onNodeWithText("Play").performClick()
+        val player = awaitVideoPlayback()
+        compose.runOnIdle {
+            shadowOf(player).setDuration(10_000)
+            shadowOf(player).onPreparedListener.onPrepared(null)
+        }
+        compose.onNodeWithText("00:10").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Pause").performClick()
+        assertTrue(compose.runOnIdle { !player.isPlaying })
+        seek.assertIsEnabled().performSemanticsAction(SemanticsActions.SetProgress) {
+            assertTrue(it(6_000f))
+        }
+        assertEquals(6_000, compose.runOnIdle { player.currentPosition })
+        compose.onNodeWithText("00:06").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Play").performClick()
+        assertTrue(compose.runOnIdle { player.isPlaying })
+        compose.runOnIdle {
+            player.seekTo(10_000)
+            player.pause()
+            shadowOf(player).onCompletionListener.onCompletion(null)
+        }
+        compose.onNodeWithContentDescription("Play").performClick()
+        compose.runOnIdle {
+            assertTrue(player.isPlaying)
+            assertEquals(0, player.currentPosition)
+        }
+    }
+
+    @Test
     fun failedVideoShowsOneStatusWhenTheGrantRefreshAlsoFails() {
         val api = app.fixture
         val fixture = ArtifactApiFixture(api, includeVideo = true).apply { install() }

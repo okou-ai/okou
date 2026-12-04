@@ -31,7 +31,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import android.widget.MediaController
 import android.widget.VideoView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -906,6 +905,7 @@ private fun VideoViewerPage(
         shareSnackbar,
         sharing,
         modifier.fillMaxSize().then(description),
+        feedbackAlignment = Alignment.TopCenter,
     ) {
         when {
             failed ->
@@ -952,110 +952,158 @@ private fun VideoArtifactPreview(
     var playRequested by opened
     var startRequested by remember { mutableStateOf(false) }
     var position by playbackPosition
+    var player by remember { mutableStateOf<VideoView?>(null) }
+    var prepared by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    var duration by remember { mutableIntStateOf(0) }
+    val isActive by rememberUpdatedState(active)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    if (active && onVideoPlay != null) {
-        LaunchedEffect(Unit) {
-            onVideoPlay()
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                startRequested = true
-                playRequested = true
+    fun pause() {
+        player?.let {
+            position = it.currentPosition
+            it.pause()
+        }
+        playing = false
+        startRequested = false
+    }
+    fun play() {
+        if (!isActive || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        startRequested = true
+        playRequested = true
+        player?.let {
+            if (duration > 0 && position >= duration) {
+                position = 0
+                it.seekTo(0)
+            }
+            it.start()
+            playing = true
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { pause() }
+    LaunchedEffect(active) { if (!active) pause() }
+    LaunchedEffect(playing, active) {
+        if (playing && active) {
+            while (playing) {
+                if (prepared) {
+                    val current = player ?: break
+                    position = current.currentPosition
+                    playing = current.isPlaying
+                }
+                delay(250)
             }
         }
     }
-    if (!playRequested) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (posterUrl != null && onVideoPlay == null)
-                key(posterUrl) {
-                    val poster by
-                        produceState<Bitmap?>(null) {
-                            value = loadPoster(posterUrl)
-                        }
-                    poster?.let {
-                        Image(
-                            it.asImageBitmap(),
-                            null,
-                            Modifier.matchParentSize(),
-                            contentScale = ContentScale.Fit,
-                        )
-                    }
-                }
-            ArtifactAction(
-                R.string.artifact_play,
-                icon = R.drawable.ic_play_arrow,
-                enabled = active,
-                modifier =
-                    if (posterUrl == null) Modifier
-                    else
-                        Modifier.background(
-                            MaterialTheme.colorScheme.surface,
-                            ButtonDefaults.outlinedShape,
-                        ),
-            ) {
-                startRequested = true
-                playRequested = true
-            }
+    if (active && onVideoPlay != null) {
+        LaunchedEffect(Unit) {
+            onVideoPlay()
+            play()
         }
-    } else {
-        var player by remember { mutableStateOf<VideoView?>(null) }
-        var prepared by remember { mutableStateOf(false) }
-        fun pause() {
-            player?.let {
-                position = it.currentPosition
-                it.pause()
-            }
-            startRequested = false
-        }
-        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { pause() }
-        LaunchedEffect(active) { if (!active) pause() }
-        val playbackLabel = stringResource(R.string.artifact_play_media)
-        val showLoading = rememberPreparationSkeleton(preparing = active && !prepared)
-        Box(Modifier.fillMaxSize()) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { context ->
-                    val videoView =
-                        VideoView(context).apply {
-                            contentDescription = playbackLabel
-                            setMediaController(MediaController(context))
-                            setOnErrorListener { _, _, _ ->
-                                onPlaybackFailure()
-                                true
-                            }
-                            setOnPreparedListener {
-                                prepared = true
-                                if (position > 0) seekTo(position)
-                            }
-                            setVideoURI(content.url.toString().toUri())
-                            if (
-                                startRequested &&
-                                    active &&
-                                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    }
+    val preparing = playRequested && !prepared
+    val showLoading = rememberPreparationSkeleton(preparing = active && preparing)
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (!playRequested) {
+                if (posterUrl != null && onVideoPlay == null)
+                    key(posterUrl) {
+                        val poster by produceState<Bitmap?>(null) { value = loadPoster(posterUrl) }
+                        poster?.let {
+                            Image(
+                                it.asImageBitmap(),
+                                null,
+                                Modifier.matchParentSize(),
+                                contentScale = ContentScale.Fit,
                             )
-                                start()
-                            player = this
                         }
-                    // VideoView measures the decoded aspect ratio inside the available bounds.
-                    FrameLayout(context).apply {
-                        addView(
-                            videoView,
-                            FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER),
-                        )
                     }
-                },
-                onRelease = {
-                    player?.let { video ->
+                ArtifactAction(
+                    R.string.artifact_play,
+                    icon = R.drawable.ic_play_arrow,
+                    enabled = active,
+                    modifier =
+                        if (posterUrl == null) Modifier
+                        else
+                            Modifier.background(
+                                MaterialTheme.colorScheme.surface,
+                                ButtonDefaults.outlinedShape,
+                            ),
+                    onClick = ::play,
+                )
+            } else {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { context ->
+                        val videoView =
+                            VideoView(context).apply {
+                                isFocusable = false
+                                isFocusableInTouchMode = false
+                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                                setOnErrorListener { _, _, _ ->
+                                    onPlaybackFailure()
+                                    true
+                                }
+                                setOnPreparedListener {
+                                    prepared = true
+                                    duration = getDuration().coerceAtLeast(0)
+                                    if (position > 0) seekTo(position)
+                                }
+                                setOnCompletionListener {
+                                    position = duration
+                                    playing = false
+                                    startRequested = false
+                                }
+                                setVideoURI(content.url.toString().toUri())
+                                if (
+                                    startRequested &&
+                                        isActive &&
+                                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                                ) {
+                                    start()
+                                    playing = true
+                                }
+                                player = this
+                            }
+                        // VideoView measures the decoded aspect ratio inside the available bounds.
+                        FrameLayout(context).apply {
+                            addView(
+                                videoView,
+                                FrameLayout.LayoutParams(
+                                    MATCH_PARENT,
+                                    MATCH_PARENT,
+                                    Gravity.CENTER,
+                                ),
+                            )
+                        }
+                    },
+                    onRelease = { frame ->
+                        val video = frame.getChildAt(0) as VideoView
                         if (video.currentPosition > 0) position = video.currentPosition
                         video.stopPlayback()
-                    }
-                    player = null
+                        player = null
+                        prepared = false
+                        playing = false
+                        startRequested = false
+                    },
+                )
+                if (showLoading) PreviewLoading(Modifier.fillMaxSize())
+            }
+        }
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            ArtifactPlaybackControls(
+                playing,
+                preparing,
+                position,
+                duration,
+                active,
+                onTogglePlayback = { if (playing) pause() else play() },
+                onSeek = {
+                    player?.seekTo(it)
+                    position = it
                 },
-                update = { view ->
-                    view.importantForAccessibility =
-                        if (active) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-                        else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                },
+                modifier =
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("artifact_video_controls"),
             )
-            if (showLoading) PreviewLoading(Modifier.fillMaxSize())
         }
     }
 }
