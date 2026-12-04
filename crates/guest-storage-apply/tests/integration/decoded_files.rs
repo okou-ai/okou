@@ -302,6 +302,64 @@ fn allowed_parent_links_and_replaced_leaves_keep_later_writes_contained() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn decoded_input_preserves_caller_record_lock() {
+    use nix::fcntl::{FcntlArg, fcntl};
+    use rustix::event::{EventfdFlags, eventfd};
+
+    const CHILD: &str = "OKOU_GUEST_DECODED_RECORD_LOCK_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        // Other tests can close an eventfd in this process and release the lock.
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "decoded_files::decoded_input_preserves_caller_record_lock",
+                "--nocapture",
+            ])
+            .env(CHILD, "1");
+        let output = crate::process::run(&mut child).unwrap();
+        assert!(
+            output.status.success(),
+            "child failed: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        return;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let entries = (0..64)
+        .map(|index| StorageFile {
+            path: format!("file-{index}"),
+            mode: 0o640,
+            mtime: 1,
+            content: Vec::new(),
+        })
+        .collect::<Vec<_>>();
+    let data = input(&root.path().join("mount"), false, &entries).unwrap();
+    let caller_fd = eventfd(0, EventfdFlags::CLOEXEC).unwrap();
+    let lock = libc::flock {
+        l_type: libc::F_WRLCK as _,
+        l_whence: libc::SEEK_SET as _,
+        l_start: std::process::id() as libc::off_t,
+        l_len: 1,
+        l_pid: 0,
+    };
+    fcntl(&caller_fd, FcntlArg::F_SETLK(&lock)).unwrap();
+    let lock_type = || {
+        // OFD queries see conflicts with this process's POSIX locks.
+        let mut query = lock;
+        fcntl(&caller_fd, FcntlArg::F_OFD_GETLK(&mut query)).unwrap();
+        query.l_type
+    };
+    assert_eq!(lock_type(), lock.l_type);
+    assert!(guest_storage_apply::run_storage_files_bytes(&data));
+    assert_eq!(lock_type(), lock.l_type, "caller record lock was released");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn concurrent_mounts_remain_writable_with_limited_descriptors() {
     const CHILD: &str = "OKOU_GUEST_DECODED_CONCURRENT_LOW_FD_CHILD";
     if std::env::var_os(CHILD).is_none() {

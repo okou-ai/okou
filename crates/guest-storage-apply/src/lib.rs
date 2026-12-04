@@ -245,10 +245,12 @@ const INITIAL_FD_SLOTS: usize = 64;
 fn reserve_worker_fd_table() {
     #[cfg(target_os = "linux")]
     {
-        use rustix::event::{EventfdFlags, eventfd};
-        // A private source preserves POSIX locks on caller-owned files.
+        use rustix::fs::{MemfdFlags, memfd_create};
+        // A memfd has its own inode. Closing an eventfd can release POSIX
+        // record locks held on another eventfd because they share an inode.
         // Both fds can close immediately. The table retains its capacity.
-        if let Ok(fd) = eventfd(0, EventfdFlags::CLOEXEC) {
+        let flags = MemfdFlags::CLOEXEC | MemfdFlags::NOEXEC_SEAL;
+        if let Ok(fd) = memfd_create(c"storage-fd-table", flags) {
             let _ = rustix::io::fcntl_dupfd_cloexec(fd, INITIAL_FD_SLOTS as i32);
         }
     }
