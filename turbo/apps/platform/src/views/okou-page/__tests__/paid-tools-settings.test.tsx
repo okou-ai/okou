@@ -691,7 +691,7 @@ test("paid-tools-settings-025 the cards layout keeps every switch and saves the 
     return expect(saved).toBe("ideogram/v4");
   });
   await waitFor(() => {
-    return expect(model).toBeEnabled();
+    expect(model).toBeEnabled();
+    expect(model).toHaveTextContent("Ideogram 4");
   });
-  expect(model).toHaveTextContent("Ideogram 4");
 });
