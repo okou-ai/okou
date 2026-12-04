@@ -106,7 +106,7 @@ function serve(artifact: ConnectorCatalogArtifact) {
 }
 
 describe("single-connector current catalog status", () => {
-  it("marks a Vercel permission denial for reconnect and skips it on the next sweep", async () => {
+  it("retries rate-limited Vercel backfills and preserves the account when reconnecting after a denial", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
     mockOptionalEnv("VERCEL_OAUTH_CLIENT_ID", "vercel-client");
     mockOptionalEnv("VERCEL_OAUTH_CLIENT_SECRET", "vercel-secret");
@@ -120,10 +120,27 @@ describe("single-connector current catalog status", () => {
     });
     const cron = { authorization: "Bearer test-cron-secret" };
     const owner = bdd.user();
+    let resolverStatus = 429;
     server.use(
-      http.post("https://api.vercel.com/v2/oauth/access_token", () => {
-        return HttpResponse.json({ access_token: "legacy-token" });
-      }),
+      http.post(
+        "https://api.vercel.com/v2/oauth/access_token",
+        async ({ request }) => {
+          const form = new URLSearchParams(await request.text());
+          if (form.get("grant_type") === "client_credentials") {
+            expect(form.get("installation_id")).toBe("icfg_reconnected");
+            return HttpResponse.json({
+              access_token: "short-token",
+              installation_id: "icfg_reconnected",
+              team_id: null,
+              expires_in: 3600,
+            });
+          }
+          return HttpResponse.json({
+            access_token: "exchange-token",
+            installation_id: "icfg_reconnected",
+          });
+        },
+      ),
       http.get("https://api.vercel.com/v2/user", () => {
         return HttpResponse.json({ user: { id: "test-vercel-owner" } });
       }),
@@ -131,8 +148,12 @@ describe("single-connector current catalog status", () => {
         "https://api.vercel.com/v1/integrations/configuration/resolve",
         () => {
           return HttpResponse.json(
-            { error: { code: "forbidden" } },
-            { status: 403 },
+            {
+              error: {
+                code: resolverStatus === 429 ? "rate_limited" : "forbidden",
+              },
+            },
+            { status: resolverStatus },
           );
         },
       ),
@@ -176,6 +197,13 @@ describe("single-connector current catalog status", () => {
     );
 
     const backfill = app(cronVercelInstallationBackfillContract).backfill;
+    const limited = await accept(backfill({ headers: cron, query: {} }), [200]);
+    expect(limited.body).toMatchObject({ migrated: 0, retryable: 1 });
+    await expect(
+      connectors.readBuiltinConnectorAccount(owner, "vercel", id),
+    ).resolves.toMatchObject({ connectionStatus: "connected" });
+
+    resolverStatus = 403;
     const first = await accept(backfill({ headers: cron, query: {} }), [200]);
     expect(first.body).toMatchObject({ migrated: 0, unresolved: 1 });
     await expect(
@@ -187,6 +215,30 @@ describe("single-connector current catalog status", () => {
     });
     const next = await accept(backfill({ headers: cron, query: {} }), [200]);
     expect(next.body).toMatchObject({ migrated: 0, unresolved: 0 });
+
+    const reconnect = await connectors.startOauth(owner, "vercel", "oauth", {
+      intent: "reconnect",
+      connectionId: id,
+    });
+    const reconnectState = new URL(reconnect.authorizationUrl).searchParams.get(
+      "state",
+    );
+    if (!reconnectState) {
+      throw new Error("Expected Vercel OAuth reconnect state");
+    }
+    const reconnected = await connectors.completeOauthCallback("vercel", {
+      code: "reconnect-code",
+      state: reconnectState,
+    });
+    expect(reconnected.headers.get("location")).toContain("/callback/success");
+    await expect(
+      connectors.readBuiltinConnectorAccount(owner, "vercel", id),
+    ).resolves.toMatchObject({
+      id,
+      connectionStatus: "connected",
+      reconnectReason: null,
+      tokenExpiresAt: expect.any(String),
+    });
   });
 
   it("projects missing required configuration consistently and reconnects the exact default", async () => {
