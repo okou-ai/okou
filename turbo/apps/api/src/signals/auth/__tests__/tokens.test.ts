@@ -471,6 +471,11 @@ async function provisionOrg(actor: ApiTestUser): Promise<void> {
     throw new Error("Expected a workspace actor");
   }
   mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_bdd_clerk");
+  context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+    id: actor.orgId,
+    createdBy: actor.userId,
+    maxAllowedMemberships: 3,
+  });
   context.mocks.clerk.verifyWebhook.mockResolvedValueOnce({
     type: "organization.created",
     data: { id: actor.orgId, created_by: actor.userId, created_at: now() },
