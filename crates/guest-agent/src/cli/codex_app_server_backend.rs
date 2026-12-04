@@ -576,7 +576,7 @@ fn thread_params(runtime: &CliRuntimeConfig<'_>) -> Value {
     Value::Object(thread_param_fields(runtime))
 }
 
-fn thread_param_fields(runtime: &CliRuntimeConfig<'_>) -> Map<String, Value> {
+fn execution_param_fields(runtime: &CliRuntimeConfig<'_>) -> Map<String, Value> {
     let mut params = Map::new();
     params.insert(
         "cwd".to_string(),
@@ -590,6 +590,17 @@ fn thread_param_fields(runtime: &CliRuntimeConfig<'_>) -> Map<String, Value> {
         "approvalsReviewer".to_string(),
         Value::String("user".to_string()),
     );
+    if !runtime.openai_model.is_empty() {
+        params.insert(
+            "model".to_string(),
+            Value::String(runtime.openai_model.to_string()),
+        );
+    }
+    params
+}
+
+fn thread_param_fields(runtime: &CliRuntimeConfig<'_>) -> Map<String, Value> {
+    let mut params = execution_param_fields(runtime);
     params.insert(
         "sandbox".to_string(),
         Value::String("danger-full-access".to_string()),
@@ -600,12 +611,6 @@ fn thread_param_fields(runtime: &CliRuntimeConfig<'_>) -> Map<String, Value> {
             "features.memories": true,
         }),
     );
-    if !runtime.openai_model.is_empty() {
-        params.insert(
-            "model".to_string(),
-            Value::String(runtime.openai_model.to_string()),
-        );
-    }
     if let Some(provider_id) = runtime.codex_model_provider_id() {
         params.insert(
             "modelProvider".to_string(),
@@ -622,7 +627,7 @@ fn thread_param_fields(runtime: &CliRuntimeConfig<'_>) -> Map<String, Value> {
 }
 
 fn turn_start_params(thread_id: &str, runtime: &CliRuntimeConfig<'_>) -> Value {
-    let mut params = Map::new();
+    let mut params = execution_param_fields(runtime);
     params.insert("threadId".to_string(), Value::String(thread_id.to_string()));
     params.insert(
         "input".to_string(),
@@ -633,27 +638,9 @@ fn turn_start_params(thread_id: &str, runtime: &CliRuntimeConfig<'_>) -> Value {
         })]),
     );
     params.insert(
-        "cwd".to_string(),
-        Value::String(paths::CANONICAL_WORKING_DIR.to_string()),
-    );
-    params.insert(
-        "approvalPolicy".to_string(),
-        Value::String("never".to_string()),
-    );
-    params.insert(
-        "approvalsReviewer".to_string(),
-        Value::String("user".to_string()),
-    );
-    params.insert(
         "sandboxPolicy".to_string(),
         json!({ "type": "dangerFullAccess" }),
     );
-    if !runtime.openai_model.is_empty() {
-        params.insert(
-            "model".to_string(),
-            Value::String(runtime.openai_model.to_string()),
-        );
-    }
     if let Some(effort) = runtime.reasoning_effort.or_else(|| {
         codex_runtime_config::default_reasoning_effort_for_model(runtime.openai_model.as_ref())
     }) {
