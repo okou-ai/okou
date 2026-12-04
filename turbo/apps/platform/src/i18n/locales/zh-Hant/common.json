@@ -6140,8 +6140,6 @@
       "openSettings": "開啟內建工具設定",
       "saveError": "修改沒有儲存成功。",
       "saving": "正在儲存…",
-      "scope": "這些設定只對你在{{workspace}}中的使用生效。",
-      "timing": "修改對之後的執行生效。正在執行和已準備好的任務可能仍沿用原來的設定。",
       "title": "內建工具",
       "tools": {
         "image-generation": {

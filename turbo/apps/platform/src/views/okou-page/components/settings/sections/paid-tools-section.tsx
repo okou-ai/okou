@@ -47,7 +47,6 @@ import {
   type PaidToolsSettings,
   type PaidToolSettings,
 } from "../../../../../signals/okou-page/settings/paid-tools.ts";
-import { currentOrgInfo$ } from "../../../../../signals/auth.ts";
 import { featureSwitches$ } from "../../../../../signals/external/feature-switch.ts";
 import { billingStatusAsync$ } from "../../../../../signals/okou-page/billing.ts";
 import {
@@ -90,7 +89,7 @@ function ToolToggleRow({
   };
   return (
     <div
-      className="flex items-center gap-3 border-b border-gray-200 bg-card px-4 py-3 lg:odd:border-r"
+      className="flex items-center gap-3 rounded-xl border border-surface-border bg-card px-4 py-3"
     >
       <Icon
         size={18}
@@ -180,7 +179,7 @@ function DataFamilyRows({
   const families = useLoadable(settings.dataFamilies$);
   if (families.state !== "hasData") {
     return (
-      <div className="border-b border-gray-200 px-4 py-3 lg:col-span-2">
+      <div className="lg:col-span-2">
         <PaidToolsLoadStatus failed={families.state === "hasError"} />
       </div>
     );
@@ -452,49 +451,18 @@ function PaidToolsContent({
 }: {
   readonly settings: PaidToolsSettings;
 }) {
-  const { t } = useTranslation();
   const loadable = useLastLoadable(settings.disabledTools$);
-  const workspace = useLoadable(currentOrgInfo$);
+  if (loadable.state !== "hasData") {
+    return <PaidToolsLoadStatus failed={loadable.state === "hasError"} />;
+  }
   return (
-    <div className="flex flex-col gap-4">
-      {loadable.state !== "hasData" ? (
-        <PaidToolsLoadStatus failed={loadable.state === "hasError"} />
-      ) : (
-        <>
-          {/* The last row's divider tucks under the container border. */}
-          <div className="overflow-hidden rounded-xl border border-surface-border bg-card">
-            <div className="-mb-px grid grid-cols-1 lg:grid-cols-2">
-              <ImageGenerationRow
-                tool={settings.imageGeneration}
-                imageModel={settings.imageModel}
-              />
-              <PaidToolRow tool={settings.webSearch} />
-              <DataFamilyRows settings={settings} />
-            </div>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {workspace.state === "hasData" && workspace.data && (
-              <>
-                <span>
-                  {t(
-                    ($) => {
-                      return $.settings.paidTools.scope;
-                    },
-                    {
-                      workspace: workspace.data.name,
-                    },
-                  )}
-                </span>{" "}
-              </>
-            )}
-            <span>
-              {t(($) => {
-                return $.settings.paidTools.timing;
-              })}
-            </span>
-          </p>
-        </>
-      )}
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <ImageGenerationRow
+        tool={settings.imageGeneration}
+        imageModel={settings.imageModel}
+      />
+      <PaidToolRow tool={settings.webSearch} />
+      <DataFamilyRows settings={settings} />
     </div>
   );
 }

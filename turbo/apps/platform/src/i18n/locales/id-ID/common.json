@@ -6140,8 +6140,6 @@
       "openSettings": "Buka pengaturan",
       "saveError": "Perubahan Anda tidak tersimpan.",
       "saving": "Menyimpan…",
-      "scope": "Pengaturan ini hanya berlaku untuk Anda di {{workspace}}.",
-      "timing": "Perubahan berlaku untuk proses berikutnya. Tugas yang sedang berjalan atau sudah disiapkan dapat tetap memakai pengaturan sebelumnya.",
       "title": "Alat bawaan",
       "tools": {
         "image-generation": {

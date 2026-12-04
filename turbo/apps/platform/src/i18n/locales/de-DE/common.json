@@ -6168,8 +6168,6 @@
       "openSettings": "Einstellungen öffnen",
       "saveError": "Deine Änderung wurde nicht gespeichert.",
       "saving": "Wird gespeichert…",
-      "scope": "Diese Einstellungen gelten nur für dich in {{workspace}}.",
-      "timing": "Änderungen gelten für zukünftige Ausführungen. Laufende oder bereits vorbereitete Aufgaben können die bisherigen Einstellungen behalten.",
       "title": "Integrierte Tools",
       "tools": {
         "image-generation": {

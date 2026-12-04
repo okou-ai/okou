@@ -6243,8 +6243,6 @@
       "openSettings": "Apri le impostazioni",
       "saveError": "La modifica non è stata salvata.",
       "saving": "Salvataggio…",
-      "scope": "Queste impostazioni si applicano solo a te in {{workspace}}.",
-      "timing": "Le modifiche valgono per le esecuzioni future. Le attività in corso o già preparate potrebbero mantenere le impostazioni precedenti.",
       "title": "Strumenti integrati",
       "tools": {
         "image-generation": {

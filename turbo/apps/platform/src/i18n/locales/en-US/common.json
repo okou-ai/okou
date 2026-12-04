@@ -6166,8 +6166,6 @@
       "openSettings": "Open settings",
       "saveError": "Your change was not saved.",
       "saving": "Saving…",
-      "scope": "These settings apply only to you in {{workspace}}.",
-      "timing": "Changes apply to future runs. Tasks already running or prepared may keep their previous settings.",
       "title": "Built-in tools",
       "tools": {
         "image-generation": {

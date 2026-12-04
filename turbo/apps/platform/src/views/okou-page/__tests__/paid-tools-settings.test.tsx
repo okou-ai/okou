@@ -67,19 +67,11 @@ async function selectModel(settings: HTMLElement, name: RegExp) {
   click(await screen.findByRole("option", { name }));
   return picker;
 }
-test("paid-tools-settings-001 opening Tools explains which member and future runs the settings affect", async () => {
+test("paid-tools-settings-001 opening Tools shows the built-in tool switches", async () => {
   const settings = await openTools();
   const tools = within(settings);
   await tools.findByRole("switch", { name: "Financial data" });
   expect(tools.getByRole("switch", { name: "Web search" })).toBeChecked();
-  expect(
-    tools.getByText("These settings apply only to you in Research team."),
-  ).toBeInTheDocument();
-  expect(
-    tools.getByText(
-      "Changes apply to future runs. Tasks already running or prepared may keep their previous settings.",
-    ),
-  ).toBeInTheDocument();
   expect(new URL(location.href).searchParams.get("settings")).toBe("tools");
 });
 test("paid-tools-settings-003 only Image generation is locked during its confirmation read", async () => {
@@ -438,9 +430,12 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
       memberships: [{ id: "org_second" }],
     });
     clerk.stateChanged();
-    await tools.findByText(
-      "These settings apply only to you in Second workspace.",
-    );
+    // A new identity remounts the panel with fresh controls.
+    await waitFor(() => {
+      return expect(
+        tools.getByRole("switch", { name: "Web search" }),
+      ).not.toBe(web);
+    });
   }
   async function deliver() {
     release.resolve();
@@ -578,9 +573,12 @@ async function pendingImageWrite() {
       memberships: [{ id: "org_beta" }],
     });
     identity.stateChanged();
-    await controls.findByText(
-      "These settings apply only to you in Second workspace.",
-    );
+    // A new identity remounts the panel with fresh controls.
+    await waitFor(() => {
+      return expect(
+        controls.getByRole("combobox", { name: "Model" }),
+      ).not.toBe(picker);
+    });
     const fresh = await controls.findByRole("combobox", { name: "Model" });
     await waitFor(() => {
       return expect(fresh).toBeEnabled();

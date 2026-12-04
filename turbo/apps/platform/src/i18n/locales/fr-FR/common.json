@@ -6243,8 +6243,6 @@
       "openSettings": "Ouvrir les paramètres",
       "saveError": "Votre modification n’a pas été enregistrée.",
       "saving": "Enregistrement…",
-      "scope": "Ces paramètres ne concernent que vous dans {{workspace}}.",
-      "timing": "Les modifications s’appliquent aux prochaines exécutions. Les tâches en cours ou déjà préparées peuvent conserver leurs anciens paramètres.",
       "title": "Outils intégrés",
       "tools": {
         "image-generation": {
