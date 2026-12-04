@@ -8,6 +8,7 @@ import UIKit
 @MainActor
 final class MessageAttachmentPreviewResource: Identifiable {
   let id = UUID()
+  let galleryID: UUID
   let attachments: [ChatMessageAttachment]
   let index: Int
   var attachment: ChatMessageAttachment { attachments[index] }
@@ -23,9 +24,11 @@ final class MessageAttachmentPreviewResource: Identifiable {
   private var closed = false
 
   init(
-    attachments: [ChatMessageAttachment], index: Int, thumbnail: UIImage?, commands: ChatCommands,
+    galleryID: UUID, attachments: [ChatMessageAttachment], index: Int, thumbnail: UIImage?,
+    commands: ChatCommands,
     graph: CCState.Store, didFail: @escaping @MainActor (Error) -> Void
   ) {
+    self.galleryID = galleryID
     store = graph
     self.attachments = attachments
     self.index = index
