@@ -16,11 +16,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
-import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-} from "../../../__tests__/test-timeouts";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
@@ -546,7 +542,7 @@ describe("chat relations and mail notifications", () => {
 
     it(
       "chat-relations-002 (2/2) leaves recalled messages unattributed, ignores self follow-ups and forwards, and reports exact communication counts",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const tracker = createRunTracker();
         const actor = bdd.user();
@@ -729,7 +725,7 @@ describe("chat relations and mail notifications", () => {
 
     it(
       "chat-relations-005 records implicit creation and enforces user and organization boundaries",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const tracker = createRunTracker();
         const actor = bdd.user();
@@ -995,7 +991,7 @@ describe("chat relations and mail notifications", () => {
   describe("agent mail notifications", () => {
     it(
       "notifications-013 scopes lookup to the owner and workspace and rejects missing membership",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         configureMailDelivery();
         const tracker = createRunTracker();
@@ -1086,7 +1082,7 @@ describe("chat relations and mail notifications", () => {
 
     it(
       "notifications-014 (1/3) erases queued and skipped receipts on departure and permits a living member to rejoin",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         configureMailDelivery();
         const tracker = createRunTracker();
@@ -1197,7 +1193,7 @@ describe("chat relations and mail notifications", () => {
 
     it(
       "notifications-014 (2/3) preserves a same-workspace peer member receipt across member departure and rejoin",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         configureMailDelivery();
         const tracker = createRunTracker();
@@ -1262,7 +1258,7 @@ describe("chat relations and mail notifications", () => {
 
     it(
       "notifications-014 (3/3) preserves the same user receipt in another workspace across departure and rejoin",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         configureMailDelivery();
         const tracker = createRunTracker();

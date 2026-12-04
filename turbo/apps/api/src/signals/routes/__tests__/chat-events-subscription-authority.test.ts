@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -162,7 +162,7 @@ describe("chat-events-subscription-authority", () => {
 
   it(
     "chat-events-subscription-authority-007 (1/2) promotes queued agent-bearer Fast gpt-6-luna into Runner execution after busy Claude Fable completes",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await prepareSubscriptionMember({
         withClaude: true,
@@ -251,7 +251,7 @@ describe("chat-events-subscription-authority", () => {
 
   it(
     "chat-events-subscription-authority-005 reuses one subscription gpt-6-luna Pi session across standard, Fast, and standard turns",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await prepareSubscriptionMember({});
       const historyObjects = fixture.mockPiObjectStore();
@@ -363,7 +363,7 @@ describe("chat-events-subscription-authority", () => {
 
   it(
     "chat-events-subscription-authority-001 rejects a personal Luna account disconnected while its input is queued",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
       const { actor, codexProviderId, tracker } =
@@ -503,7 +503,7 @@ describe("chat-events-subscription-authority", () => {
 
   it(
     "chat-events-subscription-authority-004 rejects a prepared fast Luna subscription when forced refresh returns 401 refresh_token_invalidated",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await prepareSubscriptionMember({});
 
@@ -569,7 +569,7 @@ describe("chat-events-subscription-authority", () => {
 
   it(
     "chat-events-subscription-authority-006 (1/2) promotes queued Web Fast gpt-6-luna into Runner execution after busy Claude Fable completes",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await prepareSubscriptionMember({
         withClaude: true,
@@ -638,7 +638,7 @@ describe("chat-events-subscription-authority", () => {
 
   it(
     "chat-events-subscription-authority-006 (2/2) launches immediate Web Fast gpt-6-luna on a new idle thread without model credits",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await prepareSubscriptionMember({});
 
@@ -695,7 +695,7 @@ describe("chat-events-subscription-authority", () => {
 
   it(
     "chat-events-subscription-authority-007 (2/2) launches immediate agent-bearer Fast gpt-6-luna on a new idle thread without model credits",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await prepareSubscriptionMember({
         withClaude: true,

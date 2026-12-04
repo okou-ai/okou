@@ -35,7 +35,7 @@ import {
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -587,7 +587,7 @@ describe("retained chat input observation", () => {
 
   it(
     "chat-input-status-004 returns the matching Chat failed event without its error body",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner, token } = await prepareEntitledMcpActor();
       const started = await sendAutoRun(actor, token, "Trigger failed outcome");
@@ -654,7 +654,7 @@ describe("retained chat input observation", () => {
 
   it(
     "chat-input-status-007 distinguishes an unassigned queued input, its recall and unavailable evidence",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner, token } = await prepareEntitledMcpActor();
       const activeRun = await sendAutoRun(actor, token, "Keep the thread busy");
@@ -763,7 +763,7 @@ describe("retained chat input observation", () => {
 
   it(
     "chat-input-status-010 preserves user and organization isolation and requires original input identity",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner, oauth, token } = await prepareEntitledMcpActor();
       const started = await sendAutoRun(

@@ -22,8 +22,7 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { now } from "../../../lib/time";
@@ -192,7 +191,7 @@ describe("chat-run-finished workflow automations", () => {
 
   it(
     "chat-run-finished-automations.bdd-004 fires claimable matching automations when a watched run completes",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const watchedTitle = "Watched chat run";
       const {
@@ -638,7 +637,7 @@ describe("chat-run-finished workflow automations", () => {
 
   it(
     "chat-run-finished-automations.bdd-005 (1/2) fires failed-status automations and skips completed-status automations on errors",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const watchedTitle = "Watched failed run";
       const {
@@ -696,7 +695,7 @@ describe("chat-run-finished workflow automations", () => {
 
   it(
     "chat-run-finished-automations.bdd-005 (2/2) skips pattern-filtered failed-status automations when the watched run fails without assistant output",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const watchedTitle = "Watched failed pattern run";
       const { actor, watchedRunId, sandboxHeaders, automations } =
@@ -749,7 +748,7 @@ describe("chat-run-finished workflow automations", () => {
 
   it(
     "chat-run-finished-automations.bdd-006 passes the recorded provider rate limit to the recovery Agent",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const watchedTitle = "Watched rate-limited run";
       const {

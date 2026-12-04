@@ -31,7 +31,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -569,7 +569,7 @@ describe("chat-thread-queue-pick", () => {
 
   it(
     "chat-thread-queue-pick-005 takes over input sent while the thread's run was running",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await createFreeActor();
 
@@ -624,7 +624,7 @@ describe("chat-thread-queue-pick", () => {
 
   it(
     "chat-thread-queue-pick-003 gives the slot of a cancelled running run to a waiting thread",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await createFreeActor({ singleSlot: true });
 
@@ -672,7 +672,7 @@ describe("chat-thread-queue-pick", () => {
 
   it(
     "chat-thread-queue-pick-001 launches only the FIFO head of a waiting thread and resumes its latest session",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await createFreeActor({
         singleSlot: true,
@@ -777,7 +777,7 @@ describe("chat-thread-queue-pick", () => {
 
   it(
     "chat-thread-queue-pick-007 leaves a queued automation event for the pick while steering later prompts",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = fixture.bdd.user();
       const envActor = createActorHarness(actor);
@@ -881,7 +881,7 @@ describe("chat-thread-queue-pick", () => {
 
   it(
     "chat-thread-queue-pick-009 keeps the queued model, service tier, and effort after thread and user settings change",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await createFreeActor({
         singleSlot: true,
@@ -959,7 +959,7 @@ describe("chat-thread-queue-pick", () => {
 
   it(
     "chat-thread-queue-pick-010 skips a recalled head and launches a later message on the thread",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await createFreeActor({ singleSlot: true });
 

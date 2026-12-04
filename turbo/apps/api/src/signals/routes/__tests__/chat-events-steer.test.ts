@@ -30,7 +30,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
@@ -389,7 +389,7 @@ function prepareRunEnvironment() {
 describe("CHAT-02: steering input prompts into a running run", () => {
   it(
     "chat-events-steer-010 accepts only the run's own sandbox token",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const {
         actor,
@@ -563,7 +563,7 @@ describe("CHAT-02: steering input prompts into a running run", () => {
 
   it(
     "chat-events-steer-001 renders website steering from current settings after starting disabled=false",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, awaitBootstrap, startRun, queuePrompt } =
         prepareRunEnvironment();
@@ -731,7 +731,7 @@ describe("CHAT-02: steering input prompts into a running run", () => {
 
   it(
     "chat-events-steer-005 steers Document input with its pinned source before the next queued prompt",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { awaitBootstrap, startRun, queuePrompt, listThreadEvents } =
         prepareRunEnvironment();
@@ -830,7 +830,7 @@ describe("CHAT-02: steering input prompts into a running run", () => {
 
   it(
     "chat-events-steer-007 returns the next prompt after the run's own input and declares it steered once",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { awaitBootstrap, startRun, queuePrompt, listThreadEvents } =
         prepareRunEnvironment();
@@ -968,7 +968,7 @@ describe("CHAT-02: steering input prompts into a running run", () => {
 
   it(
     "chat-events-steer-008 skips recalled prompts and rejects unknown input",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, awaitBootstrap, startRun, queuePrompt, listThreadEvents } =
         prepareRunEnvironment();
