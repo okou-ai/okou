@@ -19,8 +19,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -85,6 +87,7 @@ class ComposerJournalStore(
     private val io = Mutex()
     private val guard = Any()
     private val latest = mutableMapOf<String, Write>()
+    private val openingWrites = mutableSetOf<Job>()
     private val editors = mutableMapOf<String, ChatComposerOwner>()
     // Atomic first sends survive workspace-owner recreation within this process.
     private val detachedFirstInputs = mutableMapOf<String, FirstInputHandoff>()
@@ -105,20 +108,27 @@ class ComposerJournalStore(
         connection: ChatComposerOwner.Connection,
         editor: ChatComposerOwner,
     ) {
-        if (editor.detach(connection)) {
-            val key = identity.workspaceStorageKey()
-            editors.remove(key, editor)
-            val pending =
-                editor.uiState.value.journal
-                    ?.entries
-                    .orEmpty()
-                    .mapNotNull { (target, entry) ->
-                        entry.pending?.takeIf { it.firstInput != null }?.let { target to it }
-                    }
-                    .toMap()
-            if (pending.isNotEmpty())
-                detachedFirstInputs[key] = FirstInputHandoff(identity.sessionId, pending)
-        }
+        if (editor.detach(connection)) releaseEditor(identity, editor)
+    }
+
+    internal fun retainOpeningWrite(job: Job) {
+        synchronized(guard) { openingWrites += job }
+        job.invokeOnCompletion { synchronized(guard) { openingWrites -= job } }
+    }
+
+    internal fun releaseEditor(identity: WorkspaceIdentity, editor: ChatComposerOwner) {
+        val key = identity.workspaceStorageKey()
+        if (!editors.remove(key, editor)) return
+        val pending =
+            editor.uiState.value.journal
+                ?.entries
+                .orEmpty()
+                .mapNotNull { (target, entry) ->
+                    entry.pending?.takeIf { it.firstInput != null }?.let { target to it }
+                }
+                .toMap()
+        if (pending.isNotEmpty())
+            detachedFirstInputs[key] = FirstInputHandoff(identity.sessionId, pending)
     }
 
     internal fun takeFirstInputs(identity: WorkspaceIdentity): Map<String, PendingText> =
@@ -212,7 +222,7 @@ class ComposerJournalStore(
                     it.format !in 1..CURRENT_COMPOSER_JOURNAL_FORMAT ||
                         it.format == 1 &&
                             it.entries.values.any { entry -> entry.recovery != null } ||
-                        it.format < 3 && (it.drafts.isNotEmpty() || it.retainedDrafts.isNotEmpty())
+                        it.format < 3 && (it.drafts.isNotEmpty() || it.legacyDrafts.isNotEmpty())
                 )
                     throw IOException("Unsupported composer journal format")
             }
@@ -236,6 +246,7 @@ class ComposerJournalStore(
     }
 
     suspend fun close() {
+        synchronized(guard) { openingWrites.toList() }.joinAll()
         synchronized(guard) {
             closed = true
             owner.complete()

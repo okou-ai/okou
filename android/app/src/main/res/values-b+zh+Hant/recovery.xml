@@ -3,6 +3,7 @@
     <string name="recovery_loading">正在讀取復原選項…</string>
     <string name="recovery_read_failed">暫時無法讀取復原選項。</string>
     <string name="recovery_continue">繼續</string>
+    <string name="recovery_retry">重試</string>
     <string name="recovery_reset">重設用量並繼續</string>
     <string name="recovery_reset_confirmation">將使用 %1$s 的 1 次重設資格。</string>
     <string name="recovery_reset_unknown">原重設結果尚未確認。</string>

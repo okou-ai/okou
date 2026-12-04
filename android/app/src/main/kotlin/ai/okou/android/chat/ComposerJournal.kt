@@ -10,10 +10,11 @@ import java.io.File
 import kotlin.time.Duration.Companion.days
 import kotlin.time.TimeMark
 import kotlinx.serialization.Required
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
-internal const val CURRENT_COMPOSER_JOURNAL_FORMAT = 4
+internal const val CURRENT_COMPOSER_JOURNAL_FORMAT = 5
 
 /** A pending operation is a frozen request, independent of the next editable draft. */
 @Serializable
@@ -24,7 +25,6 @@ data class PendingText(
     val send: SendRequestVariant1,
     val stage: TextStage,
     @Transient val started: TimeMark? = null,
-    @Transient val draftModel: DraftModelSelection? = null,
     @Transient val attachmentReferences: List<ChatAttachmentReference> = emptyList(),
     @Transient val attachmentFiles: Map<String, File> = emptyMap(),
     val firstInput: PendingFirstInput? = null,
@@ -115,11 +115,8 @@ data class ComposerJournal(
     @Required val format: Int = 1,
     val entries: Map<String, ComposerEntry> = emptyMap(),
     val drafts: Map<String, EditableComposerDraft> = emptyMap(),
-    val retainedDrafts: Map<String, String> = emptyMap(),
+    @SerialName("retainedDrafts") val legacyDrafts: Map<String, String> = emptyMap(),
     val newChatModel: DraftModelSelection? = null,
-    // A recorded null restores server-default inheritance for a rejected new chat.
-    val retainedDraftModels: Map<String, DraftModelSelection?> = emptyMap(),
-    val retainedDraftAttachments: Map<String, List<ChatAttachmentReference>> = emptyMap(),
     val awaitingProjectChildren: Map<String, NewProjectChild> = emptyMap(),
 )
 
@@ -136,35 +133,29 @@ internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjec
         }
         .toMap()
 
-internal fun ComposerJournal.withoutProcessPending(): ComposerJournal =
-    copy(
-        entries =
-            entries
-                .mapValues { (key, entry) ->
-                    val pending = entry.pending
-                    when {
-                        pending != null &&
-                            !key.startsWith(SuggestionDraftPrefix) &&
-                            pending.eventId != entry.recovery?.send?.clientEventId ->
-                            entry.copy(pending = null)
-                        else -> entry
-                    }
-                }
-                .filterValues { it != ComposerEntry() },
-    )
-
-internal fun ComposerJournal.restoreDraftsWithoutReplaying(): ComposerJournal {
-    val recovered =
+internal fun ComposerJournal.withoutProcessPending(): ComposerJournal {
+    var storedFormat = format
+    val storedEntries =
         entries
-            .mapNotNull { (key, entry) ->
-                if (key.startsWith(SuggestionDraftPrefix)) return@mapNotNull null
-                val pending = entry.pending ?: return@mapNotNull null
-                if (pending.firstInput != null) return@mapNotNull null
-                if (pending.eventId == entry.recovery?.send?.clientEventId) return@mapNotNull null
-                pending.eventId to pending.send.prompt
+            .mapValues { (key, entry) ->
+                if (key.startsWith(SuggestionDraftPrefix)) return@mapValues entry
+                val attempt = entry.recovery
+                val durable =
+                    when {
+                        attempt == null || attempt.submitted -> attempt
+                        attempt.reset == null -> null
+                        attempt.outcome == null -> attempt
+                        else -> {
+                            // Older readers require a frozen send on every reset record.
+                            storedFormat = maxOf(storedFormat, 5)
+                            if (attempt.send == null) attempt else attempt.copy(send = null)
+                        }
+                    }
+                if (entry.pending == null && durable === attempt) entry
+                else entry.copy(pending = null, recovery = durable)
             }
-            .toMap()
-    return withoutProcessPending().copy(retainedDrafts = retainedDrafts + recovered)
+            .filterValues { it != ComposerEntry() }
+    return copy(format = storedFormat, entries = storedEntries)
 }
 
 internal fun ComposerJournal.acceptedNewChats(): List<ProvisionalChat> =
@@ -229,6 +220,7 @@ internal data class AttachmentSkip(
 
 data class ComposerState(
     val journal: ComposerJournal? = null,
+    internal val openingDrafts: Map<String, EditableComposerDraft> = emptyMap(),
     val persistence: ComposerPersistence = ComposerPersistence.Loading,
     val context: ComposerContext = ComposerContext.Idle,
     val busy: Set<String> = emptySet(),
@@ -247,20 +239,21 @@ data class ComposerState(
     }
 
     fun entry(target: ComposerTarget): ComposerEntry {
-        val journal = journal
-        val entry = journal?.entries?.get(target.key) ?: ComposerEntry()
-        return if (journal != null && journal.format >= 3)
+        val journal =
+            journal ?: return ComposerEntry(text = openingDrafts[draftKey(target)]?.text.orEmpty())
+        val entry = journal.entries[target.key] ?: ComposerEntry()
+        return if (journal.format >= 3)
             entry.copy(text = journal.drafts[draftKey(target)]?.text.orEmpty())
         else entry
     }
 
     fun sync(target: ComposerTarget) = synchronization[draftKey(target)] ?: ComposerSync.Idle
 
+    internal fun hasRejectedContinuation(attempt: ComposerRecovery?) =
+        receiptMessages[attempt?.send?.clientEventId]?.disposition == TextDisposition.Rejected
+
     internal fun attachments(target: ComposerTarget): List<DraftChatAttachment> =
         journal?.drafts?.get(draftKey(target))?.attachments.orEmpty()
-
-    internal fun canRestoreDraft(target: ComposerTarget): Boolean =
-        journal?.drafts?.get(draftKey(target))?.let { it.text.isEmpty() && !it.hasContent } != false
 
     internal fun attachmentSkip(target: ComposerTarget): AttachmentSkip? =
         attachments(target)

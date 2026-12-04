@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.WorkspaceIdentity
@@ -119,6 +121,34 @@ class ComposerJournalRecoveryTest {
     }
 
     @Test
+    fun editsMadeBeforeLocalReadFinishesSurviveReopening() = check { fixture ->
+        val workspace = ComposerTarget()
+        val other = ComposerTarget(CHAT_IN_PROJECT)
+        val initial = fixture.model()
+        initial.uiState.first { it.journal != null }
+        initial.edit(target, "Earlier content")
+        initial.edit(other, "Other draft")
+        initial.uiState.first { it.persistence == ComposerPersistence.Durable }
+        fixture.reopen()
+
+        val opening = fixture.model()
+        opening.edit(target, "Typed immediately")
+        opening.edit(workspace, "New chat input")
+        assertNull(opening.uiState.value.journal)
+        assertEquals("Typed immediately", opening.uiState.value.entry(target).text)
+        assertEquals(
+            "New chat input",
+            opening.uiState.value.entry(ComposerTarget(projectId = CHAT_PROJECT)).text,
+        )
+        fixture.reopen()
+
+        val restored = fixture.model().uiState.first { it.journal != null }
+        assertEquals("Typed immediately", restored.entry(target).text)
+        assertEquals("New chat input", restored.entry(workspace).text)
+        assertEquals("Other draft", restored.entry(other).text)
+    }
+
+    @Test
     fun localDraftWriteRetriesAndDoesNotBlockSendAfterExhaustion() = check { fixture ->
         val model = fixture.model()
         model.open(target)
@@ -176,47 +206,6 @@ class ComposerJournalRecoveryTest {
         assertEquals(1, fixture.posts())
         assertNotNull(model.uiState.value.entry(target).pending)
         return model
-    }
-
-    @Test
-    fun upgradingOfflineNewChatPreservesBothLocalAndWorkspaceText() = check { fixture ->
-        val key = "agent:$CHAT_PERSONAL"
-        val file = fixture.root.resolve("${fixture.api.identity.workspaceStorageKey()}.json")
-        file.writeText(
-            """{"format":3,"drafts":{"$key":{"text":"Offline edit","dirty":true}},"retainedDrafts":{"$key":"Earlier edit"}}""",
-        )
-        val workspace = ComposerTarget()
-        val path = "/api/chat-drafts/composer"
-        fixture.api.drafts[path] = plainDraftDocument("Workspace edit")
-        val first = fixture.model()
-        first.open(workspace)
-        first.uiState.first {
-            it.sync(workspace) == ComposerSync.Saved &&
-                it.persistence == ComposerPersistence.Durable
-        }
-        fixture.reopen()
-
-        val model = fixture.model()
-        model.open(workspace)
-        val restored = model.uiState.first { it.sync(workspace) == ComposerSync.Saved }
-        assertEquals("Workspace edit", restored.entry(workspace).text)
-        val candidates = restored.journal!!.retainedDrafts
-        assertEquals(setOf("Offline edit", "Earlier edit"), candidates.values.toSet())
-        val offlineKey = candidates.entries.single { it.value == "Offline edit" }.key
-        model.restoreDraft(workspace, offlineKey)
-        assertEquals("Workspace edit", model.uiState.value.entry(workspace).text)
-        model.edit(workspace, "")
-        model.restoreDraft(workspace, offlineKey)
-        model.uiState.first {
-            it.entry(workspace).text == "Offline edit" &&
-                it.sync(workspace) == ComposerSync.Saved &&
-                it.persistence == ComposerPersistence.Durable
-        }
-        assertEquals("Offline edit", fixture.api.drafts[path]?.plainText())
-        assertEquals(
-            listOf("Earlier edit"),
-            model.uiState.value.journal!!.retainedDrafts.values.toList(),
-        )
     }
 
     @Test
@@ -278,39 +267,39 @@ class ComposerJournalRecoveryTest {
     }
 
     @Test
-    fun unversionedFilesStayUnavailableAndUntouchedInsteadOfRestoringEmptyIntent() =
-        check { fixture ->
-            val original = pending(fixture).uiState.value.entry(target).copy(pending = null)
-            val wire = Json.parseToJsonElement(fixture.file().readText()).jsonObject
-            for (broken in listOf("{}", JsonObject(wire - "format").toString())) {
-                fixture.reopen()
-                fixture.file().writeText(broken)
-                val model = fixture.model(fixture.api.identity.copy(sessionId = "renewed"))
-                model.open(target)
-                val failed = model.uiState.first { it.persistence != ComposerPersistence.Loading }
-                assertEquals(ComposerPersistence.Failed, failed.persistence)
-                assertNull(failed.journal)
-                assertFalse(failed.canSend(target))
-                model.edit(target, "Must not replace unreadable intent")
-                model.send(target)
-                model.retry(target)
-                model.observe(target)
-                model.open(target)
-                model.uiState.first { it.persistence != ComposerPersistence.Loading }
-                runCurrent()
-                assertEquals(ComposerPersistence.Failed, model.uiState.value.persistence)
-                assertNull(model.uiState.value.journal)
-                assertEquals(broken, fixture.file().readText())
-                assertEquals(1, fixture.posts())
-            }
-            // Retry can recover once storage is repaired, without manufacturing a new request.
-            fixture.file().writeText(wire.toString())
-            val recovered = fixture.model()
-            recovered.open(target)
-            recovered.uiState.first { it.persistence == ComposerPersistence.Durable }
-            assertEquals(original, recovered.uiState.value.entry(target))
-            assertEquals(1, fixture.posts())
+    fun unreadableJournalFallsBackSilentlyInMemoryWithoutTouchingIdleFile() = check { fixture ->
+        pending(fixture)
+        val wire = Json.parseToJsonElement(fixture.file().readText()).jsonObject
+        fixture.api.beforeSendReturn = {}
+        fixture.releaseSend.countDown()
+        var expectedPosts = 1
+        val cases =
+            listOf(target to "{}", ComposerTarget() to JsonObject(wire - "format").toString())
+        for ((destination, broken) in cases) {
+            fixture.reopen()
+            fixture.file().writeText(broken)
+            val model = fixture.model(fixture.api.identity.copy(sessionId = "renewed"))
+            model.open(destination)
+            val failed = model.uiState.first { it.persistence != ComposerPersistence.Loading }
+            assertEquals(ComposerPersistence.Failed, failed.persistence)
+            assertTrue(checkNotNull(failed.journal).entries.isEmpty())
+            assertTrue(failed.journal.drafts.isEmpty())
+            assertFalse(failed.canSend(destination))
+            model.observe(destination)
+            runCurrent()
+            assertEquals(broken, fixture.file().readText())
+            assertEquals(expectedPosts, fixture.posts())
+
+            model.edit(destination, "Editable after read failure")
+            assertTrue(model.uiState.value.canSend(destination))
+            model.send(destination)
+            if (destination.threadId == null)
+                model.uiState.first { it.entry(destination).createdThreadId != null }
+            else model.uiState.first { it.entry(destination).receipt != null }
+            expectedPosts += 1
+            assertEquals(expectedPosts, fixture.posts())
         }
+    }
 
     @Test
     fun reopeningExposesTheNewerDraftAndNeverReplaysThePreviousProcessSend() = check { fixture ->
@@ -336,12 +325,34 @@ class ComposerJournalRecoveryTest {
         }
         fixture.releaseSend.countDown()
         model.observe(target)
-        model.retry(target)
         runCurrent()
         assertEquals(1, fixture.posts())
         assertEquals("Newer draft **kept**", model.uiState.value.entry(target).text)
         assertNull(model.uiState.value.entry(target).pending)
         assertNull(model.uiState.value.entry(target).receipt)
+    }
+
+    @Test
+    fun openingAnOlderRecoveryJournalDiscardsTheSendAndKeepsTheResetAndDraft() = check { fixture ->
+        val id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        val send =
+            """{"threadId":"$CHAT_PERSONAL","prompt":"continue","clientEventId":"$id","hasTextContent":true,"userMessage":{"version":1,"parts":[{"type":"text","text":"continue"}]}}"""
+        val entry =
+            """{"pending":{"eventId":"$id","threadId":"$CHAT_PERSONAL","create":null,"send":$send,"stage":"Sending"},"recovery":{"selection":{"threadId":"$CHAT_PERSONAL","failureId":"failure","model":null,"priority":false},"send":$send,"reset":{"accountId":"account","idempotencyKey":"original-reset","windows":[]},"outcome":"reset"}}"""
+        val file = fixture.root.resolve("${fixture.api.identity.workspaceStorageKey()}.json")
+        file.writeText(
+            """{"format":4,"entries":{"${target.key}":$entry},"drafts":{"${target.key}":{"text":"Still editing","dirty":true}}}""",
+        )
+        val model = fixture.model()
+        model.open(target)
+        val state = model.uiState.first { it.persistence == ComposerPersistence.Durable }
+        assertEquals("Still editing", state.entry(target).text)
+        assertTrue(state.messagesFor(CHAT_PERSONAL).isEmpty())
+        val migrated = fixture.store.load(fixture.api.identity).journal.entries.getValue(target.key)
+        assertNull(migrated.pending)
+        assertNull(migrated.recovery?.send)
+        assertEquals("original-reset", migrated.recovery?.reset?.idempotencyKey)
+        assertEquals(0, fixture.posts())
     }
 
     @Test

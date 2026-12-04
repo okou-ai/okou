@@ -3,6 +3,7 @@
     <string name="recovery_loading">復旧オプションを読み込み中…</string>
     <string name="recovery_read_failed">復旧オプションを取得できません。</string>
     <string name="recovery_continue">続行</string>
+    <string name="recovery_retry">再試行</string>
     <string name="recovery_reset">使用量をリセットして続行</string>
     <string name="recovery_reset_confirmation">%1$s のリセットクレジットを 1 回分使用します。</string>
     <string name="recovery_reset_unknown">以前のリセット結果はまだ確認できていません。</string>

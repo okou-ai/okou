@@ -3,6 +3,7 @@
     <string name="recovery_loading">Loading recovery options…</string>
     <string name="recovery_read_failed">Recovery options are unavailable.</string>
     <string name="recovery_continue">Continue</string>
+    <string name="recovery_retry">Retry</string>
     <string name="recovery_reset">Reset usage and continue</string>
     <string name="recovery_reset_confirmation">This uses one reset credit for %1$s.</string>
     <string name="recovery_reset_unknown">The original reset is still unconfirmed.</string>

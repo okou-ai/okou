@@ -4,7 +4,6 @@
     <string name="auth_check_failed">Não foi possível verificar o acesso.</string>
     <string name="auth_selection_failed">Não foi possível abrir este espaço de trabalho.</string>
     <string name="auth_sign_out_failed">Não foi possível sair.</string>
-    <string name="composer_restore_draft">Restaurar rascunho preservado</string>
     <string name="controls_stop">Parar o trabalho em andamento</string>
     <string name="controls_stop_failed">Não foi possível interromper a tarefa.</string>
     <string name="settings">Configurações</string>
@@ -77,7 +76,6 @@
     <string name="composer_project_target_unavailable">Este projeto não está disponível. Escolha outro destino.</string>
     <string name="composer_first_send_rejected">Não foi possível enviar. Seu rascunho foi mantido.</string>
     <string name="composer_project_destination">%1$s. Enviar para %2$s</string>
-    <string name="composer_local_failed">Não foi possível salvar as alterações do rascunho neste dispositivo.</string>
     <string name="composer_sending">Enviando…</string>
     <string name="composer_retry">Reenviar a mesma mensagem</string>
     <string name="updates_title">Atualizações do aplicativo</string>

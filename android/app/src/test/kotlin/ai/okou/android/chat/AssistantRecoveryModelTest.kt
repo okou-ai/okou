@@ -265,7 +265,7 @@ class AssistantRecoveryModelTest {
             f.idle()
             assertEquals(1, f.remote.resets.size)
             assertEquals(
-                original.send.clientEventId,
+                checkNotNull(original.send).clientEventId,
                 f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
             )
             assertEquals("Keep this draft", f.composer.uiState.value.entry(target).text)
@@ -303,7 +303,7 @@ class AssistantRecoveryModelTest {
                 f.remote.resets[1].second.getValue("idempotencyKey"),
             )
             assertEquals(
-                original.send.clientEventId,
+                checkNotNull(original.send).clientEventId,
                 f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
             )
         }
@@ -350,7 +350,7 @@ class AssistantRecoveryModelTest {
             assertEquals(2, f.remote.resets.size)
             assertEquals(f.remote.resets[0], f.remote.resets[1])
             assertEquals(
-                frozen.send.clientEventId,
+                checkNotNull(frozen.send).clientEventId,
                 f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
             )
             assertEquals(
@@ -410,7 +410,7 @@ class AssistantRecoveryModelTest {
                 f.idle()
                 assertEquals(1, f.remote.inputs.size)
                 assertNotEquals(
-                    first.send.clientEventId,
+                    checkNotNull(first.send).clientEventId,
                     f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
                 )
                 if (resetAgain) {
@@ -483,9 +483,9 @@ class AssistantRecoveryModelTest {
             f.composer.uiState.first { it.entry(target).recovery?.reset != null }
             f.owners.clear()
             val saved = f.journal.load(f.api.identity).journal
-            assertEquals(before, saved.entries.getValue(target.key).recovery)
+            assertNull(saved.entries[target.key]?.recovery)
             assertEquals("Keep the unsent draft", saved.drafts.getValue(target.key).text)
-            assertNull(saved.entries.getValue(target.key).pending)
+            assertNull(saved.entries[target.key]?.pending)
             assertTrue(f.remote.resets.isEmpty())
             assertTrue(f.remote.inputs.isEmpty())
         }
@@ -512,14 +512,14 @@ class AssistantRecoveryModelTest {
             val baseline = list.uiState.value.threads.map { it.id }
             assertEquals(listOf(CHAT_IN_PROJECT, CHAT_PERSONAL), baseline)
 
+            val posted = CompletableDeferred<Unit>()
             f.remote.send = {
+                posted.complete(Unit)
                 jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost response"}}""")
                     .setResponseCode(503)
             }
             f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.idle()
-            runCurrent()
-            list.uiState.first { it.listPhase == ChatReadPhase.Ready }
+            posted.await()
             assertNotNull(f.composer.uiState.value.entry(target).pending)
             assertEquals(CHAT_PERSONAL, list.uiState.value.threads.first().id)
             val previous = f.api.commandResponse
@@ -532,7 +532,7 @@ class AssistantRecoveryModelTest {
                     )
                 } else previous(request)
             }
-            f.composer.retry(target)
+            advanceTimeBy(3_000)
             f.idle()
             assertEquals(
                 TextDisposition.Queued,
@@ -551,25 +551,120 @@ class AssistantRecoveryModelTest {
     }
 
     @Test
-    fun genericRetryCannotSendRecoveryForASupersededFailure() = runTest {
+    fun recoveryContinuationUsesSharedLifecycleAcrossRejectionAndProcessRestart() = runTest {
         withRecovery { f ->
+            val attempts = AtomicInteger()
+            val posted = CompletableDeferred<Unit>()
             f.remote.send = {
-                jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost response"}}""")
-                    .setResponseCode(503)
+                posted.complete(Unit)
+                when (attempts.incrementAndGet()) {
+                    1 ->
+                        jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost response"}}""")
+                            .setResponseCode(503)
+                    2 ->
+                        jsonResponse(
+                                """{"error":{"code":"UNPROCESSABLE","message":"Input rejected"}}""",
+                            )
+                            .setResponseCode(422)
+                    else ->
+                        jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
+                            .setResponseCode(201)
+                }
             }
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
+            f.composer.edit(target, "Keep my unsent draft")
+            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+            posted.await()
+            assertTrue(f.composer.uiState.value.recovering.isEmpty())
+            assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).single().sending)
+
+            advanceTimeBy(3_000)
             f.idle()
-            val pending = f.composer.uiState.value.entry(target).pending!!
+            assertEquals(1, f.remote.resets.size)
+            assertEquals(2, f.remote.inputs.size)
+            assertEquals(f.remote.inputs[0], f.remote.inputs[1])
+            assertEquals(
+                TextDisposition.Rejected,
+                f.composer.uiState.value.entry(target).receipt?.disposition,
+            )
+            assertFalse(f.composer.uiState.value.entry(target).recovery!!.submitted)
+            val rejected = f.composer.uiState.value.messagesFor(CHAT_PERSONAL).single()
+            assertNotNull(rejected.rejectedSend)
+            f.composer.recover(target, RecoveryApiFixture.FAILURE)
+            runCurrent()
+            assertEquals(2, f.remote.inputs.size)
+
+            f.composer.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
+            f.idle()
+            assertEquals(1, f.remote.resets.size)
+            assertEquals(3, f.remote.inputs.size)
+            assertEquals(f.remote.inputs[0], f.remote.inputs[2])
+            assertEquals(
+                TextDisposition.Accepted,
+                f.composer.uiState.value.entry(target).receipt?.disposition,
+            )
+            assertTrue(f.composer.uiState.value.entry(target).recovery!!.submitted)
+            assertEquals("Keep my unsent draft", f.composer.uiState.value.entry(target).text)
+
+            val acceptedWire = f.remote.inputs.last()
             f.remote.set(
                 RecoveryApiFixture.input(),
                 RecoveryApiFixture.failure(),
-                RecoveryApiFixture.input(3),
+                historyEventWire(
+                    rejected.eventId,
+                    3,
+                    type = "input.prompt",
+                    payload = """{"userMessage":${acceptedWire.getValue("userMessage")}}""",
+                ),
             )
             f.refresh()
-            f.composer.retry(target)
+            runCurrent()
             f.idle()
-            assertEquals(1, f.remote.inputs.size)
-            assertEquals(pending, f.composer.uiState.value.entry(target).pending)
+            assertNull(f.composer.uiState.value.entry(target).recovery)
+            assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).isEmpty())
+        }
+
+        val restartDirectory = temporary.newFolder()
+        lateinit var abandonedEventId: String
+        withRecovery(directory = restartDirectory) { f ->
+            val posted = CompletableDeferred<Unit>()
+            f.remote.send = {
+                posted.complete(Unit)
+                jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost response"}}""")
+                    .setResponseCode(503)
+            }
+            f.composer.edit(target, "Draft across restart")
+            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+            posted.await()
+            abandonedEventId =
+                f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content
+            val onDisk = f.journal.load(f.api.identity).journal
+            assertNull(onDisk.entries.getValue(target.key).pending)
+            assertNull(onDisk.entries.getValue(target.key).recovery?.send)
+            assertEquals(
+                ResetSubscriptionResultOutcome.RESET,
+                onDisk.entries.getValue(target.key).recovery?.outcome,
+            )
+            f.owners.clear()
+        }
+        withRecovery(
+            directory = restartDirectory,
+            before = { api, _, _ -> api.setThreadDraft(CHAT_PERSONAL, "Draft across restart") },
+        ) { f ->
+            f.composer.uiState.first { it.sync(target) == ComposerSync.Saved }
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertNull(f.composer.uiState.value.entry(target).pending)
+            assertEquals("Draft across restart", f.composer.uiState.value.entry(target).text)
+            assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).isEmpty())
+            assertTrue(f.remote.inputs.isEmpty())
+            assertTrue(f.remote.resets.isEmpty())
+            f.composer.recover(target, RecoveryApiFixture.FAILURE)
+            f.idle()
+            assertTrue(f.remote.resets.isEmpty())
+            assertNotEquals(
+                abandonedEventId,
+                f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
+            )
         }
     }
 
@@ -597,33 +692,42 @@ class AssistantRecoveryModelTest {
     }
 
     @Test
-    fun formatOneDraftSurvivesUpgradeAndUndurableRecoveryNeverPosts() = runTest {
-        withRecovery(
-            before = { api, _, journal ->
-                journal
-                    .persist(
-                        api.identity,
-                        ComposerJournal(
-                            entries = mapOf(target.key to ComposerEntry(text = "Old draft")),
-                        ),
-                    )
-                    .await()
-            },
-        ) { f ->
-            assertEquals(3, f.journal.load(f.api.identity).journal.format)
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.idle()
-            val saved = f.journal.load(f.api.identity).journal
-            assertEquals(3, saved.format)
-            assertEquals("Old draft", saved.drafts[target.key]!!.text)
+    fun formatOneDraftSurvivesUpgradeAndUndurableResetNeverSpendsWhileContinueWorksInMemory() =
+        runTest {
+            withRecovery(
+                before = { api, _, journal ->
+                    journal
+                        .persist(
+                            api.identity,
+                            ComposerJournal(
+                                entries = mapOf(target.key to ComposerEntry(text = "Old draft")),
+                            ),
+                        )
+                        .await()
+                },
+            ) { f ->
+                f.composer.uiState.first { it.entry(target).text == "Old draft" }
+                assertEquals(3, f.journal.load(f.api.identity).journal.format)
+                f.composer.recover(target, RecoveryApiFixture.FAILURE)
+                f.idle()
+                val saved = f.journal.load(f.api.identity).journal
+                assertEquals(3, saved.format)
+                assertEquals("Old draft", saved.drafts[target.key]!!.text)
+            }
+            withRecovery(directory = temporary.newFile()) { f ->
+                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+                f.composer.uiState.first { target.key !in it.busy }
+                assertTrue(f.remote.resets.isEmpty())
+                assertTrue(f.remote.inputs.isEmpty())
+
+                f.composer.recover(target, RecoveryApiFixture.FAILURE)
+                f.composer.uiState.first {
+                    target.key !in it.busy && it.entry(target).receipt != null
+                }
+                assertTrue(f.remote.resets.isEmpty())
+                assertEquals(1, f.remote.inputs.size)
+            }
         }
-        withRecovery(directory = temporary.newFile()) { f ->
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-            runCurrent()
-            assertTrue(f.remote.resets.isEmpty())
-            assertTrue(f.remote.inputs.isEmpty())
-        }
-    }
 
     @Test
     fun billingAndSettingsFailuresNeverBlindlyContinueOrReset() = runTest {

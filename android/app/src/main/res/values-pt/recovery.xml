@@ -3,6 +3,7 @@
     <string name="recovery_loading">Carregando opções de recuperação…</string>
     <string name="recovery_read_failed">As opções de recuperação estão indisponíveis.</string>
     <string name="recovery_continue">Continuar</string>
+    <string name="recovery_retry">Tentar novamente</string>
     <string name="recovery_reset">Redefinir o uso e continuar</string>
     <string name="recovery_reset_confirmation">Será usado um crédito de redefinição de %1$s.</string>
     <string name="recovery_reset_unknown">O resultado da redefinição original ainda não foi confirmado.</string>

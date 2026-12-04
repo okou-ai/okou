@@ -4,7 +4,6 @@
     <string name="auth_check_failed">Zugriff konnte nicht geprüft werden.</string>
     <string name="auth_selection_failed">Arbeitsbereich konnte nicht geöffnet werden.</string>
     <string name="auth_sign_out_failed">Abmeldung fehlgeschlagen.</string>
-    <string name="composer_restore_draft">Behaltenen Entwurf wiederherstellen</string>
     <string name="controls_stop">Laufende Arbeit stoppen</string>
     <string name="controls_stop_failed">Die Aufgabe konnte nicht gestoppt werden.</string>
     <string name="settings">Einstellungen</string>
@@ -77,7 +76,6 @@
     <string name="composer_project_target_unavailable">Dieses Projekt ist nicht verfügbar. Wähle ein anderes Ziel.</string>
     <string name="composer_first_send_rejected">Senden fehlgeschlagen. Dein Entwurf bleibt erhalten.</string>
     <string name="composer_project_destination">%1$s. Senden an %2$s</string>
-    <string name="composer_local_failed">Änderungen am Entwurf konnten auf diesem Gerät nicht gespeichert werden.</string>
     <string name="composer_sending">Wird gesendet…</string>
     <string name="composer_retry">Dieselbe Nachricht erneut senden</string>
     <string name="updates_title">App-Updates</string>

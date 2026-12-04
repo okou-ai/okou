@@ -39,14 +39,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -159,7 +157,11 @@ internal fun ChatComposerField(
     val entry = state.entry(target)
     val attachments = state.attachments(target)
     val draftKey = state.draftKey(target)
-    val input = rememberJournalEditor(state.journal?.let { entry.text }, editorKey)
+    val input =
+        rememberJournalEditor(
+            state.journal?.let { entry.text } ?: state.openingDrafts[draftKey]?.text,
+            editorKey,
+        )
     val window = currentWindowSizeDp()
     val shortWindow = isShortWindowHeight(window.height)
     val compactAttachments = shortWindow || compactForIme
@@ -486,13 +488,6 @@ internal fun ChatComposerField(
             destination,
             keepEditorAnchored = { inputFocused && textSpace >= minimumTextHeight },
         ) { cardAnchor ->
-            ComposerFeedback(
-                model,
-                target,
-                state,
-                entry,
-                showRecoveryRetry = submitInPlace == null,
-            )
             Column(
                 Modifier.fillMaxWidth()
                     .then(cardAnchor)
@@ -684,7 +679,7 @@ internal fun ChatComposerField(
                                     }
                                     .testTag("message_input")
                                     .semantics { contentDescription = editorDescription },
-                            enabled = state.journal != null && editAvailable,
+                            enabled = editAvailable && (target.suggestionId == null || hasDraft),
                             textStyle = textStyle,
                             cursorBrush = SolidColor(colors.onSurface),
                             singleLine = shortWindow,
@@ -872,56 +867,6 @@ private fun ComposerScroll(
                     content(cardAnchor)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ComposerFeedback(
-    model: ChatComposerModel,
-    target: ComposerTarget,
-    state: ComposerState,
-    entry: ComposerEntry,
-    showRecoveryRetry: Boolean,
-) {
-    val actionColors =
-        ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)
-    if (state.journal == null && state.persistence == ComposerPersistence.Failed) {
-        Text(stringResource(R.string.composer_local_failed))
-        TextButton(
-            onClick = { model.open(target) },
-            colors = actionColors,
-        ) {
-            Text(stringResource(R.string.retry))
-        }
-    }
-    state.journal?.manualDrafts(target)?.forEach { (key, text) ->
-        val files = state.journal.retainedDraftAttachments[key].orEmpty()
-        Text(
-            listOf(text)
-                .filter { it.isNotEmpty() }
-                .plus(files.map { it.filename })
-                .joinToString("\n"),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        TextButton(
-            onClick = { model.restoreDraft(target, key) },
-            enabled = state.canRestoreDraft(target),
-            colors = actionColors,
-        ) {
-            Text(stringResource(R.string.composer_restore_draft))
-        }
-    }
-    val pendingEventId = entry.pending?.eventId
-    if (
-        showRecoveryRetry &&
-            target.key !in state.busy &&
-            pendingEventId != null &&
-            pendingEventId == entry.recovery?.send?.clientEventId
-    ) {
-        TextButton(onClick = { model.retry(target) }, colors = actionColors) {
-            Text(stringResource(R.string.composer_retry))
         }
     }
 }
