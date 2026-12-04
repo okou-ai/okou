@@ -1,19 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { notificationsContract } from "@okouai/api-contracts/contracts/notifications";
-import { cronDrainEmailOutboxContract } from "@okouai/api-contracts/contracts/cron";
 import { emailSubscriptionContract } from "@okouai/api-contracts/contracts/email-subscription";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
-import { mockNow, now } from "../../../lib/time";
-import { server } from "../../../mocks/server";
-import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
+import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { notificationsRoutes } from "../notifications";
-import { cronDrainEmailOutboxRoutes } from "../cron-drain-email-outbox";
 import { emailSubscriptionRoutes } from "../email-subscription";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { createBddApi, type ApiTestUserOptions } from "./helpers/api-bdd";
@@ -97,166 +92,6 @@ const body = () => {
 };
 
 describe("agent mail notifications", () => {
-  it("delivers only the requested notification and recovers its failed delivery without caller activity", async () => {
-    await setupApp({
-      context,
-      routes: [...notificationsRoutes, ...cronDrainEmailOutboxRoutes],
-      isolatePg: true,
-    });
-    const fixture = await runningAgent();
-    mockEnv("OKOU_API_BACKEND_URL", "https://api.example.com");
-    mockOptionalEnv("EMAIL_OUTBOX_DRAIN_DELAY_MS", "0");
-    context.mocks.resend.send
-      .mockResolvedValueOnce({
-        data: null,
-        error: { name: "rate_limit_exceeded", message: "Try again" },
-      })
-      .mockResolvedValue({ data: { id: "provider-email" }, error: null });
-    const drainTime = now();
-    mockNow(drainTime);
-    const firstBody = { ...body(), text: "First notification" };
-    const first = await accept(
-      client().mail({ headers: fixture.headers, body: firstBody }),
-      [200],
-    );
-    await flushWaitUntilForTest();
-    const second = await accept(
-      client().mail({
-        headers: fixture.headers,
-        body: {
-          ...body(),
-          subject: "Next notification",
-          text: "Second notification",
-        },
-      }),
-      [200],
-    );
-    await flushWaitUntilForTest();
-    const firstAttempt = context.mocks.resend.send.mock.calls[0];
-    expect(firstAttempt?.[0]).toMatchObject({
-      html: expect.stringContaining("First notification"),
-      text: expect.stringContaining("First notification"),
-    });
-    expect(firstAttempt?.[1]).toMatchObject({
-      idempotencyKey: expect.stringMatching(/^okou-email-outbox\/v1\//u),
-    });
-    expect(context.mocks.resend.send.mock.calls[1]?.[0]).toMatchObject({
-      subject: "Next notification",
-      html: expect.stringContaining("Second notification"),
-    });
-    expect(
-      (
-        await accept(
-          client().get({
-            headers: fixture.headers,
-            params: { id: second.body.notificationId },
-          }),
-          [200],
-        )
-      ).body.status,
-    ).toBe("sent");
-
-    mockNow(drainTime + 2000);
-    // A newly queued reply for another owner must not claim this now-due retry.
-    // Use the real inbound provider flow; the rejection reply has its own outbox ID.
-    const other = createBddApi(context).user({
-      email: `disposable-${randomUUID()}@mailinator.com`,
-      orgId: createUniqueStaffOrgIdFixture(),
-    });
-    mockClerkUsers(context, [
-      {
-        id: other.userId,
-        primaryEmailAddressId: "other-primary",
-        emailAddresses: [
-          {
-            id: "other-primary",
-            emailAddress: other.email,
-            verification: { status: "verified" },
-          },
-        ],
-        firstName: "Other",
-        lastName: "Owner",
-        imageUrl: null,
-      },
-    ]);
-    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
-      data: [
-        { role: "org:admin", organization: { id: other.orgId, name: "Other" } },
-        {
-          role: "org:admin",
-          organization: { id: createUniqueStaffOrgIdFixture(), name: "Second" },
-        },
-      ],
-      totalCount: 2,
-    });
-    mockEnv("RESEND_WEBHOOK_SECRET", "whsec_test");
-    const emailId = randomUUID();
-    server.use(
-      http.get(`https://api.resend.com/emails/receiving/${emailId}`, () => {
-        return HttpResponse.json({
-          id: emailId,
-          from: other.email,
-          to: ["okou@okou.io"],
-          message_id: `<${emailId}@mailinator.com>`,
-          subject: "A separate owner's request",
-          text: "Please handle my request",
-          html: null,
-          headers: {},
-          authentication: { spf: "pass", dkim: "pass", dmarc: "pass" },
-          attachments: [],
-        });
-      }),
-    );
-    const webhook = createWebhookCallbackApi(context);
-    const inbound = {
-      type: "email.received",
-      data: { email_id: emailId, to: ["okou@okou.io"] },
-    };
-    await webhook.requestResendInboundWebhook(
-      inbound,
-      webhook.signedResendWebhookHeaders(inbound),
-      [200],
-    );
-    await flushWaitUntilForTest();
-    expect(context.mocks.resend.send).toHaveBeenCalledTimes(3);
-    expect(context.mocks.resend.send.mock.calls[2]?.[0]).toMatchObject({
-      to: other.email,
-      text: expect.stringContaining("did not pass our security checks"),
-    });
-    expect(
-      (
-        await accept(
-          client().get({
-            headers: fixture.headers,
-            params: { id: first.body.notificationId },
-          }),
-          [200],
-        )
-      ).body.status,
-    ).toBe("queued");
-
-    await accept(
-      setupApp({ context, routes: cronDrainEmailOutboxRoutes })(
-        cronDrainEmailOutboxContract,
-      ).drain({ headers: { authorization: "Bearer test-cron-secret" } }),
-      [200],
-    );
-    await flushWaitUntilForTest();
-    expect(context.mocks.resend.send).toHaveBeenCalledTimes(4);
-    expect(context.mocks.resend.send.mock.calls[3]).toStrictEqual(firstAttempt);
-    expect(
-      (
-        await accept(
-          client().get({
-            headers: fixture.headers,
-            params: { id: first.body.notificationId },
-          }),
-          [200],
-        )
-      ).body.status,
-    ).toBe("sent");
-  });
-
   it("rejects Morning Brief purpose from an ordinary run without silently downgrading", async () => {
     const fixture = await runningAgent();
     const brief = {
@@ -278,7 +113,7 @@ describe("agent mail notifications", () => {
       [200],
     );
     expect(ordinary.body).toMatchObject({
-      status: "queued",
+      status: "sent",
       deduplicated: false,
     });
     expect(
@@ -344,7 +179,7 @@ describe("agent mail notifications", () => {
     );
     expect(
       (await accept(client().mail({ headers, body: input }), [200])).body,
-    ).toMatchObject({ status: "queued", deduplicated: false });
+    ).toMatchObject({ status: "sent", deduplicated: false });
   });
 
   it("rejects caller-supplied presentation and source URLs", async () => {
@@ -379,7 +214,7 @@ describe("agent mail notifications", () => {
           [200],
         )
       ).body,
-    ).toMatchObject({ status: "queued", deduplicated: false });
+    ).toMatchObject({ status: "sent", deduplicated: false });
   });
   it("does not consume a key when delivery is unconfigured, and validates content before admission", async () => {
     const fixture = await runningAgent();
@@ -404,7 +239,7 @@ describe("agent mail notifications", () => {
           [200],
         )
       ).body,
-    ).toMatchObject({ status: "queued", deduplicated: false });
+    ).toMatchObject({ status: "sent", deduplicated: false });
   });
   it("deduplicates concurrent requests, rejects changed content, and preserves receipts after run termination", async () => {
     const fixture = await runningAgent();
@@ -421,7 +256,7 @@ describe("agent mail notifications", () => {
       return !result.body.deduplicated;
     })!.body;
     expect(first).toMatchObject({
-      status: "queued",
+      status: "sent",
       channel: "mail",
       recipient: "me",
       reason: null,
@@ -497,7 +332,7 @@ describe("agent mail notifications", () => {
         continue;
       }
       expect(result.body).toMatchObject({
-        status: "queued",
+        status: "sent",
         deduplicated: false,
       });
       await flushWaitUntilForTest();
@@ -583,7 +418,7 @@ describe("agent mail notifications", () => {
           [200],
         )
       ).body.status,
-    ).toBe("queued");
+    ).toBe("sent");
   });
 
   it("skips an address suppressed by a signed provider webhook", async () => {
@@ -634,7 +469,7 @@ describe("agent mail notifications", () => {
       client().mail({ headers: fixture.headers, body: body() }),
       [200],
     );
-    expect(result.body.status).toBe("queued");
+    expect(result.body.status).toBe("sent");
     const other = createBddApi(context).user();
     mocks.clerk.session(other.userId, other.orgId, other.orgRole);
     await accept(
@@ -678,13 +513,9 @@ describe("agent mail notifications", () => {
     );
   });
 
-  it("erases queued and skipped receipts on departure, preserves other owners, and permits a living member to rejoin", async () => {
+  it("erases sent and skipped receipts on departure, preserves other owners, and permits a living member to rejoin", async () => {
     const fixture = await runningAgent();
-    context.mocks.resend.send.mockResolvedValueOnce({
-      data: null,
-      error: { name: "rate_limit_exceeded", message: "Try again" },
-    });
-    const queued = await accept(
+    const sent = await accept(
       client().mail({ headers: fixture.headers, body: body() }),
       [200],
     );
@@ -694,12 +525,12 @@ describe("agent mail notifications", () => {
         await accept(
           client().get({
             headers: fixture.headers,
-            params: { id: queued.body.notificationId },
+            params: { id: sent.body.notificationId },
           }),
           [200],
         )
       ).body.status,
-    ).toBe("queued");
+    ).toBe("sent");
     mocks.clerk.session(fixture.actor.userId, fixture.actor.orgId);
     await accept(
       preferences().update({
@@ -767,7 +598,7 @@ describe("agent mail notifications", () => {
     await webhooks.requestClerkWebhook("{}", {}, [200]);
     await flushWaitUntilForTest();
     mocks.clerk.session(fixture.actor.userId, fixture.actor.orgId);
-    for (const receipt of [queued, skipped]) {
+    for (const receipt of [sent, skipped]) {
       await accept(
         client().get({
           headers: humanHeaders,

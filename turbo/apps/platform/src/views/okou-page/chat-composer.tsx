@@ -3368,11 +3368,13 @@ function ComposerModelConfigurationWarning({
 
 // One quiet trigger for the model. It carries no fill of its own -- the
 // composer's control row is a row of quiet controls.
-function composerModelPickerTriggerClassName(): string {
+function composerModelPickerTriggerClassName(iconOnly: boolean): string {
   return cn(
-    "h-8 w-8 max-w-none justify-center gap-0 overflow-hidden border-transparent bg-transparent px-0 text-sm text-muted-foreground transition-colors composer-wide:w-auto composer-wide:max-w-[14rem] composer-wide:justify-start composer-wide:gap-1 composer-wide:px-2",
-    "[&>[data-slot=select-value]]:flex [&>[data-slot=select-value]]:items-center [&>[data-slot=select-value]]:justify-center composer-wide:[&>[data-slot=select-value]]:justify-start",
-    "[&>[data-slot=select-icon]]:hidden composer-wide:[&>[data-slot=select-icon]]:block",
+    "h-8 w-8 max-w-none justify-center gap-0 overflow-hidden border-transparent bg-transparent px-0 text-sm text-muted-foreground transition-colors",
+    "[&>[data-slot=select-value]]:flex [&>[data-slot=select-value]]:items-center [&>[data-slot=select-value]]:justify-center",
+    "[&>[data-slot=select-icon]]:hidden",
+    !iconOnly &&
+      "composer-wide:w-auto composer-wide:max-w-[14rem] composer-wide:justify-start composer-wide:gap-1 composer-wide:px-2 composer-wide:[&>[data-slot=select-value]]:justify-start composer-wide:[&>[data-slot=select-icon]]:block",
     "hover:bg-state-hover hover:text-foreground data-popup-open:bg-state-hover data-popup-open:text-foreground",
     COMPOSER_CONTROL_FOCUS_CLASS,
   );
@@ -3381,6 +3383,7 @@ function composerModelPickerTriggerClassName(): string {
 interface ComposerModelPickerControlsProps {
   signals: ComposerSignals;
   value: ModelProviderSelection;
+  iconOnly: boolean;
   onChange: (selection: ModelProviderSelection | null) => void;
 }
 
@@ -3392,6 +3395,7 @@ interface ComposerModelPickerControlsProps {
 function ComposerModelPickerControls({
   signals,
   value,
+  iconOnly,
   onChange,
 }: ComposerModelPickerControlsProps) {
   const { t } = useTranslation();
@@ -3405,7 +3409,8 @@ function ComposerModelPickerControls({
         placeholder={t(($) => {
           return $.chat.composer.selectModel;
         })}
-        triggerClassName={composerModelPickerTriggerClassName()}
+        triggerClassName={composerModelPickerTriggerClassName(iconOnly)}
+        iconOnly={iconOnly}
         open={open}
         onOpenChange={setOpen}
       />
@@ -3432,7 +3437,13 @@ function ComposerSubscriptionLinkingSlot() {
   );
 }
 
-function ComposerModelPickerSlot({ signals }: { signals: ComposerSignals }) {
+function ComposerModelPickerSlot({
+  signals,
+  iconOnly,
+}: {
+  signals: ComposerSignals;
+  iconOnly: boolean;
+}) {
   const modelSelection = useLastLoadable(signals.model.modelSelection$);
   const selectedModelOauthAvailable =
     useLastResolved(signals.model.selectedModelOauthAvailable$) ?? true;
@@ -3467,6 +3478,7 @@ function ComposerModelPickerSlot({ signals }: { signals: ComposerSignals }) {
       <ComposerModelPickerControls
         signals={signals}
         value={value}
+        iconOnly={iconOnly}
         onChange={onModelPickerChange}
       />
     </>
@@ -4066,6 +4078,9 @@ function ComposerIdleControls({
   actions: ComposerActions;
   connectorActions: ComposerConnectorActions;
 }) {
+  const imageModelPicker = useLoadable(signals.imageModelPicker.visible$);
+  const showImageModel =
+    imageModelPicker.state === "hasData" && imageModelPicker.data;
   return (
     <>
       <div className="flex min-w-0 items-center gap-1 text-muted-foreground composer-wide:gap-1.5">
@@ -4073,11 +4088,14 @@ function ComposerIdleControls({
         <ComposerTemplatePreviewSlot signals={signals} />
         <ComposerConnectorsSlot signals={signals} actions={connectorActions} />
         <ComposerProjectControl signals={signals} />
-        <ComposerTaskControls signals={signals} />
+        <ComposerTaskControls
+          signals={signals}
+          showImageModel={showImageModel}
+        />
         <ComposerTools signals={signals} />
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2">
-        <ComposerModelPickerSlot signals={signals} />
+        <ComposerModelPickerSlot signals={signals} iconOnly={showImageModel} />
         <MicButton signals={signals} />
         <ComposerSendControl signals={signals} actions={actions} />
       </div>

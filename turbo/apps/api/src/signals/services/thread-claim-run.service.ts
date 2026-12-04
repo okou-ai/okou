@@ -1,4 +1,8 @@
 import {
+  copyWorkflowTaskFact,
+  workflowRewardRunEventInsert,
+} from "./workflow-reward-source-publication";
+import {
   proactiveInputSql,
   PROACTIVE_SELECTED_MODEL,
 } from "./proactive-run-context.service";
@@ -179,8 +183,6 @@ import type { ChatThreadContinuation } from "./chat-session-continuity.service";
 
 import { DiscordQueuedLaunchUnavailableError } from "./discord-queued-launch-context.service";
 import { WechatLaunchUnavailableError } from "./wechat-context.service";
-
-import { workflowRewardRunEventInsert } from "./workflow-reward-source-publication";
 
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/contracts/integrations-telegram";
@@ -3883,7 +3885,10 @@ function pendingAtomicLaunchPlan(
         sql`EXISTS (SELECT 1 FROM ${context.insertedRun})`,
       ),
     );
-  const ctes = [...context.ctes, attribution, rewardSource];
+  const taskFact = new QueryBuilder()
+    .$with("launch_task_fact", {})
+    .as(copyWorkflowTaskFact("launch_workflow_source"));
+  const ctes = [...context.ctes, attribution, rewardSource, taskFact];
   const names = ctes.map((cte) => {
     return cte._.alias;
   });

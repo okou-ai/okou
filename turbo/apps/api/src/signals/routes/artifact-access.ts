@@ -17,7 +17,7 @@ import {
   resolveOwnedArtifactAccessTarget$,
   updateArtifactVisibility$,
 } from "../services/artifact-access.service";
-import { sendEmailOutboxItem$ } from "../services/email-common.service";
+import { sendEmail$ } from "../services/email-common.service";
 import { hostedSiteWorkspaceAccounts } from "../services/hosted-site-share-directory.service";
 import {
   consumeHostedSiteSharingQuota$,
@@ -239,8 +239,8 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result.status === "not_found") {
     return notFound("Artifact not found");
   }
-  if (result.outboxId) {
-    waitUntil(set(sendEmailOutboxItem$, result.outboxId, signal));
+  if (result.invitation) {
+    waitUntil(set(sendEmail$, result.invitation, signal));
   }
   return { status: 200 as const, body: { share: result.share } };
 });

@@ -25,6 +25,10 @@ import {
   templatePaidTool,
   type AvailablePaidToolId,
 } from "./paid-tools.ts";
+import {
+  createComposerImageModelPicker,
+  pendingComposerImageModelSave$,
+} from "./composer-image-model.ts";
 import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
@@ -279,6 +283,7 @@ export interface ComposerSignals {
   readonly addMenu: ComposerUiSignalGroups["addMenu"];
   readonly googleDrivePicker: GoogleDrivePickerSignals;
   readonly taskChips: ComposerTaskChipsSignals;
+  readonly imageModelPicker: ReturnType<typeof createComposerImageModelPicker>;
   readonly threadId?: string;
   /** Present on a new chat's page composer, which can start it in a Project. */
   readonly project?: ComposerProjectSignals;
@@ -670,6 +675,7 @@ export function createComposerSignals(
     addMenu: ui.addMenu,
     googleDrivePicker,
     taskChips,
+    imageModelPicker: createComposerImageModelPicker(taskChips),
     editor: composerEditorSignals(workflowComposer, options),
     voice,
     feedback: workflowComposer.feedback,
@@ -1011,6 +1017,32 @@ interface SubmitCurrentInputOptions {
   readonly taskChips: ComposerTaskChipsSignals;
 }
 
+function createSubmitComposerMessage(
+  submitMessage$: CreateComposerSignalsOptions["submitMessage$"],
+) {
+  return command(
+    async (
+      { get, set },
+      action: ComposerSubmissionAction,
+      submission: ComposerSubmission,
+      imageModelSaveOnInvocation: Promise<void> | undefined,
+      signal: AbortSignal,
+    ): Promise<boolean> => {
+      const imageModelSave =
+        imageModelSaveOnInvocation ??
+        get(pendingComposerImageModelSave$)?.promise;
+      if (imageModelSave) {
+        const [result] = await Promise.allSettled([imageModelSave]);
+        signal.throwIfAborted();
+        if (result.status === "rejected") {
+          return false;
+        }
+      }
+      return await set(submitMessage$, action, submission, signal);
+    },
+  );
+}
+
 function createSubmitCurrentInput({
   options,
   workflowComposer,
@@ -1019,6 +1051,7 @@ function createSubmitCurrentInput({
   taskChips,
 }: SubmitCurrentInputOptions) {
   const draft = options.draft.signals;
+  const submitMessage$ = createSubmitComposerMessage(options.submitMessage$);
   return command(
     async (
       { get, set },
@@ -1030,6 +1063,9 @@ function createSubmitCurrentInput({
       if (action !== "send" && action !== "queue") {
         return false;
       }
+      const pendingImageModelSave = get(
+        pendingComposerImageModelSave$,
+      )?.promise;
       const menuRevision = get(taskChips.home.menuRevision$);
       if (!(await get(draft.attachmentUploadsReady$))) {
         return false;
@@ -1112,9 +1148,10 @@ function createSubmitCurrentInput({
       );
       const recencySignal = get(rootSignal$);
       const submitted = await set(
-        options.submitMessage$,
+        submitMessage$,
         action,
         nextSubmission,
+        pendingImageModelSave,
         signal,
       );
       if (submitted && workflowUse) {

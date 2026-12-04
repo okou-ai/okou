@@ -18,7 +18,7 @@ import {
   emailChatCallbackPayloadSchema,
   type EmailDeliveryTarget,
 } from "./email-chat-callback-payload";
-import { enqueueEmailText$ } from "./email-channel-delivery.service";
+import { sendEmailText$ } from "./email-channel-delivery.service";
 import {
   canonicalChatEventContent,
   canonicalChatEventError,
@@ -129,7 +129,7 @@ export const deliverEmailChatAdmissionFailure$ = command(
     const messageId = `<${id}@okou.io>`;
     // Persist the outbound reference before delivery, so a very fast reply routes
     // to its original chat, not a new conversation or another sender's thread.
-    await db
+    const [inserted] = await db
       .insert(emailChannelMessages)
       .values({
         id,
@@ -143,10 +143,14 @@ export const deliverEmailChatAdmissionFailure$ = command(
         inReplyTo: source.messageId,
         references: [...source.references, source.messageId],
       })
-      .onConflictDoNothing({ target: emailChannelMessages.id });
+      .onConflictDoNothing({ target: emailChannelMessages.id })
+      .returning({ id: emailChannelMessages.id });
     signal.throwIfAborted();
-    await set(
-      enqueueEmailText$,
+    if (!inserted) {
+      return;
+    }
+    set(
+      sendEmailText$,
       {
         id,
         to: source.sender,
@@ -165,7 +169,7 @@ export const deliverEmailChatAdmissionFailure$ = command(
   },
 );
 
-/** Replays enqueue the same outbox identity and immutable provider request. */
+/** Replays deduplicate on the persisted outbound emailChannelMessages row. */
 export const dispatchEmailChatDeliveryOnce$ = command(
   async (
     { set },

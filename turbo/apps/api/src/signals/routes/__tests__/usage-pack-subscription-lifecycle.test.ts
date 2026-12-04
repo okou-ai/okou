@@ -1,16 +1,12 @@
-import {
-  marketingCheckinCampaign,
-  marketingRewardConsumer,
-  settleMarketingRequest,
-} from "./helpers/marketing-reward-consumer";
+import { postTaskInvoicePaid } from "./helpers/stripe-billing-webhook";
+
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createBddApi } from "./helpers/api-bdd";
 import { chargePublicDataUsage } from "./helpers/public-data-charge";
-import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
+
 import { purchaseToolCredits } from "./helpers/public-tool-actor";
-import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
-import { getStartedRoutes } from "../get-started";
+
 import { billingAutoRechargeRoutes } from "../billing-auto-recharge";
 import { billingRedeemRoutes } from "../billing-redeem";
 import { randomUUID } from "node:crypto";
@@ -26,7 +22,7 @@ import {
   type UsagePackCreditsResponse,
 } from "@okouai/api-contracts/contracts/billing";
 import type StripeSDK from "stripe";
-import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -346,63 +342,6 @@ function checkoutSubscriptionId(input: unknown): string {
   return input.metadata.usagePackSubscriptionId;
 }
 
-async function settleInstalledSlackRewards(
-  consumer: ReturnType<typeof marketingRewardConsumer>,
-  workspaceId: string,
-) {
-  await flushWaitUntilForTest();
-  const fact = consumer.received.find((event) => {
-    return (
-      event.type === "slack.oauth-authorized" &&
-      event.workspaceId === workspaceId
-    );
-  });
-  if (!fact || fact.type !== "slack.oauth-authorized") {
-    throw new Error("Expected installed Slack source");
-  }
-  await settleMarketingRequest(context, {
-    version: 1,
-    environment: fact.environment,
-    policy: "get-started-v1",
-    sourceEventId: fact.id,
-    questKey: "slack",
-    sourceKey: fact.workspaceId,
-    rewardKey: `slack:${fact.workspaceId}`,
-    orgId: fact.orgId,
-    actorUserId: fact.userId,
-    beneficiaryUserId: null,
-    rewardTarget: "org",
-    rewardAmount: 2000,
-    completedAt: fact.occurredAt,
-  });
-  const oauth = consumer.received.find((event) => {
-    return event.type === "connector.oauth-authorized";
-  });
-  if (
-    !oauth ||
-    oauth.type !== "connector.oauth-authorized" ||
-    oauth.connector.kind !== "builtin"
-  ) {
-    throw new Error("Expected installer OAuth source");
-  }
-  const sourceKey = `builtin:${oauth.connector.connectorSlug}`;
-  await settleMarketingRequest(context, {
-    version: 1,
-    environment: oauth.environment,
-    policy: "get-started-v1",
-    sourceEventId: oauth.id,
-    questKey: "connector",
-    sourceKey,
-    rewardKey: `connector:${oauth.userId}:${sourceKey}`,
-    orgId: oauth.orgId,
-    actorUserId: oauth.userId,
-    beneficiaryUserId: oauth.userId,
-    rewardTarget: "user",
-    rewardAmount: 100,
-    completedAt: oauth.occurredAt,
-  });
-}
-
 async function checkoutUsagePackLifecycle(
   userId: string,
   usagePackUsd: UsagePackUsd,
@@ -564,19 +503,18 @@ async function checkoutUsagePackLifecycle(
     await spendToOrgDebt(fixture, credits);
   }
   if (credits === 2000) {
-    const consumer = marketingRewardConsumer();
-    const slack = createPublicSlackOrgApi(context);
-    const installed = await slack.installOrg({
-      actor: createBddApi(context).user({
-        orgId,
-        userId,
-        orgRole: "org:admin",
-      }),
-      withConnection: true,
+    await postTaskInvoicePaid(context.signal, {
+      orgId,
+      userId,
+      customerId: fixture.customerId,
     });
-    await settleInstalledSlackRewards(consumer, installed.slackWorkspaceId);
-    onTestFinished(() => {
-      return slack.uninstallWorkspace(installed.slackWorkspaceId);
+    await postTaskInvoicePaid(context.signal, {
+      orgId,
+      userId,
+      customerId: fixture.customerId,
+      target: "org",
+      credits: 2000,
+      rewardKey: "slack:T" + randomUUID(),
     });
   }
   if (credits !== undefined) {
@@ -692,16 +630,10 @@ async function spendToOrgDebt(
     orgRole: "org:member",
   });
   routeMocks.clerk.session(spender.userId, spender.orgId, "org:member");
-  marketingCheckinCampaign(context);
-  const reward = await accept(
-    setupApp({ context, routes: getStartedRoutes })(getStartedContract).checkin(
-      { headers: { authorization: "Bearer clerk-session" } },
-    ),
-    [200],
-  );
-  expect(reward.body).toMatchObject({
-    rewardAmount: 100,
-    rewardTarget: "user",
+  await postTaskInvoicePaid(context.signal, {
+    orgId: fixture.orgId,
+    userId: spender.userId,
+    customerId: fixture.customerId,
   });
   await chargePublicDataUsage(context, spender, before.credits + 100 - debt);
   await expect(readBillingStatus(fixture)).resolves.toMatchObject({

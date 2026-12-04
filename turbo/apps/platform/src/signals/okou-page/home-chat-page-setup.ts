@@ -1,4 +1,3 @@
-import { hydrateProjects$ } from "../projects/projects.ts";
 import { resetProjectUi$ } from "../projects/project-ui.ts";
 import {
   loadMarketingHandoff$,
@@ -110,7 +109,6 @@ export const setupHomeChatPage$ = command(
       }),
     );
     set(setupChatKeyboardShortcuts$, signal);
-    await set(hydrateProjects$, signal);
     await set(checkUnifiedSettingsParam$, signal);
 
     const params = get(searchParams$);

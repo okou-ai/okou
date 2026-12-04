@@ -650,7 +650,6 @@ export const clientContractImportManifest = [
       "cronComputerUseScreenshotCleanupContract",
       "cronConnectorCatalogContract",
       "cronConnectorOauthStateCleanupContract",
-      "cronDrainEmailOutboxContract",
       "cronExecuteWorkflowAutomationsContract",
       "cronMonitorChatEventQueueContract",
       "cronProactiveContract",

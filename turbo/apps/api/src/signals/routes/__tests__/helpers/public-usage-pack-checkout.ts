@@ -41,6 +41,7 @@ export async function purchaseUsagePacks(
   options: {
     readonly amountPaid?: number;
     readonly deliveries?: number;
+    readonly customerId?: string;
     readonly tier?: "pro" | "team";
     readonly completeCheckout?: boolean;
     readonly paidOutOfBand?: boolean;
@@ -89,7 +90,7 @@ export async function purchaseUsagePacks(
   context.mocks.clerk.organizations.getOrganizationInvitationList.mockResolvedValue(
     { data: [] },
   );
-  const customerId = `cus_${randomUUID()}`;
+  const customerId = options.customerId ?? `cus_${randomUUID()}`;
   const sessionId = `cs_${randomUUID()}`;
   const subscriptionId = `sub_${randomUUID()}`;
   context.mocks.stripe.customers.create.mockResolvedValueOnce({

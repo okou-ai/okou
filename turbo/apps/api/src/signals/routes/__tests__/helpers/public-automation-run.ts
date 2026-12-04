@@ -44,7 +44,6 @@ export function createPublicAutomationRunApi(context: TestContext) {
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     mockEnv("RESEND_API_KEY", "public-automation-run-key");
     mockEnv("RESEND_FROM_DOMAIN", "mail.example.com");
-    mockOptionalEnv("EMAIL_OUTBOX_DRAIN_DELAY_MS", "0");
     const emailId = `email_${actor.userId}`;
     mockClerkUsers(context, [
       {

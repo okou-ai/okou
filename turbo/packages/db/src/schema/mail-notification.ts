@@ -7,7 +7,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-/** Receipts outlive outbox cleanup and run deletion; content lives only in the outbox. */
+/** Receipts outlive run deletion; outbound emails are delivered directly. */
 export const mailNotifications = pgTable(
   "mail_notifications",
   {
@@ -18,6 +18,7 @@ export const mailNotifications = pgTable(
     sourceRunId: uuid("source_run_id"),
     idempotencyKey: text("idempotency_key").notNull(),
     payloadHash: text("payload_hash").notNull(),
+    // Retired: retained physically for one release until the outgoing API drains.
     outboxId: uuid("outbox_id"),
     status: text("status", {
       enum: ["queued", "sent", "skipped", "failed"],

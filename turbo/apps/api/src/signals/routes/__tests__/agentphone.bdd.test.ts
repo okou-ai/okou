@@ -1,7 +1,5 @@
-import {
-  marketingRewardConsumer,
-  settleMarketingRequest,
-} from "./helpers/marketing-reward-consumer";
+import { taskProgress } from "./helpers/get-started-progress";
+
 import { switchRecoverySubscription } from "./helpers/subscription-recovery";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { state, createStore } from "ccstate";
@@ -10,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
-import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
+
 import {
   integrationsPhoneMessageContract,
   PHONE_UPLOAD_RATE_LIMIT_STATUS_HEADER,
@@ -22,7 +20,7 @@ import {
 import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
+
 import { integrationsPhoneMessageRoutes } from "../integrations-phone-message";
 import { integrationsAgentPhoneRoutes } from "../integrations-agentphone";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -1689,8 +1687,7 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     ).resolves.toMatchObject({ linked: true, phoneHandle: phone });
   });
 
-  it("binds one sender and settles one reward when a connection code is consumed concurrently", async () => {
-    const consumer = marketingRewardConsumer();
+  it("binds one sender and records one completion when a connection code is consumed concurrently", async () => {
     const bdd = createBddApi(context);
     const integrations = createBddIntegrationApi(context);
     const ap = createAgentPhoneBddApi(context);
@@ -1740,41 +1737,13 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
         }),
     ).toStrictEqual([expect.stringContaining("invalid or expired")]);
     await flushWaitUntilForTest();
-    const facts = consumer.received.filter((event) => {
-      return event.type === "imessage.identity-linked";
+    await expect(
+      taskProgress(context, actor, "imessage"),
+    ).resolves.toMatchObject({
+      completedCount: 1,
+      earnedCredits: 0,
+      claimedCount: 0,
     });
-    expect(facts).toHaveLength(1);
-    for (const fact of facts) {
-      await settleMarketingRequest(context, {
-        version: 1,
-        environment: fact.environment,
-        policy: "get-started-v1",
-        sourceEventId: fact.id,
-        questKey: "imessage",
-        sourceKey: "agentphone-link",
-        rewardKey: `imessage:${fact.userId}:agentphone-link`,
-        orgId: fact.orgId,
-        actorUserId: fact.userId,
-        beneficiaryUserId: fact.userId,
-        rewardTarget: "user",
-        rewardAmount: 1000,
-        completedAt: fact.occurredAt,
-      });
-    }
-    const balance = await accept(
-      setupApp({ context, routes: billingUsagePackCreditsRoutes })(
-        billingUsagePackCreditsContract,
-      ).get({ headers: { authorization: "Bearer clerk-session" } }),
-      [200],
-    );
-    expect(balance.body.bonusCredits).toBe(1000);
-    expect(balance.body.creditGrants).toStrictEqual([
-      expect.objectContaining({
-        grantType: "bonus",
-        amount: 1000,
-        remaining: 1000,
-      }),
-    ]);
     await expect(
       integrations.getAgentPhoneLinkStatus(actor),
     ).resolves.toStrictEqual(linked);

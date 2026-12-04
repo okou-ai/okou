@@ -1,4 +1,3 @@
-import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -25,7 +24,6 @@ const returnUrl = "http://app.localhost:3002/settings/billing";
 const portalUrl = "https://billing.stripe.com/session/customer-publication";
 
 function clients() {
-  marketingCheckinCampaign(context);
   const app = setupApp({
     context,
     routes: [
@@ -49,6 +47,9 @@ function signIn() {
 }
 
 beforeEach(() => {
+  context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+    maxAllowedMemberships: 3,
+  });
   mockEnv("APP_URL", "http://app.localhost:3002");
   context.mocks.stripe.billingPortal.configurations.list.mockResolvedValue({
     data: [],
@@ -179,22 +180,22 @@ test("initializes the default Plan through a fresh payment-method portal and reu
   );
 });
 
-test("binds an organization initialized by a check-in while preserving its Plan and reward", async () => {
+test("binds an organization while preserving its recorded check-in", async () => {
   signIn();
   const api = clients();
-  const checkin = await accept(api.getStarted.checkin({ headers }), [200]);
-  const before = await accept(api.status.get({ headers }), [200]);
+  const checkin = await accept(api.getStarted.checkin({ headers }), [202]);
+
   const customerId = `cus_${randomUUID()}`;
   context.mocks.stripe.customers.create.mockResolvedValue({ id: customerId });
   expect(
     (await accept(api.portal.create({ headers, body: { returnUrl } }), [200]))
       .body,
   ).toStrictEqual({ url: portalUrl });
-  expect((await accept(api.status.get({ headers }), [200])).body).toStrictEqual(
-    before.body,
+  expect((await accept(api.status.get({ headers }), [200])).body).toMatchObject(
+    { tier: "limited-free-1", credits: 0 },
   );
   expect(
-    (await accept(api.getStarted.checkin({ headers }), [200])).body,
+    (await accept(api.getStarted.checkin({ headers }), [202])).body,
   ).toStrictEqual(checkin.body);
   expect(
     context.mocks.stripe.billingPortal.sessions.create,
@@ -242,17 +243,16 @@ test("preserves an organization check-in completed during external customer prep
   let originalReceiptId: string | undefined;
   context.mocks.stripe.customers.create.mockImplementationOnce(async () => {
     originalReceiptId = (
-      await accept(api.getStarted.checkin({ headers }), [200])
-    ).body.id;
+      await accept(api.getStarted.checkin({ headers }), [202])
+    ).body.requestId;
     return { id: customerId };
   });
   await accept(api.portal.create({ headers, body: { returnUrl } }), [200]);
   expect(
-    (await accept(api.getStarted.checkin({ headers }), [200])).body,
+    (await accept(api.getStarted.checkin({ headers }), [202])).body,
   ).toMatchObject({
-    id: originalReceiptId,
-    status: "granted",
-    rewardAmount: 100,
+    requestId: originalReceiptId,
+    status: "pending",
   });
   expect((await accept(api.status.get({ headers }), [200])).body).toMatchObject(
     {
@@ -303,7 +303,7 @@ test("uses a concurrently committed customer after losing the provider response"
 test("propagates provider failure without a winner and accepts another normal portal request", async () => {
   signIn();
   const api = clients();
-  await accept(api.getStarted.checkin({ headers }), [200]);
+  await accept(api.getStarted.checkin({ headers }), [202]);
   const before = await accept(api.status.get({ headers }), [200]);
   context.mocks.stripe.customers.create.mockRejectedValueOnce(
     new Error("Stripe unavailable"),

@@ -7201,6 +7201,120 @@ describe("usage pack allocation management", () => {
     });
   });
 
+  it("refunds a payment that settles after the workspace downgraded before the invitation was issued", async () => {
+    const lifecycle = createPublicBillingScenario(context);
+    const {
+      beginInvitationPurchase,
+      postManagedUsagePackEvent,
+      payInvitationPurchase,
+    } = createManagedUsagePackHelpers(lifecycle);
+    await lifecycle.run(async () => {
+      const purchase = await beginInvitationPurchase();
+      const { fixture } = purchase;
+      const canceled = {
+        ...managedUsagePackSubscription(
+          fixture,
+          new Map([[TEST_PRICE_USAGE_PACK_20, 1]]),
+        ),
+        status: "canceled",
+      };
+      context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+        id: fixture.orgId,
+        createdBy: fixture.userId,
+        maxAllowedMemberships: 8,
+      });
+      context.mocks.clerk.organizations.updateOrganization.mockResolvedValue({
+        id: fixture.orgId,
+        maxAllowedMemberships: 3,
+      });
+      context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(canceled);
+      context.mocks.stripe.refunds.create.mockResolvedValue({
+        id: `re_${randomUUID()}`,
+        status: "succeeded",
+      });
+      lifecycle.captureExternalState();
+      await postManagedUsagePackEvent(
+        "customer.subscription.deleted",
+        canceled,
+      );
+      await expect(readBillingStatus(fixture)).resolves.toMatchObject({
+        tier: "limited-free-1",
+      });
+      expect(
+        context.mocks.clerk.organizations.updateOrganization,
+      ).toHaveBeenCalledWith(fixture.orgId, { maxAllowedMemberships: 3 });
+      const invitationId = `inv_${randomUUID()}`;
+      await payInvitationPurchase(purchase, invitationId);
+      await payInvitationPurchase(purchase, invitationId);
+      expect(
+        context.mocks.clerk.organizations.createOrganizationInvitation,
+      ).not.toHaveBeenCalled();
+      expect(context.mocks.stripe.refunds.create).toHaveBeenCalledOnce();
+      expect(context.mocks.stripe.refunds.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payment_intent: purchase.paymentIntentId,
+          amount: 1000,
+        }),
+        {
+          idempotencyKey: `usage-pack-invitation:${purchase.purchaseId}:refund:1`,
+        },
+      );
+    });
+  });
+
+  it("reports an unsent invitation when the plan changes while the invoice is being paid", async () => {
+    const purchase = await beginInvitationPurchase();
+    const paymentIntentId = mockSavedCardInvitationPayment(purchase);
+    const { fixture } = purchase;
+    const canceled = {
+      ...managedUsagePackSubscription(
+        fixture,
+        new Map([[TEST_PRICE_USAGE_PACK_20, 1]]),
+      ),
+      status: "canceled",
+    };
+    context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+      id: fixture.orgId,
+      createdBy: fixture.userId,
+      maxAllowedMemberships: 3,
+    });
+    context.mocks.stripe.refunds.create.mockResolvedValue({
+      id: `re_${randomUUID()}`,
+      status: "succeeded",
+    });
+    context.mocks.stripe.invoices.pay.mockImplementationOnce(async (id) => {
+      context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(canceled);
+      await postManagedUsagePackEvent(
+        "customer.subscription.deleted",
+        canceled,
+      );
+      return { id, status: "paid" };
+    });
+    const confirmed = await accept(
+      setupApp({ context, routes: orgInviteRoutes })(
+        orgInviteContract,
+      ).confirmPurchase({
+        headers: { authorization: "Bearer clerk-session" },
+        params: { purchaseId: purchase.purchaseId },
+        body: {},
+      }),
+      [409],
+    );
+    expect(confirmed.body.error.code).toBe("INVITATION_PURCHASE_NOT_SENT");
+    expect(
+      context.mocks.clerk.organizations.createOrganizationInvitation,
+    ).not.toHaveBeenCalled();
+    expect(context.mocks.stripe.refunds.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        payment_intent: paymentIntentId,
+        amount: 1000,
+      }),
+      {
+        idempotencyKey: `usage-pack-invitation:${purchase.purchaseId}:refund:1`,
+      },
+    );
+  });
+
   // Original scenario: B155.
   it("refunds a paid invitation accepted at period end once across webhook replay", async () => {
     const lifecycle = createPublicBillingScenario(context);

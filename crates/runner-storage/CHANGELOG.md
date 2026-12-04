@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.71](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.70...runner-storage-v0.12.71) (2026-12-04)
+
+
+### Performance Improvements
+
+* **runner:** avoid staging archives in a single mixed storage apply ([#53404](https://github.com/okou-ai/okou/issues/53404)) ([db9eb7c](https://github.com/okou-ai/okou/commit/db9eb7c45276aa6a98d777d8fc2bbb95bbc1f18a))
+
 ## [0.12.70](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.69...runner-storage-v0.12.70) (2026-12-04)
 
 ## [0.12.69](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.68...runner-storage-v0.12.69) (2026-12-03)

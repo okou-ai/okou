@@ -241,7 +241,6 @@ import {
   cronComputerUseScreenshotCleanupContract as OriginalCronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract as OriginalCronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
-  cronDrainEmailOutboxContract as OriginalCronDrainEmailOutboxContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
   cronProactiveContract as OriginalCronProactiveContract,
@@ -275,7 +274,6 @@ import {
   cronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract,
-  cronDrainEmailOutboxContract,
   cronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract,
   cronProactiveContract,
@@ -1007,7 +1005,6 @@ export const clientDescriptorContracts: readonly (readonly [
     cronConnectorOauthStateCleanupContract,
     OriginalCronConnectorOauthStateCleanupContract,
   ],
-  [cronDrainEmailOutboxContract, OriginalCronDrainEmailOutboxContract],
   [
     cronExecuteWorkflowAutomationsContract,
     OriginalCronExecuteWorkflowAutomationsContract,

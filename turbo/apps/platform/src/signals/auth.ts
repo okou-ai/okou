@@ -364,6 +364,17 @@ export const clerk$ = computed(async (get) => {
   return runtime.clerk;
 });
 
+/** Pin a request to the session that was active before an asynchronous token read. */
+export const authenticatedSessionGuard$ = computed(async (get) => {
+  const identity = get(authenticatedSessionKey$);
+  const clerk = await get(clerk$);
+  return () => {
+    if (!identity || authenticatedSessionKey(clerk) !== identity) {
+      throw new DOMException("Authenticated session changed", "AbortError");
+    }
+  };
+});
+
 const internalClerkUser$ = state<Promise<UserResource | null>>(
   NEVER_RESOLVED_PROMISE,
 );

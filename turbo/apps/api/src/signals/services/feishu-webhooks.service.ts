@@ -493,7 +493,7 @@ const processFeishuArtifactAction$ = command(
             signal,
           )
         : undefined,
-      set(deliverChannelSharingInvitations$, applied.value.outboxIds, signal),
+      set(deliverChannelSharingInvitations$, applied.value.invitations, signal),
     ]);
   },
 );

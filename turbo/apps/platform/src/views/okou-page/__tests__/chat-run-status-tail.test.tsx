@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { setupPage } from "../../../__tests__/page-helper.ts";
@@ -113,7 +114,11 @@ test("chat-run-status-tail-008 retires the completed run's follow-up on a pendin
   const requests = mockThreadFollowups(context, {
     [checkEventId]: { kind: "talk", prompt: "Summarize the check" },
   });
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: false },
+  });
   const group = await screen.findByRole("group", { name: "Keep going" });
   expect(within(group).getByText("Summarize the check")).toBeVisible();
   expect(requests).toContainEqual({
@@ -139,7 +144,11 @@ test("chat-run-status-tail-009 asks for the follow-up once the running check com
   const requests = mockThreadFollowups(context, {
     [checkEventId]: { kind: "talk", prompt: "Summarize the check" },
   });
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: false },
+  });
   await screen.findByText("Thinking...");
   expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
   events.push(completedEvent({ id: "done", seqId: 3, runId }));

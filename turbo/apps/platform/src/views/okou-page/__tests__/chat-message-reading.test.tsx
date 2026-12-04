@@ -92,7 +92,11 @@ test("chat-message-followups-002 offers the delayed suggestion in the chat the r
     },
     { gates: { [checklistRequest]: destinationFollowup.promise } },
   );
-  await setupPage({ context, path: `/chats/${ATTACHMENT_THREAD_ID}` });
+  await setupPage({
+    context,
+    path: `/chats/${ATTACHMENT_THREAD_ID}`,
+    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: false },
+  });
   const original = await screen.findByRole("group", { name: "Keep going" });
   expect(within(original).getByText("Review the outline")).toBeInTheDocument();
   click(await findLink("Rollout checklist"));
@@ -117,7 +121,11 @@ async function showRecommendation(followup: ChatThreadFollowup) {
     chatEvents: answered("The launch outline is ready"),
   });
   mockThreadFollowups(context, { [launchRequest]: followup });
-  await setupPage({ context, path: `/chats/${ATTACHMENT_THREAD_ID}` });
+  await setupPage({
+    context,
+    path: `/chats/${ATTACHMENT_THREAD_ID}`,
+    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: false },
+  });
   const choicesGroup = await screen.findByRole("group", { name: "Keep going" });
   return {
     choices: choicesGroup,
@@ -233,7 +241,6 @@ test.each([false, true])(
     await setupPage({
       context,
       path: `/chats/${ATTACHMENT_THREAD_ID}`,
-      featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: true },
     });
     const user = userEvent.setup({ delay: null });
     const editor = await findComposer();
@@ -291,7 +298,6 @@ test("An empty new chat has no fallback placeholder with follow-up placeholders 
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: true },
   });
   const editor = await findComposer();
   await waitFor(() => {
@@ -308,7 +314,6 @@ test("A late follow-up preserves the current draft and appears when cleared", as
   await setupPage({
     context,
     path: `/chats/${ATTACHMENT_THREAD_ID}`,
-    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: true },
   });
   const editor = await findComposer();
   await fill(editor, "Review the estimates");
@@ -327,7 +332,6 @@ test("Switching threads uses the destination's follow-up for Tab", async () => {
   await setupPage({
     context,
     path: `/chats/${ATTACHMENT_THREAD_ID}`,
-    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: true },
   });
   await expect(screen.findByText(PRESENTATION_PROMPT)).resolves.toBeVisible();
   click(await findFastControl("link", "Handoff response"));

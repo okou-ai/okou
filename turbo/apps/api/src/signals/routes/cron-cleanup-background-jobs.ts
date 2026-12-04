@@ -1,6 +1,7 @@
 import { cronCleanupBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
 import { command } from "ccstate";
 import type { RouteEntry } from "../route-entry";
+import { cleanupUnconnectedEmailMessages$ } from "../services/email-channel-maintenance.service";
 import { cleanupOnboardingRecommendationJobs$ } from "../services/onboarding-recommendation.service";
 import { cleanupWorkflowAttachments$ } from "../services/workflow-attachment-cleanup.service";
 import { cronUnauthorized, hasValidCronSecret$ } from "./cron-auth";
@@ -17,6 +18,8 @@ const cleanup$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   const cleanedAttachments = await set(cleanupWorkflowAttachments$, workSignal);
+  signal.throwIfAborted();
+  await set(cleanupUnconnectedEmailMessages$, workSignal);
   signal.throwIfAborted();
   return {
     status: 200 as const,

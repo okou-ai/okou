@@ -67,6 +67,7 @@ interface ComposerModelPanelProps {
   onChange: (selection: ModelProviderSelection | null) => void;
   placeholder: string;
   triggerClassName: string;
+  iconOnly: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -554,9 +555,20 @@ function ComposerModelPanelOptions({
 function ComposerModelPanelTriggerLabel({
   value,
   placeholder,
-}: Pick<ComposerModelPanelProps, "value" | "placeholder">) {
+  iconOnly,
+}: Pick<ComposerModelPanelProps, "value" | "placeholder" | "iconOnly">) {
   const { t } = useTranslation();
   const { effort } = useChatEffort(value);
+  if (iconOnly) {
+    return (
+      <ModelFirstTriggerLabel
+        selection={value}
+        placeholder={placeholder}
+        mobileIcon
+        iconOnly
+      />
+    );
+  }
   const fast = value.codexServiceTier === "fast";
   return (
     <span className="flex min-w-0 items-center gap-1">
@@ -595,6 +607,7 @@ export function ComposerModelPanel({
   onChange,
   placeholder,
   triggerClassName,
+  iconOnly,
   open,
   onOpenChange,
 }: ComposerModelPanelProps) {
@@ -636,6 +649,7 @@ export function ComposerModelPanel({
           <ComposerModelPanelTriggerLabel
             value={value}
             placeholder={placeholder}
+            iconOnly={iconOnly}
           />
         </span>
         <span data-slot="select-icon">
