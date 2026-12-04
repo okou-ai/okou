@@ -678,7 +678,7 @@ await test("keeps only the generated Mermaid workspace module in vendor", () => 
   );
 
   const unrelatedWorkspaceModule =
-    "/repo/packages/core/src/presentation-template-items.ts";
+    "/repo/packages/core/src/r2-image-transform.ts";
   assert.deepEqual(
     applicationBundleViolations([
       applicationChunk(),
@@ -718,6 +718,28 @@ await test("allows Prism common and rejects non-common entries", () => {
     ]),
     [
       `${VENDOR_FILE}: forbidden non-common Prism modules reached the bundle: rehype-prism-plus (root entry), rehype-prism-plus/all, rehype-prism-plus/generator, refractor/all`,
+    ],
+  );
+});
+
+await test("rejects server-served template catalog modules from the eager platform graph", () => {
+  assert.deepEqual(
+    applicationBundleViolations([
+      {
+        ...applicationChunk(),
+        moduleIds: [
+          ...applicationChunk().moduleIds,
+          "/repo/packages/core/src/presentation-template-items.ts",
+          "/repo/packages/core/src/workflow-template-items.ts",
+        ],
+      },
+      vendorChunk(),
+      lazyChunk(),
+      runtimeChunk(),
+      pdfWorkerAsset(),
+    ]),
+    [
+      `${APP_FILE}: server-served template catalog modules reached the eager platform graph: /packages/core/src/presentation-template-items.ts, /packages/core/src/workflow-template-items.ts`,
     ],
   );
 });

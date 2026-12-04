@@ -3,7 +3,7 @@ import {
   resolveInvitedArtifactFile$,
   resolveLiveArtifactFile$,
 } from "../services/artifact-file-share-access.service";
-import { officialStaticTemplatePreview } from "@okouai/core/official-template-preview";
+import { officialStaticTemplatePreview } from "@okouai/core/official-static-template-preview";
 import { inferMimetype } from "../../lib/mimetype";
 import { readableHostedSiteMetadata$ } from "../services/hosted-site-preview.service";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";

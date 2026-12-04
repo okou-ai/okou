@@ -4,7 +4,8 @@ import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.ts
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { remoteDevicesEnabled$ } from "../../signals/remote-devices.ts";
 import { ComposerRemoteDevicesMenu } from "./composer-remote-devices.tsx";
-import { findDocumentTemplateItem } from "@okouai/core/document-template-items";
+import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
+import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 
 import { ChatConnectorMenu } from "./chat-connector-menu.tsx";
 import {
@@ -51,10 +52,7 @@ import type {
 import type { PublicConnectorCatalogDiscoveryResponse } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { UserTemplateKind } from "@okouai/api-contracts/contracts/user-templates";
-import {
-  PRESENTATION_TEMPLATE_PICKER_ITEMS,
-  type PresentationTemplateItem,
-} from "@okouai/core/presentation-template-items";
+import type { BuiltinPresentationTemplateItem as PresentationTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import {
   ElapsedTime,
@@ -194,6 +192,7 @@ import {
   TEMPLATE_CARD,
   TemplateCard,
   TemplateCardFace,
+  templateCardSkeletons,
 } from "./template-card.tsx";
 import {
   defaultPresentationTemplateThemeId,
@@ -1796,7 +1795,9 @@ export function ComposerPresentationRecommendations({
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const custom = useCustomTemplateRecommendations(signals, "presentation");
-  const builtIn = PRESENTATION_TEMPLATE_PICKER_ITEMS;
+  const { catalog: builtinCatalog, isLoading: builtinLoading } =
+    useBuiltinTemplateCatalog();
+  const builtIn = builtinCatalog?.presentations ?? [];
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
   const presentationSelection =
     usePresentationTemplatePreviewSelection(signals);
@@ -1810,6 +1811,7 @@ export function ComposerPresentationRecommendations({
       className="flex min-w-0 flex-col gap-3"
       role="group"
       aria-label={label}
+      aria-busy={builtinLoading || undefined}
     >
       <ComposerRail
         rail="templates:presentation"
@@ -1856,30 +1858,38 @@ export function ComposerPresentationRecommendations({
               </ComposerPresentationSuggestion>
             );
           }),
-          ...builtIn.map((item) => {
-            return (
-              <ComposerPresentationSuggestion
-                key={item.slug}
-                title={item.title}
-                onPreview={() => {
-                  previewRecommendation({
-                    type: "presentation",
-                    selection: presentationSelection(item),
-                  });
-                }}
-                onSelect={() => {
-                  selection.onChange(toPresentationGenerationTemplate(item));
-                }}
-              >
-                <img
-                  src={presentationTemplateCoverImage(item)}
-                  alt=""
-                  loading="lazy"
-                  className="absolute inset-0 h-full w-full object-cover"
-                />
-              </ComposerPresentationSuggestion>
-            );
-          }),
+          ...(builtinLoading
+            ? templateCardSkeletons({
+                columns: 4,
+                leadingCount: 1 + custom.length,
+                ratio: "aspect-video",
+              })
+            : builtIn.map((item) => {
+                return (
+                  <ComposerPresentationSuggestion
+                    key={item.slug}
+                    title={item.title}
+                    onPreview={() => {
+                      previewRecommendation({
+                        type: "presentation",
+                        selection: presentationSelection(item),
+                      });
+                    }}
+                    onSelect={() => {
+                      selection.onChange(
+                        toPresentationGenerationTemplate(item),
+                      );
+                    }}
+                  >
+                    <img
+                      src={presentationTemplateCoverImage(item)}
+                      alt=""
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  </ComposerPresentationSuggestion>
+                );
+              })),
         ]}
       />
     </div>
@@ -1898,10 +1908,7 @@ function BuiltInTemplatePreviewDialog({
   const close = useSet(signals.template.closeTemplatePreview$);
   const completeClose = useSet(signals.template.completeTemplatePreviewClose$);
   const finalFocus = useSet(signals.template.templatePreviewFinalFocus$);
-  const previewSlug = useGet(signals.template.openedTemplateId$);
-  const previewItem = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((item) => {
-    return item.slug === previewSlug;
-  });
+  const previewItem = useGet(signals.template.openedTemplateItem$);
   const documentPreview = useGet(signals.template.documentPreview$);
   return (
     <Dialog
@@ -1969,18 +1976,19 @@ function usePresentationTemplatePreviewSelection(signals: ComposerSignals) {
 
 function selectedComposerTemplateAttachment(
   value: GenerationTemplateRequest | undefined,
+  builtinCatalog: BuiltinTemplateCatalog | null,
 ): ComposerTemplateAttachment | undefined {
   if (value?.type === "document") {
-    const item = findDocumentTemplateItem(value.selection.documentTemplateId);
+    const item = builtinCatalog?.findDocument(
+      value.selection.documentTemplateId,
+    );
     return item
       ? { type: "document", title: item.title, category: "document" }
       : undefined;
   }
   const presentationItem =
     value?.type === "presentation"
-      ? PRESENTATION_TEMPLATE_PICKER_ITEMS.find((item) => {
-          return item.templateId === value.selection.templateId;
-        })
+      ? builtinCatalog?.findPresentationByTemplateId(value.selection.templateId)
       : undefined;
   if (presentationItem && value?.type === "presentation") {
     const selectedTheme = findPresentationTemplateTheme(
@@ -2002,12 +2010,11 @@ function selectedComposerTemplateAttachment(
 }
 
 /** Only the selected detail mounts; it owns focus and its exit completion. */
-function ComposerTemplatePreviewSlot({
+function MountedComposerTemplatePreviewSlot({
   signals,
 }: {
   signals: ComposerSignals;
 }) {
-  const mounted = useGet(signals.template.templatePreviewMounted$);
   const kind = useGet(signals.template.templatePreviewKind$);
   const close = useSet(signals.template.closeTemplatePreview$);
   const setFinalFocus = useSet(signals.template.setTemplatePreviewFinalFocus$);
@@ -2018,9 +2025,6 @@ function ComposerTemplatePreviewSlot({
     selection.onChange(value);
     close();
   };
-  if (!mounted) {
-    return null;
-  }
   if (kind === "custom") {
     return (
       <CustomTemplatePreviewSlot
@@ -2038,6 +2042,18 @@ function ComposerTemplatePreviewSlot({
     return <WebsiteTemplatePreviewDialogSlot signals={signals} />;
   }
   return <BuiltInTemplatePreviewDialog signals={signals} onChange={select} />;
+}
+
+function ComposerTemplatePreviewSlot({
+  signals,
+}: {
+  signals: ComposerSignals;
+}) {
+  const mounted = useGet(signals.template.templatePreviewMounted$);
+  if (!mounted) {
+    return null;
+  }
+  return <MountedComposerTemplatePreviewSlot signals={signals} />;
 }
 
 function ComposerCloudBrowserToggle({
@@ -2987,6 +3003,7 @@ function useComposerTemplateSelection(
 ): ComposerTemplateSelection {
   const selectTemplateAndSave = useSet(signals.template.selectTemplateAndSave$);
   const pageSignal = useGet(pageSignal$);
+  const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   return {
     onChange(value) {
       // Chip presentation is pure; catalog resolution, insertion, task
@@ -2994,7 +3011,7 @@ function useComposerTemplateSelection(
       detach(
         selectTemplateAndSave(
           value,
-          selectedComposerTemplateAttachment(value),
+          selectedComposerTemplateAttachment(value, builtinCatalog),
           pageSignal,
         ),
         Reason.DomCallback,
