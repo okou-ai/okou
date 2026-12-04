@@ -50,20 +50,14 @@ function cards() {
   };
   return { report, walk, share };
 }
-async function openGuide(
-  cards: Card[],
-  preview = true,
-  path = preview ? "/?featureGuidePreview=1" : "/",
-) {
+async function openGuide(cards: Card[], path = "/") {
   const seen = new Set<string>();
   context.mocks.api(featureGuidesContract.seen, ({ params, respond }) => {
     seen.add(params.editionId);
     return respond(200, { seen: true });
   });
-  context.mocks.api(featureGuidesContract.current, ({ query, respond }) => {
-    expect(query?.preview === "1").toBe(preview);
+  context.mocks.api(featureGuidesContract.current, ({ respond }) => {
     return respond(200, {
-      preview,
       edition: {
         id: "harbor-edition",
         revisionId: "1adbe1fa-7a46-4110-be8a-b1fb52e90a1a",
@@ -106,7 +100,7 @@ function gesture(
 }
 test("feature-guides-002 walk the report guide, revisit each card and prepare its task", async () => {
   const { report, walk, share } = cards();
-  const { guide, dialog } = await openGuide([report, walk, share], false);
+  const { guide, dialog } = await openGuide([report, walk, share]);
   await expect(
     findFastControl("button", report.title, dialog),
   ).resolves.toHaveAttribute("aria-current", "step");
@@ -181,7 +175,7 @@ test("feature-guides-004 touching the player preserves video controls and swipin
   gesture(guide.getByText(video.description), -135);
   await guide.findByRole("heading", { name: report.title });
 });
-test("feature-guides-007 the preview chats link opens the home composer and leaves the edition unseen", async () => {
+test("feature-guides-007 the chats link opens the home composer and dismisses the guide", async () => {
   const { report } = cards();
   const chats: Card = {
     featureId: "chats",
@@ -189,19 +183,15 @@ test("feature-guides-007 the preview chats link opens the home composer and leav
     description: "Start a conversation.",
     action: { type: "open-chats", label: "Go to Chats" },
   };
-  const { dialog, seen } = await openGuide(
-    [report, chats],
-    true,
-    "/?featureGuidePreview=1&from=guide",
-  );
+  const { dialog, seen } = await openGuide([report, chats], "/?from=guide");
   click(await findFastControl("button", chats.title, dialog));
   click(await findFastControl("link", "Go to Chats", dialog));
   await waitFor(() => {
     expect(dialog).not.toBeInTheDocument();
-    expect(location.pathname + location.search).toBe("/?featureGuidePreview=1");
+    expect(location.pathname + location.search).toBe("/");
   });
   await expect(findComposerEditor()).resolves.toBeVisible();
-  expect(seen).not.toContain("harbor-edition");
+  expect(seen).toContain("harbor-edition");
 });
 test("feature-guides-008 no edition leaves the signed-in home composer available without an announcement", async () => {
   const delivered = context.mocks.deferred<void>();
@@ -229,10 +219,7 @@ test("The Discord guide shows the edition image and opens its advertised setup l
   expect(guide.getByAltText("Discord setup")).toHaveAttribute("src", picture);
   expect(guide.queryByRole("group")).toBeNull();
   const destination = await findFastControl("link", "Explore Discord", dialog);
-  expect(destination).toHaveAttribute(
-    "href",
-    "/settings/discord?featureGuidePreview=1",
-  );
+  expect(destination).toHaveAttribute("href", "/settings/discord");
   click(destination);
   await screen.findByRole("heading", { name: "Connect to Discord" });
   expect(dialog).not.toBeInTheDocument();

@@ -5,11 +5,9 @@ import {
   getEmailEnabledFeatureStates,
   isFeatureSwitchAvailable,
 } from "@okouai/core/feature-switch";
-import { featureGuidesContract } from "@okouai/api-contracts/client/feature-guides";
 import { featureSwitchesContract } from "@okouai/api-contracts/client/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { authenticatedSessionKey$, clerk$ } from "../auth";
-import { discardApiBootstrapResponse } from "../api-client-base.ts";
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
 
@@ -93,10 +91,6 @@ export const featureSwitches$ = computed(async (get) => {
 const reloadFeatureSwitch$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    discardApiBootstrapResponse(
-      featureGuidesContract.current.method,
-      featureGuidesContract.current.path,
-    );
     set(internalReloadFeatureSwitches$, (value) => {
       return value + 1;
     });
