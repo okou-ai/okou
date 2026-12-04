@@ -1,7 +1,5 @@
 import { command } from "ccstate";
 import { integrationsEmailContract as contract } from "@okouai/api-contracts/contracts/integrations-email";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { conflict, resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -12,7 +10,6 @@ import { listAllUserOrganizationMemberships } from "../external/clerk-organizati
 import { emailRunSource$ } from "../services/email-run-source.service";
 import { changeEmailSession$ } from "../services/email-session.service";
 import { sendEmailOutboxItem$ } from "../services/email-common.service";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import type { RouteEntry } from "../route-entry";
 
 const session$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -27,20 +24,6 @@ const session$ = command(async ({ get, set }, signal: AbortSignal) => {
     return resourceUnavailable(
       "This run has no active, verified Email binding. Continue in the current email conversation.",
     );
-  }
-  const features = await set(
-    loadUserFeatureSwitchContext$,
-    auth.orgId,
-    auth.userId,
-    signal,
-  );
-  if (
-    !isFeatureEnabled(FeatureSwitchKey.EmailIntegration, {
-      ...features,
-      email: source.emailAddress,
-    })
-  ) {
-    return resourceUnavailable("Email integration is not available");
   }
   const memberships = await listAllUserOrganizationMemberships(
     get(clerk$).users,
@@ -98,22 +81,6 @@ const switchWorkspace$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (workspace.id === session.workspace.id) {
     return conflict("This email is already connected to that workspace.");
-  }
-  const features = await set(
-    loadUserFeatureSwitchContext$,
-    workspace.id,
-    session.auth.userId,
-    signal,
-  );
-  if (
-    !isFeatureEnabled(FeatureSwitchKey.EmailIntegration, {
-      ...features,
-      email: session.source.emailAddress,
-    })
-  ) {
-    return resourceUnavailable(
-      "Email integration is not available in that workspace.",
-    );
   }
   const outboxId = await set(
     changeEmailSession$,

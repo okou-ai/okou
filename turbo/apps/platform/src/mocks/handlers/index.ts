@@ -26,6 +26,7 @@ import {
   resetMockAgentPhoneIntegration,
 } from "./api-integrations-agentphone.ts";
 import { apiIntegrationsDiscordHandlers } from "./api-integrations-discord.ts";
+import { apiIntegrationsEmailHandlers } from "./api-integrations-email.ts";
 import {
   apiIntegrationsGithubHandlers,
   resetMockGithubIntegration,
@@ -129,6 +130,7 @@ export const handlers = [
   ...apiIntegrationsTelegramHandlers,
   ...apiIntegrationsTeamsHandlers,
   ...apiIntegrationsDiscordHandlers,
+  ...apiIntegrationsEmailHandlers,
   ...apiIntegrationsAgentPhoneHandlers,
   ...apiIntegrationsGithubHandlers,
   ...chatThreadHandlers,

@@ -101,7 +101,7 @@ describe("/api/feature-switches", () => {
     expect(current.body.effectiveSwitches).toMatchObject({ [key]: false });
   });
 
-  it("keeps presentation preferences available to older web apps", async () => {
+  it("keeps presentation preferences and Email connections available to older web apps", async () => {
     const clerk = createRouteMocks(context).clerk;
     clerk.session(`user_${randomUUID()}`, `org_${randomUUID()}`, "org:member");
     const headers = {
@@ -112,6 +112,7 @@ describe("/api/feature-switches", () => {
     const response = await accept(client().get({ headers }), [200]);
     expect(response.body.effectiveSwitches).toMatchObject({
       presentationOutputFormat: true,
+      emailIntegration: true,
     });
   });
 
@@ -378,6 +379,7 @@ describe("/api/feature-switches", () => {
               batchConnectorPermissions: false,
               memberConnectorAccountAccess: false,
               presentationOutputFormat: false,
+              emailIntegration: false,
             },
           },
         }),
@@ -394,6 +396,7 @@ describe("/api/feature-switches", () => {
         batchConnectorPermissions: true,
         memberConnectorAccountAccess: true,
         presentationOutputFormat: true,
+        emailIntegration: true,
       });
       expect(Object.keys(updated.body.effectiveSwitches).sort()).toStrictEqual(
         [
@@ -403,6 +406,7 @@ describe("/api/feature-switches", () => {
           "batchConnectorPermissions",
           "memberConnectorAccountAccess",
           "presentationOutputFormat",
+          "emailIntegration",
         ].sort(),
       );
       const current = await accept(client().get({ headers }), [200]);

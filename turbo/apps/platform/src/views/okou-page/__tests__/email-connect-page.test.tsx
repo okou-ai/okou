@@ -1,5 +1,4 @@
 import { integrationsEmailContract } from "@okouai/api-contracts/contracts/integrations-email";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -108,7 +107,6 @@ test("connects in the active workspace without asking a multi-workspace user to 
         memberships: [{ id: "org_email_active" }, { id: "org_email_other" }],
       },
     },
-    featureSwitches: { [FeatureSwitchKey.EmailIntegration]: true },
   });
 
   await expect(
@@ -144,7 +142,6 @@ test("opens unsigned email settings with the login email connected", async () =>
   await setupPage({
     context,
     path: "/settings/email",
-    featureSwitches: { [FeatureSwitchKey.EmailIntegration]: true },
   });
 
   const dialog = await screen.findByRole("dialog", {
@@ -170,7 +167,6 @@ async function openEmailConnections(): Promise<HTMLElement> {
   await setupPage({
     context,
     path: "/works",
-    featureSwitches: { [FeatureSwitchKey.EmailIntegration]: true },
   });
   click(await findEnabled("button", "Email options"));
   click(await findEnabled("button", "Manage"));

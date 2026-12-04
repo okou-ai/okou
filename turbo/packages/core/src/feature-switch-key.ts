@@ -13,7 +13,6 @@ export enum FeatureSwitchKey {
   ImageModelPaywall = "imageModelPaywall",
   PhoneUse = "_phoneUse",
   RemoteDevices = "remoteDevices",
-  EmailIntegration = "emailIntegration",
   MailBatchSend = "mailBatchSend",
   PresentationDeliveryActions = "presentationDeliveryActions",
   PresentationSlideCountPaywall = "presentationSlideCountPaywall",
