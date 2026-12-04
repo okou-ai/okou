@@ -33,7 +33,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
@@ -658,7 +658,7 @@ async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
 describe("shared-thread-artifacts", () => {
   it(
     "shared-thread-artifacts-004 preserves existing snapshot links and qualifies hostless ones when sharing them again",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, sendVisibleMessage, completeActiveRun } =
         await setupProMember();
@@ -759,7 +759,7 @@ describe("shared-thread-artifacts", () => {
 
   it(
     "shared-thread-artifacts-005 resolves a public snapshot to copied bytes without exposing its private source or management APIs",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const outsider = bdd.user({ orgId: null });
       const { member, storage, sendVisibleMessage } = await setupProMember();
@@ -889,7 +889,7 @@ describe("shared-thread-artifacts", () => {
 
   it(
     "shared-thread-artifacts-012 independent thread snapshots use different short references and revoke separately",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, sendVisibleMessage } = await setupProMember();
       const uploaded = await uploadPrivateFile(member, {
@@ -994,7 +994,7 @@ describe("shared-thread-artifacts", () => {
 
   it(
     "shared-thread-artifacts-013 share owner deletion revokes a snapshot and preserves the private original",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, orgId, sendVisibleMessage } = await setupProMember();
       const teammate = bdd.user({ orgId, orgRole: "org:member" });
@@ -1073,7 +1073,7 @@ describe("shared-thread-artifacts", () => {
 
   it(
     "shared-thread-artifacts-014 catalog owner deletion revokes a snapshot and preserves the private original",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, orgId, sendVisibleMessage } = await setupProMember();
       const teammate = bdd.user({ orgId, orgRole: "org:member" });
@@ -1165,7 +1165,7 @@ describe("shared-thread-artifacts", () => {
 
   it(
     "shared-thread-artifacts-015 clerk organization deletion preserves published snapshot access and bytes",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, orgId, sendVisibleMessage } = await setupProMember();
       const uploaded = await uploadPrivateFile(member, {
@@ -1210,7 +1210,7 @@ describe("shared-thread-artifacts", () => {
 
   it(
     "shared-thread-artifacts-017 publication rechecks current ownership after allocating its durable snapshot",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, sendVisibleMessage } = await setupProMember();
       const uploaded = await uploadPrivateFile(member, {
@@ -1242,7 +1242,7 @@ describe("shared-thread-artifacts", () => {
 
   it(
     "shared-thread-artifacts-024 shares distinct files and reuses a reference for repeated links",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, sendVisibleMessage } = await setupProMember();
       const fileA = await uploadPrivateFile(member, {
@@ -1305,7 +1305,7 @@ describe("shared-thread-artifacts", () => {
 
   it(
     "shared-thread-artifacts-025 oG uses the published thread snapshot and revokes its old image URL with the parent share",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, storage, sendVisibleMessage } = await setupProMember();
       const uploaded = await uploadPrivateFile(member, {

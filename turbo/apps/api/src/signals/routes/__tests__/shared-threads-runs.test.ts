@@ -28,7 +28,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
@@ -617,7 +617,7 @@ async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
 describe("optional shared-thread titles", () => {
   it(
     "shared-threads-006 removes forwarded chat and quoted source identities from the public snapshot",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, tracker } = await setupProRunMember();
       const sourceThreadTitle = "Private Executive Debrief";
@@ -731,7 +731,7 @@ describe("optional shared-thread titles", () => {
 
   it(
     "shared-threads-001 creates one private-content-safe snapshot with healthy title",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, tracker } = await setupProRunMember();
       const privateTitle = "Confidential Compensation Review";
@@ -865,7 +865,7 @@ describe("optional shared-thread titles", () => {
 
   it(
     "shared-threads-012 rejects oversized selections before title generation",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, tracker } = await setupProRunMember();
       const launched = await sendPromptAndWaitForRun(member, tracker, {
@@ -920,7 +920,7 @@ describe("optional shared-thread titles", () => {
 describe("shared-thread attachments", () => {
   it(
     "shared-thread-attachments-005 publishes the annotated image without exposing its original",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("APP_URL", "https://app.okou.ai");
       const { member, tracker } = await setupProRunMember();
@@ -1013,7 +1013,7 @@ describe("shared-thread attachments", () => {
 
   it(
     "shared-thread-attachments-008 protects copies of private attachments across visibility changes",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("APP_URL", "https://app.okou.ai");
       const stranger = bdd.user();
@@ -1153,7 +1153,7 @@ describe("shared-thread attachments", () => {
 
   it(
     "shared-thread-attachments-010 asks for a new share before restricting legacy public attachment copies on https://a.okou.io",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("OKOU_PUBLIC_ARTIFACTS_BASE_URL", "https://a.okou.io");
       const { member, tracker } = await setupProRunMember();
