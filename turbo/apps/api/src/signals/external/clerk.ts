@@ -245,7 +245,7 @@ export interface ClerkOrganizationsApi {
     params: { organizationId: string } | { slug: string },
     context?: ClerkReadContext,
     signal?: AbortSignal,
-  ): Promise<ClerkOrganization>;
+  ): Promise<ClerkOrganization & { readonly maxAllowedMemberships: number }>;
   getOrganizationMembershipList(
     params: {
       organizationId: string;
@@ -293,8 +293,8 @@ export interface ClerkOrganizationsApi {
   }): Promise<ClerkOrganizationMembership>;
   updateOrganization(
     organizationId: string,
-    params: { name?: string },
-  ): Promise<ClerkOrganization>;
+    params: { name?: string; maxAllowedMemberships?: number },
+  ): Promise<ClerkOrganization & { readonly maxAllowedMemberships: number }>;
   updateOrganizationLogo(
     organizationId: string,
     params: { file: Blob | File; uploaderUserId?: string },
@@ -612,6 +612,22 @@ export function clerkReadUnavailable(
 
 export function isClerkResourceNotFound(error: unknown): boolean {
   return isClerkAPIResponseError(error) && error.status === 404;
+}
+
+export function hasClerkMembershipQuotaError(
+  errors: readonly { readonly code: string }[],
+): boolean {
+  return errors.some(({ code }) => {
+    return code === "organization_membership_quota_exceeded";
+  });
+}
+
+export function isClerkOrganizationMemberLimitReached(error: unknown): boolean {
+  return (
+    isClerkAPIResponseError(error) &&
+    error.status === 403 &&
+    hasClerkMembershipQuotaError(error.errors)
+  );
 }
 
 export function isClerkInvitationNotPending(error: unknown): boolean {

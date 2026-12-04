@@ -118,6 +118,7 @@
     "src/signals/services/org-billing-period.service.ts",
     "src/signals/services/org-concurrency-entitlements.service.ts",
     "src/signals/services/org-credit-expiration.service.ts",
+    "src/signals/services/org-member-limit.service.ts",
     "src/signals/services/org-plan-entitlement-read.service.ts",
     "src/signals/services/stripe-preview-metadata.service.ts",
     "src/signals/services/stripe-subscription-schedules.service.ts",

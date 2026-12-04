@@ -49,6 +49,9 @@ function signIn() {
 }
 
 beforeEach(() => {
+  context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+    maxAllowedMemberships: 3,
+  });
   mockEnv("APP_URL", "http://app.localhost:3002");
   context.mocks.stripe.billingPortal.configurations.list.mockResolvedValue({
     data: [],

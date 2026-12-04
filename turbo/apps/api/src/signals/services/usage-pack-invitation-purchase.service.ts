@@ -1,3 +1,4 @@
+import { syncOrgMemberLimit$ } from "./org-member-limit.service";
 import { waitUntil } from "../context/wait-until";
 import { deliverMarketingRewardEvents$ } from "./marketing-reward-event-delivery.service";
 import {
@@ -1325,6 +1326,43 @@ function paidInvitationCreationParams(
   };
 }
 
+const refundUndeliveredInvitation$ = command(
+  async (
+    { get, set },
+    purchase: UsagePackInvitationPurchaseRow,
+    invitationId: string | undefined,
+    allowRecovery: boolean,
+    signal: AbortSignal,
+  ) => {
+    const db = set(writeDb$);
+    if (invitationId) {
+      await get(clerk$).organizations.revokeOrganizationInvitation({
+        organizationId: purchase.orgId,
+        invitationId,
+      });
+    }
+    const [refundPending] = await db
+      .update(usagePackInvitationPurchases)
+      .set({
+        status: "refund_pending",
+        ...(invitationId ? { clerkInvitationId: invitationId } : {}),
+        updatedAt: nowDate(),
+      })
+      .where(
+        and(
+          eq(usagePackInvitationPurchases.id, purchase.id),
+          eq(usagePackInvitationPurchases.status, "creating_invitation"),
+          eq(usagePackInvitationPurchases.updatedAt, purchase.updatedAt),
+        ),
+      )
+      .returning({ id: usagePackInvitationPurchases.id });
+    signal.throwIfAborted();
+    if (refundPending) {
+      await set(refundPurchase$, purchase.id, allowRecovery, signal);
+    }
+  },
+);
+
 const ensurePaidInvitationCreated$ = command(
   async (
     { get, set },
@@ -1332,7 +1370,6 @@ const ensurePaidInvitationCreated$ = command(
     allowRecovery: boolean,
     signal: AbortSignal,
   ): Promise<string | undefined> => {
-    const db = set(writeDb$);
     const clerk = get(clerk$);
     signal.throwIfAborted();
     const purchase = await set(
@@ -1395,32 +1432,27 @@ const ensurePaidInvitationCreated$ = command(
     const existing = pending.find((invitation) => {
       return clerkInvitationPurchaseId(invitation) === purchase.id;
     });
-    if (nowDate() >= purchase.currentPeriodEnd) {
-      if (existing) {
-        await clerk.organizations.revokeOrganizationInvitation({
-          organizationId: purchase.orgId,
-          invitationId: existing.id,
-        });
-      }
-      const [expired] = await db
-        .update(usagePackInvitationPurchases)
-        .set({
-          status: "refund_pending",
-          ...(existing ? { clerkInvitationId: existing.id } : {}),
-          updatedAt: nowDate(),
-        })
-        .where(
-          and(
-            eq(usagePackInvitationPurchases.id, purchase.id),
-            eq(usagePackInvitationPurchases.status, "creating_invitation"),
-            eq(usagePackInvitationPurchases.updatedAt, purchase.updatedAt),
-          ),
-        )
-        .returning({ id: usagePackInvitationPurchases.id });
-      signal.throwIfAborted();
-      if (expired) {
-        await set(refundPurchase$, purchase.id, allowRecovery, signal);
-      }
+    // Payment may settle after a downgrade. Only a newly issued invitation
+    // needs today's paid entitlement. Preserve an already-issued paid invitation.
+    const expired = nowDate() >= purchase.currentPeriodEnd;
+    const policy =
+      !existing && !expired
+        ? await set(syncOrgMemberLimit$, purchase.orgId, signal, {
+            invite: "paid",
+          })
+        : null;
+    signal.throwIfAborted();
+    if (
+      expired ||
+      (!existing && (policy?.status !== "active" || policy.limit !== null))
+    ) {
+      await set(
+        refundUndeliveredInvitation$,
+        purchase,
+        existing?.id,
+        allowRecovery,
+        signal,
+      );
       return;
     }
     const rewardClaim = await set(

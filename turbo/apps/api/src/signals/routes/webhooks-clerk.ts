@@ -1,3 +1,4 @@
+import { syncOrgMemberLimit$ } from "../services/org-member-limit.service";
 import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
 import { acceptGetStartedInvitation$ } from "../services/get-started-invitation-acceptance.service";
 import type { AcceptedGetStartedInvitation } from "../services/get-started-invitation-acceptance";
@@ -338,7 +339,11 @@ function missingOrganizationDeletedIdResponse(data: unknown): Response {
 }
 
 const handleOrganizationDeletedWebhook$ = command(
-  async ({ set }, orgId: string, signal: AbortSignal): Promise<Response> => {
+  async ({ set }, data: unknown, signal: AbortSignal): Promise<Response> => {
+    const orgId = eventDataId(data);
+    if (!orgId) {
+      return missingOrganizationDeletedIdResponse(data);
+    }
     const stopped = await settle(
       set(cleanupClerkDeletedOrg$, orgId, signal),
       signal,
@@ -413,6 +418,11 @@ const handleOrganizationCreatedWebhook$ = command(
       signal,
     );
     signal.throwIfAborted();
+    const membershipLimit = await settle(
+      set(syncOrgMemberLimit$, orgId, signal),
+      signal,
+    );
+    signal.throwIfAborted();
     if (!customer.ok) {
       L.error("organization.created billing customer provisioning failed", {
         orgId,
@@ -422,6 +432,31 @@ const handleOrganizationCreatedWebhook$ = command(
         "Workspace billing customer could not be provisioned",
         503,
       );
+    }
+    if (!membershipLimit.ok) {
+      L.error("organization.created membership limit provisioning failed", {
+        orgId,
+        error: membershipLimit.error,
+      });
+      return jsonError(
+        "Workspace membership limit could not be provisioned",
+        503,
+      );
+    }
+    return new Response("OK", { status: 200 });
+  },
+);
+
+const handleOrganizationUpdatedWebhook$ = command(
+  async ({ set }, data: unknown, signal: AbortSignal): Promise<Response> => {
+    const orgId = eventDataId(data);
+    const observedClerkLimit = numberPropertyOf(
+      data,
+      "max_allowed_memberships",
+    );
+    if (orgId && observedClerkLimit !== undefined) {
+      await set(syncOrgMemberLimit$, orgId, signal, { observedClerkLimit });
+      signal.throwIfAborted();
     }
     return new Response("OK", { status: 200 });
   },
@@ -484,6 +519,10 @@ const postClerkWebhook$ = command(
       return await set(handleOrganizationCreatedWebhook$, event.data, signal);
     }
 
+    if (event.type === "organization.updated") {
+      return await set(handleOrganizationUpdatedWebhook$, event.data, signal);
+    }
+
     if (event.type === "organizationInvitation.accepted") {
       const identity = organizationInvitationAcceptedIdentity(event.data);
       const conflict = await set(acceptInvitationReward$, identity, signal);
@@ -524,11 +563,7 @@ const postClerkWebhook$ = command(
     }
 
     if (event.type === "organization.deleted") {
-      const orgId = eventDataId(event.data);
-      if (!orgId) {
-        return missingOrganizationDeletedIdResponse(event.data);
-      }
-      return await set(handleOrganizationDeletedWebhook$, orgId, signal);
+      return await set(handleOrganizationDeletedWebhook$, event.data, signal);
     }
 
     if (event.type === "user.deleted") {

@@ -1,4 +1,12 @@
-import { orgInviteContract } from "@okouai/api-contracts/contracts/org-member-routes";
+import { cronReconcileBillingEntitlementsContract } from "@okouai/api-contracts/contracts/cron";
+import { cronReconcileBillingEntitlementsRoutes } from "../cron-reconcile-billing-entitlements";
+import { mockEnv } from "../../../lib/env";
+import { number, object, string } from "zod";
+import { orgMembershipRequestsRoutes } from "../org-membership-requests";
+import {
+  orgInviteContract,
+  orgMembershipRequestsContract,
+} from "@okouai/api-contracts/contracts/org-member-routes";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { http, HttpResponse } from "msw";
@@ -10,8 +18,12 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { orgInviteRoutes } from "../org-invite";
 import { createBddApi } from "./helpers/api-bdd";
+import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import {
+  createWebhookCallbackApi,
+  deliverOrganizationCreated,
+} from "./helpers/api-bdd-webhooks";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -45,6 +57,7 @@ async function org(
   const orgId = `org_${randomUUID()}`;
   const api = createBddApi(context);
   const actor = api.user({ userId, orgId });
+  createAuthOrgBddApi(context).mockClerkOrg(actor);
   await api.completeOnboarding(actor);
   if (tier === "pro") {
     await publicPlanLifecycle(context, actor).update("active");
@@ -53,70 +66,312 @@ async function org(
   return { userId, orgId };
 }
 
-test("shares three lifetime attempts across an inviter's free workspaces, including revoked invitations and concurrent sends", async () => {
-  const { userId } = await org(`user_${randomUUID()}`, "limited-free-1");
+// Model the vendor boundary: Clerk reserves a seat for a pending invitation and
+// checks the configured organization maximum atomically when it creates one.
+function clerkSeats(initialMembers: number, initialLimit = 0) {
+  let members = initialMembers;
+  let maxAllowedMemberships = initialLimit;
+  const pending = new Set<string>();
+  const organizations = context.mocks.clerk.organizations;
+  function setNativeLimit(limit: number) {
+    maxAllowedMemberships = limit;
+    organizations.getOrganization.mockResolvedValue({ maxAllowedMemberships });
+  }
+  setNativeLimit(initialLimit);
+  organizations.updateOrganization.mockImplementation((_orgId, params) => {
+    setNativeLimit(
+      object({ maxAllowedMemberships: number() }).parse(params)
+        .maxAllowedMemberships,
+    );
+    return Promise.resolve({ maxAllowedMemberships });
+  });
+  function full() {
+    return (
+      maxAllowedMemberships > 0 &&
+      members + pending.size >= maxAllowedMemberships
+    );
+  }
+  organizations.createOrganizationInvitation.mockImplementation(() => {
+    if (full()) {
+      return Promise.reject(
+        new ClerkInvitationTestError(
+          "organization_membership_quota_exceeded",
+          403,
+        ),
+      );
+    }
+    const id = `inv_${randomUUID()}`;
+    pending.add(id);
+    return Promise.resolve({ id, status: "pending" });
+  });
+  organizations.revokeOrganizationInvitation.mockImplementation((params) => {
+    const { invitationId } = object({ invitationId: string() }).parse(params);
+    pending.delete(invitationId);
+    return Promise.resolve({ id: invitationId, status: "revoked" });
+  });
+  return {
+    pending,
+    pendingInvitation() {
+      const [id] = pending;
+      if (!id) {
+        throw new Error("Expected an outstanding invitation");
+      }
+      return id;
+    },
+    setNativeLimit,
+    approveJoin() {
+      if (full()) {
+        return false;
+      }
+      members++;
+      return true;
+    },
+    accept(id: string) {
+      if (!pending.delete(id)) {
+        throw new Error("Invitation is not pending");
+      }
+      members++;
+    },
+    leave() {
+      members--;
+    },
+    limit() {
+      return maxAllowedMemberships;
+    },
+  };
+}
+
+function invitationClient() {
   const client = setupApp({ context, routes: orgInviteRoutes })(
     orgInviteContract,
   );
-  const invite = () => {
-    return client.invite({
-      headers,
-      body: { email: `${randomUUID()}@example.com`, role: "member" },
-    });
+  return {
+    invite: () => {
+      return client.invite({
+        headers,
+        body: { email: `${randomUUID()}@example.com`, role: "member" },
+      });
+    },
+    revoke: (invitationId: string) => {
+      return client.revoke({ headers, body: { invitationId } });
+    },
   };
-  const send = context.mocks.clerk.organizations.createOrganizationInvitation;
-  const revokedId = `inv_${randomUUID()}`;
-  await accept(
-    client.invite({ headers, body: { email: "invalid-address" } }),
-    [400],
-  );
-  send.mockResolvedValueOnce({ id: revokedId });
-  await accept(invite(), [200]);
-  await accept(
-    client.revoke({ headers, body: { invitationId: revokedId } }),
-    [200],
-  );
+}
 
-  await org(userId, "limited-free-1");
-  await accept(invite(), [200]);
-  const lastSlot = await Promise.all([invite(), invite()]);
+test("the owner, members and pending invitations share three places across all admins of one Free workspace", async () => {
+  const owner = await org(undefined, "limited-free-1");
+  const clerk = clerkSeats(2);
+  const client = invitationClient();
+  const secondAdminId = `user_${randomUUID()}`;
+  context.mocks.clerk.authenticateRequest.mockResolvedValueOnce({
+    isAuthenticated: true,
+    toAuth: () => {
+      return {
+        userId: secondAdminId,
+        orgId: owner.orgId,
+        orgRole: "org:admin",
+      };
+    },
+  });
+  const first = await Promise.all([client.invite(), client.invite()]);
   expect(
-    lastSlot.map((response) => {
-      return response.status;
-    }),
-  ).toContain(200);
+    new Set(
+      context.mocks.clerk.organizations.createOrganizationInvitation.mock.calls.map(
+        ([input]) => {
+          return object({ inviterUserId: string() }).parse(input).inviterUserId;
+        },
+      ),
+    ),
+  ).toStrictEqual(new Set([owner.userId, secondAdminId]));
   expect(
-    lastSlot.find((response) => {
-      return response.status === 403;
+    first
+      .map((result) => {
+        return result.status;
+      })
+      .sort(),
+  ).toStrictEqual([200, 403]);
+  expect(clerk.limit()).toBe(3);
+  expect(
+    first.find((result) => {
+      return result.status === 403;
     })?.body,
   ).toStrictEqual({
     error: {
       code: "INVITATION_LIMIT_REACHED",
       message:
-        "You have used all 3 member invitation attempts on the free plan. Upgrade your workspace plan to invite more people.",
+        "This free workspace has room for 3 people, including the owner. Revoke a pending invitation or remove a member to make room.",
     },
   });
-  expect(send).toHaveBeenCalledTimes(3);
+  mocks.clerk.session(secondAdminId, owner.orgId);
+  await accept(client.invite(), [403]);
+  // Canceling and replacing invitations never consumes a lifetime budget.
+  for (let round = 0; round < 4; round++) {
+    await accept(client.revoke(clerk.pendingInvitation()), [200]);
+    await accept(client.invite(), [200]);
+  }
+  clerk.accept(clerk.pendingInvitation());
+  await accept(client.invite(), [403]);
+  clerk.leave();
+  await accept(client.invite(), [200]);
 });
 
-test("counts a send attempt when Clerk's outcome is unknown", async () => {
-  await org(`user_${randomUUID()}`, "limited-free-1");
-  const client = setupApp({ context, routes: orgInviteRoutes })(
-    orgInviteContract,
+test("an administrator approving a join request uses the same native workspace capacity as invitations", async () => {
+  const owner = await org(undefined, "limited-free-1");
+  const clerk = clerkSeats(1);
+  const invites = invitationClient();
+  server.use(
+    http.post(
+      `https://api.clerk.com/v1/organizations/${owner.orgId}/membership_requests/:requestId/accept`,
+      () => {
+        if (!clerk.approveJoin()) {
+          return HttpResponse.json(
+            { errors: [{ code: "organization_membership_quota_exceeded" }] },
+            { status: 403 },
+          );
+        }
+        return HttpResponse.json({ ok: true });
+      },
+    ),
   );
-  const invite = () => {
-    return client.invite({
+  const requests = setupApp({ context, routes: orgMembershipRequestsRoutes })(
+    orgMembershipRequestsContract,
+  );
+  const approve = () => {
+    return requests.accept({
       headers,
-      body: { email: `${randomUUID()}@example.com` },
+      body: { requestId: `req_${randomUUID()}` },
     });
   };
+  await accept(approve(), [200]);
+  expect(clerk.limit()).toBe(3);
+  await accept(invites.invite(), [200]);
+  const full = await accept(approve(), [403]);
+  expect(full.body.error.code).toBe("INVITATION_LIMIT_REACHED");
+  await accept(invites.revoke(clerk.pendingInvitation()), [200]);
+  await accept(approve(), [200]);
+});
+
+test("the same owner can fill two additional places independently in each Free workspace", async () => {
+  const userId = `user_${randomUUID()}`;
+  const client = invitationClient();
+  for (let workspace = 0; workspace < 2; workspace++) {
+    await org(userId, "limited-free-1");
+    const clerk = clerkSeats(1);
+    await accept(client.invite(), [200]);
+    await accept(client.invite(), [200]);
+    await accept(client.invite(), [403]);
+    expect(clerk.pending.size).toBe(2);
+    // Expiration at Clerk releases the reservation without a local counter reset.
+    clerk.pending.delete(clerk.pendingInvitation());
+    await accept(client.invite(), [200]);
+  }
+});
+
+test("a failed send leaves the available places with Clerk and a full existing workspace cannot add anyone", async () => {
+  await org(undefined, "limited-free-1");
+  const clerk = clerkSeats(4);
+  const client = invitationClient();
+  await accept(client.invite(), [403]);
+  expect(clerk.pending.size).toBe(0);
+  clerk.leave();
+  await accept(client.invite(), [403]);
+  clerk.leave();
   const send = context.mocks.clerk.organizations.createOrganizationInvitation;
   send.mockRejectedValueOnce(new Error("Connection closed"));
-  await accept(invite(), [500]);
-  await accept(invite(), [200]);
-  await accept(invite(), [200]);
-  await accept(invite(), [403]);
-  expect(send).toHaveBeenCalledTimes(3);
+  await accept(client.invite(), [500]);
+  await accept(client.invite(), [200]);
+  await accept(client.invite(), [403]);
+});
+
+test("new Free workspaces have a native cap before the first invitation and replayed events converge", async () => {
+  const actor = createBddApi(context).user();
+  const clerk = clerkSeats(1);
+  await deliverOrganizationCreated(context, actor);
+  expect(clerk.limit()).toBe(3);
+  const webhooks = createWebhookCallbackApi(context);
+  async function notifyLimit(limit: number) {
+    webhooks.verifyNextClerkWebhook({
+      type: "organization.updated",
+      data: { id: actor.orgId, max_allowed_memberships: limit },
+    });
+    await webhooks.requestClerkWebhook("{}", {}, [200]);
+  }
+  clerk.setNativeLimit(0);
+  await notifyLimit(0);
+  expect(clerk.limit()).toBe(3);
+  const update = context.mocks.clerk.organizations.updateOrganization;
+  update.mockClear();
+  await notifyLimit(0);
+  expect(update).not.toHaveBeenCalled();
+});
+
+test("the billing reconciliation applies the native limit to existing Free workspaces without an invitation", async () => {
+  const app = await setupApp({
+    context,
+    routes: cronReconcileBillingEntitlementsRoutes,
+    isolatePg: true,
+  });
+  const actor = await org(undefined, "limited-free-1");
+  const clerk = clerkSeats(1);
+  const webhooks = createWebhookCallbackApi(context);
+  webhooks.configureStripeBillingEnv();
+  mockEnv("CRON_SECRET", "member-limit-test");
+  async function reconcile() {
+    await accept(
+      app(cronReconcileBillingEntitlementsContract).reconcile({
+        headers: { authorization: "Bearer member-limit-test" },
+      }),
+      [200],
+    );
+  }
+  await reconcile();
+  expect(
+    context.mocks.clerk.organizations.updateOrganization,
+  ).toHaveBeenCalledWith(actor.orgId, { maxAllowedMemberships: 3 });
+  expect(clerk.limit()).toBe(3);
+  clerk.setNativeLimit(0);
+  context.mocks.clerk.organizations.updateOrganization.mockRejectedValueOnce(
+    new Error("Clerk unavailable"),
+  );
+  await accept(invitationClient().invite(), [500]);
+  expect(clerk.pending.size).toBe(0);
+  await reconcile();
+  expect(clerk.limit()).toBe(3);
+});
+
+test("upgrading releases only the Free cap and restores the previous Clerk setting", async () => {
+  const { userId, orgId } = await org(undefined, "limited-free-1");
+  const clerk = clerkSeats(1, 8);
+  const client = invitationClient();
+  const update = context.mocks.clerk.organizations.updateOrganization;
+  update.mockImplementationOnce((_id, params) => {
+    clerk.setNativeLimit(
+      object({ maxAllowedMemberships: number() }).parse(params)
+        .maxAllowedMemberships,
+    );
+    return Promise.reject(
+      new Error("Connection lost after Clerk applied the limit"),
+    );
+  });
+  await accept(client.invite(), [500]);
+  expect(clerk.pending.size).toBe(0);
+  await accept(client.invite(), [200]);
+  await accept(client.invite(), [200]);
+  expect(update).toHaveBeenCalledOnce();
+  await accept(client.invite(), [403]);
+  const actor = createBddApi(context).user({ userId, orgId });
+  await publicPlanLifecycle(context, actor).update("active");
+  expect(clerk.limit()).toBe(8);
+  await accept(client.invite(), [200]);
+  clerk.setNativeLimit(10);
+  const webhooks = createWebhookCallbackApi(context);
+  webhooks.configureClerkWebhookSecret();
+  webhooks.verifyNextClerkWebhook({
+    type: "organization.updated",
+    data: { id: orgId, max_allowed_memberships: 10 },
+  });
+  await webhooks.requestClerkWebhook("{}", {}, [200]);
+  expect(clerk.limit()).toBe(10);
 });
 
 test("a free invitation accepted after upgrade has no Get more credits reward", async () => {
