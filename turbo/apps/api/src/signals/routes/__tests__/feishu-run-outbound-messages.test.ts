@@ -631,7 +631,7 @@ test(
       text: "Lark rollout update",
     };
     const larkSent = await sender.send(body, 200);
-    expect(larkSent.body.messageId).toBe("om_1");
+    expect(larkSent.body).toMatchObject({ ok: true, messageId: "om_1" });
     expect(sender.posted).toHaveLength(1);
 
     const feishuRoute = setupApp({
