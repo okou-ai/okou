@@ -100,6 +100,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,
+    FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.ComposerImageModelPicker,
     FeatureSwitchKey.MailBatchSend,
