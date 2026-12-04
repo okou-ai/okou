@@ -14,6 +14,34 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1229.0](https://github.com/okou-ai/okou/compare/app-v0.1228.1...app-v0.1229.0) (2026-12-04)
+
+
+### Features
+
+* **app:** add connector quick actions to the composer ([#54242](https://github.com/okou-ai/okou/issues/54242)) ([390c1bc](https://github.com/okou-ai/okou/commit/390c1bc0bf43f78f82a9c57472b2960c03cd005d))
+
+
+### Bug Fixes
+
+* **ui:** omit focus outline on non-tabbable scroll viewports ([#54297](https://github.com/okou-ai/okou/issues/54297)) ([436d707](https://github.com/okou-ai/okou/commit/436d707bae200a4ada1a55f1522a29dba6eff312))
+
+
+### Performance Improvements
+
+* **app:** right-size chat and markdown image thumbnails ([#54299](https://github.com/okou-ai/okou/issues/54299)) ([bc5acc9](https://github.com/okou-ai/okou/commit/bc5acc9bd5aa2395c03c5d61493262d2e99b4512))
+* **models:** unify startup model endpoints into get /api/v2/models ([#54280](https://github.com/okou-ai/okou/issues/54280)) ([ceaa263](https://github.com/okou-ai/okou/commit/ceaa263c5acec9ce1d5f8b8c675e1db0c04bfc10))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.2
+    * @okouai/connectors bumped to 3.30.2
+    * @okouai/core bumped to 8.915.2
+    * @okouai/ui bumped to 1.25.10
+
 ## [0.1228.1](https://github.com/okou-ai/okou/compare/app-v0.1228.0...app-v0.1228.1) (2026-12-04)
 
 

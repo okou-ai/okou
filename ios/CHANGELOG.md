@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.87.4](https://github.com/okou-ai/okou/compare/ios-v0.87.3...ios-v0.87.4) (2026-12-04)
+
+
+### Performance Improvements
+
+* **ios:** draw chat table cells as plain text with character selection ([#54298](https://github.com/okou-ai/okou/issues/54298)) ([726afda](https://github.com/okou-ai/okou/commit/726afdad9995aa0ff29a47735e5561e26d14de66))
+* **models:** unify startup model endpoints into get /api/v2/models ([#54280](https://github.com/okou-ai/okou/issues/54280)) ([ceaa263](https://github.com/okou-ai/okou/commit/ceaa263c5acec9ce1d5f8b8c675e1db0c04bfc10))
+
 ## [0.87.3](https://github.com/okou-ai/okou/compare/ios-v0.87.2...ios-v0.87.3) (2026-12-04)
 
 
