@@ -1,4 +1,8 @@
-import { getAction } from "./connector-integrations-test-helpers.ts";
+import {
+  findAction,
+  getAction,
+} from "./connector-integrations-test-helpers.ts";
+import { chatEventRowSchema } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -6,6 +10,7 @@ import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
+  continuityEventRow,
   continuitySidebarLink,
   continuityThread,
   installContinuityWorkspace,
@@ -71,6 +76,93 @@ test("Opening a side pane releases the retained composer's old send lock without
 
     pending.resolve();
     await screen.findByText("Original send finished after navigation");
+  } finally {
+    if (!pending.settled()) {
+      pending.resolve();
+    }
+  }
+});
+
+test("Navigating away does not abort an in-flight error-recovery retry", async () => {
+  const main = continuityThread(986, 1, "Failed conversation");
+  const side = continuityThread(986, 2, "Next conversation");
+  const runId = "98600000-0000-4000-8000-000000000001";
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 986,
+    threads: [main, side],
+    chatEventRows: [
+      continuityEventRow(986, 1, main.id, "input.prompt", {
+        runId,
+        payload: {
+          userMessage: {
+            version: 1,
+            parts: [{ type: "text", text: "Run the report" }],
+          },
+        },
+      }),
+      continuityEventRow(986, 2, main.id, "output.error", {
+        runId,
+        payload: {
+          error: "This model is busy right now",
+        },
+      }),
+      chatEventRowSchema.parse({
+        ...continuityEventRow(986, 3, main.id, "run.failed", {
+          runId,
+          payload: {
+            error: "This model is busy right now",
+          },
+        }),
+        failureReason: "provider_overloaded",
+      }),
+    ],
+  });
+  const received = context.mocks.deferred<void>();
+  const pending = context.mocks.deferred<void>();
+  let retryAborted = false;
+  let retryCompleted = false;
+  context.mocks.api(
+    chatEventsContract.send,
+    async ({ respond, withSignal }) => {
+      received.resolve();
+      try {
+        await withSignal(pending.promise);
+        retryCompleted = true;
+      } catch (error) {
+        retryAborted = true;
+        throw error;
+      }
+      return respond(201, {
+        threadId: main.id,
+      });
+    },
+  );
+  await setupPage({
+    context,
+    ...workspace.pageOptions,
+    path: `/chats/${main.id}`,
+  });
+  try {
+    const retryButton = await findAction("button", "Try again");
+    await waitFor(() => {
+      return expect(retryButton).toBeEnabled();
+    });
+    click(retryButton);
+    await received.promise;
+
+    click(continuitySidebarLink(side.id));
+    await waitFor(() => {
+      expect(location.pathname).toBe(`/chats/${side.id}`);
+      expect(screen.getByTestId("chat-thread-header-title")).toHaveTextContent(
+        "Next conversation",
+      );
+    });
+
+    pending.resolve();
+    await waitFor(() => {
+      expect(retryCompleted).toBeTruthy();
+    });
+    expect(retryAborted).toBeFalsy();
   } finally {
     if (!pending.settled()) {
       pending.resolve();

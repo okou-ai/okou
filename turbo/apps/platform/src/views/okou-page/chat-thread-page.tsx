@@ -53,6 +53,7 @@ import {
   zonedDateTimeFormat$,
 } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import {
   runUsagePopoverOpenRunId$,
@@ -5054,6 +5055,7 @@ function AssistantRecoveryActions({
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
   const numberFormat = useGet(numberFormat$);
   const [retryLoadable, retry] = useLoadableSet(thread.retryAssistantError$);
   const [resetLoadable, resetAndRetry] = useLoadableSet(
@@ -5090,7 +5092,7 @@ function AssistantRecoveryActions({
           className={ERROR_CARD_ACTION_CLASS}
           disabled={actionsDisabled}
           onClick={() => {
-            detach(retry(pageSignal), Reason.DomCallback);
+            detach(retry(rootSignal), Reason.DomCallback);
           }}
         >
           <AssistantRecoveryActionSpinner loading={retrying} />
@@ -5111,7 +5113,7 @@ function AssistantRecoveryActions({
           className={ERROR_CARD_ACTION_CLASS}
           disabled={actionsDisabled}
           onClick={() => {
-            detach(resetAndRetry(pageSignal), Reason.DomCallback);
+            detach(resetAndRetry(rootSignal), Reason.DomCallback);
           }}
         >
           <AssistantRecoveryActionSpinner loading={resetting} />
