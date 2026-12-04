@@ -746,6 +746,9 @@ function BrowserAddress({
               event.nativeEvent.isComposing ||
               event.nativeEvent.keyCode === 229
             ) {
+              if (event.key === "Enter") {
+                event.preventDefault();
+              }
               beginEdit("interaction");
               return;
             }
