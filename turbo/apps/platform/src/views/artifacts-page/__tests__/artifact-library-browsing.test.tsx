@@ -190,7 +190,7 @@ test("Project switching restores loaded pages and keeps Favorites scoped", async
   await choose("Project: Scope Beta", alpha.name);
   await findButton("Preview Alpha second");
   releaseBeta.resolve();
-  expect(catalogCalls).toEqual([alpha.id, alpha.id, beta.id]);
+  expect(catalogCalls).toStrictEqual([alpha.id, alpha.id, beta.id]);
   expect(
     queryButtonByName("Preview Beta first", getCatalogMain()),
   ).toBeUndefined();
@@ -205,7 +205,7 @@ test("Project switching restores loaded pages and keeps Favorites scoped", async
   click(getButtonByName("Favorites", getCatalogMain()));
   await choose("Project: Scope Alpha", beta.name);
   await findButton("Preview Beta first");
-  expect(catalogCalls).toEqual([alpha.id, alpha.id, beta.id, beta.id]);
+  expect(catalogCalls).toStrictEqual([alpha.id, alpha.id, beta.id, beta.id]);
 });
 
 test.each(["workspace", "project"] as const)(

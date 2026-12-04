@@ -175,6 +175,22 @@ function favoriteProjectFilter(
     : undefined;
 }
 
+function favoriteListQueryHash(
+  args: CollectionOwner & ArtifactFavoritesListQuery,
+): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        args.orgId,
+        args.userId,
+        args.category ?? null,
+        args.keyword ?? null,
+        ...(args.projectId ? [args.projectId] : []),
+      ]),
+    )
+    .digest("hex");
+}
+
 /** Scan one bounded relation page. Filter only AFTER live authorization. */
 export const listArtifactFavorites$ = command(
   async (
@@ -184,17 +200,7 @@ export const listArtifactFavorites$ = command(
     signal: AbortSignal,
   ) => {
     const limit = args.limit ?? 20;
-    const query = createHash("sha256")
-      .update(
-        JSON.stringify([
-          args.orgId,
-          args.userId,
-          args.category ?? null,
-          args.keyword ?? null,
-          ...(args.projectId ? [args.projectId] : []),
-        ]),
-      )
-      .digest("hex");
+    const query = favoriteListQueryHash(args);
     const parsed = args.cursor
       ? cursorSchema.safeParse(
           safeJsonParse(Buffer.from(args.cursor, "base64url").toString("utf8")),
