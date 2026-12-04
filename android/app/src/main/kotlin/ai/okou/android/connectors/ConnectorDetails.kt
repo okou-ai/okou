@@ -70,8 +70,6 @@ private enum class ConnectorPanel {
     Permissions,
 }
 
-private val connectorFeedbackBottomInset = 8.dp
-
 @Composable
 internal fun ConnectorDetails(
     model: ConnectorModel?,

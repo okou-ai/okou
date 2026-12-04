@@ -181,30 +181,41 @@ class CompactPanelLayoutTest {
     }
 
     @Test
-    fun queueModalAppliesSafeDrawingInsetsInShortWindow() {
+    fun compactFullScreenModalsApplySafeDrawingInsetsOnce() {
+        val mode = mutableIntStateOf(0)
         lateinit var panelView: View
         compose.setContent {
             OkouTheme {
-                SettingsModal(onDismiss = {}, fullScreen = true) {
-                    val view = LocalView.current
-                    SideEffect { panelView = view }
-                    CompactPanelTopAppBar("Queue (0)", back = {})
+                if (mode.intValue == 0) {
+                    SettingsModal(onDismiss = {}, fullScreen = true) {
+                        val view = LocalView.current
+                        SideEffect { panelView = view }
+                        CompactPanelTopAppBar("Queue (0)", back = {})
+                    }
+                } else {
+                    ConnectorSheet(title = "Permissions", dismiss = {}) {
+                        val view = LocalView.current
+                        SideEffect { panelView = view }
+                    }
                 }
             }
         }
         val statusBarPx = with(compose.density) { 24.dp.roundToPx() }
-        compose.runOnIdle {
-            val statusBars = PlatformInsets.Type.statusBars()
-            val insets =
-                PlatformInsets.Builder()
-                    .setInsets(statusBars, Insets.of(0, statusBarPx, 0, 0))
-                    .setVisible(statusBars, true)
-                    .build()
-            panelView.dispatchApplyWindowInsets(insets)
+        for (current in 0..1) {
+            compose.runOnIdle { mode.intValue = current }
+            compose.runOnIdle {
+                val statusBars = PlatformInsets.Type.statusBars()
+                val insets =
+                    PlatformInsets.Builder()
+                        .setInsets(statusBars, Insets.of(0, statusBarPx, 0, 0))
+                        .setVisible(statusBars, true)
+                        .build()
+                panelView.dispatchApplyWindowInsets(insets)
+            }
+            val barBounds =
+                compose.onNodeWithTag("compact-panel-top-app-bar").getUnclippedBoundsInRoot()
+            assertEquals(24.dp, barBounds.top)
         }
-        val barBounds =
-            compose.onNodeWithTag("compact-panel-top-app-bar").getUnclippedBoundsInRoot()
-        assertEquals(24.dp, barBounds.top)
     }
 
     private fun largeText(block: () -> Unit) {

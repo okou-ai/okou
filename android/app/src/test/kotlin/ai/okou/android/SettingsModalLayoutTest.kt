@@ -117,7 +117,7 @@ class SettingsModalLayoutTest {
     @Config(qualifiers = "en-rUS-w960dp-h360dp")
     fun wideShortWindowKeepsCenteredPanelWidthCompactBottomPaddingAndOverlaySnackbar() {
         val snackbar = SnackbarHostState()
-        var wasCentered = false
+        var dialogWindow: Window? = null
         lateinit var triggerNotice: () -> Unit
         compose.setContent {
             val scope = rememberCoroutineScope()
@@ -127,10 +127,6 @@ class SettingsModalLayoutTest {
                 }
             }
             OkouTheme(false) {
-                SettingsModal(onDismiss = {}) { centered ->
-                    SideEffect { wasCentered = centered }
-                    Text("Probe")
-                }
                 SettingsSheet(
                     title = "Feedback",
                     onDismiss = {},
@@ -142,13 +138,17 @@ class SettingsModalLayoutTest {
                         }
                     },
                 ) {
+                    val provider = LocalView.current.parent as? DialogWindowProvider
+                    SideEffect { dialogWindow = provider?.window }
                     Text("Reason 1", Modifier.height(48.dp))
                     Text("Reason 2", Modifier.height(48.dp))
                 }
             }
         }
 
-        compose.runOnIdle { assertTrue(wasCentered) }
+        compose.runOnIdle {
+            assertEquals(MATCH_PARENT, checkNotNull(dialogWindow).attributes.height)
+        }
         val sheet = compose.onNodeWithTag("wide-short-sheet").assertWidthIsEqualTo(460.dp)
         val cancel = compose.onNodeWithTag("sheet-cancel").assertIsDisplayed()
         val sheetBounds = sheet.getUnclippedBoundsInRoot()
