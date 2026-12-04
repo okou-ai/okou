@@ -542,9 +542,13 @@ class WorkspaceSearchScreenTest {
         val query = compose.onNodeWithTag("chat_search_query")
         assertTrue(artifactTab.getUnclippedBoundsInRoot().right > 264.dp)
         compose.onNodeWithText("Launch file 2").assertIsDisplayed()
+        val title = compose.onNodeWithText("Launch file 2", useUnmergedTree = true)
+        assertEquals(all.getUnclippedBoundsInRoot().left, title.getUnclippedBoundsInRoot().left)
         compose.onNodeWithText("Launch file 3").assertDoesNotExist()
         val viewAll = compose.onNodeWithContentDescription("View all Artifacts")
         val actionBounds = viewAll.getUnclippedBoundsInRoot()
+        val resultsBounds = compose.onNodeWithTag("chat_search_results").getUnclippedBoundsInRoot()
+        assertEquals(4.dp, resultsBounds.right - actionBounds.right)
         assertTrue(actionBounds.bottom - actionBounds.top >= 48.dp)
         assertTrue(actionBounds.right - actionBounds.left >= 48.dp)
         fun assertDefaultActionTypography(label: String) {
@@ -675,7 +679,17 @@ class WorkspaceSearchScreenTest {
         val firstArtifactHeading = compose.onNode(hasText("Artifacts") and results)
         val firstHeadingBounds = firstArtifactHeading.getUnclippedBoundsInRoot()
         val resultsTop = compose.onNodeWithTag("chat_search_results").getUnclippedBoundsInRoot().top
-        assertEquals(14.dp, firstHeadingBounds.top - resultsTop)
+        val filterTouchBottom =
+            with(compose.density) {
+                compose
+                    .onNodeWithTag("search_type_All")
+                    .fetchSemanticsNode()
+                    .touchBoundsInRoot
+                    .bottom
+                    .toDp()
+            }
+        assertEquals(filterTouchBottom, resultsTop)
+        assertEquals(8.dp, firstHeadingBounds.top - resultsTop)
 
         compose.runOnIdle { chats = listOf(chat) }
         val firstChatHeading = compose.onNode(hasText("Chats") and results)
@@ -687,7 +701,12 @@ class WorkspaceSearchScreenTest {
         assertEquals(56.dp, chatRow.bottom - chatRow.top)
         assertEquals(16.dp, chatTitle.left - chatRow.left)
         assertEquals(chatTitle.left, firstChatHeading.getUnclippedBoundsInRoot().left)
-        assertEquals(26.dp, firstArtifactHeading.getUnclippedBoundsInRoot().top - chatRow.bottom)
+        assertEquals(
+            16.dp,
+            compose.onNodeWithTag("chat_search_results").getUnclippedBoundsInRoot().right -
+                firstChatHeading.getUnclippedBoundsInRoot().right,
+        )
+        assertEquals(12.dp, firstArtifactHeading.getUnclippedBoundsInRoot().top - chatRow.bottom)
         val artifact =
             compose.onNode(hasText("Launch brief") and hasClickAction()).getUnclippedBoundsInRoot()
         assertTrue(artifact.bottom - artifact.top >= 72.dp)
@@ -1222,7 +1241,7 @@ class WorkspaceSearchScreenTest {
 
         val label = compose.onNodeWithText("Temporarily unable to load").assertIsDisplayed()
         val fullLabelHeight = label.getUnclippedBoundsInRoot().let { it.bottom - it.top }
-        compose.runOnIdle { height = 180.dp }
+        compose.runOnIdle { height = 160.dp }
 
         val results = compose.onNodeWithTag("chat_search_results")
         val shortLabel = label.getUnclippedBoundsInRoot()

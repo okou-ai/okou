@@ -260,7 +260,7 @@ private fun SearchTypes(
         selectedType,
         Role.Tab,
         label = { stringResource(it.label) },
-        modifier = modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+        modifier = modifier.padding(horizontal = 16.dp),
         optionModifier = {
             Modifier.focusRequester(typeFocus.getValue(it)).testTag("search_type_${it.name}")
         },
@@ -745,7 +745,7 @@ private fun SearchResults(
             state = search.position,
             contentPadding =
                 if (showFailure && accessFailure == null) PaddingValues(horizontal = 16.dp)
-                else PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                else PaddingValues(bottom = 24.dp),
         ) {
             items(items, key = { it.key }, contentType = { it.isResult }) { row ->
                 when (row) {
@@ -851,7 +851,7 @@ private fun SearchResults(
                         }
                     }
                     if (showArtifactPageFailure) {
-                        ArtifactPageFailureNotice(Modifier.padding(horizontal = 12.dp))
+                        ArtifactPageFailureNotice(Modifier.padding(horizontal = 16.dp))
                     }
                 }
             }
@@ -889,7 +889,7 @@ private fun SearchResults(
                     } else {
                         SearchEmpty(
                             type,
-                            (viewportHeight - 28.dp).coerceAtLeast(0.dp),
+                            (viewportHeight - 24.dp).coerceAtLeast(0.dp),
                             onSelectType,
                         )
                     }
@@ -918,13 +918,17 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
         Modifier.fillMaxWidth()
             .padding(
                 start = 16.dp,
-                end = 16.dp,
-                top = if (group.separated) 16.dp else 0.dp,
+                end = if (group.more) 4.dp else 16.dp,
+                top = if (group.separated) 12.dp else 8.dp,
             ),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WorkspaceSearchGroupHeading(label, Modifier.weight(1f))
+        WorkspaceSearchGroupHeading(
+            label,
+            Modifier.weight(1f),
+            topPadding = 0.dp,
+        )
         if (group.more) {
             TextButton(
                 onClick = onMore,
@@ -1035,7 +1039,12 @@ private fun SearchEmpty(
                 }
             }
         }
-    ContentEmpty(type.emptyLabel, viewportHeight, action = recovery)
+    ContentEmpty(
+        type.emptyLabel,
+        viewportHeight,
+        modifier = Modifier.padding(horizontal = 16.dp),
+        action = recovery,
+    )
 }
 
 @get:StringRes

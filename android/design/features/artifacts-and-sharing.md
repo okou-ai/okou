@@ -6,8 +6,9 @@ Use the [shared directory](../shared/components.md#tool-directory-and-actions).
 Show authorized artifacts by local generation date, with Today, Yesterday,
 and Earlier groups, most recent first. Today and Yesterday rows show a
 time, older ones a date. Use only nonempty groups. Headers use 13/20sp
-supporting color aligned to content with 8dp above and 4dp before the
-first row. Name search uses one descending result list with date or
+supporting color aligned to content, with 0dp bottom padding before `ListItem`
+rows, 8dp top padding on the first heading, and 12dp above subsequent headings.
+Name search uses one descending result list with date or
 relative time. Clearing search restores date groups for the selected type.
 Show available thumbnails or type symbols in the same slot. Back restores
 query, category, position and source focus.

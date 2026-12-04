@@ -8,6 +8,7 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.WorkspaceToolDirectoryControls
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.chat.ChatSkeletonBlock
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -161,8 +163,9 @@ internal fun ArtifactCatalogList(
     val clearQuery = searchClearAction(searchFocus) { input.clearText() }
     val allFilterFocus = remember { FocusRequester() }
     val rowFocus = remember { FocusRequester() }
-    val rowStartPadding =
-        ListItemDefaults.ContentPadding.calculateStartPadding(LocalLayoutDirection.current)
+    val layoutDirection = LocalLayoutDirection.current
+    val rowStartPadding = ListItemDefaults.ContentPadding.calculateStartPadding(layoutDirection)
+    val rowEndPadding = ListItemDefaults.ContentPadding.calculateEndPadding(layoutDirection)
     val returnRow = returnRequest?.let { request ->
         request.refreshRow?.let { groups.returnRow(it.key, null) }
             ?: groups.returnRow(
@@ -199,13 +202,13 @@ internal fun ArtifactCatalogList(
             .testTag("artifact_catalog"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ArtifactToolbar(R.string.artifact_title, R.string.artifact_return_workspace, onClose)
-        Column(
-            Modifier.widthIn(max = 730.dp)
-                .fillMaxWidth()
-                .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        ArtifactToolbar(
+            R.string.artifact_title,
+            R.string.artifact_return_workspace,
+            onClose,
+            showDivider = false,
+        )
+        WorkspaceToolDirectoryControls(Modifier.widthIn(max = 730.dp)) {
             WorkspaceSearchInput(
                 state = input,
                 label = stringResource(R.string.artifact_search),
@@ -253,7 +256,7 @@ internal fun ArtifactCatalogList(
                         .align(Alignment.TopCenter)
                         .testTag("artifact_list"),
                 state = position,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                contentPadding = PaddingValues(bottom = 20.dp),
             ) {
                 if (showSkeleton) items(4) { ArtifactRowPlaceholder() }
                 if (page?.items?.isEmpty() == true && page.nextCursor == null) {
@@ -270,13 +273,13 @@ internal fun ArtifactCatalogList(
                         )
                     }
                 }
-                groups.forEach { (day, rows) ->
+                groups.entries.forEachIndexed { index, (day, rows) ->
                     if (day != ArtifactDay.Search) {
                         item(key = day.name) {
                             WorkspaceSearchGroupHeading(
                                 stringResource(day.label),
-                                Modifier.padding(start = rowStartPadding),
-                                topPadding = 8.dp,
+                                Modifier.padding(start = rowStartPadding, end = rowEndPadding),
+                                topPadding = if (index == 0) 8.dp else 12.dp,
                             )
                         }
                     }
@@ -403,6 +406,7 @@ internal fun ArtifactToolbar(
     onBack: () -> Unit,
     horizontalPadding: Dp = 12.dp,
     backFocus: FocusRequester? = null,
+    showDivider: Boolean = true,
 ) {
     val backModifier = backFocus?.let { Modifier.focusRequester(it) } ?: Modifier
     val minimum = with(LocalDensity.current) { maxOf(64.dp, 28.sp.toDp() + 16.dp) }
@@ -427,7 +431,9 @@ internal fun ArtifactToolbar(
             overflow = TextOverflow.Ellipsis,
         )
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    if (showDivider) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
 }
 
 @Composable
@@ -492,9 +498,7 @@ internal fun ArtifactRowPlaceholder(
     if (pageFailed) {
         // Reserve the same space after a failed page so the lower scroll bound stays stable.
         Box(bounds) {
-            ArtifactPageFailureNotice(
-                Modifier.padding(horizontal = if (chatResources) 0.dp else 16.dp),
-            )
+            ArtifactPageFailureNotice(Modifier.padding(horizontal = 16.dp))
         }
         return
     }
@@ -555,7 +559,12 @@ private fun ArtifactEmpty(
                 }
             }
         }
-    ContentEmpty(label, viewportHeight, action = recovery)
+    ContentEmpty(
+        label,
+        viewportHeight,
+        modifier = Modifier.padding(horizontal = 16.dp),
+        action = recovery,
+    )
 }
 
 @Composable

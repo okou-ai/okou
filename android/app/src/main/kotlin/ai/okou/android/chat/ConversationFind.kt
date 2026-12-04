@@ -11,16 +11,13 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.searchClearAction
 import ai.okou.android.workspaceSearchControlHeight
 import ai.okou.android.workspaceSearchFocusOutline
-import ai.okou.android.workspaceSearchTextStyle
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import ai.okou.android.workspaceSearchSecondaryStyle
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -28,11 +25,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -52,7 +49,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -61,15 +57,14 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
@@ -478,15 +473,13 @@ private fun HistoryBlock.isFindAttachment(): Boolean {
 internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit) {
     val cacheDirectory = LocalContext.current.cacheDir
     val colors = MaterialTheme.colorScheme
-    val titleStyle = workspaceSearchTextStyle().copy(fontSize = 16.sp, lineHeight = 24.sp)
-    val summaryStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 20.sp)
+    val summaryStyle = workspaceSearchSecondaryStyle()
     val label = stringResource(R.string.conversation_find)
     val keyboard = LocalSoftwareKeyboardController.current
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
-    val focusColor = colors.onSurface
-    val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    val rowShape = RoundedCornerShape(8.dp)
+    val activeShape = MaterialTheme.shapes.extraLarge
+    val rowShapes = ListItemDefaults.shapes(pressedShape = activeShape, focusedShape = activeShape)
     LaunchedEffect(visit, cacheDirectory) { visit.search(cacheDirectory) }
     LaunchedEffect(visit) {
         snapshotFlow { visit.input.committedSearchText() }
@@ -548,25 +541,27 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
         }
         if (results != null) {
             BoxWithConstraints(
-                Modifier.widthIn(max = 720.dp)
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 16.dp),
+                Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f),
             ) {
-                val viewport = maxHeight
-                LazyColumn(Modifier.fillMaxSize(), state = visit.position) {
+                val viewport = (maxHeight - 24.dp).coerceAtLeast(0.dp)
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = visit.position,
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                ) {
                     if (keyword.isNotEmpty() && results.isEmpty() && visit.hasLoadedMessages) {
                         item(key = "find_empty") {
                             ContentEmpty(
                                 R.string.conversation_find_no_match,
                                 viewport,
+                                modifier = Modifier.padding(horizontal = 16.dp),
                                 supportingText = R.string.conversation_find_loaded_scope,
                             )
                         }
                         return@LazyColumn
                     }
                     item {
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Column(Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp)) {
                             Text(
                                 when {
                                     keyword.isEmpty() && results.isEmpty() ->
@@ -594,33 +589,34 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                         }
                     }
                     items(results, key = { it.id }) { result ->
-                        var rowFocused by remember { mutableStateOf(false) }
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .clip(rowShape)
-                                .then(
-                                    if (rowFocused && keyboardMode)
-                                        Modifier.border(2.dp, focusColor, rowShape)
-                                    else Modifier,
-                                )
-                                .onFocusChanged { rowFocused = it.isFocused }
-                                .then(
-                                    if (visit.focusedResult == result.id)
-                                        Modifier.focusProperties { canFocus = true }
-                                    else Modifier,
-                                )
-                                .then(
-                                    if (returnRow == result.id) Modifier.focusRequester(resultFocus)
-                                    else Modifier,
-                                )
-                                .clickable(role = Role.Button) {
-                                    keyboard?.hide()
-                                    visit.open(result)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement =
-                                Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                        ListItem(
+                            onClick = {
+                                keyboard?.hide()
+                                visit.open(result)
+                            },
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .then(
+                                        if (returnRow == result.id)
+                                            Modifier.focusRequester(resultFocus)
+                                        else Modifier,
+                                    )
+                                    .then(
+                                        if (
+                                            visit.focusedResult == result.id ||
+                                                returnRow == result.id
+                                        )
+                                            Modifier.focusProperties { canFocus = true }
+                                        else Modifier,
+                                    )
+                                    .workspaceSearchFocusOutline(rowShapes.focusedShape)
+                                    .semantics { role = Role.Button },
+                            shapes = rowShapes,
+                            supportingContent =
+                                if (keyword.isEmpty()) null
+                                else {
+                                    { FindExcerpt(result) }
+                                },
                         ) {
                             if (keyword.isEmpty()) {
                                 Text(
@@ -633,7 +629,6 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                                     },
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                    style = titleStyle,
                                 )
                             } else {
                                 Text(
@@ -642,9 +637,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                                             R.string.conversation_find_you
                                         else R.string.app_name,
                                     ),
-                                    style = titleStyle,
                                 )
-                                FindExcerpt(result, summaryStyle)
                             }
                         }
                     }
@@ -655,7 +648,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
 }
 
 @Composable
-private fun FindExcerpt(result: FindResult, style: TextStyle) {
+private fun FindExcerpt(result: FindResult) {
     val colors = MaterialTheme.colorScheme
     val windowSize = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
@@ -675,8 +668,6 @@ private fun FindExcerpt(result: FindResult, style: TextStyle) {
         snippet,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        style = style,
-        color = colors.onSurfaceVariant,
         onTextLayout = { layout ->
             if (
                 !startAtMatch &&

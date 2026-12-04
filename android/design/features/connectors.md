@@ -5,15 +5,22 @@
 Show built-in connectors available in the active workspace. A catalog
 row represents a service, with accounts managed inside service detail.
 Use phone list-to-detail navigation and two-pane browsing on wide
-windows. Preserve query, tab, selection and scroll when returning.
+windows. Returning to the directory preserves its query, scope, category,
+and scroll position. Restore keyboard focus to the originating row when available.
 Use the [shared tool directory](../shared/components.md#tool-directory-and-actions)
 and [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
 
-Use Material 3 `PrimaryTabRow`, in order `Discover` and `Connected`, with
-equal width and the shared primary-tab style. Leave 8dp to search and
-8dp between search and the category `IconButton`. Use 24dp icon in a
-48 × 48dp target and the shared anchored menu. Keep query and category
-across tabs. Announce active selection.
+Place the full-width search field first, within the shared 730dp directory
+width cap. Below it, use the shared `FilterChip` strip with `Discover` and
+`Connected` in that order. Put the category filter at the trailing edge of the
+strip, with an 8dp gap and a 12dp end inset so its 40dp state circle aligns
+with the search field's 16dp end inset. Use a Material 3 `IconButton` with a
+24dp icon in a 48 × 48dp target, `SecondaryContainer` / `OnSecondaryContainer`
+when a category is active, and the shared anchored menu. Keep query and service
+category when switching scope. At large text sizes, scroll the scope options
+independently of the category button. A directional key toward the other scope
+selects and reveals it. From `Connected`, moving toward the trailing edge
+focuses the category button and keeps the current scope.
 
 - Discover starts with Web's cross-category curated `Recommended` order,
   filtering to workspace-available services. Use the 13/20sp supporting
@@ -149,6 +156,10 @@ caret and keyboard.
 - Verify Recommended, keyword and category, Connected with an expired
   account, and clear on both widths and both themes. Load or fail the
   leading brand art and check stable title and row geometry.
+- At 320dp and 200% font scale, use the direction keys to move from Discover
+  to Connected, to the category button and back. Each focused scope label
+  stays fully visible. Moving between Connected and the category button
+  preserves the selected scope.
 - Connect with browser, device code, and protected code input.
   Verify current attempt receipt, expiry and cancellation. Reauthorize,
   change defaults, rename and disconnect, including an unknown result

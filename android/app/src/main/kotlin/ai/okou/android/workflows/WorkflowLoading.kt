@@ -28,9 +28,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun WorkflowDirectorySkeleton(modifier: Modifier) {
+internal fun WorkflowDirectorySkeleton() {
     val typography = MaterialTheme.typography
-    Column(modifier.workflowLoading()) {
+    Column(Modifier.workflowLoading()) {
         repeat(5) {
             WorkspaceToolDirectoryRowSkeleton(
                 Modifier.heightIn(min = 88.dp),

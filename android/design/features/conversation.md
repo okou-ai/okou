@@ -648,11 +648,12 @@ and input focus. To search earlier messages, first page in the chat
 and reopen Find. Cross-chat messages use workspace search.
 
 Use the [shared search](../shared/components.md#search-bars-and-filters)
-and Back area, with 720dp content cap and 16dp results inset. Results
-scroll under the fixed field and accommodate IME. Use 13/20sp weight
-600 supporting group heading, default row typography and max two
-lines for result excerpt or turn title. Bold matched text. Expose
-full content. Use full page on phone and detail pane on wide.
+and Back area, with 720dp content cap. Results fill the pane and use native
+Material 3 `ListItem` rows with 16dp side insets, scrolling under the fixed
+field and accommodating IME. Use 13/20sp weight 600 supporting group heading
+aligned at 16dp, default row typography and max two lines for result excerpt
+or turn title. Bold matched text. Expose full content. Use full page on phone
+and detail pane on wide.
 
 Open a hit at its highlighted block, expanding its turn if needed.
 Back first restores results, query and row focus, and then returns to
@@ -662,6 +663,8 @@ For a missing hit keep current position and show `This message is unavailable.`.
 Background sync retains the search snapshot and focus for the visit.
 
 ## Conversation resources
+
+Align section headings with the leading icon slot of resource rows at 16dp.
 
 More opens Conversation Resources in the same pane. Artifacts first
 lists permitted results newest-first, including earlier unloaded
@@ -683,9 +686,9 @@ Dismiss the displayed notice when the list leaves. Announce a still-current
 failure that arrives while covered when the list returns. Keep first-read
 failures and access-loss feedback in their own sections.
 
-Use up to 768dp width, 16dp sides, 13/20sp headings and 16dp group
-spacing. Use shared Material 3 `ListItem` with a 40dp leading area
-and 24dp end icon. Use 16/24sp title and 14/20sp supporting text.
+Use up to 768dp width, 13/20sp headings with 12dp top spacing on initial and
+subsequent groups, and shared Material 3 `ListItem` rows that own their 16dp
+side insets, with a 40dp leading area and 24dp end icon. Use 16/24sp title and 14/20sp supporting text.
 Open the resource with its own permitted action. Back restores item
 focus and scrolling, then the original conversation anchor. Closing an
 artifact preview returns to the artifact that opened it, including after
