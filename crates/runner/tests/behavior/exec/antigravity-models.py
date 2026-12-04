@@ -109,6 +109,7 @@ class AcpClient:
                     update = notification["update"]
                     if update["sessionUpdate"] in (
                         "agent_message_chunk",
+                        "tool_call",
                         "tool_call_update",
                     ):
                         updates.append(update)
@@ -303,6 +304,7 @@ async def check_models(server, endpoint):
 
 
 async def check_executor_failures(server, endpoint):
+    notice_prefix = "\n⚠ agent executor error: "
     context_error = {
         "error": {
             "code": 400,
@@ -311,8 +313,16 @@ async def check_executor_failures(server, endpoint):
         }
     }
     for status, failure, expected in (
-        (200, "MAX_TOKENS", "exceeded the output token limit"),
-        (200, "SAFETY", "blocked by content safety filters"),
+        (
+            200,
+            "MAX_TOKENS",
+            "A response attempt was discarded because its combined reasoning and output exceeded the output token limit",
+        ),
+        (
+            200,
+            "SAFETY",
+            "A response attempt was blocked by content safety filters",
+        ),
         (400, context_error, "Error 400, Message: The input token count"),
     ):
         server.prompt_failure = (status, failure)
@@ -324,10 +334,13 @@ async def check_executor_failures(server, endpoint):
         final = updates[-1]
         assert final["sessionUpdate"] == "agent_message_chunk", (failure, updates)
         warning = final["content"]["text"]
+        detail = warning.removeprefix(notice_prefix).removeprefix(
+            "generating and executing: "
+        )
         assert (
-            warning.startswith("\n⚠ agent executor error: ")
+            warning.startswith(notice_prefix)
             and warning.endswith("\n")
-            and expected in warning
+            and detail.startswith(expected)
         ), (failure, warning)
     server.prompt_failure = None
 
