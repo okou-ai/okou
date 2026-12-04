@@ -8,7 +8,7 @@ public enum ModelHTTPFixtures {
     {"selectedModel":"codex-model","serviceTier":null,"modelSettings":{"codex-model":{"effort":"ultra"},"claude-model":{"effort":"extra"}},"selectedImageModel":null,"updatedAt":null}
     """
   public static let features = """
-    {"effectiveSwitches":{"subscriptionLinkingEntry":true,"_codexExecution":false}}
+    {"enabled":["subscriptionLinkingEntry"]}
     """
   public static let models = """
     {"models":[
@@ -37,7 +37,7 @@ public enum ModelHTTPFixtures {
     case "/api/user-model-preference": ChatHTTPResponse(body: preference)
     case "/api/run-models": ChatHTTPResponse(body: models)
     case "/api/model-catalog": ChatHTTPResponse(body: catalog)
-    case "/api/feature-switches": ChatHTTPResponse(body: features)
+    case "/api/feature-switches/enabled": ChatHTTPResponse(body: features)
     case "/api/me/3rd-party-subscriptions": ChatHTTPResponse(body: subscriptions)
     case "/api/chat-threads/\(threadID)/metadata": ChatHTTPResponse(body: metadata)
     default: nil

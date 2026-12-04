@@ -23,7 +23,6 @@ export interface FeatureSwitch {
   readonly description: string;
   readonly enabled: boolean;
   readonly enabledUserHashes?: readonly string[];
-  readonly enabledEmailHashes?: readonly string[];
   readonly enabledOrgIdHashes?: readonly string[];
   /** Keep opt-in overrides within the configured rollout audience. */
   readonly restrictOverridesToAudience?: boolean;
@@ -42,7 +41,6 @@ export type FeatureSwitchRolloutStage =
 
 export interface FeatureSwitchContext {
   readonly userId?: string;
-  readonly email?: string;
   readonly orgId?: string;
   readonly overrides?: Partial<Record<FeatureSwitchKey, boolean>>;
 }
@@ -246,7 +244,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Add Quick actions to the composer's add menu, slash menu and capability tray, for ready-made actions from connected tools.",
     enabled: false,
     enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
-    enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
   },
   [FeatureSwitchKey.FreeImageQuota]: {
     maintainer: "bingjie@okou.ai",
@@ -398,15 +395,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
 
 interface ResolvedHashes {
   readonly userHash?: string;
-  readonly emailHash?: string;
   readonly orgIdHash?: string;
 }
 
 function evaluateSwitch(fs: FeatureSwitch, hashes: ResolvedHashes): boolean {
   if (fs.enabled) return true;
   if (hashes.userHash && fs.enabledUserHashes?.includes(hashes.userHash))
-    return true;
-  if (hashes.emailHash && fs.enabledEmailHashes?.includes(hashes.emailHash))
     return true;
   if (hashes.orgIdHash && fs.enabledOrgIdHashes?.includes(hashes.orgIdHash))
     return true;
@@ -436,34 +430,9 @@ export function isFeatureSwitchAvailable(
     !feature.restrictOverridesToAudience ||
     evaluateSwitch(feature, {
       userHash: ctx.userId ? fnv1a(ctx.userId) : undefined,
-      emailHash: ctx.email ? fnv1a(ctx.email.toLowerCase()) : undefined,
       orgIdHash: ctx.orgId ? fnv1a(ctx.orgId) : undefined,
     })
   );
-}
-
-/**
- * Return defaults enabled by the supplied email identity alone.
- *
- * The API feature-switch response cannot evaluate email allowlists because its
- * auth context contains only user and organization IDs. Platform reapplies
- * these defaults after the server's effective map, before stored overrides.
- */
-export function getEmailEnabledFeatureStates(
-  email?: string,
-): Partial<Record<FeatureSwitchKey, true>> {
-  const result: Partial<Record<FeatureSwitchKey, true>> = {};
-  if (!email) {
-    return result;
-  }
-
-  const emailHash = fnv1a(email.toLowerCase());
-  for (const key of Object.values(FeatureSwitchKey)) {
-    if (FEATURE_SWITCHES[key].enabledEmailHashes?.includes(emailHash)) {
-      result[key] = true;
-    }
-  }
-  return result;
 }
 
 /**
@@ -482,13 +451,6 @@ export function getAllFeatureStates(
         return s.enabledUserHashes?.length;
       })
         ? fnv1a(ctx.userId)
-        : undefined,
-    emailHash:
-      ctx?.email &&
-      switches.some((s) => {
-        return s.enabledEmailHashes?.length;
-      })
-        ? fnv1a(ctx.email.toLowerCase())
         : undefined,
     orgIdHash:
       ctx?.orgId &&
@@ -585,11 +547,11 @@ export function filterFeatureSwitchOverrides(
 /**
  * Check if a feature is enabled for the given context.
  *
- * `ctx` is required so callers must pass identity (userId/orgId/email) or an
+ * `ctx` is required so callers must pass identity (userId/orgId) or an
  * explicit `{}`. A switch gated by `enabledUserHashes` / `enabledOrgIdHashes`
  * silently returns `false` when ctx omits identity, which has caused bugs.
- * Client-side callers should usually read the platform `featureSwitches$` signal
- * instead — it also merges DB overrides on top of identity context.
+ * Client-side callers should read the platform `featureSwitches$` signal
+ * instead — it reads the server-evaluated enabled keys.
  */
 export function isFeatureEnabled(
   key: FeatureSwitchKey,
@@ -609,12 +571,6 @@ export function isFeatureEnabled(
   }
   if (ctx.userId && featureSwitch.enabledUserHashes?.length) {
     if (featureSwitch.enabledUserHashes.includes(fnv1a(ctx.userId)))
-      return true;
-  }
-  if (ctx.email && featureSwitch.enabledEmailHashes?.length) {
-    if (
-      featureSwitch.enabledEmailHashes.includes(fnv1a(ctx.email.toLowerCase()))
-    )
       return true;
   }
   if (ctx.orgId && featureSwitch.enabledOrgIdHashes?.length) {

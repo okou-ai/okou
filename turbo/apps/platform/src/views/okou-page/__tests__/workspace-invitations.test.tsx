@@ -81,12 +81,12 @@ test("clerk-user-003 An invitation waiting through sign-in belongs to the first 
   const sdk = context.mocks.clerk();
   const request = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  context.mocks.api(featureSwitchesContract.get, async ({ respond }) => {
+  context.mocks.api(featureSwitchesContract.enabled, async ({ respond }) => {
     if (!request.settled()) {
       request.resolve();
     }
     await release.promise;
-    return respond(200, { switches: {}, effectiveSwitches: {} });
+    return respond(200, { enabled: [] });
   });
   const query = new URLSearchParams({
     __clerk_status: "complete",

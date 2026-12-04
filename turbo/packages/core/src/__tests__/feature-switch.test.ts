@@ -83,7 +83,6 @@ describe("isFeatureEnabled", () => {
       {},
       {
         userId: "another-user",
-        email: "bingjie@okou.ai",
         orgId: "external-org",
       },
     ]) {
@@ -204,10 +203,7 @@ describe("isFeatureEnabled", () => {
   ])(
     "ignores %s overrides outside staff workspaces, including stale opt-ins",
     (key) => {
-      for (const identity of [
-        {},
-        { orgId: "external-org", email: "lancy@okou.ai" },
-      ]) {
+      for (const identity of [{}, { orgId: "external-org" }]) {
         const context = { ...identity, overrides: { [key]: true } };
         expect(isFeatureSwitchAvailable(key, context)).toBe(false);
         expect(isFeatureEnabled(key, context)).toBe(false);
@@ -223,7 +219,6 @@ describe("isFeatureEnabled", () => {
       {},
       { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
       { userId: "external-user", orgId: "external-org" },
-      { email: "liangyou@okou.ai", orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
     ]) {
       expect(getAllFeatureStates(context)[key]).toBe(false);
       for (const enabled of [true, false]) {

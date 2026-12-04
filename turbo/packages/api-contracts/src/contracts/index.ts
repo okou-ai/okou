@@ -667,9 +667,17 @@ export {
   type UserLocale,
 } from "./user-preferences";
 export {
+  enabledFeatureSwitchesResponseSchema,
   featureSwitchesResponseSchema,
+  featureSwitchRolloutStageSchema,
+  labFeatureSwitchItemSchema,
+  labFeatureSwitchesResponseSchema,
   updateFeatureSwitchesRequestSchema,
+  type EnabledFeatureSwitchesResponse,
   type FeatureSwitchesResponse,
+  type FeatureSwitchRolloutStageContract,
+  type LabFeatureSwitchItem,
+  type LabFeatureSwitchesResponse,
   type UpdateFeatureSwitchesRequest,
 } from "./feature-switches";
 export {

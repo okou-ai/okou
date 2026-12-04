@@ -13512,6 +13512,11 @@ data class FeatureSwitches(
 )
 
 @Serializable
+data class EnabledFeatureSwitches(
+    val `enabled`: List<String>,
+)
+
+@Serializable
 enum class MorningBriefPreferenceStatus {
     @SerialName("preparing") PREPARING,
     @SerialName("enabled") ENABLED,

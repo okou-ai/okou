@@ -143,7 +143,7 @@ public struct ChatModelConfiguration: Sendable {
     return updated
   }
   public var canLinkSubscriptions: Bool {
-    SidebarFeatureSwitches(effectiveSwitches: switches).canLinkSubscriptions
+    switches["subscriptionLinkingEntry"] == true
   }
   public var models: [AvailableRunModels.Model] {
     available.models.sorted {
@@ -229,7 +229,7 @@ public struct ChatModelService: Sendable {
     try await client.request("/api/run-models")
   }
   public func featureSwitches() async throws -> SidebarFeatureSwitches {
-    try await client.request("/api/feature-switches")
+    try await client.request("/api/feature-switches/enabled")
   }
 
   public func load() async throws -> ChatModelConfiguration {

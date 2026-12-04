@@ -14,7 +14,7 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
     let refresh = ModelResponseGate()
     let began = expectation(description: "The reopened workspace requested fresh switches")
     let fixture = ChatHTTPFixture { request in
-      guard request.url?.path == "/api/feature-switches" else {
+      guard request.url?.path == "/api/feature-switches/enabled" else {
         return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
       }
       let read = reads.withLock {
@@ -24,11 +24,11 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
       switch read {
       case 1:
         return ChatHTTPResponse(
-          body: #"{"effectiveSwitches":{"followupPlaceholder":true,"composerVoiceMessages":true}}"#)
+          body: #"{"enabled":["followupPlaceholder","composerVoiceMessages"]}"#)
       case 2:
         began.fulfill()
         await refresh.wait()
-        return ChatHTTPResponse(body: #"{"effectiveSwitches":{}}"#)
+        return ChatHTTPResponse(body: #"{"enabled":[]}"#)
       default:
         throw URLError(.notConnectedToInternet)
       }

@@ -41,10 +41,9 @@ afterEach(() => {
 
 function mockRemoteDeviceSwitch(enabled: boolean) {
   server.use(
-    http.get("http://localhost:3000/api/feature-switches", () => {
+    http.get("http://localhost:3000/api/feature-switches/enabled", () => {
       return HttpResponse.json({
-        switches: {},
-        effectiveSwitches: { remoteDevices: enabled },
+        enabled: enabled ? ["remoteDevices"] : [],
       });
     }),
   );

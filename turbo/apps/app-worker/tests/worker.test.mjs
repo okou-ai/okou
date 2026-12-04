@@ -1405,7 +1405,7 @@ const prefetchWorker = workerModule.createWorker(
         },
       };
     }
-    if (url.pathname === "/api/feature-switches") {
+    if (url.pathname === "/api/feature-switches/enabled") {
       return {
         ok: true,
         json() {
@@ -1433,7 +1433,7 @@ assert.deepEqual(
     })
     .sort(),
   [
-    "/api/feature-switches",
+    "/api/feature-switches/enabled",
     "/api/feed/summary?creditExpiry=1",
     "/api/onboarding/status",
     "/api/org",
@@ -1477,11 +1477,10 @@ assert.equal(orgChunk.done, false);
 const orgHtml = prefetchedDecoder.decode(orgChunk.value, { stream: true });
 assert.deepEqual(prefetchedApiPaths(orgHtml), ["/api/org"]);
 assert.deepEqual(prefetchedApiJson(orgHtml, "/api/org"), prefetchedOrg);
-assert.doesNotMatch(orgHtml, /api%2Ffeature-switches/u);
+assert.doesNotMatch(orgHtml, /api%2Ffeature-switches%2Fenabled/u);
 
 featureSwitchesBody.resolve({
-  switches: { escaped: escapedScript },
-  effectiveSwitches: {},
+  enabled: [escapedScript],
 });
 const featureSwitchesChunk = await prefetchedReader.read();
 assert.equal(featureSwitchesChunk.done, false);
@@ -1490,13 +1489,12 @@ const featureSwitchesHtml = prefetchedDecoder.decode(
   { stream: true },
 );
 assert.deepEqual(prefetchedApiPaths(featureSwitchesHtml), [
-  "/api/feature-switches",
+  "/api/feature-switches/enabled",
 ]);
 assert.deepEqual(
-  prefetchedApiJson(featureSwitchesHtml, "/api/feature-switches"),
+  prefetchedApiJson(featureSwitchesHtml, "/api/feature-switches/enabled"),
   {
-    switches: { escaped: escapedScript },
-    effectiveSwitches: {},
+    enabled: [escapedScript],
   },
 );
 
@@ -1513,7 +1511,7 @@ const prefetchedHtml = `${prefixHtml}${orgHtml}${featureSwitchesHtml}${suffixHtm
 assert.match(suffixHtml, /<\/body>/u);
 assert.deepEqual(prefetchedApiPaths(prefetchedHtml), [
   "/api/org",
-  "/api/feature-switches",
+  "/api/feature-switches/enabled",
 ]);
 assert.doesNotMatch(prefetchedHtml, /api%2Fmember%2Fpreferences/u);
 assert.doesNotMatch(prefetchedHtml, /<script>alert\(1\)<\/script>/u);
@@ -1538,10 +1536,8 @@ const timedOutPrefetch = await responseSnapshot(
     }),
     (input, init) => {
       const path = new URL(input).pathname;
-      if (path === "/api/feature-switches") {
-        return Promise.resolve(
-          Response.json({ switches: {}, effectiveSwitches: {} }),
-        );
+      if (path === "/api/feature-switches/enabled") {
+        return Promise.resolve(Response.json({ enabled: [] }));
       }
       if (path === "/api/feed/summary") {
         return Promise.resolve(
@@ -1567,7 +1563,7 @@ const timedOutPrefetch = await responseSnapshot(
 );
 assert.match(timedOutPrefetch.body, /id="app-bootstrap-skeleton"/u);
 assert.deepEqual(prefetchedApiPaths(timedOutPrefetch.body).sort(), [
-  "/api/feature-switches",
+  "/api/feature-switches/enabled",
   "/api/feed/summary?creditExpiry=1",
 ]);
 assert.deepEqual(
@@ -1578,8 +1574,8 @@ assert.deepEqual(
   },
 );
 assert.deepEqual(
-  prefetchedApiJson(timedOutPrefetch.body, "/api/feature-switches"),
-  { switches: {}, effectiveSwitches: {} },
+  prefetchedApiJson(timedOutPrefetch.body, "/api/feature-switches/enabled"),
+  { enabled: [] },
 );
 assert.doesNotMatch(timedOutPrefetch.body, /api%2Forg/u);
 assert.doesNotMatch(timedOutPrefetch.body, /api%2Fmember%2Fpreferences/u);

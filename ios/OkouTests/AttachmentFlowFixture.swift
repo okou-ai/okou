@@ -175,7 +175,7 @@ final class AttachmentFlowFixture: Sendable {
         body:
           #"{"computerUseHosts":[],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":false,"sshHosts":[],"vncHosts":[]}"#
       )
-    case "/api/feature-switches": return ChatHTTPResponse(body: #"{"effectiveSwitches":{}}"#)
+    case "/api/feature-switches/enabled": return ChatHTTPResponse(body: #"{"enabled":[]}"#)
     case "/api/user-model-preference": return ChatHTTPResponse(body: "{}")
     case "/api/run-models", "/api/model-catalog":
       return ChatHTTPResponse(body: "{\"models\":[],\"routes\":[]}")
