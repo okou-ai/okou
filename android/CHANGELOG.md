@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.88.0](https://github.com/okou-ai/okou/compare/android-v0.87.3...android-v0.88.0) (2026-12-04)
+
+
+### Features
+
+* filter artifact library by project ([#54249](https://github.com/okou-ai/okou/issues/54249)) ([3e88e07](https://github.com/okou-ai/okou/commit/3e88e07e75cb93a99ec79dcca5eb5b561e5f6972))
+
+
+### Performance Improvements
+
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+
 ## [0.87.3](https://github.com/okou-ai/okou/compare/android-v0.87.2...android-v0.87.3) (2026-12-04)
 
 

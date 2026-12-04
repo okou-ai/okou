@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.3](https://github.com/okou-ai/okou/compare/ios-v0.87.2...ios-v0.87.3) (2026-12-04)
+
+
+### Performance Improvements
+
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+
 ## [0.87.2](https://github.com/okou-ai/okou/compare/ios-v0.87.1...ios-v0.87.2) (2026-12-04)
 
 
