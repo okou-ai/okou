@@ -275,13 +275,6 @@ function GuideContents({
           ·
         </span>
         <span>{edition.content.title}</span>
-        {snapshot.preview && (
-          <span className="text-muted-foreground">
-            {t(($) => {
-              return $.featureGuide.preview;
-            })}
-          </span>
-        )}
       </div>
       <DialogBody
         key={`${edition.id}:${activeItem.featureId}`}
@@ -291,18 +284,6 @@ function GuideContents({
         {activeItem.action ? (
           <Link
             pathname={FEATURE_GUIDE_ACTION_ROUTES[activeItem.action.type]}
-            options={
-              snapshot.preview
-                ? {
-                    searchParams: new URLSearchParams({
-                      featureGuidePreview: "1",
-                      ...(snapshot.previewEdition
-                        ? { featureGuideEdition: snapshot.previewEdition }
-                        : {}),
-                    }),
-                  }
-                : undefined
-            }
             className="inline-flex min-h-8 w-fit items-center gap-1 text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
             onClick={(event) => {
               if (shouldHandleLinkClick(event)) {
@@ -351,8 +332,7 @@ export function FeatureGuideDialog() {
   const alreadyDismissed =
     snapshot &&
     dismissed?.owner === owner &&
-    dismissed.editionId === snapshot.edition.id &&
-    dismissed.preview === snapshot.preview;
+    dismissed.editionId === snapshot.edition.id;
   const open = Boolean(snapshot && ready && !alreadyDismissed);
   const close = () => {
     if (!snapshot) {

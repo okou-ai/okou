@@ -54,42 +54,6 @@ import {
   forYouCovers,
 } from "../../lib/for-you-artwork.ts";
 
-// The header sits on the cover. Its scrim washes the cover's own colors behind
-// the title, subtitle and progress, then eases out past the header's bottom
-// edge so no band edge shows.
-const HEADER_SCRIM_MASK = `linear-gradient(${[
-  [0.85, 0],
-  [0.85, 45],
-  [0.7, 55],
-  [0.52, 63],
-  [0.35, 71],
-  [0.2, 79],
-  [0.08, 87],
-  [0.02, 94],
-  [0, 100],
-]
-  .map(([alpha, stop]) => {
-    return `rgb(0 0 0 / ${String(alpha)}) ${String(stop)}%`;
-  })
-  .join(", ")})`;
-
-interface ForYouHeaderColors {
-  readonly tone: "light" | "dark";
-  readonly tint: readonly [string, string, string];
-  readonly bar: readonly [string, string];
-}
-
-function headerScrim({ tint: [left, middle, right] }: ForYouHeaderColors) {
-  return {
-    backgroundImage: `linear-gradient(to right, rgb(${left}) 15%, rgb(${middle}) 50%, rgb(${right}) 85%)`,
-    maskImage: HEADER_SCRIM_MASK,
-  } satisfies CSSProperties;
-}
-
-function headerInk({ tone }: ForYouHeaderColors) {
-  return tone === "dark" ? "255 255 255" : "36 36 36";
-}
-
 const STACK_LAYERS = [
   "z-3 translate-y-2 scale-x-[0.98] shadow-[0_1px_2px_rgb(37_33_33/0.05),0_4px_8px_rgb(37_33_33/0.035)]",
   "z-2 translate-y-4 scale-x-[0.96] shadow-[0_1px_2px_rgb(37_33_33/0.05),0_4px_8px_rgb(37_33_33/0.035)]",
@@ -340,35 +304,10 @@ function ForYouCover() {
   );
 }
 
-// Compact and wide layouts show different parts of the artwork behind the
-// header, so each gets its own scrim colors.
-function ForYouHeaderScrim({
-  cover,
-}: {
-  readonly cover: (typeof forYouCovers)[number];
-}) {
-  return (
-    <>
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-27 @min-[56rem]/for-you:hidden"
-        style={headerScrim(cover.header.compact)}
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 hidden h-27 @min-[56rem]/for-you:block"
-        style={headerScrim(cover.header.wide)}
-      />
-    </>
-  );
-}
-
-// The header follows the cover, not the color scheme: its ink is fixed rather
-// than a theme token, which would flip in dark mode.
-function headerInkVars(cover: (typeof forYouCovers)[number]): CSSProperties {
+function headerProgressVars(
+  cover: (typeof forYouCovers)[number],
+): CSSProperties {
   return {
-    "--for-you-ink-wide": headerInk(cover.header.wide),
-    "--for-you-ink-compact": headerInk(cover.header.compact),
     "--for-you-bar-wide": cover.header.wide.bar[0],
     "--for-you-bar-compact": cover.header.compact.bar[0],
     "--for-you-track-wide": cover.header.wide.bar[1],
@@ -440,17 +379,19 @@ function ForYouHeader({
   }
   return (
     <header
-      style={headerInkVars(cover)}
-      className="absolute inset-x-0 top-0 z-10 grid h-14 grid-flow-col grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 px-4 sm:h-15 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-8 sm:px-8 [--for-you-bar:var(--for-you-bar-compact)] [--for-you-ink:var(--for-you-ink-compact)] [--for-you-track:var(--for-you-track-compact)] @min-[56rem]/for-you:[--for-you-bar:var(--for-you-bar-wide)] @min-[56rem]/for-you:[--for-you-ink:var(--for-you-ink-wide)] @min-[56rem]/for-you:[--for-you-track:var(--for-you-track-wide)]"
+      style={headerProgressVars(cover)}
+      className={cn(
+        cover.header.inkClassName,
+        "absolute inset-x-0 top-0 z-10 grid h-14 grid-flow-col grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 px-4 sm:h-15 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-8 sm:px-8 [--for-you-bar:var(--for-you-bar-compact)] [--for-you-track:var(--for-you-track-compact)] @min-[56rem]/for-you:[--for-you-bar:var(--for-you-bar-wide)] @min-[56rem]/for-you:[--for-you-track:var(--for-you-track-wide)]",
+      )}
     >
-      <ForYouHeaderScrim cover={cover} />
       <div className="min-w-0">
-        <h1 className="text-base font-semibold text-[rgb(var(--for-you-ink)/0.9)] sm:text-lg">
+        <h1 className="text-base font-semibold text-[rgb(var(--for-you-ink))] sm:text-lg">
           {t(($) => {
             return $.chat.agentSuggestions.forYou.title;
           })}
         </h1>
-        <p className="mt-0.5 truncate text-xs text-[rgb(var(--for-you-ink)/0.85)]">
+        <p className="mt-0.5 truncate text-xs text-[rgb(var(--for-you-ink))]">
           {t(($) => {
             return $.chat.agentSuggestions.forYou.subtitle;
           })}
@@ -466,10 +407,8 @@ function ForYouHeader({
           />
         )}
         {position >= 0 && (
-          <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-[rgb(var(--for-you-ink)/0.85)]">
-            <span className="text-[rgb(var(--for-you-ink)/0.9)]">
-              {position + 1}
-            </span>
+          <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-[rgb(var(--for-you-ink))]">
+            <span>{position + 1}</span>
             <span
               aria-hidden
               className="mx-1 text-[rgb(var(--for-you-ink)/0.35)]"

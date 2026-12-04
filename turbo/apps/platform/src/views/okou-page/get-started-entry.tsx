@@ -1,13 +1,6 @@
 import type { GetStartedQuestKey } from "@okouai/api-contracts/contracts/get-started";
-import type { AgentPhoneLinkCodeResponse } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import type { ReactNode } from "react";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useLoadable,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
@@ -55,7 +48,6 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import {
-  agentPhoneLinkStatus$,
   createAgentPhoneLinkCode$,
   setAgentPhoneConnectDialogOpen$,
 } from "../../signals/okou-page/agentphone.ts";
@@ -788,9 +780,9 @@ function GetStartedMenu() {
         />
       </DropdownMenu>
       <GetStartedQuestIntroDialog onInvite={handoffs.invite} />
-      {/* The link is only read where the quest is offered. */}
+      {/* The link is only read when the quest dialog opens. */}
       {imessageQuest && (
-        <ImessageQuestDialog
+        <AgentPhoneConnectDialog
           connectionCode={
             connectionCodeLoadable.state === "hasData"
               ? connectionCodeLoadable.data
@@ -800,23 +792,5 @@ function GetStartedMenu() {
         />
       )}
     </>
-  );
-}
-
-/** The phone connect dialog every other entry point opens, fed the same way. */
-function ImessageQuestDialog({
-  connectionCode,
-  connectionCodeFailed,
-}: {
-  readonly connectionCode: AgentPhoneLinkCodeResponse | null;
-  readonly connectionCodeFailed: boolean;
-}) {
-  const status = useLastResolved(agentPhoneLinkStatus$);
-  return (
-    <AgentPhoneConnectDialog
-      phoneNumber={status?.agentPhoneNumber ?? null}
-      connectionCode={connectionCode}
-      connectionCodeFailed={connectionCodeFailed}
-    />
   );
 }

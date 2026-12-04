@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.913.0](https://github.com/okou-ai/okou/compare/core-v8.912.1...core-v8.913.0) (2026-12-04)
+
+
+### Features
+
+* **app:** add an image model picker to the composer ([#54194](https://github.com/okou-ai/okou/issues/54194)) ([c718469](https://github.com/okou-ai/okou/commit/c7184699b00a80e8c968d5da910b8ced8ca2a270))
+* **core:** roll out follow-up placeholder to all users ([#54199](https://github.com/okou-ai/okou/issues/54199)) ([92cdb23](https://github.com/okou-ai/okou/commit/92cdb23aa567917f4e4e0c14b5465877c654e480))
+* **platform:** lay out built-in tools as two-column cards ([#54187](https://github.com/okou-ai/okou/issues/54187)) ([5b6b9e9](https://github.com/okou-ai/okou/commit/5b6b9e9daa33dad25688d71ce5b6d1bd3fdd1b18))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.3
+
 ## [8.912.1](https://github.com/okou-ai/okou/compare/core-v8.912.0...core-v8.912.1) (2026-12-04)
 
 
