@@ -29,6 +29,8 @@ export function orgPlanEntitlementColumns() {
     workflowWebhookTriggerAllowed: boolean("workflow_webhook_trigger_allowed")
       .notNull()
       .default(false),
+    // Older snapshots inherit the invitation limit from their tier.
+    memberInvitationLifetimeLimit: integer("member_invitation_lifetime_limit"),
     audioLifetimeLimit: integer("audio_lifetime_limit"),
     audioDailyRateLimit: integer("audio_daily_rate_limit").notNull().default(0),
     audioDailyDurationSeconds: integer("audio_daily_duration_seconds")

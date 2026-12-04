@@ -99,7 +99,7 @@ test("growth-entry-007 an ordinary member can compose in a workspace without the
   expect(screen.queryByText(/Invite humans/i)).toBeNull();
   expect(screen.queryByTestId("growth-entry-menu")).toBeNull();
 });
-test("growth-entry-008 a limited-free admin sees no invite controls in the growth entry or menu", async () => {
+test("growth-entry-008 a limited-free admin can invite from the growth entry and menu", async () => {
   context.mocks.api(billingStatusContract.get, ({ respond }) => {
     return respond(200, {
       ...defaultBillingStatus(),
@@ -109,9 +109,11 @@ test("growth-entry-008 a limited-free admin sees no invite controls in the growt
   });
   await home(true, true, true);
   const lead = await screen.findByTestId("growth-entry");
-  expect(lead).toHaveTextContent("Okou is in Slack");
-  expect(lead.tagName).toBe("A");
+  expect(lead).toHaveTextContent("Invite humans");
+  expect(lead.tagName).toBe("BUTTON");
   const dropdown = await menu();
-  expect(within(dropdown).queryByTestId("growth-invite")).toBeNull();
+  expect(within(dropdown).getByTestId("growth-invite")).toHaveTextContent(
+    "Invite humans",
+  );
   expect(within(dropdown).getByTestId("growth-slack")).toBeInTheDocument();
 });

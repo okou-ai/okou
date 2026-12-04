@@ -5596,7 +5596,7 @@ describe("usage pack allocation management", () => {
     });
   });
 
-  it("rejects member invitations from a Limited Free workspace", async () => {
+  it("rejects invitation purchase previews and confirmations from a Limited Free workspace", async () => {
     const fixture = await createPublicBillingOrg();
     await fixture.run(async () => {
       authenticateOrg(fixture);
@@ -5609,19 +5609,14 @@ describe("usage pack allocation management", () => {
       const inviteClient = setupApp({ context, routes: orgInviteRoutes })(
         orgInviteContract,
       );
-      const blocked = await accept(
-        inviteClient.invite({
+      const blockedConfirm = await accept(
+        inviteClient.confirmPurchase({
           headers: { authorization: "Bearer clerk-session" },
-          body: { email: "limited-free-1@example.test", role: "member" },
+          params: { purchaseId: randomUUID() },
+          body: {},
         }),
         [403],
       );
-      expect(blocked.body).toStrictEqual({
-        error: {
-          code: "FORBIDDEN",
-          message: "Upgrade your workspace plan to invite members",
-        },
-      });
       const blockedPreview = await accept(
         inviteClient.previewPurchase({
           headers: { authorization: "Bearer clerk-session" },
@@ -5636,9 +5631,10 @@ describe("usage pack allocation management", () => {
       expect(blockedPreview.body).toStrictEqual({
         error: {
           code: "FORBIDDEN",
-          message: "Upgrade your workspace plan to invite members",
+          message: "Upgrade your workspace plan to purchase a member package",
         },
       });
+      expect(blockedConfirm.body).toStrictEqual(blockedPreview.body);
       expect(send).not.toHaveBeenCalled();
       expect(
         context.mocks.stripe.checkout.sessions.create,

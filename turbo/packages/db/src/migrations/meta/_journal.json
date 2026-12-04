@@ -4236,6 +4236,13 @@
       "when": 1796306285561,
       "tag": "1683_add_ios_live_activities",
       "breakpoints": true
+    },
+    {
+      "idx": 1684,
+      "version": "7",
+      "when": 1796350567275,
+      "tag": "1684_member_invitation_limits",
+      "breakpoints": true
     }
   ]
 }

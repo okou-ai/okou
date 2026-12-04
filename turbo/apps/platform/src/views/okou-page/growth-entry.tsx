@@ -25,7 +25,6 @@ import {
   billingStatusAsync$,
   usagePackCreditsAsync$,
 } from "../../signals/okou-page/billing.ts";
-import { orgPlanCapabilities$ } from "../../signals/okou-page/org-plan-capabilities.ts";
 import { getStartedSummary$ } from "../../signals/okou-page/get-started.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
@@ -103,17 +102,15 @@ function useGrowthActions() {
 
 function GrowthLeadAction({
   slackInstalled,
-  canInvite,
   openInvite,
 }: {
   slackInstalled: boolean;
-  canInvite: boolean;
   openInvite: () => void;
 }) {
   const { t } = useTranslation();
   const assistantName = useGet(assistantName$);
 
-  if (!slackInstalled || !canInvite) {
+  if (!slackInstalled) {
     return (
       <Link
         pathname={ROUTES.works}
@@ -125,19 +122,12 @@ function GrowthLeadAction({
       >
         <SlackMark size={16} />
         <span className="text-[13px] font-medium">
-          {slackInstalled
-            ? t(
-                ($) => {
-                  return $.chat.homePage.growth.inSlack;
-                },
-                { assistantName },
-              )
-            : t(
-                ($) => {
-                  return $.chat.homePage.growth.addInSlack;
-                },
-                { assistantName },
-              )}
+          {t(
+            ($) => {
+              return $.chat.homePage.growth.addInSlack;
+            },
+            { assistantName },
+          )}
         </span>
       </Link>
     );
@@ -165,18 +155,10 @@ function GrowthLeadAction({
 /**
  * The home page's growth entry.
  *
- * The corner names one thing — whichever growth step is still worth taking —
- * and the panel carries the rest. Slack is a one-time setup so it can be
- * finished; inviting never finishes, so it is the resting state and the entry
- * always has something to say.
+ * Before Slack is installed the primary action opens Works. After installation
+ * it opens People so admins can invite teammates.
  */
-function GrowthEntry({
-  slackInstalled,
-  canInvite,
-}: {
-  slackInstalled: boolean;
-  canInvite: boolean;
-}) {
+function GrowthEntry({ slackInstalled }: { slackInstalled: boolean }) {
   const { t } = useTranslation();
   const assistantName = useGet(assistantName$);
   const { openInvite, openCredits } = useGrowthActions();
@@ -193,7 +175,6 @@ function GrowthEntry({
       >
         <GrowthLeadAction
           slackInstalled={slackInstalled}
-          canInvite={canInvite}
           openInvite={openInvite}
         />
 
@@ -261,24 +242,20 @@ function GrowthEntry({
           </span>
         </DropdownMenuItem>
 
-        {canInvite && (
-          <>
-            <DropdownMenuSeparator />
+        <DropdownMenuSeparator />
 
-            <DropdownMenuItem
-              className="gap-3 px-3"
-              onClick={openInvite}
-              data-testid="growth-invite"
-            >
-              <PlusCircle className="text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">
-                {t(($) => {
-                  return $.chat.homePage.growth.inviteMember;
-                })}
-              </span>
-            </DropdownMenuItem>
-          </>
-        )}
+        <DropdownMenuItem
+          className="gap-3 px-3"
+          onClick={openInvite}
+          data-testid="growth-invite"
+        >
+          <PlusCircle className="text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate">
+            {t(($) => {
+              return $.chat.homePage.growth.inviteMember;
+            })}
+          </span>
+        </DropdownMenuItem>
 
         {/* Content is unmounted while closed, so credit requests stay lazy. */}
         <GrowthCreditMenuItem openCredits={openCredits} />
@@ -289,16 +266,10 @@ function GrowthEntry({
 
 function AdminGrowthEntry() {
   const slackInstalled = useSlackInstalled();
-  const capabilitiesLoadable = useLastLoadable(orgPlanCapabilities$);
-  if (slackInstalled === null || capabilitiesLoadable.state !== "hasData") {
+  if (slackInstalled === null) {
     return null;
   }
-  return (
-    <GrowthEntry
-      slackInstalled={slackInstalled}
-      canInvite={capabilitiesLoadable.data.canInviteMembers}
-    />
-  );
+  return <GrowthEntry slackInstalled={slackInstalled} />;
 }
 
 /**

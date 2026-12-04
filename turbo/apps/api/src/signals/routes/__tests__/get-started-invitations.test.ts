@@ -2,6 +2,7 @@ import { orgInviteContract } from "@okouai/api-contracts/contracts/org-member-ro
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { http, HttpResponse } from "msw";
+import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { marketingRewardConsumer } from "./helpers/marketing-reward-consumer";
@@ -9,6 +10,8 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { orgInviteRoutes } from "../org-invite";
 import { createBddApi } from "./helpers/api-bdd";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -50,26 +53,111 @@ async function org(
   return { userId, orgId };
 }
 
-test("rejects member invitations from a limited-free workspace without calling Clerk", async () => {
-  await org(`user_${randomUUID()}`, "limited-free-1");
-  const send = context.mocks.clerk.organizations.createOrganizationInvitation;
-  send.mockClear();
-
-  const response = await accept(
-    setupApp({ context, routes: orgInviteRoutes })(orgInviteContract).invite({
+test("shares three lifetime attempts across an inviter's free workspaces, including revoked invitations and concurrent sends", async () => {
+  const { userId } = await org(`user_${randomUUID()}`, "limited-free-1");
+  const client = setupApp({ context, routes: orgInviteRoutes })(
+    orgInviteContract,
+  );
+  const invite = () => {
+    return client.invite({
       headers,
       body: { email: `${randomUUID()}@example.com`, role: "member" },
-    }),
-    [403],
+    });
+  };
+  const send = context.mocks.clerk.organizations.createOrganizationInvitation;
+  const revokedId = `inv_${randomUUID()}`;
+  await accept(
+    client.invite({ headers, body: { email: "invalid-address" } }),
+    [400],
+  );
+  send.mockResolvedValueOnce({ id: revokedId });
+  await accept(invite(), [200]);
+  await accept(
+    client.revoke({ headers, body: { invitationId: revokedId } }),
+    [200],
   );
 
-  expect(response.body).toStrictEqual({
+  await org(userId, "limited-free-1");
+  await accept(invite(), [200]);
+  const lastSlot = await Promise.all([invite(), invite()]);
+  expect(
+    lastSlot.map((response) => {
+      return response.status;
+    }),
+  ).toContain(200);
+  expect(
+    lastSlot.find((response) => {
+      return response.status === 403;
+    })?.body,
+  ).toStrictEqual({
     error: {
-      code: "FORBIDDEN",
-      message: "Upgrade your workspace plan to invite members",
+      code: "INVITATION_LIMIT_REACHED",
+      message:
+        "You have used all 3 member invitation attempts on the free plan. Upgrade your workspace plan to invite more people.",
     },
   });
-  expect(send).not.toHaveBeenCalled();
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
+test("counts a send attempt when Clerk's outcome is unknown", async () => {
+  await org(`user_${randomUUID()}`, "limited-free-1");
+  const client = setupApp({ context, routes: orgInviteRoutes })(
+    orgInviteContract,
+  );
+  const invite = () => {
+    return client.invite({
+      headers,
+      body: { email: `${randomUUID()}@example.com` },
+    });
+  };
+  const send = context.mocks.clerk.organizations.createOrganizationInvitation;
+  send.mockRejectedValueOnce(new Error("Connection closed"));
+  await accept(invite(), [500]);
+  await accept(invite(), [200]);
+  await accept(invite(), [200]);
+  await accept(invite(), [403]);
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
+test("a free invitation accepted after upgrade has no Get more credits reward", async () => {
+  const { userId, orgId } = await org(`user_${randomUUID()}`, "limited-free-1");
+  const consumer = marketingRewardConsumer();
+  const client = setupApp({ context, routes: orgInviteRoutes })(
+    orgInviteContract,
+  );
+  const send = context.mocks.clerk.organizations.createOrganizationInvitation;
+  const invitationId = `inv_${randomUUID()}`;
+  const email = `${randomUUID()}@example.com`;
+  send.mockResolvedValueOnce({ id: invitationId });
+  await accept(client.invite({ headers, body: { email } }), [200]);
+  expect(send.mock.lastCall?.[0]).not.toHaveProperty(
+    "privateMetadata.getStartedClaimId",
+  );
+
+  const actor = createBddApi(context).user({ userId, orgId });
+  await publicPlanLifecycle(context, actor).update("active");
+  const webhooks = createWebhookCallbackApi(context);
+  webhooks.configureClerkWebhookSecret();
+  webhooks.verifyNextClerkWebhook({
+    type: "organizationInvitation.accepted",
+    data: {
+      id: invitationId,
+      organization_id: orgId,
+      user_id: `user_${randomUUID()}`,
+      email_address: email,
+      updated_at: now(),
+    },
+  });
+  await webhooks.requestClerkWebhook("{}", {}, [200]);
+  await flushWaitUntilForTest();
+  expect(
+    consumer.received.filter((event) => {
+      return "invitationId" in event && event.invitationId === invitationId;
+    }),
+  ).toStrictEqual([]);
+  expect(
+    (await createRunsApi(context).readUsagePackCredits(actor)).bonusCredits,
+  ).toBe(0);
 });
 
 test("allows a limited-free workspace admin to revoke an existing pending invitation", async () => {
