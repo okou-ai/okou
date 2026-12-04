@@ -22,11 +22,29 @@ pub(super) fn apply(
     runtime: Option<&Path>,
     stream: ArchiveStream,
 ) -> Result<(), ApplyFailure> {
-    if let Err(error) = apply_inner(manifest, artifact, runtime, stream) {
-        guest_telemetry::log_info!(LOG_TAG, "Streamed Memory declined: {error}");
-        return Err(ApplyFailure::InlineArchiveStagingRequired);
+    match apply_inner(manifest, artifact, runtime, stream) {
+        Ok(()) => Ok(()),
+        Err(StreamError::Declined(error)) => {
+            guest_telemetry::log_info!(LOG_TAG, "Streamed Memory declined: {error}");
+            Err(ApplyFailure::InlineArchiveStagingRequired)
+        }
+        Err(StreamError::InvalidArchive(error)) => {
+            guest_telemetry::log_error!(LOG_TAG, "Streamed Memory archive invalid: {error}");
+            Err(ApplyFailure::Failed)
+        }
     }
-    Ok(())
+}
+
+#[derive(Debug)]
+enum StreamError {
+    Declined(io::Error),
+    InvalidArchive(DownloadError),
+}
+
+impl From<io::Error> for StreamError {
+    fn from(error: io::Error) -> Self {
+        Self::Declined(error)
+    }
 }
 
 fn apply_inner(
@@ -34,7 +52,7 @@ fn apply_inner(
     artifact: &ArtifactEntry,
     runtime: Option<&Path>,
     stream: ArchiveStream,
-) -> io::Result<()> {
+) -> Result<(), StreamError> {
     let mount = Path::new(&artifact.mount_path);
     let private = runtime_paths::runtime_parent_for_home("/home/user");
     let runtime = runtime
@@ -57,9 +75,7 @@ fn apply_inner(
         })
         || !inline_paths::on_home_filesystem(&RunPlan::from_manifest(manifest))
     {
-        return Err(io::Error::other(
-            "Memory target cannot be replaced in isolation",
-        ));
+        return Err(io::Error::other("Memory target cannot be replaced in isolation").into());
     }
     let (target, name) = CleanupDirectory::open_parent(mount)?;
     target.open_child(&name)?;
@@ -76,9 +92,9 @@ fn apply_inner(
         || !private_dir.has_no_default_acl()
         || !target.has_no_default_acl()
     {
-        return Err(io::Error::other(
-            "Memory target requires ordinary checkout permissions",
-        ));
+        return Err(
+            io::Error::other("Memory target requires ordinary checkout permissions").into(),
+        );
     }
     let scratch = tempfile::Builder::new()
         .prefix(".stale-input-memory-")
@@ -97,9 +113,9 @@ fn apply_inner(
     Ok(())
 }
 
-fn unpack(mut input: impl Read, bytes: u64, tree: &Path) -> io::Result<()> {
+fn unpack(mut input: impl Read, bytes: u64, tree: &Path) -> Result<(), StreamError> {
     let mut archive = (&mut input).take(bytes);
-    archive::extract_tar_gz_checked(
+    let extraction = archive::extract_tar_gz_checked(
         ArchiveSource::local(&mut archive, Some(bytes)),
         tree,
         1,
@@ -118,17 +134,23 @@ fn unpack(mut input: impl Read, bytes: u64, tree: &Path) -> io::Result<()> {
                 Err(DownloadError::new("unsupported streamed Memory entry"))
             }
         },
-    )
-    .map_err(|error| io::Error::other(error.to_string()))?;
-    // The gzip decoder validates its trailer. Drain the remaining announced
-    // body (if any) separately before accepting the Host's publication byte.
+    );
+    let extraction = match extraction {
+        Err(error) if !error.archive_read_failed => {
+            return Err(io::Error::other(error.to_string()).into());
+        }
+        result => result,
+    };
+    // A read failure may be an interrupted first response. Only the Host's
+    // publication byte proves that staging would replay the same bad archive.
+    // Drain the announced body before reading that byte in either case.
     io::copy(&mut archive, &mut io::sink())?;
     let mut committed = [0];
     if archive.limit() != 0 || input.read_exact(&mut committed).is_err() || committed != [COMMITTED]
     {
-        return Err(io::Error::other("streamed Memory was not committed"));
+        return Err(io::Error::other("streamed Memory was not committed").into());
     }
-    Ok(())
+    extraction.map_err(StreamError::InvalidArchive)
 }
 
 fn connect(stream: ArchiveStream) -> io::Result<File> {
@@ -159,4 +181,74 @@ fn connect(stream: ArchiveStream) -> io::Result<File> {
     }
     socket.write_all(stream.id.as_bytes())?;
     Ok(socket)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::{Compression, write::GzEncoder};
+
+    fn encode_tar(data: &[u8]) -> Vec<u8> {
+        let mut gzip = GzEncoder::new(Vec::new(), Compression::fast());
+        gzip.write_all(data).unwrap();
+        gzip.finish().unwrap()
+    }
+
+    fn tar_file() -> Vec<u8> {
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_ustar();
+        header.set_size(5);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, "memory.txt", &b"hello"[..])
+            .unwrap();
+        tar.into_inner().unwrap()
+    }
+
+    #[test]
+    fn published_archive_corruption_is_terminal() {
+        let mut tar = tar_file();
+        let mut bad_crc = encode_tar(&tar);
+        let crc = bad_crc.len() - 8;
+        bad_crc[crc] ^= 1;
+        let missing_payload = encode_tar(tar.split_at(512).0);
+        tar[0] ^= 1;
+        let bad_header = encode_tar(&tar);
+
+        for mut archive in [bad_crc, missing_payload, bad_header] {
+            let target = tempfile::tempdir().unwrap();
+            let size = archive.len() as u64;
+            assert!(matches!(
+                unpack(archive.as_slice(), size, target.path()),
+                Err(StreamError::Declined(_))
+            ));
+
+            let target = tempfile::tempdir().unwrap();
+            archive.push(COMMITTED);
+            assert!(matches!(
+                unpack(archive.as_slice(), size, target.path()),
+                Err(StreamError::InvalidArchive(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn unsupported_published_archive_can_be_staged() {
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_ustar();
+        header.set_entry_type(tar::EntryType::Directory);
+        header.set_size(0);
+        header.set_mode(0o755);
+        header.set_cksum();
+        tar.append_data(&mut header, "directory", io::empty())
+            .unwrap();
+        let mut archive = encode_tar(&tar.into_inner().unwrap());
+        let size = archive.len() as u64;
+        archive.push(COMMITTED);
+        let target = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            unpack(archive.as_slice(), size, target.path()),
+            Err(StreamError::Declined(_))
+        ));
+    }
 }

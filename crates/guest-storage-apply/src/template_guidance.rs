@@ -84,6 +84,7 @@ pub(crate) fn extract(
                 return Err(DownloadError {
                     message: "Template guidance entry has an unavailable target parent".into(),
                     failure: ApplyFailure::TargetUnavailable,
+                    archive_read_failed: false,
                 });
             }
             expanded = expanded.checked_add(size).ok_or_else(|| {

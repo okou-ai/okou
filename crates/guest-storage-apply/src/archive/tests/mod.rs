@@ -73,6 +73,7 @@ fn emit_synthetic_archive_failure() {
         Path::new(&path),
         cause,
         &crate::source::HttpBodyReadFailure::disabled(),
+        false,
     );
     assert_eq!(error.failure, crate::ApplyFailure::TargetUnavailable);
     guest_telemetry::log_error!(LOG_TAG, "{error}");

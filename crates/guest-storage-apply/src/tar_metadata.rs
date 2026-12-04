@@ -10,11 +10,16 @@ const MAX_METADATA_BYTES: u64 = 1024 * 1024;
 pub(crate) struct MetadataBudget {
     remaining: Cell<u64>,
     payload: Cell<u64>,
+    read_failed: Cell<bool>,
 }
 
 impl MetadataBudget {
     pub(crate) fn begin_entry(&self) {
         self.remaining.set(MAX_METADATA_BYTES);
+    }
+
+    pub(crate) fn read_failed(&self) -> bool {
+        self.read_failed.get()
     }
 
     /// Exempt only the yielded member's physical data and padding. The tar
@@ -92,7 +97,11 @@ impl<R: Read> Read for MetadataReader<'_, R> {
             .len()
             .min(usize::try_from(remaining).unwrap_or(usize::MAX));
         let (buffer, _) = buffer.split_at_mut(limit);
-        let read = self.reader.read(buffer)?;
+        let read = self.reader.read(buffer).inspect_err(|error| {
+            if error.kind() != io::ErrorKind::Interrupted {
+                self.budget.read_failed.set(true);
+            }
+        })?;
         allowance.set(remaining - read as u64);
         Ok(read)
     }

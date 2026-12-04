@@ -2,6 +2,7 @@
 pub(crate) struct DownloadError {
     pub(crate) message: String,
     pub(crate) failure: crate::ApplyFailure,
+    pub(crate) archive_read_failed: bool,
 }
 
 impl DownloadError {
@@ -9,6 +10,14 @@ impl DownloadError {
         Self {
             message: message.into(),
             failure: crate::ApplyFailure::Failed,
+            archive_read_failed: false,
+        }
+    }
+
+    pub(crate) fn reading_archive(message: impl Into<String>) -> Self {
+        Self {
+            archive_read_failed: true,
+            ..Self::new(message)
         }
     }
 
@@ -16,6 +25,7 @@ impl DownloadError {
         Self {
             message: format!("{}: {error}", message.into()),
             failure: crate::ApplyFailure::from_target_io(&error),
+            archive_read_failed: false,
         }
     }
 }

@@ -150,12 +150,12 @@ fn extract_tar(
             if plain_file
                 && let Some(file) = rooted
                     .open_archive_file(&entry_path, entry.header())
-                    .map_err(|e| unpack_error(&entry_path, e, &http_body_read_failure))?
+                    .map_err(|e| unpack_error(&entry_path, e, &http_body_read_failure, false))?
             {
                 rooted.write_archive_file(file, &mut entry).map_err(|e| {
                     let bytes = entry.path_bytes();
                     let path = Path::new(std::ffi::OsStr::from_bytes(&bytes));
-                    unpack_error(path, e, &http_body_read_failure)
+                    unpack_error(path, e, &http_body_read_failure, budget.read_failed())
                 })?;
                 continue;
             }
@@ -248,8 +248,14 @@ fn extract_tar(
         // Checked extraction relies on the caller's destination exclusivity
         // documented on `extract_tar_gz`.
         let entry_path = entry_path.into_owned();
-        checked::unpack(&mut entry, &entry_path, target)
-            .map_err(|e| unpack_error(&entry_path, e, &http_body_read_failure))?;
+        checked::unpack(&mut entry, &entry_path, target).map_err(|e| {
+            unpack_error(
+                &entry_path,
+                e,
+                &http_body_read_failure,
+                budget.read_failed(),
+            )
+        })?;
     }
 
     // Tar iteration stops at its end marker before gzip necessarily reaches its
@@ -349,13 +355,14 @@ fn diagnostic_text(value: impl fmt::Display, input_truncated: bool) -> String {
 }
 
 pub(crate) fn archive_error(message: impl fmt::Display, error: io::Error) -> DownloadError {
-    DownloadError::new(format!("{message}: {}", diagnostic_text(&error, false)))
+    DownloadError::reading_archive(format!("{message}: {}", diagnostic_text(&error, false)))
 }
 
 fn unpack_error(
     path: &Path,
     error: io::Error,
     http_body_read_failure: &crate::source::HttpBodyReadFailure,
+    read_failed: bool,
 ) -> DownloadError {
     let failure = if http_body_read_failure.failed() {
         crate::ApplyFailure::Failed
@@ -369,6 +376,7 @@ fn unpack_error(
             diagnostic_text(&error, false)
         ),
         failure,
+        archive_read_failed: read_failed || error.kind() == io::ErrorKind::UnexpectedEof,
     }
 }
 
