@@ -290,6 +290,7 @@ function useQuestState(
   quest: GetStartedQuest,
   /** Consecutive days, which only the check-in row states. */
   checkinStreak: number,
+  completedWithoutCredits: boolean,
 ): string | null {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
@@ -312,7 +313,7 @@ function useQuestState(
     (quest.key === "connector" || quest.key === "invite") &&
     quest.limit !== null
   ) {
-    const counts = `${numberFormat.format(quest.claimedCount)}/${numberFormat.format(quest.limit)}`;
+    const counts = `${numberFormat.format(quest.completedCount ?? quest.claimedCount)}/${numberFormat.format(quest.limit)}`;
     return quest.pendingCount > 0
       ? `${counts} · ${t(
           ($) => {
@@ -322,7 +323,18 @@ function useQuestState(
         )}`
       : counts;
   }
-  return null;
+  return completedWithoutCredits
+    ? t(($) => {
+        return $.activity.statuses.completed;
+      })
+    : null;
+}
+
+function displayedQuestCredits(quest: GetStartedQuest, done: boolean) {
+  if (done && quest.key !== "checkin" && quest.completedCount !== undefined) {
+    return quest.earnedCredits;
+  }
+  return quest.rewardAmount;
 }
 
 function QuestRowBody({
@@ -339,7 +351,8 @@ function QuestRowBody({
   const { t } = useTranslation();
   const done = quest.status === "done" && !quest.canEarnMore && !pending;
   const actionable = quest.canEarnMore && quest.status !== "inReview";
-  const state = useQuestState(quest, checkinStreak);
+  const amount = displayedQuestCredits(quest, done);
+  const state = useQuestState(quest, checkinStreak, done && amount === 0);
   // The check-in is the one quest whose name depends on its state: every other
   // row names a thing to do once, and this one is asked again tomorrow, so
   // once today is claimed it reports what happened instead of repeating the
@@ -361,20 +374,19 @@ function QuestRowBody({
         >
           {name}
         </span>
-        {/* What it pays leads the second line; a finished quest keeps the
-            figure, because the row is still worth what it earned. */}
+        {/* A finished task shows only credits its wallet actually received. */}
         <span className="mt-0.5 flex min-w-0 items-center truncate text-xs">
-          {quest.rewardAmount > 0 && (
-            <QuestReward amount={quest.rewardAmount} earned={done} />
+          {amount > 0 && (
+            <QuestReward amount={amount} earned={quest.earnedCredits > 0} />
           )}
           {state !== null && (
             <span
               className={cn(
                 "truncate text-muted-foreground",
-                quest.rewardAmount > 0 && "ml-1.5",
+                amount > 0 && "ml-1.5",
               )}
             >
-              {quest.rewardAmount > 0 && "· "}
+              {amount > 0 && "· "}
               {state}
             </span>
           )}

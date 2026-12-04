@@ -256,7 +256,6 @@ export const clientDescriptorManifest = [
       "cronComputerUseScreenshotCleanupContract",
       "cronConnectorCatalogContract",
       "cronConnectorOauthStateCleanupContract",
-      "cronDrainEmailOutboxContract",
       "cronExecuteWorkflowAutomationsContract",
       "cronMonitorChatEventQueueContract",
       "cronProactiveContract",

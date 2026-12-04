@@ -153,7 +153,7 @@ test(
       throw new Error("Expected the original notification");
     }
     expect(original.body).toMatchObject({
-      status: "queued",
+      status: "sent",
       channel: "mail",
       recipient: "me",
       reason: null,
@@ -233,7 +233,7 @@ test(
       },
     });
     const first = await accept(send(plain), [200]);
-    expect(first.body).toMatchObject({ status: "queued", deduplicated: false });
+    expect(first.body).toMatchObject({ status: "sent", deduplicated: false });
     const replay = await accept(send({ ...plain, kind }), [200]);
     expect(replay.body).toMatchObject({
       notificationId: first.body.notificationId,
@@ -287,7 +287,7 @@ test(
     });
     const next = request("Revised review", "The revised version is ready.");
     const fresh = await accept(send(next), [200]);
-    expect(fresh.body).toMatchObject({ status: "queued", deduplicated: false });
+    expect(fresh.body).toMatchObject({ status: "sent", deduplicated: false });
     await flushWaitUntilForTest();
     expect(attempts).toMatchObject([
       { subject: next.subject, text: expect.stringContaining(next.text) },

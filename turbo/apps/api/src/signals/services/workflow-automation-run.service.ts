@@ -3,7 +3,7 @@ import {
   publishChatThreadMessageCreated$,
   projectCommittedChatThreadSearch$,
 } from "./chat-event-publication.service";
-import { deliverMarketingRewardEvents$ } from "./marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import {
   threadModelReplacementWritePlan,
   resolveEnqueuedChatInputModel$,
@@ -687,11 +687,13 @@ export const runWorkflowAutomationNow$ = command(
       waitUntil(set(projectCommittedChatThreadSearch$, searchScope, signal));
 
       if (enqueueCommit?.marketingRewardEventId) {
-        const delivery = {
-          jobId: enqueueCommit.marketingRewardEventId,
-          handlerVersion: 4 as const,
-        };
-        waitUntil(set(deliverMarketingRewardEvents$, delivery, signal));
+        waitUntil(
+          set(
+            refreshGetStartedTask$,
+            enqueueCommit.marketingRewardEventId,
+            signal,
+          ),
+        );
       }
       waitUntil(
         set(

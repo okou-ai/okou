@@ -533,7 +533,7 @@ const shareSlackChannelMembers$ = command(
     if (shared.status === "conflict") {
       return "conflict";
     }
-    const { processed, unresolved, remaining, outboxIds } = shared;
+    const { processed, unresolved, remaining, invitations } = shared;
     const text = [
       `Access granted or invitations created for ${processed} current channel ${processed === 1 ? "member" : "members"}.`,
       ...(unresolved.length
@@ -555,7 +555,7 @@ const shareSlackChannelMembers$ = command(
         : []),
       "Later channel joins and departures do not change these grants.",
     ].join("\n");
-    return { text, outboxIds, refresh: true };
+    return { text, invitations, refresh: true };
   },
 );
 
@@ -583,7 +583,7 @@ const applyCurrentSlackSharing$ = command(
     if (!context) {
       return {
         text: "You cannot change access to this link. This sharing action is no longer available.",
-        outboxIds: [],
+        invitations: [],
         refresh: false,
       };
     }
@@ -593,7 +593,7 @@ const applyCurrentSlackSharing$ = command(
       input.action === SLACK_ARTIFACT_SHARE_ACTIONS.organization,
     );
     if (alreadyShared) {
-      return { text: alreadyShared, outboxIds: [], refresh: true };
+      return { text: alreadyShared, invitations: [], refresh: true };
     }
     if (input.action !== SLACK_ARTIFACT_SHARE_ACTIONS.channel) {
       const audience =
@@ -610,14 +610,14 @@ const applyCurrentSlackSharing$ = command(
     if (!coverage.complete || !coverage.senderIsMember) {
       return {
         text: "The current channel members could not be verified. No access changes were made.",
-        outboxIds: [],
+        invitations: [],
         refresh: false,
       };
     }
     if (everyoneCanView(coverage)) {
       return {
         text: "All current channel members already have access.",
-        outboxIds: [],
+        invitations: [],
         refresh: true,
       };
     }

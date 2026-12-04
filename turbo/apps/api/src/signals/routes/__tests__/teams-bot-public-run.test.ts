@@ -1918,10 +1918,7 @@ test(
       invokeSeq += 1;
       const response = await rawTeamsBot("/api/webhooks/teams/bot", {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          ...teamsActivityHeadersForTest(),
-        },
+        headers: teamsActivityHeadersForTest(),
         body: JSON.stringify({
           id: `invoke-${inbox.installation.fixtureId}-${invokeSeq}`,
           type: "invoke",

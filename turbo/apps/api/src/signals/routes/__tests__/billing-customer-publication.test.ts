@@ -15,7 +15,6 @@ import { billingPortalRoutes } from "../billing-portal";
 import { billingStatusRoutes } from "../billing-status";
 import { getStartedRoutes } from "../get-started";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -64,7 +63,7 @@ function setup() {
   }
 
   async function checkIn() {
-    return (await accept(getStarted.checkin({ headers }), [200])).body;
+    return (await accept(getStarted.checkin({ headers }), [202])).body;
   }
 
   return { admin, openPortal, readStatus, checkIn };
@@ -173,11 +172,9 @@ describe("billing customer publication", () => {
     expect(secondStatus).toStrictEqual(firstStatus);
   });
 
-  it("billing-customer-publication-002 binds an organization initialized by a check-in while preserving its Plan and reward", async () => {
-    marketingCheckinCampaign(context);
+  it("billing-customer-publication-002 binds an organization while preserving its recorded check-in", async () => {
     const { openPortal, readStatus, checkIn } = setup();
     const receipt = await checkIn();
-    const before = await readStatus();
     const customerId = stripeCustomerId();
     context.mocks.stripe.customers.create.mockResolvedValue({ id: customerId });
     existingPortalConfiguration();
@@ -195,7 +192,7 @@ describe("billing customer publication", () => {
       configuration: PORTAL_CONFIGURATION,
       return_url: RETURN_URL,
     });
-    expect(after).toStrictEqual(before);
+    expect(after).toMatchObject({ tier: "limited-free-1", credits: 0 });
     expect(repeated).toStrictEqual(receipt);
   });
 
@@ -234,7 +231,6 @@ describe("billing customer publication", () => {
   });
 
   it("billing-customer-publication-006 propagates provider failure without a winner and accepts another normal portal request", async () => {
-    marketingCheckinCampaign(context);
     const { openPortal, readStatus, checkIn } = setup();
     await checkIn();
     const before = await readStatus();

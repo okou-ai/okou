@@ -86,10 +86,7 @@ import {
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { mockClerkUsers } from "./helpers/clerk-users";
-import {
-  marketingRewardConsumer,
-  settleMarketingRequest,
-} from "./helpers/marketing-reward-consumer";
+import { taskProgress } from "./helpers/get-started-progress";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { useSecretKmsProbe } from "./helpers/secret-kms-probe";
@@ -2570,8 +2567,7 @@ describe("connectors BDD", () => {
     expect(localExpired2).toStrictEqual(localExpired1);
   });
 
-  it("connectors.bdd-017 settles device connector facts once across concurrent connections and reconnects", async () => {
-    const consumer = marketingRewardConsumer();
+  it("connectors.bdd-017 records unique device connectors across concurrent connections and reconnects", async () => {
     mockBase44OAuthProvider();
     mockSlockOAuthProvider();
     const member = bdd.user({ orgRole: "org:member" });
@@ -2647,50 +2643,15 @@ describe("connectors BDD", () => {
     expect(slockRe.connectionId).toBe(slockInitial.connectionId);
 
     await flushWaitUntilForTest();
-    const oauthFacts = consumer.received.filter((event) => {
-      return event.type === "connector.oauth-authorized";
+    await expect(
+      taskProgress(context, member, "connector"),
+    ).resolves.toMatchObject({
+      completedCount: 2,
+      claimedCount: 0,
+      earnedCredits: 0,
     });
-    expect(oauthFacts).toHaveLength(4);
-
-    await Promise.all(
-      oauthFacts.map(async (fact) => {
-        if (fact.type !== "connector.oauth-authorized") {
-          return;
-        }
-        const sourceKey =
-          fact.connector.kind === "custom"
-            ? "custom"
-            : `builtin:${fact.connector.connectorSlug}`;
-        await settleMarketingRequest(context, {
-          version: 1,
-          environment: fact.environment,
-          policy: "get-started-v1",
-          sourceEventId: fact.id,
-          questKey: "connector",
-          sourceKey,
-          rewardKey: `connector:${fact.userId}:${sourceKey}`,
-          orgId: fact.orgId,
-          actorUserId: fact.userId,
-          beneficiaryUserId: fact.userId,
-          rewardTarget: "user",
-          rewardAmount: 100,
-          completedAt: fact.occurredAt,
-        });
-      }),
-    );
-
     const credits = await readUsagePackCredits(member);
-    expect(credits.bonusCredits).toBe(200);
-    const bonusGrants = credits.creditGrants.filter((grant) => {
-      return grant.grantType === "bonus";
-    });
-    expect(bonusGrants).toHaveLength(2);
-    for (const grant of bonusGrants) {
-      expect(grant).toMatchObject({
-        amount: 100,
-        remaining: 100,
-      });
-    }
+    expect(credits.bonusCredits).toBe(0);
   });
 
   it("connectors.bdd-018 (1/2) completes a Base44 device session with provider metadata visible through connector reads", async () => {

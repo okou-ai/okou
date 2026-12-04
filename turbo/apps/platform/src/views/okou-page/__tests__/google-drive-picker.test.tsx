@@ -110,19 +110,27 @@ test("the default-off Add menu keeps local Attach without a Drive entry", async 
   ).toBeNull();
 });
 
-test("directly pasted Drive URLs keep their text chip without authorizing Picker", async () => {
-  const sdk = installGoogleSdk(context);
-  await setupPage({ context, path: "/", featureSwitches });
-  const editor = await findComposerEditor();
-  const url = "https://docs.google.com/presentation/d/reference/edit";
-  const user = userEvent.setup();
-  await user.click(editor);
-  await user.paste(url);
-  await expect(screen.findByText(url)).resolves.toHaveAttribute(
-    "data-drive-link-chip",
-  );
-  expect(sdk.initTokenClient).not.toHaveBeenCalled();
-});
+test.each([true, false])(
+  "pasted Drive and Docs URLs use standard link styling with Picker enabled=%s",
+  async (pickerEnabled) => {
+    const sdk = installGoogleSdk(context);
+    await setupPage({
+      context,
+      path: "/",
+      featureSwitches: { [FeatureSwitchKey.GoogleDrivePicker]: pickerEnabled },
+    });
+    const editor = await findComposerEditor();
+    const docsUrl =
+      "https://docs.google.com/document/d/example/edit?usp=sharing";
+    const driveUrl = "https://drive.google.com/file/d/example/view";
+    const user = userEvent.setup();
+    await user.click(editor);
+    await user.paste(`${docsUrl}\n${driveUrl}`);
+    await expect(screen.findByText(docsUrl)).resolves.toHaveClass("text-link");
+    await expect(screen.findByText(driveUrl)).resolves.toHaveClass("text-link");
+    expect(sdk.initTokenClient).not.toHaveBeenCalled();
+  },
+);
 
 test("a missing Picker configuration reports a failure on click without opening authorization", async () => {
   const sdk = installGoogleSdk(context);

@@ -1,3 +1,4 @@
+import { getStartedTaskPayments } from "@okouai/db/schema/get-started-task";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { orgMetadataCanonicalWrites } from "@okouai/db/operations/org-metadata-canonical-write";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
@@ -23,6 +24,7 @@ interface OrgCreditGrant {
   readonly amount: number;
   readonly expiresAt: Date;
   readonly clearAutoRechargePending?: boolean;
+  readonly taskPayment?: typeof getStartedTaskPayments.$inferInsert;
 }
 
 /**
@@ -73,6 +75,12 @@ export const grantPurchasedOrgCredits$ = command(
         )
         .limit(1);
       if (existing) {
+        if (grant.taskPayment) {
+          await tx
+            .insert(getStartedTaskPayments)
+            .values(grant.taskPayment)
+            .onConflictDoNothing({ target: getStartedTaskPayments.invoiceId });
+        }
         return;
       }
       const at = nowDate();
@@ -111,6 +119,12 @@ export const grantPurchasedOrgCredits$ = command(
         .returning({ id: creditExpiresRecord.id });
       if (!receipt) {
         return;
+      }
+      if (grant.taskPayment) {
+        await tx
+          .insert(getStartedTaskPayments)
+          .values(grant.taskPayment)
+          .onConflictDoNothing({ target: getStartedTaskPayments.invoiceId });
       }
       await tx
         .update(orgMetadata)

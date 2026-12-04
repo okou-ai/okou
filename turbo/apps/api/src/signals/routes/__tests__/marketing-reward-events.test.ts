@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { marketingRewardOAuthEventSchema } from "../../../lib/marketing-reward-events";
 import { mockNow } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { customConnectorOAuth2Routes } from "../custom-connectors-oauth2";
@@ -18,7 +17,7 @@ import {
   mockCustomConnectorOAuth2Provider,
 } from "./helpers/api-bdd-connectors";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
-import { marketingRewardConsumer } from "./helpers/marketing-reward-consumer";
+import { taskProgress } from "./helpers/get-started-progress";
 import { createRouteMocks } from "./helpers/route-test";
 import { uniqueSlackUserId } from "./helpers/slack-public-install";
 
@@ -31,9 +30,8 @@ const connectors = createConnectorBddApi(context);
 async function anonymousSlackWorkspace() {
   integrations.configureSlackAppMocks();
   const { teamId } = await integrations.installSlackWorkspace(null);
-  const consumer = marketingRewardConsumer();
   const admin = integrations.user({ orgRole: "org:admin" });
-  return { consumer, admin, teamId, slackUserId: uniqueSlackUserId() };
+  return { admin, teamId, slackUserId: uniqueSlackUserId() };
 }
 
 async function connectSlackUser(
@@ -45,17 +43,8 @@ async function connectSlackUser(
   await flushWaitUntilForTest();
 }
 
-function slackAuthorizations(
-  consumer: ReturnType<typeof marketingRewardConsumer>,
-) {
-  return consumer.received.filter((event) => {
-    return event.type === "slack.oauth-authorized";
-  });
-}
-
 describe("Marketing reward source events", () => {
-  it("marketing-reward-events-004 publishes immutable iMessage owner facts through repeated requests, switching and source deletion", async () => {
-    const consumer = marketingRewardConsumer();
+  it("marketing-reward-events-004 preserves local iMessage task completion through repeated requests, switching and source deletion", async () => {
     integrations.configureAgentPhoneProvider();
     integrations.configureAgentPhoneWebhook();
     const capture = agentPhone.captureAgentPhoneSends();
@@ -72,45 +61,29 @@ describe("Marketing reward source events", () => {
 
     await integrations.requestConnectAgentPhone(member, firstProof, [200]);
     await integrations.requestConnectAgentPhone(member, firstProof, [200]);
-    const afterFirstConnects = [...consumer.received];
+    const afterFirstConnects = await taskProgress(context, member, "imessage");
     await integrations.requestConnectAgentPhone(member, secondProof, [409]);
     const switchBody = { ...secondProof, replacePhoneHandle: firstPhone };
     await integrations.requestConnectAgentPhone(member, switchBody, [200]);
     await integrations.requestConnectAgentPhone(member, switchBody, [200]);
     await integrations.requestUnlinkAgentPhone(member, [204]);
     const link = await integrations.getAgentPhoneLinkStatus(member);
+    const afterUnlink = await taskProgress(context, member, "imessage");
 
-    expect(afterFirstConnects).toStrictEqual([
-      {
-        version: 2,
-        id: expect.any(String),
-        environment: "development",
-        type: "imessage.identity-linked",
-        occurredAt,
-        orgId: member.orgId,
-        userId: member.userId,
-        linkId: expect.any(String),
-      },
-    ]);
+    expect(afterFirstConnects).toMatchObject({
+      completedCount: 1,
+      claimedCount: 0,
+      earnedCredits: 0,
+    });
     expect(link.linked).toBeFalsy();
-    expect(consumer.received).toHaveLength(2);
-    const [first, switched] = consumer.received;
-    if (
-      first?.type !== "imessage.identity-linked" ||
-      switched?.type !== "imessage.identity-linked"
-    ) {
-      throw new Error("expected two iMessage identity events");
-    }
-    expect(switched.id).not.toBe(first.id);
-    expect(switched.linkId).not.toBe(first.linkId);
-    expect(switched).toMatchObject({
-      orgId: member.orgId,
-      userId: member.userId,
+    expect(afterUnlink).toMatchObject({
+      completedCount: 1,
+      claimedCount: 0,
+      earnedCredits: 0,
     });
   });
 
-  it("marketing-reward-events-002 records custom OAuth connection identity without publishing its provider credentials", async () => {
-    const consumer = marketingRewardConsumer();
+  it("marketing-reward-events-002 records custom OAuth connection progress without funding credits", async () => {
     const refreshToken = `refresh-${randomUUID()}`;
     const clientSecret = `secret-${randomUUID()}`;
     const provider = mockCustomConnectorOAuth2Provider(context, {
@@ -174,37 +147,29 @@ describe("Marketing reward source events", () => {
     expect(callback.body.status).toBe("success");
     await flushWaitUntilForTest();
 
-    expect(consumer.received).toHaveLength(1);
-    const [event] = consumer.received;
-    const parsed = marketingRewardOAuthEventSchema.parse(event);
-    expect(parsed).toMatchObject({
-      version: 1,
-      type: "connector.oauth-authorized",
-      orgId: member.orgId,
-      userId: member.userId,
-      connector: {
-        kind: "custom",
-        customConnectorId: connector.id,
-      },
+    await expect(
+      taskProgress(context, member, "connector"),
+    ).resolves.toMatchObject({
+      completedCount: 1,
+      claimedCount: 0,
+      earnedCredits: 0,
     });
-    const serialized = JSON.stringify(event);
-    expect(serialized).not.toContain(clientSecret);
-    expect(serialized).not.toContain(refreshToken);
-    expect(serialized).not.toContain("custom-oauth-");
   });
 
-  it("marketing-reward-events-006 (1/3) publishes no authorization event when the admin binds their Slack user before admin authorization", async () => {
-    const { consumer, admin, teamId, slackUserId } =
-      await anonymousSlackWorkspace();
+  it("marketing-reward-events-006 (1/3) records no Slack task completion when the admin binds their Slack user before admin authorization", async () => {
+    const { admin, teamId, slackUserId } = await anonymousSlackWorkspace();
 
     await connectSlackUser(admin, teamId, slackUserId);
 
-    expect(slackAuthorizations(consumer)).toStrictEqual([]);
+    await expect(taskProgress(context, admin, "slack")).resolves.toMatchObject({
+      completedCount: 0,
+      claimedCount: 0,
+      earnedCredits: 0,
+    });
   });
 
-  it("marketing-reward-events-006 (2/3) publishes one version-2 authorization event after administrator authorization", async () => {
-    const { consumer, admin, teamId, slackUserId } =
-      await anonymousSlackWorkspace();
+  it("marketing-reward-events-006 (2/3) records Slack task completion after administrator authorization", async () => {
+    const { admin, teamId, slackUserId } = await anonymousSlackWorkspace();
     await connectSlackUser(admin, teamId, slackUserId);
 
     await integrations.installSlackWorkspace(admin, {
@@ -218,31 +183,34 @@ describe("Marketing reward source events", () => {
     await flushWaitUntilForTest();
 
     expect(status.body).toMatchObject({ isInstalled: true });
-    expect(slackAuthorizations(consumer)).toStrictEqual([
-      expect.objectContaining({
-        version: 2,
-        type: "slack.oauth-authorized",
-        orgId: admin.orgId,
-        userId: admin.userId,
-        workspaceId: teamId,
-      }),
-    ]);
+    await expect(taskProgress(context, admin, "slack")).resolves.toMatchObject({
+      completedCount: 1,
+      claimedCount: 0,
+      earnedCredits: 0,
+    });
   });
 
-  it("marketing-reward-events-006 (3/3) publishes no additional authorization when the Slack user reconnects", async () => {
+  it("marketing-reward-events-006 (3/3) preserves a single Slack task completion when the Slack user reconnects", async () => {
     integrations.configureSlackAppMocks();
-    const consumer = marketingRewardConsumer();
     const admin = integrations.user({ orgRole: "org:admin" });
     const slackUserId = uniqueSlackUserId();
     const { teamId } = await integrations.installSlackWorkspace(admin, {
       installerSlackUserId: slackUserId,
     });
     await flushWaitUntilForTest();
-    const afterAuthorization = slackAuthorizations(consumer);
+    const afterAuthorization = await taskProgress(context, admin, "slack");
 
     await connectSlackUser(admin, teamId, slackUserId);
 
-    expect(afterAuthorization).toHaveLength(1);
-    expect(slackAuthorizations(consumer)).toStrictEqual(afterAuthorization);
+    expect(afterAuthorization).toMatchObject({
+      completedCount: 1,
+      claimedCount: 0,
+      earnedCredits: 0,
+    });
+    await expect(taskProgress(context, admin, "slack")).resolves.toMatchObject({
+      completedCount: 1,
+      claimedCount: 0,
+      earnedCredits: 0,
+    });
   });
 });

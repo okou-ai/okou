@@ -50,10 +50,7 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
-import {
-  marketingRewardConsumer,
-  settleMarketingRequest,
-} from "./helpers/marketing-reward-consumer";
+import { taskProgress } from "./helpers/get-started-progress";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import {
@@ -861,9 +858,8 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     expect(expectLinkedPhoneHandle(unchangedStatus)).toBe(firstPhone);
   });
 
-  it("agentphone.bdd-051 binds one sender and settles one reward when a connection code is consumed concurrently", async () => {
+  it("agentphone.bdd-051 binds one sender and records one iMessage task completion when a connection code is consumed concurrently", async () => {
     const suite = setupAgentPhoneSuite();
-    const consumer = marketingRewardConsumer();
     const member = suite.bdd.user({ orgRole: "org:member" });
     const phoneOne = uniquePhoneHandle();
     const phoneTwo = uniquePhoneHandle();
@@ -901,29 +897,12 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     expect(loserMessages).toHaveLength(1);
     expect(loserMessages[0]?.body).toContain("invalid or expired");
 
-    const linkedFacts = consumer.received.filter((event) => {
-      return event.type === "imessage.identity-linked";
-    });
-    expect(linkedFacts).toHaveLength(1);
-    const fact = linkedFacts[0];
-    if (fact?.type !== "imessage.identity-linked") {
-      throw new Error("Expected imessage.identity-linked fact");
-    }
-
-    await settleMarketingRequest(context, {
-      version: 1,
-      environment: fact.environment,
-      policy: "get-started-v1",
-      sourceEventId: fact.id,
-      questKey: "imessage",
-      sourceKey: "agentphone-link",
-      rewardKey: `imessage:${member.userId}:agentphone-link`,
-      orgId: fact.orgId,
-      actorUserId: fact.userId,
-      beneficiaryUserId: fact.userId,
-      rewardTarget: "user",
-      rewardAmount: 1000,
-      completedAt: fact.occurredAt,
+    await expect(
+      taskProgress(context, member, "imessage"),
+    ).resolves.toMatchObject({
+      completedCount: 1,
+      claimedCount: 0,
+      earnedCredits: 0,
     });
 
     createRouteMocks(context).clerk.session(
@@ -937,12 +916,7 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
       ).get({ headers: AUTH_HEADERS }),
       [200],
     );
-    expect(credits.body.bonusCredits).toBe(1000);
-    const bonusGrants = credits.body.creditGrants.filter((grant) => {
-      return grant.grantType === "bonus";
-    });
-    expect(bonusGrants).toHaveLength(1);
-    expect(bonusGrants[0]?.remaining).toBe(1000);
+    expect(credits.body.bonusCredits).toBe(0);
     const finalStatus =
       await suite.integrations.getAgentPhoneLinkStatus(member);
     expect(expectLinkedPhoneHandle(finalStatus)).toBe(winner);

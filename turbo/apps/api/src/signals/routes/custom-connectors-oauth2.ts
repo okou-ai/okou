@@ -4,7 +4,7 @@ import {
 } from "./connector-native-app-authorization";
 import { connectorCallbackResultUrl } from "../services/connector-native-return";
 import { waitUntil } from "../context/wait-until";
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import {
   prepareCustomConnectorNetworkFetch$,
   type CustomConnectorNetworkSnapshot,
@@ -721,11 +721,7 @@ const completeOAuth2Callback$ = command(
     }
     if (persistence.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: persistence.marketingRewardEventId, handlerVersion: 1 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, persistence.marketingRewardEventId, signal),
       );
     }
     await set(

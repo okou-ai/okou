@@ -1,8 +1,9 @@
 import { Buffer } from "node:buffer";
+import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { MsgPack } from "ably/modular";
 import { http, HttpResponse } from "msw";
 import { expect } from "vitest";
-import { array, literal, object } from "zod";
+import { array, discriminatedUnion, literal, object } from "zod";
 
 import type { TestContext } from "../../../../__tests__/test-context";
 import { env, mockEnv } from "../../../../lib/env";
@@ -18,11 +19,17 @@ const connectorChanged = Object.freeze({
   encoding: "json",
 });
 const wireMessages = array(
-  object({
-    name: literal(connectorChanged.name),
-    data: literal(connectorChanged.data),
-    encoding: literal(connectorChanged.encoding),
-  }),
+  discriminatedUnion("name", [
+    object({
+      name: literal(connectorChanged.name),
+      data: literal(connectorChanged.data),
+      encoding: literal(connectorChanged.encoding),
+    }),
+    object({
+      name: literal(GET_STARTED_REWARDS_CHANGED_EVENT),
+      data: literal(null).optional(),
+    }),
+  ]),
 );
 
 function decodeMessages(body: ArrayBuffer): unknown {
@@ -94,13 +101,15 @@ export function createExternalCodeProviderFixture(
   server.use(publishHandler);
 
   return {
-    async expectConnectorChanged(): Promise<void> {
+    async expectConnectorChanged(): Promise<unknown[]> {
       await flushWaitUntilForTest();
       expect(invalidRequests).toStrictEqual([]);
-      expect(publications.splice(0)).toContainEqual({
+      const received = publications.splice(0);
+      expect(received).toContainEqual({
         channel,
         ...connectorChanged,
       });
+      return received;
     },
 
     async restore(): Promise<void> {

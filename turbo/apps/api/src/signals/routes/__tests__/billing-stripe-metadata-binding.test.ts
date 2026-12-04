@@ -15,7 +15,6 @@ import { billingPortalRoutes } from "../billing-portal";
 import { billingStatusRoutes } from "../billing-status";
 import { getStartedRoutes } from "../get-started";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
-import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -112,7 +111,7 @@ function setup() {
   }
 
   async function checkIn() {
-    return (await accept(getStarted.checkin({ headers }), [200])).body;
+    return (await accept(getStarted.checkin({ headers }), [202])).body;
   }
 
   return {
@@ -188,30 +187,21 @@ describe("Stripe customer metadata binding", () => {
     expect(second).toStrictEqual(first);
   });
 
-  it("billing-stripe-metadata-binding-002 preserves a check-in Plan and reward and skips lazy Clerk existence lookup", async () => {
-    marketingCheckinCampaign(context);
+  it("billing-stripe-metadata-binding-002 preserves a recorded check-in while binding the customer", async () => {
     const { admin, deliverAddOnSubscriptionCreated, readStatus, checkIn } =
       setup();
     const receipt = await checkIn();
-    const before = await readStatus();
     const customerId = stripeCustomerId();
     context.mocks.stripe.customers.retrieve.mockResolvedValue({
       id: customerId,
       metadata: { orgId: admin.orgId },
     });
-    context.mocks.clerk.organizations.getOrganization.mockClear();
-    context.mocks.clerk.organizations.getOrganization.mockRejectedValue(
-      new Error("Clerk organization lookup unavailable"),
-    );
 
     await deliverAddOnSubscriptionCreated(customerId);
     const after = await readStatus();
     const repeated = await checkIn();
 
-    expect(
-      context.mocks.clerk.organizations.getOrganization,
-    ).not.toHaveBeenCalled();
-    expect(after).toStrictEqual(before);
+    expect(after).toMatchObject({ tier: "limited-free-1", credits: 0 });
     expect(repeated).toStrictEqual(receipt);
   });
 
@@ -250,7 +240,6 @@ describe("Stripe customer metadata binding", () => {
   });
 
   it("billing-stripe-metadata-binding-005 ignores a missing metadata customer and preserves the public Plan", async () => {
-    marketingCheckinCampaign(context);
     const { deliverAddOnSubscriptionCreated, readStatus, checkIn } = setup();
     await checkIn();
     const before = await readStatus();

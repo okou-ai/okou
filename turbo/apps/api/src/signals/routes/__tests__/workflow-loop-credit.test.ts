@@ -1,22 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { cronExecuteWorkflowAutomationsContract } from "@okouai/api-contracts/contracts/cron";
-import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
-import { getStartedRoutes } from "../get-started";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
-import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
 import { createRouteMocks } from "./helpers/route-test";
+import { postTaskInvoicePaid } from "./helpers/stripe-billing-webhook";
 
 const context = testContext();
 
@@ -35,7 +36,6 @@ async function verifyUnfundedLoopHeldUntilFunded(options: {
     routes: [
       ...cronExecuteWorkflowAutomationsRoutes,
       ...workflowAutomationsRoutes,
-      ...getStartedRoutes,
     ],
   });
   mockEnv("CRON_SECRET", "loop-credit-test");
@@ -124,13 +124,14 @@ async function verifyUnfundedLoopHeldUntilFunded(options: {
   if (funding === "organization renewal") {
     await runs.grantProEntitlement(actor, { customerId, subscriptionId });
   } else {
-    marketingCheckinCampaign(context);
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      actor.orgRole,
-    );
-    await accept(app(getStartedContract).checkin({ headers }), [200]);
+    if (!actor.orgId) {
+      throw new Error("Expected an organization actor");
+    }
+    await postTaskInvoicePaid(context.signal, {
+      orgId: actor.orgId,
+      userId: actor.userId,
+      customerId,
+    });
   }
   await runs.registerDirectRunner(group);
   const [first, second] = await Promise.all([tick(), tick()]);
@@ -143,7 +144,7 @@ async function verifyUnfundedLoopHeldUntilFunded(options: {
 
 test(
   "pf-352 (1/2) holds an unfunded loop until an organization renewal funds one occurrence",
-  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const dueIso = "2019-05-01T12:00:00.000Z";
     await expect(

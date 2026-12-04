@@ -1106,24 +1106,16 @@ describe("chat relations and mail notifications", () => {
           model: null,
         });
 
-        context.mocks.resend.send.mockResolvedValueOnce({
-          data: null,
-          error: {
-            name: "rate_limit_exceeded",
-            statusCode: 429,
-            message: "Too many requests",
-          },
-        });
         configureClerkDirectory([member], memberships);
-        const queued = await accept(
+        const sent = await accept(
           notificationsClient.mail({
             headers: bearerHeaders(memberRun.okouToken),
             body: {
               kind: "notification",
               to: "me",
-              subject: "Rate limited notification",
-              text: "Stays queued until retry",
-              idempotencyKey: `queued-${randomUUID()}`,
+              subject: "Delivered notification",
+              text: "Sent before member departure",
+              idempotencyKey: `sent-${randomUUID()}`,
             },
           }),
           [200],
@@ -1134,7 +1126,7 @@ describe("chat relations and mail notifications", () => {
           accept(
             notificationsClient.get({
               headers: sessionHeaders(member),
-              params: { id: queued.body.notificationId },
+              params: { id: sent.body.notificationId },
             }),
             [200],
           ),
@@ -1147,8 +1139,8 @@ describe("chat relations and mail notifications", () => {
           ),
         ]);
         expect(beforeDeparture.body).toMatchObject({
-          notificationId: queued.body.notificationId,
-          status: "queued",
+          notificationId: sent.body.notificationId,
+          status: "sent",
           reason: null,
         });
 
@@ -1185,7 +1177,7 @@ describe("chat relations and mail notifications", () => {
           accept(
             notificationsClient.get({
               headers: sessionHeaders(member),
-              params: { id: queued.body.notificationId },
+              params: { id: sent.body.notificationId },
             }),
             [404],
           ),

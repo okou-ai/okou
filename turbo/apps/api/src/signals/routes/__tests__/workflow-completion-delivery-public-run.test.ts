@@ -30,6 +30,7 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { createPublicAutomationRunApi } from "./helpers/public-automation-run";
+import { taskProgress } from "./helpers/get-started-progress";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -57,23 +58,14 @@ function session(actor: ApiTestUser) {
   return { authorization: "Bearer clerk-session" };
 }
 
-function destination(kind: "marketing" | "atom") {
-  const origin = `https://${kind}.workflow-delivery.test`;
-  const secret = `synthetic-${kind}-workflow-credential-${randomUUID()}`;
+function atomDestination() {
+  const origin = "https://atom.workflow-delivery.test";
+  const secret = `synthetic-atom-workflow-credential-${randomUUID()}`;
   const received: MarketingRewardSourceEvent[] = [];
-  if (kind === "atom") {
-    mockEnv("ATOM_WORKFLOW_EVENTS_ORIGIN", origin);
-    mockEnv("ATOM_WORKFLOW_EVENTS_SECRET", secret);
-  } else {
-    mockEnv("MARKETING_REWARDS_EVENTS_ORIGIN", origin);
-    mockEnv("MARKETING_REWARDS_EVENTS_SECRET", secret);
-  }
-  const path =
-    kind === "atom"
-      ? "/api/internal/workflow-events"
-      : "/api/internal/marketing/get-started/events";
+  mockEnv("ATOM_WORKFLOW_EVENTS_ORIGIN", origin);
+  mockEnv("ATOM_WORKFLOW_EVENTS_SECRET", secret);
   server.use(
-    http.post(origin + path, async ({ request }) => {
+    http.post(`${origin}/api/internal/workflow-events`, async ({ request }) => {
       expect(request.headers.get("authorization")).toBe(`Bearer ${secret}`);
       const fact = marketingRewardSourceEventSchema.parse(await request.json());
       received.push(fact);
@@ -181,8 +173,7 @@ test(
     });
     await bdd.completeOnboarding(member);
     await runs.ensurePersonalSubscriptionModel(member);
-    const marketing = destination("marketing");
-    const atom = destination("atom");
+    const atom = atomDestination();
     const workflowId = await workflows.createWorkflow(owner.actor, {
       name: "member-workflow",
       instruction: "Summarize the private workspace planning notes.",
@@ -208,47 +199,34 @@ test(
     await expect(runs.readRun(member, runId)).resolves.toMatchObject({
       status: "completed",
     });
-    const queued = marketing[0];
-    expect(queued).toMatchObject({
-      type: "workflow.input-queued",
-      sourceEventId: expect.any(String),
-    });
-    if (queued?.type !== "workflow.input-queued") {
-      throw new Error("Expected the queued Workflow receipt");
-    }
-    const lineage = {
-      version: 4,
-      orgId: member.orgId,
-      userId: member.userId,
-      workflowId,
-      creatorUserId: owner.actor.userId,
-      sourceEventId: queued.sourceEventId,
-    };
-    expect(marketing).toMatchObject([
-      { ...lineage, type: "workflow.input-queued" },
-      { ...lineage, type: "workflow.run-created", runId },
-      { ...lineage, type: "workflow.run-completed", runId },
+    expect(atom).toMatchObject([
+      {
+        version: 4,
+        type: "workflow.run-completed",
+        orgId: member.orgId,
+        userId: member.userId,
+        workflowId,
+        creatorUserId: owner.actor.userId,
+        sourceEventId: expect.any(String),
+        runId,
+      },
     ]);
-    expect(
-      new Set(
-        marketing.map(({ id }) => {
-          return id;
-        }),
-      ).size,
-    ).toBe(3);
-    expect(atom).toStrictEqual([marketing[2]]);
+    await expect(
+      taskProgress(context, owner.actor, "workflow"),
+    ).resolves.toMatchObject({
+      completedCount: 1,
+      pendingCount: 0,
+    });
   },
 );
 
 test(
-  "pf-292 delivers a successful Workflow automation completion to Atom without Marketing delivery configured",
+  "pf-292 delivers a successful Workflow automation completion to Atom",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    mockEnv("MARKETING_REWARDS_EVENTS_ORIGIN", undefined);
-    mockEnv("MARKETING_REWARDS_EVENTS_SECRET", undefined);
     const owner = await publicChatActor(context, { tier: "team" });
     const { actor } = owner;
-    const atom = destination("atom");
+    const atom = atomDestination();
     const event = await createEventWorkflow(actor);
     const automation = createPublicAutomationRunApi(context);
     const runId = await triggerEvent(actor, event);
@@ -268,13 +246,12 @@ test(
 );
 
 test(
-  "marketing-reward-workflows-002 delivers only input-queued and run-created for a failed event automation Run and never run-completed across a completed ordinary chat Run",
+  "marketing-reward-workflows-002 never completes the Workflow quest or delivers to Atom for a failed event automation Run and a completed ordinary chat Run",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const owner = await publicChatActor(context, { tier: "team" });
     const { actor } = owner;
-    const marketing = destination("marketing");
-    const atom = destination("atom");
+    const atom = atomDestination();
     const event = await createEventWorkflow(actor);
     const failedRunId = await triggerEvent(actor, event);
     const failedExecution = await runs.executionInput(failedRunId);
@@ -313,47 +290,12 @@ test(
     await expect(runs.readRun(actor, chatRun.runId)).resolves.toMatchObject({
       status: "completed",
     });
-
-    expect(marketing).toHaveLength(2);
-    const queued = marketing[0];
-    expect(queued).toMatchObject({
-      version: 4,
-      type: "workflow.input-queued",
-      orgId: actor.orgId,
-      userId: actor.userId,
-      workflowId: event.workflowId,
-      creatorUserId: actor.userId,
-      sourceEventId: expect.any(String),
-    });
-    if (queued?.type !== "workflow.input-queued") {
-      throw new Error("Expected the queued Workflow event");
-    }
-    expect(marketing).toMatchObject([
-      {
-        version: 4,
-        type: "workflow.input-queued",
-        orgId: actor.orgId,
-        userId: actor.userId,
-        workflowId: event.workflowId,
-        creatorUserId: actor.userId,
-        sourceEventId: queued.sourceEventId,
-      },
-      {
-        version: 4,
-        type: "workflow.run-created",
-        orgId: actor.orgId,
-        userId: actor.userId,
-        workflowId: event.workflowId,
-        creatorUserId: actor.userId,
-        sourceEventId: queued.sourceEventId,
-        runId: failedRunId,
-      },
-    ]);
-    expect(
-      marketing.some((entry) => {
-        return entry.type === "workflow.run-completed";
-      }),
-    ).toBeFalsy();
     expect(atom).toStrictEqual([]);
+    await expect(
+      taskProgress(context, actor, "workflow"),
+    ).resolves.toMatchObject({
+      completedCount: 0,
+      pendingCount: 0,
+    });
   },
 );

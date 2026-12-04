@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.55.5](https://github.com/okou-ai/okou/compare/cli-v10.55.4...cli-v10.55.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **image:** retire gpt image 1 ([#54173](https://github.com/okou-ai/okou/issues/54173)) ([5374092](https://github.com/okou-ai/okou/commit/5374092d81cbbfb287aa9fb6a31ab4e2baf3fc9f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.165.2
+    * @okouai/core bumped to 8.912.1
+    * @okouai/pi-agent-runtime bumped to 1.52.160
+
 ## [10.55.4](https://github.com/okou-ai/okou/compare/cli-v10.55.3...cli-v10.55.4) (2026-12-04)
 
 

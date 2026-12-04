@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
-import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -8,10 +7,9 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
-import { getStartedRoutes } from "../get-started";
-import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { createRouteMocks } from "./helpers/route-test";
+import { postTaskInvoicePaid } from "./helpers/stripe-billing-webhook";
 
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -41,18 +39,10 @@ async function readCredits(
   return response.body;
 }
 
-/** The member checks in through Get Started; the external campaign grants the bonus. */
+/** Deliver a paid task invoice through the Stripe webhook to grant personal bonus credits. */
 async function checkIn(userId: string, orgId: string) {
-  marketingCheckinCampaign(context);
   createRouteMocks(context).clerk.session(userId, orgId, "org:member");
-  await accept(
-    setupApp({ context, routes: getStartedRoutes })(getStartedContract).checkin(
-      {
-        headers,
-      },
-    ),
-    [200],
-  );
+  await postTaskInvoicePaid(context.signal, { userId, orgId });
 }
 
 describe("GET /api/billing/usage-pack-credits", () => {
@@ -83,10 +73,15 @@ describe("GET /api/billing/usage-pack-credits", () => {
     mockNow(new Date("2026-08-02T00:00:00Z"));
     await checkIn(ws.memberId, ws.orgId);
     mockNow(new Date("2026-08-10T00:00:00Z"));
-    await purchaseUsagePacks(context, { userId: ws.adminId, orgId: ws.orgId }, [
-      { userId: ws.memberId, usd: 20 },
-      { userId: ws.otherId, usd: 50 },
-    ]);
+    await purchaseUsagePacks(
+      context,
+      { userId: ws.adminId, orgId: ws.orgId },
+      [
+        { userId: ws.memberId, usd: 20 },
+        { userId: ws.otherId, usd: 50 },
+      ],
+      { customerId: `cus_task_${ws.orgId}` },
+    );
 
     const body = await readCredits(ws.memberId, ws.orgId, "org:member");
 

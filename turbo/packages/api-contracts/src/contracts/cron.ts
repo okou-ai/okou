@@ -215,12 +215,6 @@ const cronBrowserReconcileResponseSchema = object({
   errors: number().int().nonnegative(),
 });
 
-const cronDrainEmailOutboxResponseSchema = object({
-  success: literal(true),
-  drained: number(),
-  cleaned: number(),
-});
-
 const cronSyncSkillsResponseSchema = object({
   success: literal(true),
   commitSha: string(),
@@ -522,19 +516,6 @@ export const cronBrowserReconcileContract = c.router({
   },
 });
 
-export const cronDrainEmailOutboxContract = c.router({
-  drain: {
-    method: "GET",
-    path: "/api/cron/drain-email-outbox",
-    headers: authHeadersSchema,
-    responses: {
-      200: cronDrainEmailOutboxResponseSchema,
-      401: apiErrorSchema,
-    },
-    summary: "Drain pending email outbox messages",
-  },
-});
-
 export const cronRenewGmailWatchesContract = c.router({
   renew: {
     method: "GET",
@@ -675,7 +656,6 @@ export type CronConnectorOauthStateCleanupContract =
 export type CronComputerUseScreenshotCleanupContract =
   typeof cronComputerUseScreenshotCleanupContract;
 export type CronBrowserReconcileContract = typeof cronBrowserReconcileContract;
-export type CronDrainEmailOutboxContract = typeof cronDrainEmailOutboxContract;
 export type CronSyncSkillsContract = typeof cronSyncSkillsContract;
 export type CronConnectorCatalogContract = typeof cronConnectorCatalogContract;
 export type CronRenewGmailWatchesContract =
@@ -697,7 +677,6 @@ export {
   cronConnectorOauthStateCleanupResponseSchema,
   cronComputerUseScreenshotCleanupResponseSchema,
   cronBrowserReconcileResponseSchema,
-  cronDrainEmailOutboxResponseSchema,
   cronSyncSkillsResponseSchema,
   cronExecuteWorkflowAutomationsResponseSchema,
   cronRenewGmailWatchesResponseSchema,

@@ -126,7 +126,7 @@ export async function publicChatActor(
   ]);
   restoreSetupWebhook = undefined;
   const personal = options.skipPersonalModel
-    ? { providerId: undefined, model: undefined }
+    ? { providerId: "", model: "" }
     : await run(() => {
         return fixture.api.ensurePersonalSubscriptionModel(actor);
       });
