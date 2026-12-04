@@ -460,7 +460,10 @@ class ConnectorModel(
                         if (read.data != null) publishAccounts(slug, read.data)
                         else {
                             val unavailable = read.failure == ConnectorReadFailure.Unavailable
-                            if (unavailable) invalidateRename(slug)
+                            if (unavailable) {
+                                invalidateRename(slug)
+                                chatOptions.discardServiceAccounts(slug)
+                            }
                             mutableState.update { state ->
                                 state.copy(
                                     accounts = read.retaining(state.accounts),

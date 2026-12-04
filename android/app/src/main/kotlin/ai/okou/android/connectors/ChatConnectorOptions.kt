@@ -21,7 +21,14 @@ import kotlinx.coroutines.sync.withLock
 internal data class ChatConnectorSummary(
     val entry: ConnectorEntry,
     val accounts: List<ConnectorOverviewItemAccountsItem>,
-)
+) {
+    fun hasSameAccountDetails(previous: ChatConnectorSummary): Boolean =
+        accounts.size == previous.accounts.size &&
+            accounts.indices.all { index ->
+                val account = accounts[index]
+                previous.accounts[index].copy(enabled = account.enabled) == account
+            }
+}
 
 internal data class ChatConnectorDetails(
     val accounts: ConnectorRead<List<ConnectorSavedAccount>> = ConnectorRead(),
@@ -90,6 +97,16 @@ internal class ChatConnectorOptions(
             )
     }
 
+    fun discardServiceAccounts(slug: String) {
+        cancelDetails(slug)
+        recentPolicies.remove(slug)
+        val previous = mutable.value
+        if (slug in previous.details) {
+            mutable.value =
+                previous.copy(details = previous.details - slug, revision = previous.revision + 1)
+        }
+    }
+
     fun showOverview(opening: Boolean) {
         if (!authorized()) return
         val snapshot = mutable.value
@@ -122,19 +139,7 @@ internal class ChatConnectorOptions(
                 val snapshot = mutable.value
                 val details =
                     if (next.data != null || next.failure == ConnectorReadFailure.Unavailable) {
-                        val incoming = next.data.orEmpty().associateBy { it.entry.slug }
-                        val old =
-                            (snapshot.overview.data ?: previous).orEmpty().associateBy {
-                                it.entry.slug
-                            }
-                        retainOverviewPolicies(incoming)
-                        val changed =
-                            (snapshot.details.keys + accountRequests.keys + policyRequests.keys)
-                                .filter {
-                                    incoming[it] == null || incoming[it] != old[it]
-                                }
-                        changed.forEach(::cancelDetails)
-                        snapshot.details - changed
+                        reconcileDetails(snapshot, previous, next.data.orEmpty())
                     } else snapshot.details
                 mutable.value =
                     snapshot.copy(
@@ -145,21 +150,39 @@ internal class ChatConnectorOptions(
         )
     }
 
+    private fun reconcileDetails(
+        snapshot: ChatConnectorOptionsState,
+        previous: List<ChatConnectorSummary>?,
+        next: List<ChatConnectorSummary>,
+    ): Map<String, ChatConnectorDetails> {
+        val incoming = next.associateBy { it.entry.slug }
+        val old = (snapshot.overview.data ?: previous).orEmpty().associateBy { it.entry.slug }
+        retainOverviewPolicies(incoming)
+        val retained = snapshot.details.toMutableMap()
+        for (slug in snapshot.details.keys + accountRequests.keys + policyRequests.keys) {
+            val summary = incoming[slug]
+            val before = old[slug]
+            if (summary != null && summary.accounts == before?.accounts) continue
+            if (summary == null || before == null || !summary.hasSameAccountDetails(before)) {
+                cancelDetails(slug)
+                retained.remove(slug)
+            } else {
+                // The account metadata stays valid when only the member policy changes.
+                cancelPolicyRead(slug)
+                val detail = retained[slug] ?: continue
+                retained[slug] = withCachedPolicies(summary, detail.accounts)
+            }
+        }
+        return retained
+    }
+
     fun showAccounts(slug: String, opening: Boolean) {
         if (!authorized()) return
         val snapshot = mutable.value
         val summary = snapshot.overview.data?.find { it.entry.slug == slug } ?: return
         val previous = snapshot.details[slug] ?: ChatConnectorDetails()
         val visible =
-            if (opening) {
-                val accounts = previous.accounts.forEntry()
-                val policies =
-                    cachedPolicies(
-                        slug,
-                        accounts.data?.map { it.id } ?: summary.accounts.map { it.connectionId },
-                    )
-                ChatConnectorDetails(accounts, policies)
-            } else previous
+            if (opening) withCachedPolicies(summary, previous.accounts.forEntry()) else previous
         if (visible != previous) updateDetails(slug) { visible }
         if (visible.accounts.data != null) {
             showPolicies(slug)
@@ -268,6 +291,14 @@ internal class ChatConnectorOptions(
         }
     }
 
+    private fun withCachedPolicies(
+        summary: ChatConnectorSummary,
+        accounts: ConnectorRead<List<ConnectorSavedAccount>>,
+    ): ChatConnectorDetails {
+        val ids = accounts.data?.map { it.id } ?: summary.accounts.map { it.connectionId }
+        return ChatConnectorDetails(accounts, cachedPolicies(summary.entry.slug, ids))
+    }
+
     private fun cachedPolicies(
         slug: String,
         ids: List<String>,
@@ -369,25 +400,39 @@ internal class ChatConnectorOptions(
         val saved =
             try {
                 service.setAccountPolicy(slug, connectionId, policy)
-            } catch (error: ApiFailure.Http) {
-                if (authorized() && error.status in 403..404) {
-                    cancelPolicyRead(slug)
-                    forgetPolicy(slug, connectionId)
-                    updateDetails(slug) {
-                        it.copy(
-                            policies =
-                                it.policies.copy(
-                                    data = it.policies.data?.minus(connectionId),
-                                    confirmedAt = null,
-                                ),
-                        )
-                    }
-                }
+            } catch (error: ApiFailure) {
+                handlePolicyWriteFailure(slug, connectionId, error)
                 throw error
             }
         if (!authorized()) return@withLock
         applyPolicyReceipt(slug, connectionId, saved)
         onPolicySaved(slug, connectionId, saved)
+    }
+
+    private fun handlePolicyWriteFailure(slug: String, connectionId: String, error: ApiFailure) {
+        if (!authorized()) return
+        val status = (error as? ApiFailure.Http)?.status
+        if (status == 404) {
+            invalidate(slug, connectionId)
+            return
+        }
+        val mayHaveSaved = error.hasUncertainResponse() && !error.connectionFailed()
+        if (status != 403 && !mayHaveSaved) return
+        val interrupted = policyRequests[slug]?.job?.isActive == true
+        cancelPolicyRead(slug)
+        forgetPolicy(slug, connectionId)
+        if (status == 403) {
+            updateDetails(slug) {
+                it.copy(
+                    policies =
+                        it.policies.copy(
+                            data = it.policies.data?.minus(connectionId),
+                            confirmedAt = null,
+                        ),
+                )
+            }
+        }
+        if (interrupted) showPolicies(slug)
     }
 
     private fun applyPolicyReceipt(

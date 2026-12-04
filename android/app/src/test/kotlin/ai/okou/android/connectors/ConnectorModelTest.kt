@@ -439,6 +439,35 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
         }
 
     @Test
+    fun directoryAccountDenialClearsThePickersCachedAccountsAndPolicies() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            val picker = model.chatOptions
+            picker.openOverview()
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            withTimeout(10.seconds) {
+                picker.state.first { it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null }
+            }
+
+            fixture.denyAccountReads = true
+            model.pause()
+            model.resume()
+            model.await { it.accounts.failure == ConnectorReadFailure.Unavailable }
+            model.setOpen(false)
+            picker.openOverview()
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            assertNull(picker.state.value.details[CONNECTOR_CALENDAR]?.accounts?.data)
+            assertNull(picker.state.value.details[CONNECTOR_CALENDAR]?.policies?.data)
+            val denied =
+                withTimeout(10.seconds) {
+                    picker.state.first {
+                        it.details[CONNECTOR_CALENDAR]?.accounts?.failure ==
+                            ConnectorReadFailure.Unavailable
+                    }
+                }
+            assertNull(denied.details[CONNECTOR_CALENDAR]?.policies?.data)
+        }
+
+    @Test
     fun policyReceiptsUpdateBothTheDirectoryAndThePicker() =
         withModel(CONNECTOR_CALENDAR) { _, model ->
             val picker = model.chatOptions

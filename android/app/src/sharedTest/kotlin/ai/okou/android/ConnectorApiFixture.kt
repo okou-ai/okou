@@ -81,6 +81,7 @@ internal class ConnectorApiFixture(
     val policyReadReplyStarted = CountDownLatch(1)
     @Volatile var policyWriteReplyGate: CountDownLatch? = null
     @Volatile var rejectPolicyWrite: Int? = null
+    @Volatile var losePolicyReply = false
     val policyWriteReplyStarted = CountDownLatch(1)
     @Volatile var overviewReplyGate: CountDownLatch? = null
     @Volatile var overviewReplyStarted: CountDownLatch? = null
@@ -590,7 +591,7 @@ internal class ConnectorApiFixture(
                     }
                 val expiresAt = hours?.let { (Clock.System.now() + it.hours).toString() }
                 memberPolicies[id] = (choice != "deny") to expiresAt
-                json(policy(id))
+                if (losePolicyReply) rejected(503) else json(policy(id))
             }
             parts.getOrNull(1) == "connector-accounts" &&
                 parts.getOrNull(2) == "oauth-completions" -> {

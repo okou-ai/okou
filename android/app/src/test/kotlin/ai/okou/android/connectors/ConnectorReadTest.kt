@@ -170,7 +170,7 @@ class ConnectorReadTest {
     }
 
     @Test
-    fun transientPolicyFailureKeepsTheConfirmationAndDenialClearsOnlyTheAffectedPolicy() =
+    fun aRejectedPolicyWriteKeepsTheConfirmedValueAndAccessDenialClearsOnlyTheAffectedPolicy() =
         runBlocking {
             ConnectorApiFixture().use { fixture ->
                 val owner = SupervisorJob(coroutineContext.job)
@@ -187,7 +187,7 @@ class ConnectorReadTest {
                     options.openCalendar()
                     val original =
                         options.awaitCalendar { it.policies.confirmedAt != null }.policies
-                    fixture.rejectPolicyWrite = 503
+                    fixture.rejectPolicyWrite = 400
                     options.savePolicy(
                         draft,
                         CONNECTOR_CALENDAR,
@@ -226,6 +226,73 @@ class ConnectorReadTest {
         }
 
     @Test
+    fun aLostPolicyResponseRechecksOnlyPoliciesOnReentry() = runBlocking {
+        ConnectorApiFixture().use { fixture ->
+            val options = ChatConnectorOptions(fixture.service, this, { true }, TestTimeSource()) {}
+            val id = CONNECTOR_CALENDAR_PRIMARY
+            options.openCalendar()
+            val original = options.awaitCalendar { it.policies.confirmedAt != null }
+            val initialReads = fixture.chatConnectorReads.toList()
+            fixture.losePolicyReply = true
+
+            options.savePolicy(
+                ComposerTarget(),
+                CONNECTOR_CALENDAR,
+                id,
+                ConnectorAccountPolicyRequestPolicy.DENY,
+            )
+            withTimeout(10.seconds) {
+                options.state.first { it.policySave?.phase == ChatConnectorSavePhase.Failed }
+            }
+            assertEquals(
+                original.policies,
+                options.state.value.details[CONNECTOR_CALENDAR]?.policies,
+            )
+            options.openCalendar()
+            val refreshed = options.awaitCalendar { it.policies.confirmedAt != null }
+            assertEquals(false, refreshed.policies.data?.get(id)?.enabled)
+            assertEquals(
+                initialReads + ("/api/connector-account-access/policies" to CONNECTOR_CALENDAR),
+                fixture.chatConnectorReads.toList(),
+            )
+        }
+    }
+
+    @Test
+    fun aMissingAccountOnPolicySaveIsRemovedOnReentry() = runBlocking {
+        ConnectorApiFixture().use { fixture ->
+            val options = ChatConnectorOptions(fixture.service, this, { true }, TestTimeSource()) {}
+            options.openCalendar()
+            options.awaitCalendar { it.policies.confirmedAt != null }
+            fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+
+            options.savePolicy(
+                ComposerTarget(),
+                CONNECTOR_CALENDAR,
+                CONNECTOR_CALENDAR_PRIMARY,
+                ConnectorAccountPolicyRequestPolicy.DENY,
+            )
+            withTimeout(10.seconds) {
+                options.state.first { it.policySave?.phase == ChatConnectorSavePhase.Failed }
+            }
+            options.openCalendar()
+            val detail = options.awaitCalendar {
+                it.accounts.data != null && it.policies.confirmedAt != null
+            }
+            val summary =
+                checkNotNull(options.state.value.overview.data).single {
+                    it.entry.slug == CONNECTOR_CALENDAR
+                }
+            assertEquals(
+                listOf(CONNECTOR_CALENDAR_SECONDARY),
+                summary.accounts.map { it.connectionId },
+            )
+            assertEquals(listOf(CONNECTOR_CALENDAR_SECONDARY), detail.accounts.data?.map { it.id })
+            assertEquals(setOf(CONNECTOR_CALENDAR_SECONDARY), detail.policies.data?.keys)
+        }
+    }
+
+    @Test
     fun anUpdatedOverviewRechecksAConflictingCachedPolicy() = runBlocking {
         ConnectorApiFixture().use { fixture ->
             val clock = TestTimeSource()
@@ -256,6 +323,10 @@ class ConnectorReadTest {
                 options.openCalendar()
                 options.awaitCalendar { it.policies.data?.get(id)?.enabled == false }
                 assertEquals(2, fixture.chatConnectorReads.count { it.first.endsWith("/policies") })
+                assertEquals(
+                    1,
+                    fixture.chatConnectorReads.count { it.first.endsWith("/connections") },
+                )
             } finally {
                 owner.cancelAndJoin()
             }
