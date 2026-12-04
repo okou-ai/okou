@@ -68,24 +68,33 @@ public enum DesktopTelemetry {
     pendingRequests: Int, stderrBytes: Int,
     responseBytes: Int? = nil, termination: NativeHelperTermination? = nil,
     attachments: NativeHelperDiagnostics? = nil, timeout: HelperTimeout? = nil,
-    interruption: DesktopFailure.Interruption? = nil
+    interruption: DesktopFailure.Interruption? = nil, duringAppTermination: Bool = false
   ) {
     let suspendedPermissionCheck =
       interruption == .suspendedPermissionRefresh || interruption == .suspendedCommandPreflight
-    let event = Event(level: suspendedPermissionCheck ? .info : .error)
+    // macOS can signal the helper while Desktop is still draining its host on quit.
+    // That SIGTERM is session teardown, not a helper crash; other exits stay errors.
+    let terminatedWithApp =
+      duringAppTermination && reason == .unexpectedExit
+      && termination?.reason == "uncaught_signal" && termination?.status == SIGTERM
+    let event = Event(level: (suspendedPermissionCheck || terminatedWithApp) ? .info : .error)
     event.message = SentryMessage(
       formatted: suspendedPermissionCheck
         ? "Native permission check expired during system suspension"
-        : "Native helper failure: \(reason.rawValue)")
+        : terminatedWithApp
+          ? "Native helper received SIGTERM while Desktop was quitting"
+          : "Native helper failure: \(reason.rawValue)")
     event.fingerprint = [
       "desktop-native-helper",
-      suspendedPermissionCheck ? "permission-check-system-suspension" : reason.rawValue,
+      suspendedPermissionCheck
+        ? "permission-check-system-suspension"
+        : terminatedWithApp ? "helper-sigterm-during-app-termination" : reason.rawValue,
     ]
     event.tags = ["nativeHelperFailure": reason.rawValue]
     var diagnostics: [String: Any] = [
       "purpose": purpose.rawValue, "generation": generation,
       "pendingRequests": pendingRequests, "stderrBytes": stderrBytes,
-      "stderrSaturated": stderrBytes == 65_536,
+      "stderrSaturated": stderrBytes == 65_536, "duringAppTermination": duringAppTermination,
     ]
     if let responseBytes { diagnostics["responseBytes"] = responseBytes }
     if let termination {
