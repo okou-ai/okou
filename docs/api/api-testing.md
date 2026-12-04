@@ -496,7 +496,6 @@ never construct business state:
 - tracked `waitUntil` flushing and detached-error ownership hooks;
 - scoped application-clock control;
 - external client mocks such as the KMS client;
-- logger reset;
 - the delegation limit `updateMaxAutonomyBudgetForTest$`.
 
 The delegation limit is an exception Ethan approved in #37440. Production
@@ -517,20 +516,14 @@ Token reuse and expiry tests keep the same configuration for their lifetime.
 Cross-deployment cache tests explicitly model replacement instances and retain
 their persistent-cache isolation requirements.
 
-Credential signers are listed only so the frozen consumers below keep compiling;
-they are governed by
-the credential ratchet, not by this allowlist.
-
 ### Credentials From Real Flows
 
 Obtain credentials through the real sign-in, chat send, heartbeat and Runner
 execution flow. `api/no-test-credential-forging` rejects test use of
-`signSandboxJwtForTests`, `signPatJwtForTests`, `signSkillImportJwtForTests`,
-`generateSandboxToken` and `verifyOkouToken`, including
-aliased, namespace and destructured access. Files that already used them are
-listed in `credentialForgingLegacyConsumers`. That list may only shrink: a file
-leaves it by using the real flow, and the list is deleted once it is empty.
-Never add a file to it.
+`generateSandboxToken` and `verifyOkouToken`, including aliased, namespace and
+destructured access. It also keeps rejecting the removed test signers
+`signSandboxJwtForTests`, `signPatJwtForTests` and `signSkillImportJwtForTests`
+so they cannot return. No file is exempt.
 
 ### Test Lint Exceptions
 

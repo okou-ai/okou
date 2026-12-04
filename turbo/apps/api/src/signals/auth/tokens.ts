@@ -144,10 +144,6 @@ const skillImportTokenPayloadSchema = jwtBaseSchema.extend({
   sessionId: uuid(),
 });
 
-export type SkillImportTokenPayload = zInfer<
-  typeof skillImportTokenPayloadSchema
->;
-
 type JwtPayloadInput =
   | input<typeof sandboxTokenPayloadSchema>
   | input<typeof firewallTokenPayloadSchema>
@@ -555,22 +551,6 @@ export function generateCliToken(
   };
 
   return PAT_TOKEN_PREFIX + signJwt(payload);
-}
-
-export function signSandboxJwtForTests(payload: JwtPayloadInput): string {
-  return SANDBOX_TOKEN_PREFIX + signJwt(payload);
-}
-
-export function signPatJwtForTests(
-  payload: zInfer<typeof cliTokenPayloadSchema>,
-): string {
-  return PAT_TOKEN_PREFIX + signJwt(payload);
-}
-
-export function signSkillImportJwtForTests(
-  payload: SkillImportTokenPayload,
-): string {
-  return SKILL_IMPORT_TOKEN_PREFIX + signJwt(payload);
 }
 
 function phoneUseTokenClaims(

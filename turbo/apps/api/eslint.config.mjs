@@ -200,33 +200,10 @@ const apiTestInfrastructure = [
   return entry;
 });
 
-// Files that already forged credentials when the ratchet was introduced
-// (#37440). This list may only shrink: a file leaves it by obtaining
-// credentials through the real flow. Never add a file.
-const credentialForgingLegacyConsumers = exactTestPaths(
-  "credentialForgingLegacyConsumers",
-  [
-    "src/signals/routes/__tests__/artifact-downloads.test.ts",
-    "src/signals/routes/__tests__/cli-auth.bdd.test.ts",
-    "src/signals/routes/__tests__/connector-check.test.ts",
-    "src/signals/routes/__tests__/helpers/api-bdd-firewall.ts",
-    "src/signals/routes/__tests__/paid-tools.test.ts",
-    "src/signals/routes/__tests__/skill-import.bdd.test.ts",
-    "src/signals/routes/__tests__/teams-bot.test.ts",
-    "src/signals/routes/__tests__/uploads-prepare.test.ts",
-    "src/signals/routes/__tests__/webhooks-github-workflow.test.ts",
-  ],
-);
-
 // Production `*ForTest(s)` exports that tests may use. Each is a boundary
 // control, not a way to construct business state; see
 // docs/api/api-testing.md#boundary-test-controls.
 const boundaryTestControls = [
-  {
-    file: "src/lib/log.ts",
-    exports: ["__resetForTest"],
-    reason: "Resets process logger state between cases; asserts nothing.",
-  },
   {
     file: "src/lib/secret-kms-client.ts",
     exports: ["setSecretKmsClientForTests"],
@@ -252,16 +229,6 @@ const boundaryTestControls = [
     exports: ["updateMaxAutonomyBudgetForTest$"],
     reason:
       "Ethan-approved exception (#37440): lets tests drive the real delegation chain with a tiny limit instead of 128 hops; production stays at 128.",
-  },
-  {
-    file: "src/signals/auth/tokens.ts",
-    exports: [
-      "signPatJwtForTests",
-      "signSandboxJwtForTests",
-      "signSkillImportJwtForTests",
-    ],
-    reason:
-      "Credential signers kept only for credentialForgingLegacyConsumers; no new consumer may import them.",
   },
 ].map((entry) => {
   exactTestPaths("boundaryTestControls", [entry.file]);
@@ -815,10 +782,7 @@ export default [
         "error",
         { infrastructure: apiTestInfrastructure },
       ],
-      "api/no-test-credential-forging": [
-        "error",
-        { legacyConsumers: credentialForgingLegacyConsumers },
-      ],
+      "api/no-test-credential-forging": "error",
     },
   },
   {
