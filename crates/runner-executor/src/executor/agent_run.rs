@@ -915,7 +915,7 @@ impl PreparedGuestRuntime {
                 sandbox,
                 context,
                 restore_guest_state,
-                reuse_result,
+                Some(reuse_result),
                 instruction_check,
                 cancellation,
                 telemetry,
@@ -932,44 +932,52 @@ impl PreparedGuestRuntime {
         cancellation: PreparationCancellation<'_>,
         telemetry: &mut JobTelemetry,
     ) -> Self {
-        match prepare_guest_runtime_state_phase(
+        Self::prepare(
             sandbox,
             context,
             restore_guest_state,
+            None,
             instruction_check,
             cancellation,
             telemetry,
         )
         .await
-        {
-            GuestRuntimeStatePreparation::Ready(instructions) => {
-                Self::Ready(StartedCodexModelCatalogPrefetch::disabled(), instructions)
-            }
-            GuestRuntimeStatePreparation::Failed(error) => Self::Failed(error),
-            GuestRuntimeStatePreparation::Cancelled => Self::Cancelled,
-        }
     }
 
     async fn prepare(
         sandbox: &dyn Sandbox,
         context: &ExecutionContext,
         restore_guest_state: bool,
-        reuse_result: SandboxReuseResult,
+        prefetch_reuse_result: Option<SandboxReuseResult>,
         instruction_check: Option<InstructionCheck>,
         cancellation: PreparationCancellation<'_>,
         telemetry: &mut JobTelemetry,
     ) -> Self {
-        match prepare_guest_runtime_state_phase(
-            sandbox,
-            context,
-            restore_guest_state,
-            instruction_check,
+        let instructions = match run_pre_spawn_phase(
             cancellation,
-            telemetry,
+            &OperationCancellationContext::new(
+                &context.run_id.to_string(),
+                sandbox.id(),
+                "guest_runtime_state",
+            ),
+            prepare_guest_runtime_state(
+                sandbox,
+                context,
+                restore_guest_state,
+                instruction_check,
+                telemetry,
+            ),
         )
         .await
         {
-            GuestRuntimeStatePreparation::Ready(instructions) => {
+            Some(Ok(_)) if cancellation.any.is_cancelled() => return Self::Cancelled,
+            Some(Ok(instructions)) => instructions,
+            Some(Err(error)) => return Self::Failed(error),
+            None => return Self::Cancelled,
+        };
+
+        match prefetch_reuse_result {
+            Some(reuse_result) => {
                 Self::start_codex_model_catalog_prefetch(
                     sandbox,
                     context,
@@ -980,8 +988,7 @@ impl PreparedGuestRuntime {
                 )
                 .await
             }
-            GuestRuntimeStatePreparation::Failed(error) => Self::Failed(error),
-            GuestRuntimeStatePreparation::Cancelled => Self::Cancelled,
+            None => Self::Ready(StartedCodexModelCatalogPrefetch::disabled(), instructions),
         }
     }
 
@@ -1619,12 +1626,6 @@ async fn apply_prepared_storage(
     }
 }
 
-enum GuestRuntimeStatePreparation {
-    Ready(Option<CompletedInstructionCheck>),
-    Failed(RunnerError),
-    Cancelled,
-}
-
 async fn prepare_guest_runtime_state(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
@@ -1677,38 +1678,6 @@ async fn prepare_guest_runtime_state(
         sync_guest_timezone(sandbox, context).await;
         telemetry.record("runner_guest_timezone_sync", started.elapsed(), true, None);
         Ok(None)
-    }
-}
-
-async fn prepare_guest_runtime_state_phase(
-    sandbox: &dyn Sandbox,
-    context: &ExecutionContext,
-    restore_guest_state_required: bool,
-    instruction_check: Option<InstructionCheck>,
-    cancellation: PreparationCancellation<'_>,
-    telemetry: &mut JobTelemetry,
-) -> GuestRuntimeStatePreparation {
-    match run_pre_spawn_phase(
-        cancellation,
-        &OperationCancellationContext::new(
-            &context.run_id.to_string(),
-            sandbox.id(),
-            "guest_runtime_state",
-        ),
-        prepare_guest_runtime_state(
-            sandbox,
-            context,
-            restore_guest_state_required,
-            instruction_check,
-            telemetry,
-        ),
-    )
-    .await
-    {
-        Some(Ok(_)) if cancellation.any.is_cancelled() => GuestRuntimeStatePreparation::Cancelled,
-        Some(Ok(instructions)) => GuestRuntimeStatePreparation::Ready(instructions),
-        Some(Err(error)) => GuestRuntimeStatePreparation::Failed(error),
-        None => GuestRuntimeStatePreparation::Cancelled,
     }
 }
 
@@ -2067,7 +2036,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                 sandbox,
                 context,
                 start.restore_guest_state,
-                start.reuse_result,
+                Some(start.reuse_result),
                 instruction_check,
                 PreparationCancellation::new(&controls.cancel, &controls.hard_cancel),
                 telemetry,
