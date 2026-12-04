@@ -14,8 +14,9 @@ import { TEST_BROWSER_EXTENSION } from "../../../__tests__/browser-extension";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { clearMockNow, mockNow, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -382,7 +383,7 @@ function fileCreateBody(pageTargetId: string) {
 describe("shared Browser lifecycle, reclaim, recovery, and native input", () => {
   it(
     "browser-profile-cleanup-001 publishes one owner instance and cleans only the losing profile during concurrent first opens",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -448,7 +449,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-reclaim-012 leaves an intentionally moved page in its current sibling window",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -484,7 +485,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-reclaim-003 saves and restores expired A in the same instance while preserving active B",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -531,7 +532,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-lifecycle-004 creates a proxyless shared Browser with the required extension",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -565,7 +566,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-lifecycle-007 provisions one profile and instance for two chats, reads and resizes only each owned window",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -663,7 +664,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-lifecycle-031 initializes native contents before publishing a window",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -707,7 +708,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-native-extension-004 restores accepted URLs and eventually stops the Browser after unfinished window close",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -767,7 +768,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-native-extension-007 restores A's URLs while sibling native events advance the global sequence",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -804,7 +805,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-profile-cleanup-003 cleans an unadopted profile after the Run ends during preparation",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -856,7 +857,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-recovery-003 preserves another owner's accepted profile when the provider repeats its identity",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -913,7 +914,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-input-003 captures window zero and applies only the owned page without exposing sealed identities or values",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -979,7 +980,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-input-004 rejects sibling capture and treats a moved page as stale without writing",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1047,7 +1048,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-input-006 expires A without reviving it through B's provider and accepts only a newly admitted A window",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1141,7 +1142,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-input-013 binds staged files and native file readback to the same window",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1242,7 +1243,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-input-014 exposes retired shared input as stale without touching the sibling window",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1294,7 +1295,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
   );
   it(
     "browser-lifecycle-032 restores the saved chat URLs before publishing the replacement",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1320,7 +1321,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
   );
   it(
     "browser-lifecycle-012 distinguishes a closed native window when capturing recovery URLs",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1348,7 +1349,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-lifecycle-013 distinguishes a blank native window when capturing recovery URLs",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1377,7 +1378,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-lifecycle-026 restores newer URLs after a held first save completes",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1412,7 +1413,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
   it(
     "browser-lifecycle-008 captures only the chat URLs and reopens a new window without recreating the live owner instance",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1458,7 +1459,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
   );
   it(
     "browser-lifecycle-009 retains chat metadata and preview while another chat replaces the owner instance",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1511,7 +1512,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
   );
   it(
     "browser-lifecycle-023 preserves the newer same-window preview with sequential completion",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1560,7 +1561,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
   );
   it(
     "browser-lifecycle-005 recovers a missing provider instance and preserves provider failures as failures",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {

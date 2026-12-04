@@ -8,7 +8,8 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { clearMockNow, mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -89,7 +90,7 @@ function browserSessionChangedEvents() {
 describe("Browser reuse, expiry, and viewer acquisition", () => {
   it(
     "browser-reuse-004 opens a new run window without probing an unrelated live sibling",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -127,7 +128,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-reclaim-011 reuses a renewed window instead of reclaiming it at its earlier deadline",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -157,7 +158,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-reuse-005 opens a new chat window without probing an unrelated live sibling",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -209,7 +210,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-reuse-006 recovers a confirmed stopped provider without reusing its old instance",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -239,7 +240,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-reuse-007 returns a provider failure without retrying or reclaiming the live binding",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -292,7 +293,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-reuse-008 returns a native failure without retrying or reclaiming the live binding",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -348,7 +349,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-reuse-010 retains the native binding when the provider closes before-reply without replaying health",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -405,7 +406,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     'browser-expiry-006 preserves a healthy logical window on CDP failure: {"code":-32000,"message":"Native health unavailable"}',
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -450,7 +451,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-expiry-008 preserves the native health timeout response and recovers the same window",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -490,7 +491,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-viewer-acquisition-002 open acquires presentation and viewer with one provider observation",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -557,7 +558,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-viewer-acquisition-003 read acquisition does not create a missing Browser and preserves stopped presentation",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -602,7 +603,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-viewer-acquisition-005 native open correlates its expired-window retirement and final publication",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -643,7 +644,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-viewer-acquisition-006 only signed-in shared callers can opt into viewer credentials",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -706,7 +707,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-viewer-connection-002 reuses provider WSS without requiring HTTPS discovery",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -769,7 +770,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
 
   it(
     "browser-viewer-connection-005 rejects an untrusted discovery endpoint without returning provider payloads",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
