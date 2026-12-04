@@ -87,6 +87,9 @@ const downloadStoredArtifact$ = command(
       "public",
       signal,
     );
+    if (source.kind === "unavailable") {
+      return;
+    }
     await downloadAttachmentUrl(
       source.kind === "managed" ? source.downloadUrl : source.resourceUrl,
       signal,

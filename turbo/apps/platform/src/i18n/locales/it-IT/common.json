@@ -1049,6 +1049,7 @@
     },
     "title": "Artefatti",
     "toasts": {
+      "attachmentUnavailable": "Questo allegato non è al momento disponibile.",
       "copyLinkFailed": "Impossibile copiare il collegamento",
       "downloadFailed": "Download non riuscito",
       "linkCopied": "Collegamento copiato"

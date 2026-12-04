@@ -1031,6 +1031,7 @@
     },
     "title": "아티팩트",
     "toasts": {
+      "attachmentUnavailable": "현재 이 첨부 파일을 사용할 수 없습니다.",
       "copyLinkFailed": "링크 복사 실패",
       "downloadFailed": "다운로드 실패",
       "linkCopied": "링크 복사됨"

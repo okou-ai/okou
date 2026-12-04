@@ -648,22 +648,41 @@ export type ResolvedPublicArtifactSource =
       };
     };
 
+export type PublicArtifactMiss =
+  | "share_policy_missing"
+  | "share_policy_inactive"
+  | "share_not_public"
+  | "site_access_denied"
+  | "file_unavailable"
+  | "file_not_ready"
+  | "active_artifact_missing"
+  | "artifact_not_public"
+  | "share_target_unavailable"
+  | "hosted_target_requires_publication"
+  | "publication_entry_missing";
+
 const resolvePublicLegacyPolicySource$ = command(
   async (
     { set },
     shareId: string,
     signal: AbortSignal,
-  ): Promise<Extract<
-    ResolvedPublicArtifactSource,
-    { kind: "legacy-policy" }
-  > | null> => {
+  ): Promise<
+    | Extract<ResolvedPublicArtifactSource, { kind: "legacy-policy" }>
+    | PublicArtifactMiss
+  > => {
     const policy = await set(
       probeLegacyArtifactSharePolicy$,
       { shareId },
       signal,
     );
-    if (!policy || policy.status !== "active" || policy.audience !== "public") {
-      return null;
+    if (!policy) {
+      return "share_policy_missing";
+    }
+    if (policy.status !== "active") {
+      return "share_policy_inactive";
+    }
+    if (policy.audience !== "public") {
+      return "share_not_public";
     }
     let revised = false;
     if (policy.target.kind === "html") {
@@ -673,17 +692,17 @@ const resolvePublicLegacyPolicySource$ = command(
         signal,
       );
       if (!allowed.allowed) {
-        return null;
+        return "site_access_denied";
       }
     } else {
       const file = await set(liveArtifactFile$, policy.target.id, signal);
       if (!file?.isReady) {
-        return null;
+        return file ? "file_not_ready" : "file_unavailable";
       }
       const artifact = await set(findActiveArtifactForFile$, file, signal);
       revised = !!artifact?.currentFileId;
       if (artifact?.visibility !== "public") {
-        return null;
+        return artifact ? "artifact_not_public" : "active_artifact_missing";
       }
     }
     const candidate = await set(
@@ -693,7 +712,7 @@ const resolvePublicLegacyPolicySource$ = command(
     );
     signal.throwIfAborted();
     if (!candidate) {
-      return null;
+      return "share_target_unavailable";
     }
     return {
       kind: "legacy-policy",
@@ -710,12 +729,12 @@ const resolvePublicLegacyPolicySource$ = command(
  * 1) Live `files` + active `artifacts.visibility = 'public'`
  * 2) Historical `/share/artifacts/:shareId` R2 policy probe (0 DB `artifact_shares` reads)
  */
-export const resolvePublicArtifactSource$ = command(
+const lookupPublicArtifactSource$ = command(
   async (
     { set },
     args: PublicArtifactLookup,
     signal: AbortSignal,
-  ): Promise<ResolvedPublicArtifactSource | null> => {
+  ): Promise<ResolvedPublicArtifactSource | PublicArtifactMiss> => {
     if (args.kind === undefined || args.kind === "file") {
       const file = await set(liveArtifactFile$, args.id, signal);
       signal.throwIfAborted();
@@ -735,26 +754,33 @@ export const resolvePublicArtifactSource$ = command(
             },
           };
         }
-        return null;
+        return artifact ? "artifact_not_public" : "active_artifact_missing";
       }
       if (args.kind === "file") {
-        return null;
+        return file ? "file_not_ready" : "file_unavailable";
       }
     }
 
     if (args.kind === "html") {
-      return null;
+      return "hosted_target_requires_publication";
     }
 
     return await set(resolvePublicLegacyPolicySource$, args.id, signal);
   },
 );
 
-export const resolvePublicArtifactUrl$ = command(
+export const resolvePublicArtifactSource$ = command(
   async ({ set }, args: PublicArtifactLookup, signal: AbortSignal) => {
-    const source = await set(resolvePublicArtifactSource$, args, signal);
-    if (!source) {
-      return null;
+    const source = await set(lookupPublicArtifactSource$, args, signal);
+    return typeof source === "string" ? null : source;
+  },
+);
+
+export const lookupPublicArtifactUrl$ = command(
+  async ({ set }, args: PublicArtifactLookup, signal: AbortSignal) => {
+    const source = await set(lookupPublicArtifactSource$, args, signal);
+    if (typeof source === "string") {
+      return { unavailable: source } as const;
     }
     if (source.kind === "live-file") {
       const preview = await set(
@@ -806,7 +832,7 @@ export const resolvePublicArtifactUrl$ = command(
         return file.path === "/index.html";
       })?.downloadUrl;
       if (!downloadUrl) {
-        return null;
+        return { unavailable: "publication_entry_missing" } as const;
       }
       return { url: source.url, preview: source.preview, downloadUrl };
     }
@@ -835,5 +861,12 @@ export const resolvePublicArtifactUrl$ = command(
       signal,
     );
     return { ...preview, preview: source.preview, downloadUrl };
+  },
+);
+
+export const resolvePublicArtifactUrl$ = command(
+  async ({ set }, args: PublicArtifactLookup, signal: AbortSignal) => {
+    const result = await set(lookupPublicArtifactUrl$, args, signal);
+    return "unavailable" in result ? null : result;
   },
 );

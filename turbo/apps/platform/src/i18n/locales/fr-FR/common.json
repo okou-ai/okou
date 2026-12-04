@@ -1049,6 +1049,7 @@
     },
     "title": "Artéfacts",
     "toasts": {
+      "attachmentUnavailable": "Cette pièce jointe est actuellement indisponible.",
       "copyLinkFailed": "Échec de la copie du lien",
       "downloadFailed": "Échec du téléchargement",
       "linkCopied": "Lien copié"
