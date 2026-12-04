@@ -57,7 +57,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val input = readyInput()
         input.performClick().performTextInput("/rel")
         compose.waitUntilExactlyOneExists(hasText("/release-check"), 8_000)
-        compose.onNodeWithTag("chat_input_card").performTouchInput { click(Offset(2f, centerY)) }
+        compose.onNodeWithTag("chat_input_card").performTouchInput { click(Offset(centerX, 2f)) }
         compose.onNodeWithTag("composer-workflow-popup").assertIsDisplayed()
 
         compose.onNodeWithText(emptyTranscript).performTouchInput { click() }
