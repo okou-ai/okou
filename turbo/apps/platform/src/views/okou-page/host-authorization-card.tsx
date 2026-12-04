@@ -33,15 +33,13 @@ function HostAuthorizationDetails({
   protocol: HostProtocol;
 }) {
   const { t } = useTranslation();
-  const namespace =
-    protocol === "ssh" ? "sshAuthorization" : "vncAuthorization";
   const blocker = data.approvalBlockedReason;
   return (
     <>
       {blocker && (
         <p role="status" className="text-sm text-muted-foreground">
           {t(($) => {
-            return $[namespace].blocked[blocker];
+            return $.hostAuthorization.blocked[blocker];
           })}
         </p>
       )}
@@ -50,7 +48,7 @@ function HostAuthorizationDetails({
         <p className="break-all text-muted-foreground">{hostTarget(data)}</p>
         <p className="mt-1 text-xs text-muted-foreground">
           {t(($) => {
-            return $[namespace].effect;
+            return $.hostAuthorization.effect[protocol];
           })}
         </p>
       </div>
@@ -61,7 +59,7 @@ function HostAuthorizationDetails({
         <div className="space-y-1 text-xs text-muted-foreground">
           <p>
             {t(($) => {
-              return $.vncAuthorization.dependencies;
+              return $.hostAuthorization.dependencies;
             })}
           </p>
           <ul>
@@ -105,8 +103,6 @@ function HostAuthorizationDetailsPopover({
   protocol: HostProtocol;
 }) {
   const { t } = useTranslation();
-  const namespace =
-    protocol === "ssh" ? "sshAuthorization" : "vncAuthorization";
   return (
     <Popover>
       <PopoverTrigger
@@ -115,7 +111,7 @@ function HostAuthorizationDetailsPopover({
             type="button"
             className="size-6 shrink-0 text-muted-foreground"
             aria-label={t(($) => {
-              return $[namespace].details;
+              return $.hostAuthorization.details;
             })}
           />
         }
@@ -125,13 +121,13 @@ function HostAuthorizationDetailsPopover({
       <PopoverContent
         align="start"
         aria-label={t(($) => {
-          return $[namespace].details;
+          return $.hostAuthorization.details;
         })}
         className="max-h-[min(28rem,var(--available-height))] w-80 max-w-[calc(100vw-2rem)] space-y-3 overflow-y-auto"
       >
         <p className="text-sm font-medium">
           {t(($) => {
-            return $[namespace].scope;
+            return $.hostAuthorization.scope;
           })}
         </p>
         <HostAuthorizationDetails data={data} protocol={protocol} />
@@ -152,26 +148,24 @@ function HostAuthorizationSummary({
   protocol: HostProtocol;
 }) {
   const { t } = useTranslation();
-  const namespace =
-    protocol === "ssh" ? "sshAuthorization" : "vncAuthorization";
   const scope = t(($) => {
-    return $[namespace].scope;
+    return $.hostAuthorization.scope;
   });
   const blocker = data?.approvalBlockedReason;
   const summary = failed
     ? t(($) => {
-        return $[namespace].failed;
+        return $.hostAuthorization.failed;
       })
     : blocker && !standalone
       ? t(($) => {
-          return $[namespace].blocked[blocker];
+          return $.hostAuthorization.blocked[blocker];
         })
       : data
         ? standalone
           ? scope
           : `${hostTarget(data)} · ${scope}`
         : t(($) => {
-            return $[namespace].unavailable;
+            return $.hostAuthorization.unavailable;
           });
   return (
     <div
@@ -193,13 +187,12 @@ function HostAuthorizationSummary({
             className="truncate text-[0.9375rem] font-medium leading-5"
             aria-live="polite"
           >
-            {data
-              ? t(($) => {
-                  return $[namespace].status[data.status];
-                })
-              : t(($) => {
-                  return $[namespace].title;
-                })}
+            {t(
+              ($) => {
+                return $.hostAuthorization.status[data?.status ?? "pending"];
+              },
+              { protocol: protocol.toUpperCase() },
+            )}
             {data && !standalone && ` · ${data.displayName}`}
           </div>
           {data && !standalone && (
@@ -224,16 +217,12 @@ function HostAuthorizationActions({
   data,
   busy,
   onAction,
-  protocol,
 }: {
   data: HostData;
   busy: boolean;
-  protocol: HostProtocol;
   onAction: (action: HostAction) => void;
 }) {
   const { t } = useTranslation();
-  const namespace =
-    protocol === "ssh" ? "sshAuthorization" : "vncAuthorization";
   const canApprove =
     data.status === "pending" ||
     (data.status === "approved" && data.continuationPending);
@@ -252,10 +241,10 @@ function HostAuthorizationActions({
         >
           {data.status === "approved"
             ? t(($) => {
-                return $[namespace].continue;
+                return $.hostAuthorization.continue;
               })
             : t(($) => {
-                return $[namespace].allow;
+                return $.hostAuthorization.allow;
               })}
         </Button>
       )}
@@ -287,8 +276,6 @@ export function HostAuthorizationCard({
 }) {
   const { t } = useTranslation();
   const protocol = signals.protocol;
-  const namespace =
-    protocol === "ssh" ? "sshAuthorization" : "vncAuthorization";
   const request = useLastLoadable(signals.request$);
   const [operation, act] = useLoadableSet(signals.act$);
   const signal = useGet(pageSignal$);
@@ -355,7 +342,7 @@ export function HostAuthorizationCard({
                 }}
               >
                 {t(($) => {
-                  return $[namespace].retry;
+                  return $.hostAuthorization.retry;
                 })}
               </Button>
             )}
@@ -364,7 +351,6 @@ export function HostAuthorizationCard({
                 data={data}
                 busy={busy}
                 onAction={action}
-                protocol={protocol}
               />
             )}
           </div>

@@ -2158,3 +2158,15 @@ test.each([
     await sendTo(peer, sibling.targetId, "after confirmation");
   },
 );
+
+test("IME Enter confirmation in the address field is prevented and leaves the page in place", async () => {
+  const remote = await editingRemote("https://draft.example/");
+  expect(
+    fireEvent.keyDown(field(), { key: "Enter", isComposing: true }),
+  ).toBeFalsy();
+  expect(
+    fireEvent.keyDown(field(), { key: "Enter", keyCode: 229 }),
+  ).toBeFalsy();
+  expect(field()).toHaveValue("https://draft.example/");
+  expect(remote.targets[0]?.url).toBe(home);
+});

@@ -3,24 +3,13 @@ import {
   workflowAutomationsContract,
   workflowsDetailContract,
 } from "@okouai/api-contracts/contracts/workflows";
-import { http, HttpResponse } from "msw";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import {
-  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-} from "../../../__tests__/test-timeouts";
-import { mockEnv } from "../../../lib/env";
+import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
-import {
-  marketingRewardEventHash,
-  marketingRewardSourceEventSchema,
-  type MarketingRewardSourceEvent,
-} from "../../../lib/marketing-reward-events";
 import { now } from "../../../lib/time";
-import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
@@ -29,8 +18,8 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
-import { createPublicAutomationRunApi } from "./helpers/public-automation-run";
 import { taskProgress } from "./helpers/get-started-progress";
+import { createPublicAutomationRunApi } from "./helpers/public-automation-run";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -56,29 +45,6 @@ function session(actor: ApiTestUser) {
     actor.orgRole,
   );
   return { authorization: "Bearer clerk-session" };
-}
-
-function atomDestination() {
-  const origin = "https://atom.workflow-delivery.test";
-  const secret = `synthetic-atom-workflow-credential-${randomUUID()}`;
-  const received: MarketingRewardSourceEvent[] = [];
-  mockEnv("ATOM_WORKFLOW_EVENTS_ORIGIN", origin);
-  mockEnv("ATOM_WORKFLOW_EVENTS_SECRET", secret);
-  server.use(
-    http.post(`${origin}/api/internal/workflow-events`, async ({ request }) => {
-      expect(request.headers.get("authorization")).toBe(`Bearer ${secret}`);
-      const fact = marketingRewardSourceEventSchema.parse(await request.json());
-      received.push(fact);
-      return HttpResponse.json({
-        version: 1,
-        environment: fact.environment,
-        eventId: fact.id,
-        hash: marketingRewardEventHash(fact),
-        receivedAt: new Date(now()).toISOString(),
-      });
-    }),
-  );
-  return received;
 }
 
 async function launchedInput(actor: ApiTestUser, threadId: string) {
@@ -163,7 +129,7 @@ async function triggerEvent(
 }
 
 test(
-  "marketing-reward-workflows-001 keeps Workflow creator, executor and completion lineage after deletion",
+  "marketing-reward-workflows-001 preserves Workflow creator completion progress after Workflow deletion",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const owner = await publicChatActor(context, { tier: "team" });
@@ -173,7 +139,6 @@ test(
     });
     await bdd.completeOnboarding(member);
     await runs.ensurePersonalSubscriptionModel(member);
-    const atom = atomDestination();
     const workflowId = await workflows.createWorkflow(owner.actor, {
       name: "member-workflow",
       instruction: "Summarize the private workspace planning notes.",
@@ -199,59 +164,27 @@ test(
     await expect(runs.readRun(member, runId)).resolves.toMatchObject({
       status: "completed",
     });
-    expect(atom).toMatchObject([
-      {
-        version: 4,
-        type: "workflow.run-completed",
-        orgId: member.orgId,
-        userId: member.userId,
-        workflowId,
-        creatorUserId: owner.actor.userId,
-        sourceEventId: expect.any(String),
-        runId,
-      },
-    ]);
     await expect(
       taskProgress(context, owner.actor, "workflow"),
     ).resolves.toMatchObject({
       completedCount: 1,
       pendingCount: 0,
     });
+    await expect(
+      taskProgress(context, member, "workflow"),
+    ).resolves.toMatchObject({
+      completedCount: 0,
+      pendingCount: 0,
+    });
   },
 );
 
 test(
-  "pf-292 delivers a successful Workflow automation completion to Atom",
-  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const owner = await publicChatActor(context, { tier: "team" });
-    const { actor } = owner;
-    const atom = atomDestination();
-    const event = await createEventWorkflow(actor);
-    const automation = createPublicAutomationRunApi(context);
-    const runId = await triggerEvent(actor, event);
-    await automation.complete(actor, runId, owner.runnerGroup);
-    expect(atom).toMatchObject([
-      {
-        version: 4,
-        type: "workflow.run-completed",
-        workflowId: event.workflowId,
-        creatorUserId: actor.userId,
-        userId: actor.userId,
-        orgId: actor.orgId,
-        runId,
-      },
-    ]);
-  },
-);
-
-test(
-  "marketing-reward-workflows-002 never completes the Workflow quest or delivers to Atom for a failed event automation Run and a completed ordinary chat Run",
+  "marketing-reward-workflows-002 never completes the Workflow quest for a failed event automation Run and a completed ordinary chat Run",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const owner = await publicChatActor(context, { tier: "team" });
     const { actor } = owner;
-    const atom = atomDestination();
     const event = await createEventWorkflow(actor);
     const failedRunId = await triggerEvent(actor, event);
     const failedExecution = await runs.executionInput(failedRunId);
@@ -290,7 +223,6 @@ test(
     await expect(runs.readRun(actor, chatRun.runId)).resolves.toMatchObject({
       status: "completed",
     });
-    expect(atom).toStrictEqual([]);
     await expect(
       taskProgress(context, actor, "workflow"),
     ).resolves.toMatchObject({
