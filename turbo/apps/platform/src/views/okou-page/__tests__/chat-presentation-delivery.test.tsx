@@ -457,7 +457,7 @@ test("offers presentation delivery actions to customers who opt in", async () =>
   });
   installRunChat({ chatEvents: firstTurn() });
   await setupPage({ context, path: RUN_PATH });
-  await findButton(labels[0]);
+  await expect(findButton(labels[0])).resolves.toBeInTheDocument();
 });
 
 test("offers suggestions only after the PPTX response finishes", async () => {
