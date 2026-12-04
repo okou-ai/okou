@@ -152,7 +152,7 @@ aligned to the leading icon and 4dp above the first row.
 | Photos and videos, Files | Android system selection with multi-select. See [attachments](#attachments).                                                                                                                                                                                 |
 | Workflow                 | Use the same directory as slash suggestions. Insert editable command at the captured cursor. “Use in chat” from the workflow detail can insert into a new chat. Confirm and run on explicit send.                                                            |
 | Model                    | Open the [shared model panel](settings.md#model-panel), showing current choice in the supporting row. Hide the entry once the available set is only Auto and current choice is Auto. Retain the entry for a specific saved model so Auto remains selectable. |
-| Connectors               | Use the [chat connector picker](connectors.md#connectors-in-chat) with account availability and default policy.                                                                                                                                              |
+| Connectors               | Use the [chat connector picker](connectors.md#connectors-in-chat) to manage workspace member access policies.                                                                                                                                                |
 
 Capture the cursor on open. Insert the workflow command as editable plain
 text after a selected range, otherwise at the captured caret, and move the
@@ -178,9 +178,9 @@ selection. For computer access chosen on another client, the server uses
 the chat setting saved when it prepares a new run. An already running task
 and its delivered follow-ups keep the task's launch settings.
 
-Existing connector account writes hold Send in place with a reason until
-settled. Execution uses confirmed access and current authorization. Keep
-unconfirmed model changes in the model panel's check flow. On rejection,
+Send stays available while a workspace member connector policy is saving.
+Execution uses confirmed access and current authorization. Keep unconfirmed
+model changes in the model panel's check flow. On rejection,
 roll back only the rejected change while retaining newer valid settings,
 draft, attachments, panel and focus.
 
