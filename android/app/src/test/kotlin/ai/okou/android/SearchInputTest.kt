@@ -1,11 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactsRoute
-import ai.okou.android.chat.ComposerWorkflowCatalog
-import ai.okou.android.chat.ComposerWorkflowPicker
-import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.HistoryCheckpoint
@@ -41,15 +37,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import java.io.File
-import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -259,53 +249,6 @@ class SearchInputTest {
                 finishSearch.countDown()
                 compose.runOnIdle { store.clear() }
             }
-        }
-    }
-
-    @Test
-    fun composerWorkflowPickerFiltersCandidatesAndRestoresFocusOnClear() {
-        val dir = Files.createTempDirectory("workflow-picker-test").toFile()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val workflows =
-            listOf(
-                ComposerWorkflowsItem("release", "release-check", null, null),
-                ComposerWorkflowsItem("daily", "daily-digest", null, null),
-            )
-        val service =
-            object : ComposerWorkflowService {
-                override suspend fun composerWorkflows() = workflows
-
-                override suspend fun recentComposerWorkflows() = emptyList<String>()
-
-                override suspend fun recordComposerWorkflowUse(ids: List<String>) = ids
-            }
-        val catalog =
-            ComposerWorkflowCatalog(service, File(dir, "workflows.json"), scope, { true }) {
-                throw AssertionError(it)
-            }
-        try {
-            compose.setContent {
-                OkouTheme(false) { ComposerWorkflowPicker(catalog, dismiss = {}) {} }
-            }
-            compose.waitUntilExactlyOneExists(hasText("/release-check"), 5_000)
-            val query = compose.onNodeWithTag("composer-workflow-search")
-            query.performClick().assertIsFocused()
-            query.performTextReplacement("daily")
-            compose.waitUntilExactlyOneExists(hasText("/daily-digest"), 5_000)
-            compose.onNodeWithText("/release-check").assertDoesNotExist()
-
-            compose
-                .onNodeWithContentDescription("Clear search")
-                .assertWidthIsEqualTo(40.dp)
-                .assertHeightIsEqualTo(40.dp)
-                .assertTouchWidthIsEqualTo(48.dp)
-                .assertTouchHeightIsEqualTo(48.dp)
-                .performClick()
-            query.assertIsFocused()
-            compose.waitUntilExactlyOneExists(hasText("/release-check"), 5_000)
-        } finally {
-            scope.cancel()
-            dir.deleteRecursively()
         }
     }
 }

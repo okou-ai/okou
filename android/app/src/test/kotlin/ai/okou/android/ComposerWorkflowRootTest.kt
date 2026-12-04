@@ -3,9 +3,13 @@ package ai.okou.android
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -21,6 +25,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.jsonPrimitive
@@ -175,10 +180,20 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             input.performTextInputSelection(TextRange(selectedStart + "this".length, selectedStart))
             compose.onNodeWithTag("chat-options-button").performClick()
             compose.onNodeWithTag("chat-options-workflows").performClick()
+            val query = compose.onNodeWithTag("composer-workflow-search")
+            query.performClick().assertIsFocused().performTextInput("release")
+            compose.onNodeWithText("/release-check").assertIsDisplayed()
+            compose.onNodeWithText("/daily-digest").assertDoesNotExist()
             compose
-                .onNodeWithTag("composer-workflow-search")
+                .onNodeWithContentDescription("Clear search")
+                .assertWidthIsEqualTo(40.dp)
+                .assertHeightIsEqualTo(40.dp)
+                .assertTouchWidthIsEqualTo(48.dp)
+                .assertTouchHeightIsEqualTo(48.dp)
                 .performClick()
-                .performTextInput("daily")
+            query.assertIsFocused()
+            compose.onNodeWithText("Recently used").assertIsDisplayed()
+            query.performTextInput("daily")
             compose.waitUntilExactlyOneExists(hasText("/daily-digest"), 8_000)
             compose.onNodeWithText("/daily-digest").assertIsDisplayed().performClick()
             input
