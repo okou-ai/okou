@@ -40,7 +40,6 @@ import {
   triggerAblyReconnect,
   triggerAblyResume,
 } from "../../mocks/ably.ts";
-import { setMockRedeemResponse } from "../../mocks/handlers/api-billing.ts";
 import { setMockConnectors } from "../../mocks/handlers/api-connectors.ts";
 import { setMockAgentPhoneIntegration } from "../../mocks/handlers/api-integrations-agentphone.ts";
 import {
@@ -370,9 +369,6 @@ export function createTestMocks(getSignal: () => AbortSignal) {
         ...args: Parameters<typeof setMockUserModelPreference>
       ) => {
         setMockUserModelPreference(...args);
-      },
-      redeemResponse: (...args: Parameters<typeof setMockRedeemResponse>) => {
-        setMockRedeemResponse(...args);
       },
       githubIntegration: (
         ...args: Parameters<typeof setMockGithubIntegration>

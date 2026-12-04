@@ -188,9 +188,6 @@ export interface ApiTestMocks {
       readonly getOrganizationMembershipList: AsyncMock;
       readonly updateUserMetadata: AsyncMock;
     };
-    readonly m2m: {
-      readonly createToken: AsyncMock;
-    };
     readonly blocklistIdentifiers: {
       readonly getBlocklistIdentifierList: AsyncMock;
     };
@@ -324,9 +321,6 @@ export interface ApiTestMocks {
         readonly create: AsyncMock;
       };
     };
-    readonly coupons: {
-      readonly retrieve: AsyncMock;
-    };
     readonly prices: {
       readonly retrieve: AsyncMock;
       readonly create: AsyncMock;
@@ -436,9 +430,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       getOrganizationMembershipList:
         vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       updateUserMetadata: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-    },
-    m2m: {
-      createToken: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     blocklistIdentifiers: {
       getBlocklistIdentifierList: vi
@@ -559,9 +550,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       sessions: {
         create: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       },
-    },
-    coupons: {
-      retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     prices: {
       retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(
@@ -1286,9 +1274,6 @@ vi.mock("stripe", async (importOriginal) => {
             create: apiTestMocks.stripe.billingPortal.sessions.create,
           },
         },
-        coupons: {
-          retrieve: apiTestMocks.stripe.coupons.retrieve,
-        },
         prices: {
           retrieve: apiTestMocks.stripe.prices.retrieve,
           create: apiTestMocks.stripe.prices.create,
@@ -1660,7 +1645,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.clerk.users.getUserList.mockResolvedValue({ data: [] });
   apiTestMocks.clerk.users.getOrganizationMembershipList.mockReset();
   apiTestMocks.clerk.users.updateUserMetadata.mockReset();
-  apiTestMocks.clerk.m2m.createToken.mockReset();
   apiTestMocks.clerk.blocklistIdentifiers.getBlocklistIdentifierList.mockReset();
   apiTestMocks.clerk.blocklistIdentifiers.getBlocklistIdentifierList.mockResolvedValue(
     { data: [], totalCount: 0 },
@@ -1764,7 +1748,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.stripe.billingPortal.configurations.create.mockReset();
   apiTestMocks.stripe.billingPortal.configurations.update.mockReset();
   apiTestMocks.stripe.billingPortal.sessions.create.mockReset();
-  apiTestMocks.stripe.coupons.retrieve.mockReset();
   apiTestMocks.stripe.prices.retrieve.mockReset();
   apiTestMocks.stripe.prices.retrieve.mockImplementation(
     resolveDefaultStripePrice,

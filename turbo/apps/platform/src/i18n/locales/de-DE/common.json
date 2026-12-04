@@ -4516,48 +4516,6 @@
       "stepThree": "Bestätigen Sie, dass der Name {{assistantName}} ist, und tippen Sie auf Hinzufügen.",
       "stepTwo": "Wählen Sie „Zum Startbildschirm hinzufügen“.",
       "title": "Installieren Sie {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Zurück zu {{brandName}}",
-        "redeem": "Credits einlösen"
-      },
-      "documentTitle": "Fordern Sie Ihre Credits an",
-      "organizationFallback": "Ihre Organisation",
-      "states": {
-        "adminRequired": {
-          "body": "Nur Organisationsadministratoren können Kampagnenguthaben für {{orgName}} einlösen. Bitten Sie stattdessen einen Administrator in Ihrer Organisation, den Link zu öffnen.",
-          "title": "Administratorzugriff erforderlich"
-        },
-        "alreadyGranted": {
-          "body": "Ihre Credits befinden sich bereits auf dem Konto von {{orgName}}. Kehren Sie zur App zurück, um sie zu verwenden.",
-          "title": "Sie haben dieses Angebot bereits eingelöst"
-        },
-        "billingUnavailable": {
-          "body": "Unser Zahlungssystem ist derzeit nicht verfügbar.",
-          "title": "Die Abrechnung ist vorübergehend nicht verfügbar"
-        },
-        "broken": {
-          "body": "Wir konnten Ihre Einlösung nicht abschließen. Bitte wenden Sie sich an den Support.",
-          "title": "Etwas ist schief gelaufen"
-        },
-        "campaignUnavailable": {
-          "body": "Der Aktionscode ist möglicherweise abgelaufen, hat sein Einlösungslimit erreicht oder wurde entfernt. Wenn Sie glauben, dass es sich hierbei um einen Fehler handelt, wenden Sie sich an den Support.",
-          "title": "Dieses Angebot ist nicht verfügbar"
-        },
-        "paymentSuccessful": {
-          "body": "Ihre Credits werden {{orgName}} gutgeschrieben. Öffnen Sie das Dashboard, um den neuen Kontostand anzuzeigen.",
-          "title": "Zahlung erfolgreich"
-        },
-        "processing": {
-          "body": "Dein Guthaben wird jetzt {{orgName}} gutgeschrieben. Das dauert normalerweise einige Sekunden.",
-          "title": "Zahlung erhalten"
-        },
-        "ready": {
-          "body": "Schließen Sie den Bezahlvorgang ab, um diese Credits dem Guthaben von {{orgName}} hinzuzufügen.",
-          "title": "Fordern Sie Ihre Credits an"
-        }
-      }
     }
   },
   "markdown": {

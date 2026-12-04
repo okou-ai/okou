@@ -4578,48 +4578,6 @@
       "stepThree": "Conferma che il nome sia {{assistantName}} e tocca Aggiungi.",
       "stepTwo": "Scegli Aggiungi alla schermata principale.",
       "title": "Installa {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Torna a {{brandName}}",
-        "redeem": "Riscattare i crediti"
-      },
-      "documentTitle": "Richiedi i tuoi crediti",
-      "organizationFallback": "la tua organizzazione",
-      "states": {
-        "adminRequired": {
-          "body": "Solo gli amministratori dell'organizzazione possono riscattare i crediti della campagna per {{orgName}}. Chiedi invece a un amministratore della tua organizzazione di aprire il collegamento.",
-          "title": "È richiesto l'accesso amministrativo"
-        },
-        "alreadyGranted": {
-          "body": "I tuoi crediti sono già nell'account di {{orgName}}. Torna all'app per iniziare a usarli.",
-          "title": "Hai già utilizzato questa offerta"
-        },
-        "billingUnavailable": {
-          "body": "Il nostro sistema di pagamento non è disponibile al momento.",
-          "title": "La fatturazione è temporaneamente non disponibile"
-        },
-        "broken": {
-          "body": "Non è stato possibile completare il riscatto. Contatta l'assistenza.",
-          "title": "Qualcosa è andato storto"
-        },
-        "campaignUnavailable": {
-          "body": "Il codice promozionale potrebbe essere scaduto, aver raggiunto il limite di riscatto o essere stato rimosso. Se ritieni che si tratti di un errore, contatta l'assistenza.",
-          "title": "Questa offerta non è disponibile"
-        },
-        "paymentSuccessful": {
-          "body": "I tuoi crediti sono in arrivo a {{orgName}}. Apri la dashboard per vedere il tuo nuovo saldo.",
-          "title": "Pagamento riuscito"
-        },
-        "processing": {
-          "body": "Stiamo applicando i tuoi crediti a {{orgName}}. Di solito bastano pochi secondi.",
-          "title": "Pagamento ricevuto"
-        },
-        "ready": {
-          "body": "Completa il pagamento per aggiungere questi crediti al saldo di {{orgName}}.",
-          "title": "Richiedi i tuoi crediti"
-        }
-      }
     }
   },
   "markdown": {

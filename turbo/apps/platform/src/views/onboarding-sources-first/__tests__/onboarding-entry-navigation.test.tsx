@@ -6,7 +6,6 @@ import {
 } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
 import { expect, test } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
-import { billingRedeemCodeContract } from "@okouai/api-contracts/contracts/billing";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { marketingEventsContract } from "@okouai/api-contracts/contracts/marketing-events";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -25,16 +24,15 @@ function newcomer() {
     onboardingComplete: false,
   });
 }
-test("onboarding-entry-skip-001 redeem entry opens sign-up and keeps literal flags in the task separate from URL parameters", async () => {
-  const prompt = "Review skipOnboarding=true&redeemCode=TEXT as literal text.";
+test("onboarding-entry-skip-001 a protected task opens sign-in and keeps literal flags in the task separate from URL parameters", async () => {
+  const prompt = "Review skipOnboarding=true&category=TEXT as literal text.";
   const query = new URLSearchParams({
     prompt,
     skipOnboarding: "false",
-    redeemCode: "PRO-ENTRY",
   });
   await startPage({ context, path: "/onboarding?" + query, auth: null });
   await waitFor(() => {
-    return expect(location.pathname).toBe("/sign-up");
+    return expect(location.pathname).toBe("/sign-in");
   });
   const target = new URL(
     new URL(location.href).searchParams.get("redirect_url")!,
@@ -42,17 +40,9 @@ test("onboarding-entry-skip-001 redeem entry opens sign-up and keeps literal fla
   expect(target.pathname).toBe("/onboarding");
   expect(target.searchParams.get("prompt")).toBe(prompt);
   expect(target.searchParams.get("skipOnboarding")).toBe("false");
-  expect(target.searchParams.get("redeemCode")).toBe("PRO-ENTRY");
 });
-test("onboarding-entry-skip-006 a skip link without a task redeems the code and completes at Home", async () => {
+test("onboarding-entry-skip-006 a skip link without a task completes at Home", async () => {
   newcomer();
-  const code = context.mocks.deferred<string>();
-  context.mocks.api(billingRedeemCodeContract.create, ({ body, respond }) => {
-    if (!code.settled()) {
-      code.resolve(body.code);
-    }
-    return respond(200, { redeemed: true });
-  });
   const done = context.mocks.deferred<void>();
   context.mocks.api(onboardingCompleteContract.complete, ({ respond }) => {
     context.mocks.data.onboardingStatus({
@@ -66,27 +56,19 @@ test("onboarding-entry-skip-006 a skip link without a task redeems the code and 
   });
   await setupPage({
     context,
-    path: "/onboarding?skipOnboarding=true&redeemCode=TRIAL-FALL",
+    path: "/onboarding?skipOnboarding=true",
   });
   await expect(
     screen.findByRole("textbox", { name: "Message" }),
   ).resolves.toBeVisible();
-  await expect(code.promise).resolves.toBe("TRIAL-FALL");
   await done.promise;
   expect(location.pathname).toBe("/");
 });
-test("onboarding-entry-skip-002 the redeemed task opens in chat while the authenticated Marketing request is outstanding", async () => {
+test("onboarding-entry-skip-002 the task opens in chat while the authenticated Marketing request is outstanding", async () => {
   newcomer();
   const pending = context.mocks.deferred<Request>();
   const release = context.mocks.deferred<void>();
-  const redeem = context.mocks.deferred<string>();
   const completed = context.mocks.deferred<void>();
-  context.mocks.api(billingRedeemCodeContract.create, ({ body, respond }) => {
-    if (!redeem.settled()) {
-      redeem.resolve(body.code);
-    }
-    return respond(200, { redeemed: true });
-  });
   context.mocks.api(onboardingCompleteContract.complete, ({ respond }) => {
     if (!completed.settled()) {
       completed.resolve();
@@ -118,11 +100,9 @@ test("onboarding-entry-skip-002 the redeemed task opens in chat while the authen
       new URLSearchParams({
         skipOnboarding: "true",
         prompt: task,
-        redeemCode: "PRO-ENTRY",
       }),
   });
   const req = await pending.promise;
-  await expect(redeem.promise).resolves.toBe("PRO-ENTRY");
   await completed.promise;
   const chat = await sent;
   expect(chat.prompt).toBe(task);
@@ -148,21 +128,24 @@ test("onboarding-entry-skip-008 an explicit false skip flag leaves the linked ta
   ).resolves.toHaveValue(task);
   expect(getAction("button", "Next")).toBeEnabled();
 });
-test("onboarding-entry-skip-009 a rejected redemption can be completed manually with the original task", async () => {
+test("onboarding-entry-skip-009 a failed automatic completion can be retried manually with the original task", async () => {
   newcomer();
-  const code = "TRIAL-PARTNER";
   const task = "Draft the partner launch checklist";
-  let valid = false;
-  context.mocks.api(billingRedeemCodeContract.create, ({ body, respond }) => {
-    expect(body.code).toBe(code);
-    return valid
-      ? respond(200, { redeemed: true })
-      : respond(400, {
-          error: {
-            code: "INVALID_CODE",
-            message: "This partner code is invalid.",
-          },
-        });
+  let ready = false;
+  context.mocks.api(onboardingCompleteContract.complete, ({ respond }) => {
+    if (!ready) {
+      return respond(500, {
+        error: {
+          code: "UNAVAILABLE",
+          message: "Workspace setup is unavailable.",
+        },
+      });
+    }
+    context.mocks.data.onboardingStatus({
+      needsOnboarding: false,
+      onboardingComplete: true,
+    });
+    return respond(200, { needsOnboarding: false, onboardingComplete: true });
   });
   const sent = receiveFirstChat(context);
   await setupPage({
@@ -172,19 +155,17 @@ test("onboarding-entry-skip-009 a rejected redemption can be completed manually 
       new URLSearchParams({
         skipOnboarding: "true",
         prompt: task,
-        redeemCode: code,
       }),
   });
   await expect(
-    screen.findByText("This partner code is invalid.", { selector: "p" }),
+    screen.findByText("Workspace setup is unavailable.", { selector: "p" }),
   ).resolves.toBeVisible();
   click(await findAction("link", "Continue with onboarding"));
   const editor = await screen.findByLabelText("Onboarding prompt");
   expect(editor).toHaveValue(task);
   expect(editor).toBeEnabled();
   expect(editor).not.toHaveAttribute("readonly");
-  expect(new URL(location.href).searchParams.get("redeemCode")).toBe(code);
-  valid = true;
+  ready = true;
   click(getAction("button", "Next"));
   const receipt = await sent;
   expect(receipt.prompt).toBe(task + "\n\n" + documentInstructions);
@@ -332,11 +313,7 @@ test("onboarding-preview-skip-011 skipping the launch handoff opens an empty Hom
     messages.push(body.prompt ?? "");
     return respond(201, { threadId: body.threadId ?? crypto.randomUUID() });
   });
-  await enter(
-    preview,
-    "/onboarding?" +
-      new URLSearchParams({ prompt: task, redeemCode: "PRO-LAUNCH" }),
-  );
+  await enter(preview, "/onboarding?" + new URLSearchParams({ prompt: task }));
   await expect(
     screen.findByLabelText("Onboarding prompt"),
   ).resolves.toHaveValue(task);
@@ -352,19 +329,15 @@ test("onboarding-preview-skip-011 skipping the launch handoff opens an empty Hom
   ).toBeFalsy();
 });
 
-test("onboarding-team-redirect-002 opens the experience question with the member's invite code", async () => {
+test("onboarding-team-redirect-002 opens the experience question for an invited member", async () => {
   context.mocks.data.onboardingStatus({
     isAdmin: false,
     needsOnboarding: true,
     onboardingComplete: false,
   });
-  await setupPage({ context, path: "/onboarding/team?redeemCode=LAUNCH50" });
+  await setupPage({ context, path: "/onboarding/team" });
   await screen.findByRole("heading", {
     name: "How would you like to start with Okou?",
   });
-  const destination = new URL(window.location.href);
-  expect([
-    destination.pathname,
-    destination.searchParams.get("redeemCode"),
-  ]).toStrictEqual(["/onboarding/experience", "LAUNCH50"]);
+  expect(location.pathname).toBe("/onboarding/experience");
 });

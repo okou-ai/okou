@@ -4514,48 +4514,6 @@
       "stepThree": "Confirm the name is {{assistantName}} and tap Add.",
       "stepTwo": "Choose Add to Home Screen.",
       "title": "Install {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Back to {{brandName}}",
-        "redeem": "Redeem credits"
-      },
-      "documentTitle": "Claim your credits",
-      "organizationFallback": "your organization",
-      "states": {
-        "adminRequired": {
-          "body": "Only organization admins can redeem campaign credits for {{orgName}}. Ask an admin in your org to open the link instead.",
-          "title": "Admin access required"
-        },
-        "alreadyGranted": {
-          "body": "Your credits are already in {{orgName}}'s account. Head back to the app to start using them.",
-          "title": "You've already redeemed this offer"
-        },
-        "billingUnavailable": {
-          "body": "Our payment system isn't available right now.",
-          "title": "Billing is temporarily unavailable"
-        },
-        "broken": {
-          "body": "We couldn't complete your redemption. Please contact support.",
-          "title": "Something went wrong"
-        },
-        "campaignUnavailable": {
-          "body": "The promo code may have expired, reached its redemption limit, or been removed. If you believe this is a mistake, contact support.",
-          "title": "This offer isn't available"
-        },
-        "paymentSuccessful": {
-          "body": "Your credits are on the way to {{orgName}}. Open the dashboard to see your new balance.",
-          "title": "Payment successful"
-        },
-        "processing": {
-          "body": "We're applying your credits to {{orgName}} now. This usually takes a few seconds.",
-          "title": "Payment received"
-        },
-        "ready": {
-          "body": "Complete checkout to add these credits to {{orgName}}'s balance.",
-          "title": "Claim your credits"
-        }
-      }
     }
   },
   "markdown": {

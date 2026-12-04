@@ -32,8 +32,6 @@ import { billingCreditCheckoutRoutes } from "./routes/billing-credit-checkout";
 import { billingDowngradeRoutes } from "./routes/billing-downgrade";
 import { billingInvoicesRoutes } from "./routes/billing-invoices";
 import { billingPortalRoutes } from "./routes/billing-portal";
-import { billingRedeemRoutes } from "./routes/billing-redeem";
-import { billingRedeemCodeRoutes } from "./routes/billing-redeem-code";
 import { billingFeedbackRoutes } from "./routes/billing-feedback";
 import { billingRestoreRoutes } from "./routes/billing-restore";
 import { billingStatusRoutes } from "./routes/billing-status";
@@ -353,9 +351,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...billingDowngradeRoutes,
   ...billingInvoicesRoutes,
   ...billingPortalRoutes,
-  ...billingRedeemCodeRoutes,
   ...billingFeedbackRoutes,
-  ...billingRedeemRoutes,
   ...billingRestoreRoutes,
   ...billingStatusRoutes,
   ...billingUsagePackCreditsRoutes,

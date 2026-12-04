@@ -4578,48 +4578,6 @@
       "stepThree": "Confirmez que le nom est {{assistantName}} et appuyez sur Ajouter.",
       "stepTwo": "Choisissez Ajouter à l’écran d’accueil.",
       "title": "Installer {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Retour à {{brandName}}",
-        "redeem": "Utiliser les crédits"
-      },
-      "documentTitle": "Réclamez vos crédits",
-      "organizationFallback": "votre organisation",
-      "states": {
-        "adminRequired": {
-          "body": "Seuls les administrateurs de l'organisation peuvent échanger les crédits de campagne pour {{orgName}}. Demandez à un administrateur de votre organisation d'ouvrir le lien à la place.",
-          "title": "Accès administrateur requis"
-        },
-        "alreadyGranted": {
-          "body": "Vos crédits sont déjà dans le compte de {{orgName}}. Retournez dans l'application pour commencer à les utiliser.",
-          "title": "Vous avez déjà utilisé cette offre"
-        },
-        "billingUnavailable": {
-          "body": "Notre système de paiement n'est pas disponible pour le moment.",
-          "title": "La facturation est temporairement indisponible"
-        },
-        "broken": {
-          "body": "Nous n'avons pas pu compléter votre remboursement. Veuillez contacter le support.",
-          "title": "Quelque chose a mal tourné"
-        },
-        "campaignUnavailable": {
-          "body": "Le code promo peut avoir expiré, atteint sa limite de remboursement ou avoir été supprimé. Si vous pensez qu'il s'agit d'une erreur, contactez le support.",
-          "title": "Cette offre n'est pas disponible"
-        },
-        "paymentSuccessful": {
-          "body": "Vos crédits sont en route vers {{orgName}}. Ouvrez le tableau de bord pour voir votre nouveau solde.",
-          "title": "Paiement réussi"
-        },
-        "processing": {
-          "body": "Vos crédits sont en cours d’application à {{orgName}}. Cela prend généralement quelques secondes.",
-          "title": "Paiement reçu"
-        },
-        "ready": {
-          "body": "Complétez le paiement pour ajouter ces crédits au solde de {{orgName}}.",
-          "title": "Réclamez vos crédits"
-        }
-      }
     }
   },
   "markdown": {

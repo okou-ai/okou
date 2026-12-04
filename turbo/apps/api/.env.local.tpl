@@ -25,9 +25,7 @@ FEISHU_CALLBACK_BASE_URL=https://api.vm7.ai:8443
 # LARK_OFFICIAL_ENCRYPT_KEY=
 APP_URL=https://app.vm7.ai:8443
 
-
-# Optional: Atom redeem service for onboarding codes
-ATOM_URL=https://atom-api.vm7.ai:8442
+# Clerk machine authentication for API integrations
 OKOU_MACHINE_SECRET_KEY=op://Development/clerk/OKOU_MACHINE_SECRET_KEY
 
 # Required: API deploy stage tag

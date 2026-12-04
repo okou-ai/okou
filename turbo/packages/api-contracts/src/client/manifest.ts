@@ -78,8 +78,6 @@ export const clientDescriptorManifest = [
       "billingFeedbackRewardContract",
       "billingInvoicesContract",
       "billingPortalContract",
-      "billingRedeemCodeContract",
-      "billingRedeemContract",
       "billingRestoreContract",
       "billingStatusContract",
       "billingUsagePackCatalogContract",
