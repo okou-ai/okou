@@ -1,8 +1,12 @@
 import { command } from "ccstate";
-import { number, object, string } from "zod";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { literal, number, object, string } from "zod";
+import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 
 import { nowDate } from "../../lib/time";
-import { db$ } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
+import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { settle } from "../utils";
 import {
   ANTIGRAVITY_TOKEN_URL,
   antigravityOAuthClient,
@@ -16,7 +20,11 @@ import {
   type PersonalSubscriptionAccountCiphertexts,
 } from "./model-provider-account.service";
 
-export class AntigravityAccountUnavailable extends Error {}
+export class AntigravityAccountUnavailable extends Error {
+  constructor(readonly lastRefreshErrorCode?: string | null) {
+    super("The Google AI account is unavailable. Connect it again.");
+  }
+}
 
 const REFRESH_TOKEN_SECRET = "ANTIGRAVITY_REFRESH_TOKEN";
 
@@ -24,6 +32,7 @@ const refreshResponseSchema = object({
   access_token: string().min(1),
   expires_in: number().positive(),
 });
+const rejectedGrantSchema = object({ error: literal("invalid_grant") });
 
 /**
  * Exchange the stored refresh token for a fresh access token. Google keeps the
@@ -46,6 +55,15 @@ async function refreshAccessToken(refreshToken: string, signal: AbortSignal) {
     signal,
   });
   if (!response.ok) {
+    if (response.status === 400) {
+      const body = await settle(response.json(), signal);
+      const rejected = rejectedGrantSchema.safeParse(
+        body.ok ? body.value : null,
+      );
+      if (rejected.success) {
+        return { ok: false, errorCode: rejected.data.error } as const;
+      }
+    }
     throw new Error(
       `Google AI access token refresh failed with status ${response.status}`,
     );
@@ -54,7 +72,7 @@ async function refreshAccessToken(refreshToken: string, signal: AbortSignal) {
   if (!parsed.success) {
     throw new Error("Google returned an unrecognized token refresh response");
   }
-  return parsed.data;
+  return { ok: true, data: parsed.data } as const;
 }
 
 /**
@@ -63,7 +81,7 @@ async function refreshAccessToken(refreshToken: string, signal: AbortSignal) {
  */
 export const refreshAntigravityAccessToken$ = command(
   async (
-    { get },
+    { get, set },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -102,31 +120,63 @@ export const refreshAntigravityAccessToken$ = command(
             signal.throwIfAborted();
             return personalSubscriptionAccountCiphertextsFromRows(rows);
           })();
-    const secret = ciphertexts?.secrets.filter((row) => {
-      return row.name === REFRESH_TOKEN_SECRET;
-    });
-    if (!secret?.length || ciphertexts?.account.needsReconnect) {
+    if (ciphertexts?.account.needsReconnect) {
       throw new AntigravityAccountUnavailable(
-        "The Google AI account is unavailable. Connect it again.",
+        ciphertexts.account.lastRefreshErrorCode,
       );
     }
+    const secret = ciphertexts?.secrets.find((row) => {
+      return row.name === REFRESH_TOKEN_SECRET;
+    });
+    if (!ciphertexts || !secret) {
+      throw new AntigravityAccountUnavailable();
+    }
     const values = await personalSubscriptionCredentialValues(
-      secret,
+      [secret],
       args.featureSwitchContext,
     );
     signal.throwIfAborted();
     const refreshToken = values.get(REFRESH_TOKEN_SECRET);
     if (!refreshToken) {
-      throw new AntigravityAccountUnavailable(
-        "The Google AI account is unavailable. Connect it again.",
-      );
+      throw new AntigravityAccountUnavailable();
     }
     const startedAt = nowDate().getTime();
     const refreshed = await refreshAccessToken(refreshToken, signal);
     signal.throwIfAborted();
+    if (!refreshed.ok) {
+      const [marked] = await set(writeDb$)
+        .update(modelProviderAccounts)
+        .set({
+          needsReconnect: true,
+          lastRefreshErrorCode: refreshed.errorCode,
+          updatedAt: nowDate(),
+        })
+        .where(
+          and(
+            eq(modelProviderAccounts.id, args.accountId),
+            eq(modelProviderAccounts.orgId, args.orgId),
+            eq(modelProviderAccounts.userId, args.userId),
+            eq(modelProviderAccounts.type, "antigravity"),
+            isNull(modelProviderAccounts.disconnectedAt),
+            // Reauthorization replaces the credential and updates this row atomically.
+            eq(
+              sql`${modelProviderAccounts}.xmin::text`,
+              ciphertexts.accountRevision,
+            ),
+          ),
+        )
+        .returning({ id: modelProviderAccounts.id });
+      signal.throwIfAborted();
+      if (!marked) {
+        throw new Error("The Google AI account changed during token refresh");
+      }
+      await publishPersonalModelProvidersChangedSafely(args.userId);
+      signal.throwIfAborted();
+      throw new AntigravityAccountUnavailable(refreshed.errorCode);
+    }
     return {
-      accessToken: refreshed.access_token,
-      expiry: new Date(startedAt + refreshed.expires_in * 1000),
+      accessToken: refreshed.data.access_token,
+      expiry: new Date(startedAt + refreshed.data.expires_in * 1000),
     };
   },
 );
