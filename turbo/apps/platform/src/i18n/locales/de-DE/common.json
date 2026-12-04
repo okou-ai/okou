@@ -1794,14 +1794,11 @@
       "message": "Nachricht",
       "modelForThisChat": "Modell für diesen Chat",
       "placeholder": "Bitten Sie mich, Workflows zu automatisieren und Aufgaben zu verwalten...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Web-Folien",
-        "openSettings": "Einstellungen öffnen",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Standardformat für Präsentationen gespeichert.",
-        "saveFailed": "Das Standardformat konnte nicht gespeichert werden. Versuche es erneut.",
-        "saving": "Wird gespeichert…",
-        "title": "Wähle dein Standardformat für Präsentationen"
+      "presentationFormat": {
+        "html": "Web-Folien",
+        "htmlDescription": "Webfolien schnell und flexibel erstellen.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "Native Folien, die Ihr Team bearbeiten und wiederverwenden kann."
       },
       "selectedModelUnavailable": "Das ausgewählte Modell ist nicht verfügbar. Konfigurieren Sie es vor dem Senden.",
       "selectedModelUnavailableToast": "Das ausgewählte Modell ist nicht verfügbar",
@@ -5924,16 +5921,6 @@
           "title": "Standardmodell"
         },
         "description": "Lege Standardeinstellungen für neue Chats und die Art des Nachrichtenversands fest.",
-        "presentationFormat": {
-          "html": "Web-Folien",
-          "htmlDescription": "Web-Folien verwenden, sofern du kein anderes Format anforderst.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "PowerPoint verwenden, sofern du kein anderes Format anforderst.",
-          "saveFailed": "Das Standardformat konnte nicht gespeichert werden. Versuche es erneut.",
-          "title": "Standardformat für Präsentationen",
-          "unavailable": "Deine Einstellung für das Präsentationsformat ist nicht verfügbar.",
-          "unsetDescription": "Wähle ein Standardformat für deine Präsentationen in diesem Arbeitsbereich."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {

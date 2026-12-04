@@ -1794,14 +1794,11 @@
       "message": "Message",
       "modelForThisChat": "Model for this chat",
       "placeholder": "Ask me to automate workflows, manage tasks...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Web slides",
-        "openSettings": "Open settings",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Default presentation format saved.",
-        "saveFailed": "Could not save your default format. Try again.",
-        "saving": "Saving…",
-        "title": "Choose your default presentation format"
+      "presentationFormat": {
+        "html": "Web slides",
+        "htmlDescription": "Fast, flexible web slides.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "Native slides your team can edit and reuse."
       },
       "selectedModelUnavailable": "The selected model is not available. Configure it before sending.",
       "selectedModelUnavailableToast": "The selected model is not available",
@@ -5922,16 +5919,6 @@
           "title": "Default model"
         },
         "description": "Choose defaults for new chats and how messages are sent.",
-        "presentationFormat": {
-          "html": "Web slides",
-          "htmlDescription": "Use Web slides unless you request another format.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Use PowerPoint unless you request another format.",
-          "saveFailed": "Could not save your default format. Try again.",
-          "title": "Default presentation format",
-          "unavailable": "Your presentation format preference is unavailable.",
-          "unsetDescription": "Choose a default for your presentations in this workspace."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {

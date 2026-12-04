@@ -1788,14 +1788,11 @@
       "message": "メッセージ",
       "modelForThisChat": "このチャットのモデル",
       "placeholder": "ワークフローの自動化、タスクの管理を依頼してください...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Webスライド",
-        "openSettings": "設定を開く",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "プレゼンテーションの既定の形式を保存しました。",
-        "saveFailed": "既定の形式を保存できませんでした。もう一度お試しください。",
-        "saving": "保存中…",
-        "title": "プレゼンテーションの既定の形式を選択"
+      "presentationFormat": {
+        "html": "Webスライド",
+        "htmlDescription": "スライドをすばやく柔軟に作成。",
+        "pptx": "PowerPoint",
+        "pptxDescription": "チームで編集・再利用しやすい PowerPoint 形式のスライドです。"
       },
       "selectedModelUnavailable": "選択されたモデルは使用できません。送信する前に設定してください。",
       "selectedModelUnavailableToast": "選択したモデルは利用できません",
@@ -5896,16 +5893,6 @@
           "title": "デフォルトモデル"
         },
         "description": "新しいチャットの初期設定とメッセージの送信方法を選択します。",
-        "presentationFormat": {
-          "html": "Webスライド",
-          "htmlDescription": "別の形式を指定しない限り、Webスライドを使用します。",
-          "pptx": "PowerPoint",
-          "pptxDescription": "別の形式を指定しない限り、PowerPointを使用します。",
-          "saveFailed": "既定の形式を保存できませんでした。もう一度お試しください。",
-          "title": "プレゼンテーションの既定の形式",
-          "unavailable": "プレゼンテーション形式の設定を取得できません。",
-          "unsetDescription": "このワークスペースであなたが使うプレゼンテーションの既定の形式を選択します。"
-        },
         "sectionTitle": "チャット"
       },
       "debug": {
