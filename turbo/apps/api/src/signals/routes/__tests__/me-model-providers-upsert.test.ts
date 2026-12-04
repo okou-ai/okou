@@ -149,8 +149,14 @@ async function importCodex(raw: string) {
       secrets: { CODEX_AUTH_JSON: raw },
     },
   });
-  const list = async () => {
-    const result = await accept(client.list({ headers }), [200]);
+  const list = async (refresh = false) => {
+    const result = await accept(
+      client.list({
+        headers,
+        ...(refresh ? { query: { refresh: "true" } } : {}),
+      }),
+      [200],
+    );
     return result.body.modelProviders;
   };
   return { created: await accept(Promise.resolve(created), [201]), list };
@@ -492,8 +498,8 @@ test("me-model-providers-upsert-015 refreshes an expired Codex account once and 
   const auth = expiredCredentials();
 
   const imported = await importCodex(auth.raw);
-  const first = await imported.list();
-  const second = await imported.list();
+  const first = await imported.list(true);
+  const second = await imported.list(true);
 
   const id = imported.created.body.provider.id;
   expect(imported.created.body.provider.needsReconnect).toBeFalsy();

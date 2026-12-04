@@ -74,8 +74,11 @@ async function connectCodex(
   return { ...completed.body, openai };
 }
 
-async function codexAccounts(user: ApiTestUser) {
-  const listed = await support.listPersonalModelProviders(user, [200]);
+async function codexAccounts(
+  user: ApiTestUser,
+  options?: { readonly refresh?: boolean },
+) {
+  const listed = await support.listPersonalModelProviders(user, [200], options);
   if (listed.status !== 200) {
     throw new Error("Expected the provider list");
   }
@@ -497,7 +500,7 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     );
 
     for (let read = 0; read < 2; read += 1) {
-      const accounts = await codexAccounts(user);
+      const accounts = await codexAccounts(user, { refresh: true });
       expect(
         accounts.find((provider) => {
           return provider.id === a.provider.id;

@@ -179,9 +179,15 @@ async function connectClaude(actor: ApiTestUser) {
   );
 }
 
-async function listSubscriptions(actor: ApiTestUser) {
+async function listSubscriptions(actor: ApiTestUser, refresh = false) {
   signIn(actor);
-  const listed = await accept(subscriptions.list({ headers }), [200]);
+  const listed = await accept(
+    subscriptions.list({
+      headers,
+      ...(refresh ? { query: { refresh: "true" } } : {}),
+    }),
+    [200],
+  );
   return listed.body.subscriptions;
 }
 
@@ -300,7 +306,7 @@ describe("personal subscription controls", () => {
     });
 
     claudeAvailable = false;
-    const second = await listSubscriptions(member);
+    const second = await listSubscriptions(member, true);
     expect(
       second.map((entry) => {
         return entry.id;
@@ -314,7 +320,14 @@ describe("personal subscription controls", () => {
       second.filter((entry) => {
         return entry.type === "codex-oauth-token";
       }),
-    ).toStrictEqual(codex);
+    ).toStrictEqual(
+      codex.map((entry) => {
+        return expect.objectContaining({
+          ...entry,
+          subscriptionUsageCachedAt: expect.any(String),
+        });
+      }),
+    );
     const unavailable = second.find((entry) => {
       return entry.id === claude?.id;
     });

@@ -182,40 +182,83 @@ async function encryptAccountSecrets(
   return encrypted;
 }
 
+export interface StoredSubscriptionUsageCache {
+  readonly snapshot: unknown;
+  readonly cachedAt: Date;
+}
+
+export interface PersonalModelProviderAccountsWithUsageCache {
+  readonly result: ModelProviderListResponse;
+  readonly usageCacheByAccountId: ReadonlyMap<
+    string,
+    StoredSubscriptionUsageCache
+  >;
+}
+
+export function personalModelProviderAccountsWithUsageCache(
+  scope$: Computed<{
+    readonly orgId: string;
+    readonly userId: string;
+  }>,
+) {
+  return computed(
+    async (get): Promise<PersonalModelProviderAccountsWithUsageCache> => {
+      const scope = get(scope$);
+      const db = get(db$);
+      const rows = await db
+        .select({ account: modelProviderAccounts, provider: providerColumns })
+        .from(modelProviderAccounts)
+        .innerJoin(
+          modelProviders,
+          eq(modelProviderAccounts.modelProviderId, modelProviders.id),
+        )
+        .where(
+          and(
+            eq(modelProviderAccounts.orgId, scope.orgId),
+            eq(modelProviderAccounts.userId, scope.userId),
+            isNull(modelProviderAccounts.disconnectedAt),
+          ),
+        )
+        .orderBy(
+          modelProviderAccounts.type,
+          desc(modelProviderAccounts.isActive),
+          asc(modelProviderAccounts.createdAt),
+          asc(modelProviderAccounts.id),
+        );
+      const usageCacheByAccountId = new Map<
+        string,
+        StoredSubscriptionUsageCache
+      >();
+      const modelProvidersList = rows.map((row) => {
+        if (
+          row.account.subscriptionUsageCache !== null &&
+          row.account.subscriptionUsageCachedAt !== null
+        ) {
+          usageCacheByAccountId.set(row.account.id, {
+            snapshot: row.account.subscriptionUsageCache,
+            cachedAt: row.account.subscriptionUsageCachedAt,
+          });
+        }
+        return accountResponse(row);
+      });
+      return {
+        result: { modelProviders: modelProvidersList },
+        usageCacheByAccountId,
+      };
+    },
+  );
+}
+
 export function personalModelProviderAccounts(
   scope$: Computed<{
     readonly orgId: string;
     readonly userId: string;
   }>,
 ) {
+  const accountsWithCache$ =
+    personalModelProviderAccountsWithUsageCache(scope$);
   return computed(async (get): Promise<ModelProviderListResponse> => {
-    const scope = get(scope$);
-    const db = get(db$);
-    const rows = await db
-      .select({ account: modelProviderAccounts, provider: providerColumns })
-      .from(modelProviderAccounts)
-      .innerJoin(
-        modelProviders,
-        eq(modelProviderAccounts.modelProviderId, modelProviders.id),
-      )
-      .where(
-        and(
-          eq(modelProviderAccounts.orgId, scope.orgId),
-          eq(modelProviderAccounts.userId, scope.userId),
-          isNull(modelProviderAccounts.disconnectedAt),
-        ),
-      )
-      .orderBy(
-        modelProviderAccounts.type,
-        desc(modelProviderAccounts.isActive),
-        asc(modelProviderAccounts.createdAt),
-        asc(modelProviderAccounts.id),
-      );
-    return {
-      modelProviders: rows.map((row) => {
-        return accountResponse(row);
-      }),
-    };
+    return (await get(accountsWithCache$)).result;
   });
 }
 
@@ -243,6 +286,8 @@ function accountMetadataValues(args: {
       args.metadata?.subscriptionResetPeriod,
     ),
     subscriptionNextResetAt: args.metadata?.subscriptionNextResetAt ?? null,
+    subscriptionUsageCache: null,
+    subscriptionUsageCachedAt: null,
     updatedAt: nowDate(),
   };
 }

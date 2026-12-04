@@ -13698,6 +13698,7 @@ data class RecoverySubscriptionsSubscriptionsItem(
     val `subscriptionResetPeriod`: String? = null,
     val `subscriptionNextResetAt`: String? = null,
     val `subscriptionUsage`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsage? = null,
+    val `subscriptionUsageCachedAt`: String? = null,
     val `subscriptionCredits`:
         CanonicalOptional<RecoverySubscriptionsSubscriptionsItemSubscriptionCredits?> =
         CanonicalOptional.Absent,
