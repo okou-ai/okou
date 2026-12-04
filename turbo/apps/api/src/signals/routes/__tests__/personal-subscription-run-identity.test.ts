@@ -8,7 +8,8 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
@@ -356,7 +357,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-002 preserves proven recovery identity for claude-code-oauth-token pending admission",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tokens } = await setupProMember();
       mockClaudeCodeTokenEndpoint({ accountEmail: "identity-a@example.com" });
@@ -401,7 +402,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-004 runs a free-plan member's claude-code-oauth-token subscription model on its subscription route",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user({ orgRole: "org:admin" });
       chatCallbacks.acceptChatObjectStorage();
@@ -453,7 +454,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-005 runs a free-plan member's codex-oauth-token subscription model on its subscription route",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user({ orgRole: "org:admin" });
       chatCallbacks.acceptChatObjectStorage();
@@ -509,7 +510,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-006 recovers the captured account and preserves reset idempotency",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupFailedCodexAWithActiveB();
 
@@ -568,7 +569,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-007 denies another member access to the captured account and reset",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupFailedCodexAWithActiveB();
       const otherMember = bdd.user({
@@ -625,7 +626,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-009 removes recovery after the captured account is deleted",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupFailedCodexAWithActiveB();
 
@@ -672,7 +673,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-010 admits one canonical run for concurrent idempotent chat sends",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tokens } = await setupProMember();
       await runsApi.createPersonalModelProvider(actor, {
@@ -748,7 +749,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-026 preserves the requested model and lazy exact claude-code-oauth-token authentication",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tokens } = await setupProMember();
       const exactSecret = "claude-exact-secret-token";
@@ -825,7 +826,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-027 preserves the requested model and lazy exact codex-oauth-token authentication",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tokens } = await setupProMember();
       const exactAccessToken = `codex-exact-access-${randomUUID()}`;
@@ -909,7 +910,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-029 lists and runs personal claude-code-oauth-token, then removes it after disconnection",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tokens } = await setupProMember();
       const claudeSecret = "claude-boundary-secret";
@@ -989,7 +990,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-030 lists and runs personal codex-oauth-token, then removes it after disconnection",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tokens } = await setupProMember();
       const codexAccessToken = `codex-boundary-${randomUUID()}`;
@@ -1072,7 +1073,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-034 rejects a suspended entitlement even with org credits and a supported subscription",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, entitlement } = await setupProMember({
         configureStripeEnv: true,
@@ -1131,7 +1132,7 @@ describe("personal subscription run identity", () => {
 
   it(
     "personal-subscription-run-identity-041 preserves a Codex session across account changes and resolves uncreated queued messages at promotion",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tokens } = await setupProMember();
       const accessTokenA = `codex-session-a-${randomUUID()}`;

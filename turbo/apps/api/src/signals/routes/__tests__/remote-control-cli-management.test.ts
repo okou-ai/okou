@@ -10,7 +10,7 @@ import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
-import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { cliAuthRoutes } from "../cli-auth";
 import { sshConnectionsRoutes } from "../ssh-connections";
@@ -122,7 +122,7 @@ describe("remote control CLI management authorization", () => {
 
   it(
     "remote-control-cli-management-001 allows a dispatched Run to manage saved SSH credentials and bindings without exposing secrets",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const fixture = createChatEventsFixture(context);

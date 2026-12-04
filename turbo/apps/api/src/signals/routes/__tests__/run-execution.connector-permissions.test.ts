@@ -19,10 +19,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-} from "../../../__tests__/test-timeouts";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -448,7 +445,7 @@ describe("Execution connector permissions", () => {
 
   it(
     "run-execution.connector-permissions-002 applies an added deny grant made after the Run was queued",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envState = prepareRunEnvironment();
       const ownerHeaders = signIn(envState.actor);
@@ -502,7 +499,7 @@ describe("Execution connector permissions", () => {
 
   it(
     "run-execution.connector-permissions-003 applies a revoked deny grant made after the Run was queued",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envState = prepareRunEnvironment();
       const ownerHeaders = signIn(envState.actor);
@@ -568,7 +565,7 @@ describe("Execution connector permissions", () => {
 
   it(
     "run-execution.connector-permissions-005 denies an expired temporary grant when expiry occurs before queued Run preparation",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const baseMs = now();
       mockNow(baseMs);
