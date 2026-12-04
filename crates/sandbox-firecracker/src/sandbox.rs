@@ -2946,17 +2946,9 @@ impl Sandbox for FirecrackerSandbox {
         request: &ExecRequest<'_>,
         diagnostic_label: &'static str,
     ) -> sandbox::Result<SandboxFinalExecParkOutcome> {
-        match self
-            .final_exec_and_park_with_optional_observer(request, diagnostic_label, None, None, None)
+        self.final_exec_and_park_with_optional_observer(request, diagnostic_label, None, None, None)
             .await?
-        {
-            SandboxFinalExecParkTransitionOutcome::Parked(outcome) => Ok(outcome),
-            SandboxFinalExecParkTransitionOutcome::Handoff { .. }
-            | SandboxFinalExecParkTransitionOutcome::Terminal { .. } => Err(idle_transition_error(
-                SandboxIdleTransition::Park,
-                "provider accepted a handoff without a handoff signal",
-            )),
-        }
+            .into_parked("provider accepted a handoff without a handoff signal")
     }
 
     async fn final_exec_and_park_with_observer(
@@ -2965,23 +2957,15 @@ impl Sandbox for FirecrackerSandbox {
         diagnostic_label: &'static str,
         observer: &mut dyn SandboxFinalExecParkObserver,
     ) -> sandbox::Result<SandboxFinalExecParkOutcome> {
-        match self
-            .final_exec_and_park_with_optional_observer(
-                request,
-                diagnostic_label,
-                None,
-                None,
-                Some(observer),
-            )
-            .await?
-        {
-            SandboxFinalExecParkTransitionOutcome::Parked(outcome) => Ok(outcome),
-            SandboxFinalExecParkTransitionOutcome::Handoff { .. }
-            | SandboxFinalExecParkTransitionOutcome::Terminal { .. } => Err(idle_transition_error(
-                SandboxIdleTransition::Park,
-                "provider accepted a handoff without a handoff signal",
-            )),
-        }
+        self.final_exec_and_park_with_optional_observer(
+            request,
+            diagnostic_label,
+            None,
+            None,
+            Some(observer),
+        )
+        .await?
+        .into_parked("provider accepted a handoff without a handoff signal")
     }
 
     async fn final_exec_and_park_for_handoff(

@@ -84,6 +84,24 @@ pub enum SandboxFinalExecParkTransitionOutcome {
     },
 }
 
+impl SandboxFinalExecParkTransitionOutcome {
+    /// Require the completed result of a parked-only final exec.
+    ///
+    /// # Errors
+    ///
+    /// Returns a Park transition error with the supplied message if the
+    /// sandbox still needs handoff or terminal cleanup.
+    pub fn into_parked(self, unexpected_outcome: &str) -> Result<SandboxFinalExecParkOutcome> {
+        match self {
+            Self::Parked(outcome) => Ok(outcome),
+            Self::Handoff { .. } | Self::Terminal { .. } => Err(SandboxError::IdleTransition {
+                transition: SandboxIdleTransition::Park,
+                message: unexpected_outcome.into(),
+            }),
+        }
+    }
+}
+
 const HANDOFF_OPEN: u8 = 0;
 const HANDOFF_REQUESTED: u8 = 1;
 const HANDOFF_ACCEPTED: u8 = 2;
