@@ -540,7 +540,7 @@ describe("FILE-02 and CHAIN-BILLING-MEDIA: media generation, quota, and status A
       }),
     );
 
-    await api.selectImageModel(admin, "gpt-image-1");
+    await api.selectImageModel(admin, "gpt-image-2");
     const queued = await api.requestImageIoGenerate(
       admin,
       { prompt: "a compact billing usage chart" },
@@ -616,9 +616,9 @@ describe("FILE-02 and CHAIN-BILLING-MEDIA: media generation, quota, and status A
     }
     await publicPlanLifecycle(context, admin).update("canceled");
 
-    // The validations below describe gpt-image-1, selected as the member's
+    // The validations below describe gpt-image-2, selected as the member's
     // image model.
-    await api.selectImageModel(admin, "gpt-image-1");
+    await api.selectImageModel(admin, "gpt-image-2");
 
     // A valid request passes validation with the member's model and reaches
     // the credit gate.
@@ -643,7 +643,6 @@ describe("FILE-02 and CHAIN-BILLING-MEDIA: media generation, quota, and status A
       "Unsupported image size",
     );
 
-    await api.selectImageModel(admin, "gpt-image-2");
     const transparentGptImage2 = await api.requestImageIoGenerate(
       admin,
       {
@@ -656,7 +655,6 @@ describe("FILE-02 and CHAIN-BILLING-MEDIA: media generation, quota, and status A
     expect(transparentGptImage2.body.error.message).toBe(
       "gpt-image-2 does not support transparent backgrounds",
     );
-    await api.selectImageModel(admin, "gpt-image-1");
 
     const unsupportedImageCompression = await api.requestImageIoGenerate(
       admin,
@@ -682,7 +680,7 @@ describe("FILE-02 and CHAIN-BILLING-MEDIA: media generation, quota, and status A
     );
     expectApiError(unsupportedImageSeed.body);
     expect(unsupportedImageSeed.body.error.message).toBe(
-      "seed is not supported for gpt-image-1",
+      "seed is not supported for gpt-image-2",
     );
 
     const unsupportedImageSafetyTolerance = await api.requestImageIoGenerate(
@@ -695,7 +693,7 @@ describe("FILE-02 and CHAIN-BILLING-MEDIA: media generation, quota, and status A
     );
     expectApiError(unsupportedImageSafetyTolerance.body);
     expect(unsupportedImageSafetyTolerance.body.error.message).toBe(
-      "safetyTolerance is not supported for gpt-image-1",
+      "safetyTolerance is not supported for gpt-image-2",
     );
 
     const unsupportedImageEnhancePrompt = await api.requestImageIoGenerate(
@@ -708,7 +706,7 @@ describe("FILE-02 and CHAIN-BILLING-MEDIA: media generation, quota, and status A
     );
     expectApiError(unsupportedImageEnhancePrompt.body);
     expect(unsupportedImageEnhancePrompt.body.error.message).toBe(
-      "enhancePrompt is not supported for gpt-image-1",
+      "enhancePrompt is not supported for gpt-image-2",
     );
 
     const maskWithoutSource = await api.requestImageIoGenerate(

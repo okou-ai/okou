@@ -2,6 +2,7 @@ import {
   type UserModelPreferenceResponse,
   userModelPreferenceContract,
 } from "@okouai/api-contracts/contracts/user-model-preference";
+import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { withModelReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { nowDate } from "../../lib/time.ts";
 import { mockApi } from "../msw-contract.ts";
@@ -35,6 +36,7 @@ export const apiUserModelPreferenceHandlers = [
     return respond(200, mockUserModelPreference);
   }),
   mockApi(userModelPreferenceContract.update, ({ body, respond }) => {
+    const requestedImageModel = body.selectedImageModel;
     mockUserModelPreference = {
       selectedModel: body.selectedModel,
       serviceTier: body.serviceTier,
@@ -47,7 +49,9 @@ export const apiUserModelPreferenceHandlers = [
             ),
       selectedImageModel:
         "selectedImageModel" in body
-          ? (body.selectedImageModel ?? null)
+          ? isImageModelId(requestedImageModel)
+            ? requestedImageModel
+            : null
           : mockUserModelPreference.selectedImageModel,
       updatedAt: nowDate().toISOString(),
     };

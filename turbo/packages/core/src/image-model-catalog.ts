@@ -20,7 +20,6 @@ export const IMAGE_MODEL_ALIASES = {
   "gpt-image-2": "gpt-image-2",
   "gpt-image-2.5-flare": "gpt-image-2.5-flare",
   "gpt-image-2.5-sunburst": "gpt-image-2.5-sunburst",
-  "gpt-image-1": "gpt-image-1",
   "flux-pro-1.1": "fal-ai/flux-pro/v1.1",
   "flux-pro-1.1-ultra": "fal-ai/flux-pro/v1.1-ultra",
   "flux-2-pro": "fal-ai/flux-2-pro",
