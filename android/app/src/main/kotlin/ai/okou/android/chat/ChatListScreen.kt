@@ -119,6 +119,7 @@ import java.text.NumberFormat
 
 private const val ProjectMotionMillis = 250
 private val ChatListContentInset = 16.dp
+private val ChatListSectionGap = 8.dp
 private val ChatListLeadingIconSize = 18.dp
 private val ChatListLeadingIconGap = 8.dp
 private val ChatListRowFocusInset = 3.dp
@@ -364,6 +365,12 @@ internal fun ChatListScreen(
         }
     val hasUsableList = state.hasUsableList && !needsInboxProjects
     val inboxForYou = forYou.takeIf { hasUsableList && state.filter == ChatListFilter.Inbox }
+    val showSections =
+        state.confirmedAt != null || pendingByProject.isNotEmpty() || state.projects.isNotEmpty()
+    val hasProjectSections = sections.any { it.group.project != null }
+    val hasListRows =
+        hasProjectSections ||
+            sections.any { it.group.threads.isNotEmpty() || it.provisionalChats.isNotEmpty() }
     val skeletonVisible =
         if (hasUsableList || pendingByProject.isNotEmpty() || firstLoadFailed) false
         else {
@@ -405,6 +412,7 @@ internal fun ChatListScreen(
     ChatListViewport(
         Modifier.fillMaxSize(),
         listState,
+        contentInset = listInset,
         contentChangeKey = lastContentKey to knownProjects,
         syncing = syncVisible,
         filter = state.filter,
@@ -509,8 +517,7 @@ internal fun ChatListScreen(
                 }
             }
         LazyColumn(
-            Modifier.widthIn(max = 720.dp)
-                .fillMaxSize()
+            Modifier.fillMaxSize()
                 .focusProperties {
                     canFocus = restoreInboxFocus || undoReturnFocus.pending != null || listFocused
                 }
@@ -550,6 +557,8 @@ internal fun ChatListScreen(
                                         else Modifier,
                                     ),
                             )
+                            if (inlineControls == null && showSections && hasListRows)
+                                Spacer(Modifier.height(ChatListSectionGap))
                         }
                         if (inlineControls != null) inlineControls()
                         else if (state.filter == ChatListFilter.Inbox && inboxForYou == null)
@@ -592,11 +601,7 @@ internal fun ChatListScreen(
                     }
                 }
             }
-            if (
-                state.confirmedAt != null ||
-                    pendingByProject.isNotEmpty() ||
-                    state.projects.isNotEmpty()
-            ) {
+            if (showSections) {
                 sections.forEach { section ->
                     val group = section.group
                     val project = group.project
@@ -779,8 +784,13 @@ internal fun ChatListScreen(
                                     fadeOutSpec = projectChildFade.takeIf { project != null },
                                 )
                             Column(
-                                if (group.projectId == null) rowModifier
-                                else rowModifier.projectChildIndent(outline),
+                                when {
+                                    group.projectId != null ->
+                                        rowModifier.projectChildIndent(outline)
+                                    hasProjectSections && index == 0 ->
+                                        rowModifier.padding(top = ChatListSectionGap)
+                                    else -> rowModifier
+                                },
                             ) {
                                 val provisional = pending.getOrNull(index - firstPending)
                                 val threadIndex = confirmedIndex(index)

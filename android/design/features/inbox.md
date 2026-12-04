@@ -73,6 +73,12 @@ chats first, then a thin separator and ordinary chats. Unread, running and
 draft changes update their row without reordering. For confirmed state
 and list sync see [reads and local state](#reads-and-local-state).
 
+Leave 8dp between the For You entry and the first Project or chat row
+when rows follow. In a short viewport, the inline New chat action supplies
+that separation when it sits directly after For You. Leave 8dp between
+the last Project section and the first chat outside Projects. Keep each
+Project header and its indented children together.
+
 Use the [shared ListItem](../shared/components.md#list-rows) padding, resting
 and hover shape. Override selected, pressed and focused shape with a full
 row-height pill. The 2dp keyboard focus line is inset 3dp. Use single-line
@@ -149,8 +155,11 @@ Use the standard Material 3 `ExtendedFloatingActionButton` with
 `labelLarge`. Use the default elevation, Level 3 (6dp) at rest, focus and
 press and Level 4 (8dp) on hover. Keep the native component's motion.
 
-In normal height pin it 16dp from the end and available bottom. The wide
-composer follows that bottom baseline. Extend the list to the navigation
+In both modes, align the action to the logical end of the row containers
+inside the centered list column, which is capped at 720dp. Use the list
+inset of 16dp below 600dp wide, 24dp in wider single panes, and 12dp in
+two panes. In normal height pin it 16dp from the available bottom. The
+wide composer follows that bottom baseline. Extend the list to the navigation
 safe edge and reserve scroll padding based on the persistent control so
 the last item can clear it by 8dp. Put Snackbar 8dp above the button.
 Measure available height from the tool-entry bottom to the navigation
@@ -322,7 +331,11 @@ position and focus.
   Verify a single workspace submission, an updated list after refresh,
   and one failure message if the workspace write fails.
 - Change width, available height, font scale and IME. Check toolbar and
-  search baselines, tool orientation, and both New Chat placements.
+  search baselines, tool orientation, and both New Chat placements. At a
+  fixed wide single-pane width, resize across the inline threshold and
+  check that the action stays aligned with the rows' logical end.
+- Compare For You above a populated list and above the empty state. Check
+  the 8dp section boundaries with the last Project expanded and collapsed.
 - Verify 1:1 tracking on a short swipe and commit on release just past 72dp.
   Hold a long swipe through 152dp and check that the row eases into a 112dp
   reveal. Drag back along the same curve and release inside 72dp to cancel.
