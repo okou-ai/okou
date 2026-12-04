@@ -64,7 +64,7 @@ private struct MessageArtifactPreviewSheet: View {
             ArtifactPreviewContent(viewer: viewer, preview: preview, markdown: markdown)
           }
         }
-        .id(preview.id)
+        .id(preview.galleryID)
       }
     }
     .sheet(
@@ -106,9 +106,7 @@ private struct ArtifactPreviewContent: View {
   @LoadableValue private var download: Loadable<ChatAttachmentFile?>
   @State private var webError: String?
   @State private var webLoading = true
-  // Only the adjacent raster covers needed by UIKit's transient paging surface.
-  // The shared card resources retain ownership of their requests and errors.
-  @State private var imageCovers: [Int: Data] = [:]
+  @State private var imageCovers: [ChatArtifact.Source: Data] = [:]
 
   init(
     viewer: MessageArtifactStore, preview: MessageArtifactPreviewRead,
@@ -129,7 +127,8 @@ private struct ArtifactPreviewContent: View {
 
   var body: some View {
     MessagePreviewSheet(
-      title: artifact.filename, dismiss: viewer.dismiss, isImage: artifact.kind == .image
+      title: artifact.filename, dismiss: viewer.dismiss, isImage: artifact.kind == .image,
+      imageNavigation: imageNavigation
     ) {
       VStack(spacing: 0) {
         content.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -141,9 +140,7 @@ private struct ArtifactPreviewContent: View {
           ArtifactDetailWarning(detail: detail, retry: viewer.refreshDetails)
         }
       }
-      .task(id: value.data?.artifact.id) { await prepareImageCovers() }
     } actions: {
-      if let imageNavigation { MessageImageNavigationButtons(navigation: imageNavigation) }
       if let text = value.data?.text {
         Button {
           UIPasteboard.general.string = text.text
@@ -173,6 +170,7 @@ private struct ArtifactPreviewContent: View {
         .accessibilityLabel("Download file to share or save")
       }
     }
+    .task(id: imageGroup?.artifact.id) { await prepareImageCovers() }
   }
 
   @ViewBuilder private var content: some View {
@@ -181,7 +179,7 @@ private struct ArtifactPreviewContent: View {
         kind: .image, symbol: artifact.symbol, file: nil, thumbnail: nil,
         error: MessageArtifactStore.message(for: error),
         canRetry: ChatRequestFailure.canRetry(error),
-        retry: viewer.retry, imageNavigation: imageNavigation)
+        retry: viewer.retry)
     } else if let error = value.error {
       OkouEmptyState(
         "Unable to open result", icon: "file-warning",
@@ -258,8 +256,7 @@ private struct ArtifactPreviewContent: View {
       thumbnail: artifact.kind == .image || artifact.isSlides
         ? preview.thumbnail.flatMap(UIImage.init(data:)) : nil,
       error: nil,
-      canRetry: true, retry: viewer.retry,
-      imageNavigation: imageNavigation)
+      canRetry: true, retry: viewer.retry)
   }
 
   private var imageGroup: MessageArtifactPreviewRead.Content? {
@@ -267,21 +264,24 @@ private struct ArtifactPreviewContent: View {
   }
 
   private var imageNavigation: MessageImageNavigation? {
-    guard let content = imageGroup, artifact.kind == .image,
-      content.image(-1) != nil || content.image(1) != nil
+    guard let content = imageGroup, artifact.kind == .image, content.images.count > 1,
+      let index = content.images.firstIndex(where: { $0.id == content.artifact.id })
     else { return nil }
     return MessageImageNavigation(
-      canGoPrevious: content.image(-1) != nil, canGoNext: content.image(1) != nil,
-      previous: imageCovers[-1].flatMap(UIImage.init(data:)),
-      next: imageCovers[1].flatMap(UIImage.init(data:)),
-      select: { direction in
+      index: index, count: content.images.count,
+      cover: { imageCovers[content.images[$0].id].flatMap(UIImage.init(data:)) },
+      select: { destination in
         viewer.navigateImage(
-          direction, content: content, previewID: preview.id, thumbnail: imageCovers[direction])
+          destination - index, content: content, previewID: preview.id,
+          thumbnail: imageCovers[content.images[destination].id])
       })
   }
 
   private func prepareImageCovers() async {
     guard let content = imageGroup, content.artifact.kind == .image else { return }
+    let keys = [content.image(-1)?.id, content.artifact.id, content.image(1)?.id]
+    imageCovers = imageCovers.filter { keys.contains($0.key) }
+    if let thumbnail = preview.thumbnail { imageCovers[content.artifact.id] = thumbnail }
     async let previous: Void = prepareImageCover(-1, content: content)
     async let next: Void = prepareImageCover(1, content: content)
     _ = await (previous, next)
@@ -294,7 +294,7 @@ private struct ArtifactPreviewContent: View {
     do {
       let card = try await viewer.card(image, thumbnail: true)
       guard !Task.isCancelled, viewer.preview?.id == preview.id else { return }
-      if let cover = card.thumbnail { imageCovers[direction] = cover }
+      if let cover = card.thumbnail { imageCovers[image.id] = cover }
     } catch {
       // A cover is optional; selecting the page still uses the normal preview/error path.
     }

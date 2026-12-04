@@ -52,15 +52,82 @@ final class LocalImageDocument: Sendable {
 
 struct MessageWebImage: UIViewRepresentable {
   let document: LocalImageDocument
+  let loaded: @MainActor (Result<Void, Error>) -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
 
   func makeUIView(context: Context) -> MessageImageWebView {
     let view = MessageImageWebView()
+    context.coordinator.loaded = loaded
+    view.navigationDelegate = context.coordinator
+    view.scrollView.delegate = context.coordinator
     view.load(document)
     return view
   }
 
   func updateUIView(_ view: MessageImageWebView, context: Context) {
     view.handlePan = context.environment.imagePreviewPan
+    context.coordinator.zoomChanged = context.environment.imagePreviewZoomChanged
+    context.coordinator.updatePan(view.scrollView)
+  }
+
+  static func dismantleUIView(_ view: MessageImageWebView, coordinator: Coordinator) {
+    coordinator.loaded = nil
+    view.navigationDelegate = nil
+    view.scrollView.delegate = nil
+    view.stopLoading()
+  }
+
+  final class Coordinator: NSObject, WKNavigationDelegate, UIScrollViewDelegate {
+    var loaded: (@MainActor (Result<Void, Error>) -> Void)?
+    var zoomChanged: (@MainActor (Bool) -> Void)?
+    private var ownsPan = false
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+      // Navigation can finish before WebKit has decoded and painted the original.
+      let painted = """
+        await document.images[0].decode();
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        """
+      webView.callAsyncJavaScript(
+        painted, arguments: [:], in: nil, contentWorld: .defaultClient,
+        completionHandler: { [weak self] result in
+          self?.loaded?(result.map { _ in () })
+        })
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+      loaded?(.failure(error))
+    }
+
+    func webView(
+      _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+      withError error: Error
+    ) {
+      loaded?(.failure(error))
+    }
+
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+      updatePan(scrollView, zooming: true)
+    }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { updatePan(scrollView) }
+
+    func scrollViewDidEndZooming(
+      _ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat
+    ) {
+      updatePan(scrollView)
+    }
+
+    func updatePan(_ scrollView: UIScrollView, zooming: Bool = false) {
+      let zoomed =
+        zooming || scrollView.isZooming || scrollView.zoomScale > scrollView.minimumZoomScale * 1.01
+      scrollView.panGestureRecognizer.isEnabled = zoomChanged == nil || zoomed
+      if zoomed != ownsPan {
+        ownsPan = zoomed
+        zoomChanged?(zoomed)
+      }
+    }
   }
 }
 

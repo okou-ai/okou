@@ -24,6 +24,7 @@ final class MessageArtifactResourceTests: XCTestCase {
     fixture.viewer.navigateImage(
       1, content: firstContent, previewID: original.id, thumbnail: thumbnail)
     let selected = try XCTUnwrap(fixture.viewer.preview)
+    XCTAssertEqual(selected.galleryID, original.galleryID)
     let secondContent = try await selected.store.get(selected.value).value
     XCTAssertEqual(secondContent.artifact.id, second.id)
     XCTAssertNotNil(secondContent.file)
