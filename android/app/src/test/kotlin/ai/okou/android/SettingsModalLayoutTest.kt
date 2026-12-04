@@ -160,4 +160,41 @@ class SettingsModalLayoutTest {
         assertEquals(sheetBounds, sheet.getUnclippedBoundsInRoot())
         assertEquals(cancelBounds, cancel.getUnclippedBoundsInRoot())
     }
+
+    @Test
+    fun pinnedSheetHeaderKeepsProgressBetweenTitleAndBody() {
+        compose.setContent {
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = "Why isn’t this helpful?",
+                    onDismiss = {},
+                    pinActions = true,
+                    progress = {
+                        ContentReadProgress(
+                            R.string.settings_email_refreshing,
+                            visible = true,
+                            modifier = Modifier.testTag("sheet-progress"),
+                        )
+                    },
+                    actions = { TextButton(onClick = {}) { Text("Cancel") } },
+                ) {
+                    Text("Reason 1", Modifier.height(48.dp))
+                }
+            }
+        }
+
+        val titleBounds =
+            compose
+                .onNodeWithText("Why isn’t this helpful?")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val progressBounds =
+            compose.onNodeWithTag("sheet-progress").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val firstRowBounds =
+            compose.onNodeWithText("Reason 1").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(
+            "Progress $progressBounds overlaps title $titleBounds or body $firstRowBounds",
+            progressBounds.top >= titleBounds.bottom && progressBounds.bottom <= firstRowBounds.top,
+        )
+    }
 }

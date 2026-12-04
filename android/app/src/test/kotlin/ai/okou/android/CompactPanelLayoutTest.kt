@@ -167,6 +167,91 @@ class CompactPanelLayoutTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun phoneModelSaveFeedbackKeepsSheetBoundsAndScrollsShortChoicesClear() {
+        val choice = DefaultModelChoice("model", "Another model", true, emptyList(), null, null)
+        val selected = mutableStateOf<String?>(null)
+        val snackbar = SnackbarHostState()
+        val failure = compose.activity.getString(R.string.chat_model_save_failed)
+        compose.setContent {
+            OkouTheme {
+                ModelPickerSheet(
+                    title = "Model",
+                    choices = listOf(choice),
+                    selectedId = selected.value,
+                    effort = null,
+                    fast = false,
+                    select = { selected.value = it },
+                    selectEffort = {},
+                    selectFast = {},
+                    dismiss = {},
+                    snackbar = snackbar,
+                )
+            }
+        }
+        val picker = compose.onNodeWithTag("model-picker")
+        val initialPickerBounds = picker.getUnclippedBoundsInRoot()
+        val row = compose.onNodeWithText(choice.label).assertIsDisplayed()
+        row.performTouchInput { click() }.assertIsSelected()
+        compose.runOnIdle {
+            selected.value = null
+            compose.activity.lifecycleScope.launch { snackbar.showFeedbackFailure(failure) }
+        }
+        val notice = compose.onNodeWithText(failure).assertIsDisplayed()
+        assertEquals(initialPickerBounds, picker.getUnclippedBoundsInRoot())
+        row.assertIsNotSelected()
+        row.performScrollTo().assertIsDisplayed()
+        assertTrue(
+            "Notice ${notice.getUnclippedBoundsInRoot()} still covers ${row.getUnclippedBoundsInRoot()}",
+            row.getUnclippedBoundsInRoot().bottom <= notice.getUnclippedBoundsInRoot().top,
+        )
+        row.performTouchInput { click() }.assertIsSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h180dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun ultraShortModelSaveFeedbackKeepsBackUncoveredAndScrollsChoicesAndNotice() = largeText {
+        val choice = DefaultModelChoice("model", "Another model", true, emptyList(), null, null)
+        val selected = mutableStateOf<String?>(null)
+        var dismissed = false
+        val snackbar = SnackbarHostState()
+        val failure = compose.activity.getString(R.string.chat_model_save_failed)
+        compose.setContent {
+            OkouTheme {
+                ModelPickerSheet(
+                    title = "Model",
+                    choices = listOf(choice),
+                    selectedId = selected.value,
+                    effort = null,
+                    fast = false,
+                    select = { selected.value = it },
+                    selectEffort = {},
+                    selectFast = {},
+                    dismiss = { dismissed = true },
+                    snackbar = snackbar,
+                )
+            }
+        }
+        compose.runOnIdle {
+            compose.activity.lifecycleScope.launch { snackbar.showFeedbackFailure(failure) }
+        }
+        val back = compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+        val backBounds = back.getUnclippedBoundsInRoot()
+        val row = compose.onNodeWithText(choice.label)
+        row.performScrollTo().assertIsDisplayed().performTouchInput { click() }.assertIsSelected()
+        val notice = compose.onNodeWithText(failure)
+        notice.performScrollTo().assertIsDisplayed()
+        assertTrue(
+            "Notice ${notice.getUnclippedBoundsInRoot()} covers Back $backBounds",
+            notice.getUnclippedBoundsInRoot().top >= backBounds.bottom,
+        )
+        back.performTouchInput { click() }
+        compose.runOnIdle { assertTrue(dismissed) }
+    }
+
+    @Test
     fun compactFullScreenPanelsExposeBackDismissal() {
         val step = mutableIntStateOf(0)
         var dismissedStep = -1

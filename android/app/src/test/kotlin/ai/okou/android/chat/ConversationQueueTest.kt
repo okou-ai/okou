@@ -181,6 +181,17 @@ class ConversationQueueTest {
         }
         compose.onNodeWithText(message).assertIsDisplayed()
         row.assertIsFocused()
+        queue().performScrollToIndex(2)
+        val lastRowBounds = item(2).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val noticeBounds =
+            compose
+                .onNodeWithTag("queue_control_feedback")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Notice $noticeBounds covers the last queue row $lastRowBounds",
+            lastRowBounds.bottom <= noticeBounds.top,
+        )
         compose.runOnIdle { checkNotNull(feedback.currentSnackbarData).dismiss() }
         compose.onNodeWithText(message).assertDoesNotExist()
         row.assertIsFocused()

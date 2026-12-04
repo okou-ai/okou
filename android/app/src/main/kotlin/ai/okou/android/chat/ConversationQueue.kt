@@ -3,9 +3,11 @@ package ai.okou.android.chat
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
+import ai.okou.android.currentSettingsSheetSnackbarClearance
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isShortWindowHeight
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -283,6 +285,7 @@ private fun ConversationQueue(
             contentDescription = label
         },
         state = position,
+        contentPadding = PaddingValues(bottom = currentSettingsSheetSnackbarClearance()),
     ) {
         itemsIndexed(entries, key = { _, entry -> entry.message.id }) { index, entry ->
             val id = entry.message.id

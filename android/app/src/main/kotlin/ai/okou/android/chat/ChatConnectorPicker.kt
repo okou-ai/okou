@@ -32,7 +32,6 @@ import ai.okou.android.connectors.notice
 import ai.okou.android.connectors.rememberConnectorReadFeedback
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.isFreshMemorySnapshot
-import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.ModelPickerSheet
@@ -488,7 +487,7 @@ internal fun ChatConnectorOptionsButton(
                     (coldFailure == ConnectorReadFailure.Network ||
                         coldFailure == ConnectorReadFailure.Sustained),
             fullScreenInShortWindow = true,
-            onBack = if (showingConnectors || isShortWindowHeight()) ::back else null,
+            onBack = if (showingConnectors) ::back else null,
             snackbar = actionFeedback ?: readSnackbar,
             popupSnackbarInBody = hasReadContent && actionFeedback == null,
             manageSnackbarTimeout = actionFeedback == null,

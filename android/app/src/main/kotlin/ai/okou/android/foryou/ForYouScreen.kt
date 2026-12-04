@@ -9,7 +9,6 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.artifacts.InlineArtifactImages
@@ -810,7 +809,6 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
         title = stringResource(R.string.for_you_feedback_title),
         onDismiss = dismiss,
         pinActions = true,
-        scroll = SettingsSheetScroll.BodyAboveSnackbar,
         dismissible = !state.busy,
         snackbar = snackbar,
         progress =
