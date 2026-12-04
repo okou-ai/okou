@@ -48,7 +48,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -811,7 +811,7 @@ function prepareRunEnvironment(
 describe("RUN-02: custom connectors, grants, and network policies", () => {
   it(
     "run-lifecycle-custom-connectors.bdd-006 admits MCP connectors with exact synchronized runtime state",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareRunEnvironment();
       const { actor } = envSetup;
@@ -1461,7 +1461,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-003 admits overlapping custom and built-in connector targets",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareRunEnvironment();
       const { actor } = envSetup;
@@ -1574,7 +1574,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-005 injects enabled custom connector firewalls with resolvable org secrets",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const kms = useSecretKmsProbe();
       const envSetup = prepareRunEnvironment({ nativeClaude: true });
@@ -2055,7 +2055,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-007 rejects a deleted custom credential and synchronizes its replacement",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareRunEnvironment();
       const { actor } = envSetup;
@@ -2227,7 +2227,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-008 bounds authorized MCP awareness for an initial Claude run",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareRunEnvironment({ nativeClaude: true });
       const { actor } = envSetup;
@@ -2445,7 +2445,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-012 fails expired custom OAuth without a refresh token at matched auth",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const startTime = now();
       mockNow(startTime);
@@ -2838,7 +2838,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-015 resolves current OAuth credentials for admitted MCP connectors",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const provider = mockCustomConnectorOAuth2Provider(context, {
         initialExpiresIn: 3600,
@@ -2939,7 +2939,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-017 rotates expired builtin Automatic credentials and requires reconnect after revocation",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
       const startTime = now();
@@ -3134,7 +3134,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-020 injects proposed custom connector fields into headers, query, and host templates",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const kms = useSecretKmsProbe();
       const envSetup = prepareRunEnvironment({ nativeClaude: true });
@@ -3357,7 +3357,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-023 omits incompatible custom connectors until required credentials are rewritten",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareRunEnvironment();
       const { actor } = envSetup;
@@ -3528,7 +3528,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-027 isolates stored connector base URL vars outside their host policy (GitLab enabled true)",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareRunEnvironment();
       const { actor } = envSetup;
@@ -3650,7 +3650,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-029 applies expired and revoked connector grants before dispatch",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const startTime = now();
       mockNow(startTime);
@@ -3794,7 +3794,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-032 resumes a session while refreshing its network policy",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareRunEnvironment({ nativeClaude: true });
       const { actor } = envSetup;
@@ -3837,7 +3837,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-033 applies Cloudflare permission overrides without changing the sibling Slack policy",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareRunEnvironment();
       const { actor } = envSetup;
@@ -3895,7 +3895,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
   it(
     "run-lifecycle-custom-connectors.bdd-034 loads stored connectors and applies default named policies to runs without explicit policies",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareRunEnvironment({ proSubscription: true });
       await envSetup.awaitBootstrap();

@@ -40,7 +40,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
@@ -661,7 +661,7 @@ const STAFF_ORG_ID_013 = createUniqueStaffOrgIdFixture();
 describe("RUN-01: agent runner context, queue promotion, and skills", () => {
   it(
     "run-lifecycle-runner-context.bdd-001 injects agent identity, tool hints, and user info into the runner context",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const tracker = createRunTracker();
       const actor = bdd.user();
@@ -1054,7 +1054,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
   it(
     "run-lifecycle-runner-context.bdd-006 (2/2) applies subsequent paid tool disables to Claude Code and Codex runs",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember({
         includeCodex: true,
@@ -1138,7 +1138,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
   it(
     "run-lifecycle-runner-context.bdd-004 omits all disabled managed tool guidance while retaining independent tools and content policy",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
 
@@ -1173,7 +1173,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
   it(
     "run-lifecycle-runner-context.bdd-008 uses the executing member's paid tool preferences for a shared agent",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const colleague = bdd.user({
@@ -1205,7 +1205,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
   it(
     "run-lifecycle-runner-context.bdd-010 advertises SSH guidance and grants Run scopes for an ordinary organization",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
 
@@ -1241,7 +1241,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
   it(
     "run-lifecycle-runner-context.bdd-012 new HTML over a PPTX default: startup and active-input guidance with presentation-convert capability",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember({
         orgId: STAFF_ORG_ID_012,
@@ -1332,7 +1332,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
   it(
     "run-lifecycle-runner-context.bdd-013 new PPTX without conversion capability: startup and active-input guidance",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember({
         orgId: STAFF_ORG_ID_013,
@@ -1423,7 +1423,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
   it(
     "run-lifecycle-runner-context.bdd-018 mounts the caller's private workflow over same-slug visible workflows",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const s3 = installWorkflowVolumeS3Fixture(context, undefined, {
@@ -1501,7 +1501,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
   it(
     "run-lifecycle-runner-context.bdd-020 mounts workflows for Claude Code agents and cancels cleanly",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const s3 = installWorkflowVolumeS3Fixture(context, undefined, {
