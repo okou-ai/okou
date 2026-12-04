@@ -84,7 +84,7 @@ test("template shelves show two rows of skeleton placeholders while built-in tem
     name: "Image styles",
   });
   expect(imageShelf).toHaveAttribute("aria-busy", "true");
-  expect(countSkeletons(imageShelf)).toBe(11);
+  expect(countSkeletons(imageShelf)).toBe(13);
 
   gate.resolve();
   await findAction("button", `Use template ${payload.illustrations[0]!.title}`);

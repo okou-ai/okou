@@ -40,7 +40,7 @@ const TASK_TEMPLATE_SHELF = {
     category: "illustration",
     width: 118,
     ratio: "aspect-[4/5]",
-    columns: 6,
+    columns: 7,
   },
   website: {
     category: "website",
