@@ -64,7 +64,6 @@
     <string name="instructions_draft_clear_failed">Tidak dapat menghapus draf lokal.</string>
     <string name="instructions_save_rejected">Gagal menyimpan. Perubahan Anda masih ada.</string>
     <string name="instructions_invalid">Teks berisi karakter yang tidak didukung.</string>
-    <string name="instructions_checking">Memeriksa hasil penyimpanan…</string>
     <string name="instructions_save">Simpan</string>
     <string name="instructions_discard">Buang perubahan</string>
     <string name="composer_new">Chat baru</string>

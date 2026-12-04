@@ -12,6 +12,7 @@ final class FailureRecoveryFixture: Sendable {
     var rows: [String]
     var lastID = FailureRecoveryFixture.failureID
     var model = "codex-model"
+    var modelResponses: [String: ChatHTTPResponse] = [:]
     var metadataStatus = 200
     var metadataGate: ModelResponseGate?
     var metadataRequested: (@Sendable () -> Void)?
@@ -139,7 +140,9 @@ final class FailureRecoveryFixture: Sendable {
         if path.hasSuffix("/subscription-reset") {
           return try await Self.resetResponse(request, state: state)
         }
-        return try XCTUnwrap(ModelHTTPFixtures.response(path), "Unhandled request: \(path)")
+        let response = state.value.withLock { $0.modelResponses[path] }
+        return try XCTUnwrap(
+          response ?? ModelHTTPFixtures.response(path), "Unhandled request: \(path)")
       }
     }
   }

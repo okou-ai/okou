@@ -23,6 +23,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -354,6 +355,57 @@ class ProactiveSettingsPageTest {
         val matching = options.filter { TimeZone.getCanonicalID(it.id) == canonical }
         assertEquals(saved, matching.single().id)
         assertEquals("加德满都", matching.single().name)
+    }
+
+    @Test
+    fun optimisticTogglesKeepTheirDescriptionsAndReportRejectionWithSnackbar() {
+        val started = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val previous = app.transport.commandResponse
+        app.proactive.morningWriteStatus = 400
+        app.transport.commandResponse = { request ->
+            if (
+                request.method == "PUT" &&
+                    request.requestUrl?.encodedPath in
+                        setOf(
+                            "/api/preferences/morning-brief",
+                            "/api/preferences/proactive-suggestions/with-feed",
+                        )
+            ) {
+                started.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+            }
+            previous(request)
+        }
+        try {
+            openOverview()
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            val morningSwitch = hasText("Morning Brief") and nativeSwitch and isEnabled()
+            val suggestionsSwitch = hasText("Suggestions") and nativeSwitch and isEnabled()
+            compose.waitUntilExactlyOneExists(morningSwitch, 10_000)
+            compose.waitUntilExactlyOneExists(suggestionsSwitch, 10_000)
+            val morning = compose.onNode(morningSwitch)
+            val suggestions = compose.onNode(suggestionsSwitch)
+            val morningDetail = app.getString(R.string.settings_morning_brief_detail)
+            val suggestionsDetail = app.getString(R.string.settings_suggestions_detail)
+            val morningBounds = morning.assertIsOff().getUnclippedBoundsInRoot()
+            val suggestionsBounds = suggestions.assertIsOff().getUnclippedBoundsInRoot()
+
+            morning.performClick().assertIsOn().assertTextContains(morningDetail)
+            suggestions.performClick().assertIsOn().assertTextContains(suggestionsDetail)
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            compose.onNodeWithText("Saving…").assertDoesNotExist()
+            assertEquals(morningBounds, morning.getUnclippedBoundsInRoot())
+            assertEquals(suggestionsBounds, suggestions.getUnclippedBoundsInRoot())
+
+            release.countDown()
+            val failure = hasText(app.getString(R.string.settings_morning_brief_save_failed))
+            compose.waitUntilExactlyOneExists(failure, 10_000)
+            morning.assertIsOff().assertTextContains(morningDetail)
+            suggestions.assertIsOn().assertTextContains(suggestionsDetail)
+        } finally {
+            release.countDown()
+        }
     }
 
     @Test

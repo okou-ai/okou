@@ -23,12 +23,15 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -175,6 +178,48 @@ class BuiltInToolsPageTest {
     }
 
     @Test
+    fun imageModelCanBeChangedWhileTheOptimisticEnableIsSaving() {
+        val acknowledge = CompletableDeferred<Unit>()
+        val toggleStarted = CompletableDeferred<Unit>()
+        val imageChanges = mutableListOf<String>()
+        val fixture = ToolFixture().apply { imageEnabled = false }
+        val service =
+            object : BuiltInToolsService by fixture {
+                override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
+                    assertEquals(imageGenerationTool, id)
+                    toggleStarted.complete(Unit)
+                    acknowledge.await()
+                    return enabled
+                }
+
+                override suspend fun selectImageModel(id: String): String {
+                    imageChanges += id
+                    return id
+                }
+            }
+        val model = render(service)
+        val generation = compose.onNode(hasText("Image generation") and isToggleable())
+        val picker = compose.onNodeWithText("Image generation model")
+        val bounds = picker.assertIsNotEnabled().getUnclippedBoundsInRoot()
+
+        generation.assertIsOff().performClick().assertIsOn()
+        compose.waitUntil { toggleStarted.isCompleted }
+        assertEquals(bounds, picker.assertIsEnabled().getUnclippedBoundsInRoot())
+        compose
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+            .assertDoesNotExist()
+        picker.performClick()
+        compose.onNode(hasText("GPT Image 2.5 Sunburst") and isSelectable()).performClick()
+        compose.onNodeWithText("GPT Image 2.5 Sunburst").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf("gpt-image-2.5-sunburst"), imageChanges) }
+
+        compose.runOnIdle { acknowledge.complete(Unit) }
+        compose.waitUntil { model.state.value.savingTools.isEmpty() }
+        generation.assertIsOn()
+        assertEquals(bounds, picker.assertIsEnabled().getUnclippedBoundsInRoot())
+    }
+
+    @Test
     fun keyboardFocusFallsOnTheFirstOptionWhenCurrentModelIsAbsentFromCatalog() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
@@ -207,7 +252,7 @@ class BuiltInToolsPageTest {
 
         row.performClick()
         compose.onNode(hasText(attempted) and isSelectable()).performClick()
-        pending.assertIsDisplayed()
+        pending.assertDoesNotExist()
         compose.onNodeWithText(attempted).assertIsDisplayed()
         assertEquals(before, row.assertIsEnabled().getUnclippedBoundsInRoot())
 

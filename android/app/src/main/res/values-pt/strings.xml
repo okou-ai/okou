@@ -64,7 +64,6 @@
     <string name="instructions_draft_clear_failed">Não foi possível limpar o rascunho local.</string>
     <string name="instructions_save_rejected">Não foi possível salvar. Suas alterações foram mantidas.</string>
     <string name="instructions_invalid">O texto contém um caractere não compatível.</string>
-    <string name="instructions_checking">Verificando o resultado do salvamento…</string>
     <string name="instructions_save">Salvar</string>
     <string name="instructions_discard">Descartar alterações</string>
     <string name="composer_new">Nova conversa</string>

@@ -333,8 +333,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val release = CountDownLatch(1)
         val releaseUncertainSave = CountDownLatch(1)
         val requests = ConcurrentLinkedQueue<JsonObject>()
-        val events = app.fixture.chats.rowEventTail()
-        val delayedEvents = ConcurrentLinkedQueue<Pair<Long, String>>()
         val previous = app.fixture.chats.commandResponse
         app.fixture.chats.commandResponse = { request ->
             if (
@@ -356,46 +354,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                             release.await()
                         }
                         4 -> releaseUncertainSave.await()
-                    }
-                    val seq = 100L + attempt * 2
-                    val model =
-                        chatEventWire(
-                            id = body.getValue("eventId").jsonPrimitive.content,
-                            seq = seq,
-                            kind = "model_selection_updated",
-                        )
-                    val modelFields = buildMap {
-                        put("selectedModel", body.getValue("model"))
-                        body["reasoningEffort"]?.let { effort ->
-                            put(
-                                "modelSettingsPatch",
-                                JsonObject(
-                                    mapOf("model" to body.getValue("model"), "effort" to effort),
-                                ),
-                            )
-                        }
-                    }
-                    val resultEvents = if (attempt == 4) delayedEvents else events
-                    resultEvents +=
-                        seq to
-                            JsonObject(Json.parseToJsonElement(model).jsonObject + modelFields)
-                                .toString()
-                    body["codexServiceTier"]?.let { tier ->
-                        val tierEvent =
-                            chatEventWire(
-                                id = body.getValue("serviceTierEventId").jsonPrimitive.content,
-                                seq = seq + 1,
-                                kind = "service_tier_updated",
-                            )
-                        val serviceTier =
-                            if (tier == JsonNull) JsonNull else JsonPrimitive("priority")
-                        resultEvents +=
-                            (seq + 1) to
-                                JsonObject(
-                                        Json.parseToJsonElement(tierEvent).jsonObject +
-                                            ("serviceTier" to serviceTier),
-                                    )
-                                    .toString()
                     }
                     MockResponse().setResponseCode(204).apply {
                         if (attempt == 4) setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
@@ -430,16 +388,21 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val auto = compose.onNodeWithText("Auto")
             val gpt = compose.onNodeWithText("GPT 5.6 Sol")
             val fast = compose.onNodeWithText("Fast mode")
+            val picker = compose.onNodeWithTag("model-picker")
+            val saving = hasText("Saving…")
             auto.assertIsSelected()
             fast.assertDoesNotExist()
             gpt.performClick().assertIsSelected()
             fast.assertIsOff()
             compose.onNodeWithText("2.75×", substring = true).assertExists()
             assertTrue(started.await(5, TimeUnit.SECONDS))
+            val pickerBounds = picker.getUnclippedBoundsInRoot()
             fast.performClick().assertIsOn()
             setReasoningEffort(0.05f)
             assertReasoningEffort("High")
             assertEquals(1, requests.size)
+            compose.onNode(saving).assertDoesNotExist()
+            assertEquals(pickerBounds, picker.getUnclippedBoundsInRoot())
 
             closeModel()
             val send = compose.onNodeWithContentDescription("Send")
@@ -454,8 +417,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
             val saveFailure = hasText("Couldn’t save the model for this chat.")
             val inModelPicker = hasAnyAncestor(hasTestTag("model-picker"))
-            val needsCheck = hasText("Couldn’t check the saved model.")
-            val saving = hasText("Saving…") or hasText("Checking the save result…")
             val conversationFeedback = hasTestTag("conversation_feedback")
             openModel()
             release.countDown()
@@ -465,7 +426,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             gpt.assertIsSelected()
             assertReasoningEffort("High")
 
-            // The rejection Snackbar can cover the switch once the save footer is gone.
             compose
                 .onNode(
                     SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
@@ -473,19 +433,25 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                         hasAnyDescendant(saveFailure),
                 )
                 .performSemanticsAction(SemanticsActions.Dismiss)
-            compose.waitUntilDoesNotExist(saveFailure or saving or needsCheck, 8_000)
+            compose.waitUntilDoesNotExist(saveFailure, 8_000)
             assertEquals(3, requests.size)
             fast.performClick().assertIsOn()
             awaitConversation { requests.size == 4 }
             val uncertainWrite = requests.elementAt(3)
             assertEquals("fast", uncertainWrite.getValue("codexServiceTier").jsonPrimitive.content)
+            closeModel()
             releaseUncertainSave.countDown()
-            compose.waitUntilExactlyOneExists(needsCheck, 8_000)
-            fast.assertIsOn()
-            events.addAll(delayedEvents)
-            compose.onNodeWithText("Try again").performClick()
-            compose.waitUntilDoesNotExist(needsCheck or saving, 8_000)
-            fast.assertIsOn()
+            compose.waitUntilExactlyOneExists(
+                saveFailure and hasAnyAncestor(conversationFeedback),
+                8_000,
+            )
+            compose.onAllNodes(saveFailure).assertCountEquals(1)
+            compose.onNodeWithText("Try again").assertDoesNotExist()
+            compose.waitUntilDoesNotExist(saveFailure, 8_000)
+            openModel()
+            fast.assertIsOff()
+            gpt.assertIsSelected()
+            assertReasoningEffort("High")
             assertEquals(4, requests.size)
             fast.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             fast.assertIsFocused()

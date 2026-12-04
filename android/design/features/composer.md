@@ -170,7 +170,7 @@ exposes the [Cloud Browser default](settings.md#preference-defaults-and-scope)
 for new chats.
 
 In an existing chat, display changes to model, reasoning effort and fast
-mode immediately and save them in order in the background. Keep Send
+mode immediately and save them silently in order in the background. Keep Send
 available during these saves when the message is otherwise ready. The
 server takes the model, reasoning effort and fast mode from the chat
 settings saved when it processes the Android submission. The next turn
@@ -180,10 +180,11 @@ the chat setting saved when it prepares a new run. An already running task
 and its delivered follow-ups keep the task's launch settings.
 
 Send stays available while a workspace member connector policy is saving.
-Execution uses confirmed access and current authorization. Keep unconfirmed
-model changes in the model panel's check flow. On rejection,
-roll back only the rejected change while retaining newer valid settings,
-draft, attachments, panel and focus.
+Execution uses confirmed access and current authorization. If a model
+write is refused, exhausts its retries, or has an unknown result, roll
+back only that unconfirmed change. Keep newer valid settings, draft,
+attachments, panel and focus. Show one [model panel Snackbar](settings.md#model-panel),
+or a conversation Snackbar if the panel has closed.
 
 ## Slash workflow suggestions
 
@@ -475,11 +476,13 @@ position throughout.
   and confirming an unchanged skip set. Inspect layout in both themes.
 - Hold a save for an existing chat's model, reasoning effort, or fast
   mode. Verify the new selection appears immediately and Send remains
-  available. Compare submissions that start new runs before and after
-  the save reaches the server. Verify each uses the setting saved when
-  the server processes the submission. Check that an active task keeps
-  its launch settings. For a computer-access change made on another
-  client, compare new runs prepared before and after that change is saved.
+  available. Verify the panel stays silent while saving and a failed
+  save restores the confirmed value with one Snackbar. Compare submissions
+  that start new runs before and after the save reaches the server.
+  Verify each uses the setting saved when the server processes the
+  submission. Check that an active task keeps its launch settings. For a
+  computer-access change made on another client, compare new runs prepared
+  before and after that change is saved.
 - Hold a send receipt, deliver queue state first, and then release
   receipt and history. Verify one bubble and scoped count. Withdraw
   or skip and fail it with the panel open and closed. Confirm no
