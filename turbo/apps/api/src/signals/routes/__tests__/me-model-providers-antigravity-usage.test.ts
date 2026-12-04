@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
-import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import {
+  personalModelProviderAccountsByIdContract,
+  personalModelProvidersMainContract,
+} from "@okouai/api-contracts/contracts/personal-model-providers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -12,13 +15,17 @@ import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
+import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
 
 const context = testContext();
 const mocks = createRouteMocks(context);
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const USERINFO_URL = "https://www.googleapis.com/oauth2/v1/userinfo";
 // MSW reads ":name" in a path string as a parameter, so match the exact
 // Cloud Code method URLs with regular expressions.
 const LOAD_CODE_ASSIST =
@@ -47,12 +54,16 @@ interface GoogleQuota {
 }
 
 /** Google signs in once, then serves the plan and quota per Settings read. */
-function mockGoogle(quota: GoogleQuota) {
+function mockGoogle(
+  quota: GoogleQuota = { tier: { id: "free-tier", name: "Free" }, groups: [] },
+  refreshToken = "test-google-refresh",
+) {
   const quotaRequests: unknown[] = [];
   server.use(
-    http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
+    http.post(TOKEN_URL, async ({ request }) => {
       const form = new URLSearchParams(await request.text());
       if (form.get("grant_type") === "refresh_token") {
+        expect(form.get("refresh_token")).toBe(refreshToken);
         return HttpResponse.json({
           access_token: "test-google-usage-access",
           expires_in: 3599,
@@ -61,13 +72,13 @@ function mockGoogle(quota: GoogleQuota) {
       }
       return HttpResponse.json({
         access_token: "test-google-sign-in-access",
-        refresh_token: "test-google-refresh",
+        refresh_token: refreshToken,
         expires_in: 3599,
         scope:
           "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs https://www.googleapis.com/auth/aicode",
       });
     }),
-    http.get("https://www.googleapis.com/oauth2/v1/userinfo", () => {
+    http.get(USERINFO_URL, () => {
       return HttpResponse.json({ id: "4242", email: "pilot@gmail.com" });
     }),
     http.post(LOAD_CODE_ASSIST, ({ request }) => {
@@ -95,10 +106,7 @@ function authHeaders() {
   return { authorization: "Bearer clerk-session" };
 }
 
-async function connectGoogleAccount(): Promise<{
-  readonly orgId: string;
-  readonly userId: string;
-}> {
+async function connectGoogleAccount() {
   const actor = {
     orgId: createUniqueStaffOrgIdFixture(),
     userId: `user_agy_usage_${randomUUID().slice(0, 8)}`,
@@ -107,11 +115,18 @@ async function connectGoogleAccount(): Promise<{
     [FeatureSwitchKey.GeminiAntigravity]: true,
   });
   mocks.clerk.session(actor.userId, actor.orgId);
+  return await signInGoogleAccount({});
+}
+
+async function signInGoogleAccount(body: {
+  readonly mode?: "add" | "reconnect";
+  readonly modelProviderId?: string;
+}) {
   const client = setupApp({ context, routes: antigravityDeviceAuthRoutes })(
     antigravityDeviceAuthContract,
   );
   const started = await accept(
-    client.start({ headers: authHeaders(), body: {} }),
+    client.start({ headers: authHeaders(), body }),
     [200],
   );
   const redirect = new URL("http://localhost:51121/oauth-callback");
@@ -120,7 +135,7 @@ async function connectGoogleAccount(): Promise<{
     new URL(started.body.browserUrl).searchParams.get("state") ?? "",
   );
   redirect.searchParams.set("code", "4/0AeaYSHB-code");
-  await accept(
+  const completed = await accept(
     client.complete({
       headers: authHeaders(),
       body: {
@@ -130,15 +145,25 @@ async function connectGoogleAccount(): Promise<{
     }),
     [200],
   );
-  return actor;
+  return completed.body.provider;
 }
 
-async function listGoogleAccount() {
+async function listAccounts(forceRefresh = false) {
   const client = setupApp({ context, routes: meModelProvidersListRoutes })(
     personalModelProvidersMainContract,
   );
-  const listed = await accept(client.list({ headers: authHeaders() }), [200]);
-  return listed.body.modelProviders.find((provider) => {
+  const listed = await accept(
+    client.list({
+      headers: authHeaders(),
+      query: forceRefresh ? { refresh: "true" } : {},
+    }),
+    [200],
+  );
+  return listed.body.modelProviders;
+}
+
+async function listGoogleAccount(forceRefresh = false) {
+  return (await listAccounts(forceRefresh)).find((provider) => {
     return provider.type === "antigravity";
   });
 }
@@ -152,6 +177,154 @@ describe("Google AI subscription usage", () => {
     mockSecretKmsHttp();
     mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
     mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
+  });
+
+  it("switches between two linked Google AI accounts", async () => {
+    mockGoogle();
+    const first = await connectGoogleAccount();
+    server.use(
+      http.get(USERINFO_URL, () => {
+        return HttpResponse.json({ id: "5252", email: "second@gmail.com" });
+      }),
+    );
+    const second = await signInGoogleAccount({ mode: "add" });
+    expect(first).toMatchObject({ isActive: true });
+    expect(second).toMatchObject({ isActive: false });
+
+    const client = setupApp({ context, routes: meModelProviderAccountRoutes })(
+      personalModelProviderAccountsByIdContract,
+    );
+    for (const [target, previous] of [
+      [second, first],
+      [first, second],
+    ] as const) {
+      const switched = await accept(
+        client.activate({
+          headers: authHeaders(),
+          params: { id: target.id },
+          body: {},
+        }),
+        [200],
+      );
+      expect(switched.body).toMatchObject({ id: target.id, isActive: true });
+      await expect(listAccounts()).resolves.toStrictEqual([
+        expect.objectContaining({ id: target.id, isActive: true }),
+        expect.objectContaining({ id: previous.id, isActive: false }),
+      ]);
+    }
+  });
+
+  it("reports a rejected Google grant immediately and skips later refresh attempts", async () => {
+    mockGoogle();
+    const account = await connectGoogleAccount();
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: account.id,
+      needsReconnect: false,
+      subscriptionUsageCachedAt: expect.any(String),
+    });
+    server.use(
+      http.post(TOKEN_URL, () => {
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    await expect(listGoogleAccount(true)).resolves.toMatchObject({
+      id: account.id,
+      needsReconnect: false,
+      lastRefreshErrorCode: null,
+    });
+
+    let rejectedRefreshes = 0;
+    server.use(
+      http.post(TOKEN_URL, () => {
+        rejectedRefreshes += 1;
+        return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+      }),
+    );
+    const rejected = {
+      id: account.id,
+      needsReconnect: true,
+      lastRefreshErrorCode: "invalid_grant",
+      subscriptionUsageCachedAt: null,
+    };
+    await expect(listGoogleAccount(true)).resolves.toMatchObject(rejected);
+    await expect(listGoogleAccount()).resolves.toMatchObject(rejected);
+    expect(rejectedRefreshes).toBe(1);
+  });
+
+  it("keeps a reconnected Google account usable after a late rejection of its old grant", async () => {
+    mockGoogle();
+    const account = await connectGoogleAccount();
+    const refreshStarted = createDeferredPromise<void>(context.signal);
+    const releaseRejection = createDeferredPromise<void>(context.signal);
+    server.use(
+      http.post(TOKEN_URL, async () => {
+        refreshStarted.resolve(undefined);
+        await releaseRejection.promise;
+        return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+      }),
+    );
+
+    const staleRead = settleIncludingAbort(listGoogleAccount());
+    const reconnected = await settleIncludingAbort(async () => {
+      await refreshStarted.promise;
+      mockGoogle(undefined, "test-reconnected-google-refresh");
+      return await signInGoogleAccount({
+        mode: "reconnect",
+        modelProviderId: account.id,
+      });
+    });
+    if (!releaseRejection.settled()) {
+      releaseRejection.resolve(undefined);
+    }
+    const stale = await staleRead;
+    const healthy = {
+      id: account.id,
+      needsReconnect: false,
+      lastRefreshErrorCode: null,
+    };
+    expect(reconnected).toMatchObject({ ok: true, value: healthy });
+    expect(stale).toMatchObject({ ok: true, value: healthy });
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      ...healthy,
+      planType: "free",
+    });
+  });
+
+  it("marks a rejected grant even when an overlapping read caches usage", async () => {
+    mockGoogle();
+    const account = await connectGoogleAccount();
+    const refreshStarted = createDeferredPromise<void>(context.signal);
+    const releaseRejection = createDeferredPromise<void>(context.signal);
+    server.use(
+      http.post(TOKEN_URL, async () => {
+        refreshStarted.resolve(undefined);
+        await releaseRejection.promise;
+        return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+      }),
+    );
+
+    const rejectedRead = settleIncludingAbort(listGoogleAccount(true));
+    const cached = await settleIncludingAbort(async () => {
+      await refreshStarted.promise;
+      mockGoogle();
+      return await listGoogleAccount(true);
+    });
+    if (!releaseRejection.settled()) {
+      releaseRejection.resolve(undefined);
+    }
+    const rejected = await rejectedRead;
+    expect(cached).toMatchObject({
+      ok: true,
+      value: { id: account.id, subscriptionUsageCachedAt: expect.any(String) },
+    });
+    const needsReconnect = {
+      id: account.id,
+      needsReconnect: true,
+      lastRefreshErrorCode: "invalid_grant",
+      subscriptionUsageCachedAt: null,
+    };
+    expect(rejected).toMatchObject({ ok: true, value: needsReconnect });
+    await expect(listGoogleAccount()).resolves.toMatchObject(needsReconnect);
   });
 
   it("shows both the 5-hour and weekly Gemini quota windows from the quota summary", async () => {

@@ -20,9 +20,12 @@ import { now, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { notFound } from "../../lib/error";
-import { tapError } from "../utils";
+import { settle, tapError } from "../utils";
 import { resolveCurrentPersonalSubscriptionBundleForApi$ } from "./agent-webhook-firewall-auth.service";
-import { refreshAntigravityAccessToken$ } from "./antigravity-run-credential.service";
+import {
+  AntigravityAccountUnavailable,
+  refreshAntigravityAccessToken$,
+} from "./antigravity-run-credential.service";
 import { fetchAntigravitySubscriptionMetadata } from "./antigravity-usage.service";
 import { fetchClaudeCodeSubscriptionMetadata } from "./claude-code-usage.service";
 import {
@@ -415,20 +418,38 @@ const refreshAntigravityProvider$ = command(
     if (!(await set(accountMatchesExpectedIdentity$, args, signal))) {
       return { provider: args.provider, cacheSnapshot: null };
     }
-    const grant = await set(
-      refreshAntigravityAccessToken$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        accountId: args.provider.id,
-        featureSwitchContext: args.featureSwitchContext,
-        prefetchedCiphertexts: args.prefetchedCiphertexts,
-      },
+    const grant = await settle(
+      set(
+        refreshAntigravityAccessToken$,
+        {
+          orgId: args.orgId,
+          userId: args.userId,
+          accountId: args.provider.id,
+          featureSwitchContext: args.featureSwitchContext,
+          prefetchedCiphertexts: args.prefetchedCiphertexts,
+        },
+        signal,
+      ),
       signal,
     );
-    signal.throwIfAborted();
+    if (!grant.ok) {
+      if (
+        grant.error instanceof AntigravityAccountUnavailable &&
+        grant.error.lastRefreshErrorCode !== undefined
+      ) {
+        return {
+          provider: {
+            ...args.provider,
+            needsReconnect: true,
+            lastRefreshErrorCode: grant.error.lastRefreshErrorCode,
+          },
+          cacheSnapshot: null,
+        };
+      }
+      throw grant.error;
+    }
     const metadata = await fetchAntigravitySubscriptionMetadata(
-      { accessToken: grant.accessToken },
+      { accessToken: grant.value.accessToken },
       signal,
     );
     return {

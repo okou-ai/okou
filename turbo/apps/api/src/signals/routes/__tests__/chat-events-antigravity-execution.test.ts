@@ -183,6 +183,37 @@ describe("Antigravity execution", () => {
       );
       expect(denied.status).toBe(424);
       expect(refreshes).toHaveLength(1);
+
+      server.use(
+        http.post(TOKEN_URL, () => {
+          return new HttpResponse(null, { status: 503 });
+        }),
+      );
+      const transient = await firewall.requestFirewallAuth(
+        headers,
+        { authHeaders },
+        [502],
+      );
+      expect(transient.body).toMatchObject({
+        error: {
+          code: "TOKEN_REFRESH_FAILED",
+          failureReason: "upstream_provider",
+        },
+      });
+
+      server.use(
+        http.post(TOKEN_URL, () => {
+          return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+        }),
+      );
+      const rejected = await firewall.requestFirewallAuth(
+        headers,
+        { authHeaders },
+        [424],
+      );
+      expect(rejected.body).toMatchObject({
+        error: { code: "CONNECTOR_NOT_CONFIGURED" },
+      });
     });
   });
 
