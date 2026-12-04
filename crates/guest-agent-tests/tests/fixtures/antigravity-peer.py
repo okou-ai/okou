@@ -246,6 +246,24 @@ if mode == "quota":
     finish(session)
     sys.exit(0)
 
+if mode == "executor-error":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": (
+                    "\n⚠ agent executor error: generating and executing: Error 401, "
+                    "Message: provider-private-marker, Status: UNAUTHENTICATED, Details: []\n"
+                ),
+            },
+        },
+    )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
 if mode == "steer":
     send_update(
         session,
