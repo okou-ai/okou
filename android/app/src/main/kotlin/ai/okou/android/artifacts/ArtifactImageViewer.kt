@@ -295,7 +295,9 @@ internal fun ImageViewerPage(
     if (decoded is AsyncImagePainter.State.Error && sourceFile != null && preview != null)
         LaunchedEffect(sourceFile) { model?.discardUnreadableImage(preview.id, sourceFile) }
     val independentThumbnail =
-        preview?.info?.independentThumbnailUrl(preview.access?.url?.toString())
+        remember(model, preview?.info, preview?.access?.url) {
+            preview?.let { model?.independentThumbnailUrl(it) }
+        }
     val thumbnailUrl =
         if (
             bitmap == null &&

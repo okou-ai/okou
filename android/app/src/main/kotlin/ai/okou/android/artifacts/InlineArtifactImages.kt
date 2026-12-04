@@ -267,9 +267,9 @@ internal class InlineArtifactImages(
         if (replaced.isNotEmpty()) {
             for (old in replaced) {
                 val original = old.substringBefore('/')
-                service.images.invalidate(
-                    if (original == grant.version?.substringBefore('/')) old else original,
-                )
+                if (original != grant.version?.substringBefore('/'))
+                    service.images.invalidate(original)
+                else if (old != original) service.images.invalidate(old)
             }
             disk?.removeSource(source)
             remove(matching.keys.filter { it != reading })

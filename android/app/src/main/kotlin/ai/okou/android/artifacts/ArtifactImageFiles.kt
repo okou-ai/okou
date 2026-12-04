@@ -31,24 +31,22 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
-/**
- * A reference can retain its logical file ID across edits. Signatures rotate for the same object.
- */
-internal fun imageVersion(identity: String, url: HttpUrl): String {
-    val address =
-        if ("X-Amz-Signature" in url.queryParameterNames)
-            url.newBuilder()
-                .removeAllQueryParameters("X-Amz-Algorithm")
-                .removeAllQueryParameters("X-Amz-Credential")
-                .removeAllQueryParameters("X-Amz-Date")
-                .removeAllQueryParameters("X-Amz-Expires")
-                .removeAllQueryParameters("X-Amz-Security-Token")
-                .removeAllQueryParameters("X-Amz-Signature")
-                .removeAllQueryParameters("X-Amz-SignedHeaders")
-                .build()
-        else url
-    return scopeHash(listOf(identity, address.toString()))
-}
+internal fun HttpUrl.withoutImageSignature(): HttpUrl =
+    if ("X-Amz-Signature" in queryParameterNames)
+        newBuilder()
+            .removeAllQueryParameters("X-Amz-Algorithm")
+            .removeAllQueryParameters("X-Amz-Credential")
+            .removeAllQueryParameters("X-Amz-Date")
+            .removeAllQueryParameters("X-Amz-Expires")
+            .removeAllQueryParameters("X-Amz-Security-Token")
+            .removeAllQueryParameters("X-Amz-Signature")
+            .removeAllQueryParameters("X-Amz-SignedHeaders")
+            .build()
+    else this
+
+/** A file ID can survive an edit, and signatures can rotate for the same stored object. */
+internal fun imageVersion(identity: String, url: HttpUrl): String =
+    scopeHash(listOf(identity, url.withoutImageSignature().toString()))
 
 internal class ArtifactImageFile(
     val file: File,

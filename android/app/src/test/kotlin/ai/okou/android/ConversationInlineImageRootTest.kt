@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.width
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -724,5 +725,85 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         app.responseGate.countDown()
         awaitText("Personal chat")
         compose.onNodeWithText("Personal chat").performClick()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h1000dp", application = ChatListApplication::class)
+internal class ConversationInlineCoverRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun rechecksASeparateCoverAndKeepsTheOriginalActionAfterTheCoverIsRevoked() {
+        val fixture = InlineImageFixture(app.fixture)
+        val source = "/artifacts/${fixture.earlierReference}"
+        val poster = app.fixture.server.url("/artifacts/${fixture.readyReference}")
+        fixture.install(
+            latest = "![Comparison]($source)",
+            earlier = false,
+            posterUrls = mapOf(fixture.earlierReference to poster.toString()),
+        )
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        val images = ready.chatArtifacts.inlineImages
+        fun current() = compose.runOnIdle { images.thumbnail(CHAT_PERSONAL, source) }
+        compose.waitUntil(8_000) { current() != null }
+        val first = current()
+        assertEquals(listOf(fixture.readyReference), fixture.originals.toList())
+
+        fixture.revisedImage = "updated-cover.png"
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) { current()?.let { it !== first } == true }
+        assertEquals(
+            listOf(fixture.readyReference, "updated-cover.png"),
+            fixture.originals.toList(),
+        )
+
+        fixture.readyReferenceDenied = true
+        resumeArtifactRoute()
+        val unavailableCover =
+            hasContentDescription("Comparison") and
+                hasClickAction() and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "No thumbnail")
+        compose.waitUntilExactlyOneExists(unavailableCover, 8_000)
+        assertNull(current())
+        compose.onNode(unavailableCover).performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_image_transform") and hasContentDescription("Comparison"),
+            8_000,
+        )
+        assertTrue(fixture.earlierReference in fixture.originals)
+    }
+
+    @Test
+    fun deniedCoverTransferLeavesTheSeparatelyAuthorizedOriginalAvailable() {
+        val fixture = InlineImageFixture(app.fixture)
+        val source = "/artifacts/${fixture.earlierReference}"
+        val cover = "unavailable-cover.png"
+        fixture.deniedExternalFilename = cover
+        fixture.install(
+            latest = "![Comparison]($source)",
+            earlier = false,
+            posterUrls =
+                mapOf(
+                    fixture.earlierReference to
+                        app.fixture.server.url("/inline-thumbnail/$cover").toString(),
+                ),
+        )
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        val fallback =
+            hasContentDescription("Comparison") and
+                hasClickAction() and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "No thumbnail")
+        compose.waitUntilExactlyOneExists(fallback, 8_000)
+        assertEquals(listOf(cover), fixture.thumbnails.toList())
+        assertTrue(fixture.originals.isEmpty())
+        compose.onNode(fallback).performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_image_transform") and hasContentDescription("Comparison"),
+            8_000,
+        )
+        assertTrue(fixture.earlierReference in fixture.originals)
     }
 }

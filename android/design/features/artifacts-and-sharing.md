@@ -93,10 +93,12 @@ preview. Reuse a retained original for the same confirmed file version. If the
 original has been evicted, keep the available preview visible while
 reading it again. Catalog rows, chat images and the viewer share an
 authorized original-file cache within the workspace. Prefer the
-dedicated thumbnail when available. When a thumbnail reads the
-original, opening the viewer reuses that file. Keep recently read
-originals in byte-bounded private file storage beyond the neighboring
-pages. Reuse a fitted decode at the same size and use the local file
+dedicated thumbnail when available. A thumbnail link that points to
+the artifact itself reuses the authorized original in the list and viewer.
+A separate thumbnail follows its own file version and access. If it
+becomes unavailable, the user can still open the authorized original.
+Keep recently read originals in byte-bounded private file storage beyond
+the neighboring pages. Reuse a fitted decode at the same size and use the local file
 for zoom tiles. Foreground reauthorization for the same version can
 reuse both results. A replacement or denial retires the old image
 and its thumbnails. Save reading and playback position on departure.

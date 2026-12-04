@@ -42,6 +42,7 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
         earlier: Boolean = true,
         earlierText: String =
             "Here is the first measurement.\n\n![$earlierAlt](/artifacts/$earlierReference)",
+        posterUrls: Map<String, String> = emptyMap(),
     ) {
         val image = chart()
         val previous = api.commandResponse
@@ -68,8 +69,12 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
                             else ""
                         val objectName = if (name == readyReference) revisedImage ?: name else name
                         val original = api.server.url("/inline-original/$objectName$signature")
-                        val thumbnail = api.server.url("/inline-thumbnail/$objectName$signature")
-                        if (name == readyReference) previewUrls.add(thumbnail.toString())
+                        val thumbnail =
+                            posterUrls[name]
+                                ?: api.server
+                                    .url("/inline-thumbnail/$objectName$signature")
+                                    .toString()
+                        if (name == readyReference) previewUrls.add(thumbnail)
                         val poster =
                             if (missingThumbnail) "" else ""","previewImageUrl":"$thumbnail""""
                         jsonResponse(

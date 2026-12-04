@@ -103,7 +103,9 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntil(8_000) {
                 compose.runOnIdle { artifactModel.state.value.page != null }
             }
-            fixture.imageThumbnailUrl = "/artifacts/thumbnail1.png"
+            fixture.imageThumbnailUrl =
+                app.fixture.server.url("/artifacts/thumbnail1.png").toString()
+            fixture.imageGrantThumbnailUrl = fixture.imageThumbnailUrl
             compose.onNodeWithText("Images").performClick()
             awaitText(fixture.image.title)
             compose.waitUntil(8_000) {
@@ -157,6 +159,66 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         } finally {
             SingletonImageLoader.setUnsafe(loader)
         }
+    }
+
+    @Test
+    fun catalogPrefersTheAuthorizedCoverAndPreservesTheOriginalWhenTheCoverChanges() {
+        val poster = InlineImageFixture(app.fixture)
+        poster.install(earlier = false)
+        val fixture = ArtifactApiFixture(app.fixture, imageDownloadAllowed = true)
+        fixture.imageThumbnailUrl = "/artifacts/thumbnail1.png"
+        val separateCover = app.fixture.server.url("/artifacts/${poster.readyReference}").toString()
+        fixture.imageGrantThumbnailUrl = separateCover
+        val originalReads = AtomicInteger()
+        val imageResponse = fixture.imageResponse
+        fixture.imageResponse = {
+            originalReads.incrementAndGet()
+            imageResponse()
+        }
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        awaitText(fixture.image.title)
+        fun thumbnail() = compose.runOnIdle {
+            val item = artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
+            item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) }
+        }
+        compose.waitUntil(8_000) { thumbnail() != null }
+        val firstCover = thumbnail()
+        assertEquals(listOf(poster.readyReference), poster.references.toList())
+        assertEquals(listOf(poster.readyReference), poster.originals.toList())
+        assertEquals(0, originalReads.get())
+
+        fixture.imageGrantThumbnailUrl = fixture.imageThumbnailUrl
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) { thumbnail()?.let { it !== firstCover } == true }
+        val original = thumbnail()
+        assertEquals(1, originalReads.get())
+
+        fixture.imageGrantThumbnailUrl = separateCover
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) { thumbnail()?.let { it !== original } == true }
+        fixture.imageGrantThumbnailUrl = fixture.imageThumbnailUrl
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) { thumbnail() === original }
+        assertEquals(1, originalReads.get())
+
+        fixture.imageGrantThumbnailUrl =
+            app.fixture.server.url("/artifacts/${poster.deniedReference}").toString()
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) {
+            poster.deniedReference in poster.references && thumbnail() == null
+        }
+        compose.onNodeWithText(fixture.image.title).performClick()
+        awaitImage(fixture.image.title)
+        compose.waitUntil(8_000) {
+            compose.runOnIdle {
+                (artifactModel.state.value.preview?.content as? ArtifactContent.OriginalImage)
+                    ?.fallback != null
+            }
+        }
+        assertEquals(1, originalReads.get())
     }
 
     @Test

@@ -165,6 +165,7 @@ internal class ArtifactApiFixture(
         imageThumbnailUrl ?: api.server.url("/artifact-bytes/image").toString()
 
     @Volatile var imageGrantUrl: (String) -> String = { it }
+    @Volatile var imageGrantThumbnailUrl: String? = null
 
     @Volatile
     var imageResponse: () -> MockResponse = {
@@ -412,8 +413,15 @@ internal class ArtifactApiFixture(
         val type = if (item == image) "image/png" else "text/markdown"
         val original = api.server.url("/artifact-bytes/$path").toString()
         val preview = if (item == image) imageGrantUrl(original) else original
+        val cover =
+            imageGrantThumbnailUrl
+                ?.takeIf { item == image }
+                ?.let {
+                    ""","previewImageUrl":${JsonPrimitive(it)}"""
+                }
+                .orEmpty()
         return jsonResponse(
-            """{"artifactId":"${item.id}","url":"$preview","expiresAt":"${date(1)}","downloadUrl":"$original","downloadAllowed":$downloadAllowed,"filename":"$filename","contentType":"$type","target":{"kind":"file","id":"${item.id}"}}""",
+            """{"artifactId":"${item.id}","url":"$preview","expiresAt":"${date(1)}","downloadUrl":"$original","downloadAllowed":$downloadAllowed,"filename":"$filename","contentType":"$type","target":{"kind":"file","id":"${item.id}"}$cover}""",
         )
     }
 }

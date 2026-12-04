@@ -78,6 +78,16 @@ internal data class ArtifactItem(
 
 internal data class ArtifactPage(val items: List<ArtifactItem>, val nextCursor: String?)
 
+internal class ArtifactThumbnailRead(
+    val originalVersion: String?,
+    val version: String? = null,
+    val bitmap: Bitmap? = null,
+    val memoryKey: MemoryCache.Key? = null,
+)
+
+private val ApiFailure.Http.forbiddenOrMissing: Boolean
+    get() = status == 403 || status == 404
+
 internal data class HostedArtifactPreviewDetails(val url: HttpUrl, val coverUrl: String?)
 
 internal data class ArtifactSave(
@@ -104,13 +114,6 @@ internal data class ArtifactInfo(
             if (item.kind == ArtifactKind.Image)
                 resolvedAccess?.fileId ?: (resource as? ArtifactResource.File)?.fileId
             else null
-
-    fun independentThumbnailUrl(originalUrl: String?): String? {
-        val file = resource as? ArtifactResource.File ?: return null
-        return listOfNotNull(item.thumbnail, file.cover).firstOrNull {
-            it != file.url && it != originalUrl
-        }
-    }
 }
 
 internal sealed interface ArtifactResource {
@@ -435,7 +438,7 @@ internal constructor(
                 ArtifactContent.Text(document?.text ?: AnnotatedString(text), document)
             }
             else ->
-                thumbnail(file.cover, 1440)?.let { ArtifactContent.Image(it) }
+                thumbnail(file.cover, 1440)?.bitmap?.let { ArtifactContent.Image(it) }
                     ?: ArtifactContent.Unsupported
         }
     }
@@ -450,20 +453,75 @@ internal constructor(
     internal suspend fun thumbnail(
         value: String?,
         edge: Int = 120,
-        identity: String? = null,
-        originalVersion: String? = null,
-        onCached: (String?, MemoryCache.Key) -> Unit = { _, _ -> },
-    ): Bitmap? {
+        item: ArtifactItem? = null,
+    ): ArtifactThumbnailRead? {
         if (value == null) return null
         val reference = artifactReference(value)?.let { api.resolveArtifactReference(it) }
         val url = artifactHttpsUrl(reference?.url ?: value) ?: return null
-        val version = (reference?.target?.id ?: identity)?.let { imageVersion(it, url) }
-        val cover = reference?.previewImageUrl?.let(::artifactHttpsUrl)?.takeIf { it != url }
-        val delivery = cover ?: url
-        val owner = originalVersion ?: version.takeIf { cover != null }
-        val key = owner?.let { "$it/${imageVersion("thumbnail", delivery)}" } ?: version
-        return images.bitmap(delivery, key, edge) { onCached(key, it) }
+        val version =
+            (reference?.target?.id ?: item?.catalogImageIdentity)?.let { imageVersion(it, url) }
+        suspend fun read(delivery: ImageDelivery): ArtifactThumbnailRead {
+            var key: MemoryCache.Key? = null
+            val bitmap = images.bitmap(delivery.url, delivery.version, edge) { key = it }
+            return ArtifactThumbnailRead(version, delivery.version, bitmap, key)
+        }
+        // A catalog row can already point to a separate file. Use that file's granted bytes.
+        val poster =
+            reference
+                ?.takeIf {
+                    it.target.kind == ArtifactReferenceTargetKind.HTML ||
+                        (item != null && it.artifactId == item.id)
+                }
+                ?.previewImageUrl
+                ?.takeUnless { isOriginal(it, value, url) }
+        if (poster != null) {
+            try {
+                resolveCover(poster, url, version)?.let {
+                    return read(it)
+                }
+            } catch (error: ApiFailure.Http) {
+                if (error.forbiddenOrMissing) return ArtifactThumbnailRead(version)
+                throw error
+            }
+        }
+        return read(ImageDelivery(url, version))
     }
+
+    internal fun independentThumbnailUrl(info: ArtifactInfo?, original: HttpUrl?): String? {
+        val file = info?.resource as? ArtifactResource.File ?: return null
+        return listOfNotNull(info.item.thumbnail, file.cover).firstOrNull {
+            !isOriginal(it, file.url, original)
+        }
+    }
+
+    private fun isOriginal(candidate: String, source: String, original: HttpUrl?): Boolean {
+        if (candidate == source) return true
+        val reference = artifactReference(candidate)
+        if (reference != null) return reference == artifactReference(source)
+        val url = original ?: artifactHttpsUrl(source) ?: return false
+        return artifactHttpsUrl(candidate)?.withoutImageSignature() == url.withoutImageSignature()
+    }
+
+    private data class ImageDelivery(val url: HttpUrl, val version: String?)
+
+    /** A dedicated cover can itself be a private artifact. Read the bytes granted for that file. */
+    private suspend fun resolveCover(
+        value: String,
+        original: HttpUrl,
+        owner: String?,
+    ): ImageDelivery? {
+        val grant = artifactReference(value)?.let { api.resolveArtifactReference(it) }
+        if (grant != null && grant.target.kind != ArtifactReferenceTargetKind.FILE) return null
+        val url = artifactHttpsUrl(grant?.url ?: value) ?: return null
+        if (url.withoutImageSignature() == original.withoutImageSignature()) return null
+        val version =
+            grant?.let { imageVersion(it.target.id, url) }
+                ?: owner?.let { thumbnailVersion(it, url) }
+        return ImageDelivery(url, version)
+    }
+
+    private fun thumbnailVersion(original: String, poster: HttpUrl) =
+        "$original/${imageVersion("thumbnail", poster)}"
 
     internal suspend fun readInlineImage(
         source: String,
@@ -492,64 +550,53 @@ internal constructor(
         val loadThumbnail: suspend (Int) -> Bitmap?,
     )
 
-    private fun inlineGrant(
-        source: String,
-        filename: String,
-        originalVersion: String,
-        cover: String?,
-    ): InlineImageGrant {
-        val coverVersion = cover?.let { value ->
-            artifactHttpsUrl(value)?.let { imageVersion("thumbnail", it) }
-                ?: artifactReference(value)
-        }
-        return InlineImageGrant(
-            source,
-            filename,
-            coverVersion?.let { "$originalVersion/$it" } ?: originalVersion,
-        )
-    }
-
     private suspend fun authorizeInlineImage(source: String): AuthorizedInlineImage {
-        chatAttachment(source)?.let { file ->
-            if (!file.contentType.isAttachmentImage) throw ApiFailure.IncompatibleResponse()
-            val grant = resolveChatUpload(file)
-            val url = artifactHttpsUrl(grant.url) ?: throw ApiFailure.IncompatibleResponse()
-            val version = imageVersion(file.id, url)
-            val cover = grant.previewImageUrl?.takeUnless { it == grant.url }
-            return AuthorizedInlineImage(inlineGrant(source, file.filename, version, cover)) { width
-                ->
-                if (cover != null)
-                    thumbnail(cover, width, originalVersion = version)?.let {
-                        return@AuthorizedInlineImage it
-                    }
-                val resized = url.inlineThumbnail(width, file.contentType)
-                images.bitmap(
-                    resized ?: url,
-                    resized?.let { "$version/thumb/$width" } ?: version,
-                    width,
-                )
+        val attachment = chatAttachment(source)
+        val id =
+            if (attachment != null) {
+                if (!attachment.contentType.isAttachmentImage)
+                    throw ApiFailure.IncompatibleResponse()
+                source
+            } else {
+                val reference = artifactReference(source) ?: throw ApiFailure.IncompatibleResponse()
+                "/artifacts/$reference"
             }
-        }
-        val reference = artifactReference(source) ?: throw ApiFailure.IncompatibleResponse()
-        val resolved = api.resolveArtifactReference(reference)
-        val original = artifactHttpsUrl(resolved.url) ?: throw ApiFailure.IncompatibleResponse()
-        if (
-            resolved.target.kind != ArtifactReferenceTargetKind.FILE ||
-                !resolved.contentType.startsWith("image/", ignoreCase = true)
-        )
-            throw ApiFailure.IncompatibleResponse()
+        val info = info(id)
+        val access =
+            info.resolvedAccess?.takeIf { it.type.isAttachmentImage }
+                ?: throw ApiFailure.IncompatibleResponse()
+        val original = access.url ?: throw ApiFailure.IncompatibleResponse()
+        val version = checkNotNull(access.version)
         val cover =
-            resolved.previewImageUrl?.takeUnless {
-                it == resolved.url || artifactReference(it) == reference
-            }
-        val version = imageVersion(resolved.target.id, original)
-        return AuthorizedInlineImage(inlineGrant(source, resolved.filename, version, cover)) { width
-            ->
-            if (cover != null) thumbnail(cover, width, originalVersion = version)
-            else
-                original.inlineThumbnail(width, resolved.contentType)?.let {
-                    images.bitmap(it, "$version/thumb/$width", width)
+            try {
+                independentThumbnailUrl(info, original)?.let { resolveCover(it, original, version) }
+            } catch (error: ApiFailure.Http) {
+                // The original is still authorized if only a separate cover's grant has gone away.
+                if (!error.forbiddenOrMissing) throw error
+                return AuthorizedInlineImage(InlineImageGrant(source, access.name, version)) {
+                    null
                 }
+            }
+        val posterVersion = cover?.version?.substringAfterLast('/')
+        val grant =
+            InlineImageGrant(source, access.name, posterVersion?.let { "$version/$it" } ?: version)
+        return AuthorizedInlineImage(grant) { width ->
+            if (cover != null) {
+                val bitmap =
+                    try {
+                        images.bitmap(cover.url, cover.version, width)
+                    } catch (error: ApiFailure.Http) {
+                        if (!error.forbiddenOrMissing) throw error
+                        return@AuthorizedInlineImage null
+                    }
+                if (bitmap != null || attachment == null) return@AuthorizedInlineImage bitmap
+            }
+            val resized = original.inlineThumbnail(width, access.type)
+            when {
+                resized != null -> images.bitmap(resized, "$version/thumb/$width", width)
+                attachment != null -> images.bitmap(original, version, width)
+                else -> null
+            }
         }
     }
 
@@ -617,7 +664,7 @@ internal constructor(
         try {
             api.resolveChatUpload(file.id)
         } catch (error: ApiFailure.Http) {
-            if (file.contentType.isAttachmentImage && (error.status == 403 || error.status == 404))
+            if (file.contentType.isAttachmentImage && error.forbiddenOrMissing)
                 throw ChatAttachmentAccessLost(error)
             throw error
         }

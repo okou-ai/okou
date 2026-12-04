@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
 
 internal enum class ArtifactProblem {
     Denied,
@@ -169,6 +170,7 @@ internal constructor(
     private data class ThumbnailKey(val url: String, val item: String?, val revision: String?)
 
     private data class Thumbnail(
+        val originalVersion: String?,
         val version: String?,
         val key: MemoryCache.Key,
         val checkedAt: Long,
@@ -382,6 +384,9 @@ internal constructor(
 
     internal fun canUseOpeningThumbnail(id: String): Boolean = id !in replacedPreviewImages
 
+    internal fun independentThumbnailUrl(preview: ArtifactPreviewState): String? =
+        service.independentThumbnailUrl(preview.info, preview.access?.url)
+
     internal fun documentImageModel(visit: ArtifactPreviewVisit) =
         ArtifactCatalogModel(
                 service,
@@ -560,28 +565,42 @@ internal constructor(
         if (cacheOnly || cached != null && previous?.checkedAt == thumbnailRevision) return cached
         val revision = thumbnailRevision
         return try {
-            var thumbnail: Thumbnail? = null
-            val bitmap = retryArtifactOperation {
-                service.thumbnail(url, identity = key.revision) { version, memoryKey ->
-                    thumbnail = Thumbnail(version, memoryKey, revision)
-                }
-            }
+            val confirmed = retryArtifactOperation { service.thumbnail(url, item = item) }
             if (revision != thumbnailRevision) return null
-            val confirmed = thumbnail
-            if (previous?.version != confirmed?.version)
-                previous?.version?.let(service.images::invalidate)
-            if (confirmed != null) thumbnails.put(key, confirmed) else thumbnails.remove(key)
-            bitmap
+            retireReplacedThumbnail(previous, confirmed)
+            if (confirmed?.memoryKey != null) {
+                thumbnails.put(
+                    key,
+                    Thumbnail(
+                        confirmed.originalVersion,
+                        confirmed.version,
+                        confirmed.memoryKey,
+                        revision,
+                    ),
+                )
+            } else thumbnails.remove(key)
+            confirmed?.bitmap
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             if (revision != thumbnailRevision) return null
             if (artifactProblem(error) == ArtifactProblem.Temporary) cached
             else {
-                thumbnails.remove(key)?.version?.let(service.images::invalidate)
+                retireReplacedThumbnail(thumbnails.remove(key))
                 null
             }
         }
+    }
+
+    private fun retireReplacedThumbnail(
+        previous: Thumbnail?,
+        confirmed: ArtifactThumbnailRead? = null,
+    ) {
+        if (previous == null) return
+        if (previous.originalVersion != confirmed?.originalVersion)
+            previous.originalVersion?.let(service.images::invalidate)
+        if (previous.version != previous.originalVersion && previous.version != confirmed?.version)
+            previous.version?.let(service.images::invalidate)
     }
 
     private fun forgetImage(previous: ArtifactPreviewState) {
@@ -591,7 +610,7 @@ internal constructor(
             inlineImages.forgetVersion(version)
         }
         for (key in thumbnails.snapshot().keys.filter { it.item == previous.id }) {
-            thumbnails.remove(key)?.version?.let(service.images::invalidate)
+            retireReplacedThumbnail(thumbnails.remove(key))
         }
         thumbnailRevision++
         replacedPreviewImages.add(previous.id)
@@ -1291,9 +1310,7 @@ internal constructor(
                                     ArtifactContent.PreparedImage(
                                         displayed?.previewBitmap
                                             ?: optionalPreviewThumbnail(
-                                                info.independentThumbnailUrl(
-                                                    access.url?.toString(),
-                                                ),
+                                                service.independentThumbnailUrl(info, access.url),
                                             ),
                                     )
                                 } else {
@@ -1344,17 +1361,14 @@ internal constructor(
                         failedPreview != null &&
                         failedPreview.id == id &&
                         failedPreview.isImage &&
-                        failedPreview.info?.independentThumbnailUrl(
-                            failedPreview.access?.url?.toString(),
-                        ) != null
+                        independentThumbnailUrl(failedPreview) != null
                 ) {
                     failedPreview.access?.version?.let(service.images::invalidate)
                     updatePreview(id) {
                         previews.remove(id)
                         copy(content = content as? ArtifactContent.PreparedImage, access = null)
                     }
-                    val thumbnail =
-                        readThumbnailAfterMissingOriginal(id, failedPreview.access?.url?.toString())
+                    val thumbnail = readThumbnailAfterMissingOriginal(id, failedPreview.access?.url)
                     if (thumbnail != null) {
                         updatePreview(id) {
                             previews.remove(id)
@@ -1431,7 +1445,7 @@ internal constructor(
 
     private suspend fun optionalPreviewThumbnail(url: String?, retained: Bitmap? = null): Bitmap? =
         try {
-            service.thumbnail(url, edge = 1440)
+            service.thumbnail(url, edge = 1440)?.bitmap
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -1441,13 +1455,13 @@ internal constructor(
 
     private suspend fun readThumbnailAfterMissingOriginal(
         id: String,
-        originalUrl: String?,
+        originalUrl: HttpUrl?,
     ): Bitmap? =
         try {
             // A failed original URL can also mean access was revoked. Recheck the thumbnail path.
             val info = service.info(id)
             if (info.item.kind == ArtifactKind.Image)
-                service.thumbnail(info.independentThumbnailUrl(originalUrl))
+                service.thumbnail(service.independentThumbnailUrl(info, originalUrl))?.bitmap
             else null
         } catch (cancelled: CancellationException) {
             throw cancelled
