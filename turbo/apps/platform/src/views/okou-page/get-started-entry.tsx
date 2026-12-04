@@ -1,7 +1,13 @@
 import type { GetStartedQuestKey } from "@okouai/api-contracts/contracts/get-started";
 import type { AgentPhoneLinkCodeResponse } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import type { ReactNode } from "react";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useLoadable,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
@@ -805,14 +811,10 @@ function ImessageQuestDialog({
   readonly connectionCode: AgentPhoneLinkCodeResponse | null;
   readonly connectionCodeFailed: boolean;
 }) {
-  const statusLoadable = useLastLoadable(agentPhoneLinkStatus$);
+  const status = useLastResolved(agentPhoneLinkStatus$);
   return (
     <AgentPhoneConnectDialog
-      phoneNumber={
-        statusLoadable.state === "hasData"
-          ? statusLoadable.data.agentPhoneNumber
-          : null
-      }
+      phoneNumber={status?.agentPhoneNumber ?? null}
       connectionCode={connectionCode}
       connectionCodeFailed={connectionCodeFailed}
     />

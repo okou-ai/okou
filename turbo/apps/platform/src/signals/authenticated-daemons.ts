@@ -11,6 +11,7 @@ import { setupBillingRealtime$ } from "./okou-page/billing.ts";
 import { subscribeCustomTemplatesChanged$ } from "./okou-page/custom-template-library.ts";
 import { subscribeForYouSources$ } from "./okou-page/for-you-sources.ts";
 import { setupGetStartedRewards$ } from "./okou-page/get-started.ts";
+import { subscribeSlackChanged$ } from "./okou-page/slack.ts";
 import { subscribePresentationTemplatesChanged$ } from "./okou-page/presentation-template-library.ts";
 import { subscribePermissionUpdate$ } from "./permission-allow/permission-allow-signals.ts";
 import { initializeProjectEventSource$ } from "./projects/projects.ts";
@@ -31,6 +32,7 @@ const runAppRealtimeDaemons$ = command(
       return;
     }
     set(setupGetStartedRewards$, signal);
+    set(subscribeSlackChanged$, signal);
     set(subscribePermissionUpdate$, signal);
     set(setupBillingRealtime$, signal);
     set(setupUserPreferenceRealtime$, signal);
