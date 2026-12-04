@@ -107,6 +107,7 @@ macro_rules! storage_count_label {
 
 mod background_fill;
 pub mod decoded;
+mod fresh_stream;
 mod guest_application;
 mod population;
 
@@ -114,6 +115,7 @@ use background_fill::BackgroundFillAction;
 #[cfg(test)]
 use background_fill::*;
 pub use background_fill::{DeferredBackgroundFill, StorageCacheBackgroundFillCoordinator};
+pub use fresh_stream::FreshMemoryArchive;
 
 pub use guest_application::{
     GuestApplication, GuestStorageBatch, GuestStorageInput, populate_cache_for_guest,
@@ -697,6 +699,8 @@ pub struct FreshArchiveDelivery {
     apply: Vec<oneshot::Sender<()>>,
     fetches: JoinSet<FreshArchiveFetchTaskResult>,
     publications: JoinSet<FreshArchivePublicationTaskResult>,
+    memory_stream: Option<fresh_stream::PendingMemoryStream>,
+    stream_commit: Option<oneshot::Sender<()>>,
 }
 
 struct FreshArchiveClassification {
@@ -704,6 +708,7 @@ struct FreshArchiveClassification {
     owned_keys: HashSet<(String, String)>,
     apply: Vec<oneshot::Sender<()>>,
     fetches: JoinSet<FreshArchiveFetchTaskResult>,
+    memory_stream: Option<fresh_stream::PendingMemoryStream>,
     metrics: CacheProcessMetrics,
     summary: FreshDeliveryScanSummary,
     result: RunnerResult<()>,
@@ -718,6 +723,20 @@ struct FreshArchiveClassification {
 pub struct PreparedStorage {
     pub plan: StoragePlan,
     pub delivery: FreshArchiveDelivery,
+}
+
+impl PreparedStorage {
+    /// Await the existing response just long enough to distinguish a slow body.
+    pub async fn take_memory_archive_stream(&mut self) -> Option<FreshMemoryArchive> {
+        let (archive, commit) = self
+            .delivery
+            .memory_stream
+            .take()?
+            .into_archive(&self.plan)
+            .await?;
+        self.delivery.stream_commit = Some(commit);
+        Some(archive)
+    }
 }
 
 impl Drop for FreshArchiveDelivery {
@@ -766,6 +785,7 @@ impl FreshArchiveDelivery {
         self.owned_keys = classified.owned_keys;
         self.apply = classified.apply;
         self.fetches = classified.fetches;
+        self.memory_stream = classified.memory_stream;
         classified.result
     }
 
@@ -788,6 +808,7 @@ impl FreshArchiveDelivery {
             || !self.fetches.is_empty()
             || !self.publications.is_empty();
         self.cancel.cancel();
+        self.stream_commit.take();
         // The classifier owns its fetch tasks until this join. Transfer that
         // ownership before draining; no classifier or download is detached.
         if let Err(error) = self.finish_classification(telemetry).await
@@ -795,6 +816,7 @@ impl FreshArchiveDelivery {
         {
             warn!(%error, "runner-owned archive classification failed while draining");
         }
+        self.memory_stream.take();
         if had_owned_work {
             telemetry.record(
                 STORAGE_CACHE_FRESH_DELIVERY_CANCELLED,
@@ -837,7 +859,10 @@ impl FreshArchiveDelivery {
     ) -> RunnerResult<Vec<FreshArchiveResolved>> {
         let mut metrics = CacheProcessMetrics::default();
         let result = match self.finish_classification(telemetry).await {
-            Ok(()) => self.resolve_inner(home, &mut metrics).await,
+            Ok(()) => {
+                self.memory_stream.take();
+                self.resolve_inner(home, &mut metrics).await
+            }
             Err(error) => Err(error),
         };
         metrics.record_to(telemetry);
@@ -1908,8 +1933,14 @@ async fn populate_cache_inner(
                 outcomes.extend(prepared.ordinary);
                 return Ok(outcomes);
             }
-            let resolved = delivery.resolve(home, stage.telemetry).await?;
-            stage_fresh_archives(resolved, &mut stage).await?
+            let mut resolved = delivery.resolve(home, stage.telemetry).await?;
+            if let Some(retained) = application.as_deref_mut().and_then(|application| {
+                application.retain_streamed_memory(&mut resolved, stage.metrics)
+            }) {
+                vec![retained]
+            } else {
+                stage_fresh_archives(resolved, &mut stage).await?
+            }
         } else {
             Vec::new()
         };
@@ -2122,6 +2153,41 @@ pub async fn prepare_fresh_archive_delivery(
     telemetry: &mut JobTelemetry,
     decoded: Option<&decoded::DecodedCache>,
 ) -> RunnerResult<FreshArchiveDelivery> {
+    prepare_fresh_archive_delivery_inner(plan, home, admission, cancel, telemetry, decoded, None)
+        .await
+}
+
+/// Allow a fresh, isolated Memory replacement to overlap the fetch and Guest apply.
+pub async fn prepare_fresh_archive_delivery_for_home(
+    plan: &mut StoragePlan,
+    home: &HomePaths,
+    admission: &FreshArchiveDeliveryAdmission,
+    cancel: &CancellationToken,
+    telemetry: &mut JobTelemetry,
+    decoded: &decoded::DecodedCache,
+) -> RunnerResult<FreshArchiveDelivery> {
+    let memory_bytes = plan.streamable_memory_archive_size();
+    prepare_fresh_archive_delivery_inner(
+        plan,
+        home,
+        admission,
+        cancel,
+        telemetry,
+        Some(decoded),
+        memory_bytes,
+    )
+    .await
+}
+
+async fn prepare_fresh_archive_delivery_inner(
+    plan: &mut StoragePlan,
+    home: &HomePaths,
+    admission: &FreshArchiveDeliveryAdmission,
+    cancel: &CancellationToken,
+    telemetry: &mut JobTelemetry,
+    decoded: Option<&decoded::DecodedCache>,
+    memory_bytes: Option<u64>,
+) -> RunnerResult<FreshArchiveDelivery> {
     let archives = plan.cache_candidates();
     let ordinary_required = archives
         .iter()
@@ -2138,12 +2204,15 @@ pub async fn prepare_fresh_archive_delivery(
     let phase_records = FreshArchivePhaseRecords::default();
     let mut classification = JoinSet::new();
     classification.spawn(classify_fresh_archives(
-        groups,
-        candidates,
+        FreshArchiveScan {
+            groups,
+            candidates,
+            ordinary_required,
+            memory_bytes,
+        },
         home.clone(),
         admission.clone(),
         owner_cancel.clone(),
-        ordinary_required,
         phase_records.clone(),
     ));
     Ok(FreshArchiveDelivery {
@@ -2156,18 +2225,31 @@ pub async fn prepare_fresh_archive_delivery(
         apply: Vec::new(),
         fetches: JoinSet::new(),
         publications: JoinSet::new(),
+        memory_stream: None,
+        stream_commit: None,
     })
 }
 
-async fn classify_fresh_archives(
+struct FreshArchiveScan {
     groups: Vec<CacheTargetGroup>,
     candidates: Vec<bool>,
+    ordinary_required: bool,
+    memory_bytes: Option<u64>,
+}
+
+async fn classify_fresh_archives(
+    scan: FreshArchiveScan,
     home: HomePaths,
     admission: FreshArchiveDeliveryAdmission,
     owner_cancel: CancellationToken,
-    mut ordinary_required: bool,
     phase_records: FreshArchivePhaseRecords,
 ) -> FreshArchiveClassification {
+    let FreshArchiveScan {
+        groups,
+        candidates,
+        mut ordinary_required,
+        memory_bytes,
+    } = scan;
     let started = Instant::now();
     let mut scan_summary = FreshDeliveryScanSummary::from_groups(
         groups
@@ -2182,6 +2264,8 @@ async fn classify_fresh_archives(
         apply: Vec::new(),
         fetches: JoinSet::new(),
         phase_records,
+        memory_bytes,
+        memory_stream: None,
     };
     let prepare = async {
         // Metadata hints do not pin bodies or locks. Preserve manifest order and
@@ -2379,6 +2463,7 @@ async fn classify_fresh_archives(
         owned_keys: requests.owned_keys,
         apply: requests.apply,
         fetches: requests.fetches,
+        memory_stream: requests.memory_stream,
         metrics,
         summary: scan_summary,
         result,
@@ -2442,6 +2527,8 @@ struct FreshArchiveRequests {
     apply: Vec<oneshot::Sender<()>>,
     fetches: JoinSet<FreshArchiveFetchTaskResult>,
     phase_records: FreshArchivePhaseRecords,
+    memory_bytes: Option<u64>,
+    memory_stream: Option<fresh_stream::PendingMemoryStream>,
 }
 
 impl FreshArchiveRequests {
@@ -2461,6 +2548,11 @@ impl FreshArchiveRequests {
         let group = group.clone();
         let cancel = cancel.clone();
         let phase_records = self.phase_records.clone();
+        let memory_producer = self.memory_bytes.take().map(|size| {
+            let (producer, stream) = fresh_stream::channel(size, cancel.clone());
+            self.memory_stream = Some(stream);
+            producer
+        });
         let (apply_tx, apply_rx) = oneshot::channel();
         self.owned_keys.insert(group.key());
         self.apply.push(apply_tx);
@@ -2468,7 +2560,7 @@ impl FreshArchiveRequests {
             let fetch = tokio::select! {
                 biased;
                 () = cancel.cancelled() => Err(FreshArchiveFetchError::permanent("cancelled")),
-                result = fetch_fresh_archive(&http, &archive_url, group.archive_size, representative, &phase_records) => result,
+                result = fetch_fresh_archive(&http, &archive_url, group.archive_size, representative, &phase_records, memory_producer) => result,
             };
             let (bytes, size_source) = match fetch {
                 Ok(download) => download,
@@ -2511,6 +2603,7 @@ async fn fetch_fresh_archive(
     expected_size: Option<u64>,
     representative: ArchiveHandle,
     phase_records: &FreshArchivePhaseRecords,
+    mut memory_producer: Option<fresh_stream::MemoryStreamProducer>,
 ) -> Result<(Bytes, FreshArchiveSizeSource), FreshArchiveFetchError> {
     let mut budget = ObjectDownloadRetryBudget::default();
     let mut first_attempt = true;
@@ -2523,6 +2616,7 @@ async fn fetch_fresh_archive(
                 representative,
                 phase_records,
                 first_attempt,
+                memory_producer.take(),
             ))
             .await
             .map_err(|_| FreshArchiveFetchError::permanent("timeout"))?;
@@ -2561,6 +2655,7 @@ async fn fetch_fresh_archive_once(
     representative: ArchiveHandle,
     phase_records: &FreshArchivePhaseRecords,
     first_attempt: bool,
+    memory_producer: Option<fresh_stream::MemoryStreamProducer>,
 ) -> Result<(Bytes, FreshArchiveSizeSource), FreshArchiveFetchError> {
     let (phase, connection_attempt_observer) = FreshArchivePhaseGuard::new_headers(phase_records);
     let connect_timeout = first_attempt.then_some(FRESH_DELIVERY_FIRST_CONNECT_TIMEOUT);
@@ -2656,10 +2751,11 @@ async fn fetch_fresh_archive_once(
 
     let phase = FreshArchivePhaseGuard::new(phase_records, STORAGE_CACHE_FRESH_DELIVERY_BODY);
     let body = async {
-        let mut body = BoundedArchiveBody::new(
+        let body = BoundedArchiveBody::new(
             initial_body_capacity(response_size, Some(exact_size), CACHE_MAX_SIZE),
             CACHE_MAX_SIZE,
         );
+        let mut body = fresh_stream::FreshResponseBody::new(body, memory_producer, exact_size);
         while let Some(chunk) = response
             .chunk()
             .await

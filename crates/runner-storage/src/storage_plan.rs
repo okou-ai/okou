@@ -376,6 +376,17 @@ impl StoragePlan {
             )
     }
 
+    pub(crate) fn streamable_memory_archive_size(&self) -> Option<u64> {
+        let [artifact] = self.artifacts.as_slice() else {
+            return None;
+        };
+        let size = artifact.archive_size?;
+        (artifact.vas_storage_name == wire::MEMORY_STORAGE_NAME
+            && (1024 * 1024..=guest_contracts::storage_stream::MAX_BYTES).contains(&size)
+            && self.can_inline_home_artifact_replacement())
+        .then_some(size)
+    }
+
     /// Retain an archive batch when an isolated Home replacement may use it inline.
     pub fn can_retain_home_archives(&self) -> bool {
         if self.can_inline_home_artifact_replacement() {

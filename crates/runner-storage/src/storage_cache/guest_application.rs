@@ -122,6 +122,7 @@ pub struct GuestApplication {
     pending: Option<ArchiveReadiness>,
     published: HashSet<usize>,
     blank_startup: bool,
+    stream_memory: bool,
     pending_archives: PendingGuestArchives,
 }
 
@@ -155,6 +156,7 @@ impl GuestApplication {
             pending: None,
             published: HashSet::new(),
             blank_startup: false,
+            stream_memory: false,
             pending_archives: PendingGuestArchives::default(),
         })
     }
@@ -162,6 +164,12 @@ impl GuestApplication {
     /// Permit the late handoff to use the existing Blank inline archive path.
     pub fn with_blank_startup(mut self) -> Self {
         self.blank_startup = true;
+        self
+    }
+
+    /// Hold the normal staged fallback until the speculative Memory apply settles.
+    pub fn with_memory_stream(mut self) -> Self {
+        self.stream_memory = true;
         self
     }
 
@@ -180,6 +188,25 @@ impl GuestApplication {
         {
             return None;
         }
+        self.retain_fresh_archive(ready, stage_metrics)
+    }
+
+    pub(super) fn retain_streamed_memory(
+        &mut self,
+        ready: &mut Vec<FreshArchiveResolved>,
+        stage_metrics: &mut StorageCacheStageMetrics,
+    ) -> Option<(CacheTargetGroup, TargetOutcome)> {
+        if !self.stream_memory || ready.len() != 1 {
+            return None;
+        }
+        self.retain_fresh_archive(ready, stage_metrics)
+    }
+
+    fn retain_fresh_archive(
+        &mut self,
+        ready: &mut Vec<FreshArchiveResolved>,
+        stage_metrics: &mut StorageCacheStageMetrics,
+    ) -> Option<(CacheTargetGroup, TargetOutcome)> {
         let FreshArchiveResolved {
             group,
             archive: FreshArchivePublished { bytes, permit },
@@ -436,7 +463,14 @@ pub async fn populate_cache_for_guest(
                         Err(error) => Err(error.into()),
                     }
                 } else {
+                    let streamed =
+                        application.stream_memory && application.pending_archives.is_fresh();
                     application.send(GuestStorageInput::from_plan(prepared.plan.clone()))?;
+                    if let Some(commit) = prepared.delivery.stream_commit.take()
+                        && streamed
+                    {
+                        let _ = commit.send(());
+                    }
                     Ok(deferred)
                 }
             }

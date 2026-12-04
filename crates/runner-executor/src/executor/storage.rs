@@ -15,8 +15,8 @@ use tracing::{info, warn};
 
 use super::{DEFAULT_EXEC_TIMEOUT, RunnerError, RunnerResult, guest_runtime_dir};
 use crate::helper_exec::{format_helper_exec_failure, helper_exec_succeeded};
-use crate::storage_cache::PendingGuestArchives;
 use crate::storage_cache::decoded::CachedFiles;
+use crate::storage_cache::{FreshMemoryArchive, PendingGuestArchives};
 use crate::telemetry::{JobTelemetry, StorageBatchDimensions};
 use guest_contracts::guest_binary::STORAGE_APPLY_PATH;
 use guest_contracts::runtime_paths::STORAGE_MANIFEST_PATH;
@@ -826,6 +826,67 @@ enum StorageApplyOutcome {
     StageArchives,
 }
 
+pub(super) async fn download_streamed_memory(
+    sandbox: &dyn Sandbox,
+    context: &ExecutionContext,
+    mut archive: FreshMemoryArchive,
+    telemetry: &mut JobTelemetry,
+) -> RunnerResult<bool> {
+    let manifest_json = manifest_json(&archive.manifest)?;
+    if manifest_json.len() > storage_files::MAX_MANIFEST_BYTES {
+        return Ok(false);
+    }
+    let stream = archive.stream;
+    let mut timing = StorageManifestTiming::default();
+    let started = Instant::now();
+    let response = sandbox
+        .apply_storage_manifest_from_stream(
+            &StorageManifestRequest {
+                manifest_json: &manifest_json,
+                run_id: &context.run_id.to_string(),
+                runtime_dir: &guest_runtime_dir(context.run_id)?,
+                timeout: DEFAULT_EXEC_TIMEOUT,
+            },
+            stream.id,
+            &mut archive,
+            &mut timing,
+        )
+        .await?;
+    let Some(response) = response else {
+        return Ok(false);
+    };
+    let outcome = storage_apply_result(&response, true);
+    if matches!(&outcome, Ok(StorageApplyOutcome::StageArchives)) {
+        telemetry.record(
+            "runner_storage_memory_stream_declined",
+            started.elapsed(),
+            true,
+            None,
+        );
+        return Ok(false);
+    }
+    telemetry.record_storage_apply_batch(
+        started.elapsed(),
+        outcome.is_ok(),
+        response.guest_duration_ms,
+        &timing,
+        StorageBatchDimensions {
+            transport_position: "dedicated_only",
+            manifest_size_bucket: manifest_size_bucket(manifest_json.len()),
+            payload_size_bucket: "none",
+        },
+    );
+    record_storage_batch_count(telemetry, 1);
+    outcome?;
+    telemetry.record(
+        "storage_cache_fresh_delivery_streamed",
+        Duration::ZERO,
+        true,
+        None,
+    );
+    Ok(true)
+}
+
 async fn apply_storage_input(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
@@ -894,30 +955,36 @@ async fn apply_storage_input(
 
         *guest_duration_ms = result.guest_duration_ms;
 
-        if accept_inline_decline
-            && matches!(
-                result.termination,
-                sandbox::ExecTermination::Exited {
-                    exit_code: storage_files::inline_archives::STAGING_REQUIRED_EXIT_CODE
-                }
-            )
-        {
-            return Ok(StorageApplyOutcome::StageArchives);
-        }
-
-        if !helper_exec_succeeded(&result) {
-            return Err(storage_helper_failure(
-                format_guest_storage_apply_failure(&result),
-                &result,
-            ));
-        }
-        Ok(StorageApplyOutcome::Applied)
+        storage_apply_result(&result, accept_inline_decline)
     }
     .await;
     if !use_dedicated && result.is_err() {
         cleanup_fallback_storage_manifest_after_failure(sandbox, context).await;
     }
     result
+}
+
+fn storage_apply_result(
+    result: &sandbox::ExecResult,
+    accept_archive_decline: bool,
+) -> RunnerResult<StorageApplyOutcome> {
+    if accept_archive_decline
+        && matches!(
+            result.termination,
+            sandbox::ExecTermination::Exited {
+                exit_code: storage_files::inline_archives::STAGING_REQUIRED_EXIT_CODE
+            }
+        )
+    {
+        return Ok(StorageApplyOutcome::StageArchives);
+    }
+    if !helper_exec_succeeded(result) {
+        return Err(storage_helper_failure(
+            format_guest_storage_apply_failure(result),
+            result,
+        ));
+    }
+    Ok(StorageApplyOutcome::Applied)
 }
 
 async fn cleanup_fallback_storage_manifest_after_failure(

@@ -84,6 +84,7 @@ mod home_rebind;
 mod park_attempt;
 mod snapshot_restore;
 mod state;
+mod storage_archive_stream;
 mod unpark_attempt;
 
 #[cfg(test)]
@@ -3127,6 +3128,32 @@ impl Sandbox for FirecrackerSandbox {
         *timing = sandbox::StorageManifestTiming::default();
         self.apply_storage_manifest_observed(request, Some(timing))
             .await
+    }
+
+    async fn apply_storage_manifest_from_stream(
+        &self,
+        request: &StorageManifestRequest<'_>,
+        stream_id: uuid::Uuid,
+        source: &mut dyn sandbox::StorageArchiveStream,
+        timing: &mut sandbox::StorageManifestTiming,
+    ) -> sandbox::Result<Option<ExecResult>> {
+        let listener = match storage_archive_stream::Listener::bind(&self.sock_paths) {
+            Ok(listener) => listener,
+            Err(error) => {
+                warn!(sandbox_id = %self.id, %error, "Storage archive stream unavailable");
+                return Ok(None);
+            }
+        };
+        let transfer = listener.transfer(stream_id, source);
+        let apply = self.apply_storage_manifest_with_timing(request, timing);
+        tokio::pin!(apply);
+        tokio::select! {
+            biased;
+            result = &mut apply => result.map(Some),
+            // The Guest reports a settled staging decline if the data stream
+            // fails. Wait for its terminal response before granting a retry.
+            _ = transfer => apply.await.map(Some),
+        }
     }
 
     async fn replace_home_drive(

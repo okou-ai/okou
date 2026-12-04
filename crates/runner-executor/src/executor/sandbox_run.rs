@@ -450,6 +450,7 @@ pub(super) async fn execute_new_sandbox(
 pub(super) struct StoragePreparation {
     plan: StoragePlan,
     started: Instant,
+    reused_home: bool,
 }
 
 impl StoragePreparation {
@@ -478,7 +479,11 @@ impl StoragePreparation {
         let plan = build_storage_plan(manifest, previous_storage)
             .map_err(RunnerError::from)
             .inspect_err(|error| Self::record_failure(started, error, telemetry))?;
-        Ok(Self { plan, started })
+        Ok(Self {
+            plan,
+            started,
+            reused_home: false,
+        })
     }
 
     pub(super) async fn prepare(
@@ -487,18 +492,35 @@ impl StoragePreparation {
         cancel: &CancellationToken,
         telemetry: &mut JobTelemetry,
     ) -> RunnerResult<PreparedStorage> {
-        let Self { mut plan, started } = self;
-        let delivery = crate::storage_cache::prepare_fresh_archive_delivery(
-            &mut plan,
-            &config.home,
-            &config.fresh_archive_delivery,
-            cancel,
-            telemetry,
-            Some(&config.decoded_cache),
-        )
-        .await
-        .map_err(RunnerError::from)
-        .inspect_err(|error| Self::record_failure(started, error, telemetry))?;
+        let Self {
+            mut plan,
+            started,
+            reused_home,
+        } = self;
+        let result = if reused_home {
+            crate::storage_cache::prepare_fresh_archive_delivery_for_home(
+                &mut plan,
+                &config.home,
+                &config.fresh_archive_delivery,
+                cancel,
+                telemetry,
+                &config.decoded_cache,
+            )
+            .await
+        } else {
+            crate::storage_cache::prepare_fresh_archive_delivery(
+                &mut plan,
+                &config.home,
+                &config.fresh_archive_delivery,
+                cancel,
+                telemetry,
+                Some(&config.decoded_cache),
+            )
+            .await
+        };
+        let delivery = result
+            .map_err(RunnerError::from)
+            .inspect_err(|error| Self::record_failure(started, error, telemetry))?;
         Ok(PreparedStorage { plan, delivery })
     }
 
@@ -599,7 +621,11 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
         .as_ref()
         .and_then(HomeImageLease::previous_storage);
     let storage: RunnerResult<Option<StoragePreparation>> = async {
-        let storage = StoragePreparation::new(context, previous_storage, telemetry)?;
+        let mut storage = StoragePreparation::new(context, previous_storage, telemetry)?;
+        storage.reused_home = previous_storage.is_some()
+            && home_image
+                .as_ref()
+                .is_some_and(HomeImageLease::is_cache_hit);
         let overlap = preparation == FreshPreparation::Initial
             && previous_storage.is_none()
             && !home_image

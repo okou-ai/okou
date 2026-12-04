@@ -43,5 +43,6 @@ pub mod storage_files;
 pub mod storage_manifest;
 pub mod storage_paths;
 pub mod storage_resources;
+pub mod storage_stream;
 
 pub mod agent_instructions;

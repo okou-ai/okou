@@ -75,6 +75,8 @@ mod plan;
 mod quarantine;
 mod readiness;
 mod source;
+#[cfg(target_os = "linux")]
+mod streamed_memory;
 mod tar_metadata;
 mod telemetry;
 mod template_guidance;
@@ -96,7 +98,7 @@ pub use guest_contracts::storage_manifest::TARGET_UNAVAILABLE_EXIT_CODE;
 pub enum ApplyFailure {
     /// A local cleanup or write to a managed target could not be completed.
     TargetUnavailable,
-    /// Inline delivery declined before any target was changed.
+    /// Direct archive delivery declined before any target was changed.
     InlineArchiveStagingRequired,
     /// The input, its source, or the operation failed.
     Failed,
@@ -297,6 +299,18 @@ fn run_manifest_with_files_in_runtime(
     archives: Option<std::collections::HashMap<&str, &[u8]>>,
     runtime_dir: Option<&Path>,
 ) -> Result<(), ApplyFailure> {
+    #[cfg(target_os = "linux")]
+    if archives.is_none()
+        && files.is_empty()
+        && let [artifact] = manifest.artifacts.as_slice()
+        && let Some(stream) = artifact
+            .archive_url
+            .as_deref()
+            .and_then(guest_contracts::storage_stream::ArchiveStream::parse)
+    {
+        return streamed_memory::apply(&manifest, artifact, runtime_dir, stream);
+    }
+
     if let (Some(archives), Some(readiness)) = (&archives, &manifest.archive_readiness)
         && (readiness.check_only
             || readiness.sources.iter().any(|url| {

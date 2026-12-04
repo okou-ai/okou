@@ -1507,6 +1507,12 @@ async fn apply_prepared_storage(
         atomic::{AtomicBool, Ordering},
     };
     let cancel = prepared.delivery.cancellation_token();
+    let memory_stream = if startup_path == SandboxStartupPath::Home {
+        prepared.take_memory_archive_stream().await
+    } else {
+        None
+    };
+    let try_stream = memory_stream.is_some();
     let host_failed = Arc::new(AtomicBool::new(false));
     let (send, receive) = tokio::sync::oneshot::channel();
     let (population_done, wait_population) = tokio::sync::oneshot::channel();
@@ -1519,6 +1525,8 @@ async fn apply_prepared_storage(
     )?;
     let handoff = if startup_path == SandboxStartupPath::Blank {
         handoff.with_blank_startup()
+    } else if try_stream {
+        handoff.with_memory_stream()
     } else {
         handoff
     };
@@ -1547,16 +1555,42 @@ async fn apply_prepared_storage(
             result.map_err(RunnerError::from)
         };
         let application = async {
-            let Ok(crate::storage_cache::GuestStorageInput {
-                initial,
-                decoded_tail,
-                pending_archives,
-            }) = receive.await
-            else {
-                return Ok(None);
-            };
-            let started = Instant::now();
+            let mut started = try_stream.then(Instant::now);
             let result = async {
+                let streamed = if let Some(archive) = memory_stream {
+                    super::storage::download_streamed_memory(
+                        sandbox,
+                        context,
+                        archive,
+                        guest_telemetry,
+                    )
+                    .await?
+                } else {
+                    false
+                };
+                let Ok(crate::storage_cache::GuestStorageInput {
+                    initial,
+                    decoded_tail,
+                    pending_archives,
+                }) = receive.await
+                else {
+                    return Ok(None);
+                };
+                started.get_or_insert_with(Instant::now);
+                if streamed {
+                    pending_archives.finish_without_staging(guest_telemetry);
+                    return Ok(Some(()));
+                }
+                let pending_archives = if try_stream && !pending_archives.is_empty() {
+                    if cancel.is_cancelled() {
+                        pending_archives.finish_without_staging(guest_telemetry);
+                        return Err(RunnerError::Cancelled);
+                    }
+                    pending_archives.stage(sandbox, guest_telemetry).await?;
+                    PendingGuestArchives::default()
+                } else {
+                    pending_archives
+                };
                 super::storage::download_storages_with_files_until_cancelled(
                     sandbox,
                     context,
@@ -1585,16 +1619,18 @@ async fn apply_prepared_storage(
                     )
                     .await?;
                 }
-                Ok(())
+                Ok(Some(()))
             }
             .await;
-            guest_telemetry.record(
-                "runner_storage_manifest_guest_storage_apply",
-                started.elapsed(),
-                result.is_ok(),
-                result.is_err().then_some(STORAGE_DOWNLOAD_FAILED),
-            );
-            result.map(Some)
+            if let Some(started) = started {
+                guest_telemetry.record(
+                    "runner_storage_manifest_guest_storage_apply",
+                    started.elapsed(),
+                    matches!(&result, Ok(Some(()))),
+                    (!matches!(&result, Ok(Some(())))).then_some(STORAGE_DOWNLOAD_FAILED),
+                );
+            }
+            result
         };
         tokio::pin!(population, application);
         let (population, application, host_primary) = tokio::select! {

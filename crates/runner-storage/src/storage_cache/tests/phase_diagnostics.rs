@@ -200,6 +200,7 @@ async fn stalled_first_archive_connection_retries_with_the_original_budget() {
                 Some(size),
                 ArchiveHandle::storage(0),
                 &fetch_phases,
+                None,
             )
             .await
         }),

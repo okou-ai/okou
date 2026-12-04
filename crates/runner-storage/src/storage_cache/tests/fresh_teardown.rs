@@ -32,6 +32,8 @@ async fn dropped_delivery_keeps_publication_joined_by_runner_shutdown() {
         apply: Vec::new(),
         fetches: JoinSet::new(),
         publications: JoinSet::new(),
+        memory_stream: None,
+        stream_commit: None,
     };
     let destination = cache_dir.clone();
     delivery.publications.spawn(async move {

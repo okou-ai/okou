@@ -942,6 +942,18 @@ pub trait Sandbox: Send + Sync + Any {
         self.apply_storage_manifest(request).await
     }
 
+    /// Apply a manifest using one operation-bound archive stream. A provider
+    /// can decline before sending the request, so the caller can stage instead.
+    async fn apply_storage_manifest_from_stream(
+        &self,
+        _request: &StorageManifestRequest<'_>,
+        _stream_id: uuid::Uuid,
+        _source: &mut dyn crate::StorageArchiveStream,
+        _timing: &mut StorageManifestTiming,
+    ) -> Result<Option<ExecResult>> {
+        Ok(None)
+    }
+
     /// Replace the fixed Home backend of an idle, exclusively owned blank VM.
     /// A provider must reject competing Guest operations and prevent reuse after
     /// any failed, cancelled or uncertain transition.

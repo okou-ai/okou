@@ -116,6 +116,29 @@ impl CleanupDirectory {
     }
 
     #[cfg(target_os = "linux")]
+    pub(super) fn has_no_default_acl(&self) -> bool {
+        rustix::fs::fgetxattr_query(&self.0, c"system.posix_acl_default")
+            == Err(rustix::io::Errno::NODATA)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn exchange_child(
+        &self,
+        name: &OsStr,
+        other: &Self,
+        other_name: &OsStr,
+    ) -> io::Result<()> {
+        rustix::fs::renameat_with(
+            &self.0,
+            name,
+            &other.0,
+            other_name,
+            rustix::fs::RenameFlags::EXCHANGE,
+        )
+        .map_err(Into::into)
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn rename_child_to(
         &self,
         name: &OsStr,

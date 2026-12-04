@@ -4,6 +4,128 @@ use sandbox_mock::MockSandboxOverrides;
 use std::sync::atomic::AtomicBool;
 
 #[tokio::test]
+async fn streamed_memory_uses_the_published_body_for_guest_and_staged_retry() {
+    use guest_contracts::storage_stream::COMMITTED;
+    use sandbox::StorageArchiveStream;
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let temp = tempfile::tempdir().unwrap();
+        let home = home_at(&temp);
+        let cache = decoded::DecodedCache::new(home.clone());
+        let admission = FreshArchiveDeliveryAdmission::new();
+        let cancel = CancellationToken::new();
+        let mut telemetry = new_telemetry();
+        let bytes = vec![0x42; 1024 * 1024];
+        let prefix = 16 * 1024;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/memory", listener.local_addr().unwrap());
+        let (release, wait_release) = oneshot::channel();
+        let complete = bytes.clone();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            assert!(
+                read_http_request(&mut socket)
+                    .await
+                    .unwrap()
+                    .starts_with("GET /memory ")
+            );
+            let response = http_response("200 OK", &complete);
+            let split = response.len() - complete.len() + prefix;
+            socket.write_all(&response[..split]).await.unwrap();
+            wait_release.await.unwrap();
+            socket.write_all(&response[split..]).await.unwrap();
+        });
+
+        let mount = "/home/user/memory";
+        let previous = StorageFingerprints::from_manifest(&StorageManifest {
+            storages: vec![],
+            artifacts: vec![artifact_entry(mount.into(), url.clone(), "memory", "old")],
+        });
+        let mut memory = artifact_entry(mount.into(), url, "memory", "new");
+        memory.archive_size = Some(bytes.len() as u64);
+        let mut plan = plan_from_entries(vec![], vec![memory], Some(&previous));
+        let mut delivery = prepare_fresh_archive_delivery_for_home(
+            &mut plan,
+            &home,
+            &admission,
+            &cancel,
+            &mut telemetry,
+            &cache,
+        )
+        .await
+        .unwrap();
+        assert!(delivery.has_owned_sources(&mut telemetry).await.unwrap());
+        let mut prepared = PreparedStorage { plan, delivery };
+        let mut stream = prepared.take_memory_archive_stream().await.unwrap();
+        let (mut guest, mut host) = tokio::io::duplex(32 * 1024);
+        let sender = tokio::spawn(async move { stream.send(&mut host).await });
+        let archive_path = home
+            .storage_cache_dir("memory", "new")
+            .join("archive.tar.gz");
+        let mut part = vec![0; prefix];
+        guest.read_exact(&mut part).await.unwrap();
+        assert_eq!(part, bytes[..prefix]);
+        assert!(!archive_path.exists());
+        release.send(()).unwrap();
+
+        let sandbox = MockSandbox::new("stream-memory");
+        let (send, receive) = oneshot::channel();
+        let application = GuestApplication::new(
+            send,
+            temp.path().join("runtime"),
+            "stream-memory".into(),
+            Duration::from_secs(5),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap()
+        .with_memory_stream();
+        let population = populate_cache_for_guest(
+            &mut prepared,
+            &sandbox,
+            &home,
+            &mut telemetry,
+            &cache,
+            application,
+        );
+        let guest_result = async {
+            let mut tail = vec![0; bytes.len() - prefix];
+            guest.read_exact(&mut tail).await.unwrap();
+            assert_eq!(tail, bytes[prefix..]);
+            assert_eq!(guest.read_u8().await.unwrap(), COMMITTED);
+            assert_eq!(fs::read(&archive_path).await.unwrap(), bytes);
+            receive.await.unwrap()
+        };
+        let (populated, input) = tokio::join!(population, guest_result);
+        populated.unwrap();
+        sender.await.unwrap().unwrap();
+        server.await.unwrap();
+        assert!(sandbox.write_files_calls().is_empty());
+        assert_eq!(
+            admission.permits.available_permits(),
+            FRESH_DELIVERY_RUNNER_LIMIT - 1
+        );
+        assert!(input.pending_archives.is_fresh());
+
+        input
+            .pending_archives
+            .stage(&sandbox, &mut telemetry)
+            .await
+            .unwrap();
+        let calls = sandbox.write_files_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].files[0].path, guest_archive_path("memory", "new"));
+        assert_eq!(calls[0].files[0].content, bytes);
+        assert_eq!(
+            admission.permits.available_permits(),
+            FRESH_DELIVERY_RUNNER_LIMIT
+        );
+        admission.shutdown().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn late_blank_handoff_carries_only_a_small_fresh_artifact_and_its_permit() {
     let mut state = 24301_u32;
     let content = (0..96 * 1024)

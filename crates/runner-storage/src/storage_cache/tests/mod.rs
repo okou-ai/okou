@@ -1891,6 +1891,8 @@ async fn fresh_delivery_cancellation_drains_started_publication() {
         apply: Vec::new(),
         fetches: JoinSet::new(),
         publications: JoinSet::new(),
+        memory_stream: None,
+        stream_commit: None,
     };
     let phase_records = delivery.phase_records.clone();
     delivery.publications.spawn(async move {

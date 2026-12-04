@@ -35,6 +35,7 @@ mod request_timing;
 mod runtime;
 mod sandbox;
 mod snapshot;
+mod storage_archive_stream;
 mod storage_manifest_timing;
 mod types;
 
@@ -80,6 +81,7 @@ pub use sandbox::{
 pub use snapshot::{
     PendingSnapshotPublish, SnapshotCreateConfig, SnapshotError, SnapshotOutput, SnapshotProvider,
 };
+pub use storage_archive_stream::StorageArchiveStream;
 pub use storage_manifest_timing::{
     StorageManifestGuestTiming, StorageManifestRequestTiming, StorageManifestResources,
     StorageManifestTiming,
