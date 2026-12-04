@@ -62,11 +62,7 @@ export default defineConfig(({ command }) => ({
         hostType === "js" &&
         type === "asset" &&
         (MESSAGE_PDF_WORKER_FILE_PATTERN.test(filename) ||
-          /^assets\/pandoc-[^/]+\.wasm$/u.test(filename) ||
-          // Mask image fetches need the app origin even when the CSS is on the CDN.
-          /^assets\/capability-brush-(dash|drop|loop|stripe)-[^/]+\.webp$/u.test(
-            filename,
-          ))
+          /^assets\/pandoc-[^/]+\.wasm$/u.test(filename))
       ) {
         const assetPath = sameOriginAssetPath(filename, APP_ASSET_BASE);
         return { runtime: `location.origin + ${JSON.stringify(assetPath)}` };
