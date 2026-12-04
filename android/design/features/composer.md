@@ -26,7 +26,6 @@ starts. Draft and selection include only actual input.
 | Single and multiline | Set the ordinary text region's minimum to the larger of 48dp or one line height plus 22dp. Center a single line within it. Give the text 6dp above and below as it grows beyond the minimum, whether wrapped or entered. Anchor expansion upward and scroll the text within its cap. A default single-line two-pane composer has 56dp outer height. |
 | Height cap           | At standard text size cap the text area at 30% of pre-IME window height, clamped to 48–160dp. Measure attachments and outer padding separately. Grow for larger text while preserving available content.                                                                                                                                            |
 | Actions              | `+` at the start uses the standard `IconButton` with 24dp supporting-color icon, 48dp target, and 8dp from the target's end to input text. Keep 6dp gaps for bottom action layout. End action is a Material 3 `FilledIconButton` with a 48dp touch area, 40dp circular visible container and 20dp send symbol. Use its enabled and disabled colors. |
-| Operation feedback   | Place composer-specific status above input with 8dp horizontal inset, 4dp gap and 14/20sp supporting text. Send progress belongs to the pending bubble. Attachments, queue and task failures use their own regions.                                                                                                                                 |
 
 Project targeting and For You use a floating destination above the input.
 Keep text space, selection and neighboring message geometry consistent
@@ -72,16 +71,18 @@ scroll and keyboard across resize, Back and returns from other surfaces.
   own draft and indicator. Restore known indicators with the list before
   loading history and keep them through sync failure. A stale result
   cannot override a newer local edit or clear.
-- Save locally first and silently. Retry recoverable failures up to the
-  shared bounded budget. Final local failure keeps the current edit,
-  attachments and insertion point in the open session. A subsequent edit
-  starts another save. Cross-client synchronization is silent as well.
+- Read and save local drafts silently. Start with an editable composer.
+  If the local journal cannot be read, continue in memory and keep any
+  input already entered. Retry recoverable writes up to the shared bounded
+  budget. Keep the edit, attachments and insertion point in the open
+  session if saving fails. A subsequent edit starts another save.
+  Cross-client synchronization is silent as well.
   Coalesce writes and bind confirmation to the submitted version. Keep
   remote drafts containing structured references, annotations, or other
   unsupported parts untouched on the server and suspend synchronization for
   that draft while Android cannot edit it.
 - Open the available draft immediately. Apply a supported remote draft
-  only when there is no newer unsubmitted local edit. Recover compatible
+  only when there is no newer unsubmitted local edit. Silently recover compatible
   legacy material only into a draft with no text or attachments.
   Send and retry use the frozen draft snapshot originally submitted.
 
@@ -462,6 +463,10 @@ position throughout.
   the abandoned attempt makes no further writes. Restore still-unsent
   drafts. If the original send was accepted, verify it appears once
   through normal sync.
+- Fail local draft storage on initial read and during later edits. Verify
+  that new chat, existing chat, and failed-reply recovery keep an
+  immediately editable composer and working Send in the current session,
+  with no inline error or retry/restore control above the input.
 - Test slash composition, commit and keyboard letter/symbol changes while
   the popup stays stable. Test partial replacement with a suffix,
   grouped matching, key selection, short-window fallback, and dismissal.

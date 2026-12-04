@@ -4,7 +4,6 @@
     <string name="auth_check_failed">कार्यक्षेत्र का ऐक्सेस नहीं जाँचा जा सका।</string>
     <string name="auth_selection_failed">यह कार्यक्षेत्र नहीं खोला जा सका।</string>
     <string name="auth_sign_out_failed">साइन आउट नहीं हो सका।</string>
-    <string name="composer_restore_draft">सुरक्षित ड्राफ़्ट वापस लाएँ</string>
     <string name="controls_stop">चल रहा काम रोकें</string>
     <string name="controls_stop_failed">कार्य रोका नहीं जा सका।</string>
     <string name="settings">सेटिंग</string>
@@ -77,7 +76,6 @@
     <string name="composer_project_target_unavailable">यह प्रोजेक्ट उपलब्ध नहीं है। कोई दूसरा गंतव्य चुनें।</string>
     <string name="composer_first_send_rejected">संदेश नहीं भेजा जा सका। आपका ड्राफ़्ट सुरक्षित है।</string>
     <string name="composer_project_destination">%1$s। %2$s को भेजें</string>
-    <string name="composer_local_failed">इस डिवाइस पर ड्राफ़्ट के बदलाव सहेजे नहीं जा सके।</string>
     <string name="composer_sending">भेजा जा रहा है…</string>
     <string name="composer_retry">यही संदेश फिर भेजें</string>
     <string name="updates_title">ऐप अपडेट</string>

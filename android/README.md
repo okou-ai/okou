@@ -369,16 +369,12 @@ request and typed phase. Control outcome reads never take over that request's
 loading/completion state or create a second metadata producer.
 Both paths fail independently of ordinary history.
 
-Meaningful drafts and pending text operations live in `noBackupFilesDir/chat-input`,
+Meaningful drafts and recovery reset state live in `noBackupFilesDir/chat-input`,
 scoped by origin/user/workspace, separately from the rebuildable confirmed cache.
-Existing journal files require their stored format header. Unversioned or malformed
-files remain untouched and show a storage error with a retry action; a missing file initializes
-normally, and a valid empty journal stays usable.
-Native selection/composition stay with the text control. Accepted local writes
-outlive presentation controllers; dispatch requires a read-back durable copy of
-the same frozen operation and current authorization. Missing input observations
-do not prove rollback. Recovery reuses the original IDs and payload only after
-an explicit action. Draft durability is device-local, without cross-client sync.
+The editor accepts typing while it reads the journal. If reading fails, the session
+continues in memory with any text already typed. Local writes retain their latest
+value in memory on failure. Pending chat messages live in process memory until
+confirmation or process exit. Selection and composition stay with the text control.
 Unacknowledged new-chat creation results remain with their original draft target
 until native navigation opens the authoritative thread. Parallel targets cannot
 replace each other's handoff; late text before that handoff follows its created
@@ -780,8 +776,8 @@ behavior; no server compare-and-swap or revision protocol is added.
 
 Format 3 stores canonical editable drafts, dirty intent and assistant recovery
 records. Existing formats 1/2 retain independent draft text and recovery identity.
-Divergent legacy Project drafts remain available for explicit restoration into
-an empty editor. Failed reads are never interpreted as empty. Rich documents,
+Compatible legacy text is adopted silently when its own editor and server draft
+are empty. Failed server reads leave the draft untouched. Rich documents,
 attachments or unknown content pause automatic synchronization rather than
 publishing a plain-text subset; the full server draft remains available on Web
 and local text stays on this device. Draft reads allow two retries for transient
@@ -789,8 +785,7 @@ failures. PATCH retries apply only to confirmed connection failures and the same
 still-current durable draft.
 Foreground/manual opening refreshes a clean editor; automatic live draft events
 remain later work. Sending and clearing a saved draft are separate operations;
-uncertain submissions retain their original identities in memory. Legacy pending
-text is available for explicit draft restoration after upgrade.
+uncertain submissions retain their original identities in memory.
 
 Chat options lets users choose built-in connector accounts. Format 4 stores
 explicit account choices with the workspace draft shared by the ordinary and
@@ -837,16 +832,16 @@ Assistant failure recovery follows the current canonical failure reason and the
 thread's current model route. The card reads model catalog, personal account,
 usage windows and reset credits independently of conversation history and draft
 editing. Billing and settings failures expose their own guidance. Eligible
-failures submit a new literal `continue` through the existing durable composer,
-preserving the editable draft and selected-model/priority annotation.
+failures submit a literal `continue` through the ordinary existing-chat send path,
+preserving the editable draft and selected-model/priority annotation. The pending
+bubble owns progress through backoff and the retry action after a definitive rejection.
 
 Codex framework usage limits can reset the current personal account with a reset
-credit before continuing. The composer saves the exact account, UUID idempotency
-key, source failure/model and new input before either write. An uncertain reset
-requires an explicit retry with that same key; opening a conversation, reconnecting
-or restoring the process never replays a reset or send. Fresh canonical history,
-control state and current account checks reject stale recovery; input retries
-retain the original event identity and first observe an uncertain send.
+credit before continuing. Before spending a credit, the composer verifies the
+saved intent for the exact account and idempotency key. An uncertain reset can
+be checked from the failure card using that same key. After confirmation, fresh
+history, control state and account checks determine whether to send. Restarting
+discards the pending continuation and synchronizes accepted inputs from the server.
 
 Before any input is dispatched, an explicit new choice can add a reset to an
 unsent continue or start a new reset after a definitive no-credit result and a
@@ -858,11 +853,11 @@ reset is cancelled before its network call, including controller retirement.
 Failure or cancellation during that call retains the original account and key
 as an unknown operation; restoration never assumes an old intent was unsent.
 
-The composer journal reads existing formats 1/2 and upgrades to format 3 for
-server-backed editable drafts without dropping pending/recovery requests or IDs.
-Older apps reject newer formats visibly instead of overwriting them; downgrade
-cannot restore that journal. No server schema or confirmed-history storage format
-changes. `AssistantRecoveryModelTest` covers real HTTPS requests,
+The composer reads formats 1–4, including outstanding reset keys. Format 5
+stores the original reset account, key and any known outcome. An unconfirmed
+continuation stays in memory even while the reset outcome is unknown on disk.
+Earlier Android versions cannot open a journal using this format.
+`AssistantRecoveryModelTest` covers real HTTPS requests,
 uncertain resets, stale account/source checks, draft retention and disk failures;
 the Release native journey exercises the recovery action and preserved draft.
 

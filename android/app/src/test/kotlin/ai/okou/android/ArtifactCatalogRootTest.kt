@@ -744,6 +744,10 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             assertTrue(skeletons.fetchSemanticsNodes().isEmpty())
             compose.mainClock.advanceTimeBy(144)
             assertTrue(skeletons.fetchSemanticsNodes().isNotEmpty())
+            val search = compose.onNodeWithTag("artifact_query").getUnclippedBoundsInRoot()
+            val placeholder = skeletons[0].getUnclippedBoundsInRoot()
+            assertEquals(16.dp, search.left - placeholder.left)
+            assertEquals(16.dp, placeholder.right - search.right)
 
             compose.onNodeWithText("Presentations").performClick()
             compose.mainClock.advanceTimeByFrame()
@@ -1300,6 +1304,9 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             val row = compose.onNode(workflowRow)
             row.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             val bounds = row.assertIsFocused().getUnclippedBoundsInRoot()
+            val listBounds = list.getUnclippedBoundsInRoot()
+            assertEquals(listBounds.left, bounds.left)
+            assertEquals(listBounds.right, bounds.right)
             row.performClick()
             awaitText(workflows.ruleTitle)
             compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
@@ -1968,6 +1975,15 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
                 .onNodeWithText(fixture.checklist.title, useUnmergedTree = true)
                 .getUnclippedBoundsInRoot()
         val today = compose.onNodeWithText("Today").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val filtersNode = compose.onNodeWithText("All")
+        val filters = filtersNode.getUnclippedBoundsInRoot()
+        val filtersTouchBottom =
+            with(compose.density) {
+                filtersNode.fetchSemanticsNode().touchBoundsInRoot.bottom.toDp()
+            }
+        assertEquals(32.dp, filters.height)
+        assertEquals(8.dp, today.top - filtersTouchBottom)
+        assertEquals(16.dp, today.top - filters.bottom)
         val nextDay =
             compose.onNodeWithText("Yesterday").assertIsDisplayed().getUnclippedBoundsInRoot()
         val earlier =
@@ -1975,8 +1991,8 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals("Title bounds $title in row $first", 72.dp, first.height)
         assertTrue(title.top - first.top >= 10.dp)
         assertEquals(68.dp, title.left - first.left)
-        assertEquals(4.dp, first.top - today.bottom)
-        assertEquals(8.dp, nextDay.top - first.bottom)
+        assertEquals(0.dp, first.top - today.bottom)
+        assertEquals(12.dp, nextDay.top - first.bottom)
         assertEquals(first.left + 16.dp, today.left)
         assertEquals(today.left, nextDay.left)
         assertEquals(today.left, earlier.left)

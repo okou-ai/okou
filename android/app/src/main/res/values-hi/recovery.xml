@@ -3,6 +3,7 @@
     <string name="recovery_loading">रिकवरी विकल्प लोड हो रहे हैं…</string>
     <string name="recovery_read_failed">रिकवरी विकल्प उपलब्ध नहीं हैं।</string>
     <string name="recovery_continue">जारी रखें</string>
+    <string name="recovery_retry">फिर से कोशिश करें</string>
     <string name="recovery_reset">उपयोग रीसेट करें और जारी रखें</string>
     <string name="recovery_reset_confirmation">इससे %1$s का एक रीसेट क्रेडिट इस्तेमाल होगा।</string>
     <string name="recovery_reset_unknown">मूल रीसेट का नतीजा अभी पक्का नहीं है।</string>

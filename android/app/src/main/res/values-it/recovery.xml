@@ -3,6 +3,7 @@
     <string name="recovery_loading">Caricamento delle opzioni di ripristino…</string>
     <string name="recovery_read_failed">Le opzioni di ripristino non sono disponibili.</string>
     <string name="recovery_continue">Continua</string>
+    <string name="recovery_retry">Riprova</string>
     <string name="recovery_reset">Reimposta l’utilizzo e continua</string>
     <string name="recovery_reset_confirmation">Verrà usato un credito di reimpostazione per %1$s.</string>
     <string name="recovery_reset_unknown">L’esito della reimpostazione originale è ancora da confermare.</string>

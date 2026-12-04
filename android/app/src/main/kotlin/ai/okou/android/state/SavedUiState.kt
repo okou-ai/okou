@@ -1214,7 +1214,8 @@ internal fun rememberJournalEditor(
     target: Any = Unit,
     replacementSelection: TextRange = TextRange(text?.length ?: 0),
 ): JournalEditor {
-    if (text == null) return JournalEditor(TextFieldValue(), {})
+    var openingInput by remember(target) { mutableStateOf(TextFieldValue()) }
+    if (text == null) return JournalEditor(openingInput) { openingInput = it }
     var native by
         rememberSaveable(
             target,
@@ -1224,10 +1225,16 @@ internal fun rememberJournalEditor(
                         val selection = if (it.text == text) it.selection else TextRange.Zero
                         listOf(selection.start, selection.end)
                     },
-                    restore = { TextFieldValue(text, TextRange(it[0], it[1])) },
+                    restore = {
+                        openingInput.takeIf { input -> input.text == text && text.isNotEmpty() }
+                            ?: TextFieldValue(text, TextRange(it[0], it[1]))
+                    },
                 ),
         ) {
-            mutableStateOf(TextFieldValue(text, replacementSelection))
+            mutableStateOf(
+                openingInput.takeIf { it.text == text }
+                    ?: TextFieldValue(text, replacementSelection),
+            )
         }
     val presented = if (native.text == text) native else TextFieldValue(text, replacementSelection)
     return JournalEditor(presented) { native = it }

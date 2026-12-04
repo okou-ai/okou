@@ -23,6 +23,7 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -40,6 +41,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -93,12 +95,17 @@ class SearchInputTest {
         compose.waitUntilExactlyOneExists(hasText("Browse turns"), 5_000)
         compose.onNodeWithText("Only searches loaded messages").assertIsDisplayed()
         compose.onNodeWithText("Attachment").assertIsDisplayed()
-        compose.onNodeWithText("Review the draft").assertIsDisplayed()
+        val turn =
+            compose.onNodeWithText("Review the draft", useUnmergedTree = true).assertIsDisplayed()
+        val heading = compose.onNodeWithText("Browse turns").getUnclippedBoundsInRoot()
+        assertEquals(16.dp, heading.left)
+        assertEquals(heading.left, turn.getUnclippedBoundsInRoot().left)
 
         val query = compose.onNodeWithTag("conversation_find_query")
         query.performTextReplacement("draft Launch")
         compose.waitUntilExactlyOneExists(hasText("No matching messages"), 5_000)
         compose.onNodeWithText("Only searches loaded messages").assertIsDisplayed()
+        compose.runOnIdle { assertFalse(visit.position.canScrollForward) }
         query.performTextReplacement("  LAUNCH  ")
         compose.waitUntilExactlyOneExists(hasText("2 matching messages"), 5_000)
         val matches = compose.onAllNodes(hasText("Launch Checklist.txt"))

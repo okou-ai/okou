@@ -28,6 +28,15 @@ data class EditableComposerDraft(
     val structuredParts: List<JsonObject>? = null,
 )
 
+internal fun EditableComposerDraft.editedText(text: String, source: String) =
+    copy(
+        text = text,
+        dirty = true,
+        revision = revision + 1,
+        source = source,
+        structuredParts = structuredParts?.replaceDraftText(text),
+    )
+
 internal val EditableComposerDraft.hasContent: Boolean
     get() = !text.isBlankWebDraft() || attachments.isNotEmpty() || hasStructuredContent
 
@@ -277,24 +286,9 @@ private fun ChatAttachmentReference.draftPart() = buildJsonObject {
     put("contentType", JsonPrimitive(contentType))
 }
 
-// These historical keys record ownership. Other retained entries use an event ID or
-// an obsolete agent scope and need explicit selection.
 internal fun ComposerJournal.compatibleDraftKey(target: ComposerTarget): String? =
-    listOf(target.key, "draft:${target.key}").singleOrNull { it in retainedDrafts }
+    listOf(target.key, "draft:${target.key}").singleOrNull { it in legacyDrafts }
 
-internal fun String.canRestoreIn(target: ComposerTarget): Boolean {
-    val owner = removePrefix("draft:")
-    val scoped = owner.startsWith("thread:") || owner.startsWith("new:")
-    return !scoped || owner == target.key
-}
-
-internal fun ComposerJournal.manualDrafts(target: ComposerTarget): Map<String, String> {
-    if (target.suggestionId != null) return emptyMap()
-    val automatic = compatibleDraftKey(target)
-    return retainedDrafts.filterKeys { it != automatic && it.canRestoreIn(target) }
-}
-
-/** Preserve every old editable candidate and all frozen requests before changing ownership. */
 internal fun ComposerJournal.withServerDrafts(): ComposerJournal {
     if (format >= 3) {
         val retiredDrafts = drafts.filterKeys {
@@ -302,21 +296,30 @@ internal fun ComposerJournal.withServerDrafts(): ComposerJournal {
                 !it.startsWith("thread:") &&
                 !it.startsWith(SuggestionDraftPrefix)
         }
-        if (retiredDrafts.isEmpty()) return this
-        // Keep old device-local text available for restoration into an empty composer.
+        val incompatibleRetained =
+            legacyDrafts.keys.filter {
+                val owner = it.removePrefix("draft:")
+                !owner.startsWith("thread:") && !owner.startsWith("new:")
+            }
+        if (retiredDrafts.isEmpty() && incompatibleRetained.isEmpty()) return this
         val candidates =
             retiredDrafts.entries
-                .filter { it.value.text.isNotEmpty() }
+                .filter { it.key.startsWith("new:") && it.value.text.isNotEmpty() }
                 .associate { (key, draft) -> "draft:$key" to draft.text }
         return copy(
             drafts = drafts - retiredDrafts.keys,
-            retainedDrafts = retainedDrafts + candidates,
+            legacyDrafts = (legacyDrafts - incompatibleRetained.toSet()) + candidates,
         )
     }
-    val retained = entries.filterValues { it.text.isNotEmpty() }.mapValues { it.value.text }
+    val retained =
+        entries
+            .filter { (key, entry) ->
+                (key.startsWith("thread:") || key.startsWith("new:")) && entry.text.isNotEmpty()
+            }
+            .mapValues { it.value.text }
     return copy(
         format = 3,
         entries = entries.mapValues { it.value.copy(text = "") },
-        retainedDrafts = retained,
+        legacyDrafts = retained,
     )
 }

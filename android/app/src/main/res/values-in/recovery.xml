@@ -3,6 +3,7 @@
     <string name="recovery_loading">Memuat opsi pemulihan…</string>
     <string name="recovery_read_failed">Opsi pemulihan tidak tersedia.</string>
     <string name="recovery_continue">Lanjutkan</string>
+    <string name="recovery_retry">Coba lagi</string>
     <string name="recovery_reset">Reset penggunaan dan lanjutkan</string>
     <string name="recovery_reset_confirmation">Ini menggunakan satu kredit reset untuk %1$s.</string>
     <string name="recovery_reset_unknown">Hasil reset awal belum dikonfirmasi.</string>

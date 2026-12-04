@@ -89,8 +89,8 @@ class ChatRowSwipeTest {
             assertTrue(partial > 0)
             assertEquals(0, labelPixels(fromLeft, 44, 112))
             row.performTouchInput { moveTo(center + Offset(sign * 60.dp.toPx(), 0f)) }
-            assertTrue(labelPixels(fromLeft, 36, 60) > partial)
-            assertEquals(0, labelPixels(fromLeft, 60, 112))
+            assertTrue(labelPixels(fromLeft, 36, 57) > partial)
+            assertEquals(0, labelPixels(fromLeft, 57, 112))
             row.performTouchInput { moveTo(center + Offset(sign * 44.dp.toPx(), 0f)) }
             assertEquals(partial, labelPixels(fromLeft, 36, 44))
         }
@@ -213,7 +213,7 @@ class ChatRowSwipeTest {
             for (sign in listOf(1, -1)) {
                 row.performTouchInput {
                     down(center)
-                    moveTo(center + Offset(sign * 88.dp.toPx(), 0f))
+                    moveTo(center + Offset(sign * 112.dp.toPx(), 0f))
                 }
                 val pixels = row.captureToImage().toPixelMap()
                 fun x(distance: Int) = if (sign > 0) distance else pixels.width - distance - 1
@@ -282,8 +282,8 @@ class ChatRowSwipeTest {
         }
         val row = compose.onNodeWithTag("swipe")
         val foreground = compose.onNodeWithTag("swipe_foreground")
-        val outward = listOf(36 to 36, 72 to 72, 96 to 92, 112 to 102, 136 to 110, 152 to 112)
-        val path = outward + (168 to 112) + outward.asReversed()
+        val outward = listOf(40 to 40, 60 to 57, 72 to 66, 88 to 75, 112 to 86, 152 to 97)
+        val path = outward + (168 to 100) + outward.asReversed()
         for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { layoutDirection.value = direction }
             val restingLeft = foreground.getUnclippedBoundsInRoot().left
@@ -357,7 +357,7 @@ class ChatRowSwipeTest {
             assertEquals(emptyList<ChatRowAction>(), actions)
         }
         row.performTouchInput { moveTo(center + Offset(-104.dp.toPx(), 0f)) }
-        assertEquals(restingLeft - 98.dp, foreground.getUnclippedBoundsInRoot().left)
+        assertEquals(restingLeft - 82.dp, foreground.getUnclippedBoundsInRoot().left)
         row.performTouchInput {
             moveTo(center + Offset(-64.dp.toPx(), 0f))
             up()
@@ -375,7 +375,7 @@ class ChatRowSwipeTest {
                 moveTo(center + Offset(96.dp.toPx(), 80.dp.toPx()))
                 moveTo(center + Offset(80.dp.toPx(), 0f))
                 moveTo(center + Offset(56.dp.toPx(), 0f))
-                // 112dp of finger travel clears the direction check. The 102dp reveal would fail.
+                // Only the finger travel clears the 1.5:1 direction check on release.
                 moveTo(center + Offset(112.dp.toPx(), 72.dp.toPx()))
                 up()
             }

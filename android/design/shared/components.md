@@ -31,7 +31,8 @@ labels, titles, and status, including text ellipsized on screen.
 | Settings, tools, preview bars, and compact confirmation titles | 20/28sp                                    |
 | Main body, default list title, and setting choice              | `bodyLarge`, 16/24sp                       |
 | Standard supporting copy and Snackbar                          | `bodyMedium`, 14/20sp                      |
-| Compact supporting text, filter and activity label             | 13/20sp                                    |
+| Scope and type filter chips                                    | `labelLarge`, 14/20sp                      |
+| Compact supporting text and activity labels                    | 13/20sp                                    |
 | Field supporting text and compact label                        | 12/16sp                                    |
 | Conversation text, composer text, and search                   | 16/28sp, 16/26sp, and 16/24sp respectively |
 
@@ -150,20 +151,34 @@ focus. Update results once IME composition commits. Give the field a localized
 name that includes the search scope. In a reference panel, keep the field
 under the title and 8dp above the independently scrolling results.
 
-Use [list rows](#list-rows) for results. Group headers use 13/20sp.
-“View all” and “Search all types” use `TextButton` defaults. The latter
-returns focus to All. A horizontal filter option is at least 48dp high with
-12dp corners, 13/20sp text and 6dp gaps. Selection changes color while
-preserving geometry and weight. In a narrow viewport, allow horizontal scroll
-with a 16dp fade on the side that has more options. Bring the chosen or
-keyboard-focused filter into view.
+Use [list rows](#list-rows) for results. Group headers use 13/20sp with 0dp
+bottom padding above `ListItem` rows, 8dp top padding on a leading group, and
+12dp top padding on subsequent groups. “View all” and “Search all types” use
+`TextButton` defaults, offsetting a trailing “View all” button by 4dp from the
+pane edge so its label aligns with the 16dp content inset. “Search all types”
+returns focus to All. Horizontal scope and type filters use Material 3
+`FilterChip` without a leading check icon so selection changes color while
+preserving geometry. Chips use their default 32dp visual height, 48 × 48dp
+minimum touch target, 8dp corners, `labelLarge` text, `SecondaryContainer` /
+`OnSecondaryContainer` selected roles, `OutlineVariant` unselected border, and
+8dp horizontal gaps. In a narrow viewport, allow horizontal scroll with a 16dp
+fade on the side that has more options. Bring the chosen or keyboard-focused
+filter into view.
 
 ## Tool directory and actions
 
-Workflow, connector, and artifact catalogs use [list rows](#list-rows) in a
-container with 16dp horizontal padding. The leading icon or thumbnail region
+Workflow, connector, and artifact catalog rows and loading placeholders fill
+the pane and use the native [list row](#list-rows) padding. Omit the app bar
+divider above a fixed search header. Inset the search and filter controls by
+16dp so their outer edges align with the leading tile and trailing icon slot.
+Align group headings with the leading tile.
+The leading icon or thumbnail region
 is 40 × 40dp with 12dp corners, a 20dp symbol, and a 12dp gap to the title.
-Use the shared search bar with an 8dp gap to filters. Filter and query updates
+Place the shared search bar 4dp below the toolbar, leave a 4dp layout gap to
+the `FilterChip` strip (12dp visual gap to the 32dp chip container), and start
+the scrolling results immediately below the strip's 48dp touch bounds. A
+leading group heading uses 8dp top padding (16dp visual gap below the chip),
+and subsequent group headings use 12dp top padding. Filter and query updates
 replace results in place. In an empty detail pane, center 14/20sp
 `OnSurfaceVariant` guidance within 16dp padding.
 

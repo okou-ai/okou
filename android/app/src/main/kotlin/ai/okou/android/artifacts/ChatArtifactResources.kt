@@ -36,6 +36,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -355,19 +356,20 @@ internal fun ChatArtifactResources(
             Modifier.fillMaxWidth().weight(1f),
             contentAlignment = Alignment.TopCenter,
         ) {
-            val viewport = (maxHeight - 32.dp).coerceAtLeast(0.dp)
+            val viewport = (maxHeight - 36.dp).coerceAtLeast(0.dp)
             LazyColumn(
                 state = position,
                 modifier =
-                    Modifier.widthIn(max = 768.dp)
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp)
-                        .testTag("chat_resources_list"),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                    Modifier.widthIn(max = 768.dp).fillMaxSize().testTag("chat_resources_list"),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
             ) {
                 if (allResourcesEmpty) {
                     item(key = "chat_resources_empty") {
-                        ContentEmpty(R.string.chat_resources_empty, viewport)
+                        ContentEmpty(
+                            R.string.chat_resources_empty,
+                            viewport,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
                     }
                     return@LazyColumn
                 }
@@ -382,7 +384,7 @@ internal fun ChatArtifactResources(
                     item(key = "resource-read-failure") {
                         ArtifactReadNotice(
                             failure.label(chatResources = true),
-                            Modifier.padding(bottom = 12.dp),
+                            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                         )
                     }
                 }
@@ -390,7 +392,7 @@ internal fun ChatArtifactResources(
                     item {
                         ArtifactReadNotice(
                             R.string.artifact_empty,
-                            Modifier.padding(vertical = 12.dp),
+                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         )
                     }
                 }
@@ -443,7 +445,7 @@ internal fun ChatArtifactResources(
                 }
                 if (external != null && externalTitle != null) {
                     item(key = "origin-heading") {
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(12.dp))
                         ResourceHeading(R.string.chat_resources_origin)
                     }
                     item(key = "origin-external") {
@@ -463,7 +465,7 @@ internal fun ChatArtifactResources(
                     workflowRows.isNotEmpty() || showWorkflowSkeleton || workflows?.failed == true
                 ) {
                     item(key = "workflows-heading") {
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(12.dp))
                         ResourceHeading(R.string.chat_resources_workflows)
                     }
                     items(workflowRows, key = { "workflow:${it.id}" }) { workflow ->
@@ -485,7 +487,7 @@ internal fun ChatArtifactResources(
                         item(key = "workflows-read-failure") {
                             ArtifactReadNotice(
                                 R.string.chat_resources_workflows_load_failed,
-                                Modifier.padding(bottom = 12.dp),
+                                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                             )
                         }
                 }
@@ -496,7 +498,7 @@ internal fun ChatArtifactResources(
                         showRelatedSkeleton
                 ) {
                     item(key = "related-heading") {
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(12.dp))
                         ResourceHeading(R.string.chat_resources_related)
                     }
                     if (forwarded != null) {
@@ -540,7 +542,7 @@ internal fun ChatArtifactResources(
                         item(key = "related-read-failure") {
                             ArtifactReadNotice(
                                 relatedError,
-                                Modifier.padding(bottom = 12.dp),
+                                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                             )
                         }
                 }
@@ -562,9 +564,14 @@ internal fun ChatArtifactResources(
 
 @Composable
 private fun ResourceHeading(@androidx.annotation.StringRes label: Int) {
+    val layoutDirection = LocalLayoutDirection.current
     Text(
         stringResource(label),
-        Modifier.padding(start = 12.dp, bottom = 4.dp).semantics { heading() },
+        Modifier.padding(
+                start = ListItemDefaults.ContentPadding.calculateStartPadding(layoutDirection),
+                end = ListItemDefaults.ContentPadding.calculateEndPadding(layoutDirection),
+            )
+            .semantics { heading() },
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 20.sp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

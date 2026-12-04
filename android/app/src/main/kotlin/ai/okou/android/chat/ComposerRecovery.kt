@@ -22,20 +22,28 @@ data class RecoveryReset(
     val windows: List<String>,
 )
 
-/** One frozen new input and, optionally, the reset that must finish before it. No editable text. */
+/** The reset intent can outlive the process-owned continuation. */
 @Serializable
 data class ComposerRecovery(
     val selection: RecoverySelection,
-    val send: SendRequestVariant1,
+    val send: SendRequestVariant1? = null,
     val reset: RecoveryReset? = null,
     val outcome: ResetSubscriptionResultOutcome? = null,
     val submitted: Boolean = false,
 )
 
+internal fun ComposerRecovery.forJournal(): ComposerRecovery? =
+    when {
+        submitted -> this
+        reset == null -> null
+        send == null -> this
+        else -> copy(send = null)
+    }
+
 internal fun newRecoveryReset(data: FailureRecoveryData) =
     RecoveryReset(checkNotNull(data.resetAccount).id, UUID.randomUUID().toString(), data.resetTimes)
 
-internal fun newRecovery(data: FailureRecoveryData, reset: Boolean): ComposerRecovery {
+internal fun newContinuation(data: FailureRecoveryData): SendRequestVariant1 {
     val selected = data.selection
     val fast =
         selected.priority &&
@@ -62,22 +70,18 @@ internal fun newRecovery(data: FailureRecoveryData, reset: Boolean): ComposerRec
                 )
             }
         }
-    return ComposerRecovery(
-        selected,
-        SendRequestVariant1(
-            threadId = selected.threadId,
-            prompt = "continue",
-            clientEventId = UUID.randomUUID().toString(),
-            chatThreadSortEventId = UUID.randomUUID().toString(),
-            hasTextContent = true,
-            userMessage = SendRequestVariant1UserMessage(CanonicalInteger1, parts),
-            runOptions =
-                if (fast)
-                    SendRequestVariant1RunOptions(
-                        codexServiceTier = SendRequestVariant1RunOptionsCodexServiceTier.FAST,
-                    )
-                else null,
-        ),
-        if (reset) newRecoveryReset(data) else null,
+    return SendRequestVariant1(
+        threadId = selected.threadId,
+        prompt = "continue",
+        clientEventId = UUID.randomUUID().toString(),
+        chatThreadSortEventId = UUID.randomUUID().toString(),
+        hasTextContent = true,
+        userMessage = SendRequestVariant1UserMessage(CanonicalInteger1, parts),
+        runOptions =
+            if (fast)
+                SendRequestVariant1RunOptions(
+                    codexServiceTier = SendRequestVariant1RunOptionsCodexServiceTier.FAST,
+                )
+            else null,
     )
 }
