@@ -213,6 +213,9 @@ pub mod runners {
 
     /// Runner and guest filesystem path constants shared across Rust and TypeScript.
     pub mod paths {
+        /// Canonical member Memory mount for this Guest framework.
+        pub const CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH: &str = "/home/user/.gemini/memory";
+
         /// Canonical directory for Okou-managed Antigravity Skills inside runner guests.
         pub const CANONICAL_ANTIGRAVITY_SKILLS_DIR: &str = "/home/user/.gemini/skills";
 

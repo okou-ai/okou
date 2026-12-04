@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
-import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../../lib/model-provider-firewalls";
-import { runnersSteerContract } from "@okouai/api-contracts/contracts/runners";
+import {
+  CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+  runnersSteerContract,
+} from "@okouai/api-contracts/contracts/runners";
 import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
+import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../../lib/model-provider-firewalls";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -173,11 +176,16 @@ describe("Antigravity execution", () => {
           prompt: "say hello from Gemini",
           runOptions: { reasoningEffort: "high" },
         });
-        const { execution } = await fixture.runExecution(run.runId);
+        const { execution, sandboxHeaders } = await fixture.runExecution(
+          run.runId,
+        );
         owner.rememberExecution(run.runId, execution.sandboxToken);
 
         expect(execution.cliAgentType).toBe("antigravity");
         expect(execution.piModelConfig).toBeUndefined();
+        expect(execution.appendSystemPrompt).toContain(
+          CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+        );
         const environment = executionEnvironment(execution);
         expect(environment).toMatchObject({
           OKOU_ANTIGRAVITY_MODEL: "gemini-4-neon",
@@ -220,6 +228,34 @@ describe("Antigravity execution", () => {
           client_id: "agy-client.example",
           client_secret: "agy-client-secret",
         });
+
+        const memory = execution.startupInputs.memory;
+        if (!memory) {
+          throw new Error("Expected member Memory for Antigravity Run");
+        }
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: run.runId,
+            exitCode: 0,
+            completion: {
+              cliAgentType: "antigravity",
+              cliAgentSessionId: `antigravity-memory-${run.runId}`,
+              cliAgentSessionHistoryDisposition: "native_only",
+              storageOutputs: [
+                {
+                  name: "memory",
+                  mountPath: CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+                  version: memory.versionId,
+                  ...(memory.missingRootPolicy === undefined
+                    ? {}
+                    : { missingRootPolicy: memory.missingRootPolicy }),
+                },
+              ],
+            },
+          },
+          sandboxHeaders,
+          [200],
+        );
       });
     },
   );
