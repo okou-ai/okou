@@ -15,9 +15,10 @@ from mitmproxy.proxy.layers.http._events import (
     RequestEndOfMessage,
     RequestHeaders,
     ResponseData,
+    ResponseEndOfMessage,
     ResponseHeaders,
 )
-from mitmproxy.proxy.layers.http._hooks import HttpResponseHook
+from mitmproxy.proxy.layers.http._hooks import HttpErrorHook, HttpResponseHook
 from mitmproxy.proxy.layers.http._http1 import Http1Client
 from mitmproxy.proxy.server import ConnectionHandler, ConnectionIO
 from mitmproxy.test import taddons
@@ -47,6 +48,7 @@ class _Http1ResponsePeers(layer.Layer):
     def __init__(self, context: Context, stream: HttpStream) -> None:
         super().__init__(context)
         self.stream = stream
+        self.response_ended = False
         self.http1 = Http1Client(context.fork())
         list(self.http1.handle_event(events.Start()))
         assert stream.flow is not None
@@ -59,6 +61,8 @@ class _Http1ResponsePeers(layer.Layer):
             return
         for command in self.http1.handle_event(event):
             if isinstance(command, ReceiveHttp):
+                if isinstance(command.event, ResponseEndOfMessage):
+                    self.response_ended = True
                 if not isinstance(command.event, ResponseHeaders):
                     yield from self._stream_event(command.event)
             else:
@@ -76,7 +80,15 @@ class _Http1ResponsePeers(layer.Layer):
 @pytest.mark.parametrize("response_kind", ["x", "model-json", "model-sse"])
 @pytest.mark.parametrize(
     "terminal",
-    ["keep-alive", "request-close", "response-close", "http2-downgrade", "external-cancel"],
+    [
+        "keep-alive",
+        "request-close",
+        "response-close",
+        "http2-downgrade",
+        "external-cancel",
+        "external-cancel-chunked",
+        "external-cancel-truncated",
+    ],
 )
 async def test_http1_close_preserves_inspection_and_external_cancellation(
     real_flow, tmp_path, sync_usage_executor, usage_webhook_api, response_kind, terminal
@@ -129,18 +141,33 @@ async def _exercise_http1_response(
     flow.request.headers.pop("connection", None)
     if terminal == "request-close":
         flow.request.headers["connection"] = "close"
+    truncated = terminal == "external-cancel-truncated"
+    chunked = terminal == "external-cancel-chunked"
+    external_cancel = terminal.startswith("external-cancel")
+    delivered_body = body[:-1] if truncated else body
+    framing = b"Content-Length: " + str(len(body)).encode() + b"\r\n"
+    payload = delivered_body
+    if chunked:
+        # Queue one more body event in front of EOM while the first is paused.
+        framing = b"Transfer-Encoding: chunked\r\n"
+        payload = (
+            b"".join(
+                f"{len(chunk):x}\r\n".encode() + chunk + b"\r\n"
+                for chunk in (body[:-32], body[-32:])
+            )
+            + b"0\r\n\r\n"
+        )
     close_response = terminal in {"response-close", "external-cancel"}
     if close_response:
         flow.response.headers["connection"] = "close"
     wire = (
         b"HTTP/1.1 200 OK\r\nContent-Type: "
         + flow.response.headers["content-type"].encode()
-        + b"\r\nContent-Length: "
-        + str(len(body)).encode()
         + b"\r\n"
+        + framing
         + (b"Connection: close\r\n" if close_response else b"")
         + b"\r\n"
-        + body
+        + payload
     )
     assert len(wire) < 65_535
 
@@ -167,7 +194,7 @@ async def _exercise_http1_response(
 
     async def client(reader, writer):
         try:
-            client_body.set_result(await reader.readexactly(len(body)))
+            client_body.set_result(await reader.readexactly(len(delivered_body)))
         except asyncio.IncompleteReadError as error:
             client_body.set_exception(error)
         finally:
@@ -206,10 +233,10 @@ async def _exercise_http1_response(
             async def handle_hook(self, hook):
                 if isinstance(hook, mitmproxy_compat.ResponseInspectionHook):
                     hook_started.set()
-                    if terminal == "external-cancel":
+                    if external_cancel:
                         await release_hook.wait()
                 await addon_context.master.addons.invoke_addon(mitm_addon, hook)
-                if isinstance(hook, HttpResponseHook):
+                if isinstance(hook, (HttpErrorHook, HttpResponseHook)):
                     terminal_done.set()
 
             async def hook_task(self, hook):
@@ -219,7 +246,8 @@ async def _exercise_http1_response(
                 await super().hook_task(hook)
 
         handler = Handler(context)
-        handler.layer = _Http1ResponsePeers(context, stream)
+        peers = _Http1ResponsePeers(context, stream)
+        handler.layer = peers
         async with (
             await asyncio.start_server(provider, "127.0.0.1", 0) as upstream,
             await asyncio.start_server(client, "127.0.0.1", 0) as downstream,
@@ -241,10 +269,11 @@ async def _exercise_http1_response(
             reader_task = asyncio.create_task(handler.handle_connection(context.server))
             server_io.handler = reader_task
             try:
-                if terminal == "external-cancel":
+                if external_cancel:
                     await asyncio.wait_for(hook_started.wait(), timeout=5)
-                    # This close comes from another task, outside the reader's
-                    # context. It must interrupt held parsing immediately.
+                    # The response frame is already complete only when the
+                    # native HTTP/1 layer emitted end-of-message.
+                    assert peers.response_ended == (not truncated)
                     handler.close_connection(context.server, False)
                 if terminal != "keep-alive":
                     with pytest.raises(asyncio.CancelledError, match="closed by command"):
@@ -254,7 +283,9 @@ async def _exercise_http1_response(
                     assert closed_connections == [context.server]
                 release_hook.set()
                 await asyncio.wait_for(terminal_done.wait(), timeout=5)
-                assert await asyncio.wait_for(asyncio.shield(client_body), timeout=5) == body
+                assert (
+                    await asyncio.wait_for(asyncio.shield(client_body), timeout=5) == delivered_body
+                )
                 usage.flush_usage_events(trigger="test")
             finally:
                 release_hook.set()
@@ -275,20 +306,15 @@ async def _exercise_http1_response(
                     if not task.cancelled():
                         task.result()
 
-    interrupted = terminal == "external-cancel"
-    quantities = {event["category"]: event["quantity"] for event in webhook.usage_events()}
+    interrupted = truncated
+    usage_events = webhook.usage_events()
+    quantities = {event["category"]: event["quantity"] for event in usage_events}
+    assert len(quantities) == len(usage_events)
     if response_kind == "x":
         assert quantities == (
-            {"posts.read": 100}
-            if interrupted
-            else {"posts.read": 100 if large else 1, "user.read": 3}
+            {} if interrupted else {"posts.read": 100 if large else 1, "user.read": 3}
         )
-        if interrupted:
-            assert webhook.usage_events()[0]["remainder"] == [
-                {"reason": "parse_fallback", "quantity": 100}
-            ]
-        else:
-            assert all(not event["remainder"] for event in webhook.usage_events())
+        assert all(not event["remainder"] for event in usage_events)
     elif response_kind == "model-json":
         assert quantities == ({} if interrupted else {"tokens.input": 50, "tokens.output": 200})
     else:

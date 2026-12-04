@@ -128,6 +128,11 @@ out-of-lock hook join. Half-closes and closes from other tasks or for other
 connections keep native behavior. If external cancellation interrupts the join,
 the intent is discarded: native teardown already owns connection closure, and a
 second cancellation must not interrupt its `ConnectionClosed` delivery.
+On reader cancellation, the bridge checks the paused HTTP stream's native
+event queue. An end-of-message queued before a protocol error allows its
+existing inspection hook to finish and resume the terminal response after
+transport teardown. A stream without that evidence abandons pending
+inspection. The check runs only during reader teardown.
 
 Response/error completion joins the same pending owner before finalization and
 cleanup. Cancellation or abandonment closes retained iterators and publishes

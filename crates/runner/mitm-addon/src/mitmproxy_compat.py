@@ -17,7 +17,12 @@ from mitmproxy.connection import Connection
 from mitmproxy.proxy import commands, events, layer
 from mitmproxy.proxy.layers import websocket
 from mitmproxy.proxy.layers.http import HttpStream, SendHttp
-from mitmproxy.proxy.layers.http._events import RequestHeaders
+from mitmproxy.proxy.layers.http._events import (
+    RequestHeaders,
+    RequestProtocolError,
+    ResponseEndOfMessage,
+    ResponseProtocolError,
+)
 from mitmproxy.proxy.layers.http._hooks import HttpRequestHeadersHook
 from mitmproxy.proxy.server import ConnectionHandler
 
@@ -50,12 +55,22 @@ class ResponseInspectionHook(commands.StartHook):
     """Pause one HTTP stream until its current wire callback is inspected."""
 
     name = "responseinspection"
-    flow: http.HTTPFlow
+    stream: HttpStream = field(repr=False)
     completed: asyncio.Future[None] | None = field(default=None, repr=False)
     resumed: bool = False
 
     def args(self) -> list[http.HTTPFlow]:
-        return [self.flow]
+        return [self.stream.flow]
+
+    def has_received_response_end(self) -> bool:
+        # The native layer queues the protocol's EOM behind this blocking hook.
+        # Inspect that order only during reader teardown.
+        for event in self.stream._paused_event_queue:
+            if isinstance(event, (RequestProtocolError, ResponseProtocolError)):
+                return False
+            if isinstance(event, ResponseEndOfMessage):
+                return True
+        return False
 
 
 @dataclass
@@ -81,7 +96,15 @@ def _abandon_inspection(checkpoint: _InspectionHook) -> None:
         checkpoint.abandoned = True
         websocket_inspection.release(checkpoint.flow)
     else:
-        response_streaming.abandon_response_inspection(checkpoint.flow)
+        response_streaming.abandon_response_inspection(checkpoint.stream.flow)
+
+
+def _abandon_incomplete_reader_inspection(checkpoint: _InspectionHook) -> None:
+    if isinstance(checkpoint, ResponseInspectionHook) and checkpoint.has_received_response_end():
+        # Mitmproxy owns the shielded hook and can resume the queued EOM even
+        # after the connection reader has finished its native teardown.
+        return
+    _abandon_inspection(checkpoint)
 
 
 @dataclass
@@ -213,7 +236,7 @@ def _install_response_inspection_bridge() -> None:
     ) -> layer.CommandGenerator[None]:
         for command in current_stream(self, event):
             if response_streaming.has_pending_response_inspection(self.flow):
-                checkpoint = ResponseInspectionHook(self.flow)
+                checkpoint = ResponseInspectionHook(self)
                 register_checkpoint(checkpoint)
                 try:
                     yield checkpoint
@@ -276,14 +299,21 @@ def _install_response_inspection_bridge() -> None:
         else:
             await join_checkpoints(checkpoints)
 
-    async def join_checkpoints(checkpoints: list[_InspectionHook]) -> None:
+    async def join_checkpoints(
+        checkpoints: list[_InspectionHook], *, reader_owned: bool = False
+    ) -> None:
         try:
             for checkpoint in checkpoints:
                 if checkpoint.completed is not None:
                     await asyncio.shield(checkpoint.completed)
-        except BaseException:
+        except BaseException as error:
+            abandon = (
+                _abandon_incomplete_reader_inspection
+                if reader_owned and isinstance(error, asyncio.CancelledError)
+                else _abandon_inspection
+            )
             for checkpoint in checkpoints:
-                _abandon_inspection(checkpoint)
+                abandon(checkpoint)
             raise
 
     async def handle_connection(self: ConnectionHandler, connection: Connection) -> None:
@@ -296,7 +326,7 @@ def _install_response_inspection_bridge() -> None:
                 _READER_INSPECTION.reset(token)
                 reader.closed = True
                 for checkpoint in reader.pending:
-                    _abandon_inspection(checkpoint)
+                    _abandon_incomplete_reader_inspection(checkpoint)
 
     def close_connection(
         self: ConnectionHandler, connection: Connection, half_close: bool = False
@@ -337,7 +367,7 @@ def _install_response_inspection_bridge() -> None:
                         checkpoints.append(active)
                     if not checkpoints:
                         break
-                    await join_checkpoints(checkpoints)
+                    await join_checkpoints(checkpoints, reader_owned=True)
             except BaseException:
                 # External cancellation already owns native teardown. A second
                 # cancel here would interrupt its ConnectionClosed delivery.
