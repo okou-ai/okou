@@ -34,6 +34,8 @@ const CONNECTION_ATTEMPT_FAILED_COUNT_ATTRIBUTE =
 const CONNECTION_ATTEMPT_TIMEOUT_COUNT_ATTRIBUTE =
   "vm0.db.connection.attempt_timeout_count";
 const CONNECTION_ADDRESS_FAMILY_ATTRIBUTE = "vm0.db.connection.address_family";
+const RESULT_COMMAND_ATTRIBUTE = "vm0.db.result.command";
+const RESULT_ROW_COUNT_ATTRIBUTE = "vm0.db.result.row_count";
 
 const scopedRuntimePoolQuerySpan = singleton(() => {
   return new AsyncLocalStorage<RequestQuerySpan>();
@@ -208,6 +210,27 @@ function extractSql(args: AnyArgs): string {
   return "pg.query";
 }
 
+/**
+ * pg's rowCount is the number of rows affected by INSERT, UPDATE, DELETE and
+ * MERGE, or returned by SELECT. It describes only the top-level command: rows
+ * changed inside a data-modifying CTE are not included.
+ */
+function queryResultAttributes(
+  result: unknown,
+): Record<string, string | number> {
+  const attributes: Record<string, string | number> = {};
+  if (typeof result !== "object" || result === null) {
+    return attributes;
+  }
+  if ("command" in result && typeof result.command === "string") {
+    attributes[RESULT_COMMAND_ATTRIBUTE] = result.command;
+  }
+  if ("rowCount" in result && typeof result.rowCount === "number") {
+    attributes[RESULT_ROW_COUNT_ATTRIBUTE] = result.rowCount;
+  }
+  return attributes;
+}
+
 function acquisitionPath(pool: Pool): PoolAcquirePath {
   // With no idle client, pg-pool either starts a connection immediately or
   // queues solely based on whether the pool is full. This can leapfrog older
@@ -286,13 +309,15 @@ function instrumentQuery(
       // an unrelated Node SDK provider. Callback-style pool internals above
       // remain untraced so each query is counted only once.
       return runtime
-        .traceQuery(spanName, sql, (span) => {
+        .traceQuery(spanName, sql, async (span) => {
           const execute = (): Promise<unknown> => {
             return Reflect.apply(original, target, args) as Promise<unknown>;
           };
-          return markPoolQuery
+          const result = await (markPoolQuery
             ? scopedRuntimePoolQuerySpan().run(span, execute)
-            : execute();
+            : execute());
+          span.setAttributes(queryResultAttributes(result));
+          return result;
         })
         .finally(recordExecution);
     }
@@ -331,6 +356,7 @@ function instrumentQuery(
         return query
           .then(
             (result) => {
+              span.setAttributes(queryResultAttributes(result));
               span.setStatus({ code: SpanStatusCode.OK });
               return result;
             },
