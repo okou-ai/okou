@@ -26,21 +26,6 @@ function client() {
 }
 
 describe("/api/feature-switches", () => {
-  it("advertises workspace-bound redemption to already-open gift pages", async () => {
-    createRouteMocks(context).clerk.session(
-      `user_${randomUUID()}`,
-      `org_${randomUUID()}`,
-      "org:admin",
-    );
-    const response = await accept(
-      client().get({ headers: { authorization: "Bearer clerk-session" } }),
-      [200],
-    );
-    expect(response.body.effectiveSwitches).toMatchObject({
-      giftRedemptionPage: true,
-    });
-  });
-
   it("signals custom domain availability to installed CLI builds", async () => {
     const clerk = createRouteMocks(context).clerk;
     const headers = { authorization: "Bearer clerk-session" };
@@ -401,7 +386,6 @@ describe("/api/feature-switches", () => {
       expect(Object.keys(updated.body.effectiveSwitches).sort()).toStrictEqual(
         [
           ...Object.values(FeatureSwitchKey),
-          "giftRedemptionPage",
           "hostedSiteCustomDomains",
           "batchConnectorPermissions",
           "memberConnectorAccountAccess",
