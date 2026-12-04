@@ -6006,6 +6006,7 @@ async fn wait_for_balloon_near_target_logs_summary_without_timeout() {
         "balloon inflated within tolerance, proceeding to pause",
     );
     assert_eq!(event.level, Level::INFO);
+    assert!(!event.fields.contains_key("reason"));
     assert_event_field(event, "actual", "3033");
     assert_event_field(event, "target", "3072");
     assert_event_field(event, "deficit_mib", "39");
