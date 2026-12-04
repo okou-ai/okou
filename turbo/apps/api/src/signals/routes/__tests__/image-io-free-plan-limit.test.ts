@@ -32,8 +32,7 @@ const mocks = createRouteMocks(context);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const GENERATE_PATH = "/api/image-io/generate";
-const FAL_GPT_IMAGE_1_URL =
-  "https://queue.fal.run/fal-ai/gpt-image-1/text-to-image";
+const FAL_GPT_IMAGE_2_URL = "https://queue.fal.run/openai/gpt-image-2";
 const FAL_GPT_MEDIA_URL = "https://fal.media/files/test/free-plan-image.webp";
 const IMAGE_REQUEST = JSON.stringify({
   prompt: "a small robot painting a sunflower",
@@ -72,7 +71,7 @@ function authHeaders() {
 function serveFalImages(): string[] {
   const requestUrls: string[] = [];
   server.use(
-    http.post(FAL_GPT_IMAGE_1_URL, ({ request }) => {
+    http.post(FAL_GPT_IMAGE_2_URL, ({ request }) => {
       requestUrls.push(request.url);
       const requestId = `free-plan-image-${requestUrls.length}`;
       return HttpResponse.json({
@@ -152,7 +151,7 @@ describe("free-plan built-in image limits", () => {
   });
 
   it("allows four images per free-plan Run and does not count failed images", async () => {
-    const fixture = await createImageRun(context, "gpt-image-1", 10_000);
+    const fixture = await createImageRun(context, "gpt-image-2", 10_000);
     await fixture.run(async () => {
       await cancelPlan(fixture, fixture.subscriptionId);
       mockClerkUsers(context, [{ id: fixture.userId, createdAt: now() }]);
@@ -212,7 +211,7 @@ describe("free-plan built-in image limits", () => {
           body: {
             selectedModel: null,
             serviceTier: null,
-            selectedImageModel: "gpt-image-1",
+            selectedImageModel: "gpt-image-2",
           },
         }),
         [200],
@@ -250,7 +249,7 @@ describe("free-plan built-in image limits", () => {
   });
 
   it("does not limit a paid workspace and clears the free-plan count it replaces", async () => {
-    const fixture = await createImageRun(context, "gpt-image-1", 10_000);
+    const fixture = await createImageRun(context, "gpt-image-2", 10_000);
     await fixture.run(async () => {
       const registeredAt = now();
       await enableFreeImageLimit(fixture);

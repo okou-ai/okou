@@ -109,7 +109,7 @@ function mockProvider() {
   return requests;
 }
 
-async function activeImage(model = "gpt-image-1", credits = 1000) {
+async function activeImage(model = "gpt-image-2", credits = 1000) {
   mockEnv("FAL_KEY", "image-fixture-fal-key");
   mockEnv("OPENAI_API_KEY", "image-fixture-openai-key");
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.test");
@@ -430,7 +430,7 @@ test(
         body: {
           selectedModel: "claude-fable-5-1",
           serviceTier: null,
-          selectedImageModel: "gpt-image-1",
+          selectedImageModel: "gpt-image-2",
         },
       }),
       [200],
@@ -441,10 +441,7 @@ test(
       image.requests.map(({ path }) => {
         return path;
       }),
-    ).toStrictEqual([
-      "/fal-ai/flux-pro/v1.1",
-      "/fal-ai/gpt-image-1/text-to-image",
-    ]);
+    ).toStrictEqual(["/fal-ai/flux-pro/v1.1", "/openai/gpt-image-2"]);
     await image.settle(fromRun.body.generationId, successfulImage());
     await image.settle(fromMember.body.generationId, successfulImage());
   },
@@ -467,11 +464,11 @@ test(
     ).resolves.toMatchObject({
       status: "completed",
       result: {
-        creditsCharged: 42,
+        creditsCharged: 53,
         billingCategory: "output_image.medium.standard",
       },
     });
-    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 42);
+    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 53);
     await expect(runs.readRun(image.actor, image.runId)).resolves.toMatchObject(
       {
         status: "cancelled",
@@ -484,7 +481,7 @@ test(
   "image-io-generate-010 admits three pending images and rejects a fourth before it reaches Fal",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const image = await activeImage("gpt-image-1", 10_000);
+    const image = await activeImage("gpt-image-2", 10_000);
     await accept(image.submit(), [202]);
     await accept(image.submit(), [202]);
     await accept(image.submit(), [202]);
@@ -495,11 +492,10 @@ test(
           authorization: "Key image-fixture-fal-key",
           body: expect.objectContaining({
             prompt,
-            image_size: "1024x1024",
+            image_size: { width: 1024, height: 1024 },
             num_images: 1,
             output_format: "png",
             quality: "medium",
-            background: "auto",
             openai_api_key: "image-fixture-openai-key",
           }),
         });
@@ -513,7 +509,7 @@ test(
   "image-io-generate-012 reclaims one image slot on completion and keeps it occupied on callback replay",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const image = await activeImage("gpt-image-1", 10_000);
+    const image = await activeImage("gpt-image-2", 10_000);
     const first = await accept(image.submit({ outputFormat: "webp" }), [202]);
     await accept(image.submit(), [202]);
     await accept(image.submit(), [202]);
@@ -524,16 +520,16 @@ test(
     await image.settle(id, completion);
     await expect(readGeneration(image, id)).resolves.toMatchObject({
       status: "completed",
-      result: { creditsCharged: 42, contentType: "image/webp" },
+      result: { creditsCharged: 53, contentType: "image/webp" },
     });
-    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 42);
+    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 53);
 
     const replacement = await accept(image.submit(), [202]);
     expect(replacement.body.generationId).not.toBe(id);
     await image.settle(id, completion);
     await expectImageSlotsFull(image);
     expect(image.requests).toHaveLength(4);
-    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 42);
+    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 53);
   },
 );
 
@@ -541,7 +537,7 @@ test(
   "image-io-generate-013 publishes and bills a private WebP once after repeated provider callbacks",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const image = await activeImage("gpt-image-1", 10_000);
+    const image = await activeImage("gpt-image-2", 10_000);
     const { body } = await accept(
       image.submit({
         quality: "auto",
@@ -561,12 +557,12 @@ test(
       result: {
         contentType: "image/webp",
         size: imageBytes.length,
-        creditsCharged: 42,
-        model: "gpt-image-1",
+        creditsCharged: 53,
+        model: "gpt-image-2",
         provider: "fal",
         privateArtifacts: true,
         quality: "auto",
-        background: "opaque",
+        background: "auto",
         outputFormat: "webp",
         url: expect.stringMatching(/\/artifacts\//u),
       },
@@ -577,10 +573,10 @@ test(
     expect(artifactWrites()).toStrictEqual([
       expect.objectContaining({ ContentType: "image/webp", Body: imageBytes }),
     ]);
-    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 42);
+    await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 53);
     await expect(usageRecord(image)).resolves.toMatchObject({
-      totalCredits: 42,
-      rows: [expect.objectContaining({ credits: 42 })],
+      totalCredits: 53,
+      rows: [expect.objectContaining({ credits: 53 })],
     });
     await expect(runs.readRun(image.actor, image.runId)).resolves.toMatchObject(
       {

@@ -176,7 +176,7 @@ async function fundOneMillionCredits(
 test("billing-usage-media.bdd-005 (1/2) gates zero-credit image generation and rejects unsupported size, background, compression, and seed options", async () => {
   configureImageProviderMocks();
   const admin = await onboardFreeAdmin();
-  await selectImageModel(admin, "gpt-image-1");
+  await selectImageModel(admin, "gpt-image-2");
 
   signIn(admin);
   const insufficient = await accept(
@@ -191,14 +191,12 @@ test("billing-usage-media.bdd-005 (1/2) gates zero-credit image generation and r
   const badSize = await accept(
     imageIoGenerate.postPrivate({
       headers: AUTH_HEADERS,
-      body: { prompt: "A clear morning sky", size: "42x42" },
+      body: { prompt: "A clear morning sky", size: "5000x5000" },
     }),
     [400],
   );
   expect(badSize.body.error.message).toContain("Unsupported image size");
 
-  await selectImageModel(admin, "gpt-image-2");
-  signIn(admin);
   const badBackground = await accept(
     imageIoGenerate.postPrivate({
       headers: AUTH_HEADERS,
@@ -210,8 +208,6 @@ test("billing-usage-media.bdd-005 (1/2) gates zero-credit image generation and r
     "gpt-image-2 does not support transparent backgrounds",
   );
 
-  await selectImageModel(admin, "gpt-image-1");
-  signIn(admin);
   const badCompression = await accept(
     imageIoGenerate.postPrivate({
       headers: AUTH_HEADERS,
@@ -235,14 +231,14 @@ test("billing-usage-media.bdd-005 (1/2) gates zero-credit image generation and r
     [400],
   );
   expect(badSeed.body.error.message).toContain(
-    "seed is not supported for gpt-image-1",
+    "seed is not supported for gpt-image-2",
   );
 });
 
 test("billing-usage-media.bdd-005 (2/2) rejects unsupported safety, enhance, mask, and fidelity options and reports 404/zero usage", async () => {
   configureImageProviderMocks();
   const admin = await onboardFreeAdmin();
-  await selectImageModel(admin, "gpt-image-1");
+  await selectImageModel(admin, "gpt-image-2");
 
   signIn(admin);
   const badSafety = await accept(
@@ -253,7 +249,7 @@ test("billing-usage-media.bdd-005 (2/2) rejects unsupported safety, enhance, mas
     [400],
   );
   expect(badSafety.body.error.message).toContain(
-    "safetyTolerance is not supported for gpt-image-1",
+    "safetyTolerance is not supported for gpt-image-2",
   );
 
   const badEnhance = await accept(
@@ -264,7 +260,7 @@ test("billing-usage-media.bdd-005 (2/2) rejects unsupported safety, enhance, mas
     [400],
   );
   expect(badEnhance.body.error.message).toContain(
-    "enhancePrompt is not supported for gpt-image-1",
+    "enhancePrompt is not supported for gpt-image-2",
   );
 
   const badMask = await accept(
@@ -476,14 +472,14 @@ test("billing-usage-media.bdd-004 (1/2) queues a funded image generation and rep
       const requestId = `fal_req_${randomUUID()}`;
       return HttpResponse.json({
         request_id: requestId,
-        status_url: `https://queue.fal.run/fal-ai/gpt-image-1/requests/${requestId}/status`,
-        response_url: `https://queue.fal.run/fal-ai/gpt-image-1/requests/${requestId}`,
+        status_url: `https://queue.fal.run/openai/gpt-image-2/requests/${requestId}/status`,
+        response_url: `https://queue.fal.run/openai/gpt-image-2/requests/${requestId}`,
       });
     }),
   );
 
   await expect(readCredits(admin)).resolves.toBe(1_000_000);
-  await selectImageModel(admin, "gpt-image-1");
+  await selectImageModel(admin, "gpt-image-2");
 
   signIn(admin);
   const queued = await accept(
@@ -529,8 +525,8 @@ test("billing-usage-media.bdd-004 (2/2) completes the queued image generation vi
       const requestId = `fal_req_${randomUUID()}`;
       return HttpResponse.json({
         request_id: requestId,
-        status_url: `https://queue.fal.run/fal-ai/gpt-image-1/requests/${requestId}/status`,
-        response_url: `https://queue.fal.run/fal-ai/gpt-image-1/requests/${requestId}`,
+        status_url: `https://queue.fal.run/openai/gpt-image-2/requests/${requestId}/status`,
+        response_url: `https://queue.fal.run/openai/gpt-image-2/requests/${requestId}`,
       });
     }),
     http.get(generatedImageUrl, () => {
@@ -541,7 +537,7 @@ test("billing-usage-media.bdd-004 (2/2) completes the queued image generation vi
     }),
   );
 
-  await selectImageModel(admin, "gpt-image-1");
+  await selectImageModel(admin, "gpt-image-2");
   signIn(admin);
   const queued = await accept(
     imageIoGenerate.postPrivate({

@@ -370,7 +370,7 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("image-io-generate-002 rejects empty prompts before provider generation", async () => {
-    const admin = await setupAdmin({ credits: 10_000, model: "gpt-image-1" });
+    const admin = await setupAdmin({ credits: 10_000, model: "gpt-image-2" });
 
     const response = await accept(
       generateClient(admin).post({
@@ -455,7 +455,7 @@ describe("POST /api/image-io/generate", () => {
   );
 
   it("image-io-generate-007 returns 402 when the org has no spendable credits", async () => {
-    const admin = await setupAdmin({ credits: 0, model: "gpt-image-1" });
+    const admin = await setupAdmin({ credits: 0, model: "gpt-image-2" });
 
     const response = await accept(
       generateClient(admin).post({
@@ -476,10 +476,10 @@ describe("POST /api/image-io/generate", () => {
 
   it("image-io-generate-064 does not complete a job after the status route times it out", async () => {
     mockNow(new Date("2026-05-15T12:00:00Z"));
-    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-1" });
+    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-2" });
     const storage = installStorageTracker();
     const fal = installFalSuccessFixture({
-      endpointPath: "fal-ai/gpt-image-1/text-to-image",
+      endpointPath: "openai/gpt-image-2",
       imageUrl: "https://fal.media/late-image.webp",
       contentType: "image/webp",
     });
@@ -496,11 +496,10 @@ describe("POST /api/image-io/generate", () => {
     expect(fal.requests[0]?.authorization).toBe(`Key ${FAL_KEY}`);
     expect(fal.requests[0]?.body).toStrictEqual({
       prompt: "a late image",
-      image_size: "1024x1024",
+      image_size: { width: 1024, height: 1024 },
       num_images: 1,
       output_format: "png",
       quality: "medium",
-      background: "auto",
       openai_api_key: OPENAI_KEY,
     });
 
@@ -547,14 +546,14 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("image-io-generate-048 maps Fal failure evidence for status outside the provider fallback set through status and realtime", async () => {
-    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-1" });
+    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-2" });
     const storage = installStorageTracker();
     const privatePrompt = "confidential-board-deck-prompt-94821";
     const privateReferenceHost = "private-assets.internal.example";
     const privateReferenceUrl = `https://${privateReferenceHost}/secret/image.png?token=tok_secret_99`;
     const providerRequestId = "fal_req_secret_403_id";
     const fal = installFalSuccessFixture({
-      endpointPath: "fal-ai/gpt-image-1/edit-image",
+      endpointPath: "openai/gpt-image-2/edit",
       imageUrl: "https://fal.media/unused-403.png",
       contentType: "image/png",
       requestId: providerRequestId,
@@ -1450,12 +1449,12 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("image-io-generate-079 records a failed job when fal image generation fails", async () => {
-    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-1" });
+    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-2" });
     const storage = installStorageTracker();
     const captured: CapturedFalRequest[] = [];
     server.use(
       http.post(
-        "https://queue.fal.run/fal-ai/gpt-image-1/text-to-image",
+        "https://queue.fal.run/openai/gpt-image-2",
         async ({ request }) => {
           const parsedUrl = new URL(request.url);
           captured.push({
@@ -1488,11 +1487,10 @@ describe("POST /api/image-io/generate", () => {
     expect(captured[0]?.authorization).toBe(`Key ${FAL_KEY}`);
     expect(captured[0]?.body).toStrictEqual({
       prompt: "a cat",
-      image_size: "1024x1024",
+      image_size: { width: 1024, height: 1024 },
       num_images: 1,
       output_format: "png",
       quality: "medium",
-      background: "auto",
       openai_api_key: OPENAI_KEY,
     });
 
@@ -1532,9 +1530,9 @@ describe("POST /api/image-io/generate", () => {
 describe("GET /api/built-in-generations/:generationId", () => {
   it("built-in-generation-001 times out an image accepted 16 minutes ago when its status is read", async () => {
     mockNow(new Date("2026-05-15T12:00:00Z"));
-    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-1" });
+    const admin = await setupAdmin({ credits: 1000, model: "gpt-image-2" });
     const fal = installFalSuccessFixture({
-      endpointPath: "fal-ai/gpt-image-1/text-to-image",
+      endpointPath: "openai/gpt-image-2",
       imageUrl: "https://fal.media/stale-image.png",
       contentType: "image/png",
     });

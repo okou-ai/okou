@@ -9,7 +9,6 @@ internal const val defaultImageToolModel = "gpt-image-2"
 
 internal val imageToolOptions =
     listOf(
-        ImageToolOption("gpt-image-1", "GPT Image 1", "\$\$"),
         ImageToolOption("gpt-image-2", "GPT Image 2", "\$\$\$"),
         ImageToolOption("gpt-image-2.5-flare", "GPT Image 2.5 Flare", "\$\$\$"),
         ImageToolOption("gpt-image-2.5-sunburst", "GPT Image 2.5 Sunburst", "\$\$\$"),
@@ -23,4 +22,4 @@ internal val imageToolOptions =
         ImageToolOption("fal-ai/bytedance/seedream/v4/text-to-image", "Seedream 4", "\$\$"),
     )
 
-internal val publicImageToolOptions = imageToolOptions.take(9)
+internal val publicImageToolOptions = imageToolOptions.take(8)

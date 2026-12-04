@@ -2,7 +2,7 @@ import { object, string, enum as zEnum, type infer as zInfer } from "zod";
 
 import { initContract, authHeadersSchema } from "./base";
 import { apiErrorSchema } from "./errors";
-import { imageModelIdSchema } from "./image-models";
+import { IMAGE_MODEL_IDS, imageModelIdSchema } from "./image-models";
 import { runModelIdSchema } from "./run-model-id";
 import {
   modelSettingsPatchSchema,
@@ -11,6 +11,13 @@ import {
 
 const c = initContract();
 const defaultServiceTierSchema = zEnum(["priority"]).nullable();
+// Installed clients may still send the retired ID. The API clears it on write.
+// Remove after replacement clients are live and enforced floors exclude the
+// old Web, iOS and Android request shapes (okou-ai/okou#44294).
+const imageModelPreferenceInputSchema = zEnum([
+  "gpt-image-1",
+  ...IMAGE_MODEL_IDS,
+]);
 
 export const userModelPreferenceResponseSchema = object({
   selectedModel: runModelIdSchema.nullable(),
@@ -34,7 +41,7 @@ export const updateUserModelPreferenceRequestSchema = object({
    * alone" and null clears it, so a caller that only changes the run model
    * never blanks the image default.
    */
-  selectedImageModel: imageModelIdSchema.nullable().optional(),
+  selectedImageModel: imageModelPreferenceInputSchema.nullable().optional(),
 });
 
 export type UpdateUserModelPreferenceRequest = zInfer<
@@ -42,7 +49,7 @@ export type UpdateUserModelPreferenceRequest = zInfer<
 >;
 
 export const imageModelPreferenceSchema = object({
-  selectedImageModel: imageModelIdSchema.nullable(),
+  selectedImageModel: imageModelPreferenceInputSchema.nullable(),
 }).strict();
 
 export type ImageModelPreference = zInfer<typeof imageModelPreferenceSchema>;

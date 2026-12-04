@@ -134,6 +134,21 @@ class ConversationHistoryModel(
     internal fun checkpoint(threadId: String): HistoryCheckpoint? =
         confirmed?.history?.checkpoint?.takeIf { current(generation) && it.threadId == threadId }
 
+    internal fun cachedFollowup(
+        threadId: String,
+        generation: Long,
+        key: String,
+    ): ConversationFollowupResult? {
+        val state = mutable.value
+        if (
+            !current(generation) ||
+                state.thread?.id != threadId ||
+                state.phase == HistoryPhase.Missing
+        )
+            return null
+        return followups[threadId]?.takeIf { it.key == key }
+    }
+
     private val dirty = mutableMapOf<String, CachedHistory>()
     // Confirmed access loss survives navigation until a successful history read. A new cache
     // commit waits for the workspace-owned eviction of the denied history.

@@ -372,8 +372,10 @@ export const updateUserPreferences$ = command(
 function userModelPreferenceColumns(
   preference: ModelPreferenceWrite,
 ): Partial<typeof orgMembersMetadata.$inferInsert> {
+  const imageModel = preference.selectedImageModel;
+  const selectedImageModel = isImageModelId(imageModel) ? imageModel : null;
   if (!("selectedModel" in preference)) {
-    return { selectedImageModel: preference.selectedImageModel };
+    return { selectedImageModel };
   }
   return {
     // Nullable PR1 intents and canonical Auto both write the explicit selection.
@@ -393,9 +395,7 @@ function userModelPreferenceColumns(
           ),
         }),
     // Absent means "leave it alone"; null clears the image default.
-    ...("selectedImageModel" in preference
-      ? { selectedImageModel: preference.selectedImageModel ?? null }
-      : {}),
+    ...("selectedImageModel" in preference ? { selectedImageModel } : {}),
   };
 }
 
