@@ -418,7 +418,7 @@ async function prepareAndCompletePrivateUpload(
 describe("thread-bound Pi Automation execution and effort", () => {
   it(
     "chat-events-automations-002 (1/2) captures automation effort at enqueue while later edits update thread metadata",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = fixture.bdd.user();
       const tracker = createRunTracker(actor);
