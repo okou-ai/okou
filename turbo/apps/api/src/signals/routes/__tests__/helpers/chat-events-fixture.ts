@@ -95,8 +95,6 @@ type UserMessage = Extract<
   }
 >;
 
-type AssistantMessage = Exclude<ChatEvent, UserMessage>;
-
 export type PromptMessage = Extract<ChatEvent, { eventType: "input.prompt" }>;
 
 type OutputMessage = Extract<ChatEvent, { eventType: "output.message" }>;

@@ -64,7 +64,6 @@ import {
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
-import { createApp } from "../../../../app-factory";
 import { mockOptionalEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
 import { server } from "../../../../mocks/server";
@@ -91,17 +90,6 @@ const customConnectorByIdTestRoutes = Object.freeze([
   ...customConnectorsDeleteRoutes,
   ...customConnectorsGetRoutes,
   ...customConnectorsUpdateRoutes,
-]);
-
-const TEST_APP_ROUTES = Object.freeze([
-  ...builtinConnectorsSlugCallbackRoutes,
-  ...integrationsGithubRoutes,
-  ...connectorAccountRoutes,
-  ...builtinConnectorsExternalCodeRoutes,
-  ...builtinConnectorsOauthDeviceAuthRoutes,
-  ...builtinConnectorsRoutes,
-  ...customConnectorsRoutes,
-  ...featureSwitchesRoutes,
 ]);
 
 interface AuthHeaders {
@@ -1867,12 +1855,6 @@ type AwsTokenRequest = zInfer<typeof awsTokenRequestSchema>;
 interface AwsExternalCodeProviderRecorder {
   setAccountId(accountId: string): void;
   readonly tokenRequests: AwsTokenRequest[];
-}
-
-interface AwsDeferredTokenExchange {
-  readonly tokenRequestStarted: Promise<void>;
-  readonly tokenRequests: AwsTokenRequest[];
-  releaseTokenResponse(): void;
 }
 
 /**

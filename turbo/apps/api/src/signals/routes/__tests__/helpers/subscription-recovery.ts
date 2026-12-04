@@ -6,7 +6,6 @@ import {
   mockClaudeCodeTokenEndpoint,
   mockCodexDeviceAuthProvider,
 } from "./api-bdd-auth-device";
-import { createAuthDeviceSupportApi } from "./api-bdd-auth-device-support";
 
 /** Add through provider authentication; switching uses the same endpoint as Settings and CLI. */
 export async function addRecoverySubscription(

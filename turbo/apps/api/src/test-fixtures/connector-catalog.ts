@@ -1,9 +1,6 @@
 import { getConnectorAuthProviderRegistrationCapabilities } from "@okouai/connectors/auth-providers";
 import { connectorCatalogArtifactSchema } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import {
-  connectorCatalogFirewallConfig,
-  validateConnectorCatalogArtifact,
-} from "@okouai/connectors/connector-catalog/artifacts/relationships";
+import { validateConnectorCatalogArtifact } from "@okouai/connectors/connector-catalog/artifacts/relationships";
 import { mockOptionalEnv } from "../lib/env";
 import { connectorCatalogSource } from "../signals/services/connector-catalog-source";
 import { API_TEST_CONNECTOR_CATALOG_ARTIFACT } from "./connector-catalog-artifact";

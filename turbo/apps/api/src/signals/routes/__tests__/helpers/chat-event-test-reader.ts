@@ -4,16 +4,12 @@ import type { ChatEventCursor } from "@okouai/api-contracts/contracts/chat-event
 import {
   chatEventSchema,
   chatThreadEventsContract,
-  chatThreadsContract,
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { expect } from "vitest";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { chatThreadRoutes } from "../../chat-threads";
-import type { ApiTestUser } from "./api-bdd";
-import { createRouteMocks } from "./route-test";
 
 const MAX_EVENT_ROWS_PER_PAGE = 50;
 
@@ -99,8 +95,3 @@ export async function readProjectedChatEvents(
     cursor = nextCursor;
   }
 }
-
-type InputPromptEvent = Extract<
-  ChatEvent,
-  { readonly eventType: "input.prompt" }
->;
