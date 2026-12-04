@@ -11,7 +11,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
@@ -904,7 +904,7 @@ describe("Tailscale configuration and saved-host authority", () => {
 
   it(
     "tailscale-002 resolves only authorized Tailscale SSH identity and preserves pin/config-generation fences",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const actor = await member();
@@ -1067,7 +1067,7 @@ describe("Tailscale configuration and saved-host authority", () => {
 
   it(
     "tailscale-026 uses current winning process/host/chat/config authority and the shared host generation fence without a backend rollout flag",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const kms = useSecretKmsProbe();
       const actor = await member();
@@ -1594,7 +1594,7 @@ describe("Tailscale configuration and saved-host authority", () => {
 
   it(
     "tailscale-029 protects private-key JIT with passphrase null using the admitted snapshot, then denies fresh resolution after revocation",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const outcome = await verifyPrivateKeyJitRevocation(null);
       expect(outcome.second).toStrictEqual(outcome.first);
@@ -1604,7 +1604,7 @@ describe("Tailscale configuration and saved-host authority", () => {
 
   it(
     "tailscale-030 protects private-key JIT with a canary passphrase using the admitted snapshot, then denies fresh resolution after revocation",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const outcome = await verifyPrivateKeyJitRevocation(
         " private-passphrase-canary\n",

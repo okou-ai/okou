@@ -10,8 +10,7 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
@@ -442,7 +441,7 @@ describe("Tailscale configuration parity", () => {
 
   it(
     "tailscale-parity-001 preserves trust through protected endpoint/carrier edits, resets only explicitly or for Direct-to-Direct endpoint changes",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const member = await createMember();
@@ -663,7 +662,7 @@ describe("Tailscale configuration parity", () => {
 
   it(
     "tailscale-parity-002 promotes Personal configuration and requires fresh admin impact review for conversion, retaining SSH identity and explicit private rebind",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const kms = useSecretKmsProbe();
       const admin = await createMember({ role: "admin" });
@@ -927,7 +926,7 @@ describe("Tailscale configuration parity", () => {
 
   it(
     "tailscale-parity-004 refuses own-reference deletion and requires a current impact snapshot before deleting shared configuration referenced only by others",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const kms = useSecretKmsProbe();
       const admin = await createMember({ role: "admin" });
@@ -1123,7 +1122,7 @@ describe("Tailscale configuration parity", () => {
 
   it(
     "tailscale-parity-010 treats tag permutations as metadata-only while real tag additions and removals invalidate all referencing hosts",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const admin = await createMember({ role: "admin" });

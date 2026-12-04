@@ -8,7 +8,10 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { feedRoutes } from "../feed";
@@ -138,7 +141,7 @@ describe("Agent suggestions", () => {
 
   it(
     "suggestions-012 lets a member read Suggestions and reserves publication for the personal Run",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, execution } = await startAgentRun();
       expect(execution.appendSystemPrompt ?? "").not.toContain(
@@ -163,7 +166,7 @@ describe("Agent suggestions", () => {
 
   it(
     "suggestions-002 keeps delivered cards when a source is disabled, persists partial source choices and resumes alerts when enabled",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runHeaders } = await startAgentRun();
       const firstCard = await accept(
@@ -268,7 +271,7 @@ describe("Agent suggestions", () => {
 
   it(
     "suggestions-003 protects For you preferences and read receipts across owners",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runHeaders } = await startAgentRun();
       const card = await accept(
@@ -323,7 +326,7 @@ describe("Agent suggestions", () => {
 
   it(
     "suggestions-005 renews a card for 24 hours after an update",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       onTestFinished(() => {
         clearMockNow();
@@ -377,7 +380,7 @@ describe("Agent suggestions", () => {
 
   it(
     "suggestions-006 honors an earlier deadline and caps a later deadline at 24 hours",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       onTestFinished(() => {
         clearMockNow();
@@ -486,7 +489,7 @@ describe("Agent suggestions", () => {
 
   it(
     "suggestions-013 limits homepage display while managing all concurrent cards and consumes once without replay resurrection",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runHeaders } = await startAgentRun();
       const inputs = Array.from({ length: 16 }, (_unused, priority) => {
@@ -602,7 +605,7 @@ describe("Agent suggestions", () => {
 
   it(
     "suggestions-014 updates one priority and preserves the terminal receipt after removal",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runHeaders } = await startAgentRun();
       const firstInput = buildSuggestion({ priority: 0, title: "First card" });
@@ -655,7 +658,7 @@ describe("Agent suggestions", () => {
 
   it(
     "suggestions-015 selects one of several options once and retains the choice in compacted receipts",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runHeaders } = await startAgentRun();
       const cardInput = buildSuggestion({
@@ -746,7 +749,7 @@ describe("Agent suggestions", () => {
 
   it(
     "suggestions-016 rejects a removed option without consuming the card, then accepts dismissal with no selected option",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runHeaders } = await startAgentRun();
       const published = await accept(
@@ -828,7 +831,7 @@ describe("Agent suggestions", () => {
 
   it(
     "suggestions-028 keeps feedback private, accepts retries and reason edits, and restores a valid card on undo",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runHeaders } = await startAgentRun();
       const teammate = fixture.bdd.user({

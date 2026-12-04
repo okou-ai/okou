@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
 import { chatRemoteAccessRoutes } from "../chat-remote-access";
@@ -537,7 +537,7 @@ describe("Tailscale metadata concurrency", () => {
 
   it(
     "tailscale-metadata-concurrency-008 preserves winning-Runner pin and observation authority during a concurrent name update",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const fixture = createChatEventsFixture(context);

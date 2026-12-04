@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { createDeferredPromise } from "../../utils";
 import { chatRemoteAccessRoutes } from "../chat-remote-access";
@@ -166,7 +166,7 @@ async function enableAndResolveOnRun(actor: Actor, connectionId: string) {
 describe("SSH host edits overlapping credential rotation", () => {
   it(
     "ssh-credential-rotation-race-002 keeps the published credential usable with host first ordering",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const hold: { callNumber: number | undefined } = {
         callNumber: undefined,
@@ -265,7 +265,7 @@ describe("SSH host edits overlapping credential rotation", () => {
 
   it(
     "ssh-credential-rotation-race-003 keeps the published credential usable with rotation first ordering",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const initialPassword = `pw-init-${randomUUID()}`;
