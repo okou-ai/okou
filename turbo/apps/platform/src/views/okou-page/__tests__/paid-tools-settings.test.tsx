@@ -664,16 +664,22 @@ test.each([
 );
 test("paid-tools-settings-025 the cards layout keeps every switch and saves the image model chosen from its pill", async () => {
   let saved: ImageModel | null = null;
-  context.mocks.api(userModelPreferenceContract.update, ({ body, respond }) => {
-    const selectedImageModel = body.selectedImageModel;
-    saved = isImageModelId(selectedImageModel) ? selectedImageModel : null;
-    return respond(200, {
+  function preference() {
+    return {
       selectedModel: null,
       serviceTier: null,
       modelSettings: {},
       selectedImageModel: saved,
       updatedAt: null,
-    });
+    };
+  }
+  context.mocks.api(userModelPreferenceContract.get, ({ respond }) => {
+    return respond(200, preference());
+  });
+  context.mocks.api(userModelPreferenceContract.update, ({ body, respond }) => {
+    const selectedImageModel = body.selectedImageModel;
+    saved = isImageModelId(selectedImageModel) ? selectedImageModel : null;
+    return respond(200, preference());
   });
   const settings = await openTools("member", false, true);
   const tools = within(settings);
@@ -683,6 +689,9 @@ test("paid-tools-settings-025 the cards layout keeps every switch and saves the 
   const model = await selectModel(settings, /Ideogram 4/u);
   await waitFor(() => {
     return expect(saved).toBe("ideogram/v4");
+  });
+  await waitFor(() => {
+    return expect(model).toBeEnabled();
   });
   expect(model).toHaveTextContent("Ideogram 4");
 });
