@@ -74,5 +74,11 @@ export const swiftRouteBindings = [
   },
   { swiftName: "authMe", route: authContract.me },
   { swiftName: "org", route: orgContract.get },
+  // Retain the legacy route in the compatibility inventory until the supported
+  // Desktop floor excludes builds calling GET /api/feature-switches.
   { swiftName: "featureSwitches", route: featureSwitchesContract.get },
+  {
+    swiftName: "enabledFeatureSwitches",
+    route: featureSwitchesContract.enabled,
+  },
 ] as const satisfies readonly SwiftRouteBinding[];

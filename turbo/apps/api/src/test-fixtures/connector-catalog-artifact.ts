@@ -2325,7 +2325,6 @@ const connectors = [
     connectorSlug: "vercel",
     label: "Vercel",
     authMethods: [
-      // Keep the production v1 shape while the API learns to accept v2.
       {
         id: "oauth",
         label: "Connect",
@@ -2338,19 +2337,25 @@ const connectors = [
           clientSecretEnv: "VERCEL_OAUTH_CLIENT_SECRET",
         },
         storage: {
-          version: 1,
+          version: 2,
           secrets: ["VERCEL_ACCESS_TOKEN"],
-          variables: [],
+          variables: ["VERCEL_INSTALLATION_ID"],
         },
         grant: {
           kind: "auth-code",
           scopes: [],
           callbackOrigin: "web",
-          outputs: { accessToken: secret("VERCEL_ACCESS_TOKEN") },
+          outputs: {
+            accessToken: secret("VERCEL_ACCESS_TOKEN"),
+            installationId: "$vars.VERCEL_INSTALLATION_ID",
+          },
         },
         access: {
-          kind: "static",
+          kind: "refresh-token",
           envBindings: { VERCEL_TOKEN: secret("VERCEL_ACCESS_TOKEN") },
+          inputs: { installationId: "$vars.VERCEL_INSTALLATION_ID" },
+          outputs: { accessToken: secret("VERCEL_ACCESS_TOKEN") },
+          refreshableSecrets: ["VERCEL_ACCESS_TOKEN"],
         },
         revoke: { kind: "none" },
       },

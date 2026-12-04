@@ -136,7 +136,7 @@ final class ApprovalCardRegistry {
     self.didContinue = didContinue
     mailBatchEnabled = Computed { get in
       guard let featureSwitches else { return false }
-      return try get(featureSwitches).switches?.effectiveSwitches["mailBatchSend"] == true
+      return try get(featureSwitches).switches?.isEnabled("mailBatchSend") == true
     }
   }
 

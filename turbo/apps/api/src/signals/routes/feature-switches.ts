@@ -1,10 +1,13 @@
 import { command } from "ccstate";
 import {
   featureSwitchesContract,
+  type EnabledFeatureSwitchesResponse,
   type FeatureSwitchesResponse,
+  type LabFeatureSwitchesResponse,
 } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   getAllFeatureStates,
+  getFeatureSwitchMetadata,
   isFeatureSwitchAvailable,
 } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -26,11 +29,11 @@ const featureSwitchesAuthOptions = {
   missingOrganizationStatus: 401,
 } as const;
 
-function featureSwitchResponseBody(params: {
+function sanitizeOverrides(params: {
   readonly orgId: string;
   readonly userId: string;
   readonly switches: Record<string, boolean>;
-}) {
+}): Record<string, boolean> {
   const switches = { ...params.switches };
   if (!isFeatureSwitchAvailable(FeatureSwitchKey.MailBatchSend, params)) {
     delete switches[FeatureSwitchKey.MailBatchSend];
@@ -38,6 +41,15 @@ function featureSwitchResponseBody(params: {
   if (!isStaffOrg(params.orgId)) {
     delete switches[FeatureSwitchKey.GeminiAntigravity];
   }
+  return switches;
+}
+
+function featureSwitchResponseBody(params: {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly switches: Record<string, boolean>;
+}) {
+  const switches = sanitizeOverrides(params);
   return {
     switches,
     effectiveSwitches: {
@@ -65,6 +77,98 @@ function featureSwitchResponseBody(params: {
     },
   };
 }
+
+const enabledFeatureSwitchesResponse$ = command(
+  async (
+    { get, set },
+    signal: AbortSignal,
+  ): Promise<{
+    readonly status: 200;
+    readonly body: EnabledFeatureSwitchesResponse;
+  }> => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const auth = get(organizationAuthContext$);
+    const { overrides } = await set(
+      loadUserFeatureSwitchContext$,
+      auth.orgId,
+      auth.userId,
+      signal,
+    );
+    signal.throwIfAborted();
+    const switches = sanitizeOverrides({
+      orgId: auth.orgId,
+      userId: auth.userId,
+      switches: overrides,
+    });
+    const effective = getAllFeatureStates({
+      orgId: auth.orgId,
+      userId: auth.userId,
+      overrides: switches,
+    });
+    const enabled = Object.values(FeatureSwitchKey).filter((key) => {
+      return effective[key];
+    });
+    return {
+      status: 200 as const,
+      body: { enabled },
+    };
+  },
+);
+
+const labFeatureSwitchesResponse$ = command(
+  async (
+    { get, set },
+    signal: AbortSignal,
+  ): Promise<{
+    readonly status: 200;
+    readonly body: LabFeatureSwitchesResponse;
+  }> => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const auth = get(organizationAuthContext$);
+    const { overrides } = await set(
+      loadUserFeatureSwitchContext$,
+      auth.orgId,
+      auth.userId,
+      signal,
+    );
+    signal.throwIfAborted();
+    const switches = sanitizeOverrides({
+      orgId: auth.orgId,
+      userId: auth.userId,
+      switches: overrides,
+    });
+    const effective = getAllFeatureStates({
+      orgId: auth.orgId,
+      userId: auth.userId,
+      overrides: switches,
+    });
+    const metadata = getFeatureSwitchMetadata();
+    const items = Object.values(FeatureSwitchKey)
+      .filter((key) => {
+        return isFeatureSwitchAvailable(key, {
+          orgId: auth.orgId,
+          userId: auth.userId,
+        });
+      })
+      .sort((a, b) => {
+        return a.localeCompare(b, undefined, { sensitivity: "base" });
+      })
+      .map((key) => {
+        const entry = metadata[key];
+        return {
+          key,
+          enabled: effective[key],
+          maintainer: entry.maintainer,
+          description: entry.description,
+          rolloutStage: entry.rolloutStage,
+        };
+      });
+    return {
+      status: 200 as const,
+      body: { items },
+    };
+  },
+);
 
 const featureSwitchesResponse$ = command(
   async (
@@ -166,6 +270,17 @@ const deleteFeatureSwitchesInner$ = command(
 );
 
 export const featureSwitchesRoutes: readonly RouteEntry[] = [
+  {
+    route: featureSwitchesContract.enabled,
+    handler: authRoute(
+      { ...featureSwitchesAuthOptions, acceptAnySandboxCapability: true },
+      enabledFeatureSwitchesResponse$,
+    ),
+  },
+  {
+    route: featureSwitchesContract.lab,
+    handler: authRoute(featureSwitchesAuthOptions, labFeatureSwitchesResponse$),
+  },
   {
     route: featureSwitchesContract.get,
     handler: authRoute(

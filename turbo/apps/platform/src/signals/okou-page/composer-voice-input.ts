@@ -30,7 +30,7 @@ export const composerVoiceMessagesEnabled$ = computed(async (get) => {
   return switches[FeatureSwitchKey.ComposerVoiceMessages];
 });
 
-export const composerVoiceQuota$ = computed(async (get) => {
+const composerVoiceQuota$ = computed(async (get) => {
   return (await get(composerVoiceMessagesEnabled$))
     ? null
     : await get(audioInputQuota$);

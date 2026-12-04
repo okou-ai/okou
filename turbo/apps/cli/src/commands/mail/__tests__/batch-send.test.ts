@@ -9,7 +9,7 @@ import { mailCommand } from "../index";
 const API = "http://localhost:3000";
 const APP = "https://app.okou.ai";
 const LINK_URL = `${API}/api/mail/drafts/link`;
-const FEATURES_URL = `${API}/api/feature-switches`;
+const FEATURES_URL = `${API}/api/feature-switches/enabled`;
 const THREAD_ID = "550e8400-e29b-41d4-a716-446655440001";
 const GMAIL_DRAFT_ID = "550e8400-e29b-41d4-a716-446655440002";
 const OUTLOOK_DRAFT_ID = "550e8400-e29b-41d4-a716-446655440003";
@@ -100,8 +100,7 @@ describe("okou mail batch-send", () => {
       http.get(FEATURES_URL, ({ request }) => {
         expect(request.headers.get("authorization")).toBe("Bearer test-token");
         return HttpResponse.json({
-          switches: {},
-          effectiveSwitches: { [FeatureSwitchKey.MailBatchSend]: true },
+          enabled: [FeatureSwitchKey.MailBatchSend],
         });
       }),
     );
@@ -123,10 +122,9 @@ describe("okou mail batch-send", () => {
     vi.stubEnv("OKOU_APP_URL", undefined);
     vi.stubEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
     server.use(
-      http.get("https://api.okou.ai/api/feature-switches", () => {
+      http.get("https://api.okou.ai/api/feature-switches/enabled", () => {
         return HttpResponse.json({
-          switches: {},
-          effectiveSwitches: { [FeatureSwitchKey.MailBatchSend]: true },
+          enabled: [FeatureSwitchKey.MailBatchSend],
         });
       }),
     );
@@ -144,7 +142,9 @@ describe("okou mail batch-send", () => {
     expect(output).toContain("End the turn");
     expect(stderr).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();
-    expect(requests).toEqual(["GET https://api.okou.ai/api/feature-switches"]);
+    expect(requests).toEqual([
+      "GET https://api.okou.ai/api/feature-switches/enabled",
+    ]);
   });
 
   it("accepts mixed-provider internal UUIDs and preserves first occurrence order after trimming and case-insensitive deduplication", async () => {
@@ -242,28 +242,20 @@ describe("okou mail batch-send", () => {
 
   it.each([
     {
-      name: "disabled despite a stored true override",
+      name: "disabled",
       status: 200,
-      effectiveSwitches: { [FeatureSwitchKey.MailBatchSend]: false },
+      enabled: [] as string[],
     },
-    {
-      name: "missing from an older API response",
-      status: 200,
-      effectiveSwitches: {},
-    },
-    { name: "unavailable", status: 500, effectiveSwitches: {} },
+    { name: "unavailable", status: 500, enabled: [] as string[] },
   ])(
     "refuses $name access before linking provider drafts or printing a URL",
-    async ({ status, effectiveSwitches }) => {
+    async ({ status, enabled }) => {
       const bodies = stubLinkedDrafts([GMAIL_DRAFT_ID]);
       server.use(
         http.get(FEATURES_URL, () => {
           return HttpResponse.json(
             status === 200
-              ? {
-                  switches: { [FeatureSwitchKey.MailBatchSend]: true },
-                  effectiveSwitches,
-                }
+              ? { enabled }
               : {
                   error: {
                     code: "INTERNAL_SERVER_ERROR",

@@ -97,6 +97,8 @@ import { buildInfoContract as OriginalBuildInfoContract } from "../contracts/bui
 import { buildInfoContract } from "./build-info";
 import { builtInGenerationContract as OriginalBuiltInGenerationContract } from "../contracts/built-in-generation";
 import { builtInGenerationContract } from "./built-in-generation";
+import { builtinTemplatesContract as OriginalBuiltinTemplatesContract } from "../contracts/builtin-templates";
+import { builtinTemplatesContract } from "./builtin-templates";
 import { chatConnectorAccessContract as OriginalChatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { chatConnectorAccessContract } from "./chat-connector-access";
 import { chatEventsContract as OriginalChatEventsContract } from "../contracts/chat-event-send";
@@ -261,8 +263,6 @@ import {
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
   cronSyncSkillsContract as OriginalCronSyncSkillsContract,
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
-  cronVercelInstallationBackfillContract as OriginalCronVercelInstallationBackfillContract,
-  vercelInstallationMigrationContract as OriginalVercelInstallationMigrationContract,
 } from "../contracts/cron";
 import {
   cronBrowserReconcileContract,
@@ -294,8 +294,6 @@ import {
   cronSteerRunTimeBudgetContract,
   cronSyncSkillsContract,
   cronTelegramCleanupContract,
-  cronVercelInstallationBackfillContract,
-  vercelInstallationMigrationContract,
 } from "./cron";
 import {
   customConnectorByIdContract as OriginalCustomConnectorByIdContract,
@@ -886,6 +884,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [browserContract, OriginalBrowserContract],
   [buildInfoContract, OriginalBuildInfoContract],
   [builtInGenerationContract, OriginalBuiltInGenerationContract],
+  [builtinTemplatesContract, OriginalBuiltinTemplatesContract],
   [chatConnectorAccessContract, OriginalChatConnectorAccessContract],
   [chatEventsContract, OriginalChatEventsContract],
   [chatInputStatusContract, OriginalChatInputStatusContract],
@@ -1058,14 +1057,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [cronSteerRunTimeBudgetContract, OriginalCronSteerRunTimeBudgetContract],
   [cronSyncSkillsContract, OriginalCronSyncSkillsContract],
   [cronTelegramCleanupContract, OriginalCronTelegramCleanupContract],
-  [
-    cronVercelInstallationBackfillContract,
-    OriginalCronVercelInstallationBackfillContract,
-  ],
-  [
-    vercelInstallationMigrationContract,
-    OriginalVercelInstallationMigrationContract,
-  ],
   [customConnectorByIdContract, OriginalCustomConnectorByIdContract],
   [customConnectorOAuth2Contract, OriginalCustomConnectorOAuth2Contract],
   [customConnectorProposalContract, OriginalCustomConnectorProposalContract],

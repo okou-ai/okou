@@ -37,16 +37,43 @@ import { MarkdownHorizontalScroll } from "./markdown-horizontal-scroll.tsx";
 
 type TableProps = ComponentPropsWithoutRef<"table"> & { node?: Element };
 
-export function MarkdownTable({ node, children, ...props }: TableProps) {
+const MARKDOWN_TABLE_CLASS = cn(
+  "table w-full max-w-full border-separate border-spacing-0 overflow-hidden rounded-lg",
+  "[&>*>tr]:border-0 [&>*>tr]:bg-transparent",
+  "[&>*>tr>:is(th,td)]:border-0 [&>*>tr>:is(th,td)]:px-3 [&>*>tr>:is(th,td)]:py-2",
+  "[&>*>tr>:is(th,td)]:text-left [&>*>tr>:is(th,td)]:text-foreground",
+  "[&>*>tr>th]:bg-gray-100 [&>*>tr>th]:font-semibold",
+  "[&>tbody>tr:nth-child(even)]:bg-gray-100/50",
+);
+
+export function MarkdownTable({
+  node,
+  children,
+  className,
+  ...props
+}: TableProps) {
   if (!node) {
     return (
       <MarkdownHorizontalScroll>
-        <table {...props}>{children}</table>
+        <table
+          {...props}
+          className={cn(
+            MARKDOWN_TABLE_CLASS,
+            "my-3.5 border border-surface-border",
+            className,
+          )}
+        >
+          {children}
+        </table>
       </MarkdownHorizontalScroll>
     );
   }
   return (
-    <ExportableTable {...props} node={node}>
+    <ExportableTable
+      {...props}
+      node={node}
+      className={cn(MARKDOWN_TABLE_CLASS, "m-0 min-w-max border-0", className)}
+    >
       {children}
     </ExportableTable>
   );
@@ -55,7 +82,6 @@ export function MarkdownTable({ node, children, ...props }: TableProps) {
 function ExportableTable({
   node,
   children,
-  className,
   ...props
 }: ComponentPropsWithoutRef<"table"> & { node: Element }) {
   const { t } = useTranslation();
@@ -87,9 +113,7 @@ function ExportableTable({
   return (
     <Card className="my-3 min-w-0 rounded-3xl p-2">
       <MarkdownHorizontalScroll className="rounded-2xl">
-        <table {...props} className={cn("m-0! min-w-max border-0!", className)}>
-          {children}
-        </table>
+        <table {...props}>{children}</table>
       </MarkdownHorizontalScroll>
       <div
         data-markdown-ui

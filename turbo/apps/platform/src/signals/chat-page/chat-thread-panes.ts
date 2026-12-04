@@ -6,7 +6,6 @@ import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { withoutThreadMailParams } from "./thread-mail-location.ts";
 import { SIDEBAR_PARAM } from "./chat-thread-pane-navigation.ts";
-import { adoptComposerTaskHandoff$ } from "../okou-page/composer-task-handoff.ts";
 import {
   createChatPanelSignals,
   ensureThreadDraft$,
@@ -197,10 +196,6 @@ const setupPaneThread$ = command(
       draftOwner: set(ensureThreadDraft$, threadId),
     });
     await set(thread.mail.prepareLocation$, parentSignal);
-    // A send from the start page ends here, in a composer that has never been
-    // told what it is making. The selection it sent with follows it in.
-    set(adoptComposerTaskHandoff$, threadId, thread.composer);
-
     await set(
       resolvePaneThread$,
       {

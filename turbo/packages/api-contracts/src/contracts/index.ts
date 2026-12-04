@@ -154,6 +154,25 @@ export {
   type ModelCatalogResponse,
 } from "./model-catalog";
 export {
+  BUILTIN_DOCUMENT_TEMPLATE_CATEGORIES,
+  builtinDocumentTemplateCategorySchema,
+  builtinDocumentTemplateItemSchema,
+  builtinIllustrationTemplateItemSchema,
+  builtinPresentationTemplateItemSchema,
+  builtinTemplatesContract,
+  builtinTemplatesResponseSchema,
+  builtinWebsiteTemplateItemSchema,
+  builtinWorkflowTemplateItemSchema,
+  type BuiltinDocumentTemplateCategory,
+  type BuiltinDocumentTemplateItem,
+  type BuiltinIllustrationTemplateItem,
+  type BuiltinPresentationTemplateItem,
+  type BuiltinTemplatesContract,
+  type BuiltinTemplatesResponse,
+  type BuiltinWebsiteTemplateItem,
+  type BuiltinWorkflowTemplateItem,
+} from "./builtin-templates";
+export {
   runModelsMainContract,
   type RunModelsMainContract,
 } from "./run-models";
@@ -667,9 +686,17 @@ export {
   type UserLocale,
 } from "./user-preferences";
 export {
+  enabledFeatureSwitchesResponseSchema,
   featureSwitchesResponseSchema,
+  featureSwitchRolloutStageSchema,
+  labFeatureSwitchItemSchema,
+  labFeatureSwitchesResponseSchema,
   updateFeatureSwitchesRequestSchema,
+  type EnabledFeatureSwitchesResponse,
   type FeatureSwitchesResponse,
+  type FeatureSwitchRolloutStageContract,
+  type LabFeatureSwitchItem,
+  type LabFeatureSwitchesResponse,
   type UpdateFeatureSwitchesRequest,
 } from "./feature-switches";
 export {

@@ -21,12 +21,13 @@ const PREVIEW_API_ORIGIN_PATTERN =
   /^https:\/\/(?:staging|pr-[0-9]+)-api\.vm6\.ai$/u;
 const APP_ASSET_PATH_PREFIX = "/okou-app/assets/";
 const APP_API_PREFETCH_PATHS = [
-  "/api/feature-switches",
+  "/api/feature-switches/enabled",
   "/api/feature-guides/current",
   "/api/feed/summary?creditExpiry=1",
   "/api/user-preferences",
   "/api/onboarding/status",
   "/api/org",
+  "/api/realtime/token",
   "/api/run-models",
   "/api/user-model-preference",
 ];

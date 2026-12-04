@@ -428,10 +428,9 @@ test("voice-draft-audio-015 sends the recorded worklet samples as a playable voi
     dictationRequests.push(request.url);
     return HttpResponse.json({ text: "Unexpected dictation" });
   });
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      switches: {},
-      effectiveSwitches: { composerVoiceMessages: true },
+      enabled: ["composerVoiceMessages"],
     });
   });
   context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {
@@ -532,10 +531,9 @@ test("voice-draft-audio-016 Text button and shortcut transcribe to text while Vo
     events: completedConversation("Ready for dual voice actions."),
   });
   context.mocks.browser.voiceInput({ rms: 0.2 });
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      switches: {},
-      effectiveSwitches: { composerVoiceMessages: true },
+      enabled: ["composerVoiceMessages"],
     });
   });
   context.mocks.http.post("*" + voiceIoTranscribeContract.segment.path, () => {
@@ -634,10 +632,9 @@ test("voice-draft-audio-017 keeps Text enabled on the recovery tray after a Voic
     events: completedConversation("Ready for upload recovery."),
   });
   context.mocks.browser.voiceInput({ rms: 0.2 });
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      switches: {},
-      effectiveSwitches: { composerVoiceMessages: true },
+      enabled: ["composerVoiceMessages"],
     });
   });
   context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {
@@ -788,10 +785,9 @@ test("aggregates consecutive recordings into one voice slot and submits them in 
     },
   });
   context.mocks.browser.voiceInput({ rms: 0.2 });
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      switches: {},
-      effectiveSwitches: { composerVoiceMessages: true },
+      enabled: ["composerVoiceMessages"],
     });
   });
   context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {

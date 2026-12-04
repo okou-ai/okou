@@ -106,6 +106,10 @@ export const clientDescriptorManifest = [
     contracts: ["builtInGenerationContract"],
   },
   {
+    module: "builtin-templates",
+    contracts: ["builtinTemplatesContract"],
+  },
+  {
     module: "chat-connector-access",
     contracts: ["chatConnectorAccessContract"],
   },
@@ -276,8 +280,6 @@ export const clientDescriptorManifest = [
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
-      "cronVercelInstallationBackfillContract",
-      "vercelInstallationMigrationContract",
     ],
   },
   {

@@ -193,8 +193,12 @@ describe("native organization OAuth grants", () => {
       headers: oauthHeaders(identity, "user:org:read okou:chat:send"),
       body: {},
     });
+    const jwtResponse = await realtime.get({
+      headers: oauthHeaders(identity, "user:org:read okou:chat:read"),
+    });
 
     expect(response.status).toBe(401);
+    expect(jwtResponse.status).toBe(401);
   });
 
   it("native-oauth-005 rejects the project list without the project read grant", async () => {

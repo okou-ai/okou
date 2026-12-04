@@ -31,8 +31,6 @@ import type {
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
   cronSyncSkillsContract as OriginalCronSyncSkillsContract,
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
-  cronVercelInstallationBackfillContract as OriginalCronVercelInstallationBackfillContract,
-  vercelInstallationMigrationContract as OriginalVercelInstallationMigrationContract,
 } from "../contracts/cron";
 import type { ClientDescriptor } from "./types";
 
@@ -422,33 +420,6 @@ export const cronTelegramCleanupContract: ClientDescriptor<
     statuses: {
       200: true,
       401: true,
-    },
-  },
-};
-
-export const cronVercelInstallationBackfillContract: ClientDescriptor<
-  typeof OriginalCronVercelInstallationBackfillContract
-> = {
-  backfill: {
-    method: "GET",
-    path: "/api/cron/vercel-installation-backfill",
-    statuses: {
-      200: true,
-      401: true,
-    },
-  },
-};
-
-export const vercelInstallationMigrationContract: ClientDescriptor<
-  typeof OriginalVercelInstallationMigrationContract
-> = {
-  progress: {
-    method: "GET",
-    path: "/api/staff/vercel-installation-backfill/progress",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
     },
   },
 };

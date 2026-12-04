@@ -20,6 +20,7 @@ const context = testContext();
 const plans = "/?settings=billing&billingView=plans";
 const free = billing("limited-free-1");
 test("billing-plans-entry-001 Closing the sidebar upgrade returns to chat without opening Settings", async () => {
+  context.mocks.data.org({ tier: "limited-free-1" });
   setBilling(context, () => {
     return free;
   });
@@ -48,6 +49,7 @@ test("billing-plans-entry-001 Closing the sidebar upgrade returns to chat withou
   ).toBeFalsy();
 });
 test("billing-plans-entry-002 A mobile admin opens the chooser from Me", async () => {
+  context.mocks.data.org({ tier: "limited-free-1" });
   setBilling(context, () => {
     return free;
   });
@@ -65,6 +67,7 @@ test("billing-plans-entry-002 A mobile admin opens the chooser from Me", async (
 test("billing-plans-entry-003 Plan selection precedes catalog availability and survives a round trip from packages", async () => {
   const eligibility = createDeferredPromise<void>(context.signal);
   const catalog = createDeferredPromise<void>(context.signal);
+  context.mocks.data.org({ tier: "limited-free-1" });
   setBilling(context, () => {
     return free;
   });
@@ -98,6 +101,7 @@ test("billing-plans-entry-003 Plan selection precedes catalog availability and s
 });
 test("billing-plans-entry-005 Closing during eligibility leaves chat available for a fresh upgrade", async () => {
   const eligibility = createDeferredPromise<void>(context.signal);
+  context.mocks.data.org({ tier: "limited-free-1" });
   packages(context);
   context.mocks.api(billingStatusContract.get, async ({ respond }) => {
     await eligibility.promise;
@@ -160,4 +164,17 @@ test("billing-plans-entry-009 Focus stays on Close while the workspace's plan el
   ).resolves.toBeEnabled();
   expect(config).toHaveTextContent("Step 2 of 2");
   expect(close).toHaveFocus();
+});
+test("billing-plans-entry-010 Sidebar upgrade card renders from org tier without billing status and updates on billing change", async () => {
+  const pendingBilling = createDeferredPromise<void>(context.signal);
+  context.mocks.data.org({ tier: "limited-free-1" });
+  context.mocks.api(billingStatusContract.get, async ({ respond }) => {
+    await pendingBilling.promise;
+    return respond(200, free);
+  });
+  await openWorkspace(context, "/");
+  await expect(screen.findByText("Get Pro")).resolves.toBeInTheDocument();
+  context.mocks.data.org({ tier: "pro" });
+  context.mocks.ably.trigger("billing:changed", {});
+  await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
 });

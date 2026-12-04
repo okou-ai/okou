@@ -8,7 +8,7 @@ import {
   FileText,
 } from "lucide-react";
 import { Badge, Button, DialogHeader, DialogTitle, cn } from "@okouai/ui";
-import type { DocumentTemplateItem } from "@okouai/core/document-template-items";
+import type { BuiltinDocumentTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import {
@@ -20,8 +20,8 @@ import { TEMPLATE_TILE_MEDIA } from "./template-tile.ts";
 
 type Props = {
   readonly signals: ComposerSignals;
-  readonly item: DocumentTemplateItem;
-  readonly onSelect: (item: DocumentTemplateItem) => void;
+  readonly item: BuiltinDocumentTemplateItem;
+  readonly onSelect: (item: BuiltinDocumentTemplateItem) => void;
   readonly onBack?: () => void;
 };
 
@@ -206,7 +206,7 @@ function DocumentPreviewStage({
 function DocumentPreviewDetails({
   item,
 }: {
-  readonly item: DocumentTemplateItem;
+  readonly item: BuiltinDocumentTemplateItem;
 }) {
   const { t } = useTranslation();
   const agreement =

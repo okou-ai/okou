@@ -1,4 +1,5 @@
 import { AVATAR_COMPOSER_ASSET_VERSION } from "@okouai/core/agent-avatar";
+import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 
 function pageAssetUrl(path: string): string {
@@ -54,9 +55,11 @@ export const noConnectorImg = pageAssetUrl(
 export const noPermissionIllustration = pageAssetUrl(
   "assets/empty-permission-scene-3fb4a34a3e81.webp",
 );
-export const planProImg = pageAssetUrl(
-  "components/org-manage/assets/plan-pro.webp",
+export const planProImg = r2ImageTransformUrl(
+  pageAssetUrl("components/org-manage/assets/plan-pro.webp"),
+  { width: 168, height: 168 },
 );
-export const planTeamImg = pageAssetUrl(
-  "components/org-manage/assets/plan-team.webp",
+export const planTeamImg = r2ImageTransformUrl(
+  pageAssetUrl("components/org-manage/assets/plan-team.webp"),
+  { width: 168, height: 168 },
 );

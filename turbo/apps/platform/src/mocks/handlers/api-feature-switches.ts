@@ -1,25 +1,95 @@
 /**
  * Feature Switches API Handlers
  *
- * Mock handlers for /api/feature-switches endpoint.
+ * Mock handlers for /api/feature-switches endpoints.
  *
  */
 
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import {
+  featureSwitchesContract,
+  type LabFeatureSwitchItem,
+} from "@okouai/api-contracts/contracts/feature-switches";
+import {
+  getAllFeatureStates,
+  getFeatureSwitchMetadata,
+  isFeatureSwitchAvailable,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { mockedClerk } from "../../__tests__/mock-auth.ts";
 import { mockApi } from "../msw-contract.ts";
 
+export function evaluateMockFeatureStates(
+  overrides: Partial<Record<FeatureSwitchKey, boolean>> = {},
+): Record<FeatureSwitchKey, boolean> {
+  return getAllFeatureStates({
+    userId: mockedClerk.user?.id,
+    orgId: mockedClerk.organization?.id,
+    overrides,
+  });
+}
+
+export function enabledKeysFromStates(
+  states: Record<FeatureSwitchKey, boolean>,
+): string[] {
+  return Object.values(FeatureSwitchKey).filter((key) => {
+    return states[key];
+  });
+}
+
+export function buildMockLabItems(
+  overrides: Partial<Record<FeatureSwitchKey, boolean>> = {},
+): LabFeatureSwitchItem[] {
+  const ctx = {
+    userId: mockedClerk.user?.id,
+    orgId: mockedClerk.organization?.id,
+  };
+  const states = evaluateMockFeatureStates(overrides);
+  const metadata = getFeatureSwitchMetadata();
+  return Object.values(FeatureSwitchKey)
+    .filter((key) => {
+      return isFeatureSwitchAvailable(key, ctx);
+    })
+    .sort((a, b) => {
+      return a.localeCompare(b, undefined, { sensitivity: "base" });
+    })
+    .map((key) => {
+      const entry = metadata[key];
+      return {
+        key,
+        enabled: states[key],
+        maintainer: entry.maintainer,
+        description: entry.description,
+        rolloutStage: entry.rolloutStage,
+      };
+    });
+}
+
 export const apiFeatureSwitchesHandlers = [
+  mockApi(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: enabledKeysFromStates(evaluateMockFeatureStates()),
+    });
+  }),
+
+  mockApi(featureSwitchesContract.lab, ({ respond }) => {
+    return respond(200, {
+      items: buildMockLabItems(),
+    });
+  }),
+
   mockApi(featureSwitchesContract.get, ({ respond }) => {
     return respond(200, {
       switches: {},
-      effectiveSwitches: {},
+      effectiveSwitches: evaluateMockFeatureStates(),
     });
   }),
 
   mockApi(featureSwitchesContract.update, ({ body, respond }) => {
     return respond(200, {
       switches: body.switches,
-      effectiveSwitches: body.switches,
+      effectiveSwitches: evaluateMockFeatureStates(
+        body.switches as Partial<Record<FeatureSwitchKey, boolean>>,
+      ),
     });
   }),
 

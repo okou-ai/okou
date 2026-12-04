@@ -160,9 +160,8 @@ async function label(text: string) {
   });
 }
 test("hides the chat's Shell approval card when device access is enabled", async () => {
-  const switches = { [FeatureSwitchKey.RemoteDevices]: true };
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
-    return respond(200, { switches, effectiveSwitches: switches });
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteDevices] });
   });
   await visit();
   await screen.findByText("Terminal access");

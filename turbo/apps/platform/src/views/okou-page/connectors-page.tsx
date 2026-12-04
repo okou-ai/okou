@@ -34,7 +34,7 @@ import {
   type Loadable,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Filter, ChevronDown } from "lucide-react";
+import { BookOpen, ChevronDown, Filter } from "lucide-react";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { PublicConnectorCatalogDiscoveryResponse } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -118,7 +118,7 @@ import {
 } from "@okouai/ui";
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
 import { ConnectorAccountNameDialog } from "./components/settings/connector-account-name-dialog.tsx";
-import { RemoteAccessGuide } from "./remote-access-guide.tsx";
+import { publicSiteUrl } from "../../lib/public-site-url.ts";
 import { RemoteAccessDirectory } from "./remote-access-directory.tsx";
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -263,6 +263,7 @@ function DirectoryControlsPresence() {
 }
 
 function RemoteGuideSlot() {
+  const { t, i18n } = useTranslation();
   const session = useGet(authenticatedSessionKey$);
   const enabled = useLastLoadable(remoteDevicesEnabled$);
   if (!session) {
@@ -272,7 +273,22 @@ function RemoteGuideSlot() {
     return <div aria-hidden className="h-9" />;
   }
   return enabled.state === "hasData" && enabled.data ? (
-    <RemoteAccessGuide key={session} />
+    <a
+      href={publicSiteUrl(
+        i18n.resolvedLanguage ?? i18n.language,
+        "docs/connectors/remote-access",
+      )}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group flex h-9 w-full min-w-0 items-center gap-1.5 rounded-lg text-start text-sm font-normal text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <BookOpen size={16} className="shrink-0" aria-hidden />
+      <span className="min-w-0 truncate underline-offset-4 group-hover:underline group-focus-visible:underline">
+        {t(($) => {
+          return $.remoteAccessGuide.bannerTitle;
+        })}
+      </span>
+    </a>
   ) : null;
 }
 

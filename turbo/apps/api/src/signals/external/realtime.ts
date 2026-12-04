@@ -1,6 +1,7 @@
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { HTTPException } from "hono/http-exception";
 import Ably, { type CapabilityOp } from "ably";
+import { SignJWT } from "jose";
 import type { RunnerSshInvalidate } from "@okouai/api-contracts/contracts/runner-ssh";
 import type { RunnerVncInvalidate } from "@okouai/api-contracts/contracts/runner-vnc";
 import {
@@ -208,12 +209,28 @@ export async function createOAuthChatRealtimeToken(
   return now() >= expiresAtMs ? null : token;
 }
 
-export async function createPlatformRealtimeToken(
+const PLATFORM_REALTIME_TOKEN_TTL_SECONDS = 60 * 60;
+const PLATFORM_REALTIME_TOKEN_TTL_MS =
+  PLATFORM_REALTIME_TOKEN_TTL_SECONDS * 1000;
+
+function parseAblyApiKey(apiKey: string): {
+  readonly keyName: string;
+  readonly keySecret: string;
+} {
+  const separatorIndex = apiKey.indexOf(":");
+  const keyName = separatorIndex === -1 ? "" : apiKey.slice(0, separatorIndex);
+  const keySecret =
+    separatorIndex === -1 ? "" : apiKey.slice(separatorIndex + 1);
+  if (keyName.length === 0 || keySecret.length === 0) {
+    throw new Error("Invalid ABLY_API_KEY format");
+  }
+  return { keyName, keySecret };
+}
+
+function platformRealtimeCapability(
   userId: string,
   orgId: string | undefined,
-  signal: AbortSignal,
-): Promise<Ably.TokenRequest> {
-  signal.throwIfAborted();
+): Record<string, CapabilityOp[]> {
   const capability: Record<string, CapabilityOp[]> = {
     [getUserChannelName(userId)]: ["subscribe"],
   };
@@ -227,9 +244,46 @@ export async function createPlatformRealtimeToken(
       "subscribe",
     ];
   }
+  return capability;
+}
+
+export async function createPlatformRealtimeJwt(
+  userId: string,
+  orgId: string | undefined,
+  signal: AbortSignal,
+): Promise<string> {
+  signal.throwIfAborted();
+  const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
+  const issuedAt = Math.floor(now() / 1000);
+  const capability = platformRealtimeCapability(userId, orgId);
+  const token = await new SignJWT({
+    "x-ably-capability": JSON.stringify(capability),
+    "x-ably-clientId": userId,
+  })
+    .setProtectedHeader({
+      typ: "JWT",
+      alg: "HS256",
+      kid: keyName,
+    })
+    .setIssuedAt(issuedAt)
+    .setExpirationTime(issuedAt + PLATFORM_REALTIME_TOKEN_TTL_SECONDS)
+    .sign(new TextEncoder().encode(keySecret));
+  signal.throwIfAborted();
+  const scope = `user:${userId}${orgId === undefined ? "" : `/org:${orgId}`}`;
+  L.debug(`Generated platform realtime JWT for ${scope}`);
+  return token;
+}
+
+export async function createPlatformRealtimeToken(
+  userId: string,
+  orgId: string | undefined,
+  signal: AbortSignal,
+): Promise<Ably.TokenRequest> {
+  signal.throwIfAborted();
+  const capability = platformRealtimeCapability(userId, orgId);
   const tokenParams = {
     capability,
-    ttl: 60 * 60 * 1000,
+    ttl: PLATFORM_REALTIME_TOKEN_TTL_MS,
     clientId: userId,
   };
   const scope = `user:${userId}${orgId === undefined ? "" : `/org:${orgId}`}`;

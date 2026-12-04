@@ -266,4 +266,54 @@ describe("/api/feature-switches", () => {
     expect(afterDenied.switches).not.toHaveProperty(dummy);
     expect(afterDenied.effectiveSwitches[staffOnly]).toBeFalsy();
   });
+
+  it("pf-381 serves lightweight enabled switch keys and audience-filtered Lab metadata", async () => {
+    const staffOrgId = createUniqueStaffOrgIdFixture();
+    const externalOrgId = newOrg();
+    const memberId = newUser();
+
+    signIn(memberId, staffOrgId, "org:member");
+    const initial = await accept(api().enabled({ headers }), [200]);
+    expect(initial.body.enabled).toContain(FeatureSwitchKey.Lab);
+    expect(initial.body.enabled).toContain(dummy);
+    expect(initial.body.enabled).not.toContain(FeatureSwitchKey.Banking);
+    expect(initial.body.enabled).not.toContain("giftRedemptionPage");
+    expect(initial.body.enabled).not.toContain("emailIntegration");
+
+    await update({ [FeatureSwitchKey.Banking]: true, [dummy]: false });
+    const updated = await accept(api().enabled({ headers }), [200]);
+    expect(updated.body.enabled).toContain(FeatureSwitchKey.Banking);
+    expect(updated.body.enabled).not.toContain(dummy);
+
+    const staffLab = await accept(api().lab({ headers }), [200]);
+    const bankingItem = staffLab.body.items.find((item) => {
+      return item.key === FeatureSwitchKey.Banking;
+    });
+    expect(bankingItem).toMatchObject({
+      key: FeatureSwitchKey.Banking,
+      enabled: true,
+      rolloutStage: "alpha",
+    });
+    expect(bankingItem?.description).toMatch(/\S/u);
+    expect(bankingItem?.maintainer).toMatch(/@okou\.ai$/u);
+    expect(
+      staffLab.body.items.some((item) => {
+        return item.key === FeatureSwitchKey.ChatListAllFilter;
+      }),
+    ).toBeTruthy();
+
+    await reset();
+    const afterReset = await accept(api().enabled({ headers }), [200]);
+    expect(afterReset.body.enabled).not.toContain(FeatureSwitchKey.Banking);
+    expect(afterReset.body.enabled).toContain(dummy);
+
+    signIn(memberId, externalOrgId, "org:member");
+    const externalLab = await accept(api().lab({ headers }), [200]);
+    const externalKeys = externalLab.body.items.map((item) => {
+      return item.key;
+    });
+    expect(externalKeys).toContain(FeatureSwitchKey.Banking);
+    expect(externalKeys).not.toContain(antigravity);
+    expect(externalKeys).not.toContain(FeatureSwitchKey.ChatListAllFilter);
+  });
 });

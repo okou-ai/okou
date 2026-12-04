@@ -9,6 +9,7 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import {
@@ -17,9 +18,12 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import { welcomeChatThreadsContract } from "@okouai/api-contracts/contracts/welcome-chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -40,15 +44,19 @@ import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org"
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { artifactCatalogRoutes } from "../artifact-catalog";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { hostRoutes } from "../host";
+import { projectRoutes } from "../projects";
 import { sharedThreadRoutes } from "../shared-threads";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
+import { welcomeChatThreadRoutes } from "../welcome-chat-threads";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { projectChatEventRows } from "./helpers/chat-event-test-reader";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createHostBddApi } from "./helpers/api-bdd-host";
 import { hostedTextFile } from "./helpers/api-bdd-host-files";
@@ -285,6 +293,237 @@ describe("GET /api/artifacts/catalog", () => {
       kind: "file",
       title: "quarterly-summary.html",
     });
+  });
+
+  it("pf-383 filters artifact catalog and favorites by project before pagination and follows moved chats", async () => {
+    const member = bdd.user();
+    installSharedThreadStorage(context);
+    mockGoogleText();
+    server.use(
+      http.post(VERTEX_TEXT_URL, () => {
+        return vertexTextResponse("Project artifact chat");
+      }),
+    );
+
+    signIn(member);
+    const app = setupApp({
+      context,
+      routes: [
+        ...artifactCatalogRoutes,
+        ...artifactFavoritesRoutes,
+        ...chatThreadRoutes,
+        ...featureSwitchesRoutes,
+        ...projectRoutes,
+        ...sharedThreadRoutes,
+        ...welcomeChatThreadRoutes,
+      ],
+    });
+    const welcomeThreads = app(welcomeChatThreadsContract);
+    const threadEvents = app(chatThreadEventsContract);
+    const sharedThreads = app(sharedThreadsContract);
+    const projects = app(projectsContract);
+    const catalog = app(artifactCatalogContract);
+    const favorites = app(artifactFavoritesContract);
+    const switches = app(featureSwitchesContract);
+
+    async function createThreadWithMessage() {
+      const created = await accept(
+        welcomeThreads.create({
+          headers,
+          body: { clientThreadId: randomUUID() },
+        }),
+        [201],
+      );
+      const threadId = created.body.id;
+      const listed = await accept(
+        threadEvents.rows({
+          headers,
+          params: { threadId },
+          query: { sinceSeqId: 0, limit: 50 },
+        }),
+        [200],
+      );
+      const message = projectChatEventRows(listed.body.rows).find((event) => {
+        return event.eventType === "output.message";
+      });
+      if (!message) {
+        throw new Error("Expected a shareable welcome message");
+      }
+      return { threadId, eventId: message.id };
+    }
+
+    const [inside, outside] = await Promise.all([
+      createThreadWithMessage(),
+      createThreadWithMessage(),
+    ]);
+    await Promise.all([
+      accept(
+        sharedThreads.create({
+          headers,
+          params: { threadId: inside.threadId },
+          body: { eventIds: [inside.eventId] },
+        }),
+        [201],
+      ),
+      accept(
+        sharedThreads.create({
+          headers,
+          params: { threadId: inside.threadId },
+          body: { eventIds: [inside.eventId] },
+        }),
+        [201],
+      ),
+      accept(
+        sharedThreads.create({
+          headers,
+          params: { threadId: outside.threadId },
+          body: { eventIds: [outside.eventId] },
+        }),
+        [201],
+      ),
+    ]);
+
+    async function createProject(name: string, fromThreadId?: string) {
+      const id = createProjectOperationId(now(), randomUUID());
+      const { body } = await accept(
+        projects.create({
+          headers,
+          body: { id, eventId: id, name, fromThreadId },
+        }),
+        [201],
+      );
+      return body;
+    }
+
+    const source = await createProject("Source", inside.threadId);
+    const destination = await createProject("Destination");
+
+    await accept(
+      catalog.list({ headers, query: { projectId: source.id } }),
+      [403],
+    );
+    await accept(
+      switches.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.ArtifactLibrary]: true } },
+      }),
+      [200],
+    );
+
+    const [all, insideListed] = await Promise.all([
+      accept(catalog.list({ headers, query: {} }), [200]),
+      accept(
+        catalog.list({ headers, query: { chatThreadId: inside.threadId } }),
+        [200],
+      ),
+    ]);
+    expect(all.body.artifacts).toHaveLength(3);
+    const insideIds = insideListed.body.artifacts.map(({ id }) => {
+      return id;
+    });
+    expect(insideIds).toHaveLength(2);
+
+    const ordered = [...all.body.artifacts].sort((a, b) => {
+      return (
+        Number(insideIds.includes(b.id)) - Number(insideIds.includes(a.id))
+      );
+    });
+    for (const artifact of ordered) {
+      await accept(
+        favorites.create({ headers, body: { artifactId: artifact.id } }),
+        [200],
+      );
+    }
+
+    const query = { projectId: source.id, limit: 1 };
+    const [listed, starred] = await Promise.all([
+      accept(catalog.list({ headers, query }), [200]),
+      accept(favorites.list({ headers, query }), [200]),
+    ]);
+    expect(listed.body.projectId).toBe(source.id);
+    expect(starred.body.projectId).toBe(source.id);
+    expect(listed.body.nextCursor).toBeTruthy();
+    expect(starred.body.nextCursor).toBeTruthy();
+
+    const [listNext, starsNext] = await Promise.all([
+      accept(
+        catalog.list({
+          headers,
+          query: { ...query, cursor: listed.body.nextCursor! },
+        }),
+        [200],
+      ),
+      accept(
+        favorites.list({
+          headers,
+          query: { ...query, cursor: starred.body.nextCursor! },
+        }),
+        [200],
+      ),
+      accept(
+        catalog.list({
+          headers,
+          query: {
+            ...query,
+            projectId: destination.id,
+            cursor: listed.body.nextCursor!,
+          },
+        }),
+        [403],
+      ),
+      accept(
+        favorites.list({
+          headers,
+          query: {
+            ...query,
+            projectId: destination.id,
+            cursor: starred.body.nextCursor!,
+          },
+        }),
+        [400],
+      ),
+    ]);
+    expect(
+      [...listed.body.artifacts, ...listNext.body.artifacts]
+        .map(({ id }) => {
+          return id;
+        })
+        .sort(),
+    ).toStrictEqual([...insideIds].sort());
+    expect(
+      [...starred.body.favorites, ...starsNext.body.favorites]
+        .map(({ artifactId }) => {
+          return artifactId;
+        })
+        .sort(),
+    ).toStrictEqual([...insideIds].sort());
+
+    await accept(
+      projects.membership({
+        headers,
+        params: { id: inside.threadId },
+        body: {
+          projectId: destination.id,
+          eventId: createProjectOperationId(now(), randomUUID()),
+        },
+      }),
+      [200],
+    );
+    const [movedFrom, movedTo] = await Promise.all([
+      accept(catalog.list({ headers, query }), [200]),
+      accept(
+        favorites.list({ headers, query: { projectId: destination.id } }),
+        [200],
+      ),
+    ]);
+    expect(movedFrom.body.artifacts).toStrictEqual([]);
+    expect(
+      movedTo.body.favorites
+        .map(({ artifactId }) => {
+          return artifactId;
+        })
+        .sort(),
+    ).toStrictEqual([...insideIds].sort());
   });
 });
 

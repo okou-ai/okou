@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.914.0](https://github.com/okou-ai/okou/compare/core-v8.913.0...core-v8.914.0) (2026-12-04)
+
+
+### Features
+
+* **app:** remove zip preview and gate direct download for unsupported chat files ([#54213](https://github.com/okou-ai/okou/issues/54213)) ([d7bb3f3](https://github.com/okou-ai/okou/commit/d7bb3f3b425ffee41840869dc7d606bb600e6f4c))
+* roll out free-plan generation limits and remove their switches ([#54212](https://github.com/okou-ai/okou/issues/54212)) ([3206085](https://github.com/okou-ai/okou/commit/3206085a6a32c51e74cd7f404fd73b323e6213bb))
+
 ## [8.913.0](https://github.com/okou-ai/okou/compare/core-v8.912.1...core-v8.913.0) (2026-12-04)
 
 

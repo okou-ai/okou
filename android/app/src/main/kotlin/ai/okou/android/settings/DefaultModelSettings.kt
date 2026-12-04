@@ -577,7 +577,7 @@ internal class DefaultModelSettings(
                     }
             }
         val codexExecution =
-            hasPiUltra && service.featureSwitches().effectiveSwitches["_codexExecution"] == true
+            hasPiUltra && service.featureSwitches().enabled.contains("_codexExecution")
         modelOptions(available, currentCatalog, codexExecution)
     }
 }

@@ -588,7 +588,6 @@
     "favorites": {
       "add": "Añadir a favoritos",
       "added": "Añadido a favoritos",
-      "collections": "Colecciones de artefactos",
       "continueBrowsing": "Carga más para seguir explorando tus favoritos.",
       "emptyDescription": "Guarda artefactos en favoritos desde su menú de más opciones para encontrarlos aquí.",
       "emptyTitle": "Aún no hay favoritos",
@@ -597,8 +596,7 @@
       "removed": "Quitado de favoritos",
       "title": "Favoritos",
       "unavailable": "Artefacto no disponible",
-      "view": "Ver favoritos",
-      "yourArtifacts": "Tus artefactos"
+      "view": "Ver favoritos"
     },
     "fileBadges": {
       "artwork": "ARTE",
@@ -660,6 +658,7 @@
     },
     "library": {
       "addToChat": "Añadir al chat",
+      "allArtifacts": "Todos los artefactos",
       "categories": {
         "all": "Todos",
         "audio": "Audio",
@@ -675,12 +674,15 @@
       "clearSearch": "Borrar búsqueda",
       "created": "Creado",
       "emptyDescription": "Prueba con otro nombre o tipo.",
+      "emptyProjectDescription": "Aquí aparecen los artefactos de los chats de este proyecto.",
+      "emptyProjectTitle": "Todavía no hay artefactos en este proyecto",
       "emptyTitle": "No se han encontrado artefactos",
       "gridView": "Vista de cuadrícula",
       "listView": "Vista de lista",
       "loadMore": "Cargar más",
       "name": "Nombre",
       "openSourceChat": "Abrir origen",
+      "projectFilter": "Proyecto",
       "retry": "Intentar de nuevo",
       "search": "Buscar artefactos",
       "sortAscending": "Ordenar de forma ascendente",
@@ -1295,7 +1297,7 @@
     }
   },
   "browserSession": {
-    "addressPlaceholder": "Introduce una URL",
+    "addressPlaceholder": "Introduce una dirección o búsqueda",
     "authorizationRequired": "El navegador en la nube no está habilitado para este chat",
     "blankPage": {
       "description": "{{assistantName}} abre páginas aquí mientras trabaja. Introduce una URL arriba para navegar por tu cuenta.",
@@ -1824,14 +1826,11 @@
       "message": "Mensaje",
       "modelForThisChat": "Modelo para este chat",
       "placeholder": "Pídeme que automatice flujos de trabajo, gestione tareas...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Diapositivas web",
-        "openSettings": "Abrir ajustes",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Formato predeterminado de presentación guardado.",
-        "saveFailed": "No se pudo guardar el formato predeterminado. Inténtalo de nuevo.",
-        "saving": "Guardando…",
-        "title": "Elige tu formato de presentación predeterminado"
+      "presentationFormat": {
+        "html": "Diapositivas web",
+        "htmlDescription": "Crea diapositivas con rapidez y flexibilidad.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "Diapositivas nativas que tu equipo puede editar y reutilizar."
       },
       "selectedModelUnavailable": "El modelo seleccionado no está disponible. Configúralo antes de enviar.",
       "selectedModelUnavailableToast": "El modelo seleccionado no está disponible",
@@ -2125,14 +2124,6 @@
           "description": "Convierte una tarea repetida en una habilidad reutilizable",
           "name": "Crea un workflow"
         }
-      },
-      "growth": {
-        "addInSlack": "Añadir {{assistantName}} en Slack",
-        "connect": "Conectar",
-        "credits": "Créditos",
-        "inSlack": "{{assistantName}} está en Slack",
-        "inviteMember": "Invitar humanos 🤝",
-        "otherChannels": "Telegram y teléfono"
       },
       "taglines": {
         "anonymous": {
@@ -2834,7 +2825,6 @@
       "unmuted": "Chat ya no silenciado"
     },
     "voice": {
-      "checkingLimit": "Comprobando el límite de entrada de voz",
       "cleanupFailed": "Se añadió el texto, pero no se pudo eliminar la grabación guardada.",
       "confirmRecording": "Completado",
       "createRecordingFailed": "No se pudo crear el borrador de voz.",
@@ -5219,32 +5209,7 @@
     "searchCredentials": "Buscar credenciales"
   },
   "remoteAccessGuide": {
-    "accessHelp": "El ajuste se aplica a todas las conexiones del dispositivo. Selecciona «{{always}}» para permitir el acceso continuo. Con «{{off}}», puedes aprobar una solicitud de una hora en el chat.",
-    "addDevice": "Añade tu dispositivo",
-    "addDeviceHelp": "En «{{devices}}», selecciona «{{add}}» y dale un nombre que puedas reconocer en el chat.",
-    "askInChat": "Pídeselo a Okou en el chat",
-    "bannerTitle": "Cómo usar el acceso remoto",
-    "chatHelp": "Configura el acceso al dispositivo y menciona su nombre en la petición. Si Okou solicita acceso, selecciona «{{allow}}».",
-    "chooseConnection": "Elige una conexión",
-    "connectionHelp": "Abre el dispositivo y selecciona «{{add}}». Usa SSH para ejecutar comandos o VNC para controlar la pantalla.",
-    "connectionTypes": "Tipos de conexión",
-    "credentialHelp": "Introduce los datos de acceso SSH o VNC en el formulario de configuración. Puedes reutilizarlos al añadir una conexión compatible. Si los modificas, los cambios se aplicarán a todas las conexiones que los usen.",
-    "deviceAccess": "Acceso al dispositivo",
-    "done": "Listo",
-    "draftSaveFailed": "El borrador está abierto, pero no se ha podido guardar.",
-    "example": "Comprueba el espacio libre en disco de {{device}}.",
-    "exampleDevice": "mi ordenador",
-    "exampleLabel": "Prueba con esta petición",
-    "intro": "Dile a Okou qué quieres conectar. Puede ayudarte a configurar el dispositivo, sus conexiones y las redes privadas o credenciales que necesites.",
-    "networkHelp": "Si el dispositivo está detrás de Tailscale o Cloudflare Access, selecciona «{{add}}» en «{{networks}}» y elige la red guardada al configurar la conexión. Para acceder a un host directamente, selecciona «{{direct}}».",
-    "openChatFailed": "No se ha podido abrir un chat nuevo. Inténtalo de nuevo.",
-    "openInNewChat": "Abrir en un chat nuevo",
-    "quickStart": "Primeros pasos",
-    "reference": "Referencia",
-    "seeConnections": "Ver todos los tipos de conexión",
-    "setupPrompt": "Ayúdame a conectar el ordenador del trabajo por SSH. Está en una red privada.",
-    "setupPromptLabel": "Pide ayuda con la configuración",
-    "title": "Guía de acceso remoto"
+    "bannerTitle": "Cómo usar el acceso remoto"
   },
   "remoteComputerSetup": {
     "addNetwork": "Configurar Tailscale",
@@ -5999,16 +5964,6 @@
           "title": "Modelo predeterminado"
         },
         "description": "Elige los valores predeterminados para los chats nuevos y cómo se envían los mensajes.",
-        "presentationFormat": {
-          "html": "Diapositivas web",
-          "htmlDescription": "Usar diapositivas web salvo que pidas otro formato.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Usar PowerPoint salvo que pidas otro formato.",
-          "saveFailed": "No se pudo guardar el formato predeterminado. Inténtalo de nuevo.",
-          "title": "Formato de presentación predeterminado",
-          "unavailable": "Tu preferencia de formato de presentación no está disponible.",
-          "unsetDescription": "Elige un formato predeterminado para tus presentaciones en este espacio de trabajo."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {

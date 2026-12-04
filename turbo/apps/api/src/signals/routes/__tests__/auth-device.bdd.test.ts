@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 
+import { decodeProtectedHeader, jwtVerify } from "jose";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
+import { env, mockEnv } from "../../../lib/env";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
@@ -12,7 +15,6 @@ import {
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
-import { now } from "../../../lib/time";
 
 const context = testContext();
 const api = createAuthDeviceApiActions(context);
@@ -171,6 +173,86 @@ describe("AUTH-02: platform realtime token", () => {
     const renewed = await api.requestPlatformRealtimeToken(user, [200]);
     expect(first.body).toStrictEqual(signed("nonce-first"));
     expect(renewed.body).toStrictEqual(signed("nonce-renewed"));
+  });
+
+  it("pf-382 issues signed local Ably JWTs for org and user scopes and rejects unauthenticated or malformed keys", async () => {
+    const unauthenticated = await api.requestPlatformRealtimeJwt(null, [401]);
+    expect(unauthenticated.headers.get("cache-control")).toBe(
+      "private, no-store",
+    );
+    expect(JSON.stringify(unauthenticated.body)).toContain("UNAUTHORIZED");
+
+    const issuedAtSec = 1_800_000_000;
+    mockNow(issuedAtSec * 1000 + 450);
+    const orgUser = newUser();
+    const [expectedKeyName, expectedSecret] = env("ABLY_API_KEY").split(":");
+    const secretBytes = new TextEncoder().encode(expectedSecret);
+
+    const orgJwt = await api.requestPlatformRealtimeJwt(orgUser, [200]);
+    if (orgJwt.status !== 200) {
+      throw new Error("Expected org-scoped realtime JWT");
+    }
+    expect(orgJwt.headers.get("cache-control")).toBe("private, no-store");
+    expect(context.mocks.ably.createTokenRequest).not.toHaveBeenCalled();
+    expect(decodeProtectedHeader(orgJwt.body.token)).toStrictEqual({
+      typ: "JWT",
+      alg: "HS256",
+      kid: expectedKeyName,
+    });
+    const verifiedOrg = await jwtVerify(orgJwt.body.token, secretBytes, {
+      algorithms: ["HS256"],
+      currentDate: new Date(issuedAtSec * 1000),
+    });
+    expect(verifiedOrg.payload.iat).toBe(issuedAtSec);
+    expect(verifiedOrg.payload.exp).toBe(issuedAtSec + 3600);
+    expect(verifiedOrg.payload["x-ably-clientId"]).toBe(orgUser.userId);
+    expect(
+      JSON.parse(String(verifiedOrg.payload["x-ably-capability"])),
+    ).toStrictEqual({
+      [`user:${orgUser.userId}`]: ["subscribe"],
+      [`user-org:${orgUser.userId}:${orgUser.orgId}`]: ["subscribe"],
+      [`user-org-foreground:${orgUser.userId}:${orgUser.orgId}`]: ["presence"],
+      [`org:${orgUser.orgId}`]: ["subscribe"],
+      [`run-output:${orgUser.userId}:${orgUser.orgId}:*`]: ["subscribe"],
+      [`computer-use-host:${orgUser.userId}:${orgUser.orgId}:*`]: ["subscribe"],
+      [`phone-use:${orgUser.orgId}:${orgUser.userId}:*`]: ["subscribe"],
+    });
+
+    const personalUser = newUser({ orgId: null });
+    const personalJwt = await api.requestPlatformRealtimeJwt(
+      personalUser,
+      [200],
+    );
+    if (personalJwt.status !== 200) {
+      throw new Error("Expected personal realtime JWT");
+    }
+    const verifiedPersonal = await jwtVerify(
+      personalJwt.body.token,
+      secretBytes,
+      {
+        algorithms: ["HS256"],
+        currentDate: new Date(issuedAtSec * 1000),
+      },
+    );
+    expect(
+      JSON.parse(String(verifiedPersonal.payload["x-ably-capability"])),
+    ).toStrictEqual({
+      [`user:${personalUser.userId}`]: ["subscribe"],
+    });
+
+    mockNow((issuedAtSec + 3000) * 1000);
+    const renewedJwt = await api.requestPlatformRealtimeJwt(
+      personalUser,
+      [200],
+    );
+    if (renewedJwt.status !== 200) {
+      throw new Error("Expected renewed realtime JWT");
+    }
+    expect(renewedJwt.body.token).not.toBe(personalJwt.body.token);
+
+    mockEnv("ABLY_API_KEY", "malformed-key-without-colon");
+    const malformed = await api.requestPlatformRealtimeJwt(orgUser, [500]);
+    expect(malformed.body).toStrictEqual({ error: "Internal server error" });
   });
 });
 

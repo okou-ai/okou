@@ -384,6 +384,11 @@ internal interface CanonicalApi {
     @GET("/api/feature-switches")
     suspend fun `featureSwitches`(@Header("Authorization") token: String): Response<FeatureSwitches>
 
+    @GET("/api/feature-switches/enabled")
+    suspend fun `enabledFeatureSwitches`(
+        @Header("Authorization") token: String,
+    ): Response<EnabledFeatureSwitches>
+
     @GET("/api/preferences/morning-brief")
     suspend fun `morningBriefPreference`(
         @Header("Authorization") token: String,
@@ -1085,6 +1090,7 @@ internal fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
                             "cursor",
                             "kind",
                             "category",
+                            "projectId",
                             "chatThreadId",
                             "keyword",
                             "direction",
@@ -1132,6 +1138,15 @@ internal fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
                                         "audio",
                                         "other",
                                     ))
+                        }) &&
+                    (!value.containsKey("projectId") ||
+                        value["projectId"].let { field ->
+                            (field is JsonPrimitive &&
+                                field.isString &&
+                                Regex(
+                                        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
+                                    )
+                                    .containsMatchIn(field.content))
                         }) &&
                     (!value.containsKey("chatThreadId") ||
                         value["chatThreadId"].let { field ->

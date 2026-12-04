@@ -145,7 +145,7 @@ export {
 } from "./components/ui/lazy-spinner";
 export { Skeleton } from "./components/ui/skeleton";
 export { FullscreenPanel } from "./components/ui/fullscreen-panel";
-export { ScrollBar } from "./components/ui/scroll-area";
+export { ScrollArea, ScrollBar } from "./components/ui/scroll-area";
 export { Slider } from "./components/ui/slider";
 export { Switch } from "./components/ui/switch";
 export {

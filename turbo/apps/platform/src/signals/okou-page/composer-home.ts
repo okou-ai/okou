@@ -227,7 +227,6 @@ function createHomeDiscoverySignals(
       ? (get(internalExploreKind$) ?? get(selectedTask$))
       : null;
   });
-  // Sticky generation settings handed to another composer do not open discovery.
   const menuTask$ = computed((get) => {
     return get(internalMenuOpen$) ? get(task$) : null;
   });

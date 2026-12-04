@@ -1122,6 +1122,15 @@ public struct FeatureSwitches: Codable, Equatable, Sendable {
   }
 }
 
+/// `GET /api/feature-switches/enabled` success body.
+public struct EnabledFeatureSwitches: Codable, Equatable, Sendable {
+  public let enabled: [String]
+
+  public init(enabled: [String]) {
+    self.enabled = enabled
+  }
+}
+
 /// Error envelope shared by every API error response.
 public struct ApiError: Codable, Equatable, Sendable {
   public struct ErrorValue: Codable, Equatable, Sendable {

@@ -1,4 +1,4 @@
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -25,7 +25,7 @@ export function GetStartedCheckinDialog() {
   const confirmation = useGet(checkinConfirmation$);
   const close = useSet(closeCheckinConfirmation$);
   const finalFocus = useSet(checkinConfirmationFinalFocus$);
-  const summary = useLoadable(getStartedSummary$);
+  const summary = useLastResolved(getStartedSummary$);
   const numberFormat = useGet(numberFormat$);
   if (!confirmation) {
     return null;
@@ -53,14 +53,14 @@ export function GetStartedCheckinDialog() {
                 })}
               </DialogTitle>
               <div className="min-h-5 text-sm text-muted-foreground">
-                {summary.state === "hasData" &&
-                  summary.data.checkinStreak > 0 &&
+                {summary !== undefined &&
+                  summary.checkinStreak > 0 &&
                   t(
                     ($) => {
                       return $.chat.homePage.getStarted.streak;
                     },
                     {
-                      amount: numberFormat.format(summary.data.checkinStreak),
+                      amount: numberFormat.format(summary.checkinStreak),
                     },
                   )}
               </div>

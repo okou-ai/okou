@@ -1,8 +1,9 @@
 import {
-  CANONICAL_CLAUDE_CONFIG_DIR,
+  CANONICAL_ANTIGRAVITY_SKILLS_DIR,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-  CANONICAL_CODEX_HOME_DIR,
+  CANONICAL_CLAUDE_SKILLS_DIR,
   CANONICAL_CODEX_MEMORY_MOUNT_PATH,
+  CANONICAL_CODEX_SKILLS_DIR,
   CANONICAL_PI_MEMORY_MOUNT_PATH,
   PI_SKILLS_ROOT,
   type PreparedExecutionContext,
@@ -106,21 +107,19 @@ export function selectExecutionPackages(
 // Workflow, Skill and Memory paths are recorded for Run diagnostics.
 const frameworkMountPaths = {
   "claude-code": {
-    skillRoot: `${CANONICAL_CLAUDE_CONFIG_DIR}/skills`,
+    skillRoot: CANONICAL_CLAUDE_SKILLS_DIR,
     memoryMountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   },
   codex: {
-    skillRoot: `${CANONICAL_CODEX_HOME_DIR}/skills`,
+    skillRoot: CANONICAL_CODEX_SKILLS_DIR,
     memoryMountPath: CANONICAL_CODEX_MEMORY_MOUNT_PATH,
   },
   pi: {
     skillRoot: PI_SKILLS_ROOT,
     memoryMountPath: CANONICAL_PI_MEMORY_MOUNT_PATH,
   },
-  // agy has no skill loader; packages and Memory keep the Claude locations
-  // that the Claude-compatible run prompt describes.
   antigravity: {
-    skillRoot: `${CANONICAL_CLAUDE_CONFIG_DIR}/skills`,
+    skillRoot: CANONICAL_ANTIGRAVITY_SKILLS_DIR,
     memoryMountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   },
 } as const;

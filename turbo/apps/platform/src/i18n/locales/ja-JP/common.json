@@ -572,7 +572,6 @@
     "favorites": {
       "add": "お気に入りに追加",
       "added": "お気に入りに追加しました",
-      "collections": "アーティファクトのコレクション",
       "continueBrowsing": "お気に入りを引き続き閲覧するには、さらに読み込んでください。",
       "emptyDescription": "アーティファクトのその他の操作メニューからお気に入りに追加すると、ここに表示されます。",
       "emptyTitle": "お気に入りはまだありません",
@@ -581,8 +580,7 @@
       "removed": "お気に入りから削除しました",
       "title": "お気に入り",
       "unavailable": "利用できないアーティファクト",
-      "view": "お気に入りを表示",
-      "yourArtifacts": "あなたのアーティファクト"
+      "view": "お気に入りを表示"
     },
     "fileBadges": {
       "artwork": "アート",
@@ -643,6 +641,7 @@
     },
     "library": {
       "addToChat": "チャットに追加",
+      "allArtifacts": "すべての成果物",
       "categories": {
         "all": "すべて",
         "audio": "音声",
@@ -658,12 +657,15 @@
       "clearSearch": "検索をクリア",
       "created": "作成日",
       "emptyDescription": "別の名前や種類で検索してください。",
+      "emptyProjectDescription": "このプロジェクトのチャットで作成された成果物がここに表示されます。",
+      "emptyProjectTitle": "このプロジェクトにはまだ成果物がありません",
       "emptyTitle": "アーティファクトは見つかりませんでした",
       "gridView": "グリッド表示",
       "listView": "リスト表示",
       "loadMore": "さらに読み込む",
       "name": "名前",
       "openSourceChat": "ソースを開く",
+      "projectFilter": "プロジェクト",
       "retry": "再試行",
       "search": "アーティファクトを検索",
       "sortAscending": "昇順で並べ替え",
@@ -1267,7 +1269,7 @@
     }
   },
   "browserSession": {
-    "addressPlaceholder": "URL を入力",
+    "addressPlaceholder": "アドレスまたは検索語を入力",
     "authorizationRequired": "このチャットではクラウドブラウザーが有効になっていません",
     "blankPage": {
       "description": "{{assistantName}} は作業中にここでページを開きます。上で URL を入力して自分で閲覧することもできます。",
@@ -1788,14 +1790,11 @@
       "message": "メッセージ",
       "modelForThisChat": "このチャットのモデル",
       "placeholder": "ワークフローの自動化、タスクの管理を依頼してください...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Webスライド",
-        "openSettings": "設定を開く",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "プレゼンテーションの既定の形式を保存しました。",
-        "saveFailed": "既定の形式を保存できませんでした。もう一度お試しください。",
-        "saving": "保存中…",
-        "title": "プレゼンテーションの既定の形式を選択"
+      "presentationFormat": {
+        "html": "Webスライド",
+        "htmlDescription": "スライドをすばやく柔軟に作成。",
+        "pptx": "PowerPoint",
+        "pptxDescription": "チームで編集・再利用しやすい PowerPoint 形式のスライドです。"
       },
       "selectedModelUnavailable": "選択されたモデルは使用できません。送信する前に設定してください。",
       "selectedModelUnavailableToast": "選択したモデルは利用できません",
@@ -2080,14 +2079,6 @@
           "description": "繰り返しの作業を再利用できるスキルに変える",
           "name": "ワークフローを作る"
         }
-      },
-      "growth": {
-        "addInSlack": "Slack に {{assistantName}} を追加",
-        "connect": "接続",
-        "credits": "クレジット",
-        "inSlack": "{{assistantName}} は Slack にいます",
-        "inviteMember": "人間を招待 🤝",
-        "otherChannels": "Telegram、電話"
       },
       "taglines": {
         "anonymous": {
@@ -2761,7 +2752,6 @@
       "unmuted": "ミュートを解除しました"
     },
     "voice": {
-      "checkingLimit": "音声入力制限を確認する",
       "cleanupFailed": "テキストは追加されましたが、保存済みの録音を削除できませんでした。",
       "confirmRecording": "完了",
       "createRecordingFailed": "音声の下書きを作成できませんでした。",
@@ -5122,32 +5112,7 @@
     "searchCredentials": "認証情報を検索"
   },
   "remoteAccessGuide": {
-    "accessHelp": "アクセス設定はデバイスのすべての接続に適用されます。継続的に許可するには「{{always}}」を選びます。「{{off}}」のときは、チャットで 1 時間のアクセスを許可できます。",
-    "addDevice": "デバイスを追加する",
-    "addDeviceHelp": "「{{devices}}」で「{{add}}」を選び、チャットで識別しやすい名前を付けます。",
-    "askInChat": "チャットで Okou に依頼する",
-    "bannerTitle": "リモートアクセスの使い方",
-    "chatHelp": "デバイスのアクセス設定を行い、依頼にデバイス名を含めます。Okou からアクセスを求められたら「{{allow}}」を選びます。",
-    "chooseConnection": "接続方法を選ぶ",
-    "connectionHelp": "デバイスを開き、「{{add}}」を選びます。コマンドの実行には SSH、画面の操作には VNC を使います。",
-    "connectionTypes": "接続タイプ",
-    "credentialHelp": "設定フォームに SSH または VNC のログイン情報を入力します。対応する接続の追加時に再利用できます。保存した情報を編集すると、その情報を使うすべての接続に反映されます。",
-    "deviceAccess": "デバイスへのアクセス",
-    "done": "完了",
-    "draftSaveFailed": "下書きは開いていますが、保存できませんでした。",
-    "example": "{{device}}のディスクの空き容量を確認して。",
-    "exampleDevice": "自分のパソコン",
-    "exampleLabel": "依頼の例",
-    "intro": "接続したいものを Okou に伝えましょう。デバイスと接続、必要なプライベートネットワークや認証情報の設定をサポートします。",
-    "networkHelp": "Tailscale または Cloudflare Access 経由で接続する場合は、「{{networks}}」で「{{add}}」を選び、接続設定で保存したネットワークを選択します。ホストに直接接続できる場合は「{{direct}}」を選びます。",
-    "openChatFailed": "新しいチャットを開けませんでした。もう一度お試しください。",
-    "openInNewChat": "新しいチャットで開く",
-    "quickStart": "クイックスタート",
-    "reference": "リファレンス",
-    "seeConnections": "すべての接続タイプを見る",
-    "setupPrompt": "仕事用のパソコンに SSH で接続するのを手伝って。パソコンはプライベートネットワーク上にあります。",
-    "setupPromptLabel": "設定を手伝ってもらう",
-    "title": "リモートアクセスガイド"
+    "bannerTitle": "リモートアクセスの使い方"
   },
   "remoteComputerSetup": {
     "addNetwork": "Tailscale を設定",
@@ -5896,16 +5861,6 @@
           "title": "デフォルトモデル"
         },
         "description": "新しいチャットの初期設定とメッセージの送信方法を選択します。",
-        "presentationFormat": {
-          "html": "Webスライド",
-          "htmlDescription": "別の形式を指定しない限り、Webスライドを使用します。",
-          "pptx": "PowerPoint",
-          "pptxDescription": "別の形式を指定しない限り、PowerPointを使用します。",
-          "saveFailed": "既定の形式を保存できませんでした。もう一度お試しください。",
-          "title": "プレゼンテーションの既定の形式",
-          "unavailable": "プレゼンテーション形式の設定を取得できません。",
-          "unsetDescription": "このワークスペースであなたが使うプレゼンテーションの既定の形式を選択します。"
-        },
         "sectionTitle": "チャット"
       },
       "debug": {

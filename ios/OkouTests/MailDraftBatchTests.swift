@@ -770,9 +770,7 @@ extension MailDraftBatchTests {
   }
 
   private func features(_ enabled: Bool) throws -> SidebarFeatureSwitches {
-    try JSONDecoder().decode(
-      SidebarFeatureSwitches.self,
-      from: Data("{\"effectiveSwitches\":{\"mailBatchSend\":\(enabled)}}".utf8))
+    SidebarFeatureSwitches(enabled: enabled ? ["mailBatchSend"] : [])
   }
 
   private func setEnabled(_ enabled: Bool, in scope: Scope, revision: Int) throws {

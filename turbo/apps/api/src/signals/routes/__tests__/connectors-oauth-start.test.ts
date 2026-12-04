@@ -924,7 +924,10 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     expect(redirectTarget(started.location), started.location.href).toBe(
       appResult("vercel", "success"),
     );
-    expectSingleTokenRedirect(requests, "vercel");
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.body.get("redirect_uri")).toBe(appCallback("vercel"));
+    expect(requests[1]?.body.get("grant_type")).toBe("client_credentials");
+    expect(requests[1]?.body.get("installation_id")).toBe("icfg_vercel");
   });
 
   it("connectors-oauth-start-036 propagates the existing Web callback through the Vercel token exchange", async () => {
@@ -946,8 +949,10 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     expect(redirectTarget(location), location.href).toBe(
       appResult("vercel", "success"),
     );
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(2);
     expect(requests[0]?.body.get("redirect_uri")).toBe(appCallback("vercel"));
+    expect(requests[1]?.body.get("grant_type")).toBe("client_credentials");
+    expect(requests[1]?.body.get("installation_id")).toBe("icfg_vercel");
   });
 
   it("connectors-oauth-start-050 reuses Notion’s App redirect URI for an explicit App target", async () => {
@@ -1010,6 +1015,7 @@ function mockVercel(): ProviderRequest[] {
     "https://api.vercel.com/v2/oauth/access_token",
     {
       access_token: "vercel-access-token",
+      expires_in: 3600,
       token_type: "Bearer",
       team_id: null,
       installation_id: "icfg_vercel",
