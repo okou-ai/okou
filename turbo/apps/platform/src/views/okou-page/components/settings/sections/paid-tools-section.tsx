@@ -1,4 +1,5 @@
 import { LoadingSkeleton } from "../../../../components/loading-skeleton.tsx";
+import { cn } from "@okouai/ui";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
 import {
   useGet,
@@ -56,13 +57,12 @@ import { isOrgAdmin$ } from "../../../../../signals/org.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { getToolCapabilityIcon } from "../../../../components/tool-capability-icons.ts";
 import { ProBadge } from "../../model-provider-picker.tsx";
-import { PreferenceCardRow } from "../preference-card-row.tsx";
 import { getMediaModelPriceTierLabel } from "../provider-ui-config.ts";
 import { SettingsSectionHeading } from "../settings-section-heading.tsx";
 
 function ToolToggleRow({
   tool,
-  icon,
+  icon: Icon,
   title,
   description,
   grouped = false,
@@ -85,13 +85,31 @@ function ToolToggleRow({
     }
   };
   return (
-    <PreferenceCardRow
-      icon={icon}
-      grouped={grouped}
-      title={title}
-      description={description}
-      status={
-        pending ? (
+    <div
+      className={cn(
+        "flex flex-col gap-2 bg-card p-4",
+        !grouped && "rounded-xl border border-surface-border",
+      )}
+    >
+      <div className="flex items-center gap-3">
+        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-muted-foreground">
+          <Icon size={18} />
+        </div>
+        <div className="min-w-0 flex-1 text-sm font-medium text-foreground">
+          {title}
+        </div>
+        <Switch
+          aria-label={title}
+          checked={current}
+          disabled={
+            enabled.state !== "hasData" || pending || !signal || signal.aborted
+          }
+          onCheckedChange={toggle}
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        <p className="text-sm text-muted-foreground">{description}</p>
+        {pending ? (
           <p role="status" className="text-sm text-muted-foreground">
             {t(($) => {
               return $.settings.paidTools.saving;
@@ -105,18 +123,9 @@ function ToolToggleRow({
               })}
             </p>
           </div>
-        ) : null
-      }
-    >
-      <Switch
-        aria-label={title}
-        checked={current}
-        disabled={
-          enabled.state !== "hasData" || pending || !signal || signal.aborted
-        }
-        onCheckedChange={toggle}
-      />
-    </PreferenceCardRow>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -168,7 +177,11 @@ function DataFamilyRows({
 }) {
   const families = useLoadable(settings.dataFamilies$);
   if (families.state !== "hasData") {
-    return <PaidToolsLoadStatus failed={families.state === "hasError"} />;
+    return (
+      <div className="lg:col-span-2">
+        <PaidToolsLoadStatus failed={families.state === "hasError"} />
+      </div>
+    );
   }
   return families.data.map((tool) => {
     return <DataFamilyRow key={tool.toolId} tool={tool} />;
@@ -334,7 +347,7 @@ function ImageModelRow({
     submit(model);
   };
   return (
-    <div className="flex flex-col gap-3 bg-card px-4 pb-4 sm:flex-row sm:items-center sm:gap-4 sm:pl-15">
+    <div className="flex flex-col gap-3 bg-card px-4 pb-4 sm:flex-row sm:items-center sm:gap-4">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="text-sm font-medium text-foreground">{label}</div>
         <div className="text-sm text-muted-foreground">
@@ -401,7 +414,7 @@ function ImageGenerationRows({
   readonly imageModel: ImageModelSettings;
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-surface-border">
+    <div className="overflow-hidden rounded-xl border border-surface-border lg:col-span-2">
       <PaidToolRow tool={tool} grouped />
       <ImageModelRow imageModel={imageModel} toolEnabled={tool.enabled$} />
     </div>
@@ -447,7 +460,7 @@ function PaidToolsContent({
         <PaidToolsLoadStatus failed={loadable.state === "hasError"} />
       ) : (
         <>
-          <div className="flex flex-col gap-3">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <PaidToolRow tool={settings.webSearch} />
             <DataFamilyRows settings={settings} />
             <ImageGenerationRows
