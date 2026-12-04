@@ -191,6 +191,7 @@ import {
   TEMPLATE_CARD,
   TemplateCard,
   TemplateCardFace,
+  templateCardSkeletons,
 } from "./template-card.tsx";
 import {
   defaultPresentationTemplateThemeId,
@@ -1797,7 +1798,9 @@ export function ComposerPresentationRecommendations({
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const custom = useCustomTemplateRecommendations(signals, "presentation");
-  const builtIn = useBuiltinTemplateCatalog()?.presentations ?? [];
+  const { catalog: builtinCatalog, isLoading: builtinLoading } =
+    useBuiltinTemplateCatalog();
+  const builtIn = builtinCatalog?.presentations ?? [];
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
   const presentationSelection =
     usePresentationTemplatePreviewSelection(signals);
@@ -1811,6 +1814,7 @@ export function ComposerPresentationRecommendations({
       className="flex min-w-0 flex-col gap-3"
       role="group"
       aria-label={label}
+      aria-busy={builtinLoading || undefined}
     >
       <ComposerRail
         rail="templates:presentation"
@@ -1857,30 +1861,38 @@ export function ComposerPresentationRecommendations({
               </ComposerPresentationSuggestion>
             );
           }),
-          ...builtIn.map((item) => {
-            return (
-              <ComposerPresentationSuggestion
-                key={item.slug}
-                title={item.title}
-                onPreview={() => {
-                  previewRecommendation({
-                    type: "presentation",
-                    selection: presentationSelection(item),
-                  });
-                }}
-                onSelect={() => {
-                  selection.onChange(toPresentationGenerationTemplate(item));
-                }}
-              >
-                <img
-                  src={presentationTemplateCoverImage(item)}
-                  alt=""
-                  loading="lazy"
-                  className="absolute inset-0 h-full w-full object-cover"
-                />
-              </ComposerPresentationSuggestion>
-            );
-          }),
+          ...(builtinLoading
+            ? templateCardSkeletons({
+                columns: 4,
+                leadingCount: 1 + custom.length,
+                ratio: "aspect-video",
+              })
+            : builtIn.map((item) => {
+                return (
+                  <ComposerPresentationSuggestion
+                    key={item.slug}
+                    title={item.title}
+                    onPreview={() => {
+                      previewRecommendation({
+                        type: "presentation",
+                        selection: presentationSelection(item),
+                      });
+                    }}
+                    onSelect={() => {
+                      selection.onChange(
+                        toPresentationGenerationTemplate(item),
+                      );
+                    }}
+                  >
+                    <img
+                      src={presentationTemplateCoverImage(item)}
+                      alt=""
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  </ComposerPresentationSuggestion>
+                );
+              })),
         ]}
       />
     </div>
@@ -3016,7 +3028,7 @@ function useComposerTemplateSelection(
 ): ComposerTemplateSelection {
   const selectTemplateAndSave = useSet(signals.template.selectTemplateAndSave$);
   const pageSignal = useGet(pageSignal$);
-  const builtinCatalog = useBuiltinTemplateCatalog();
+  const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   return {
     onChange(value) {
       // Chip presentation is pure; catalog resolution, insertion, task

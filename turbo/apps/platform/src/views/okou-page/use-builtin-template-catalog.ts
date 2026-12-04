@@ -4,8 +4,16 @@ import {
   type BuiltinTemplateCatalog,
 } from "../../signals/external/builtin-template-catalog.ts";
 
-/** Returns the loaded built-in template catalog, or null while fetching. */
-export function useBuiltinTemplateCatalog(): BuiltinTemplateCatalog | null {
+export interface BuiltinTemplateCatalogState {
+  readonly catalog: BuiltinTemplateCatalog | null;
+  readonly isLoading: boolean;
+}
+
+/** Returns the built-in template catalog and whether the initial fetch is in flight. */
+export function useBuiltinTemplateCatalog(): BuiltinTemplateCatalogState {
   const catalog = useLastLoadable(builtinTemplateCatalog$);
-  return catalog.state === "hasData" ? catalog.data : null;
+  if (catalog.state === "hasData") {
+    return { catalog: catalog.data, isLoading: false };
+  }
+  return { catalog: null, isLoading: catalog.state === "loading" };
 }

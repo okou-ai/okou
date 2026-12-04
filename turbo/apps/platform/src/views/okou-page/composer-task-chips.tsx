@@ -16,7 +16,7 @@ import {
   TemplateImportCard,
 } from "./chat-composer.tsx";
 import { ComposerRail } from "./composer-rail.tsx";
-import { TemplateCard } from "./template-card.tsx";
+import { TemplateCard, templateCardSkeletons } from "./template-card.tsx";
 import { DocumentTemplateCover } from "./document-template-cover.tsx";
 import {
   composerTemplatePreviews,
@@ -40,14 +40,21 @@ const TASK_TEMPLATE_SHELF = {
     category: "illustration",
     width: 118,
     ratio: "aspect-[4/5]",
+    columns: 6,
   },
-  website: { category: "website", width: 200, ratio: "aspect-video" },
+  website: {
+    category: "website",
+    width: 200,
+    ratio: "aspect-video",
+    columns: 4,
+  },
 } as const satisfies Record<
   ComposerTemplateTask,
   {
     readonly category: ComposerTemplatePreviewCategory;
     readonly width: number;
     readonly ratio: string;
+    readonly columns: number;
   }
 >;
 
@@ -116,10 +123,12 @@ function ComposerTemplateShelf({
   readonly task: ComposerTemplateTask;
 }) {
   const { t } = useTranslation();
-  const { category, width, ratio } = TASK_TEMPLATE_SHELF[task];
-  const builtinCatalog = useBuiltinTemplateCatalog();
+  const { category, width, ratio, columns } = TASK_TEMPLATE_SHELF[task];
+  const { catalog: builtinCatalog, isLoading: builtinLoading } =
+    useBuiltinTemplateCatalog();
   const previews = composerTemplatePreviews(category, builtinCatalog);
   const custom = useCustomTemplateRecommendations(signals, "illustration");
+  const leadingCount = task === "image" ? 1 + custom.length : 0;
   const setMode = useSet(signals.create.setMode$);
   const insertTemplate = useSet(signals.template.insertTemplate$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
@@ -140,6 +149,7 @@ function ComposerTemplateShelf({
       className="flex min-w-0 flex-col gap-3"
       role="group"
       aria-label={label}
+      aria-busy={builtinLoading || undefined}
     >
       <ComposerRail
         rail={`templates:${task}`}
@@ -184,31 +194,33 @@ function ComposerTemplateShelf({
               />
             );
           }),
-          ...previews.map((preview) => {
-            const websiteItem = preview.websiteItem ?? null;
-            return (
-              <ComposerTemplateCover
-                key={preview.slug}
-                title={preview.title}
-                coverUrl={preview.coverUrl}
-                ratio={ratio}
-                onPreview={
-                  websiteItem === null
-                    ? undefined
-                    : () => {
-                        previewRecommendation({
-                          type: "website",
-                          item: websiteItem,
-                        });
-                      }
-                }
-                onSelect={() => {
-                  insertTemplate(preview.template, preview.attachment);
-                  detach(saveDraft(pageSignal), Reason.DomCallback);
-                }}
-              />
-            );
-          }),
+          ...(builtinLoading
+            ? templateCardSkeletons({ columns, leadingCount, ratio })
+            : previews.map((preview) => {
+                const websiteItem = preview.websiteItem ?? null;
+                return (
+                  <ComposerTemplateCover
+                    key={preview.slug}
+                    title={preview.title}
+                    coverUrl={preview.coverUrl}
+                    ratio={ratio}
+                    onPreview={
+                      websiteItem === null
+                        ? undefined
+                        : () => {
+                            previewRecommendation({
+                              type: "website",
+                              item: websiteItem,
+                            });
+                          }
+                    }
+                    onSelect={() => {
+                      insertTemplate(preview.template, preview.attachment);
+                      detach(saveDraft(pageSignal), Reason.DomCallback);
+                    }}
+                  />
+                );
+              })),
         ]}
       />
     </div>
@@ -219,10 +231,12 @@ function ComposerDocumentTemplateRail({
   signals,
   templates,
   items,
+  isLoading,
 }: {
   readonly signals: ComposerSignals;
   readonly templates: readonly UserTemplateCatalogEntry[];
   readonly items: readonly BuiltinDocumentTemplateItem[];
+  readonly isLoading: boolean;
 }) {
   const setMode = useSet(signals.create.setMode$);
   const selectTemplate = useSet(signals.taskChips.selectTemplate$);
@@ -277,33 +291,39 @@ function ComposerDocumentTemplateRail({
             />
           );
         }),
-        ...items.map((item) => {
-          return (
-            <ComposerTemplateCover
-              key={item.id}
-              title={item.title}
-              coverUrl={r2ImageTransformUrl(item.previewImageUrl, {
-                width: 284,
-              })}
-              ratio="aspect-[4/3]"
-              documentPage={{ hasMorePages: item.previewPages.length > 1 }}
-              onPreview={() => {
-                previewRecommendation({
-                  type: "document",
-                  item,
-                });
-              }}
-              onSelect={() => {
-                selectTemplate(toDocumentGenerationTemplate(item), {
-                  type: "document",
-                  title: item.title,
-                  category: "document",
-                });
-                detach(saveDraft(pageSignal), Reason.DomCallback);
-              }}
-            />
-          );
-        }),
+        ...(isLoading
+          ? templateCardSkeletons({
+              columns: 4,
+              leadingCount: 1 + templates.length,
+              ratio: "aspect-[4/3]",
+            })
+          : items.map((item) => {
+              return (
+                <ComposerTemplateCover
+                  key={item.id}
+                  title={item.title}
+                  coverUrl={r2ImageTransformUrl(item.previewImageUrl, {
+                    width: 284,
+                  })}
+                  ratio="aspect-[4/3]"
+                  documentPage={{ hasMorePages: item.previewPages.length > 1 }}
+                  onPreview={() => {
+                    previewRecommendation({
+                      type: "document",
+                      item,
+                    });
+                  }}
+                  onSelect={() => {
+                    selectTemplate(toDocumentGenerationTemplate(item), {
+                      type: "document",
+                      title: item.title,
+                      category: "document",
+                    });
+                    detach(saveDraft(pageSignal), Reason.DomCallback);
+                  }}
+                />
+              );
+            })),
       ]}
     />
   );
@@ -316,7 +336,8 @@ function ComposerDocumentRecommendations({
 }) {
   const { t } = useTranslation();
   const custom = useCustomTemplateRecommendations(signals, "document");
-  const builtinCatalog = useBuiltinTemplateCatalog();
+  const { catalog: builtinCatalog, isLoading: builtinLoading } =
+    useBuiltinTemplateCatalog();
   const label = t(($) => {
     return $.chat.taskChips.shelf.document;
   });
@@ -325,11 +346,13 @@ function ComposerDocumentRecommendations({
       className="flex min-w-0 flex-col gap-3"
       role="group"
       aria-label={label}
+      aria-busy={builtinLoading || undefined}
     >
       <ComposerDocumentTemplateRail
         signals={signals}
         templates={custom}
         items={builtinCatalog?.documents ?? []}
+        isLoading={builtinLoading}
       />
     </div>
   );
