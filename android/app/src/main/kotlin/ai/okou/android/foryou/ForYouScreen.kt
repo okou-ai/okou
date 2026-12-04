@@ -12,7 +12,9 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
+import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.chat.ChatAttachmentPicker
+import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
@@ -20,6 +22,7 @@ import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConversationContentMaxWidth
+import ai.okou.android.chat.ConversationStopPlacement
 import ai.okou.android.chat.chatTime
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.composerHorizontalInset
@@ -107,6 +110,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -163,6 +167,10 @@ internal fun ForYouScreen(
     cardPositions: RecentPageState,
     wide: Boolean,
     compactEditor: Boolean,
+    stopPlacement: ConversationStopPlacement,
+    appBarHeight: Dp,
+    openUploadedAttachment: ((ChatAttachmentReference) -> Unit)?,
+    attachmentImages: InlineArtifactImages?,
 ) {
     // Reading here keeps detail updates in this screen's recomposition scope.
     val state = stateInput.value
@@ -236,6 +244,10 @@ internal fun ForYouScreen(
                         .heightIn(max = editorHeight),
                     snackbar,
                     compactEditor,
+                    stopPlacement,
+                    appBarHeight,
+                    openUploadedAttachment,
+                    attachmentImages,
                 )
             } else if (card != null) {
                 ForYouPager(model, state, card.id, cardWidth)
@@ -639,6 +651,10 @@ private fun ForYouDirectionEditor(
     modifier: Modifier,
     snackbar: SnackbarHostState,
     compact: Boolean,
+    stopPlacement: ConversationStopPlacement,
+    appBarHeight: Dp,
+    openUploadedAttachment: ((ChatAttachmentReference) -> Unit)?,
+    attachmentImages: InlineArtifactImages?,
 ) {
     val composerState by composer.uiState.collectAsStateWithLifecycle()
     val target = ComposerTarget(threadId = direction.chat?.id, suggestionId = direction.cardId)
@@ -677,7 +693,11 @@ private fun ForYouDirectionEditor(
             target,
             modifier = Modifier.weight(1f, fill = false),
             sendAvailable = !state.busy && !entry.text.isBlankWebDraft(),
-            attachmentPicker = attachmentPicker.takeUnless { state.busy || pending },
+            attachmentPicker = attachmentPicker,
+            openUploadedAttachment = openUploadedAttachment,
+            attachmentImages = attachmentImages,
+            stopPlacement = stopPlacement,
+            appBarHeight = appBarHeight,
             conversationSnackbar = snackbar,
             inputLabel = R.string.for_you_note,
             focusOnOpen = true,
