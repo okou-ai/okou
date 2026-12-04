@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.view.View.MeasureSpec
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +38,15 @@ import org.robolectric.annotation.GraphicsMode
 class ImageViewerFirstFrameTest {
     @Test
     fun firstFrameFitsAndTheOriginalKeepsTheZoomedThumbnailDetail() {
+        checkHandoff(centerX = 120f)
+    }
+
+    @Test
+    fun firstOriginalFrameClampsTheZoomedDetailToTheImageEdge() {
+        checkHandoff(centerX = 140f)
+    }
+
+    private fun checkHandoff(centerX: Float) {
         val effects = StandardTestDispatcher()
         val recomposer = Recomposer(effects)
         val renders = StandardTestDispatcher()
@@ -47,10 +57,14 @@ class ImageViewerFirstFrameTest {
         val original = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
         val frame = Bitmap.createBitmap(240, 160, Bitmap.Config.ARGB_8888)
         try {
+            val marker = RectF(centerX - 10f, 20f, centerX + 5f, 35f)
             thumbnail.eraseColor(Color.BLUE)
-            Canvas(thumbnail).drawRect(100f, 20f, 140f, 35f, Paint().apply { color = Color.YELLOW })
+            Canvas(thumbnail).drawRect(marker, Paint().apply { color = Color.YELLOW })
             original.eraseColor(Color.RED)
-            Canvas(original).drawRect(200f, 60f, 280f, 105f, Paint().apply { color = Color.GREEN })
+            Canvas(original).apply {
+                scale(2f, 3f)
+                drawRect(marker, Paint().apply { color = Color.GREEN })
+            }
             ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
                     val preview = mutableStateOf<ArtifactPreviewState?>(null)
@@ -105,11 +119,11 @@ class ImageViewerFirstFrameTest {
                     effects.scheduler.runCurrent()
                     drawFrame()
                     runBlocking {
-                        zoom.zoomable.locate(Offset(120f, 40f), zoom.zoomable.minScale * 2f)
+                        zoom.zoomable.locate(Offset(centerX, 40f), zoom.zoomable.minScale * 4f)
                     }
                     drawFrame()
-                    assertEquals(Color.BLUE, frame.getPixel(120, 5))
-                    assertEquals(Color.YELLOW, frame.getPixel(120, 40))
+                    assertEquals(Color.BLUE, frame.getPixel(20, 5))
+                    assertEquals(Color.YELLOW, frame.getPixel(120, 20))
                     preview.value =
                         ArtifactPreviewState(
                             "photo",
@@ -119,14 +133,23 @@ class ImageViewerFirstFrameTest {
                     drawFrame()
 
                     fun checkOriginalCrop() {
-                        assertEquals(Color.GREEN, frame.getPixel(120, 40))
-                        assertEquals(Color.RED, frame.getPixel(40, 40))
+                        assertEquals(Color.GREEN, frame.getPixel(120, 20))
+                        assertEquals(Color.RED, frame.getPixel(40, 20))
                         assertEquals(Color.RED, frame.getPixel(120, 100))
+                        assertEquals(Color.RED, frame.getPixel(frame.width - 1, 100))
                     }
                     checkOriginalCrop()
+                    fun markerLeft() =
+                        (0 until frame.width).first { frame.getPixel(it, 20) == Color.GREEN }
+                    val firstEdge = markerLeft()
                     effects.scheduler.runCurrent()
                     drawFrame()
                     checkOriginalCrop()
+                    assertEquals(
+                        "Left edge of the detail on the first original frame",
+                        markerLeft(),
+                        firstEdge,
+                    )
                 }
             }
         } finally {

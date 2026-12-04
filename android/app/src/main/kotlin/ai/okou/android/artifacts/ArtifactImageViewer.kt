@@ -23,6 +23,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -44,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -853,9 +856,7 @@ private fun BoxScope.ZoomableArtifactImage(
     }
     // ZoomImage resets its transform when the painter size changes. Draw the incoming image
     // at the captured viewpoint until the interactive surface has restored it.
-    if (!transformReady) {
-        FittedViewerImage(image, Modifier.matchParentSize().atViewpoint(zoomable, previousPoint))
-    }
+    if (!transformReady) RestoringViewerImage(image, zoomable, previousPoint)
     ZoomImage(
         painter = image,
         contentDescription = null,
@@ -924,22 +925,42 @@ private fun BoxScope.ZoomableArtifactImage(
     )
 }
 
-private fun Modifier.atViewpoint(
+@Composable
+private fun BoxScope.RestoringViewerImage(
+    image: Painter,
     zoomable: ZoomableState,
     point: ArtifactImageViewpoint?,
-): Modifier {
-    if (point == null) return this
-    return graphicsLayer {
-        val scale = point.scale.coerceIn(1f, zoomable.maxScale / zoomable.minScale)
-        val imageSize = zoomable.contentBaseDisplayRectF.size * scale
-        fun translation(center: Float, extent: Float, viewport: Float): Float {
-            val maxPan = ((extent - viewport) / 2f).coerceAtLeast(0f)
-            return ((0.5f - center) * extent).coerceIn(-maxPan, maxPan)
+) {
+    if (point == null) {
+        FittedViewerImage(image, Modifier.matchParentSize())
+        return
+    }
+    // Transform native image pixels directly so zoom never magnifies a rounded fit offset.
+    Canvas(Modifier.matchParentSize()) {
+        val targetScale =
+            (zoomable.minScale * point.scale).coerceIn(zoomable.minScale, zoomable.maxScale)
+        val base = zoomable.baseTransform
+        val relativeScale = targetScale / base.scaleX
+        val content = zoomable.contentSize.toSize()
+        val imageSize = content * targetScale
+        fun origin(center: Float, extent: Float, viewport: Float, baseOffset: Float): Float {
+            // ZoomImage rounds pan bounds relative to the scaled base transform.
+            val start = baseOffset * relativeScale
+            val space = viewport - extent
+            val end = if (extent.roundToInt() < viewport) space / 2f else 0f
+            val minPan = (minOf(space, end) - start).roundToInt().toFloat()
+            val maxPan = (end - start).roundToInt().toFloat()
+            return start + (viewport / 2f - center * extent - start).coerceIn(minPan, maxPan)
         }
-        scaleX = scale
-        scaleY = scale
-        translationX = translation(point.centerX, imageSize.width, size.width)
-        translationY = translation(point.centerY, imageSize.height, size.height)
+        withTransform({
+            translate(
+                left = origin(point.centerX, imageSize.width, size.width, base.offsetX),
+                top = origin(point.centerY, imageSize.height, size.height, base.offsetY),
+            )
+            scale(targetScale, targetScale, pivot = Offset.Zero)
+        }) {
+            with(image) { draw(content) }
+        }
     }
 }
 
