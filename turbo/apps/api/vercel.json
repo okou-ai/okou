@@ -101,10 +101,6 @@
       "schedule": "0 * * * *"
     },
     {
-      "path": "/api/cron/drain-email-outbox",
-      "schedule": "* * * * *"
-    },
-    {
       "path": "/api/cron/sync-skills",
       "schedule": "* * * * *"
     },

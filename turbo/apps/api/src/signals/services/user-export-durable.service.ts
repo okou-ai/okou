@@ -33,7 +33,7 @@ import {
   userExportEntries,
   userExportParts,
 } from "@okouai/db/schema/user-export-entry";
-import { emailOutbox } from "@okouai/db/runtime/email-outbox";
+import { sendEmail$ } from "./email-common.service";
 import { PRESIGNED_URL_TTL_SECONDS } from "@okouai/api-contracts/contracts/presigned-urls";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
 import { env } from "../../lib/env";
@@ -1285,18 +1285,14 @@ const notifyStep$ = command(
         ),
       )
       .returning({ id: backgroundJobs.id });
-    // One statement commits the terminal receipt and notification together. The
-    // existing outbox ID also makes a replay after a lost receipt harmless.
     const { rowCount } = await db.execute(sql`
-      with export_notification_lease as materialized (${leased}),
-      completed_export as (${completion.getSQL()})
-      insert into ${emailOutbox} (id, from_address, to_addresses, subject, template, status, attempts)
-      select ${job.id}::uuid, ${email.fromAddress}, ${sql.param(email.toAddresses, emailOutbox.toAddresses)},
-        ${email.subject}, ${sql.param(email.template, emailOutbox.template)}, 'pending', 0
-      from completed_export
-      on conflict (id) do nothing
+      with export_notification_lease as materialized (${leased})
+      ${completion.getSQL()}
     `);
     signal.throwIfAborted();
+    if (rowCount === 1) {
+      await set(sendEmail$, email, signal);
+    }
     return rowCount === 1;
   },
 );

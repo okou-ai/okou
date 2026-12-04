@@ -579,7 +579,7 @@ const applyCurrentFeishuSharing$ = command(
     if (!resource) {
       return {
         text: "You cannot change access to this link. This sharing action is no longer available.",
-        outboxIds: [],
+        invitations: [],
         refresh: false,
       };
     }
@@ -588,7 +588,7 @@ const applyCurrentFeishuSharing$ = command(
       input.audience === "organization",
     );
     if (alreadyShared) {
-      return { text: alreadyShared, outboxIds: [], refresh: false };
+      return { text: alreadyShared, invitations: [], refresh: false };
     }
     if (input.audience !== "channel") {
       return set(shareArtifactWithAudience$, resource, input.audience, signal);
@@ -601,14 +601,14 @@ const applyCurrentFeishuSharing$ = command(
     if (!coverage.complete) {
       return {
         text: "Current chat members could not be verified. No access changes were made.",
-        outboxIds: [],
+        invitations: [],
         refresh: false,
       };
     }
     if (!coverage.recipients.length && !coverage.unresolved.length) {
       return {
         text: "All current chat members already have access.",
-        outboxIds: [],
+        invitations: [],
         refresh: false,
       };
     }
@@ -622,7 +622,7 @@ const applyCurrentFeishuSharing$ = command(
     }
     return {
       text: `Access granted or invitations created for ${shared.processed} current chat members. ${shared.unresolved.length} could not be verified. ${shared.remaining} remain due to sharing limits. Later joins and departures do not change access.`,
-      outboxIds: shared.outboxIds,
+      invitations: shared.invitations,
       refresh: shared.processed > 0,
     };
   },

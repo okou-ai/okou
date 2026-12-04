@@ -19,7 +19,6 @@ import type {
   UserExportStatusResponse,
 } from "@okouai/api-contracts/contracts/user-export";
 import { exportJobs } from "@okouai/db/schema/export-job";
-import { emailOutbox } from "@okouai/db/runtime/email-outbox";
 import { userCache } from "@okouai/db/schema/user-cache";
 import { env } from "../../lib/env";
 import { db$, writeDb$ } from "../external/db";
@@ -32,7 +31,7 @@ import {
   pgBooleanDecoder,
   nullableDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import { buildFromAddress } from "./email-common.service";
+import type { OutboundEmail } from "./email-common.service";
 
 const RATE_LIMIT_MS = 24 * 60 * 60 * 1000;
 const USER_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -469,7 +468,7 @@ export const userExportReadyEmail$ = command(
       readonly artifactCount: number;
     },
     signal: AbortSignal,
-  ): Promise<typeof emailOutbox.$inferInsert> => {
+  ): Promise<OutboundEmail> => {
     const email = await set(getCachedUserEmail$, args.userId, signal);
     signal.throwIfAborted();
     const formattedExpiry = args.expiresAt.toLocaleString("en-US", {
@@ -483,8 +482,7 @@ export const userExportReadyEmail$ = command(
     });
 
     return {
-      fromAddress: buildFromAddress(),
-      toAddresses: email,
+      to: email,
       subject: DATA_EXPORT_READY_SUBJECT,
       template: {
         template: "data-export-ready",
@@ -494,8 +492,6 @@ export const userExportReadyEmail$ = command(
           artifactCount: args.artifactCount,
         },
       },
-      status: "pending",
-      attempts: 0,
     };
   },
 );

@@ -4,18 +4,14 @@ import { resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
+import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
+import { sendEmail$ } from "../services/email-common.service";
 import {
-  deliverMailNotification$,
   mailNotification,
-  queueMailNotification$,
+  prepareMailNotification$,
 } from "../services/mail-notification.service";
 
-import { waitUntil } from "../context/wait-until";
-import { tapError } from "../utils";
-import { logger } from "../../lib/log";
-
-const log = logger("notifications");
 const mailBody$ = bodyResultOf(notificationsContract.mail);
 const getParams$ = pathParamsOf(notificationsContract.get);
 const mail$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -28,23 +24,17 @@ const mail$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const result = await set(queueMailNotification$, auth, body.data, signal);
+  const { response, outbound } = await set(
+    prepareMailNotification$,
+    auth,
+    body.data,
+    signal,
+  );
   signal.throwIfAborted();
-  if (result.status === 200 && result.body.status === "queued") {
-    const notificationId = result.body.notificationId;
-    waitUntil(
-      tapError(
-        set(deliverMailNotification$, auth, notificationId, signal),
-        (error) => {
-          log.warn("Mail delivery will recover from its committed outbox", {
-            notificationId,
-            error,
-          });
-        },
-      ),
-    );
+  if (outbound) {
+    waitUntil(set(sendEmail$, outbound, signal));
   }
-  return result;
+  return response;
 });
 const get$ = command(async ({ get }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
