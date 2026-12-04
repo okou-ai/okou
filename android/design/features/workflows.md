@@ -18,8 +18,8 @@ for list, detail, automations and runs, and shared read states. Chat
 slash candidates have their own [persistent directory](composer.md#slash-workflow-suggestions).
 
 Detail starts with name, purpose, command and sharing scope. Use a
-command label with `TertiaryContainer` and `OnTertiaryContainer`,
-8dp corners, 12/16sp text,
+command label with the [color exception](../shared/components.md#color-exceptions)
+`TertiaryContainer` and `OnTertiaryContainer`, 8dp corners, 12/16sp text,
 4dp vertical and 8dp horizontal padding. Use equal primary tabs for
 `Instructions`, `Automations`, and `Run history`, pinned when they reach the top of
 content. Keep each tab's scroll position. Render Instructions as text.

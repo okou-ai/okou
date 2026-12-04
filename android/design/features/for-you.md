@@ -93,8 +93,9 @@ insets to the scrolling body independently. Use the prompt
 with the [shared Send to layout](composer.md#project-target). Use a leading
 `chat_bubble` for an existing chat or `edit_square` for `New chat`, followed
 by the single-line `Send to` label with the destination name and ellipsis
-as needed. The read-only chip has no down chevron and keeps the default
-selected colors throughout editing and submission. The input announces the
+as needed. The read-only chip has no down chevron and keeps the enabled selected
+colors (`SecondaryContainer`) throughout editing and submission as a
+[color exception](../shared/components.md#color-exceptions). The input announces the
 full destination. Align the chip's visible start with the input frame's
 start. A separate trailing Close icon button aligns its target with the
 frame's end and collapses the editor. Reserve the Close target's width
