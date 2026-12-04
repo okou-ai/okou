@@ -1,23 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-006	800
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-007 (1/3)	400
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-007 (2/3)	400
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-007 (3/3)	400
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-032	600
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-033	600
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-038	600
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-039	600
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-001	400
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-008	600
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-030	400
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-040	400
-src/signals/routes/__tests__/run-lifecycle-completion.bdd.test.ts	run-lifecycle-completion.bdd-042	400
-src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	run-lifecycle-connector-injection.bdd-004	600
-src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	run-lifecycle-connector-injection.bdd-001	400
-src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	run-lifecycle-connector-injection.bdd-002	400
-src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	run-lifecycle-connector-injection.bdd-005	400
-src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	run-lifecycle-connector-injection.bdd-007	400
-src/signals/routes/__tests__/run-lifecycle-connector-injection.bdd.test.ts	run-lifecycle-connector-injection.bdd-012	400
 src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-006	800
 src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-001	600
 src/signals/routes/__tests__/run-lifecycle-custom-connectors.bdd.test.ts	run-lifecycle-custom-connectors.bdd-003	400

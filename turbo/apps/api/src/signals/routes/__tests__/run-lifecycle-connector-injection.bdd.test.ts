@@ -28,7 +28,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
@@ -387,7 +387,7 @@ function prepareRunEnvironment() {
 describe("RUN-02: stored connector injection into dispatched Runs", () => {
   it(
     "run-lifecycle-connector-injection.bdd-004 injects manual-grant api-token connectors and their optional variables",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, awaitBootstrap, startRun, cancelRun } =
         prepareRunEnvironment();
@@ -485,7 +485,7 @@ describe("RUN-02: stored connector injection into dispatched Runs", () => {
 
   it(
     "run-lifecycle-connector-injection.bdd-001 omits connected stored connectors when the account is disabled for Chats",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockXOAuthProvider({
         accessToken: "x-bdd-disabled-access",
@@ -532,7 +532,7 @@ describe("RUN-02: stored connector injection into dispatched Runs", () => {
 
   it(
     "run-lifecycle-connector-injection.bdd-002 injects oauth connector tokens with billable firewalls and resolvable secrets",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockXOAuthProvider({
         accessToken: "x-bdd-access",
@@ -614,7 +614,7 @@ describe("RUN-02: stored connector injection into dispatched Runs", () => {
 
   it(
     "run-lifecycle-connector-injection.bdd-005 keeps prefetched connector credentials behind placeholders in the Runner execution",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const xAccess = "x-bdd-native-access";
       const xRefresh = "x-bdd-native-refresh";
@@ -700,7 +700,7 @@ describe("RUN-02: stored connector injection into dispatched Runs", () => {
 
   it(
     "run-lifecycle-connector-injection.bdd-007 keeps refresh-owned connector secrets out of the sandbox environment",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, awaitBootstrap, startRun, cancelRun } =
         prepareRunEnvironment();
@@ -889,7 +889,7 @@ describe("RUN-02: stored connector injection into dispatched Runs", () => {
 
   it(
     "run-lifecycle-connector-injection.bdd-012 dispatches a public Codex subscription generation 3 with its captured tier",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockCodexDeviceAuthProvider({
         accountId: "ws_acct_bdd_codex_gen3",

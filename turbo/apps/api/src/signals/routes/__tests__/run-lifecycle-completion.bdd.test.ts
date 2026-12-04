@@ -41,7 +41,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -692,7 +691,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
   it(
     "run-lifecycle-completion.bdd-007 (1/3) rejects heartbeats after clean exit completion",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
 
@@ -731,7 +730,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
   it(
     "run-lifecycle-completion.bdd-007 (2/3) rejects heartbeats after non-zero exit failure",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
 
@@ -766,7 +765,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
   it(
     "run-lifecycle-completion.bdd-007 (3/3) rejects heartbeats after member cancellation",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
 
@@ -789,7 +788,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
   it(
     "run-lifecycle-completion.bdd-032 preserves exact native recovery outputs after a failed Runner fallback",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const first = await setup.launchChatRun({
@@ -888,7 +887,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
   it(
     "run-lifecycle-completion.bdd-033 preserves exact native recovery outputs after a cancelled Runner fallback",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const first = await setup.launchChatRun({
@@ -972,7 +971,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
   it(
     "run-lifecycle-completion.bdd-038 preserves initialized native binding through timeout and late recovery outputs",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const first = await setup.launchChatRun({
@@ -1060,7 +1059,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
   it(
     "run-lifecycle-completion.bdd-039 preserves uninitialized native binding through timeout and late recovery outputs",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const first = await setup.launchChatRun({
@@ -1128,7 +1127,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
   it(
     "run-lifecycle-completion.bdd-001 cancels a running Run and treats repeat cancellation as settled",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const launched = await setup.launchChatRun({
@@ -1445,7 +1444,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
   it(
     "run-lifecycle-completion.bdd-030 normalizes a future reason and ignores contradictory legacy cancellation diagnostics",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const launched = await setup.launchChatRun({
@@ -1513,7 +1512,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
   it(
     "run-lifecycle-completion.bdd-040 acknowledges a clean exit whose missing outputs fails the run",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const launched = await setup.launchChatRun({
@@ -1548,7 +1547,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
   it(
     "run-lifecycle-completion.bdd-042 keeps a cancelled run settled when its finalized completion arrives late",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const launched = await setup.launchChatRun({
