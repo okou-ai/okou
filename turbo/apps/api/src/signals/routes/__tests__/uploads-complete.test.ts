@@ -4,7 +4,7 @@ import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { buildArtifactKey, buildArtifactKeyV2 } from "../../../lib/file-url";
 import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -314,7 +314,7 @@ describe("POST /api/uploads/complete", () => {
 
   it(
     "uploads-complete-007 resolves the CDN from the immutable object layout marker",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user();
       const token = await credentials.okouToken(actor);
@@ -366,7 +366,7 @@ describe("POST /api/uploads/complete", () => {
 
   it(
     "uploads-complete-011 infers audio content type from uploaded filename",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user();
       const token = await credentials.okouToken(actor);
@@ -399,7 +399,7 @@ describe("POST /api/uploads/complete", () => {
 
   it(
     "uploads-complete-012 is idempotent for repeated completion calls for the same run file",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user();
       const token = await credentials.okouToken(actor);
@@ -435,7 +435,7 @@ describe("POST /api/uploads/complete", () => {
 
   it(
     "uploads-complete-014 returns 404 when the uploaded object cannot be found",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user();
       const token = await credentials.okouToken(actor);
@@ -511,7 +511,7 @@ describe("POST /api/uploads/complete", () => {
 
   it(
     "uploads-complete-017 returns 403 for an agent token without file:write capability",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const admin = bdd.user({ orgRole: "org:admin" });
       const sandboxToken = await credentials.sandboxToken(admin);

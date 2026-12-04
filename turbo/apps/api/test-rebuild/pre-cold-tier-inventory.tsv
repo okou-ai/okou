@@ -1,15 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/routes/__tests__/template-guidance-publication.test.ts	template-guidance-publication-011	800
-src/signals/routes/__tests__/template-guidance-publication.test.ts	template-guidance-publication-016	800
-src/signals/routes/__tests__/template-guidance-publication.test.ts	template-guidance-publication-022	400
-src/signals/routes/__tests__/template-guidance-publication.test.ts	template-guidance-publication-023	400
-src/signals/routes/__tests__/uploads-complete.test.ts	uploads-complete-007	400
-src/signals/routes/__tests__/uploads-complete.test.ts	uploads-complete-011	400
-src/signals/routes/__tests__/uploads-complete.test.ts	uploads-complete-012	400
-src/signals/routes/__tests__/uploads-complete.test.ts	uploads-complete-014	400
-src/signals/routes/__tests__/uploads-complete.test.ts	uploads-complete-017	400
-src/signals/routes/__tests__/vnc-access.test.ts	vnc-access-011	800
-src/signals/routes/__tests__/vnc-access.test.ts	vnc-access-014	600
 src/signals/routes/__tests__/wallet.test.ts	wallet-066	400
 src/signals/routes/__tests__/wallet.test.ts	wallet-002	400
 src/signals/routes/__tests__/wallet.test.ts	wallet-003	400

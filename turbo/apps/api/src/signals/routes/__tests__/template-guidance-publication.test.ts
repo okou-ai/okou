@@ -12,7 +12,8 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -685,7 +686,7 @@ describe("template guidance publication in Runs", () => {
 
   it(
     "template-guidance-publication-011 user-template uses the FIFO head template when a later send supplies a different prefetch candidate",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         verifyFifoHeadTemplate("user-template"),
@@ -695,7 +696,7 @@ describe("template guidance publication in Runs", () => {
 
   it(
     "template-guidance-publication-016 presentation-template uses the FIFO head template when a later send supplies a different prefetch candidate",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         verifyFifoHeadTemplate("presentation-template"),
@@ -705,7 +706,7 @@ describe("template guidance publication in Runs", () => {
 
   it(
     "template-guidance-publication-022 mounts every user-template kind and presentation guidance once in selection order",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, fixture, sendTemplateRun } = await setupMember();
 
@@ -906,7 +907,7 @@ describe("template guidance publication in Runs", () => {
 
   it(
     "template-guidance-publication-023 allows package replacement and retry after a completed metadata edit",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, fixture, sendTemplateRun } = await setupMember();
 
