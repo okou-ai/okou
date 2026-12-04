@@ -4,7 +4,6 @@ use runner_provider::ConnectorRuntimeSyncHandle;
 use runner_rpc_proto::{Delivery, ErrorCode, Response, ResponseWriter};
 use runner_types::types::ConnectorRuntimeTarget;
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -40,12 +39,14 @@ pub(crate) async fn dispatch(sync: ConnectorRuntimeSyncHandle, request: guest_rp
         scope.error(input, ErrorCode::InvalidRequest).await;
         return;
     };
-    let Some(remaining) = request.remaining_ms.filter(|ms| *ms > 1000) else {
+    let Some(request_deadline) =
+        guest_rpc::standard_request_deadline(request.remaining_ms, started, deadline)
+    else {
         scope.error(input, ErrorCode::InvalidRequest).await;
         return;
     };
     let scope = guest_rpc::Scope {
-        deadline: deadline.min(started + Duration::from_millis(remaining.min(60_000))),
+        deadline: request_deadline,
         ..scope
     };
     let binding = params.connection_id.to_string();
