@@ -1,4 +1,3 @@
-import { atomWorkflowEventDestination } from "./atom-workflow-event-delivery.service";
 import { waitUntil } from "../context/wait-until";
 import { notifyPhoneUseOwner$ } from "./phone-use-notifications.service";
 import {
@@ -636,7 +635,6 @@ export function createAgentRunCompletion(runId: string, userId: string) {
           expectedChatThreadId,
           at: nowDate(),
           environment: env("ENV"),
-          publishAtomWorkflowEvents: Boolean(atomWorkflowEventDestination()),
         });
         const result = await (async () => {
           const rows = await db

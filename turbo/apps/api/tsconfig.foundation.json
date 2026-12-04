@@ -377,7 +377,6 @@
     "src/signals/services/chat-event-publication.service.ts",
     "src/signals/services/chat-event-visibility.service.ts",
     "src/signals/services/cron-project-chat-event-search.service.ts",
-    "src/signals/services/atom-workflow-event-delivery.service.ts",
     "src/signals/services/get-started-task-facts.service.ts",
     "src/signals/services/marketing-invitation-observation.service.ts",
     "src/lib/chat-search-bigram.ts",
