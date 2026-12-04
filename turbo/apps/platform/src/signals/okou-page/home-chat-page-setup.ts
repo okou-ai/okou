@@ -30,11 +30,7 @@ import {
   setPwaComposeRequested$,
 } from "./pwa-navigation.ts";
 import { i18n } from "../../i18n/index.ts";
-import { detach, Reason } from "../utils.ts";
-import {
-  setAgentPhoneConnectDialogOpen$,
-  watchAgentPhoneConnection$,
-} from "./agentphone.ts";
+import { setAgentPhoneConnectDialogOpen$ } from "./agentphone.ts";
 
 const restoreMarketingWorkspaceDraft$ = command(
   async (
@@ -90,15 +86,6 @@ export const setupHomeChatPage$ = command(
     set(resetChatPageModelSelection$);
     set(setAgentPhoneConnectDialogOpen$, false);
     set(updatePage$, createElement(HomeChatPage), "sidebar");
-    // Keep the phone link current while Get started can open its connect
-    // dialog here, so a link made from the phone closes it the way it does on
-    // the pages that also offer the link. Link status never delays the chat,
-    // so the watch runs beside setup.
-    detach(
-      set(watchAgentPhoneConnection$, signal),
-      Reason.Daemon,
-      "get started phone link",
-    );
 
     await set(hideAppSkeleton$, signal);
 
