@@ -11,6 +11,31 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.175.2](https://github.com/okou-ai/okou/compare/api-v2.175.1...api-v2.175.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* support google ai subscription management ([#54291](https://github.com/okou-ai/okou/issues/54291)) ([f45b9b1](https://github.com/okou-ai/okou/commit/f45b9b1421236996c818fd71c5cc3aa491c42d8e))
+
+
+### Performance Improvements
+
+* **api:** avoid full firewall routing on cold run admission ([#54295](https://github.com/okou-ai/okou/issues/54295)) ([1efcfa2](https://github.com/okou-ai/okou/commit/1efcfa20e7fee75cc9ed54c0463fbbe6f7e1552d))
+* **api:** read model configuration with the execution snapshot ([#54296](https://github.com/okou-ai/okou/issues/54296)) ([3a38129](https://github.com/okou-ai/okou/commit/3a381293f7eedb9f2964fdc0feb0c0f64ee344d7))
+* **models:** unify startup model endpoints into get /api/v2/models ([#54280](https://github.com/okou-ai/okou/issues/54280)) ([ceaa263](https://github.com/okou-ai/okou/commit/ceaa263c5acec9ce1d5f8b8c675e1db0c04bfc10))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.2
+    * @okouai/connectors bumped to 3.30.2
+    * @okouai/core bumped to 8.915.2
+    * @okouai/db bumped to 2.82.10
+    * @okouai/pi-agent-runtime bumped to 1.52.165
+
 ## [2.175.1](https://github.com/okou-ai/okou/compare/api-v2.175.0...api-v2.175.1) (2026-12-04)
 
 

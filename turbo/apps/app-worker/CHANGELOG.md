@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.15.19](https://github.com/okou-ai/okou/compare/app-worker-v1.15.18...app-worker-v1.15.19) (2026-12-04)
+
+
+### Performance Improvements
+
+* **models:** unify startup model endpoints into get /api/v2/models ([#54280](https://github.com/okou-ai/okou/issues/54280)) ([ceaa263](https://github.com/okou-ai/okou/commit/ceaa263c5acec9ce1d5f8b8c675e1db0c04bfc10))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.2
+    * @okouai/core bumped to 8.915.2
+
 ## [1.15.18](https://github.com/okou-ai/okou/compare/app-worker-v1.15.17...app-worker-v1.15.18) (2026-12-04)
 
 

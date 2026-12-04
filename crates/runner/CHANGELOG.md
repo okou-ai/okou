@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.256.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.3...runner-rs-v0.256.4) (2026-12-04)
+
+
+### Refactoring
+
+* **python:** share decorated definition entry traversal ([#54306](https://github.com/okou-ai/okou/issues/54306)) ([10114ef](https://github.com/okou-ai/okou/commit/10114efdbb8314cb05cf16cabf7fee224cc7c1b8))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.256.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.2...runner-rs-v0.256.3) (2026-12-04)
 
 ### Release Dependencies
