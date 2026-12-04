@@ -102,7 +102,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,
     FeatureSwitchKey.ChatResponseFeedback,
-    FeatureSwitchKey.FollowupPlaceholder,
     FeatureSwitchKey.FreeImageQuota,
     FeatureSwitchKey.ImageModelPaywall,
     FeatureSwitchKey.MailBatchSend,
@@ -133,6 +132,27 @@ describe("isFeatureEnabled", () => {
     ]) {
       expect(isFeatureEnabled(key, identity)).toBe(true);
       expect(getAllFeatureStates(identity)[key]).toBe(true);
+    }
+  });
+
+  it("enables FollowupPlaceholder for everyone and honors Lab overrides", () => {
+    const key = FeatureSwitchKey.FollowupPlaceholder;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
+    for (const identity of [
+      {},
+      { userId: "external-user" },
+      { orgId: "external-org" },
+      { userId: "external-user", orgId: "external-org" },
+      { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
+    ]) {
+      expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
+      expect(isFeatureEnabled(key, identity)).toBe(true);
+      expect(getAllFeatureStates(identity)[key]).toBe(true);
+      for (const enabled of [false, true]) {
+        const context = { ...identity, overrides: { [key]: enabled } };
+        expect(isFeatureEnabled(key, context)).toBe(enabled);
+        expect(getAllFeatureStates(context)[key]).toBe(enabled);
+      }
     }
   });
 
