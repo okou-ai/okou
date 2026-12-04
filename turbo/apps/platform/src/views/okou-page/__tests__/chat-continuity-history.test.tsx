@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -310,6 +311,7 @@ test("chat-continuity-history-007 a thread opened in the side pane shows its own
     context,
     path: RUN_PATH + "?sidebar=" + side,
     ...view.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: false },
   });
   const sidePane = (
     await screen.findByText("Side answer")

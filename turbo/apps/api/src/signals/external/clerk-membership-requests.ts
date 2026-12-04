@@ -2,9 +2,14 @@ import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { array, number, object, string, type infer as zInfer } from "zod";
 
 import { env } from "../../lib/env";
-import { settle, startUntrackedBestEffortCleanup } from "../utils";
+import {
+  safeJsonParse,
+  settle,
+  startUntrackedBestEffortCleanup,
+} from "../utils";
 import {
   ClerkRateLimitError,
+  hasClerkMembershipQuotaError,
   createClerkReadContext,
   retryClerkRead,
   type ClerkReadContext,
@@ -21,6 +26,8 @@ const membershipRequestDataSchema = object({
 const clerkMembershipRequestsResponseSchema = object({
   data: array(membershipRequestDataSchema),
 });
+
+const clerkErrorsSchema = object({ errors: array(object({ code: string() })) });
 
 type ClerkMembershipRequestData = zInfer<typeof membershipRequestDataSchema>;
 
@@ -96,7 +103,10 @@ export async function fetchClerkMembershipRequests(
 export async function acceptClerkMembershipRequest(args: {
   readonly orgId: string;
   readonly requestId: string;
-}): Promise<{ readonly ok: boolean }> {
+}): Promise<
+  | { readonly ok: true }
+  | { readonly ok: false; readonly memberLimitReached?: boolean }
+> {
   const secretKey = env("CLERK_SECRET_KEY");
   const responseResult = await settle(
     accept(
@@ -104,7 +114,7 @@ export async function acceptClerkMembershipRequest(args: {
         `${CLERK_API_BASE}/organizations/${args.orgId}/membership_requests/${args.requestId}/accept`,
         { method: "POST", headers: { Authorization: `Bearer ${secretKey}` } },
       ),
-      [200, 201, 204],
+      [200, 201, 204, 403],
     ),
   );
   if (!responseResult.ok) {
@@ -116,6 +126,14 @@ export async function acceptClerkMembershipRequest(args: {
     return { ok: false };
   }
   const res = responseResult.value;
+  if (res.status === 403) {
+    const body = clerkErrorsSchema.safeParse(safeJsonParse(await res.text()));
+    return {
+      ok: false,
+      memberLimitReached:
+        body.success && hasClerkMembershipQuotaError(body.data.errors),
+    };
+  }
   cancelUnusedResponseBody(res);
   return { ok: true };
 }

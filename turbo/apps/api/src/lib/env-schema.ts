@@ -109,11 +109,8 @@ function serviceEnvSchema() {
     BILLING_FEEDBACK_WEBHOOK_SECRET: string().min(32).optional(),
     MARKETING_REWARDS_SETTLEMENT_SECRET: string().min(32).optional(),
     MARKETING_REWARDS_PROJECTION_SECRET: string().min(32).optional(),
-    MARKETING_REWARDS_CAMPAIGN_SECRET: string().min(32).optional(),
-    MARKETING_REWARDS_EVENTS_SECRET: string().min(32).optional(),
     ATOM_WORKFLOW_EVENTS_SECRET: string().min(32).optional(),
     ATOM_WORKFLOW_EVENTS_ORIGIN: httpsOrigin.optional(),
-    MARKETING_REWARDS_EVENTS_ORIGIN: httpsOrigin.optional(),
     // Emergency kill switch for retired Workflow attachment package deletion.
     WORKFLOW_ATTACHMENT_CLEANUP_ENABLED: zEnum(["true", "false"]).default(
       "true",

@@ -85,7 +85,6 @@ import { cronConnectorCatalogRoutes } from "./routes/cron-connector-catalog";
 import { cronVercelInstallationBackfillRoutes } from "./routes/cron-vercel-installation-backfill";
 import { cronConnectorOauthStateCleanupRoutes } from "./routes/cron-connector-oauth-state-cleanup";
 import { cronCleanupSuggestionsRoutes } from "./routes/cron-cleanup-suggestions";
-import { cronDrainEmailOutboxRoutes } from "./routes/cron-drain-email-outbox";
 import { cronProactiveRoutes } from "./routes/cron-proactive";
 import { cronExecuteWorkflowAutomationsRoutes } from "./routes/cron-execute-workflow-automations";
 import { cronMonitorChatEventQueueRoutes } from "./routes/cron-monitor-chat-event-queue";
@@ -324,7 +323,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronVercelInstallationBackfillRoutes,
   ...cronConnectorOauthStateCleanupRoutes,
   ...cronCleanupSuggestionsRoutes,
-  ...cronDrainEmailOutboxRoutes,
   ...cronExecuteWorkflowAutomationsRoutes,
   ...cronProactiveRoutes,
   ...cronMonitorChatEventQueueRoutes,

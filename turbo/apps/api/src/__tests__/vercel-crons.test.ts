@@ -12,7 +12,6 @@ import {
   cronConnectorOauthStateCleanupContract,
   cronCleanupSuggestionsContract,
   cronComputerUseScreenshotCleanupContract,
-  cronDrainEmailOutboxContract,
   cronExecuteWorkflowAutomationsContract,
   cronProactiveContract,
   cronMonitorChatEventQueueContract,
@@ -147,10 +146,6 @@ const expectedVercelCrons = [
   {
     path: cronCleanupSuggestionsContract.cleanup.path,
     schedule: "0 * * * *",
-  },
-  {
-    path: cronDrainEmailOutboxContract.drain.path,
-    schedule: "* * * * *",
   },
   {
     path: cronSyncSkillsContract.sync.path,

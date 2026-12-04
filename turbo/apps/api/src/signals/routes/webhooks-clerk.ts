@@ -1,4 +1,5 @@
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import { syncOrgMemberLimit$ } from "../services/org-member-limit.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { acceptGetStartedInvitation$ } from "../services/get-started-invitation-acceptance.service";
 import type { AcceptedGetStartedInvitation } from "../services/get-started-invitation-acceptance";
 import { initializeMemberMemory$ } from "../services/member-memory-initialization.service";
@@ -238,8 +239,8 @@ const enqueueUsagePackInvitationAcceptance$ = command(
           );
           if (accepted.marketingRewardEventId) {
             await set(
-              deliverMarketingRewardEvents$,
-              { jobId: accepted.marketingRewardEventId, handlerVersion: 3 },
+              refreshGetStartedTask$,
+              accepted.marketingRewardEventId,
               signal,
             );
           }
@@ -338,7 +339,11 @@ function missingOrganizationDeletedIdResponse(data: unknown): Response {
 }
 
 const handleOrganizationDeletedWebhook$ = command(
-  async ({ set }, orgId: string, signal: AbortSignal): Promise<Response> => {
+  async ({ set }, data: unknown, signal: AbortSignal): Promise<Response> => {
+    const orgId = eventDataId(data);
+    if (!orgId) {
+      return missingOrganizationDeletedIdResponse(data);
+    }
     const stopped = await settle(
       set(cleanupClerkDeletedOrg$, orgId, signal),
       signal,
@@ -413,6 +418,11 @@ const handleOrganizationCreatedWebhook$ = command(
       signal,
     );
     signal.throwIfAborted();
+    const membershipLimit = await settle(
+      set(syncOrgMemberLimit$, orgId, signal),
+      signal,
+    );
+    signal.throwIfAborted();
     if (!customer.ok) {
       L.error("organization.created billing customer provisioning failed", {
         orgId,
@@ -422,6 +432,31 @@ const handleOrganizationCreatedWebhook$ = command(
         "Workspace billing customer could not be provisioned",
         503,
       );
+    }
+    if (!membershipLimit.ok) {
+      L.error("organization.created membership limit provisioning failed", {
+        orgId,
+        error: membershipLimit.error,
+      });
+      return jsonError(
+        "Workspace membership limit could not be provisioned",
+        503,
+      );
+    }
+    return new Response("OK", { status: 200 });
+  },
+);
+
+const handleOrganizationUpdatedWebhook$ = command(
+  async ({ set }, data: unknown, signal: AbortSignal): Promise<Response> => {
+    const orgId = eventDataId(data);
+    const observedClerkLimit = numberPropertyOf(
+      data,
+      "max_allowed_memberships",
+    );
+    if (orgId && observedClerkLimit !== undefined) {
+      await set(syncOrgMemberLimit$, orgId, signal, { observedClerkLimit });
+      signal.throwIfAborted();
     }
     return new Response("OK", { status: 200 });
   },
@@ -457,13 +492,7 @@ const acceptInvitationReward$ = command(
     signal.throwIfAborted();
     if (outcome.ok) {
       if (outcome.value) {
-        waitUntil(
-          set(
-            deliverMarketingRewardEvents$,
-            { jobId: outcome.value, handlerVersion: 3 },
-            signal,
-          ),
-        );
+        waitUntil(set(refreshGetStartedTask$, outcome.value, signal));
       }
       return null;
     }
@@ -482,6 +511,10 @@ const postClerkWebhook$ = command(
 
     if (event.type === "organization.created") {
       return await set(handleOrganizationCreatedWebhook$, event.data, signal);
+    }
+
+    if (event.type === "organization.updated") {
+      return await set(handleOrganizationUpdatedWebhook$, event.data, signal);
     }
 
     if (event.type === "organizationInvitation.accepted") {
@@ -524,11 +557,7 @@ const postClerkWebhook$ = command(
     }
 
     if (event.type === "organization.deleted") {
-      const orgId = eventDataId(event.data);
-      if (!orgId) {
-        return missingOrganizationDeletedIdResponse(event.data);
-      }
-      return await set(handleOrganizationDeletedWebhook$, orgId, signal);
+      return await set(handleOrganizationDeletedWebhook$, event.data, signal);
     }
 
     if (event.type === "user.deleted") {

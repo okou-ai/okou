@@ -150,6 +150,11 @@ async function createLimitedFreeOrgFromClerk(): Promise<ApiTestUser> {
   bdd.acceptStorageWrites();
 
   const admin = bdd.user();
+  context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+    id: admin.orgId,
+    createdBy: admin.userId,
+    maxAllowedMemberships: 3,
+  });
   api.verifyNextClerkWebhook({
     type: "organization.created",
     data: {

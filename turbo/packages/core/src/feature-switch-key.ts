@@ -57,4 +57,5 @@ export enum FeatureSwitchKey {
   CloudBrowserPanel = "cloudBrowserPanel",
   ComposerQuickActions = "composerQuickActions",
   FreeImageQuota = "freeImageQuota",
+  ToolsSettingsCards = "toolsSettingsCards",
 }

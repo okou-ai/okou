@@ -1,3 +1,8 @@
+import {
+  copyWorkflowTaskFact,
+  workflowRewardQueuedEventInsert,
+  workflowRewardSourceEventId,
+} from "./workflow-reward-source-publication";
 import { createHash, randomUUID } from "node:crypto";
 import {
   resolveVoiceClipRecords,
@@ -7,7 +12,7 @@ import {
   publishChatThreadMessageCreated$,
   projectCommittedChatThreadSearch$,
 } from "./chat-event-publication.service";
-import { deliverMarketingRewardEvents$ } from "./marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { apiStartTime$, route$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";
@@ -189,10 +194,6 @@ import {
   type ChatRunSourceAnnotation,
   withServerSourceAnnotation,
 } from "./chat-user-message.service";
-import {
-  workflowRewardQueuedEventInsert,
-  workflowRewardSourceEventId,
-} from "./workflow-reward-source-publication";
 import { env } from "../../lib/env";
 import type { ModelCatalog } from "./model-catalog.service";
 import { isCatalogCodexServiceTierSupported } from "./model-route-capabilities.service";
@@ -2097,6 +2098,10 @@ function normalSendFinalWrites(
         normalChatInputWriteGate(after),
       ),
     });
+    writes.push({
+      name: "normal_send_task_fact",
+      statement: copyWorkflowTaskFact("normal_send_workflow_source"),
+    });
     after = "normal_send_workflow_source";
   }
   const queue = queuedChatThreadPublicationPlan({
@@ -3363,11 +3368,9 @@ export const sendNormalEvent$ = command(
       args.onAcceptedDocument?.(publication.input.event.userMessage);
     }
     if (accepted?.marketingRewardEventId) {
-      const delivery = {
-        jobId: accepted.marketingRewardEventId,
-        handlerVersion: 4 as const,
-      };
-      waitUntil(set(deliverMarketingRewardEvents$, delivery, signal));
+      waitUntil(
+        set(refreshGetStartedTask$, accepted.marketingRewardEventId, signal),
+      );
     }
     return settledNormalSendResponse(
       args.body,

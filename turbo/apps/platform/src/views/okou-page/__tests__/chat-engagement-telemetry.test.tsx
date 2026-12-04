@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -84,7 +85,12 @@ test("chat-engagement-telemetry-003 row impressions and selections retain the re
     ],
   });
   mockThreadFollowups(context, { [userEventId]: followup });
-  await setupPage({ context, host: "app.okou.ai", path: RUN_PATH });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: false },
+  });
   click(await findFastControl("button", followup.prompt));
   click(await findFastControl("button", followup.prompt));
   const shown = analytics.events

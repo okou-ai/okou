@@ -2,7 +2,6 @@ import {
   audienceRoleChanges,
   currentAudienceRole,
 } from "./artifact-editor-access";
-import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import {
   and,
@@ -15,7 +14,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { object, string } from "zod";
+import { boolean, object, string } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import {
   artifactShareRoleSchema,
@@ -34,7 +33,6 @@ import {
   presentationArtifacts,
 } from "@okouai/db/schema/artifact";
 import { artifactShares } from "@okouai/db/schema/artifact-share";
-import { emailOutbox } from "@okouai/db/runtime/email-outbox";
 import {
   hostedDeployments,
   hostedSites,
@@ -44,9 +42,10 @@ import {
 import { env } from "../../lib/env";
 import { hostedLinkOrigin } from "../../lib/link-layout";
 import { legacyPrivateHostedDeploymentVersion } from "../../lib/hosted-publication";
-import { nowDate, timestampWithoutTimeZone } from "../../lib/time";
+import { nowDate } from "../../lib/time";
 import artifactInvitationTemplate from "../../lib/artifact-invitation-template.json";
 import hostedSiteInvitationTemplate from "../../lib/hosted-site-invitation-template.json";
+import type { OutboundEmail } from "./email-common.service";
 import { clerk$, isClerkResourceNotFound } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
 import { db$, writeDb$ } from "../external/db";
@@ -107,28 +106,6 @@ type ResolvedArtifactAccessTarget =
       readonly ownerUrl: string;
       readonly deploymentVersion: number | null;
     };
-
-function shareOutboxId(
-  artifactId: string,
-  orgId: string,
-  recipientUserId: string,
-): string {
-  const bytes = createHash("sha256")
-    .update(
-      JSON.stringify([
-        "artifact-share-outbox-v2",
-        artifactId,
-        orgId,
-        recipientUserId,
-      ]),
-    )
-    .digest()
-    .subarray(0, 16);
-  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-  const hex = bytes.toString("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 function effectiveArtifactAccessKind(row: {
   readonly kind: ArtifactCatalogKind;
@@ -856,36 +833,58 @@ export const listArtifactShares$ = command(
   },
 );
 
-function artifactInvitations(
+function deduplicateShareRecipients(
   recipientsToInvite: readonly ArtifactShareAccount[],
-  target: ResolvedArtifactAccessTarget,
-  inviterName: string,
-  resourceUrl: string,
 ) {
-  const recipients = [
+  return [
     ...new Map(
       recipientsToInvite.map((recipient) => {
         return [recipient.userId, recipient] as const;
       }),
     ).values(),
-  ];
-  return recipients.map(({ userId, email }) => {
-    return {
-      user_id: userId,
-      email,
-      outbox_id: shareOutboxId(target.artifactId, target.orgId, userId),
-      template:
-        target.targetKind === "site"
-          ? {
-              template: "hosted-site-invitation",
-              props: { inviterName, email, siteUrl: resourceUrl },
-            }
-          : {
-              template: "artifact-invitation",
-              props: { inviterName, email, artifactUrl: resourceUrl },
-            },
-    };
+  ].map(({ userId, email }) => {
+    return { user_id: userId, email };
   });
+}
+
+function buildArtifactInvitationEmail(args: {
+  readonly target: ResolvedArtifactAccessTarget;
+  readonly email: string;
+  readonly role: ArtifactShareRole;
+  readonly inviterName: string;
+  readonly resourceUrl: string;
+}): OutboundEmail {
+  const site = args.target.targetKind === "site";
+  const canEdit = args.role === "editor" ? (true as const) : undefined;
+  return {
+    to: args.email,
+    subject: canEdit
+      ? site
+        ? "You’re invited to edit a website on Okou"
+        : "You’re invited to edit a file on Okou"
+      : site
+        ? hostedSiteInvitationTemplate.subject
+        : artifactInvitationTemplate.subject,
+    template: site
+      ? {
+          template: "hosted-site-invitation",
+          props: {
+            inviterName: args.inviterName,
+            email: args.email,
+            siteUrl: args.resourceUrl,
+            ...(canEdit ? { canEdit } : {}),
+          },
+        }
+      : {
+          template: "artifact-invitation",
+          props: {
+            inviterName: args.inviterName,
+            email: args.email,
+            artifactUrl: args.resourceUrl,
+            ...(canEdit ? { canEdit } : {}),
+          },
+        },
+  };
 }
 
 interface ShareOptions {
@@ -896,9 +895,8 @@ interface ShareOptions {
 function invitationGrantsQuery(
   resolved: ResolvedArtifactAccessTarget,
   args: ShareOptions,
-  invitations: ReturnType<typeof artifactInvitations>,
+  recipients: ReturnType<typeof deduplicateShareRecipients>,
 ) {
-  const site = resolved.targetKind === "site";
   const allowed = and(
     eq(artifacts.id, resolved.artifactId),
     eq(artifacts.orgId, resolved.orgId),
@@ -908,8 +906,8 @@ function invitationGrantsQuery(
     args.expectedPolicy && matchesChannelSharingPolicy(args.expectedPolicy),
   );
   return sql`WITH recipients AS (
-      SELECT * FROM jsonb_to_recordset(${JSON.stringify(invitations)}::jsonb)
-        AS r(user_id text, email text, outbox_id uuid, template jsonb)
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(recipients)}::jsonb)
+        AS r(user_id text, email text)
     ), granted AS (
       INSERT INTO ${artifactShares} (user_id, org_id, artifact_id, email, role)
       SELECT r.user_id, ${artifacts.orgId}, ${artifacts.id}, r.email, ${args.role ?? "viewer"}
@@ -918,23 +916,12 @@ function invitationGrantsQuery(
       ORDER BY r.user_id
       ON CONFLICT (user_id, org_id, artifact_id) DO UPDATE
         SET email = EXCLUDED.email, role = coalesce(${args.role ?? null}::varchar, ${artifactShares.role})
-      RETURNING user_id, role
-    ), queued AS (
-      INSERT INTO ${emailOutbox} (id, from_address, to_addresses, subject, template, created_at)
-      SELECT r.outbox_id, ${site ? hostedSiteInvitationTemplate.from : artifactInvitationTemplate.from},
-        to_jsonb(r.email), CASE WHEN granted.role = 'editor'
-          THEN ${site ? "You’re invited to edit a website on Okou" : "You’re invited to edit a file on Okou"}::text
-          ELSE ${site ? hostedSiteInvitationTemplate.subject : artifactInvitationTemplate.subject}::text END,
-        CASE WHEN granted.role = 'editor' THEN jsonb_set(r.template, '{props,canEdit}', 'true'::jsonb)
-          ELSE r.template END, ${timestampWithoutTimeZone(nowDate())}::timestamp
-      FROM recipients r JOIN granted USING (user_id)
-      ORDER BY r.user_id
-      ON CONFLICT (id) DO NOTHING
+      RETURNING user_id, email, role, (xmax = 0) AS inserted
     )
-    SELECT user_id, role FROM granted`;
+    SELECT user_id, email, role, inserted FROM granted`;
 }
 
-/** Resolve the owner and invitation link once; grants and notification rows commit together. */
+/** Resolve the owner and invitation link once, then grant access and return emails to fire-and-forget. */
 export const addArtifactShares$ = command(
   async (
     { get, set },
@@ -986,34 +973,46 @@ export const addArtifactShares$ = command(
       [inviter?.firstName, inviter?.lastName].filter(Boolean).join(" ") ||
       "An Okou user";
 
-    const invitations = artifactInvitations(
-      args.recipients,
-      resolved,
-      inviterName,
-      resourceUrl,
-    );
+    const recipients = deduplicateShareRecipients(args.recipients);
     const grants = parseRawRows(
-      object({ user_id: string(), role: artifactShareRoleSchema }),
+      object({
+        user_id: string(),
+        email: string(),
+        role: artifactShareRoleSchema,
+        inserted: boolean(),
+      }),
       await set(writeDb$).execute(
-        invitationGrantsQuery(resolved, args, invitations),
+        invitationGrantsQuery(resolved, args, recipients),
       ),
     );
     signal.throwIfAborted();
-    if (grants.length !== invitations.length) {
+    if (grants.length !== recipients.length) {
       return {
         status: args.expectedPolicy ? "conflict" : "not_found",
       } as const;
     }
+    const invitations = grants
+      .filter((grant) => {
+        return grant.inserted;
+      })
+      .map((grant) => {
+        return buildArtifactInvitationEmail({
+          target: resolved,
+          email: grant.email,
+          role: grant.role,
+          inviterName,
+          resourceUrl,
+        });
+      });
     return {
       status: "ok" as const,
+      grantedCount: grants.length,
       roles: new Map(
         grants.map((grant) => {
           return [grant.user_id, grant.role] as const;
         }),
       ),
-      outboxIds: invitations.map((invitation) => {
-        return invitation.outbox_id;
-      }),
+      invitations,
     };
   },
 );
@@ -1043,7 +1042,7 @@ export const addArtifactShare$ = command(
         ...args.recipient,
         role: result.roles.get(args.recipient.userId),
       },
-      outboxId: result.outboxIds[0]!,
+      invitation: result.invitations[0] ?? null,
     };
   },
 );

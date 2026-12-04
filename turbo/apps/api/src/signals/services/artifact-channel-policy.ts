@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { artifacts } from "@okouai/db/schema/artifact";
 import { artifactShares } from "@okouai/db/schema/artifact-share";
+import type { OutboundEmail } from "./email-common.service";
 import type { ChannelSharingResource } from "./artifact-channel-resource.service";
 
 export type ChannelSharingPolicy = Pick<
@@ -29,7 +30,7 @@ export function matchesChannelSharingPolicy(policy: ChannelSharingPolicy) {
 
 export interface ChannelSharingResult {
   readonly text: string;
-  readonly outboxIds: readonly string[];
+  readonly invitations: readonly OutboundEmail[];
   readonly refresh: boolean;
 }
 
@@ -54,7 +55,7 @@ export function sharingResultAfterRetry(
   return result === "conflict"
     ? {
         text: "Sharing settings changed again while this action was being applied. Share the link again to retry.",
-        outboxIds: [],
+        invitations: [],
         refresh: false,
       }
     : result;

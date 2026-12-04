@@ -1,15 +1,20 @@
-import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
-import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
+import {
+  billingStatusContract,
+  billingUsagePackCreditsContract,
+} from "@okouai/api-contracts/contracts/billing";
+import { billingStatusRoutes } from "../billing-status";
+import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
+import { postTaskInvoicePaid } from "./helpers/stripe-billing-webhook";
+
 import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { randomUUID } from "node:crypto";
 import { beforeEach, expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow } from "../../../lib/time";
-import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
+
 import { getStartedRoutes } from "../get-started";
-import { http, HttpResponse } from "msw";
-import { server } from "../../../mocks/server";
+
 import { createBddApi } from "./helpers/api-bdd";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
@@ -32,200 +37,106 @@ function signedInSession(
 }
 
 beforeEach(() => {
-  marketingCheckinCampaign(context);
   signedInSession(`user_${randomUUID()}`, `org_${randomUUID()}`);
 });
 
-test("concurrent Marketing check-ins and org switches preserve one award and its exact 168-hour expiry", async () => {
-  const userId = `user_${randomUUID()}`;
-  signedInSession(userId, `org_${randomUUID()}`);
-  mockNow(new Date("2026-09-15T23:59:59.123Z"));
-  const results = await Promise.all(
-    Array.from({ length: 5 }, () => {
-      return accept(client().checkin({ headers }), [200]);
-    }),
+test("keeps completion separate from a paid invoice and is idempotent across webhook replays", async () => {
+  const actor = signedInSession();
+  mockNow(new Date("2026-12-03T12:00:00Z"));
+  const { body: completion } = await accept(
+    client().checkin({ headers, query: { receipt: "completion" } }),
+    [202],
   );
-  const first = results[0]?.body;
-  expect(first).toMatchObject({
-    status: "granted",
-    rewardAmount: 100,
-    rewardTarget: "user",
-    grantedAt: "2026-09-15T23:59:59.123Z",
-    expiresAt: "2026-09-22T23:59:59.123Z",
+  expect(completion.checkin?.checkedInToday).toBeTruthy();
+  const status = async () => {
+    return (await accept(client().status({ headers }), [200])).body;
+  };
+  expect(
+    (await status()).quests.find((q) => {
+      return q.key === "checkin";
+    }),
+  ).toMatchObject({ completedCount: 1, claimedCount: 0, earnedCredits: 0 });
+  const invoice = {
+    ...actor,
+    operationId: randomUUID(),
+    invoiceId: "in_" + randomUUID(),
+  };
+  await postTaskInvoicePaid(context.signal, invoice);
+  await postTaskInvoicePaid(context.signal, invoice);
+  const funded = await status();
+  expect(
+    funded.quests.find((q) => {
+      return q.key === "checkin";
+    }),
+  ).toMatchObject({
+    completedCount: 1,
+    claimedCount: 1,
+    earnedCredits: 100,
   });
-  expect(
-    new Set(
-      results.map((result) => {
-        return result.body.id;
-      }),
-    ).size,
-  ).toBe(1);
-  const balance = await accept(
-    setupApp({ context, routes: billingUsagePackCreditsRoutes })(
-      billingUsagePackCreditsContract,
-    ).get({ headers }),
-    [200],
-  );
-  expect(balance.body.bonusCredits).toBe(100);
-  expect(balance.body.creditGrants).toStrictEqual([
-    expect.objectContaining({
-      grantType: "bonus",
-      amount: 100,
-      remaining: 100,
-      expiresAt: "2026-09-22T23:59:59.123Z",
-    }),
-  ]);
-  signedInSession(userId, `org_${randomUUID()}`);
-  expect(
-    (await accept(client().checkin({ headers }), [200])).body,
-  ).toStrictEqual(first);
-  mockNow(new Date("2026-09-16T00:00:00.000Z"));
-  expect((await accept(client().checkin({ headers }), [200])).body.id).not.toBe(
-    first?.id,
-  );
+  expect(funded.recentGrants).toHaveLength(1);
+  expect(funded.recentGrants[0]).toMatchObject({
+    questKey: "checkin",
+    rewardTarget: "user",
+    expiresAt: "2026-12-10T12:00:00.000Z",
+  });
 });
 
-test("concurrent check-ins across organizations return one personal award and publish credits only in the winning organization", async () => {
-  const userId = `user_${randomUUID()}`;
-  const orgIds = [`org_${randomUUID()}`, `org_${randomUUID()}`];
-  const orgHeaders = orgIds.map((orgId) => {
-    return { authorization: `Bearer ${orgId}` };
+test("credits the Slack workspace once across webhook replays and a second team, and keeps its receipt workspace-scoped", async () => {
+  const installer = signedInSession();
+  const invoice = {
+    ...installer,
+    target: "org" as const,
+    credits: 2000,
+    rewardKey: "slack:T_" + randomUUID(),
+    invoiceId: "in_" + randomUUID(),
+    operationId: randomUUID(),
+    sourceEventId: randomUUID(),
+  };
+  await postTaskInvoicePaid(context.signal, invoice);
+  await postTaskInvoicePaid(context.signal, invoice);
+  await postTaskInvoicePaid(context.signal, {
+    ...invoice,
+    rewardKey: "slack:T_" + randomUUID(),
+    invoiceId: "in_" + randomUUID(),
+    operationId: randomUUID(),
+    sourceEventId: randomUUID(),
   });
-  context.mocks.clerk.authenticateRequest.mockImplementation((request) => {
-    if (!(request instanceof Request)) {
-      throw new Error("Expected a Clerk authentication request");
-    }
-    const orgId = request.headers.get("authorization")?.slice(7);
-    if (!orgId || !orgIds.includes(orgId)) {
-      throw new Error("Expected a check-in organization token");
-    }
-    return Promise.resolve({
-      isAuthenticated: true,
-      toAuth: () => {
-        return { userId, orgId, orgRole: "org:admin" };
-      },
-    });
+  signedInSession("user_" + randomUUID(), installer.orgId);
+  const funded = (await accept(client().status({ headers }), [200])).body;
+  expect(funded.recentGrants).toHaveLength(1);
+  expect(funded.recentGrants[0]).toMatchObject({
+    questKey: "slack",
+    rewardTarget: "org",
+    rewardAmount: 2000,
   });
-  mockNow(new Date("2026-09-15T08:00:00.000Z"));
-
-  const results = await Promise.all(
-    orgHeaders.flatMap((requestHeaders) => {
-      return Array.from({ length: 5 }, () => {
-        return accept(client().checkin({ headers: requestHeaders }), [200]);
-      });
-    }),
-  );
-  const award = results[0]?.body;
-  expect(award).toMatchObject({
-    status: "granted",
-    rewardAmount: 100,
-    rewardTarget: "user",
-    grantedAt: "2026-09-15T08:00:00.000Z",
-    expiresAt: "2026-09-22T08:00:00.000Z",
-  });
-  for (const result of results) {
-    expect(result.body).toStrictEqual(award);
-  }
-  const balances = await Promise.all(
-    orgHeaders.map((requestHeaders) => {
-      return accept(
+  expect(
+    (
+      await accept(
+        setupApp({ context, routes: billingStatusRoutes })(
+          billingStatusContract,
+        ).get({ headers }),
+        [200],
+      )
+    ).body.credits,
+  ).toBe(2000);
+  signedInSession(installer.userId, installer.orgId);
+  expect(
+    (
+      await accept(
         setupApp({ context, routes: billingUsagePackCreditsRoutes })(
           billingUsagePackCreditsContract,
-        ).get({ headers: requestHeaders }),
+        ).get({ headers }),
         [200],
-      );
-    }),
-  );
+      )
+    ).body.bonusCredits,
+  ).toBe(0);
+  signedInSession(installer.userId, "org_" + randomUUID());
   expect(
-    balances
-      .map((balance) => {
-        return balance.body.bonusCredits;
-      })
-      .sort((a, b) => {
-        return a - b;
-      }),
-  ).toStrictEqual([0, 100]);
-  expect(
-    balances.flatMap((balance) => {
-      return balance.body.creditGrants;
-    }),
-  ).toStrictEqual([
-    expect.objectContaining({
-      grantType: "bonus",
-      amount: 100,
-      remaining: 100,
-      expiresAt: "2026-09-22T08:00:00.000Z",
-    }),
-  ]);
-});
-
-test("a personal check-in bonus is visible without a purchased Usage Pack and disappears exactly at expiry", async () => {
-  const userId = `user_${randomUUID()}`;
-  const orgId = `org_${randomUUID()}`;
-  signedInSession(userId, orgId, "org:member");
-  mockNow(new Date("2026-09-15T06:30:00.500Z"));
-  await accept(client().checkin({ headers }), [200]);
-  const credits = () => {
-    return accept(
-      setupApp({ context, routes: billingUsagePackCreditsRoutes })(
-        billingUsagePackCreditsContract,
-      ).get({ headers }),
-      [200],
-    );
-  };
-  expect((await credits()).body).toMatchObject({
-    hasUsagePack: false,
-    purchasedCredits: 0,
-    bonusCredits: 100,
-    totalCredits: 100,
-  });
-  mockNow(new Date("2026-09-22T06:30:00.499Z"));
-  expect((await credits()).body.bonusCredits).toBe(100);
-  mockNow(new Date("2026-09-22T06:30:00.500Z"));
-  expect((await credits()).body).toMatchObject({
-    bonusCredits: 0,
-    totalCredits: 0,
-    creditGrants: [],
-  });
+    (await accept(client().status({ headers }), [200])).body.recentGrants,
+  ).toHaveLength(0);
 });
 
 test("omits the invite quest on limited-free workspaces and includes it on paid plans", async () => {
-  server.use(
-    http.post(
-      "https://marketing-consumer.example.test/api/internal/marketing/get-started/status",
-      () => {
-        return HttpResponse.json({
-          serverNow: "2026-09-15T12:00:00.000Z",
-          nextResetAt: "2026-09-16T00:00:00.000Z",
-          claimedToday: false,
-          checkinStreak: 0,
-          recentGrants: [],
-          quests: [
-            {
-              key: "connector",
-              earnedCredits: 0,
-              claimedCount: 0,
-              pendingCount: 0,
-              limit: 10,
-              canEarnMore: true,
-              rewardAmount: 100,
-              rewardTarget: "user",
-            },
-            {
-              key: "invite",
-              earnedCredits: 0,
-              claimedCount: 0,
-              pendingCount: 0,
-              limit: 15,
-              canEarnMore: true,
-              rewardAmount: 100,
-              rewardTarget: "user",
-            },
-          ],
-        });
-      },
-    ),
-  );
   const bdd = createBddApi(context);
   const orgId = `org_${randomUUID()}`;
   const actor = bdd.user({ orgId });
@@ -237,7 +148,7 @@ test("omits the invite quest on limited-free workspaces and includes it on paid 
     freeStatus.body.quests.map((quest) => {
       return quest.key;
     }),
-  ).toStrictEqual(["connector"]);
+  ).not.toContain("invite");
 
   await publicPlanLifecycle(context, actor).update("active");
   signedInSession(actor.userId, orgId, "org:admin");
@@ -247,5 +158,5 @@ test("omits the invite quest on limited-free workspaces and includes it on paid 
     paidStatus.body.quests.map((quest) => {
       return quest.key;
     }),
-  ).toStrictEqual(["connector", "invite"]);
+  ).toContain("invite");
 });

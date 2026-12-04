@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from "@okouai/ui/components/ui/select";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { featureSwitches$ } from "../../../signals/external/feature-switch.ts";
 import { billingStatusAsync$ } from "../../../signals/okou-page/billing.ts";
@@ -93,6 +94,7 @@ export function ImageModelPicker({
   disabled,
   onSelect,
   upgrade,
+  trigger,
 }: {
   readonly composer?: boolean;
   readonly preferred: ImageModel | null;
@@ -100,6 +102,10 @@ export function ImageModelPicker({
   readonly disabled: boolean;
   readonly onSelect: (model: ImageModel) => void;
   readonly upgrade: ImageModelUpgradeDialogSignals;
+  readonly trigger?: {
+    readonly className: string;
+    readonly leadingIcon: ReactNode;
+  };
 }) {
   const bindTrigger = useSet(upgrade.bindTrigger$);
   const setShowUpgrade = useSet(upgrade.open$);
@@ -166,13 +172,14 @@ export function ImageModelPicker({
         <SelectTrigger
           ref={bindTrigger}
           aria-label={label}
-          variant={composer ? "default" : "neutral"}
+          variant={composer || trigger ? "default" : "neutral"}
           className={
             composer
               ? "h-8 w-auto min-w-0 max-w-40 gap-1 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3"
-              : undefined
+              : trigger?.className
           }
         >
+          {trigger?.leadingIcon}
           <SelectValue />
         </SelectTrigger>
         <SelectContent

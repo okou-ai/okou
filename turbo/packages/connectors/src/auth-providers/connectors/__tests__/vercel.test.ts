@@ -12,7 +12,10 @@ import {
   exchangeConnectorAuthCodeWithMethod,
   refreshConnectorAuthProviderAccessTokenWithMethod,
 } from "../../connector-auth";
-import { verifyVercelLegacyInstallation } from "../vercel/oauth";
+import {
+  vercelLegacyTokenNeedsReconnect,
+  verifyVercelLegacyInstallation,
+} from "../vercel/oauth";
 
 const tokenUrl = "https://api.vercel.com/v2/oauth/access_token";
 const userUrl = "https://api.vercel.com/v2/user";
@@ -243,6 +246,32 @@ describe("Vercel legacy installation resolution", () => {
   const resolveUrl =
     "https://api.vercel.com/v1/integrations/configuration/resolve";
   const probeArgs = { ...authClient, legacyAccessToken: "test-legacy-token" };
+
+  it.each([
+    { status: 200, code: undefined, reconnect: false },
+    { status: 401, code: undefined, reconnect: true },
+    { status: 403, code: "invalid_token", reconnect: true },
+    { status: 403, code: "forbidden", reconnect: false },
+    { status: 429, code: "rate_limited", reconnect: false },
+  ])("classifies legacy identity response $status $code", async (scenario) => {
+    server.use(
+      http.get(userUrl, ({ request }) => {
+        expect(request.headers.get("authorization")).toBe(
+          "Bearer test-legacy-token",
+        );
+        return HttpResponse.json(
+          { error: { code: scenario.code } },
+          { status: scenario.status },
+        );
+      }),
+    );
+    await expect(
+      vercelLegacyTokenNeedsReconnect(
+        probeArgs.legacyAccessToken,
+        new AbortController().signal,
+      ),
+    ).resolves.toBe(scenario.reconnect);
+  });
 
   it("resolves the legacy bearer and verifies the replacement in its team", async () => {
     server.use(

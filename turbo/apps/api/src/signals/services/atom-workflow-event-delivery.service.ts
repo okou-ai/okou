@@ -7,21 +7,13 @@ import {
   type MarketingRewardSourceEvent,
 } from "../../lib/marketing-reward-events";
 import { nowDate } from "../../lib/time";
-import { captureMarketingInvitationAuthority$ } from "./marketing-invitation-observation.service";
+
 import { settle } from "../utils";
 import {
   claimBackgroundJob$,
   transitionBackgroundJob$,
 } from "./background-job-command.service";
-import {
-  MARKETING_REWARD_EVENT_HANDLER_VERSION,
-  MARKETING_REWARD_EVENT_JOB_KIND,
-  MARKETING_REWARD_LINK_EVENT_HANDLER_VERSION,
-  MARKETING_REWARD_INVITATION_EVENT_HANDLER_VERSION,
-  MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION,
-  MARKETING_REWARD_CHECKIN_EVENT_HANDLER_VERSION,
-  MARKETING_REWARD_INVITATION_AUTHORITY_HANDLER_VERSION,
-} from "./marketing-reward-event-publication";
+import { MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION } from "./marketing-reward-event-publication";
 
 import {
   ATOM_WORKFLOW_EVENT_JOB_KIND,
@@ -29,9 +21,7 @@ import {
 } from "./workflow-reward-source-publication";
 
 interface EventDestination {
-  readonly kind:
-    | typeof MARKETING_REWARD_EVENT_JOB_KIND
-    | typeof ATOM_WORKFLOW_EVENT_JOB_KIND;
+  readonly kind: typeof ATOM_WORKFLOW_EVENT_JOB_KIND;
   readonly url: URL;
   readonly secret: string;
 }
@@ -116,10 +106,8 @@ const deliverEventVersion$ = command(
       }
       const event = marketingRewardSourceEventSchema.parse(job.input);
       const matchesSource =
-        args.destination.kind === ATOM_WORKFLOW_EVENT_JOB_KIND
-          ? event.type === "workflow.run-completed" &&
-            atomWorkflowEventJobId(event.id) === job.id
-          : event.id === job.id;
+        event.type === "workflow.run-completed" &&
+        atomWorkflowEventJobId(event.id) === job.id;
       if (
         event.version !== job.handlerVersion ||
         !matchesSource ||
@@ -170,100 +158,6 @@ const deliverEventVersion$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (args.jobId && event.type === "invitation.attributed") {
-        await set(
-          captureAndDeliverInvitation$,
-          { claimId: event.claimId, destination: args.destination },
-          signal,
-        );
-      }
-    }
-    return { processed };
-  },
-);
-
-const captureAndDeliverInvitation$ = command(
-  async (
-    { set },
-    args: {
-      readonly claimId: string;
-      readonly destination: EventDestination;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const observed = await set(
-      captureMarketingInvitationAuthority$,
-      { claimId: args.claimId },
-      signal,
-    );
-    for (const jobId of observed.eventIds) {
-      await set(
-        deliverEventVersion$,
-        {
-          destination: args.destination,
-          handlerVersion: MARKETING_REWARD_INVITATION_AUTHORITY_HANDLER_VERSION,
-          jobId,
-        },
-        signal,
-      );
-    }
-  },
-);
-
-/** Independent version queues retain bounded progress during a mixed rollout. */
-export const deliverMarketingRewardEvents$ = command(
-  async (
-    { set },
-    args: {
-      readonly jobId?: string;
-      readonly handlerVersion?: 1 | 2 | 3 | 4 | 5 | 6;
-      readonly maxJobs?: number;
-    },
-    signal: AbortSignal,
-  ): Promise<{ readonly processed: number }> => {
-    const origin = env("MARKETING_REWARDS_EVENTS_ORIGIN");
-    const secret = env("MARKETING_REWARDS_EVENTS_SECRET");
-    if (!origin && !secret) {
-      return { processed: 0 };
-    }
-    if (!origin || !secret) {
-      throw new Error(
-        "Marketing reward event delivery is partially configured",
-      );
-    }
-    const destination: EventDestination = {
-      kind: MARKETING_REWARD_EVENT_JOB_KIND,
-      url: new URL("/api/internal/marketing/get-started/events", origin),
-      secret,
-    };
-    const maxJobs = args.maxJobs ?? 10;
-    if (!Number.isInteger(maxJobs) || maxJobs < 1 || maxJobs > 100) {
-      throw new Error("Reward delivery batch must be between 1 and 100");
-    }
-    const versions = (
-      [
-        MARKETING_REWARD_EVENT_HANDLER_VERSION,
-        MARKETING_REWARD_LINK_EVENT_HANDLER_VERSION,
-        MARKETING_REWARD_INVITATION_EVENT_HANDLER_VERSION,
-        MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION,
-        MARKETING_REWARD_CHECKIN_EVENT_HANDLER_VERSION,
-        MARKETING_REWARD_INVITATION_AUTHORITY_HANDLER_VERSION,
-      ] as const
-    ).filter((handlerVersion) => {
-      return (
-        args.handlerVersion === undefined ||
-        args.handlerVersion === handlerVersion
-      );
-    });
-    let processed = 0;
-    for (const handlerVersion of versions) {
-      const result = await set(
-        deliverEventVersion$,
-        { destination, handlerVersion, jobId: args.jobId, maxJobs },
-        signal,
-      );
-      signal.throwIfAborted();
-      processed += result.processed;
     }
     return { processed };
   },
