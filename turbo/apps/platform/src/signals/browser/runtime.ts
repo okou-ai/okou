@@ -30,7 +30,7 @@ import { monotonicNow } from "../../lib/time.ts";
 import { measureDisplay, observeDisplay } from "./display.ts";
 import { constrainDisplay, type DisplaySize } from "./display/geometry.ts";
 import { createToolbarFocus, type ToolbarNodes } from "./focus.ts";
-import { navigationAddress } from "./input/address.ts";
+import { addressBarDestination } from "./input/address.ts";
 import { createNativeInput } from "./input/native.ts";
 import {
   NavigationFault,
@@ -1373,14 +1373,17 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
       action: BrowserNavigationAction,
       signal: AbortSignal,
     ): Promise<NavigationReceipt> => {
-      if (action !== "submit-address") {
+      if (action !== "submit-address" && action !== "complete-address") {
         return await set(lease.controller.navigate$, action, signal);
       }
       const scope = get(lease.controller.navigationScope$);
       if (!scope) {
         throw cancelled();
       }
-      const url = navigationAddress(get(model.address$));
+      const url = addressBarDestination(
+        get(model.address$),
+        action === "complete-address",
+      );
       if (!url) {
         throw new CdpFault("input", "Enter a valid page address.");
       }
@@ -1397,7 +1400,10 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
       signal: AbortSignal,
     ): Promise<NavigationReceipt> => {
       const lease = set(requireController$, signal);
-      if (action === "submit-address" && !get(canSubmitAddress$)) {
+      if (
+        (action === "submit-address" || action === "complete-address") &&
+        !get(canSubmitAddress$)
+      ) {
         set(notifyAddressSubmit$, "preparing");
         return { kind: "unavailable" };
       }

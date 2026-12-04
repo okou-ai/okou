@@ -1470,7 +1470,7 @@
     }
   },
   "browserSession": {
-    "addressPlaceholder": "Masukkan URL",
+    "addressPlaceholder": "Masukkan alamat atau pencarian",
     "authorizationRequired": "Browser cloud belum diaktifkan untuk chat ini",
     "blankPage": {
       "description": "{{assistantName}} membuka halaman di sini saat bekerja. Masukkan URL di atas untuk menjelajah sendiri.",

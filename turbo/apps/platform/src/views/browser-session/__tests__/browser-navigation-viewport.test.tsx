@@ -80,6 +80,41 @@ function openAddress(destination: string) {
   return field;
 }
 
+test("the address field searches text and opens dotted addresses or completed names", async () => {
+  const { openPage, cdp } = arrangeNativePage(context);
+  await openPage();
+  await expectStreamingAt("https://example.com");
+  const address = screen.getByRole<HTMLInputElement>("textbox", {
+    name: "Address",
+  });
+  await userEvent.click(address);
+  for (const [input, keys, destination] of [
+    [
+      "quarterly sales",
+      "{Enter}",
+      "https://www.google.com/search?q=quarterly+sales",
+    ],
+    [
+      "site:example.com",
+      "{Enter}",
+      "https://www.google.com/search?q=site%3Aexample.com",
+    ],
+    ["report.pdf", "{Enter}", "http://report.pdf/"],
+    ["?report.pdf", "{Enter}", "https://www.google.com/search?q=report.pdf"],
+    ["portal", "{Control>}{Enter}{/Control}", "http://www.portal.com/"],
+    [
+      "例子.中国",
+      "{Control>}{Enter}{/Control}",
+      "http://xn--fsqu00a.xn--fiqs8s/",
+    ],
+  ] as const) {
+    fireEvent.change(address, { target: { value: input } });
+    await userEvent.keyboard(keys);
+    await expectStreamingAt(destination);
+    expect(cdp.targets[0]?.url).toBe(destination);
+  }
+});
+
 test("browser-navigation-regression-04.01 opening a working URL dismisses the reload failure", async () => {
   const { openPage, cdp } = arrangeNativePage(context);
   await openPage();

@@ -1498,7 +1498,7 @@
     }
   },
   "browserSession": {
-    "addressPlaceholder": "Saisir une URL",
+    "addressPlaceholder": "Saisir une adresse ou une recherche",
     "authorizationRequired": "Le navigateur cloud n’est pas activé pour cette conversation",
     "blankPage": {
       "description": "{{assistantName}} ouvre les pages ici pendant qu’il travaille. Saisissez une URL ci-dessus pour naviguer vous-même.",

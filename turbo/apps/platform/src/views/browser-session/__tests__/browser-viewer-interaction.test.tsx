@@ -2162,7 +2162,11 @@ test.each([
 test("IME Enter confirmation in the address field is prevented and leaves the page in place", async () => {
   const remote = await editingRemote("https://draft.example/");
   expect(
-    fireEvent.keyDown(field(), { key: "Enter", isComposing: true }),
+    fireEvent.keyDown(field(), {
+      key: "Enter",
+      ctrlKey: true,
+      isComposing: true,
+    }),
   ).toBeFalsy();
   expect(
     fireEvent.keyDown(field(), { key: "Enter", keyCode: 229 }),
