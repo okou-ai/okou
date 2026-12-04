@@ -5,8 +5,8 @@
 Use a shared small app bar with Back, title, Project subtitle when
 applicable, and the end actions. Chat title is 18/24sp at weight 550,
 Project subtitle 12/16sp. Keep each to one visible line with full accessible
-names. In an existing chat, More lists Find messages, Conversation resources,
-and eligible Share conversation before the divider and management actions.
+names. In an existing chat, More lists Find messages and Conversation resources
+before the divider and management actions.
 The [queue and stop layout](composer.md#send-and-queue) owns the other end slots.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
@@ -311,8 +311,8 @@ the end of a full transcript. Verify the three visible gaps around the
 finish group and chip at default scale.
 
 On tap, append the full suggestion to the draft on a new line when needed,
-or select an existing complete-line match. Preserve attachments and
-references, focus the editor, and wait for an explicit Send.
+or select an existing complete-line match. Preserve attachments, focus the
+editor, and wait for an explicit Send.
 
 Show the finish mark and any timestamp as soon as the reply normally
 completes. Keep them while waiting for a suggestion and when the result is
@@ -478,7 +478,7 @@ outlined selector. Apply native buttons, 8dp gaps and system insets.
   or expired review remains readable. Done returns to the same
   message and focus. Announce a transition once.
 
-## Copy, quote, select, and share
+## Reply actions
 
 When usable reply content exists, show reply actions at the end of the
 identity row, including during streaming. Use default `IconButton`,
@@ -487,53 +487,11 @@ anchored menu. Long press on the identity or blank region also opens
 the menu. Android selection owns text long press. Give links, cards,
 tables and text selection separate interaction bounds.
 
-- Use menu order Copy reply, Quote into input, New chat, and eligible
-  Share reply. Copy reply reads paragraphs, lists and table rows and
-  columns in order. Insert an image description and stable permitted
-  link where the image occurred. A linked image copies the outer
-  destination. Android 13 and later supply the system clipboard
-  feedback. Earlier releases use `Reply copied` once in a Snackbar.
-- Quoting inserts a reply snapshot and origin as an inline reference,
-  or just the selected fragment from Android selection. Preserve
-  existing input and allow preview and authorized source navigation.
-  New Chat with Quote opens a new workspace draft with the origin
-  context and keeps the previous draft. Its destination follows the
-  new-chat entry. Only Send creates a conversation. Back returns to
-  the original reply.
-- A saved, shareable reply opens preview preselected to that reply.
-  Share Conversation opens message multi-select. Preserve height in
-  the app bar, with Close, 18/24sp selected count, and `TextButton`
-  Preview disabled at zero. Use default Material 3 `Checkbox` for
-  selection, 18dp mark with 2dp stroke and rounding, and a 48dp target.
-  Selected rows use the shared selected theme pair and 12dp corners.
-  Keep composer and activity slots in regular height while disabling
-  related actions. Preserve draft and scroll when exiting. Keep the
-  selected scope fixed as new messages arrive.
-- Preview lists selected content, attachments, and artifacts. Use
-  `Surface`, 1dp `OutlineVariant`, 12dp corners and 1dp separators.
-  Each row has 12dp horizontal and 8dp vertical padding, 14/20sp bold
-  sender, 14/20sp body 4dp below, and 13/20sp supporting file text.
-  Inline images keep their frame and state. Apply the selected scope
-  and preserve selection, focus and scroll when changing it.
-- Default to `Only me` and offer `Workspace members` or `Anyone with the link` as
-  policy permits. Create the snapshot only on `Create link`, limited to
-  selected messages. Authorization steps and undelivered queue items
-  stay out of the snapshot. Keep an authorized text alternative for
-  restricted images. On change of permission retain selection,
-  update availability and ask for confirmation.
-- On an unknown snapshot creation check the same request. Use
-  `Checking…` in the existing action and keep scope, selection and
-  scroll. Show its original link if found and still accessible.
-  Exhaustion keeps Preview with `Could not confirm link creation`. A further Create
-  Link with the same selection and scope continues the same creation.
-  A changed submitted scope or messages starts a new one. Show
-  confirmed effective scope and address, enabling Copy Link, Share
-  Link and Manage Access per [sharing](artifacts-and-sharing.md#sharing-and-access).
-  Exit to the same message.
-- Offer Export PDF for a complete exportable reply. Preserve title,
-  language, paragraphs and table layout and include permitted artifact
-  links and imagery. Use the system destination picker. Returning
-  preserves the original reply. Apply shared save-result feedback.
+The menu offers `Copy reply`. Copy reply reads paragraphs, lists and
+table rows and columns in order. Insert an image description and stable
+permitted link where the image occurred. A linked image copies the outer
+destination. Android 13 and later supply the system clipboard feedback.
+Earlier releases use `Reply copied` once in a Snackbar.
 
 ## Links and cards
 
@@ -573,17 +531,17 @@ Use alt text, then an authorized filename, then `Image` for the
 accessible description. Start thumbnail work on viewport entry,
 using authorized scoped cache first. Coalesce concurrent reads in
 the same scope. Use permission checks for new referenced media and
-separate authorization for preview and shared snapshot. Remove
+separate authorization for preview. Remove
 restricted media and its cache on revocation. For public HTTP(S)
 images use Android transport policy, size-appropriate decoding and
 credential-free media requests.
 
-| Status                      | Frame body and action                                                                                                                           |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Waiting                     | Static icon, description and `Loading image…`. Offer original only when authorized.                                                             |
-| Thumbnail ready             | Fit the full image. Clear loading text and semantics. Authorized original is actionable, otherwise use static art. Share review is static.      |
-| Missing or failed thumbnail | Keep the frame, description and `Thumbnail unavailable`. A later visit can load again. Show `View original` or `Open link` if authorized.       |
-| Restricted or invalid       | Retain public description and `Image unavailable` or `Image unavailable to the selected audience`. Hide restricted addresses and file metadata. |
+| Status                      | Frame body and action                                                                                                                     |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting                     | Static icon, description and `Loading image…`. Offer original only when authorized.                                                       |
+| Thumbnail ready             | Fit the full image. Clear loading text and semantics. Authorized original is actionable, otherwise use static art.                        |
+| Missing or failed thumbnail | Keep the frame, description and `Thumbnail unavailable`. A later visit can load again. Show `View original` or `Open link` if authorized. |
+| Restricted or invalid       | Retain public description and `Image unavailable`. Hide restricted addresses and file metadata.                                           |
 
 The full status, description and operation form one announcement.
 Keep the same position and focus when it changes. An authorized
@@ -594,10 +552,8 @@ Deduplicate an artifact card for the same inline node. Keep multiple
 intentional body references in order and standalone results available
 in resources.
 
-Share review keeps stable static thumbnails and updates visibility
-in place. A saved snapshot and standalone Markdown artifact use
-their authorized view. PDF uses permitted images or public description.
-Find can match available alt text or filename. Search, list and
+Standalone Markdown artifacts use their authorized view. Find can match
+available alt text or filename. Search, list and
 notifications show text and fetch images when entering the content.
 Find shows only the first hit in a reply, but keeps distinct replies
 independently targetable. If a block changes, target its reply, or
@@ -615,8 +571,8 @@ medium description up to two lines, 12/16sp status, 4dp gaps, and
 12dp padding. Action text uses the main color.
 
 Below ten base-font units inside the frame use 8dp padding, one
-description line and short status `Loading`, `No thumbnail`, `Image unavailable`,
-or `Unavailable to this audience`, with action on its own line. Omit the placeholder
+description line and short status `Loading`, `No thumbnail`, or
+`Image unavailable`, with action on its own line. Omit the placeholder
 icon. Below six units prioritize status and action while retaining
 the full description for Find and TalkBack. The external-link mark
 is 8dp from the top and end edges, on a 24dp circle with 16dp glyph.
@@ -765,9 +721,6 @@ are reached through Find.
   on an unknown external result, and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
   Verify a later server failure merges with the original turn card.
-- Select and preview a reply or conversation, change link scope and
-  resource rights, and simulate a lost snapshot receipt. Verify exact
-  selection, destination, permitted output and Back.
 - Exercise streamed inline images and code, restricted media, large
   font, wide code, invalid diagram and full code during streaming.
   Verify selection, exact copy, contrast, clipped gestures, and
