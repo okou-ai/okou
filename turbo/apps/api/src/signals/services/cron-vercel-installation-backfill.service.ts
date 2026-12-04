@@ -32,7 +32,7 @@ const candidateColumns = Object.freeze({
 });
 
 interface VercelBackfillResult {
-  readonly status: "disabled" | "catalog-not-ready" | "processed";
+  readonly status: "catalog-not-ready" | "processed";
   readonly migrated: number;
   readonly verified: number;
   readonly changed: number;
@@ -175,21 +175,6 @@ export const backfillVercelInstallations$ = command(
       retryable: 0,
       unresolved: 0,
     };
-    if (
-      optionalEnv("VERCEL_INSTALLATION_BACKFILL") !== "true" &&
-      !args.verifyConnectionId
-    ) {
-      return { ...results, status: "disabled", nextCursor: null };
-    }
-
-    const clientId = optionalEnv("VERCEL_OAUTH_CLIENT_ID");
-    const clientSecret = optionalEnv("VERCEL_OAUTH_CLIENT_SECRET");
-    if (!clientId || !clientSecret) {
-      throw new Error(
-        "Vercel integration OAuth credentials are not configured",
-      );
-    }
-
     if (!args.verifyConnectionId) {
       const snapshot = await set(
         readConnectorRuntimeAuthSelection$,
@@ -212,6 +197,14 @@ export const backfillVercelInstallations$ = command(
       ) {
         return { ...results, status: "catalog-not-ready", nextCursor: null };
       }
+    }
+
+    const clientId = optionalEnv("VERCEL_OAUTH_CLIENT_ID");
+    const clientSecret = optionalEnv("VERCEL_OAUTH_CLIENT_SECRET");
+    if (!clientId || !clientSecret) {
+      throw new Error(
+        "Vercel integration OAuth credentials are not configured",
+      );
     }
 
     const candidates = await set(readBackfillCandidates$, args);
@@ -254,5 +247,32 @@ export const backfillVercelInstallations$ = command(
       status: "processed",
       nextCursor: candidates[batchSize - 1]?.id ?? null,
     };
+  },
+);
+
+export const readVercelInstallationMigrationProgress$ = command(
+  async ({ get }, signal: AbortSignal) => {
+    const [row] = await get(db$)
+      .select({
+        total: count(),
+        migrated: count(
+          sql`CASE WHEN ${connectors.storageVersion} = 2 THEN 1 END`,
+        ),
+        needsReconnect: count(
+          sql`CASE WHEN ${connectors.storageVersion} = 1 AND ${connectors.needsReconnect} THEN 1 END`,
+        ),
+      })
+      .from(connectors)
+      .where(
+        and(
+          eq(connectors.connectorSlug, "vercel"),
+          eq(connectors.authMethod, "oauth"),
+        ),
+      );
+    signal.throwIfAborted();
+    if (!row) {
+      throw new Error("Missing Vercel installation migration counts");
+    }
+    return { ...row, remaining: row.total - row.migrated };
   },
 );

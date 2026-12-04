@@ -1904,7 +1904,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
 
   it("verifies one old Vercel authorization without changing the saved account", async () => {
     mockEnv("CRON_SECRET", "vercel-test-cron-secret");
-    mockOptionalEnv("VERCEL_INSTALLATION_BACKFILL", undefined);
     mockEnv("APP_URL", "https://app.okou.ai");
     mockAuthenticatedSession();
     server.use(

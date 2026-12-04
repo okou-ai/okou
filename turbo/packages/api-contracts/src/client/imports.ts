@@ -669,6 +669,7 @@ export const clientContractImportManifest = [
       "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
       "cronVercelInstallationBackfillContract",
+      "vercelInstallationMigrationContract",
     ],
     bindings: [],
   },

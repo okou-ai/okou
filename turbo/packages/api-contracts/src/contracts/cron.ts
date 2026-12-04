@@ -424,7 +424,7 @@ export const cronVercelInstallationBackfillContract = c.router({
     }),
     responses: {
       200: object({
-        status: zEnum(["disabled", "catalog-not-ready", "processed"]),
+        status: zEnum(["catalog-not-ready", "processed"]),
         migrated: number().int().nonnegative(),
         verified: number().int().nonnegative(),
         changed: number().int().nonnegative(),
@@ -435,6 +435,25 @@ export const cronVercelInstallationBackfillContract = c.router({
       401: apiErrorSchema,
     },
     summary: "Verify or backfill Vercel OAuth installation IDs",
+  },
+});
+
+export const vercelInstallationMigrationContract = c.router({
+  progress: {
+    method: "GET",
+    path: "/api/staff/vercel-installation-backfill/progress",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        total: number().int().nonnegative(),
+        migrated: number().int().nonnegative(),
+        remaining: number().int().nonnegative(),
+        needsReconnect: number().int().nonnegative(),
+      }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "Read aggregate Vercel OAuth migration progress (staff only)",
   },
 });
 

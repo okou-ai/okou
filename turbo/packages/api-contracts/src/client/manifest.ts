@@ -275,6 +275,7 @@ export const clientDescriptorManifest = [
       "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
       "cronVercelInstallationBackfillContract",
+      "vercelInstallationMigrationContract",
     ],
   },
   {

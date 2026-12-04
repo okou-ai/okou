@@ -260,6 +260,7 @@ import {
   cronSyncSkillsContract as OriginalCronSyncSkillsContract,
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
   cronVercelInstallationBackfillContract as OriginalCronVercelInstallationBackfillContract,
+  vercelInstallationMigrationContract as OriginalVercelInstallationMigrationContract,
 } from "../contracts/cron";
 import {
   cronBrowserReconcileContract,
@@ -290,6 +291,7 @@ import {
   cronSyncSkillsContract,
   cronTelegramCleanupContract,
   cronVercelInstallationBackfillContract,
+  vercelInstallationMigrationContract,
 } from "./cron";
 import {
   customConnectorByIdContract as OriginalCustomConnectorByIdContract,
@@ -1045,6 +1047,10 @@ export const clientDescriptorContracts: readonly (readonly [
   [
     cronVercelInstallationBackfillContract,
     OriginalCronVercelInstallationBackfillContract,
+  ],
+  [
+    vercelInstallationMigrationContract,
+    OriginalVercelInstallationMigrationContract,
   ],
   [customConnectorByIdContract, OriginalCustomConnectorByIdContract],
   [customConnectorOAuth2Contract, OriginalCustomConnectorOAuth2Contract],
