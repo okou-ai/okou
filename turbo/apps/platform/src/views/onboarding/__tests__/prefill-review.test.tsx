@@ -190,11 +190,11 @@ test("an ordinary production member follows normal onboarding when opening a pre
   await setupPage({
     context,
     host: "app.okou.ai",
-    path: path + "&redeemCode=roundtrip-test",
+    path,
     featureSwitches: { [FeatureSwitchKey.MarketingPrefill]: false },
   });
   await screen.findByRole("heading", { name: "What kind of work do you do?" });
-  expect(location.search).toBe("?redeemCode=roundtrip-test");
+  expect(location.pathname + location.search).toBe("/onboarding");
 });
 
 test("an enabled production member can review the restored prompt", async () => {

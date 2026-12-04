@@ -92,7 +92,6 @@ export const ROUTES = {
   signInToken: "/sign-in-token",
   lab: "/_/lab",
   exportData: "/export",
-  redeemCampaign: "/redeem/:campaign",
   emailUnsubscribe: "/email/unsubscribe",
   skeleton: "/_/skeleton",
   error: "/_/error",

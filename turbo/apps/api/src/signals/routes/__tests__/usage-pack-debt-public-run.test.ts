@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  billingRedeemContract,
   billingStatusContract,
   billingUsagePackCreditsContract,
 } from "@okouai/api-contracts/contracts/billing";
@@ -13,10 +12,9 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockEnv } from "../../../lib/env";
+import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { billingRedeemRoutes } from "../billing-redeem";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
@@ -421,7 +419,6 @@ test(
     const { actor, invoice } = purchase;
     const orgId = requireOrgId(actor);
     const campaignId = `cs_zero100_${randomUUID().replaceAll("-", "")}`;
-    const campaignUrl = `https://checkout.stripe.test/${campaignId}`;
     mockEnv(
       "OKOU_ONE_TIME_CAMPAIGN",
       JSON.stringify({
@@ -431,43 +428,6 @@ test(
         },
       }),
     );
-    context.mocks.stripe.checkout.sessions.create.mockResolvedValueOnce({
-      id: campaignId,
-      url: campaignUrl,
-    });
-    createRouteMocks(context).clerk.session(actor.userId, orgId, "org:admin");
-    const origin = new URL(env("APP_URL")).origin;
-    const checkout = await accept(
-      setupApp({ context, routes: billingRedeemRoutes })(
-        billingRedeemContract,
-      ).create({
-        headers: { authorization: "Bearer clerk-session" },
-        params: { campaign: "ZERO100" },
-        body: {
-          successUrl: `${origin}/billing`,
-          cancelUrl: `${origin}/billing`,
-        },
-      }),
-      [200],
-    );
-    expect(checkout.body).toStrictEqual({
-      status: "ready",
-      checkoutUrl: campaignUrl,
-    });
-    const providerRequest =
-      context.mocks.stripe.checkout.sessions.create.mock.calls.at(-1)?.[0];
-    const { metadata } = object({
-      metadata: object({
-        orgId: string(),
-        purpose: string(),
-        campaignKey: string(),
-      }).passthrough(),
-    }).parse(providerRequest);
-    expect(metadata).toMatchObject({
-      orgId,
-      purpose: "one_time_purchase",
-      campaignKey: "ZERO100",
-    });
     await expect(balances(actor)).resolves.toMatchObject({ credits: 0 });
     const completed = {
       id: `evt_${randomUUID()}`,
@@ -481,7 +441,11 @@ test(
           amount_subtotal: 0,
           amount_total: 0,
           customer: invoice.data.object.customer,
-          metadata,
+          metadata: {
+            orgId,
+            purpose: "one_time_purchase",
+            campaignKey: "ZERO100",
+          },
         },
       },
     };

@@ -43,9 +43,7 @@ export function useSourcesFirstFlow(
   const progress = sourcesFirstProgress(step, draft.provider);
 
   const goTo = (target: SourcesFirstStep): void => {
-    // Every step keeps the query it arrived with, so the Marketing `prompt`
-    // handoff and a `redeemCode` still reach the last step's completion and
-    // first request.
+    // Keep the Marketing task through the final step.
     navigate(SOURCES_FIRST_STEP_ROUTES[target], {
       searchParams: new URLSearchParams(searchParams),
     });

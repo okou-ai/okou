@@ -475,13 +475,8 @@ export const setupAuthPageWrapper = (
     signal.throwIfAborted();
 
     if (!user) {
-      const authPath =
-        pathname() === ROUTES.onboarding &&
-        new URLSearchParams(search()).has("redeemCode")
-          ? "/sign-up"
-          : "/sign-in";
       const authUrl = new URL(
-        resolveAppAuthUrl(authPath, { redirectUrl: location.href }),
+        resolveAppAuthUrl("/sign-in", { redirectUrl: location.href }),
       );
       const redirectUrl = authUrl.searchParams.get("redirect_url");
       L.info("redirect unauthenticated user to app authentication", {

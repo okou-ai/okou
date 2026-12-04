@@ -4962,48 +4962,6 @@
       "stepThree": "确认名称是 {{assistantName}}，然后点按「添加」。",
       "stepTwo": "选择「添加到主屏幕」。",
       "title": "安装 {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "返回 {{brandName}}",
-        "redeem": "兑换积分"
-      },
-      "documentTitle": "领取你的积分",
-      "organizationFallback": "你的组织",
-      "states": {
-        "adminRequired": {
-          "body": "只有组织管理员可以为{{orgName}}兑换活动积分。请让组织里的管理员打开这个链接。",
-          "title": "需要管理员权限"
-        },
-        "alreadyGranted": {
-          "body": "积分已经在{{orgName}}的账户里了，回到应用就能开始使用。",
-          "title": "你已经兑换过这个优惠"
-        },
-        "billingUnavailable": {
-          "body": "支付系统暂时不可用。",
-          "title": "账单服务暂时不可用"
-        },
-        "broken": {
-          "body": "兑换没有完成。请联系客服。",
-          "title": "出了点问题"
-        },
-        "campaignUnavailable": {
-          "body": "这个优惠码可能已过期、达到兑换上限，或已被下线。如果你认为这是误判，请联系客服。",
-          "title": "该优惠不可用"
-        },
-        "paymentSuccessful": {
-          "body": "积分正在发放到{{orgName}}。打开仪表盘即可查看新的余额。",
-          "title": "支付成功"
-        },
-        "processing": {
-          "body": "正在将额度应用到 {{orgName}}，通常只需几秒钟。",
-          "title": "已收到付款"
-        },
-        "ready": {
-          "body": "完成结账，即可把这些积分加入{{orgName}}的余额。",
-          "title": "领取你的积分"
-        }
-      }
     }
   },
   "markdown": {

@@ -1111,7 +1111,6 @@ export {
   billingInvoicesContract,
   billingDowngradeContract,
   billingRestoreContract,
-  billingRedeemContract,
   type BillingStatusContract,
   type BillingCheckoutCompletionContract,
   type BillingConcurrencyCheckoutContract,
@@ -1120,7 +1119,6 @@ export {
   type BillingInvoicesContract,
   type BillingDowngradeContract,
   type BillingRestoreContract,
-  type BillingRedeemContract,
   // Inferred types
   type BillingStatusResponse,
   type AutoRechargeConfig,
@@ -1130,8 +1128,6 @@ export {
   type BillingInvoice,
   type BillingInvoicesResponse,
   type DowngradeResponse,
-  type RedeemRequest,
-  type RedeemResponse,
 } from "./billing";
 export {
   usageMembersContract,

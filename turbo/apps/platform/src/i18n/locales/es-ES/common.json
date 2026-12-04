@@ -5046,48 +5046,6 @@
       "stepThree": "Confirma que el nombre es {{assistantName}} y pulsa Añadir.",
       "stepTwo": "Elige Añadir a la pantalla de inicio.",
       "title": "Instalar {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Volver a {{brandName}}",
-        "redeem": "Canjear créditos"
-      },
-      "documentTitle": "Reclama tus créditos",
-      "organizationFallback": "Tu organización",
-      "states": {
-        "adminRequired": {
-          "body": "Solo los administradores de la organización pueden canjear créditos de campaña por {{orgName}}. Pide a un administrador de tu organización que abra el enlace en su lugar.",
-          "title": "Se requiere acceso de administrador"
-        },
-        "alreadyGranted": {
-          "body": "Tus créditos ya están en la cuenta de {{orgName}}. Vuelve a la app para empezar a usarlos.",
-          "title": "Ya has canjeado esta oferta"
-        },
-        "billingUnavailable": {
-          "body": "Nuestro sistema de pagos no está disponible ahora mismo.",
-          "title": "La facturación está temporalmente indisponible"
-        },
-        "broken": {
-          "body": "No pudimos completar el canje. Contacta con el servicio de asistencia.",
-          "title": "Algo salió mal"
-        },
-        "campaignUnavailable": {
-          "body": "El código promocional puede haber caducado, haber alcanzado su límite de canje o haber sido eliminado. Si crees que esto es un error, contacta con el soporte técnico.",
-          "title": "Esta oferta no está disponible"
-        },
-        "paymentSuccessful": {
-          "body": "Tus créditos están en camino a {{orgName}}. Abre el panel para ver tu nuevo saldo.",
-          "title": "Pago exitoso"
-        },
-        "processing": {
-          "body": "Estamos aplicando tus créditos a {{orgName}}. Normalmente tarda unos segundos.",
-          "title": "Pago recibido"
-        },
-        "ready": {
-          "body": "Completa el pago para añadir estos créditos al saldo de {{orgName}}.",
-          "title": "Reclama tus créditos"
-        }
-      }
     }
   },
   "markdown": {
