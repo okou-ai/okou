@@ -29,7 +29,8 @@ class InferenceHandler(BaseHTTPRequestHandler):
             parts = [{"text": "Fixture conversation"}]
         else:
             self.server.requests.append((path, effort))
-            self.server.last_contents = body["contents"]
+            if body.get("tools"):
+                self.server.last_contents = body["contents"]
             parts = [{"text": self.server.reply}]
             if self.server.tool_script is not None:
                 if not body.get("tools"):
@@ -361,6 +362,48 @@ async def check_tools(server, endpoint):
             ), (family, updates)
 
 
+async def check_skills(server, endpoint):
+    with tempfile.TemporaryDirectory(prefix="agy-skills-") as root:
+        home = Path(root, "home")
+        workspace = Path(root, "workspace")
+        workspace.mkdir()
+        skill = home / ".gemini/skills/okou-fixture"
+        skill.mkdir(parents=True)
+        instruction = skill / "SKILL.md"
+        resource = skill / "reference.md"
+        description = "Discover the Okou ACP skill fixture."
+        body = "Use the bundled reference.md when reading this fixture."
+        resource_text = "Okou ACP bundled reference content."
+        instruction.write_text(
+            f"---\nname: okou-fixture\ndescription: {description}\n---\n\n{body}\n"
+        )
+        resource.write_text(resource_text)
+        server.system_instructions.clear()
+        server.tool_script = [
+            {"name": "read_file", "args": {"Path": str(instruction)}},
+            {"name": "read_file", "args": {"Path": str(resource)}},
+        ]
+        server.reply = "Read the Okou fixture skill."
+        _, result, updates = await run_turn(
+            "gemini-4-neon",
+            "medium",
+            home,
+            endpoint,
+            "--dangerously-skip-permissions",
+            workspace=workspace,
+            settings={
+                "toolPermission": "always-proceed",
+                "enableTerminalSandbox": False,
+                "allowNonWorkspaceAccess": True,
+            },
+        )
+        assert_answer(server, result, updates, server.reply)
+        initial_context = json.dumps(server.system_instructions[0])
+        assert description in initial_context and str(instruction) in initial_context
+        contents = json.dumps(server.last_contents)
+        assert body in contents and resource_text in contents
+
+
 async def main():
     with ThreadingHTTPServer(("127.0.0.1", 0), InferenceHandler) as server:
         server.tool_script = None
@@ -373,6 +416,7 @@ async def main():
             await check_models(server, endpoint)
             await check_resume(server, endpoint)
             await check_tools(server, endpoint)
+            await check_skills(server, endpoint)
         finally:
             try:
                 # Wake the listener so shutdown does not wait for the next poll.

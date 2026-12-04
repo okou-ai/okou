@@ -213,6 +213,9 @@ pub mod runners {
 
     /// Runner and guest filesystem path constants shared across Rust and TypeScript.
     pub mod paths {
+        /// Canonical directory for Okou-managed Antigravity Skills inside runner guests.
+        pub const CANONICAL_ANTIGRAVITY_SKILLS_DIR: &str = "/home/user/.gemini/skills";
+
         /// Canonical directory for Okou-managed Claude Code configuration and session state inside runner guests.
         /// Guest launch, session capture, runner restore, and API-managed mounts use this shared path independently of the user HOME environment.
         pub const CANONICAL_CLAUDE_CONFIG_DIR: &str = "/home/user/.claude";

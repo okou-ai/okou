@@ -33,6 +33,7 @@ import {
   GUEST_EXEC_TERMINAL_CLEANUP_BUDGET_MS,
   BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION,
   BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
+  CANONICAL_ANTIGRAVITY_SKILLS_DIR,
   CANONICAL_CLAUDE_CONFIG_DIR,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_HOME_DIR,
@@ -553,6 +554,14 @@ export const rustConstantBindings = [
     rustDoc: [
       "Canonical home directory path expected for the sandbox user inside runner guests.",
       "Rust and TypeScript components use this shared contract value when building runner guest paths.",
+    ],
+  },
+  {
+    rustModulePath: runnerPathsModule,
+    rustConstName: "CANONICAL_ANTIGRAVITY_SKILLS_DIR",
+    value: rustString(CANONICAL_ANTIGRAVITY_SKILLS_DIR),
+    rustDoc: [
+      "Canonical directory for Okou-managed Antigravity Skills inside runner guests.",
     ],
   },
   {

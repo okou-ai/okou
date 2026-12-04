@@ -7,7 +7,9 @@ use api_contracts::generated::types::runners::storage::ArtifactEntryMissingRootP
 use guest_contracts::{
     agent_instructions::instruction_paths,
     env::{CliAgentTypeSelection, CliFramework},
-    storage_manifest::{MEMORY_STORAGE_NAME, member_memory_mount},
+    storage_manifest::{
+        CANONICAL_ANTIGRAVITY_SKILLS_DIR, MEMORY_STORAGE_NAME, member_memory_mount,
+    },
 };
 use runner_types::{
     storage_manifest::{
@@ -194,10 +196,11 @@ fn normalize(
     inputs: StartupInputs,
 ) -> Result<ExecutionContext, String> {
     let framework = CliAgentTypeSelection::parse(&context.cli_agent_type);
-    let config_dir = match framework.framework() {
-        CliFramework::ClaudeCode | CliFramework::Antigravity => CANONICAL_CLAUDE_CONFIG_DIR,
-        CliFramework::Codex => CANONICAL_CODEX_HOME_DIR,
-        CliFramework::Pi => PI_AGENT_DIR,
+    let skill_root = match framework.framework() {
+        CliFramework::ClaudeCode => format!("{CANONICAL_CLAUDE_CONFIG_DIR}/skills"),
+        CliFramework::Codex => format!("{CANONICAL_CODEX_HOME_DIR}/skills"),
+        CliFramework::Pi => format!("{PI_AGENT_DIR}/skills"),
+        CliFramework::Antigravity => CANONICAL_ANTIGRAVITY_SKILLS_DIR.to_owned(),
     };
     let packages = inputs.content_bundles;
     let memory = inputs
@@ -212,10 +215,9 @@ fn normalize(
         storages: Vec::with_capacity(packages.skills.len() + 1 + packages.templates.len()),
         artifacts: memory.into_iter().collect(),
     };
-    let skill_prefix = format!("{config_dir}/skills/");
     for skill in packages.skills {
         validate_workflow_skill_name(&skill.name)?;
-        let mount_path = format!("{skill_prefix}{}", skill.name);
+        let mount_path = format!("{skill_root}/{}", skill.name);
         if !paths.insert(mount_path.clone()) {
             return Err("Conflicting content bundle mount".into());
         }

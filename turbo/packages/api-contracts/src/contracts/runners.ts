@@ -73,6 +73,7 @@ const c = initContract();
 const apiStartTimeSchema = number().int().min(MIN_EPOCH_MS_TIMESTAMP);
 
 export const CANONICAL_CLAUDE_CONFIG_DIR = `${CANONICAL_GUEST_HOME_DIR}/.claude`;
+export const CANONICAL_ANTIGRAVITY_SKILLS_DIR = `${CANONICAL_GUEST_HOME_DIR}/.gemini/skills`;
 export const CANONICAL_CODEX_HOME_DIR = `${CANONICAL_GUEST_HOME_DIR}/.codex`;
 export const CANONICAL_CODEX_SESSIONS_DIR = `${CANONICAL_CODEX_HOME_DIR}/sessions`;
 const CANONICAL_CLAUDE_PROJECT_NAME = CANONICAL_WORKING_DIR.replace(
@@ -822,7 +823,7 @@ function requireCompletePiFields(
 const storedSkillBundleSchema = contentBundleSchema
   .extend({
     mountPath: string().regex(
-      /^\/home\/user\/\.(?:claude|codex|pi\/agent)\/skills\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/u,
+      /^\/home\/user\/\.(?:claude|codex|gemini|pi\/agent)\/skills\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/u,
     ),
   })
   .strict();
