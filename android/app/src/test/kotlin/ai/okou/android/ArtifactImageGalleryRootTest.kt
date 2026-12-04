@@ -222,6 +222,52 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun catalogWithdrawsTheOldImageWhenTheNewVersionHasAnUnavailableCover() {
+        val fixture = ArtifactApiFixture(app.fixture, imageDownloadAllowed = true)
+        fixture.imageThumbnailUrl = "/artifacts/thumbnail1.png"
+        fixture.install()
+        val cover = "/artifacts/newcover01.png"
+        val coverRequests = AtomicInteger()
+        val editedReads = AtomicInteger()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/artifact-references/newcover01.png" -> {
+                    coverRequests.incrementAndGet()
+                    jsonResponse(
+                            """{"error":{"code":"UNAVAILABLE","message":"Cover unavailable"}}""",
+                        )
+                        .setResponseCode(503)
+                        .setHeader("Retry-After", "0")
+                }
+                "/artifact-bytes/image-preview-edited" -> {
+                    editedReads.incrementAndGet()
+                    fixture.imageResponse()
+                }
+                else -> respond(request)
+            }
+        }
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        awaitText(fixture.image.title)
+        fun thumbnail() = compose.runOnIdle {
+            val item = artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
+            item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) }
+        }
+        compose.waitUntil(8_000) { thumbnail() != null }
+
+        fixture.imageGrantUrl = { "$it-edited" }
+        fixture.imageGrantThumbnailUrl = app.fixture.server.url(cover).toString()
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) { coverRequests.get() > 0 && thumbnail() == null }
+        assertEquals(0, editedReads.get())
+        compose.onNodeWithText(fixture.image.title).performClick()
+        awaitImage(fixture.image.title)
+        assertEquals(1, editedReads.get())
+    }
+
+    @Test
     fun returningBeyondTheAdjacentRangeReusesTheDecodedImageAndOriginal() =
         verifyReturningToImage(replaced = false)
 

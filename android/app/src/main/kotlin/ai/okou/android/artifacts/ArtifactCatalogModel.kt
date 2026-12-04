@@ -564,8 +564,11 @@ internal constructor(
         val cached = cachedThumbnail(url, item)
         if (cacheOnly || cached != null && previous?.checkedAt == thumbnailRevision) return cached
         val revision = thumbnailRevision
+        var confirmedOriginalVersion = previous?.originalVersion
         return try {
-            val confirmed = retryArtifactOperation { service.thumbnail(url, item = item) }
+            val confirmed = retryArtifactOperation {
+                service.thumbnail(url, item = item) { confirmedOriginalVersion = it }
+            }
             if (revision != thumbnailRevision) return null
             retireReplacedThumbnail(previous, confirmed)
             if (confirmed?.memoryKey != null) {
@@ -584,11 +587,14 @@ internal constructor(
             throw cancelled
         } catch (error: Exception) {
             if (revision != thumbnailRevision) return null
-            if (artifactProblem(error) == ArtifactProblem.Temporary) cached
-            else {
-                retireReplacedThumbnail(thumbnails.remove(key))
-                null
-            }
+            // A thumbnail read can fail after its replacement original has been confirmed.
+            if (
+                artifactProblem(error) == ArtifactProblem.Temporary &&
+                    confirmedOriginalVersion == previous?.originalVersion
+            )
+                return cachedThumbnail(url, item)
+            if (thumbnails.get(key) === previous) retireReplacedThumbnail(thumbnails.remove(key))
+            null
         }
     }
 

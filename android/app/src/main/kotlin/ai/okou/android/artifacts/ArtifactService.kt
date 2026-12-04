@@ -20,6 +20,7 @@ import ai.okou.android.api.generated.ArtifactDownloadVariant1
 import ai.okou.android.api.generated.ArtifactReferenceTargetKind
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
 import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
+import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.isAttachmentImage
@@ -97,6 +98,11 @@ internal data class ArtifactSave(
 )
 
 internal class ChatAttachmentAccessLost(val rejection: ApiFailure.Http) : Exception(rejection)
+
+internal class InlineCoverTemporarilyUnavailable(
+    val originalGrant: InlineImageGrant,
+    cause: ApiFailure,
+) : Exception(cause)
 
 internal data class ArtifactInfo(
     val item: ArtifactItem,
@@ -454,12 +460,14 @@ internal constructor(
         value: String?,
         edge: Int = 120,
         item: ArtifactItem? = null,
+        onOriginalVersion: (String?) -> Unit = {},
     ): ArtifactThumbnailRead? {
         if (value == null) return null
         val reference = artifactReference(value)?.let { api.resolveArtifactReference(it) }
         val url = artifactHttpsUrl(reference?.url ?: value) ?: return null
         val version =
             (reference?.target?.id ?: item?.catalogImageIdentity)?.let { imageVersion(it, url) }
+        onOriginalVersion(version)
         suspend fun read(delivery: ImageDelivery): ArtifactThumbnailRead {
             var key: MemoryCache.Key? = null
             val bitmap = images.bitmap(delivery.url, delivery.version, edge) { key = it }
@@ -567,19 +575,20 @@ internal constructor(
                 ?: throw ApiFailure.IncompatibleResponse()
         val original = access.url ?: throw ApiFailure.IncompatibleResponse()
         val version = checkNotNull(access.version)
+        val originalGrant = InlineImageGrant(source, access.name, version)
         val cover =
             try {
                 independentThumbnailUrl(info, original)?.let { resolveCover(it, original, version) }
-            } catch (error: ApiFailure.Http) {
-                // The original is still authorized if only a separate cover's grant has gone away.
-                if (!error.forbiddenOrMissing) throw error
-                return AuthorizedInlineImage(InlineImageGrant(source, access.name, version)) {
-                    null
-                }
+            } catch (error: ApiFailure) {
+                if (error is ApiFailure.Http && error.forbiddenOrMissing)
+                    return AuthorizedInlineImage(originalGrant) { null }
+                if (error.isTransientApiFailure())
+                    throw InlineCoverTemporarilyUnavailable(originalGrant, error)
+                throw error
             }
         val posterVersion = cover?.version?.substringAfterLast('/')
         val grant =
-            InlineImageGrant(source, access.name, posterVersion?.let { "$version/$it" } ?: version)
+            posterVersion?.let { originalGrant.copy(version = "$version/$it") } ?: originalGrant
         return AuthorizedInlineImage(grant) { width ->
             if (cover != null) {
                 val bitmap =

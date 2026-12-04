@@ -97,6 +97,8 @@ dedicated thumbnail when available. A thumbnail link that points to
 the artifact itself reuses the authorized original in the list and viewer.
 A separate thumbnail follows its own file version and access. If it
 becomes unavailable, the user can still open the authorized original.
+After a temporary thumbnail failure, keep the last confirmed image
+while its original version still matches.
 Keep recently read originals in byte-bounded private file storage beyond
 the neighboring pages. Reuse a fitted decode at the same size and use the local file
 for zoom tiles. Foreground reauthorization for the same version can

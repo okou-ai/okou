@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -731,6 +732,69 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h1000dp", application = ChatListApplication::class)
 internal class ConversationInlineCoverRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun temporaryCoverFailureKeepsTheOriginalActionAndRetiresAReplacedImage() {
+        val fixture = InlineImageFixture(app.fixture)
+        val source = "/artifacts/${fixture.readyReference}"
+        val coverPath = "/api/artifact-references/${fixture.earlierReference}"
+        fixture.install(
+            latest = "![Comparison]($source)",
+            earlier = false,
+            posterUrls =
+                mapOf(
+                    fixture.readyReference to
+                        app.fixture.server.url("/artifacts/${fixture.earlierReference}").toString(),
+                ),
+        )
+        val coverUnavailable = AtomicBoolean(true)
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == coverPath && coverUnavailable.get()) {
+                jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Cover unavailable"}}""")
+                    .setResponseCode(503)
+            } else respond(request)
+        }
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        val original = hasContentDescription("Comparison") and hasClickAction()
+        val missing =
+            original and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "No thumbnail")
+        compose.waitUntilExactlyOneExists(missing, 8_000)
+        assertTrue(fixture.originals.isEmpty())
+
+        coverUnavailable.set(false)
+        resumeArtifactRoute()
+        val rendered =
+            original and SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+        compose.waitUntilExactlyOneExists(rendered, 8_000)
+        assertEquals(listOf(fixture.earlierReference), fixture.originals.toList())
+
+        coverUnavailable.set(true)
+        fixture.filename = "renamed-original.png"
+        resumeArtifactRoute()
+        val images = ready.chatArtifacts.inlineImages
+        compose.waitUntil(8_000) {
+            compose.runOnIdle { images.authorizedNames(CHAT_PERSONAL)[source] == fixture.filename }
+        }
+        compose.onNode(rendered).assertIsDisplayed()
+
+        fixture.revisedImage = "edited-original.png"
+        resumeArtifactRoute()
+        compose.waitUntilExactlyOneExists(missing, 8_000)
+        assertNull(compose.runOnIdle { images.thumbnail(CHAT_PERSONAL, source) })
+        compose.onNode(missing).performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_image_transform") and hasContentDescription("Comparison"),
+            8_000,
+        )
+        assertEquals(
+            listOf(fixture.earlierReference, "edited-original.png"),
+            fixture.originals.toList(),
+        )
+    }
+
     @Test
     fun rechecksASeparateCoverAndKeepsTheOriginalActionAfterTheCoverIsRevoked() {
         val fixture = InlineImageFixture(app.fixture)

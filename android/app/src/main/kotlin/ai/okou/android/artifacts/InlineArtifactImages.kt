@@ -24,7 +24,10 @@ internal data class InlineImageGrant(
     val previewId: String,
     val filename: String,
     val version: String? = null,
-)
+) {
+    val originalVersion: String?
+        get() = version?.substringBefore('/')
+}
 
 internal enum class InlineImageStatus {
     Loading,
@@ -161,6 +164,9 @@ internal class InlineArtifactImages(
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
+                } catch (unavailable: InlineCoverTemporarilyUnavailable) {
+                    currentCoroutineContext().ensureActive()
+                    retainAfterCoverFailure(unavailable.originalGrant, request)
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
                     val failure = onFailure(error)
@@ -198,7 +204,7 @@ internal class InlineArtifactImages(
         val current = entries.value
         val matching = (current.keys + visibleCounts.keys).filter { it.source == source }
         matching
-            .mapNotNull { current[it]?.grant?.version?.substringBefore('/') }
+            .mapNotNull { current[it]?.grant?.originalVersion }
             .distinct()
             .forEach(service.images::invalidate)
         if (matching.isEmpty()) return
@@ -212,7 +218,7 @@ internal class InlineArtifactImages(
         val removed = entries.value.keys.filter { threadIds == null || it.threadId in threadIds }
         if (accessLost)
             removed
-                .mapNotNull { entries.value[it]?.grant?.version?.substringBefore('/') }
+                .mapNotNull { entries.value[it]?.grant?.originalVersion }
                 .distinct()
                 .forEach(service.images::invalidate)
         if (removed.isEmpty()) return
@@ -240,6 +246,9 @@ internal class InlineArtifactImages(
                     applyGrant(source, grant)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
+                } catch (unavailable: InlineCoverTemporarilyUnavailable) {
+                    currentCoroutineContext().ensureActive()
+                    retainAfterCoverFailure(unavailable.originalGrant)
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
                     val failure = onFailure(error)
@@ -250,6 +259,27 @@ internal class InlineArtifactImages(
             }
         accessChecks[source] = check
         check.start()
+    }
+
+    private fun retainAfterCoverFailure(
+        original: InlineImageGrant,
+        reading: InlineImageRequest? = null,
+    ) {
+        val source = original.previewId
+        val grant =
+            entries.value.entries
+                .firstNotNullOfOrNull { (request, state) ->
+                    state.grant?.takeIf {
+                        request.source == source && it.originalVersion == original.originalVersion
+                    }
+                }
+                ?.copy(filename = original.filename) ?: original
+        applyGrant(source, grant, reading)
+        if (reading != null) {
+            val cached = entries.value[reading]
+            if (cached?.bitmap == null || cached.grant?.version != grant.version)
+                put(reading, InlineImageState(InlineImageStatus.MissingThumbnail, grant))
+        }
     }
 
     private fun applyGrant(
@@ -267,8 +297,7 @@ internal class InlineArtifactImages(
         if (replaced.isNotEmpty()) {
             for (old in replaced) {
                 val original = old.substringBefore('/')
-                if (original != grant.version?.substringBefore('/'))
-                    service.images.invalidate(original)
+                if (original != grant.originalVersion) service.images.invalidate(original)
                 else if (old != original) service.images.invalidate(old)
             }
             disk?.removeSource(source)
@@ -283,8 +312,7 @@ internal class InlineArtifactImages(
     }
 
     fun forgetVersion(version: String) {
-        val removed =
-            entries.value.filterValues { it.grant?.version?.substringBefore('/') == version }.keys
+        val removed = entries.value.filterValues { it.grant?.originalVersion == version }.keys
         removed.map { it.source }.distinct().forEach { disk?.removeSource(it) }
         if (removed.isNotEmpty()) remove(removed)
     }
