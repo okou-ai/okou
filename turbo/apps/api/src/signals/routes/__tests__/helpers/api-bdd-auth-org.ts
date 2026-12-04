@@ -508,13 +508,17 @@ export function createAuthOrgBddApi(context: TestContext) {
         requests: membershipRequests,
       });
 
-      context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+      const organization = {
         id: actor.orgId,
         slug,
         name,
         createdBy,
         createdAt,
-      });
+        maxAllowedMemberships: 0,
+      };
+      context.mocks.clerk.organizations.getOrganization.mockResolvedValue(
+        organization,
+      );
       context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue(
         {
           data: members.map((member) => {
@@ -561,13 +565,19 @@ export function createAuthOrgBddApi(context: TestContext) {
       context.mocks.clerk.organizations.revokeOrganizationInvitation.mockResolvedValue(
         {},
       );
-      context.mocks.clerk.organizations.updateOrganization.mockResolvedValue({
-        id: actor.orgId,
-        slug,
-        name,
-        createdBy,
-        createdAt,
-      });
+      context.mocks.clerk.organizations.updateOrganization.mockImplementation(
+        (_id, changes) => {
+          if (
+            typeof changes === "object" &&
+            changes !== null &&
+            "maxAllowedMemberships" in changes &&
+            typeof changes.maxAllowedMemberships === "number"
+          ) {
+            organization.maxAllowedMemberships = changes.maxAllowedMemberships;
+          }
+          return Promise.resolve({ ...organization });
+        },
+      );
       context.mocks.clerk.organizations.updateOrganizationMembership.mockResolvedValue(
         {},
       );

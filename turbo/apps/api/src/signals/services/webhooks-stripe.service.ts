@@ -1,3 +1,4 @@
+import { syncOrgMemberLimit$ } from "./org-member-limit.service";
 import { getStartedTaskPayments } from "@okouai/db/schema/get-started-task";
 import { getStartedQuestKeySchema } from "@okouai/api-contracts/contracts/get-started";
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
@@ -4605,6 +4606,19 @@ const publishBillingChanges$ = command(
         { orgId },
         signal,
       );
+      signal.throwIfAborted();
+      // The entitlement change is already committed. The billing sweep retries
+      // a pending Clerk update without replaying successful billing side effects.
+      const sync = await settle(
+        set(syncOrgMemberLimit$, orgId, signal),
+        signal,
+      );
+      if (!sync.ok) {
+        L.warn("Clerk membership limit update pending", {
+          orgId,
+          error: sync.error,
+        });
+      }
       signal.throwIfAborted();
       await set(publishBillingChangedForOrg$, orgId);
       signal.throwIfAborted();

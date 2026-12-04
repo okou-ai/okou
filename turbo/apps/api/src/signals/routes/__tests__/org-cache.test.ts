@@ -45,9 +45,12 @@ async function bootstrapWithoutIdentity(): Promise<ApiTestUser> {
     created_by: actor.userId,
     created_at: now(),
   });
+  // Provisioning reads Clerk's seat limit once. Isolate subsequent identity reads.
   expect(
     context.mocks.clerk.organizations.getOrganization,
-  ).not.toHaveBeenCalled();
+  ).toHaveBeenCalledExactlyOnceWith({ organizationId: actor.orgId });
+  context.mocks.clerk.organizations.getOrganization.mockClear();
+  context.mocks.clerk.organizations.updateOrganization.mockClear();
   return actor;
 }
 
@@ -117,7 +120,7 @@ describe("trusted organization identity cache", () => {
       });
       expect(
         context.mocks.clerk.organizations.getOrganization,
-      ).not.toHaveBeenCalled();
+      ).toHaveBeenCalledOnce();
     },
   );
 
@@ -145,7 +148,7 @@ describe("trusted organization identity cache", () => {
     });
     expect(
       context.mocks.clerk.organizations.getOrganization,
-    ).not.toHaveBeenCalled();
+    ).toHaveBeenCalledOnce();
   });
 
   it("returns the winning identity when an older cold read finishes after an update", async () => {
@@ -193,6 +196,7 @@ describe("trusted organization identity cache", () => {
         created_at: now(),
       });
 
+      context.mocks.clerk.organizations.getOrganization.mockClear();
       await expect(api.readOrg(actor)).resolves.toMatchObject({
         name: "Read-through workspace",
         createdBy: actor.userId,
@@ -214,6 +218,7 @@ describe("trusted organization identity cache", () => {
       created_at: now(),
     });
 
+    context.mocks.clerk.organizations.getOrganization.mockClear();
     await expect(api.readOrg(actor)).resolves.toMatchObject({
       name: "Read-through workspace",
       createdBy: actor.userId,
