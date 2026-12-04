@@ -73,6 +73,10 @@ const routes = Object.freeze({
 });
 
 const rawDecoder = zodDriverValueDecoder(zUnknown());
+const keyRowsSchema = array(contextProjectionSchema(keys));
+const pricingRowsSchema = array(contextProjectionSchema(pricing));
+const modelRowsSchema = array(contextProjectionSchema(models));
+const routeRowsSchema = array(contextProjectionSchema(routes));
 
 /** Scalar rowsets for the statement that first owns the global model configuration. */
 export function globalModelSnapshotFields() {
@@ -132,23 +136,19 @@ export function createGlobalModelContext(
   observe?: ExecutionSnapshotTimingObserver,
 ) {
   const managedModelKeys$ = computed(async (get) => {
-    return array(contextProjectionSchema(keys)).parse(
-      (await get(globalRaw$)).keys,
-    );
+    return keyRowsSchema.parse((await get(globalRaw$)).keys);
   });
   const modelPricing$ = computed(async (get) => {
     return usagePricingByKey(
-      array(contextProjectionSchema(pricing)).parse(
-        (await get(globalRaw$)).pricing,
-      ),
+      pricingRowsSchema.parse((await get(globalRaw$)).pricing),
     );
   });
   const catalog$ = computed(async (get) => {
     const row = await get(globalRaw$);
     const startedAt = observe ? monotonicNow() : undefined;
     const catalog = validateModelCatalog(
-      array(contextProjectionSchema(models)).parse(row.models),
-      array(contextProjectionSchema(routes)).parse(row.routes),
+      modelRowsSchema.parse(row.models),
+      routeRowsSchema.parse(row.routes),
     );
     if (observe && startedAt !== undefined) {
       safeSync(() => {
