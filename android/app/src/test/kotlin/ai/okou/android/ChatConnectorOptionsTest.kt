@@ -27,9 +27,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
@@ -243,6 +246,24 @@ class ChatConnectorOptionsTest {
         } finally {
             RuntimeEnvironment.setFontScale(fontScale)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h160dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun shortOverviewKeepsBackVisibleWhenReachingTheLastServiceAndManage() {
+        openNewChat()
+        openOverview()
+        val back = inSheet(hasContentDescription("Back")).assertIsDisplayed()
+        val before = back.getUnclippedBoundsInRoot()
+        compose.onNodeWithTag("connector-sheet").performTouchInput {
+            swipeUp(startY = height * 0.8f, endY = height * 0.2f)
+        }
+        compose.onNodeWithTag("chat-connector-service-slack").assertIsDisplayed()
+        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
+        assertEquals(before, back.assertIsDisplayed().getUnclippedBoundsInRoot())
+        back.performClick()
+        waitTag("chat-options-connectors")
     }
 
     @Test
@@ -521,7 +542,11 @@ class ChatConnectorOptionsTest {
         assertEquals(48.dp, bounds.bottom - bounds.top)
         options.performClick()
         waitTag("chat-options-connectors")
-        compose.onNodeWithTag("chat-options-connectors").performClick()
+        compose
+            .onNodeWithTag("chat-options-connectors")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
         waitTag(if (waitForRows) calendarTag else "chat-connector-manage")
     }
 

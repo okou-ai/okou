@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,7 +18,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockResponse
@@ -45,18 +48,36 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h210dp")
-    fun compactDraftPreviewKeepsTheSaveConfirmationReadableAtLargeTextSize() {
+    fun compactDraftPreviewKeepsTheSaveConfirmationReadableAtLargeTextSize() = withLargeText {
+        checkSaveConfirmation(openAttachmentList = true)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h480dp")
+    fun widePreviewKeepsALongFilenameAndSaveActionsClear() = withLargeText {
+        checkSaveConfirmation(
+            openAttachmentList = false,
+            fileName = "Quarterly-financial-and-project-delivery-review-".repeat(4) + "final.txt",
+            previewText = (1..24).joinToString("\n") { "Project update $it" },
+        )
+    }
+
+    private fun withLargeText(check: () -> Unit) {
         val originalScale = RuntimeEnvironment.getFontScale()
         try {
             RuntimeEnvironment.setFontScale(2f)
             compose.activityRule.scenario.recreate()
-            checkSaveConfirmation(openAttachmentList = true)
+            check()
         } finally {
             RuntimeEnvironment.setFontScale(originalScale)
         }
     }
 
-    private fun checkSaveConfirmation(openAttachmentList: Boolean) {
+    private fun checkSaveConfirmation(
+        openAttachmentList: Boolean,
+        fileName: String = "draft.pdf",
+        previewText: String? = null,
+    ) {
         val app = compose.activity.application as ComposerRootApplication
         val uploadStarted = CountDownLatch(1)
         val releaseUpload = CountDownLatch(1)
@@ -69,16 +90,18 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             } else respond(request)
         }
         app.contextGate.countDown()
-        val fileName = "draft.pdf"
-        val contents = "PDF bytes"
-        val source = Uri.parse("content://draft-fixture/$fileName")
+        val contents = previewText ?: "PDF bytes"
+        val authority = "${app.packageName}.chat-attachments"
+        checkNotNull(app.contentResolver.acquireContentProviderClient(authority)).close()
+        val directory = File(app.cacheDir, "chat-attachments").apply { mkdirs() }
+        val file = File(directory, fileName).apply { writeText(contents) }
+        val source = FileProvider.getUriForFile(app, authority, file)
         val destination = Uri.parse("content://save-fixture/$fileName")
         val written = ByteArrayOutputStream()
         val resolver = shadowOf(app.contentResolver)
-        resolver.registerInputStream(source, contents.byteInputStream())
         resolver.registerOutputStream(destination, written)
         try {
-            compose.onNodeWithText("New chat").performClick()
+            compose.onNode(hasText("New chat") and hasClickAction()).performClick()
             captureOwners()
             awaitConversation { editor?.uiState?.value?.journal != null }
             val target = ComposerTarget()
@@ -94,14 +117,17 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
             compose.onNodeWithContentDescription(fileName).performClick()
             compose.waitUntilExactlyOneExists(hasText("Save"), 10_000)
+            if (previewText != null) compose.waitUntilExactlyOneExists(hasText(previewText), 10_000)
 
             val title = compose.onNodeWithText(fileName)
             val close = compose.onNodeWithText("Close")
+            assertEquals(1, title.textLayout().lineCount)
             val titleBounds = title.screenBounds()
             val closeBounds = close.screenBounds()
             compose.onNodeWithText("Save").performClick()
             val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+            assertEquals(fileName, launch.intent.getStringExtra(Intent.EXTRA_TITLE))
             compose.activityRule.scenario.onActivity { activity ->
                 assertTrue(
                     activity.activityResultRegistry.dispatchResult(
@@ -117,10 +143,8 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             assertEquals(titleBounds, title.screenBounds())
             assertEquals(closeBounds, close.screenBounds())
             val label = compose.onNodeWithText("File saved").assertIsDisplayed()
-            val layouts = mutableListOf<TextLayoutResult>()
-            label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val feedback = label.screenBounds()
-            val layout = layouts.single()
+            val layout = label.textLayout()
             assertTrue(
                 "The save confirmation clips the bottom of its text: $feedback",
                 layout.getLineBottom(layout.lineCount - 1) <= layout.size.height,
@@ -135,7 +159,14 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             )
         } finally {
             releaseUpload.countDown()
+            file.delete()
         }
+    }
+
+    private fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
+        val layouts = mutableListOf<TextLayoutResult>()
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        return layouts.single()
     }
 
     private fun SemanticsNodeInteraction.screenBounds(): Rect {

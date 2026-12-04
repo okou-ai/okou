@@ -532,6 +532,7 @@ private fun DraftAttachmentPreview(
     SettingsSheet(
         title = attachment.filename,
         onDismiss = close,
+        titleMaxLines = 1,
         pinActions = true,
         scroll = SettingsSheetScroll.Panel,
         fullScreenInShortWindow = true,

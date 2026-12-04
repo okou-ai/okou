@@ -15,6 +15,7 @@ import android.view.View
 import android.view.WindowInsets as PlatformInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,8 +25,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -36,9 +39,12 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,6 +53,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w480dp-h260dp")
@@ -113,6 +120,48 @@ class CompactPanelLayoutTest {
         } finally {
             instrumentation.resetInTouchMode()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h440dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun compactModelSaveFeedbackLeavesShortChoicesAvailable() {
+        val choice = DefaultModelChoice("model", "Another model", true, emptyList(), null, null)
+        val selected = mutableStateOf<String?>(null)
+        val snackbar = SnackbarHostState()
+        val failure = compose.activity.getString(R.string.chat_model_save_failed)
+        compose.setContent {
+            OkouTheme {
+                ModelPickerSheet(
+                    title = "Model",
+                    choices = listOf(choice),
+                    selectedId = selected.value,
+                    effort = null,
+                    fast = false,
+                    select = { selected.value = it },
+                    selectEffort = {},
+                    selectFast = {},
+                    dismiss = {},
+                    snackbar = snackbar,
+                )
+            }
+        }
+        val row = compose.onNodeWithText(choice.label).assertIsDisplayed()
+        val rowBounds = row.getUnclippedBoundsInRoot()
+        row.performTouchInput { click() }.assertIsSelected()
+        compose.runOnIdle {
+            selected.value = null
+            compose.activity.lifecycleScope.launch { snackbar.showFeedbackFailure(failure) }
+        }
+        val notice = compose.onNodeWithText(failure).assertIsDisplayed()
+        row.assertIsNotSelected()
+        assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
+        val noticeBounds = notice.getUnclippedBoundsInRoot()
+        row.performTouchInput { click() }.assertIsSelected()
+        assertTrue(
+            "Notice $noticeBounds covers the model row $rowBounds",
+            noticeBounds.top >= rowBounds.bottom,
+        )
     }
 
     @Test
