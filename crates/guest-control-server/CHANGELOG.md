@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.11](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.10...guest-control-server-v0.25.11) (2026-12-04)
+
+
+### Refactoring
+
+* **guest-control:** share single-active worker admission ([#53477](https://github.com/okou-ai/okou/issues/53477)) ([f09d22e](https://github.com/okou-ai/okou/commit/f09d22eabf368febfe7824a3800b642a77f368de))
+
 ## [0.25.10](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.9...guest-control-server-v0.25.10) (2026-12-03)
 
 ## [0.25.9](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.8...guest-control-server-v0.25.9) (2026-12-03)

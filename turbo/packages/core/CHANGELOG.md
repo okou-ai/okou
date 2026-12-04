@@ -1,5 +1,23 @@
 # Changelog
 
+## [8.909.0](https://github.com/okou-ai/okou/compare/core-v8.908.0...core-v8.909.0) (2026-12-04)
+
+
+### Features
+
+* **app:** add upward hover card with unified actions for artifact links ([#53396](https://github.com/okou-ai/okou/issues/53396)) ([13fe90d](https://github.com/okou-ai/okou/commit/13fe90d5c59ea86afa159ed0c81b53b3eb31eca6))
+* enforce the free presentation slide limit in chat ([#53384](https://github.com/okou-ai/okou/issues/53384)) ([4b89df8](https://github.com/okou-ai/okou/commit/4b89df8a91d45356d61887fa2f0a82d7b9ea0908))
+* **image:** add opt-in paywall and default to gpt image 2 ([#53467](https://github.com/okou-ai/okou/issues/53467)) ([1d49156](https://github.com/okou-ai/okou/commit/1d491568147e99b10cbc47b5f1849e50c4d1e8c8))
+* **ios:** follow tasks sent from ios in a live activity ([#53158](https://github.com/okou-ai/okou/issues/53158)) ([a1fa546](https://github.com/okou-ai/okou/commit/a1fa546a078afaad9263dbbe4892577680594e28))
+* limit free-plan built-in image generation behind a switch ([#53475](https://github.com/okou-ai/okou/issues/53475)) ([db464b7](https://github.com/okou-ai/okou/commit/db464b7b8c36a0c3772de8af3acac385033eb696))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.164.0
+
 ## [8.908.0](https://github.com/okou-ai/okou/compare/core-v8.907.0...core-v8.908.0) (2026-12-03)
 
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## [10.55.0](https://github.com/okou-ai/okou/compare/cli-v10.54.4...cli-v10.55.0) (2026-12-04)
+
+
+### Features
+
+* enforce the free presentation slide limit in chat ([#53384](https://github.com/okou-ai/okou/issues/53384)) ([4b89df8](https://github.com/okou-ai/okou/commit/4b89df8a91d45356d61887fa2f0a82d7b9ea0908))
+* **image:** add opt-in paywall and default to gpt image 2 ([#53467](https://github.com/okou-ai/okou/issues/53467)) ([1d49156](https://github.com/okou-ai/okou/commit/1d491568147e99b10cbc47b5f1849e50c4d1e8c8))
+* limit free-plan built-in image generation behind a switch ([#53475](https://github.com/okou-ai/okou/issues/53475)) ([db464b7](https://github.com/okou-ai/okou/commit/db464b7b8c36a0c3772de8af3acac385033eb696))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.164.0
+    * @okouai/core bumped to 8.909.0
+    * @okouai/pi-agent-runtime bumped to 1.52.155
+
 ## [10.54.4](https://github.com/okou-ai/okou/compare/cli-v10.54.3...cli-v10.54.4) (2026-12-03)
 
 

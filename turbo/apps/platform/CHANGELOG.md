@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1224.0](https://github.com/okou-ai/okou/compare/app-v0.1223.1...app-v0.1224.0) (2026-12-04)
+
+
+### Features
+
+* **app:** add upward hover card with unified actions for artifact links ([#53396](https://github.com/okou-ai/okou/issues/53396)) ([13fe90d](https://github.com/okou-ai/okou/commit/13fe90d5c59ea86afa159ed0c81b53b3eb31eca6))
+* enforce the free presentation slide limit in chat ([#53384](https://github.com/okou-ai/okou/issues/53384)) ([4b89df8](https://github.com/okou-ai/okou/commit/4b89df8a91d45356d61887fa2f0a82d7b9ea0908))
+* **image:** add opt-in paywall and default to gpt image 2 ([#53467](https://github.com/okou-ai/okou/issues/53467)) ([1d49156](https://github.com/okou-ai/okou/commit/1d491568147e99b10cbc47b5f1849e50c4d1e8c8))
+
+
+### Bug Fixes
+
+* **app:** keep drive account choices in a submenu ([#53460](https://github.com/okou-ai/okou/issues/53460)) ([353a9c1](https://github.com/okou-ai/okou/commit/353a9c132414ffa61338eb6a2a2c69cf7a45e48e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.164.0
+    * @okouai/core bumped to 8.909.0
+    * @okouai/ui bumped to 1.25.0
+
 ## [0.1223.1](https://github.com/okou-ai/okou/compare/app-v0.1223.0...app-v0.1223.1) (2026-12-03)
 
 
