@@ -468,6 +468,7 @@ class ChatConnectorOptionsTest {
                 it.method == "POST" && it.requestUrl?.encodedPath == "/api/chat/events"
             },
         )
+        waitText("New conversation")
         openPicker(deniedPolicy)
         assertEquals(calendarReads, application.connectors.chatConnectorReads.toList())
     }
@@ -519,6 +520,7 @@ class ChatConnectorOptionsTest {
         val bounds = options.getUnclippedBoundsInRoot()
         assertEquals(48.dp, bounds.bottom - bounds.top)
         options.performClick()
+        waitTag("chat-options-connectors")
         compose.onNodeWithTag("chat-options-connectors").performClick()
         waitTag(if (waitForRows) calendarTag else "chat-connector-manage")
     }
