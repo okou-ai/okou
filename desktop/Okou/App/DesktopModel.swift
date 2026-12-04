@@ -461,6 +461,8 @@ final class DesktopModel: ObservableObject {
     }
   }
   func shutdown() async {
+    // macOS may end the helper while the host drains during a logout or restart.
+    await executor.markAppTerminating()
     sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
     authTask?.cancel()
