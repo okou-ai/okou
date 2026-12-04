@@ -184,17 +184,25 @@ class ScreenshotScenario {
                 scale == 2f
             }
             val notice = By.pkg(app.packageName).text("Model changed to Gemini 4 Carbon")
-            if (!device.hasObject(notice)) {
-                val transcript =
-                    checkNotNull(
-                        device.findObjects(By.pkg(app.packageName).scrollable(true)).maxByOrNull {
-                            it.visibleBounds.height()
-                        },
-                    )
-                val visible = Condition<UiObject2, Boolean> { device.hasObject(notice) }
-                check(transcript.scrollUntil(Direction.UP, visible)) {
-                    "Model notice is not reachable at 200% fonts"
+            val transcript =
+                checkNotNull(
+                    device.findObjects(By.pkg(app.packageName).scrollable(true)).maxByOrNull {
+                        it.visibleBounds.height()
+                    },
+                )
+            val visible =
+                Condition<UiObject2, Boolean> { container ->
+                    check(instrumentation.uiAutomation.clearCache())
+                    val bounds = device.findObject(notice)?.visibleBounds
+                    val viewport = container.visibleBounds
+                    val inset = (8 * density).roundToInt()
+                    bounds != null &&
+                        bounds.height() > 0 &&
+                        bounds.top >= viewport.top + inset &&
+                        bounds.bottom <= viewport.bottom - inset
                 }
+            check(transcript.scrollUntil(Direction.UP, visible)) {
+                "Model notice is not visible within the transcript at 200% fonts"
             }
             text("Model changed to Gemini 4 Carbon")
             ScreenshotCapture.capture("large-font.png")
