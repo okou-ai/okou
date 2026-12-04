@@ -91,11 +91,19 @@ export function feishuFileKey(text: string) {
 export async function createFeishuPublicInbox(
   context: TestContext,
   platform: FeishuPlatform = "feishu",
+  options: {
+    readonly extraMembers?: readonly {
+      readonly user: ApiTestUser;
+      readonly openId: string;
+    }[];
+    readonly orgId?: string;
+    readonly skipPersonalModel?: boolean;
+  } = {},
 ) {
   const bdd = createBddApi(context);
   const runs = createRunsApi(context);
   const callbacks = createWebhookCallbackApi(context);
-  const orgId = `org_feishu_public_${randomUUID()}`;
+  const orgId = options.orgId ?? `org_feishu_public_${randomUUID()}`;
   const admin = { ...bdd.user({ orgId }), orgId };
   const factory = createArtifactFeishuInstaller(context);
   type Installation = Awaited<ReturnType<typeof factory.install>>;
@@ -103,6 +111,7 @@ export async function createFeishuPublicInbox(
   const owner = await publicChatActor(context, {
     actor: admin,
     runner: { maxConcurrent: 2 },
+    skipPersonalModel: options.skipPersonalModel,
     optionalEnvironmentNames: ["FEISHU_CALLBACK_BASE_URL"],
     beforeWorkspaceCleanup: async () => {
       const removed = await settleIncludingAbort(() => {
@@ -117,6 +126,7 @@ export async function createFeishuPublicInbox(
   const installation = await owner.run(() => {
     return factory.install(admin, platform, {
       botName: "Nova",
+      ...(options.extraMembers ? { extraMembers: options.extraMembers } : {}),
     });
   });
   fixture.installation = installation;
@@ -177,6 +187,12 @@ export async function createFeishuPublicInbox(
                   member_id: installation.ownerOpenId,
                   member_id_type: "open_id",
                 },
+                ...(options.extraMembers ?? []).map((entry) => {
+                  return {
+                    member_id: entry.openId,
+                    member_id_type: "open_id",
+                  };
+                }),
               ]
             : [],
         },
@@ -255,13 +271,17 @@ export async function createFeishuPublicInbox(
         [200],
       );
     }
-    const sessionId = `feishu-native-${execution.runId}`;
+    const cliAgentType = execution.cliAgentType ?? "claude-code";
+    const sessionId =
+      cliAgentType === "pi"
+        ? feishuThread(execution)
+        : `feishu-native-${execution.runId}`;
     await callbacks.requestAgentComplete(
       {
         runId: execution.runId,
         exitCode: 0,
         completion: {
-          cliAgentType: "claude-code",
+          cliAgentType,
           cliAgentSessionId: sessionId,
           cliAgentSessionHistoryDisposition: "native_only",
         },

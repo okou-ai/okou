@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -5,6 +6,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createBddApi } from "./helpers/api-bdd";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
   createFeishuPublicInbox,
@@ -187,5 +189,56 @@ test(
     );
     expect(execution.prompt).toBe("@Nova Continue this topic");
     expect(execution.appendSystemPrompt).toContain("Thread history survived");
+  },
+);
+
+test(
+  "feishu-conversation-010 attributes mentioned group replies to the triggering user",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const bdd = createBddApi(context);
+    const orgId = `org_feishu_attr_${randomUUID()}`;
+    const secondMember = {
+      ...bdd.user({ orgId, orgRole: "org:member" }),
+      orgId,
+    };
+    const secondOpenId = `ou_feishu_second_${randomUUID()}`;
+    const inbox = await createFeishuPublicInbox(context, "feishu", {
+      orgId,
+      extraMembers: [{ user: secondMember, openId: secondOpenId }],
+      skipPersonalModel: true,
+    });
+
+    const firstMention = inbox.message("establish group reply attribution", {
+      group: true,
+      mention: true,
+    });
+    const secondMention = inbox.message(
+      "handle this group task as another user",
+      {
+        group: true,
+        mention: true,
+        author: secondOpenId,
+        root: firstMention.messageId,
+      },
+    );
+    const [firstRun, secondRun] = await inbox.owner.run(async () => {
+      await Promise.all([firstMention.deliver(), secondMention.deliver()]);
+      const [runA, runB] = await Promise.all([inbox.next(), inbox.next()]);
+      return runA.prompt.includes("another user") ? [runB, runA] : [runA, runB];
+    });
+
+    const answer = "Canonical Feishu second group answer";
+    await Promise.all([
+      inbox.finish(firstRun),
+      inbox.finish(secondRun, answer),
+    ]);
+    const serializedReplies = JSON.stringify(
+      inbox.installation.replies(secondMention.messageId),
+    );
+    expect(serializedReplies).toContain(answer);
+    expect(serializedReplies).toContain(
+      `Reply to <at id=${secondOpenId}></at>`,
+    );
   },
 );

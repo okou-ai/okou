@@ -409,10 +409,12 @@ async function installArtifactFeishuWithClients(
     }),
   ]);
   await flushWaitUntilForTest();
-  for (const prepared of preparedMembers) {
-    const started = await startBindOauth(prepared);
-    await finishBindOauth(started);
-  }
+  await Promise.all(
+    preparedMembers.map(async (prepared) => {
+      const started = await startBindOauth(prepared);
+      await finishBindOauth(started);
+    }),
+  );
   return {
     ownerOpenId,
     botOpenId,
