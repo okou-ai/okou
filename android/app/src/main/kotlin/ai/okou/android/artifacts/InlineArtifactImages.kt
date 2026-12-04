@@ -81,6 +81,7 @@ internal class InlineArtifactImages(
         val previous = reads[request]
         if (previous?.revision == revision && previous.job.isActive) return
         previous?.job?.cancel()
+        val cachedKey = entries.value[request]?.key
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
                 val current = currentCoroutineContext()[Job]
@@ -168,7 +169,7 @@ internal class InlineArtifactImages(
                     currentCoroutineContext().ensureActive()
                     val retainedKey =
                         key
-                            ?: entries.value[request]?.key.takeIf {
+                            ?: cachedKey.takeIf {
                                 result.bitmap != null && result.bitmap === cached?.bitmap
                             }
                     put(request, Entry(result.copy(bitmap = null), retainedKey, revision))

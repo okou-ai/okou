@@ -741,6 +741,51 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
 @Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h1000dp", application = ChatListApplication::class)
 internal class ConversationInlineCoverRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    fun aTemporaryReplacementCoverTransferKeepsThePreviousThumbnail() {
+        val fixture = InlineImageFixture(app.fixture)
+        val source = "/artifacts/${fixture.earlierReference}"
+        fixture.install(
+            latest = "![Comparison]($source)",
+            earlier = false,
+            posterUrls =
+                mapOf(
+                    fixture.earlierReference to
+                        app.fixture.server.url("/artifacts/${fixture.readyReference}").toString(),
+                ),
+        )
+        val transferFailed = AtomicBoolean(false)
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/inline-original/updated-cover.png") {
+                transferFailed.set(true)
+                jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Try again"}}""")
+                    .setResponseCode(503)
+            } else respond(request)
+        }
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        val images = ready.chatArtifacts.inlineImages
+        fun current() = compose.runOnIdle { images.thumbnail(CHAT_PERSONAL, source) }
+        compose.waitUntil(8_000) { current() != null }
+        val first = current()
+        fixture.revisedImage = "updated-cover.png"
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) {
+            compose.runOnIdle {
+                transferFailed.get() && images.thumbnail(CHAT_PERSONAL, source) === first
+            }
+        }
+        compose
+            .onNode(
+                hasContentDescription("Comparison") and
+                    hasClickAction() and
+                    SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription),
+            )
+            .assertIsDisplayed()
+    }
+
+    @Test
     fun temporaryCoverFailureKeepsTheOriginalActionAndRetiresAReplacedImage() {
         val fixture = InlineImageFixture(app.fixture)
         val source = "/artifacts/${fixture.readyReference}"
