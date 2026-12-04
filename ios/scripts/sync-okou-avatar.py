@@ -23,7 +23,6 @@ TEXTURES = "turbo/packages/core/src/agent-avatar-texture.ts"
 SOURCES = [
     ARTWORK,
     "turbo/packages/ui/src/components/ui/okou-avatar-rig.ts",
-    "turbo/packages/ui/src/components/ui/okou-avatar.tsx",
     TEXTURES,
 ]
 OUTPUT = SYSTEM / "OkouAvatarArtwork.generated.swift"
