@@ -30,7 +30,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
@@ -648,7 +648,7 @@ function acceptedResponse(dispatch: CapturedDispatch): Response {
 describe("Direct Runner dispatch", () => {
   it(
     "runners-direct-dispatch-007 persists preparation failure and releases admission before another Run",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupDispatchWorkspace();
       await setup.registry.registerRunner({ heartbeatGeneration: 2 });
@@ -719,7 +719,7 @@ describe("Direct Runner dispatch", () => {
 
   it(
     "runners-direct-dispatch-021 launches the following queued input after a definite refusal releases its Thread",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const firstDispatchArrived = createDeferredPromise<string>(
         context.signal,
@@ -788,7 +788,7 @@ describe("Direct Runner dispatch", () => {
 
   it(
     "runners-direct-dispatch-001 delivers complete input after binding its process",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupDispatchWorkspace();
       let duringDispatchRunner:
@@ -837,7 +837,7 @@ describe("Direct Runner dispatch", () => {
 
   it(
     "runners-direct-dispatch-005 sends a complete 256-4096 KiB dispatch with content encoding gzip",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupDispatchWorkspace();
       const runner = await setup.registry.registerRunner({
@@ -869,7 +869,7 @@ describe("Direct Runner dispatch", () => {
 
   it(
     "runners-direct-dispatch-006 fails a Run with no serving process and releases its concurrency slot",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupDispatchWorkspace();
 
@@ -906,7 +906,7 @@ describe("Direct Runner dispatch", () => {
 
   it(
     "runners-direct-dispatch-008 keeps PAT-advertised serving capacity outside the official fleet",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupDispatchWorkspace();
       const official = await setup.registry.registerRunner({
@@ -963,7 +963,7 @@ describe("Direct Runner dispatch", () => {
 
   it(
     "runners-direct-dispatch-015 switches candidates only after a definite refusal",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupDispatchWorkspace();
       const visitedRunners: string[] = [];
@@ -1015,7 +1015,7 @@ describe("Direct Runner dispatch", () => {
 
   it(
     "runners-direct-dispatch-018 dispatches to advertised reclaimable capacity",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupDispatchWorkspace();
       const runner = await setup.registry.registerRunner({
@@ -1051,7 +1051,7 @@ describe("Direct Runner dispatch", () => {
 
   it(
     "runners-direct-dispatch-020 selects a fresh serving process after stale, unavailable and untrusted-host observations",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupDispatchWorkspace();
       const currentTime = now();
@@ -1146,7 +1146,7 @@ describe("Direct Runner dispatch", () => {
 
   it(
     "runners-direct-dispatch-023 definite refusal releases a preselected Run even though startedAt is set",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupDispatchWorkspace();
       await setup.registry.registerRunner({

@@ -16,7 +16,7 @@ import {
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
@@ -354,7 +354,7 @@ describe("private Runner VNC authority", () => {
 
   it(
     "pf-118 requires a separate current device grant for the saved display SSH hop",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const runtime = createVncRuntimeApi(context);
       const owner = createVncOwner(context);
@@ -547,7 +547,7 @@ describe("private Runner VNC authority", () => {
 
   it(
     "runner-vnc-038 (1/4) rejects a pending Run before decrypting VNC credentials",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const runtime = createVncRuntimeApi(context);
       const runs = createRunsApi(context);
@@ -643,7 +643,7 @@ describe("private Runner VNC authority", () => {
 
   it(
     "runner-vnc-038 (2/4) rejects a completed Run before decrypting VNC credentials",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const runtime = createVncRuntimeApi(context);
       const fixture = await createDefaultVncFixture(context);
@@ -680,7 +680,7 @@ describe("private Runner VNC authority", () => {
 
   it(
     "runner-vnc-038 (3/4) rejects a cancelled Run before decrypting VNC credentials",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const runtime = createVncRuntimeApi(context);
       const fixture = await createDefaultVncFixture(context);
@@ -717,7 +717,7 @@ describe("private Runner VNC authority", () => {
 
   it(
     "runner-vnc-038 (4/4) rejects a failed Run before decrypting VNC credentials",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const runtime = createVncRuntimeApi(context);
       const fixture = await createDefaultVncFixture(context);

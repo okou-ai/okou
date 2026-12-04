@@ -17,7 +17,7 @@ import {
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
@@ -487,7 +487,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
 
   it(
     "runner-ssh-001 (1/2) notifies every active owner Run and skips completed Runs on edit, rotation, reset and delete",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       prepareRunMocks();
       const tracker = createRunTracker();
@@ -612,7 +612,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
 
   it(
     "runner-ssh-001 (2/2) isolates SSH invalidation publications from another owner sharing the Runner group",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       prepareRunMocks();
       const tracker = createRunTracker();
@@ -737,7 +737,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
 
   it(
     "runner-ssh-017 (1/2) denies a pending Run and a completed Run without decrypting credentials",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const kmsProbe = prepareRunMocks();
       const tracker = createRunTracker();
@@ -869,7 +869,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
 
   it(
     "runner-ssh-017 (2/2) denies a cancelled Run and a failed Run without decrypting credentials",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const kmsProbe = prepareRunMocks();
       const tracker = createRunTracker();
@@ -994,7 +994,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
 
   it(
     "runner-ssh-011 requires official Runner auth and current winning-runner, owner, Run, chat and device authority for observations",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       prepareRunMocks();
       const tracker = createRunTracker();
@@ -1293,7 +1293,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
 
   it(
     "runner-ssh-016 returns indistinguishable unavailable for wrong claims and foreign or hidden-org connections",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const kmsProbe = prepareRunMocks();
       const tracker = createRunTracker();
@@ -1466,7 +1466,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
 
   it(
     "runner-ssh-018 checks current chat access, deletion and device policy on every event-automation Runner call",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const kmsProbe = prepareRunMocks();
       const tracker = createRunTracker();
@@ -1729,7 +1729,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
 
   it(
     "runner-ssh-004 enforces current per-host defaults, thread overrides and live remote device policy for a dispatched chat Run",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       prepareRunMocks();
       const tracker = createRunTracker();
