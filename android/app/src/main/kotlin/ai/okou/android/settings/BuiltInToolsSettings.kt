@@ -287,7 +287,6 @@ internal class BuiltInToolsSettings(
             !visible ||
                 !authorized() ||
                 current.enabled(imageGenerationTool) != true ||
-                imageGenerationTool in current.savingTools ||
                 current.confirmedImage == null ||
                 current.displayedImage == id
         )

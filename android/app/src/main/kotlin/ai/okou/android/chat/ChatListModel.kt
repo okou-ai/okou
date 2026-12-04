@@ -3,9 +3,9 @@ package ai.okou.android.chat
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.ChatEventsEventsItemVariant1
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.SetThreadModelRequest
@@ -16,7 +16,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.settings.ModelEffort
-import ai.okou.android.settings.isAutoDefaultModel
+import ai.okou.android.settings.canRetryRejectedSettingWrite
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -504,7 +504,7 @@ class ChatListModel(
 
     private class ListConfirmation(
         val needsRead: () -> Boolean,
-        val done: CompletableDeferred<Boolean>,
+        val done: CompletableDeferred<Unit>,
     )
 
     private class ReadConfirmation(
@@ -525,6 +525,7 @@ class ChatListModel(
         val baseline: ChatCheckpoint,
         val result: ChatListSync.Result,
         val projection: ReplayedChats,
+        val acknowledgedBeforeRead: Set<String>,
     )
 
     private var pendingListRead: ListReadBatch? = null
@@ -1552,121 +1553,86 @@ class ChatListModel(
                 serviceTierEventId = UUID.randomUUID().toString(),
             )
         val edit = ConversationModelEdit(request, expected)
-        publishModelEdits(
-            threadId,
-            edits.copy(pending = edits.pending + edit, failures = emptyList()),
-        )
-        if (edits.pending.isEmpty()) writeConversationModel(threadId)
+        mutable.value = state.withModelEdits(threadId, edits.copy(pending = edits.pending + edit))
+        if (edits.pending.isEmpty()) viewModelScope.launch { saveConversationModelEdits(threadId) }
     }
 
-    private fun writeConversationModel(threadId: String) {
-        val edits = checkNotNull(mutable.value.conversationModelEdits[threadId])
-        val request = edits.pending.first().request
-        publishModelEdits(threadId, edits.copy(phase = ConversationModelSave.Saving))
-        viewModelScope.launch {
-            val accepted =
-                try {
-                    service.setThreadModel(threadId, request)
-                    true
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: ApiFailure) {
-                    requireCurrent()
-                    onFailure(error)
-                    requireCurrent()
-                    if (
-                        error is ApiFailure.Http &&
-                            error.status in 400..499 &&
-                            error.status !in setOf(408, 425, 429) ||
-                            error is ApiFailure.Network && error.connectionFailed ||
-                            error is ApiFailure.Unauthenticated ||
-                            error is ApiFailure.UpdateRequired
-                    ) {
-                        finishConversationModelWrite(threadId, R.string.chat_model_save_rejected)
-                        return@launch
-                    }
-                    false
-                }
+    private suspend fun saveConversationModelEdits(threadId: String) {
+        while (true) {
+            val edit =
+                mutable.value.conversationModelEdits[threadId]?.pending?.firstOrNull() ?: return
+            val accepted = sendConversationModelEdit(threadId, edit)
             requireCurrent()
-            val pending = checkNotNull(mutable.value.conversationModelEdits[threadId])
-            publishModelEdits(
-                threadId,
-                pending.copy(phase = ConversationModelSave.Checking, accepted = accepted),
-            )
-            checkConversationModelWrite(threadId)
+            if (!finishConversationModelWrite(threadId, edit, accepted)) return
         }
     }
 
-    internal fun retryConversationModelCheck(threadId: String) {
-        if (!current()) return
-        val edits = mutable.value.conversationModelEdits[threadId] ?: return
-        if (edits.phase != ConversationModelSave.NeedsCheck) return
-        publishModelEdits(threadId, edits.copy(phase = ConversationModelSave.Checking))
-        viewModelScope.launch { checkConversationModelWrite(threadId) }
+    private suspend fun sendConversationModelEdit(
+        threadId: String,
+        edit: ConversationModelEdit,
+    ): Boolean {
+        var retries = 0
+        while (true) {
+            requireCurrent()
+            if (
+                !remoteAccessVerified() ||
+                    mutable.value.confirmedThreads.none {
+                        it.id == threadId && it.hidden != true && edit.appliesTo(it)
+                    }
+            )
+                return false
+            try {
+                service.setThreadModel(threadId, edit.request)
+                return true
+            } catch (error: ApiFailure) {
+                requireCurrent()
+                onFailure(error)
+                requireCurrent()
+                if (!error.canRetryRejectedSettingWrite()) return false
+                val wait = boundedRetryDelayMillis(retries++, error) ?: return false
+                delay(wait)
+            }
+        }
     }
 
     internal fun dismissConversationModelFailure(threadId: String, receipt: FeedbackReceipt<Int>) {
         if (!current()) return
-        val edits = mutable.value.conversationModelEdits[threadId] ?: return
+        val state = mutable.value
+        val edits = state.conversationModelEdits[threadId] ?: return
         if (receipt in edits.failures) {
-            publishModelEdits(threadId, edits.copy(failures = edits.failures - receipt))
+            mutable.value =
+                state.withModelEdits(threadId, edits.copy(failures = edits.failures - receipt))
         }
     }
 
-    private suspend fun checkConversationModelWrite(threadId: String) {
-        val read = readListForConfirmation { true }
-        requireCurrent()
-        if (read && reconcileConversationModelWrite(threadId)) return
-        val edits = checkNotNull(mutable.value.conversationModelEdits[threadId])
-        publishModelEdits(threadId, edits.copy(phase = ConversationModelSave.NeedsCheck))
-    }
-
-    private fun reconcileConversationModelWrite(threadId: String): Boolean {
-        val edits = checkNotNull(mutable.value.conversationModelEdits[threadId])
-        val request = edits.pending.first().request
-        val row = mutable.value.confirmedThreads.firstOrNull { it.id == threadId }
-        val observed =
-            edits.accepted ||
-                row == null ||
-                row.matchesModelWrite(request) ||
-                confirmed?.checkpoint?.events?.any {
-                    it is ChatEventsEventsItemVariant1 &&
-                        it.chatThreadId == threadId &&
-                        it.id == request.eventId
-                } == true
-        // After a lost response, a read may arrive before the write commits.
-        if (observed) finishConversationModelWrite(threadId, failure = null)
-        return observed
-    }
-
-    private fun finishConversationModelWrite(threadId: String, failure: Int?) {
+    private fun finishConversationModelWrite(
+        threadId: String,
+        edit: ConversationModelEdit,
+        accepted: Boolean,
+    ): Boolean {
         val state = mutable.value
         val edits = checkNotNull(state.conversationModelEdits[threadId])
-        val chat = state.confirmedThreads.firstOrNull { it.id == threadId && it.hidden != true }
+        val rowsChanged = accepted && projection.acknowledgeModel(threadId, edit)
+        val chat =
+            projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
         val remaining = chat?.let { edits.pending.drop(1).rebaseOn(it) }.orEmpty()
-        val failures = edits.failures + listOfNotNull(failure?.let(::FeedbackReceipt))
-        publishModelEdits(
-            threadId,
-            ConversationModelEdits(pending = remaining, failures = failures),
-        )
-        if (remaining.isNotEmpty()) writeConversationModel(threadId)
+        val failures =
+            if (accepted) edits.failures
+            else edits.failures + FeedbackReceipt(R.string.chat_model_save_failed)
+        val settled = state.withModelEdits(threadId, ConversationModelEdits(remaining, failures))
+        if (rowsChanged) publishRows(settled) else mutable.value = settled
+        return remaining.isNotEmpty()
     }
 
-    private fun publishModelEdits(threadId: String, edits: ConversationModelEdits) {
-        val state = mutable.value
+    private fun ChatListUiState.withModelEdits(
+        threadId: String,
+        edits: ConversationModelEdits,
+    ): ChatListUiState {
         val updates =
             if (edits.pending.isEmpty() && edits.failures.isEmpty())
-                state.conversationModelEdits - threadId
-            else state.conversationModelEdits + (threadId to edits)
-        mutable.value = state.copy(conversationModelEdits = updates)
-    }
-
-    private fun ConfirmedChat.matchesModelWrite(request: SetThreadModelRequest): Boolean {
-        val tier = request.codexServiceTier
-        return selectedModel.takeUnless(::isAutoDefaultModel) == request.model &&
-            (request.reasoningEffort == null ||
-                modelSettings?.get(selectedModel)?.effort?.name == request.reasoningEffort.name) &&
-            (tier !is CanonicalOptional.Present || serviceTier == tier.value.toChatServiceTier())
+                conversationModelEdits - threadId
+            else conversationModelEdits + (threadId to edits)
+        return copy(conversationModelEdits = updates)
     }
 
     internal fun refreshAfterSendFailure(pending: PendingText, rejected: Boolean) {
@@ -1867,15 +1833,11 @@ class ChatListModel(
     }
 
     private suspend fun awaitListRead(needsRead: () -> Boolean) {
-        readListForConfirmation(needsRead)
-    }
-
-    private suspend fun readListForConfirmation(needsRead: () -> Boolean): Boolean {
-        val completion = CompletableDeferred<Boolean>(currentCoroutineContext()[Job])
+        val completion = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
         val batch = listReadBatch()
         batch.confirmations.add(ListConfirmation(needsRead, completion))
         listReadRequests.trySend(Unit)
-        return completion.await()
+        completion.await()
     }
 
     private suspend fun readPendingListBatch() {
@@ -1885,7 +1847,7 @@ class ChatListModel(
             batch?.confirmations.orEmpty().filter { confirmation ->
                 if (confirmation.needsRead()) true
                 else {
-                    confirmation.done.complete(true)
+                    confirmation.done.complete(Unit)
                     false
                 }
             }
@@ -1918,7 +1880,12 @@ class ChatListModel(
             return
         runListRefresh {
             try {
-                publishList(rebased.result, emptySet(), rebased.projection)
+                publishList(
+                    rebased.result,
+                    emptySet(),
+                    rebased.projection,
+                    acknowledgedBeforeRead = rebased.acknowledgedBeforeRead,
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1943,21 +1910,14 @@ class ChatListModel(
         listRebaseJob?.cancel()
         readyListRebase = null
         try {
-            val read = readList(batch)
-            // A normal chat refresh can also settle a model write after a failed readback.
-            if (read) {
-                mutable.value.conversationModelEdits.forEach { (threadId, edits) ->
-                    if (edits.phase == ConversationModelSave.NeedsCheck)
-                        reconcileConversationModelWrite(threadId)
-                }
-            }
-            pending.forEach { it.done.complete(read) }
+            readList(batch)
+            pending.forEach { it.done.complete(Unit) }
         } finally {
             pending.forEach { it.done.cancel() }
         }
     }
 
-    private suspend fun readList(batch: ListReadBatch): Boolean {
+    private suspend fun readList(batch: ListReadBatch) {
         restoreJob?.join()
         requireCurrent()
         // Explicit readbacks can outlive the visit that started them.
@@ -1975,19 +1935,19 @@ class ChatListModel(
                 listSkeletonStartedAt =
                     previous.listSkeletonStartedAt ?: TimeSource.Monotonic.markNow(),
             )
-        return try {
+        try {
             // A normal catch-up still needs the sort event. Resume or an explicit refresh can
             // restore the canonical order for completed attempts after a successful read.
             val reconciliation = completedActivityReconciliation
             val finishedActivity =
                 if (reconciliation != null) projection.completedOutgoingAttempts() else emptyMap()
-            val acknowledgedRenames = projection.acknowledgedRenameIds()
+            val acknowledgedBeforeRead = projection.acknowledgedEventIds()
             val result = sync.synchronize(confirmed?.checkpoint)
             publishList(
                 result,
                 rowDiscardsAfterRead,
                 finishedActivity = finishedActivity,
-                renamesAcknowledgedBeforeRead = acknowledgedRenames,
+                acknowledgedBeforeRead = acknowledgedBeforeRead,
             )
             rowDiscardsAfterRead.clear()
             if (completedActivityReconciliation === reconciliation)
@@ -1997,7 +1957,6 @@ class ChatListModel(
             ) {
                 startListRebase(result.checkpoint)
             }
-            true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -2040,7 +1999,6 @@ class ChatListModel(
                     )
                 }
             }
-            false
         }
     }
 
@@ -2067,12 +2025,14 @@ class ChatListModel(
     }
 
     private fun startListRebase(checkpoint: ChatCheckpoint) {
+        val acknowledgedBeforeRead = projection.acknowledgedEventIds()
         listRebaseJob = viewModelScope.launch {
             try {
                 val rebased = sync.rebase(checkpoint) ?: return@launch
                 val projection = withContext(dispatcher) { replayChatList(rebased.checkpoint) }
                 requireCurrent()
-                readyListRebase = PreparedListRebase(checkpoint, rebased, projection)
+                readyListRebase =
+                    PreparedListRebase(checkpoint, rebased, projection, acknowledgedBeforeRead)
                 listReadRequests.trySend(Unit)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -2088,14 +2048,14 @@ class ChatListModel(
         discardOnSuccess: Set<String>,
         preparedProjection: ReplayedChats? = null,
         finishedActivity: Map<String, ChatListProjection.OutgoingAttempt> = emptyMap(),
-        renamesAcknowledgedBeforeRead: Set<String> = emptySet(),
+        acknowledgedBeforeRead: Set<String>,
     ) {
         requireCurrent()
         val previous = confirmed
         val checkpoint = result.checkpoint
         val replayed =
             preparedProjection
-                ?: if (checkpoint === previous?.checkpoint) projection.confirmedRows
+                ?: if (checkpoint === previous?.checkpoint) projection.replayedRows
                 else withContext(dispatcher) { replayChatList(checkpoint) }
         requireCurrent()
         val refreshed = CachedChats(checkpoint, wallMillis())
@@ -2117,7 +2077,7 @@ class ChatListModel(
                 rows,
                 discardOnSuccess,
                 finishedActivity,
-                renamesAcknowledgedBeforeRead,
+                acknowledgedBeforeRead,
             )
         val previousState = mutable.value
         val failures = previousState.rowActionFailures

@@ -46,7 +46,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -61,8 +60,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
@@ -189,11 +186,6 @@ private fun DefaultModelSheet(
         dismiss = dismiss,
         snackbar = snackbar,
         catalogReadStartedAt = state.catalogReadStartedAt,
-        footer = {
-            val saving = stringResource(R.string.settings_saving)
-            val status = if (state.save != null) saving else ""
-            SettingsWriteStatus(status, listOf(saving), Modifier.padding(top = 8.dp))
-        },
     )
 }
 
@@ -211,14 +203,11 @@ internal fun ModelPickerSheet(
     catalogUnavailable: Boolean = false,
     catalogReadStartedAt: TimeMark? = null,
     snackbar: SnackbarHostState? = null,
-    footerHasAction: Boolean = false,
-    footer: @Composable () -> Unit = {},
 ) {
     val fullScreen = isShortWindowHeight()
     val scroll = rememberScrollState()
     val focusedModel = rememberSettingsChoiceFocus()
     val contentPadding = settingsPanelContentPadding(compactHeight = fullScreen)
-    var footerHeight by remember { mutableIntStateOf(0) }
     val selected = choices?.firstOrNull { it.id == selectedId }
     val advancedModel = selected?.takeIf { it.canSelect }
     val showEffort = advancedModel != null && advancedModel.efforts.isNotEmpty()
@@ -382,24 +371,16 @@ internal fun ModelPickerSheet(
                     }
                 }
             }
-            if (footerHasAction) {
-                Column(Modifier.onSizeChanged { footerHeight = it.height }) { footer() }
-            } else footer()
         }
     }
     SettingsModal(dismiss, fullScreen = fullScreen, fitContentInsets = fullScreen) { centered ->
         Box(Modifier.testTag("model-picker"), propagateMinConstraints = true) {
             panel(centered)
             if (snackbar != null) {
-                val footerInset =
-                    if (footerHasAction) {
-                        with(LocalDensity.current) { footerHeight.toDp() } +
-                            contentPadding.calculateBottomPadding()
-                    } else 0.dp
                 Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
                     WorkspaceFeedbackHost(
                         snackbar,
-                        Modifier.padding(bottom = 8.dp + footerInset),
+                        Modifier.padding(bottom = 8.dp),
                         manageTimeout = false,
                     )
                 }

@@ -383,23 +383,6 @@ internal fun ChatConnectorOptionsButton(
             },
             dismiss = ::back,
             snackbar = conversationSnackbar,
-            footerHasAction = edits?.phase == ConversationModelSave.NeedsCheck,
-            footer = {
-                edits?.phase?.message?.let { message ->
-                    ConnectorOptionFeedback(message, Modifier.padding(top = 8.dp))
-                }
-                if (edits?.phase == ConversationModelSave.NeedsCheck) {
-                    TextButton(
-                        onClick = {
-                            conversationModel.chats.retryConversationModelCheck(
-                                conversationModel.confirmed.id,
-                            )
-                        },
-                    ) {
-                        Text(stringResource(R.string.retry))
-                    }
-                }
-            },
         )
         return
     }

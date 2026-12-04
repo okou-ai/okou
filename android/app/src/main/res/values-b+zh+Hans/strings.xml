@@ -64,7 +64,6 @@
     <string name="instructions_draft_clear_failed">无法清除本地草稿。</string>
     <string name="instructions_save_rejected">未能保存，修改已保留。</string>
     <string name="instructions_invalid">文本含有不支持的字符。</string>
-    <string name="instructions_checking">正在确认保存结果…</string>
     <string name="instructions_save">保存</string>
     <string name="instructions_discard">放弃更改</string>
     <string name="composer_new">新聊天</string>
