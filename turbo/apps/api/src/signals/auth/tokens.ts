@@ -29,7 +29,6 @@ import { safeJsonParse } from "../utils";
 import {
   AgentAuth,
   CliAuth,
-  ComposeJobAuth,
   FirewallAuth,
   SandboxAuth,
   SkillImportAuth,
@@ -381,21 +380,6 @@ export function verifyOkouToken(token: string): AgentAuth | null {
     ...(parsed.data.builtinConnectorSourceIds
       ? { builtinConnectorSourceIds: parsed.data.builtinConnectorSourceIds }
       : {}),
-  };
-}
-
-export function verifyComposeJobToken(token: string): ComposeJobAuth | null {
-  const parsed = composeJobTokenPayloadSchema.safeParse(
-    verifyPrefixedToken(token, SANDBOX_TOKEN_PREFIX),
-  );
-
-  if (!parsed.success) {
-    return null;
-  }
-
-  return {
-    userId: parsed.data.userId,
-    jobId: parsed.data.jobId,
   };
 }
 
