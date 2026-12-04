@@ -290,6 +290,7 @@ function useQuestState(
   quest: GetStartedQuest,
   /** Consecutive days, which only the check-in row states. */
   checkinStreak: number,
+  completedWithoutCredits: boolean,
 ): string | null {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
@@ -322,7 +323,18 @@ function useQuestState(
         )}`
       : counts;
   }
-  return null;
+  return completedWithoutCredits
+    ? t(($) => {
+        return $.activity.statuses.completed;
+      })
+    : null;
+}
+
+function displayedQuestCredits(quest: GetStartedQuest, done: boolean) {
+  if (done && quest.key !== "checkin" && quest.completedCount !== undefined) {
+    return quest.earnedCredits;
+  }
+  return quest.rewardAmount;
 }
 
 function QuestRowBody({
@@ -339,14 +351,8 @@ function QuestRowBody({
   const { t } = useTranslation();
   const done = quest.status === "done" && !quest.canEarnMore && !pending;
   const actionable = quest.canEarnMore && quest.status !== "inReview";
-  const showPaidAmount =
-    done && quest.key !== "checkin" && quest.completedCount !== undefined;
-  const amount = showPaidAmount ? quest.earnedCredits : quest.rewardAmount;
-  const state =
-    useQuestState(quest, checkinStreak) ??
-    (showPaidAmount && amount === 0
-      ? t(($) => $.activity.statuses.completed)
-      : null);
+  const amount = displayedQuestCredits(quest, done);
+  const state = useQuestState(quest, checkinStreak, done && amount === 0);
   // The check-in is the one quest whose name depends on its state: every other
   // row names a thing to do once, and this one is asked again tomorrow, so
   // once today is claimed it reports what happened instead of repeating the

@@ -1,4 +1,4 @@
-import { refreshGetStartedTask$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   linkAgentPhoneIdentity$,

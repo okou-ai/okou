@@ -1,4 +1,4 @@
-import { atomWorkflowEventDestination } from "./marketing-reward-event-delivery.service";
+import { atomWorkflowEventDestination } from "./atom-workflow-event-delivery.service";
 import { waitUntil } from "../context/wait-until";
 import { notifyPhoneUseOwner$ } from "./phone-use-notifications.service";
 import {

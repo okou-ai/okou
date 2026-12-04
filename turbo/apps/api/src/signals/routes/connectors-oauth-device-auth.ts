@@ -1,5 +1,5 @@
 import { waitUntil } from "../context/wait-until";
-import { refreshGetStartedTask$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { builtinConnectorOauthDeviceAuthSessionContract } from "@okouai/api-contracts/contracts/connectors";
 import { command } from "ccstate";
 

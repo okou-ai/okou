@@ -12,7 +12,7 @@ import {
   publishChatThreadMessageCreated$,
   projectCommittedChatThreadSearch$,
 } from "./chat-event-publication.service";
-import { refreshGetStartedTask$ } from "./marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { apiStartTime$, route$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";

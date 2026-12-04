@@ -1,7 +1,5 @@
-import {
-  deliverAtomWorkflowEvents$,
-  refreshGetStartedTask$,
-} from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
+import { deliverAtomWorkflowEvents$ } from "../services/atom-workflow-event-delivery.service";
 import { workflowRewardSourceEventId } from "../services/workflow-reward-source-publication";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";

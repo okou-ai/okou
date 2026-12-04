@@ -1,6 +1,6 @@
 import { userFeatureSwitchContext } from "../services/feature-switches.service";
 import { waitUntil } from "../context/wait-until";
-import { refreshGetStartedTask$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { accept } from "@okouai/connectors/accept";
 import { command } from "ccstate";
 import { array, number, object, string } from "zod";

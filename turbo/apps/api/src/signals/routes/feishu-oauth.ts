@@ -1,5 +1,5 @@
 import { bindOfficialLarkTenant$ } from "../services/lark-official-tenant.service";
-import { refreshGetStartedTask$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { randomUUID } from "node:crypto";
 import {
   feishuOAuthPublicationRow,

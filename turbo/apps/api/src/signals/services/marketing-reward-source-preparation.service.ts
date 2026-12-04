@@ -15,7 +15,7 @@ import {
 import { env } from "../../lib/env";
 import { writeDb$ } from "../external/db";
 import { captureMarketingInvitationAuthority$ } from "./marketing-invitation-observation.service";
-import { archiveLegacyRewardEvents$ } from "./marketing-reward-event-delivery.service";
+import { archiveLegacyRewardEvents$ } from "./get-started-task-facts.service";
 import { MARKETING_REWARD_EVENT_JOB_KIND } from "./marketing-reward-event-publication";
 
 /** Operational source preparation never invokes campaign or financial processing. */

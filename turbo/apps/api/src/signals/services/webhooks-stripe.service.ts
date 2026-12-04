@@ -1,6 +1,6 @@
 import { getStartedTaskPayments } from "@okouai/db/schema/get-started-task";
 import { getStartedQuestKeySchema } from "@okouai/api-contracts/contracts/get-started";
-import { refreshGetStartedTask$ } from "./marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import {
   legacyPlanSubscriptionEntitlementPublication,
   trialShorteningWhere,

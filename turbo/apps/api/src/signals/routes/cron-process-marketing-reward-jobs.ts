@@ -2,10 +2,8 @@ import { cronProcessMarketingRewardJobsContract } from "@okouai/api-contracts/co
 import { command } from "ccstate";
 import type { RouteEntry } from "../route-entry";
 import { captureMarketingInvitationAuthority$ } from "../services/marketing-invitation-observation.service";
-import {
-  deliverAtomWorkflowEvents$,
-  archiveLegacyRewardEvents$,
-} from "../services/marketing-reward-event-delivery.service";
+import { archiveLegacyRewardEvents$ } from "../services/get-started-task-facts.service";
+import { deliverAtomWorkflowEvents$ } from "../services/atom-workflow-event-delivery.service";
 import { deliverMarketingRewardProjections$ } from "../services/marketing-reward-projection.service";
 import { cronUnauthorized, hasValidCronSecret$ } from "./cron-auth";
 

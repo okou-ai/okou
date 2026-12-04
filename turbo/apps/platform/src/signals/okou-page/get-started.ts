@@ -445,6 +445,14 @@ const refreshGetStartedFromRealtime$ = command(
   },
 );
 
+const refreshGetStartedAfterPayment$ = command(
+  ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(reloadGetStarted$);
+    return false;
+  },
+);
+
 const refreshGetStartedFromSlack$ = command(
   ({ set }, signal: AbortSignal): Promise<boolean> => {
     signal.throwIfAborted();
@@ -466,7 +474,10 @@ export const setupGetStartedRewards$ = command(
     );
     set(
       setAblyLoop$,
-      { topic: "billing:changed", loopCommand$: reloadGetStarted$ },
+      {
+        topic: "billing:changed",
+        loopCommand$: refreshGetStartedAfterPayment$,
+      },
       signal,
     );
     set(
