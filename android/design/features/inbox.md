@@ -77,7 +77,8 @@ Leave 8dp between the For You entry and the first Project or chat row
 when rows follow. In a short viewport, the inline New chat action supplies
 that separation when it sits directly after For You. Leave 8dp between
 the last Project section and the first chat outside Projects. Keep each
-Project header and its indented children together.
+Project header and its indented children together. The first-load skeleton
+uses ordinary row slots until the list can identify the group boundaries.
 
 Use the [shared ListItem](../shared/components.md#list-rows) padding, resting
 and hover shape. Override selected, pressed and focused shape with a full

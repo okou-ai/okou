@@ -24,7 +24,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ChatListSkeletonRootTest : ChatListRootTestFixture() {
     @Test
-    fun scaledSkeletonMatchesLoadedProjectAndChatRows() {
+    fun scaledSkeletonMatchesRowGeometryBeforeProjectBoundariesAreKnown() {
         val priorScale = RuntimeEnvironment.getFontScale()
         try {
             RuntimeEnvironment.setFontScale(2f)
@@ -42,8 +42,8 @@ internal class ChatListSkeletonRootTest : ChatListRootTestFixture() {
             val chat = compose.onNodeWithTag("chat_$CHAT_PERSONAL").getUnclippedBoundsInRoot()
             assertEquals(projectSlot.top, project.top)
             assertEquals(projectSlot.bottom, project.bottom)
-            assertEquals(chatSlot.top, chat.top)
-            assertEquals(chatSlot.bottom, chat.bottom)
+            assertEquals(chatSlot.top + 8.dp, chat.top)
+            assertEquals(chatSlot.bottom + 8.dp, chat.bottom)
             assertTrue(
                 "Expected a scaled placeholder row: $projectSlot",
                 projectSlot.bottom - projectSlot.top > 56.dp,
