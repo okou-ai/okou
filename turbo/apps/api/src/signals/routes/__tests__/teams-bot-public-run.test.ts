@@ -9,9 +9,16 @@ import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-conn
 import { teamsOauthContract } from "@okouai/api-contracts/contracts/teams-oauth";
 import { http, HttpResponse } from "msw";
 import { expect, test, onTestFinished } from "vitest";
-import { array, object, string } from "zod";
+import {
+  array,
+  literal,
+  object,
+  record,
+  string,
+  unknown as zUnknown,
+} from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -91,6 +98,12 @@ const outgoing = object({
     object({
       content: object({
         body: array(object({ text: string().optional() })).optional(),
+        actions: array(
+          object({
+            title: string().optional(),
+            data: record(string(), zUnknown()).optional(),
+          }),
+        ).optional(),
       }).optional(),
     }),
   ).optional(),
@@ -1817,5 +1830,153 @@ test(
       JSON.parse(link.searchParams.get("context") ?? "null"),
     ).toStrictEqual({ contextType: "chat" });
     await complete(execution);
+  },
+);
+
+const teamsRecoverySwitchActionDataSchema = object({
+  action: string(),
+  eventId: string(),
+});
+
+const teamsRecoveryDialogResponseSchema = object({
+  task: object({
+    type: literal("continue"),
+    value: object({
+      title: literal("Switch model"),
+      card: object({
+        content: object({
+          actions: array(
+            object({
+              title: string(),
+              data: object({
+                action: string(),
+                eventId: string(),
+                selectedModel: string(),
+                updatedAt: string(),
+              }).optional(),
+            }),
+          ),
+        }),
+      }),
+    }),
+  }),
+});
+
+const teamsRecoveryMessageResponseSchema = object({
+  task: object({
+    type: literal("message"),
+    value: string(),
+  }),
+});
+
+test(
+  "integration-model-recovery-teams-001 opens a native dialog and saves only the requesting owner's conversation",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = teamsInbox();
+    const fixture = await inbox.entitled();
+    const conversationId = `a:personal-${inbox.installation.fixtureId}`;
+    const execution = await fixture.receive(
+      inbox.personal("Review the quarterly roadmap", undefined, conversationId),
+    );
+    const threadId = threadOf(execution);
+
+    await callbacks.requestAgentComplete(
+      {
+        runId: execution.runId,
+        exitCode: 1,
+        error: "Your Claude account requires verification.",
+        failureReason: "account_verification_required",
+      },
+      { authorization: `Bearer ${execution.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+
+    const switchActionData = inbox.messages
+      .flatMap(({ body }) => {
+        return (body.attachments ?? []).flatMap(({ content }) => {
+          return content?.actions ?? [];
+        });
+      })
+      .find((action) => {
+        return action.title === "Switch model";
+      })?.data;
+    const recoveryAction =
+      teamsRecoverySwitchActionDataSchema.parse(switchActionData);
+
+    const rawTeamsBot = setupRawAppRequest({
+      context,
+      routes: teamsBotRoutes,
+    });
+    let invokeSeq = 0;
+    async function postInvoke(
+      name: "task/fetch" | "task/submit",
+      from: { readonly id: string; readonly aadObjectId: string },
+      data: Record<string, unknown>,
+    ) {
+      invokeSeq += 1;
+      const response = await rawTeamsBot("/api/webhooks/teams/bot", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...teamsActivityHeadersForTest(),
+        },
+        body: JSON.stringify({
+          id: `invoke-${inbox.installation.fixtureId}-${invokeSeq}`,
+          type: "invoke",
+          name,
+          serviceUrl: inbox.installation.serviceUrl,
+          channelId: "msteams",
+          from,
+          conversation: { id: conversationId },
+          channelData: { tenant: { id: inbox.installation.teamsTenantId } },
+          value: { data },
+        }),
+      });
+      expect(response.status).toBe(200);
+      return response.body;
+    }
+
+    const ownerFrom = {
+      id: inbox.installation.teamsUserId,
+      aadObjectId: inbox.installation.teamsAadObjectId,
+    };
+    const dialog = teamsRecoveryDialogResponseSchema.parse(
+      await postInvoke("task/fetch", ownerFrom, recoveryAction),
+    );
+    const saveData = dialog.task.value.card.content.actions.find((action) => {
+      return action.title === "Save";
+    })?.data;
+    if (!saveData) {
+      throw new Error("Expected Save action data in Teams recovery dialog");
+    }
+
+    const chat = createChatFilesBddApi(context);
+    const foreignResult = teamsRecoveryMessageResponseSchema.parse(
+      await postInvoke(
+        "task/submit",
+        { id: "foreign-teams-user", aadObjectId: "foreign-aad-object-id" },
+        { ...saveData, model: "auto" },
+      ),
+    );
+    expect(foreignResult.task.value).toContain("no longer current");
+    await expect(
+      chat.readThreadMetadata(inbox.actor, threadId),
+    ).resolves.toMatchObject({ selectedModel: "claude-fable-5-1" });
+
+    const ownerResult = teamsRecoveryMessageResponseSchema.parse(
+      await postInvoke("task/submit", ownerFrom, {
+        ...saveData,
+        model: "auto",
+      }),
+    );
+    expect(ownerResult.task.value).toContain("Switched to Auto");
+    await flushWaitUntilForTest();
+    const continuedRun = await fixture.next();
+    expect(threadOf(continuedRun)).toBe(threadId);
+    await expect(
+      chat.readThreadMetadata(inbox.actor, threadId),
+    ).resolves.toMatchObject({ selectedModel: "auto" });
   },
 );
