@@ -3101,26 +3101,6 @@ function createEnsureVisibleEventTreesAfterScroll(
   });
 }
 
-function createOnSubscribedCommand({
-  threadId,
-  catchUpChatEvents$,
-  cancellationRecovery,
-}: Pick<RunTrackingDeps, "threadId" | "cancellationRecovery"> & {
-  catchUpChatEvents$: MessageListSignals["catchUp$"];
-}): Command<Promise<void>, [AbortSignal]> {
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    L.debug("subscribeChatThread$ catchup start", { threadId });
-    set(cancellationRecovery.reload$);
-    await Promise.all([
-      get(cancellationRecovery.pending$),
-      set(reloadMountedComposerWorkflows$, signal),
-      set(catchUpChatEvents$, signal),
-    ]);
-    signal.throwIfAborted();
-    L.debug("subscribeChatThread$ catchup done", { threadId });
-  });
-}
-
 const onWorkflowsChanged$ = command(
   async ({ set }, signal: AbortSignal): Promise<boolean> => {
     await set(reloadMountedComposerWorkflows$, signal);
@@ -3155,23 +3135,18 @@ function createRunTracking({
   automationSignals,
   cancellationRecovery,
 }: RunTrackingDeps) {
-  const onSubscribed$ = createOnSubscribedCommand({
-    threadId,
-    catchUpChatEvents$: messages.catchUp$,
-    cancellationRecovery,
-  });
   const artifactHandlers = createArtifactRealtimeHandlers(messages);
 
-  const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
-    L.debug("subscribeChatThread$ start", { threadId });
-    set(messages.sidebar.artifactDetails.restartRequests$, signal);
-    await set(messages.setup$, signal);
-    signal.throwIfAborted();
+  const subscribeChatThread$ = command(
+    async ({ get, set }, signal: AbortSignal) => {
+      L.debug("subscribeChatThread$ start", { threadId });
+      set(messages.sidebar.artifactDetails.restartRequests$, signal);
+      await set(messages.setup$, signal);
+      signal.throwIfAborted();
 
-    await Promise.all([
-      set(messages.subscribeBrowserSessions$, signal),
-      set(subscribeSessionOutput$, signal),
-      set(subscribeThinkingSummaries$, signal),
+      set(messages.subscribeBrowserSessions$, signal);
+      set(subscribeSessionOutput$, signal);
+      set(subscribeThinkingSummaries$, signal);
       set(
         subscribeChatThreadRealtime$,
         {
@@ -3185,13 +3160,21 @@ function createRunTracking({
           handlers: {
             ...artifactHandlers,
             onWorkflowsChanged$,
-            onSubscribed$,
           },
         },
         signal,
-      ),
-    ]);
-  });
+      );
+
+      L.debug("subscribeChatThread$ catchup start", { threadId });
+      await Promise.all([
+        get(cancellationRecovery.pending$),
+        set(reloadMountedComposerWorkflows$, signal),
+        set(messages.catchUp$, signal),
+      ]);
+      signal.throwIfAborted();
+      L.debug("subscribeChatThread$ catchup done", { threadId });
+    },
+  );
 
   return { subscribeChatThread$ };
 }
@@ -4089,9 +4072,7 @@ export function createChatPanelSignals(
     threadMeta$,
   );
   const container = createChatThreadContainerSignals();
-  const cancellationRecovery = createCancellationRecoverySignals(threadId, {
-    deferInitialRead: true,
-  });
+  const cancellationRecovery = createCancellationRecoverySignals(threadId);
   const composer = createThreadComposerSignalsWithContext(
     threadId,
     chatEvents,

@@ -5,9 +5,11 @@ import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import {
   chatThreadByIdContract,
+  chatThreadEventsContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { setupPage, startPage } from "../../../__tests__/page-helper.ts";
+import { queryBootstrapSkeleton } from "../../../test/bootstrap-skeleton.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -297,23 +299,76 @@ test("Thread detail follows new notifications after reconnect", async () => {
   });
 });
 
-test("The first thread detail read includes changes made before realtime attaches", async () => {
-  const workspace = fixture();
-  workspace.setRecoveryPending(false);
-  const attachment = context.mocks.ably.deferSubscribeOnChannel(
-    "user:chat-list-user-321",
-    `chatThreadDetailChanged:${workspace.thread.id}`,
-  );
-  const page = await startPage({
-    context,
-    ...workspace.pageOptions,
-    path: `/chats/${workspace.thread.id}`,
+test("Thread startup syncs events and thread detail without waiting for realtime", async () => {
+  const thread = continuityThread(122, 1, "Uncached conversation");
+  const queuedRow = continuityEventRow(122, 1, thread.id, "input.automation", {
+    payload: {
+      userMessage: {
+        version: 1,
+        parts: [
+          {
+            type: "automation",
+            workflowName: "Launch follow-up",
+            automationBrief: "Queued follow-up",
+          },
+        ],
+      },
+    },
   });
-  await attachment.started;
-  workspace.setRecoveryPending(true);
-  attachment.attach();
-  await page.ready;
-  await expect(screen.findByText(RECOVERY_NOTICE)).resolves.toBeInTheDocument();
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 122,
+    threads: [thread],
+    chatEventRows: [],
+  });
+  const realtimeTokenStarted = context.mocks.deferred<void>();
+  const realtimeTokenGate = context.mocks.deferred<void>();
+  let eventRowsCalls = 0;
+  let threadDetailCalls = 0;
+
+  context.mocks.api(platformRealtimeTokenContract.get, async ({ respond }) => {
+    if (!realtimeTokenStarted.settled()) {
+      realtimeTokenStarted.resolve();
+    }
+    await realtimeTokenGate.promise;
+    return respond(200, {
+      token: "mock-ably-jwt.thread-startup.sig",
+    });
+  });
+  context.mocks.api(chatThreadEventsContract.rows, ({ query, respond }) => {
+    eventRowsCalls += 1;
+    return respond(200, {
+      rows: (query.sinceSeqId ?? 0) < 1 ? [queuedRow] : [],
+      cursor: { lastEventId: queuedRow.id, lastSeqId: 1 },
+      hasMore: false,
+    });
+  });
+  context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
+    threadDetailCalls += 1;
+    return respond(200, {
+      lastReadAt: null,
+      cancellationRecoveryPending: true,
+    });
+  });
+
+  try {
+    const page = await startPage({
+      context,
+      ...workspace.pageOptions,
+      path: `/chats/${thread.id}`,
+    });
+    await realtimeTokenStarted.promise;
+    await page.ready;
+    expect(queryBootstrapSkeleton()).toHaveAttribute("aria-hidden", "true");
+    await expect(
+      screen.findByText(RECOVERY_NOTICE),
+    ).resolves.toBeInTheDocument();
+    expect(eventRowsCalls).toBe(1);
+    expect(threadDetailCalls).toBe(1);
+  } finally {
+    if (!realtimeTokenGate.settled()) {
+      realtimeTokenGate.resolve();
+    }
+  }
 });
 
 test("A private chat keeps its stored message while only its own detail event refreshes the recovery notice", async () => {
