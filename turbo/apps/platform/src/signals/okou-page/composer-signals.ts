@@ -53,7 +53,6 @@ import {
   messageDocumentToDisplayText,
 } from "./user-message-document-codec.ts";
 import {
-  composerPresentationFormatEnabled$,
   createComposerCreateSignals,
   type ComposerCreateSignals,
 } from "./composer-create.ts";
@@ -72,8 +71,7 @@ import {
   type ComposerUiSignalGroups,
 } from "./chat-composer.ts";
 import { buildComposerAdditionalInfo } from "./composer-additional-info.ts";
-import { createPresentationFormatSetupSignals } from "./composer-presentation-format-setup.ts";
-import type { ComposerTaskSelection } from "./composer-task-handoff.ts";
+import { pendingPresentationFormatSave$ } from "./settings/presentation-format-preference.ts";
 import type { ComposerProjectSignals } from "../projects/composer-project.ts";
 import {
   createComposerConnectorCompletion,
@@ -158,8 +156,6 @@ export interface ComposerSubmission {
   readonly prompt: string;
   readonly generationTemplate: GenerationTemplateRequest | undefined;
   readonly editorDocument: WorkflowComposerSubmissionSnapshot["editorDocument"];
-  /** The task and retained parameters for the composer after this send. */
-  readonly taskSelection: ComposerTaskSelection;
 }
 
 export type ComposerSubmissionAction = "send" | "queue";
@@ -234,9 +230,6 @@ interface ComposerSubmissionSignals extends ReturnType<
 > {
   readonly sending$: Computed<Promise<boolean>>;
   readonly hasCurrentInvocation$: Computed<boolean>;
-  readonly presentationFormatSetup: ReturnType<
-    typeof createPresentationFormatSetupSignals
-  >;
   /**
    * Sends what the composer currently holds. The second argument is agent-only
    * context for this one send: it reaches the run's prompt through the
@@ -670,7 +663,6 @@ export function createComposerSignals(
     setup$: command(({ set }, signal: AbortSignal) => {
       set(create.restoreCheckout$, options.forwardComposer);
       set(voice.setup$, signal);
-      set(submission.presentationFormatSetup.setup$, signal);
       set(connectorCompletion.registerConnectHost$, signal);
     }),
     ...composerRemoteAccessSignals(options, connector),
@@ -1012,59 +1004,6 @@ function joinAdditionalInfo(
   return text.length > 0 ? text : undefined;
 }
 
-function createReadComposerTaskSelection(
-  create: ComposerCreateSignals,
-  taskChips: ComposerTaskChipsSignals,
-) {
-  return command(({ get }): ComposerTaskSelection => {
-    const task = get(taskChips.task$) ?? get(create.mode$);
-    const source = taskChips.visualization;
-    const visualizationSubmission =
-      task === "visualization"
-        ? { source, snapshot: { revision: get(source.revision$) } }
-        : undefined;
-    return {
-      task,
-      presentationSlideCount: get(create.presentationSlideCount$),
-      visualization: get(source.preferences$),
-      ...(visualizationSubmission ? { visualizationSubmission } : {}),
-    };
-  });
-}
-
-function createSubmitMessageWithVisualization(
-  submitMessage$: CreateComposerSignalsOptions["submitMessage$"],
-) {
-  return command(
-    async (
-      { set },
-      action: ComposerSubmissionAction,
-      submission: ComposerSubmission,
-      signal: AbortSignal,
-    ): Promise<boolean> => {
-      const visualization = submission.taskSelection.visualizationSubmission;
-      if (!visualization) {
-        return await set(submitMessage$, action, submission, signal);
-      }
-      set(visualization.source.trackSubmission$, visualization.snapshot);
-      let submitted = false;
-      {
-        using _visualizationSubmission = {
-          [Symbol.dispose]() {
-            set(
-              visualization.source.finishSubmission$,
-              visualization.snapshot,
-              submitted,
-            );
-          },
-        };
-        submitted = await set(submitMessage$, action, submission, signal);
-      }
-      return submitted;
-    },
-  );
-}
-
 interface SubmitCurrentInputOptions {
   readonly options: CreateComposerSignalsOptions;
   readonly workflowComposer: WorkflowComposerSignals;
@@ -1081,10 +1020,6 @@ function createSubmitCurrentInput({
   taskChips,
 }: SubmitCurrentInputOptions) {
   const draft = options.draft.signals;
-  const readTaskSelection$ = createReadComposerTaskSelection(create, taskChips);
-  const submitMessage$ = createSubmitMessageWithVisualization(
-    options.submitMessage$,
-  );
   return command(
     async (
       { get, set },
@@ -1097,6 +1032,12 @@ function createSubmitCurrentInput({
         return false;
       }
       const menuRevision = get(taskChips.home.menuRevision$);
+      // The server freezes this preference for every submitted message.
+      const formatSave = get(pendingPresentationFormatSave$);
+      if (formatSave && !(await formatSave)) {
+        return false;
+      }
+      signal.throwIfAborted();
       if (!(await get(draft.attachmentUploadsReady$))) {
         return false;
       }
@@ -1134,18 +1075,15 @@ function createSubmitCurrentInput({
       }
       signal.throwIfAborted();
       const mode = get(create.mode$);
-      const taskSelection = set(readTaskSelection$);
+      const selection = get(taskChips.selection$);
       const visualization =
-        taskSelection.task === "visualization"
-          ? taskSelection.visualization
+        selection.task === "visualization"
+          ? get(taskChips.visualization.preferences$)
           : undefined;
-      const format =
-        mode === "presentation" ? get(create.presentationFormat$) : null;
       const composerAdditionalInfo = buildComposerAdditionalInfo(
         mode,
         get(create.presentationSlideCount$),
         visualization,
-        format,
       );
       const additionalInfo = joinAdditionalInfo(
         callerAdditionalInfo,
@@ -1165,7 +1103,6 @@ function createSubmitCurrentInput({
         prompt: visiblePrompt,
         generationTemplate: get(draft.generationTemplate$),
         editorDocument,
-        taskSelection,
       };
       if (!(await set(checkPaidToolForCreation$, mode, signal))) {
         return false;
@@ -1179,7 +1116,7 @@ function createSubmitCurrentInput({
       );
       const recencySignal = get(rootSignal$);
       const submitted = await set(
-        submitMessage$,
+        options.submitMessage$,
         action,
         nextSubmission,
         signal,
@@ -1194,9 +1131,7 @@ function createSubmitCurrentInput({
         );
       }
       if (submitted) {
-        if (format !== null && get(create.presentationFormat$) === format) {
-          set(create.presentationFormat$, null);
-        }
+        set(taskChips.clearSubmittedTask$, selection);
         await set(taskChips.home.dismissMenu$, menuRevision, signal);
       }
       return submitted;
@@ -1240,26 +1175,29 @@ function createComposerSubmissionSignals(
     create,
     taskChips,
   });
-  const knownPresentation$ = computed((get) => {
-    const task = get(taskChips.task$);
-    return (
-      task === "presentation" ||
-      (task === "visualization" &&
-        get(taskChips.visualization.preferences$).output === "presentation")
-    );
-  });
-  const presentationFormatSetup = createPresentationFormatSetupSignals({
-    knownPresentation$,
-    inlineFormatAvailable$: computed(async (get) => {
-      return (
-        get(create.mode$) === "presentation" &&
-        (await get(composerPresentationFormatEnabled$))
-      );
-    }),
-    primaryAction$: primaryAction.primaryAction$,
-    submitCurrentInput$: submitInput$,
-  });
-  const submitCurrentInput$ = presentationFormatSetup.submit$;
+  const pendingOwner$ = state<{ owner: ComposerVoiceInputOwner | null } | null>(
+    null,
+  );
+  const submitCurrentInput$ = command(
+    async (
+      { get, set },
+      action: ComposerPrimaryAction,
+      info: string | undefined,
+      signal: AbortSignal,
+    ) => {
+      const owner = get(owner$);
+      if (get(pendingOwner$)?.owner === owner) {
+        return false;
+      }
+      const pending = { owner };
+      set(pendingOwner$, pending);
+      return await set(submitInput$, action, info, signal).finally(() => {
+        if (get(pendingOwner$) === pending) {
+          set(pendingOwner$, null);
+        }
+      });
+    },
+  );
   const activatePrimaryAction$ = command(
     async (
       { get, set },
@@ -1284,7 +1222,6 @@ function createComposerSubmissionSignals(
   return {
     hasCurrentInvocation$,
     ...primaryAction,
-    presentationFormatSetup,
     submitCurrentInput$,
     activatePrimaryAction$,
   };

@@ -2029,14 +2029,10 @@
       "message": "Mensagem",
       "modelForThisChat": "Modelo para este chat",
       "placeholder": "Peça para automatizar fluxos de trabalho, gerenciar tarefas...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Slides web",
-        "openSettings": "Abrir configurações",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Formato padrão de apresentação salvo.",
-        "saveFailed": "Não foi possível salvar o formato padrão. Tente novamente.",
-        "saving": "Salvando…",
-        "title": "Escolha seu formato padrão de apresentação"
+      "presentationFormat": {
+        "html": "Slides web",
+        "pptx": "PowerPoint",
+        "saveFailed": "Não foi possível salvar o formato padrão. Tente novamente."
       },
       "selectedModelUnavailable": "O modelo selecionado não está disponível. Configure-o antes de enviar.",
       "selectedModelUnavailableToast": "O modelo selecionado não está disponível",
@@ -6298,16 +6294,6 @@
           "title": "Modelo padrão"
         },
         "description": "Escolha os padrões para novos chats e como as mensagens são enviadas.",
-        "presentationFormat": {
-          "html": "Slides web",
-          "htmlDescription": "Usar slides web, a menos que você solicite outro formato.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Usar PowerPoint, a menos que você solicite outro formato.",
-          "saveFailed": "Não foi possível salvar o formato padrão. Tente novamente.",
-          "title": "Formato padrão de apresentação",
-          "unavailable": "Sua preferência de formato de apresentação está indisponível.",
-          "unsetDescription": "Escolha um formato padrão para suas apresentações neste espaço de trabalho."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {

@@ -1,4 +1,3 @@
-import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import type {
   ComposerCreateMode,
   PresentationSlideCount,
@@ -60,7 +59,6 @@ export function buildComposerAdditionalInfo(
   mode: ComposerCreateMode | null,
   presentationSlideCount: PresentationSlideCount | null,
   visualization: VisualizationPreferences | undefined,
-  presentationFormat: PresentationOutputFormat | null,
 ): string | undefined {
   const text = [
     mode && mode !== "presentation"
@@ -71,9 +69,6 @@ export function buildComposerAdditionalInfo(
     mode === "presentation"
       ? [
           "Presentation mode: produce new content as a presentation; handle questions and revision requests as asked.",
-          presentationFormat
-            ? `User-selected presentation format: ${presentationFormat}`
-            : "",
           presentationSlideCount === null
             ? ""
             : `Slide count: ${

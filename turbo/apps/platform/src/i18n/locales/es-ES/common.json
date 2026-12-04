@@ -2029,14 +2029,10 @@
       "message": "Mensaje",
       "modelForThisChat": "Modelo para este chat",
       "placeholder": "Pídeme que automatice flujos de trabajo, gestione tareas...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Diapositivas web",
-        "openSettings": "Abrir ajustes",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Formato predeterminado de presentación guardado.",
-        "saveFailed": "No se pudo guardar el formato predeterminado. Inténtalo de nuevo.",
-        "saving": "Guardando…",
-        "title": "Elige tu formato de presentación predeterminado"
+      "presentationFormat": {
+        "html": "Diapositivas web",
+        "pptx": "PowerPoint",
+        "saveFailed": "No se pudo guardar el formato predeterminado. Inténtalo de nuevo."
       },
       "selectedModelUnavailable": "El modelo seleccionado no está disponible. Configúralo antes de enviar.",
       "selectedModelUnavailableToast": "El modelo seleccionado no está disponible",
@@ -6298,16 +6294,6 @@
           "title": "Modelo predeterminado"
         },
         "description": "Elige los valores predeterminados para los chats nuevos y cómo se envían los mensajes.",
-        "presentationFormat": {
-          "html": "Diapositivas web",
-          "htmlDescription": "Usar diapositivas web salvo que pidas otro formato.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Usar PowerPoint salvo que pidas otro formato.",
-          "saveFailed": "No se pudo guardar el formato predeterminado. Inténtalo de nuevo.",
-          "title": "Formato de presentación predeterminado",
-          "unavailable": "Tu preferencia de formato de presentación no está disponible.",
-          "unsetDescription": "Elige un formato predeterminado para tus presentaciones en este espacio de trabajo."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {

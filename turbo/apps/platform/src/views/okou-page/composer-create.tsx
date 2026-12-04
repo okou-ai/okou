@@ -1,7 +1,6 @@
 import { ComposerPresentationOptions } from "./composer-presentation-options.tsx";
 import { ComposerVisualizationPreferences } from "./composer-visualization-preferences.tsx";
-import { composerPresentationFormatEnabled$ } from "../../signals/okou-page/composer-create.ts";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 import {
@@ -154,7 +153,7 @@ function ComposerSelectedTask({
 /**
  * What the run will make, at the end of the footer's icon row.
  *
- * The selected task stays after a send. Its parameters follow it on the same
+ * The selected task applies to the next send. Its parameters follow it on the same
  * line, so a value sits beside the task it belongs to.
  */
 export function ComposerTaskControls({
@@ -164,8 +163,6 @@ export function ComposerTaskControls({
 }) {
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
-  const formatEnabled =
-    useLastResolved(composerPresentationFormatEnabled$) ?? false;
   const task = homeTask ?? selectedTask;
   // Quick actions only opens its tray; it sets nothing the run makes.
   if (task === null || task === "quickActions") {
@@ -177,13 +174,10 @@ export function ComposerTaskControls({
       <ComposerSelectedTask
         signals={signals}
         task={task}
-        iconOnly={task === "presentation" && formatEnabled}
+        iconOnly={task === "presentation"}
       />
       {task === "presentation" && (
-        <ComposerPresentationOptions
-          signals={signals}
-          formatEnabled={formatEnabled}
-        />
+        <ComposerPresentationOptions signals={signals} />
       )}
       {task === "visualization" && (
         <ComposerVisualizationPreferences signals={signals} />

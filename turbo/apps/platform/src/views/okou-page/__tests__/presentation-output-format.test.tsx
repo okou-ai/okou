@@ -93,8 +93,8 @@ async function openChart() {
   return await screen.findByRole("region", { name: "Visualization options" });
 }
 
-test.each(["html", "pptx"] as const)(
-  "A topic-only brief with a saved %s format keeps the Presentation intent and the eight-slide default",
+test.each([null, "html", "pptx"] as const)(
+  "A topic-only brief with member preference %s keeps the Presentation intent and the eight-slide default",
   async (presentationFormat) => {
     context.mocks.data.userPreferences({ presentationFormat });
     const submission = captureTemplateSubmission(context);
@@ -130,14 +130,13 @@ test.each([
     format: "html",
   },
 ] as const)(
-  "The format dropdown sends $format for this message",
-  async ({ preference, initial, option, format }) => {
+  "The format dropdown saves $format before sending",
+  async ({ preference, initial, option }) => {
     context.mocks.data.userPreferences({ presentationFormat: preference });
     const submission = captureTemplateSubmission(context);
     await setupPage({
       context,
       path: "/",
-      featureSwitches: { [FeatureSwitchKey.ComposerPresentationFormat]: true },
     });
     await selectPresentation();
     const trigger = await screen.findByRole("combobox", {
@@ -151,14 +150,16 @@ test.each([
       screen.findByRole("option", { name: initial, selected: true }),
     ).resolves.toBeInTheDocument();
     click(screen.getByRole("option", { name: option }));
-    expect(trigger).toHaveTextContent(option);
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent(option);
+    });
     const prompt = "Prepare the launch deck";
     await fill(await findComposerEditor(), prompt);
     click(button("Send"));
     expect((await submission.promise).userMessage?.parts).toStrictEqual([
       {
         type: "additional_info",
-        text: `${presentationMode}\nUser-selected presentation format: ${format}`,
+        text: presentationMode,
       },
       { type: "text", text: prompt },
     ]);

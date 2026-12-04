@@ -1993,14 +1993,10 @@
       "message": "Pesan",
       "modelForThisChat": "Model untuk chat ini",
       "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Slide web",
-        "openSettings": "Buka Pengaturan",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Format presentasi default disimpan.",
-        "saveFailed": "Format default tidak dapat disimpan. Coba lagi.",
-        "saving": "Menyimpan…",
-        "title": "Pilih format presentasi default Anda"
+      "presentationFormat": {
+        "html": "Slide web",
+        "pptx": "PowerPoint",
+        "saveFailed": "Format default tidak dapat disimpan. Coba lagi."
       },
       "selectedModelUnavailable": "Model yang dipilih tidak tersedia. Konfigurasikan sebelum mengirim.",
       "selectedModelUnavailableToast": "Model yang dipilih tidak tersedia",
@@ -6195,16 +6191,6 @@
           "title": "Model default"
         },
         "description": "Pilih default untuk chat baru dan cara pesan dikirim.",
-        "presentationFormat": {
-          "html": "Slide web",
-          "htmlDescription": "Gunakan slide web kecuali Anda meminta format lain.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Gunakan PowerPoint kecuali Anda meminta format lain.",
-          "saveFailed": "Format default tidak dapat disimpan. Coba lagi.",
-          "title": "Format presentasi default",
-          "unavailable": "Preferensi format presentasi Anda tidak tersedia.",
-          "unsetDescription": "Pilih format default untuk presentasi Anda di ruang kerja ini."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {

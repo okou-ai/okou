@@ -6,8 +6,12 @@ import {
   SelectValue,
 } from "@okouai/ui/components/ui/select";
 import { PRESENTATION_OUTPUT_FORMATS } from "@okouai/core/presentation-output-format";
+import {
+  pendingPresentationFormatSave$,
+  updatePresentationFormat$,
+} from "../../signals/okou-page/settings/presentation-format-preference.ts";
 import { presentationFormatPreference$ } from "../../signals/okou-page/presentation-output-format.ts";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   PRESENTATION_SLIDE_COUNTS,
@@ -24,9 +28,7 @@ const TRIGGER_CLASS =
 
 export function ComposerPresentationOptions({
   signals,
-  formatEnabled,
 }: {
-  readonly formatEnabled: boolean;
   readonly signals: ComposerSignals;
 }) {
   const mode = useGet(signals.create.mode$);
@@ -36,39 +38,43 @@ export function ComposerPresentationOptions({
 
   return (
     <>
-      {formatEnabled && <PresentationFormatSelect signals={signals} />}
+      <PresentationFormatSelect />
       <PresentationSlideCountSelect signals={signals} />
     </>
   );
 }
 
-function PresentationFormatSelect({
-  signals,
-}: {
-  readonly signals: ComposerSignals;
-}) {
+function PresentationFormatSelect() {
   const { t } = useTranslation();
-  const selected = useGet(signals.create.presentationFormat$);
-  const select = useSet(signals.create.presentationFormat$);
-  const preference = useLastResolved(presentationFormatPreference$);
+  const preference = useLoadable(presentationFormatPreference$);
+  const saving = useGet(pendingPresentationFormatSave$);
+  const select = useSet(updatePresentationFormat$);
+  const pageSignal = useGet(pageSignal$);
   const items = PRESENTATION_OUTPUT_FORMATS.map((value) => {
     return {
       value,
       label:
         value === "html"
           ? t(($) => {
-              return $.chat.composer.presentationFormatSetup.htmlLabel;
+              return $.chat.composer.presentationFormat.html;
             })
           : t(($) => {
-              return $.chat.composer.presentationFormatSetup.pptxLabel;
+              return $.chat.composer.presentationFormat.pptx;
             }),
     };
   });
   return (
     <Select
       items={items}
-      value={selected ?? preference ?? "html"}
-      onValueChange={select}
+      value={
+        preference.state === "hasData" ? (preference.data ?? "html") : null
+      }
+      disabled={preference.state !== "hasData" || saving !== null}
+      onValueChange={(format) => {
+        if (format !== null) {
+          detach(select(format, pageSignal), Reason.DomCallback);
+        }
+      }}
     >
       <SelectTrigger
         aria-label={t(($) => {

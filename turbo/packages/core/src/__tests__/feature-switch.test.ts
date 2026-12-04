@@ -107,7 +107,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ImageModelPaywall,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.PresentationDeliveryActions,
-    FeatureSwitchKey.ComposerPresentationFormat,
     FeatureSwitchKey.PresentationSlideCountPaywall,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
