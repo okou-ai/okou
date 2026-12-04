@@ -1,7 +1,7 @@
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { effectiveImageModel$ } from "../../signals/external/user-model-preference.ts";
 import {
+  composerImageModelSelection$,
   pendingComposerImageModelSave$,
   selectComposerImageModel$,
 } from "../../signals/okou-page/composer-image-model.ts";
@@ -16,14 +16,14 @@ export function ComposerImageModelOptions({
   readonly upgrade: ImageModelUpgradeDialogSignals;
 }) {
   const { t } = useTranslation();
-  const selected = useLastResolved(effectiveImageModel$);
+  const selected = useLastResolved(composerImageModelSelection$);
   const pending = useGet(pendingComposerImageModelSave$);
   const selectModel = useSet(selectComposerImageModel$);
   const signal = useGet(rootSignal$);
   return (
     <ImageModelPicker
       composer
-      preferred={pending?.model ?? selected ?? null}
+      preferred={selected ?? null}
       label={t(($) => {
         return $.settings.paidTools.tools["image-generation"].name;
       })}

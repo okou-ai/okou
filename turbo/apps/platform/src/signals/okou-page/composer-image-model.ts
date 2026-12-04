@@ -13,7 +13,9 @@ import {
 } from "../auth.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
+  confirmImageModelPreference$,
   effectiveImageModel$,
+  reconcileConfirmedImageModel$,
   reloadUserModelPreference$,
 } from "../external/user-model-preference.ts";
 import type { ComposerTaskChipsSignals } from "./composer-task-chips.ts";
@@ -52,6 +54,12 @@ export const pendingComposerImageModelSave$ = computed((get) => {
   return pending?.sessionKey === get(authenticatedSessionKey$) ? pending : null;
 });
 
+export const composerImageModelSelection$ = computed((get) => {
+  return (
+    get(pendingComposerImageModelSave$)?.model ?? get(effectiveImageModel$)
+  );
+});
+
 const saveImageModel$ = command(
   async ({ get, set }, model: ImageModel, signal: AbortSignal) => {
     const assertCurrent = await get(authenticatedSessionGuard$);
@@ -64,7 +72,7 @@ const saveImageModel$ = command(
         return assertCurrent;
       },
     });
-    await accept(
+    const result = await accept(
       client.updateImageModel({
         body: { selectedImageModel: model },
         fetchOptions: { signal },
@@ -74,10 +82,9 @@ const saveImageModel$ = command(
     );
     signal.throwIfAborted();
     assertCurrent();
+    set(confirmImageModelPreference$, result.body);
     set(reloadUserModelPreference$);
-    await get(effectiveImageModel$);
-    signal.throwIfAborted();
-    assertCurrent();
+    await set(reconcileConfirmedImageModel$, signal);
   },
 );
 

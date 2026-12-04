@@ -1,5 +1,8 @@
 import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
-import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
+import {
+  type UserModelPreferenceResponse,
+  userModelPreferenceContract,
+} from "@okouai/api-contracts/contracts/user-model-preference";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -161,6 +164,56 @@ test("A rejected image model save restores the original choice and leaves the me
   });
   expect(editor).toHaveTextContent(prompt);
   expect(submittedModels).toStrictEqual([]);
+});
+
+test("A stale preference refresh cannot replace a confirmed image selection", async () => {
+  const stale = {
+    selectedModel: null,
+    serviceTier: null,
+    modelSettings: {},
+    selectedImageModel: null,
+    updatedAt: null,
+  } as const;
+  const saved = {
+    ...stale,
+    selectedImageModel: "ideogram/v4",
+    updatedAt: "2026-12-04T07:00:00.000Z",
+  } as const;
+  let preference: UserModelPreferenceResponse = stale;
+  context.mocks.api(userModelPreferenceContract.get, ({ respond }) => {
+    return respond(200, preference);
+  });
+  context.mocks.api(
+    userModelPreferenceContract.updateImageModel,
+    ({ respond }) => {
+      return respond(200, saved);
+    },
+  );
+  await openHome();
+  click(await findFastControl("button", "Image"));
+  const picker = await chooseIdeogram();
+  await waitFor(() => {
+    expect(picker).toBeEnabled();
+    expect(picker).toHaveTextContent("Ideogram 4");
+  });
+  preference = {
+    ...saved,
+    selectedImageModel: "google/nano-banana-2-lite",
+    updatedAt: "2026-12-04T07:00:01.000Z",
+  };
+  context.mocks.ably.trigger("userPreferenceChanged", {
+    kinds: ["defaultImageModel"],
+  });
+  await waitFor(() => {
+    expect(picker).toHaveTextContent("Nano Banana 2 Lite");
+  });
+  preference = stale;
+  context.mocks.ably.trigger("userPreferenceChanged", {
+    kinds: ["defaultImageModel"],
+  });
+  await waitFor(() => {
+    expect(picker).toHaveTextContent("GPT Image 2");
+  });
 });
 
 test("A free member can open the existing upgrade dialog from an image model without selecting it", async () => {
