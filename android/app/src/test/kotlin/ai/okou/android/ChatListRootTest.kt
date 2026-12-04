@@ -112,7 +112,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.config.ConfigurationRegistry
 import org.robolectric.shadows.ShadowSystemClock
 
 private const val FEEDBACK_TIMEOUT_MILLIS = 5_000L
@@ -120,11 +119,8 @@ private const val FEEDBACK_TIMEOUT_MILLIS = 5_000L
 open class ChatListApplication : TestOkouApplication(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: Context): ImageLoader =
         ImageLoader.Builder(context)
-            // Legacy graphics cannot open a File through Android's ImageDecoder.
-            .imageDecoderEnabled(
-                ConfigurationRegistry.get(GraphicsMode.Mode::class.java) ==
-                    GraphicsMode.Mode.NATIVE,
-            )
+            // Robolectric's file-backed ImageDecoder cannot switch between graphics sandboxes.
+            .imageDecoderEnabled(false)
             .build()
 
     lateinit var fixture: ChatListApiFixture
