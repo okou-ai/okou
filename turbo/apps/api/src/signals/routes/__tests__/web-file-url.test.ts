@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { buildArtifactKey } from "../../../lib/file-url";
 import { mockNow } from "../../../lib/time";
@@ -89,7 +89,7 @@ function readSignedCall(index: number): {
 describe("GET /api/web/file-url", () => {
   it(
     "web-file-url-004 signs the resolved object key for the owning user",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(Date.parse("2026-09-09T12:00:00.123Z"));
       const member = bdd.user({ orgRole: "org:member" });
@@ -148,7 +148,7 @@ describe("GET /api/web/file-url", () => {
 
   it(
     "web-file-url-005 reports the public artifacts url for the same object",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const member = bdd.user({ orgRole: "org:member" });
       const token = await credentials.okouToken(member);

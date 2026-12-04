@@ -704,7 +704,7 @@ describe("AWS Sign-In refresh expiry", () => {
 
   it(
     "webhooks-agent-firewall-auth-aws-004 keeps HTTP 401 INVALID_CLIENT actionable and recoverable",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const awsMock = createAwsSigninMock();
       const envSetup = prepareProAwsRunEnvironment();

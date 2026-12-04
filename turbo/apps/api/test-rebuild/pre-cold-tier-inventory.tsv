@@ -1,9 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/routes/__tests__/web-file-url.test.ts	web-file-url-004	400
-src/signals/routes/__tests__/web-file-url.test.ts	web-file-url-005	400
-src/signals/routes/__tests__/webhooks-agent-firewall-auth-aws.test.ts	webhooks-agent-firewall-auth-aws-002	800
-src/signals/routes/__tests__/webhooks-agent-firewall-auth-aws.test.ts	webhooks-agent-firewall-auth-aws-004	600
-src/signals/routes/__tests__/webhooks-agent-firewall-auth-aws.test.ts	webhooks-agent-firewall-auth-aws-008	600
 src/signals/routes/__tests__/webhooks-gmail.test.ts	webhooks-gmail-009	600
 src/signals/routes/__tests__/webhooks-gmail.test.ts	webhooks-gmail-014	800
 src/signals/routes/__tests__/webhooks-gmail.test.ts	webhooks-gmail-019	600
