@@ -2321,6 +2321,8 @@ const markRefreshFailure$ = command(async function markRefreshFailure(
     const updates = {
       needsReconnect: true,
       lastRefreshErrorCode: errorCode,
+      subscriptionUsageCache: null,
+      subscriptionUsageCachedAt: null,
       updatedAt: sql`clock_timestamp()`,
     };
     if (args.sourceId) {

@@ -582,7 +582,10 @@ test("mixed subscriptions keep provider usage separate when Claude usage becomes
     }),
   );
   const degraded = await accept(
-    app()(thirdPartySubscriptionsMainContract).list({ headers }),
+    app()(thirdPartySubscriptionsMainContract).list({
+      headers,
+      query: { refresh: "true" },
+    }),
     [200],
   );
   expect(
@@ -598,7 +601,12 @@ test("mixed subscriptions keep provider usage separate when Claude usage becomes
     const before = listed.body.subscriptions.find((provider) => {
       return provider.id === id;
     });
-    expect(degraded.body.subscriptions).toContainEqual(before);
+    expect(degraded.body.subscriptions).toContainEqual(
+      expect.objectContaining({
+        ...before,
+        subscriptionUsageCachedAt: expect.any(String),
+      }),
+    );
   }
   const claude = degraded.body.subscriptions.find((provider) => {
     return provider.id === connected.body.provider.id;

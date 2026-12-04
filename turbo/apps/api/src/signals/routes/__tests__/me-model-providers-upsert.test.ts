@@ -931,7 +931,10 @@ describe("POST /api/me/model-providers (upsert)", () => {
     });
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const listed = await accept(
-        client.list({ headers: { authorization: "Bearer clerk-session" } }),
+        client.list({
+          headers: { authorization: "Bearer clerk-session" },
+          query: { refresh: "true" },
+        }),
         [200],
       );
       expect(listed.body.modelProviders[0]).toMatchObject({

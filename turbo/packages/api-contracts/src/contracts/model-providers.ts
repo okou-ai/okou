@@ -400,6 +400,11 @@ export const modelProviderSubscriptionUsageSchema = object({
   weekly: modelProviderSubscriptionUsageWindowSchema.nullable(),
 });
 
+export const modelProviderSubscriptionCreditsSchema = object({
+  balance: number().nonnegative().nullable(),
+  unlimited: boolean(),
+});
+
 /**
  * Model provider response
  */
@@ -424,12 +429,12 @@ export const modelProviderResponseSchema = object({
   subscriptionResetPeriod: string().nullable().optional(),
   subscriptionNextResetAt: string().nullable().optional(),
   subscriptionUsage: modelProviderSubscriptionUsageSchema.nullable().optional(),
+  // ISO-8601 timestamp when the returned subscription usage snapshot was
+  // cached in the database. Null when no cached or live snapshot is available.
+  subscriptionUsageCachedAt: string().nullable().optional(),
   // Live provider credits, separate from Okou credits and reset entitlements.
   // Omitted when unsupported; null means the live read is unavailable.
-  subscriptionCredits: object({
-    balance: number().nonnegative().nullable(),
-    unlimited: boolean(),
-  })
+  subscriptionCredits: modelProviderSubscriptionCreditsSchema
     .nullable()
     .optional(),
   // A provider capability, independent of the currently available reset credits.
