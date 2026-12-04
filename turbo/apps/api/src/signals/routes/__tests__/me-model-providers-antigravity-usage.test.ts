@@ -290,6 +290,43 @@ describe("Google AI subscription usage", () => {
     });
   });
 
+  it("marks a rejected grant even when an overlapping read caches usage", async () => {
+    mockGoogle();
+    const account = await connectGoogleAccount();
+    const refreshStarted = createDeferredPromise<void>(context.signal);
+    const releaseRejection = createDeferredPromise<void>(context.signal);
+    server.use(
+      http.post(TOKEN_URL, async () => {
+        refreshStarted.resolve(undefined);
+        await releaseRejection.promise;
+        return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+      }),
+    );
+
+    const rejectedRead = settleIncludingAbort(listGoogleAccount(true));
+    const cached = await settleIncludingAbort(async () => {
+      await refreshStarted.promise;
+      mockGoogle();
+      return await listGoogleAccount(true);
+    });
+    if (!releaseRejection.settled()) {
+      releaseRejection.resolve(undefined);
+    }
+    const rejected = await rejectedRead;
+    expect(cached).toMatchObject({
+      ok: true,
+      value: { id: account.id, subscriptionUsageCachedAt: expect.any(String) },
+    });
+    const needsReconnect = {
+      id: account.id,
+      needsReconnect: true,
+      lastRefreshErrorCode: "invalid_grant",
+      subscriptionUsageCachedAt: null,
+    };
+    expect(rejected).toMatchObject({ ok: true, value: needsReconnect });
+    await expect(listGoogleAccount()).resolves.toMatchObject(needsReconnect);
+  });
+
   it("shows both the 5-hour and weekly Gemini quota windows from the quota summary", async () => {
     const fiveHourReset = inHours(3);
     const weeklyReset = inHours(120);

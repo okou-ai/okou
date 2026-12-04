@@ -1,7 +1,10 @@
 import { command } from "ccstate";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { literal, number, object, string } from "zod";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
+import {
+  modelProviderAccounts,
+  modelProviderAccountSecrets,
+} from "@okouai/db/schema/model-provider-account";
 
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -144,27 +147,52 @@ export const refreshAntigravityAccessToken$ = command(
     const refreshed = await refreshAccessToken(refreshToken, signal);
     signal.throwIfAborted();
     if (!refreshed.ok) {
-      const [marked] = await set(writeDb$)
+      const db = set(writeDb$);
+      // Match the grant that was rejected. Lock the account before its secret,
+      // in the same order as reconnect, so usage writes cannot mask a rejection.
+      const account = db.$with("rejected_google_grant_account").as(
+        db
+          .select({ id: modelProviderAccounts.id })
+          .from(modelProviderAccounts)
+          .where(
+            and(
+              eq(modelProviderAccounts.id, args.accountId),
+              eq(modelProviderAccounts.orgId, args.orgId),
+              eq(modelProviderAccounts.userId, args.userId),
+              eq(modelProviderAccounts.type, "antigravity"),
+              isNull(modelProviderAccounts.disconnectedAt),
+            ),
+          )
+          .for("no key update"),
+      );
+      const matchingGrant = db
+        .select({
+          accountId: modelProviderAccountSecrets.modelProviderAccountId,
+        })
+        .from(modelProviderAccountSecrets)
+        .innerJoin(
+          account,
+          eq(modelProviderAccountSecrets.modelProviderAccountId, account.id),
+        )
+        .where(
+          and(
+            eq(modelProviderAccountSecrets.name, secret.name),
+            eq(
+              modelProviderAccountSecrets.encryptedValue,
+              secret.encryptedValue,
+            ),
+          ),
+        )
+        .for("share", { of: modelProviderAccountSecrets });
+      const [marked] = await db
+        .with(account)
         .update(modelProviderAccounts)
         .set({
           needsReconnect: true,
           lastRefreshErrorCode: refreshed.errorCode,
           updatedAt: nowDate(),
         })
-        .where(
-          and(
-            eq(modelProviderAccounts.id, args.accountId),
-            eq(modelProviderAccounts.orgId, args.orgId),
-            eq(modelProviderAccounts.userId, args.userId),
-            eq(modelProviderAccounts.type, "antigravity"),
-            isNull(modelProviderAccounts.disconnectedAt),
-            // Reauthorization replaces the credential and updates this row atomically.
-            eq(
-              sql`${modelProviderAccounts}.xmin::text`,
-              ciphertexts.accountRevision,
-            ),
-          ),
-        )
+        .where(inArray(modelProviderAccounts.id, matchingGrant))
         .returning({ id: modelProviderAccounts.id });
       signal.throwIfAborted();
       if (!marked) {

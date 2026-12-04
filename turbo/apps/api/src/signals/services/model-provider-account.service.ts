@@ -33,7 +33,6 @@ import {
   type SQL,
   notExists,
 } from "drizzle-orm";
-import { pgTextDecoder } from "../../lib/db-structured-result";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { isUniqueViolation, safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
@@ -1588,17 +1587,6 @@ export interface PersonalSubscriptionCredentialScope {
   readonly runId?: string;
 }
 
-const personalSubscriptionAccountCiphertextColumns = Object.freeze({
-  account: modelProviderAccounts,
-  accountRevision: sql`${modelProviderAccounts}.xmin::text`.mapWith(
-    pgTextDecoder,
-  ),
-  secret: {
-    name: modelProviderAccountSecrets.name,
-    encryptedValue: modelProviderAccountSecrets.encryptedValue,
-  },
-});
-
 /** One non-locking statement for the exact account and its whole ciphertext
  * bundle. Callers execute it and decrypt afterwards, outside a transaction. */
 export function personalSubscriptionAccountCiphertextsReadPlan(
@@ -1607,7 +1595,13 @@ export function personalSubscriptionAccountCiphertextsReadPlan(
   },
 ) {
   return {
-    columns: personalSubscriptionAccountCiphertextColumns,
+    columns: {
+      account: modelProviderAccounts,
+      secret: {
+        name: modelProviderAccountSecrets.name,
+        encryptedValue: modelProviderAccountSecrets.encryptedValue,
+      },
+    },
     from: modelProviderAccounts,
     join: {
       table: modelProviderAccountSecrets,
@@ -1628,18 +1622,10 @@ export function personalSubscriptionAccountCiphertextsReadPlan(
 
 export interface PersonalSubscriptionAccountCiphertexts {
   readonly account: AccountRow;
-  readonly accountRevision: string;
   readonly secrets: readonly {
     readonly name: string;
     readonly encryptedValue: string;
   }[];
-}
-
-interface PersonalSubscriptionAccountCiphertextRow {
-  readonly account: AccountRow;
-  readonly accountRevision: string;
-  readonly secret:
-    PersonalSubscriptionAccountCiphertexts["secrets"][number] | null;
 }
 
 /** One non-locking statement for a set of member accounts and their whole
@@ -1651,7 +1637,13 @@ export function personalSubscriptionAccountsCiphertextsReadPlan(args: {
   readonly accountIds: readonly string[];
 }) {
   return {
-    columns: personalSubscriptionAccountCiphertextColumns,
+    columns: {
+      account: modelProviderAccounts,
+      secret: {
+        name: modelProviderAccountSecrets.name,
+        encryptedValue: modelProviderAccountSecrets.encryptedValue,
+      },
+    },
     from: modelProviderAccounts,
     join: {
       table: modelProviderAccountSecrets,
@@ -1670,14 +1662,22 @@ export function personalSubscriptionAccountsCiphertextsReadPlan(args: {
 }
 
 export function personalSubscriptionAccountsCiphertextsByIdFromRows(
-  rows: readonly PersonalSubscriptionAccountCiphertextRow[],
+  rows: readonly {
+    readonly account: AccountRow;
+    readonly secret: {
+      readonly name: string;
+      readonly encryptedValue: string;
+    } | null;
+  }[],
 ): ReadonlyMap<string, PersonalSubscriptionAccountCiphertexts> {
   const byId = new Map<
     string,
     {
       readonly account: AccountRow;
-      readonly accountRevision: string;
-      readonly secrets: PersonalSubscriptionAccountCiphertexts["secrets"][number][];
+      readonly secrets: {
+        readonly name: string;
+        readonly encryptedValue: string;
+      }[];
     }
   >();
   for (const row of rows) {
@@ -1685,7 +1685,6 @@ export function personalSubscriptionAccountsCiphertextsByIdFromRows(
     if (!entry) {
       entry = {
         account: row.account,
-        accountRevision: row.accountRevision,
         secrets: [],
       };
       byId.set(row.account.id, entry);
@@ -1717,13 +1716,18 @@ export function matchingPersonalSubscriptionAccountCiphertexts(
 }
 
 export function personalSubscriptionAccountCiphertextsFromRows(
-  rows: readonly PersonalSubscriptionAccountCiphertextRow[],
+  rows: readonly {
+    readonly account: AccountRow;
+    readonly secret: {
+      readonly name: string;
+      readonly encryptedValue: string;
+    } | null;
+  }[],
 ): PersonalSubscriptionAccountCiphertexts | null {
-  const first = rows[0];
-  return first
+  const account = rows[0]?.account;
+  return account
     ? {
-        account: first.account,
-        accountRevision: first.accountRevision,
+        account,
         secrets: rows.flatMap((row) => {
           return row.secret ? [row.secret] : [];
         }),
