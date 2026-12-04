@@ -17,7 +17,10 @@ use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use guest_agent_tests as common;
 use guest_contracts::diagnostics::{CliTerminationReason, FailureReason};
-use guest_contracts::env::{CliFramework, RunArtifact};
+#[cfg(target_os = "linux")]
+use guest_contracts::env::CliFramework;
+use guest_contracts::env::RunArtifact;
+#[cfg(target_os = "linux")]
 use guest_contracts::storage_manifest::{MEMORY_STORAGE_NAME, member_memory_mount};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
@@ -334,6 +337,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn antigravity_startup_recall_uses_only_selected_memory()
 -> Result<(), Box<dyn std::error::Error>> {
