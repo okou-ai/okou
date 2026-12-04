@@ -369,9 +369,6 @@ internal fun ChatListScreen(
     val showSections =
         state.confirmedAt != null || pendingByProject.isNotEmpty() || state.projects.isNotEmpty()
     val hasProjectSections = sections.any { it.group.project != null }
-    val hasListRows =
-        hasProjectSections ||
-            sections.any { it.group.threads.isNotEmpty() || it.provisionalChats.isNotEmpty() }
     val skeletonVisible =
         if (hasUsableList || pendingByProject.isNotEmpty() || firstLoadFailed) false
         else {
@@ -558,8 +555,6 @@ internal fun ChatListScreen(
                                         else Modifier,
                                     ),
                             )
-                            if (inlineControls == null && showSections && hasListRows)
-                                Spacer(Modifier.height(ChatListSectionGap))
                         }
                         if (inlineControls != null) inlineControls()
                         else if (state.filter == ChatListFilter.Inbox && inboxForYou == null)
