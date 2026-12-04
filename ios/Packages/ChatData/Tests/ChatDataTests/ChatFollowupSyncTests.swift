@@ -43,11 +43,50 @@ final class ChatFollowupSyncTests: XCTestCase {
         status: 404, body: "{\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"Chat not found\"}}")
     ]
     for response in responses {
-      let fixture = ChatHTTPFixture { _ in response }
+      let fixture = ChatHTTPFixture { [thread, input] request in
+        guard try followupRequestEventID(request, threadID: thread) == input else {
+          throw URLError(.unsupportedURL)
+        }
+        return response
+      }
       let followup = try await fixture.client.recommendedFollowup(
         threadID: thread, userEventID: input)
       XCTAssertNil(followup)
     }
+  }
+
+  func testPermissionFixtureReportsWrongVerbAndMalformedFollowupDemand() async throws {
+    let reports = Mutex<[String]>([])
+    let fixture = PermissionHTTPFixture(onUnhandledRequest: { message in
+      reports.withLock { $0.append(message) }
+    })
+    let url = fixture.http.baseURL.appending(
+      path: "api/chat-threads/\(PermissionHTTPFixture.threadID)/followup")
+    for (method, body) in [
+      ("PUT", ["userEventId": input]), ("POST", [:]), ("POST", ["userEventId": "invalid"]),
+      ("POST", ["userEventId": input, "unexpected": "field"])
+    ] {
+      var request = URLRequest(url: url)
+      request.httpMethod = method
+      request.setValue("Bearer local-test-session", forHTTPHeaderField: "Authorization")
+      request.httpBody = try JSONEncoder().encode(body)
+      do {
+        _ = try await fixture.http.session.data(for: request)
+        XCTFail("The fixture accepted \(method) \(body)")
+      } catch let error as URLError {
+        XCTAssertEqual(error.code, .unsupportedURL)
+      }
+      XCTAssertTrue(
+        reports.withLock { messages in
+          let reported = messages.contains { $0.contains("\(method) \(url.absoluteString)") }
+          messages.removeAll()
+          return reported
+        })
+    }
+    let followup = try await fixture.http.client.recommendedFollowup(
+      threadID: PermissionHTTPFixture.threadID, userEventID: input)
+    XCTAssertNil(followup)
+    XCTAssertTrue(reports.withLock { $0.isEmpty })
   }
 
   func testSnapshotLateTailCacheRestartAndNewTurnAgreeOnTheFollowupKey() async throws {

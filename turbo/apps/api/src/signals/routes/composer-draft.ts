@@ -1,4 +1,4 @@
-import { composerDraftArtifactTransforms } from "@okouai/api-contracts/client-transforms/artifact-mentions";
+import { composerDraftArtifactTransforms } from "@okouai/api-contracts/client-transforms/artifact-mention-drafts";
 import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
 import { command, computed } from "ccstate";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";

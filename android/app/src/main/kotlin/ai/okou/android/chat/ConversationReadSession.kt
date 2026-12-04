@@ -82,6 +82,7 @@ internal constructor(
     private val markRead: suspend (String, HistoryConfirmation) -> Boolean,
     private val projectRead: (HistoryConfirmation) -> (() -> Unit)? = { null },
     private val readQueues: MutableMap<String, AutomaticReadQueue> = mutableMapOf(),
+    private val followups: MutableMap<String, ConversationFollowupResult> = mutableMapOf(),
 ) : AutoCloseable {
     private val scope =
         CoroutineScope(workspaceScope.coroutineContext + Job(workspaceScope.coroutineContext[Job]))
@@ -167,14 +168,16 @@ internal constructor(
     }
 
     /**
-     * Requests the follow-up once for each new completed user input key. A null key leaves the
-     * latest request and result in place; a view shows a result only for its current key.
+     * Reuses the workspace owner's suggestion for this chat and key. A null key leaves the visit's
+     * latest request and result in place. The view shows a result only for its current key.
      */
     internal fun showFollowup(key: String?) {
         if (!current() || key == null || key == followupKey) return
         followupKey = key
         followupRequest?.cancel()
-        followupResult.value = null
+        val cached = followups[threadId]?.takeIf { it.key == key }
+        followupResult.value = cached
+        if (cached != null) return
         followupRequest = scope.launch {
             requireCurrent()
             val suggestion =
@@ -188,8 +191,16 @@ internal constructor(
                     null
                 }
             requireCurrent()
-            followupResult.value = ConversationFollowupResult(key, suggestion)
+            val result = ConversationFollowupResult(key, suggestion)
+            if (suggestion != null) followups[threadId] = result
+            followupResult.value = result
         }
+    }
+
+    internal fun clearFollowup() {
+        followupRequest?.cancel()
+        followupKey = null
+        followupResult.value = null
     }
 
     private fun enqueueRead(confirmation: HistoryConfirmation) {

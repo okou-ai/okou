@@ -114,8 +114,8 @@ indicators without moving the current viewport.
 ### Reading jump
 
 Place at most one control 4dp above the message region's visible bottom,
-centered normally and 12dp from the end in compact height. Leave 4dp
-between messages and composer. When there is more below or a feedback
+centered normally and 12dp from the end in compact height. Use a 4dp top
+inset on the composer. When there is more below or a feedback
 row, fade the last 24dp of the transcript to the page background. Make
 the final message and controls entirely visible at the end.
 
@@ -257,7 +257,7 @@ while a second reply turns a static row into an expandable one.
 
 Keep the reply header and its overflow menu.
 
-Center the finish row after the final reply and results, 20dp below the
+Center the finish row after the final reply and results, 14dp below the
 preceding item. From start to end, show a short line, the official 16dp
 four-petal Okou mark, the normal completion event's local date and time,
 and a second short line. Use 18dp × 1dp `OutlineVariant` lines, 9dp gaps,
@@ -270,9 +270,11 @@ at narrow widths or large text sizes. Omit the timestamp when the
 completion event has no time. Keep the work summary in its existing layout.
 
 Show up to one suggestion for the latest eligible normally completed reply.
+Fetch a suggestion when the cache has no matching result.
 Request it once per eligible reply during a visit. Align the chip to the start
-of the footer, with its touch target 4dp below the finish row. It scrolls with
-the transcript. Use the standard outlined Material 3 `SuggestionChip` and
+of the footer. Place its outline 24dp below the visible finish group for
+both single-line and multiline labels. It scrolls with the transcript.
+Use the standard outlined Material 3 `SuggestionChip` and
 the Material Symbols Outlined `lightbulb`. Use the default `labelLarge`
 style, icon size, and icon-to-label gap. Keep 8dp horizontal padding and add
 4dp at the top and bottom inside the border for both single-line and
@@ -281,6 +283,18 @@ height. At default text size, a single line stays at 32dp and two lines
 measure about 48dp. Let the chip grow with the measured content at larger
 text sizes.
 Ellipsize after two lines and expose the full suggestion to accessibility.
+
+Keep 8dp of space between the bottom of the last visible footer element and
+the end of the footer. Measure from the finish group when it stands alone
+and from the chip outline when a suggestion appears. Count the chip's lower
+touch-target inset toward that space. Keep transcript bottom padding fixed
+at 12dp so changes to the final row preserve the reading anchor. Use the
+transcript's end spacer to retain 16dp of total clearance when the last row
+is a different type and no feedback banner is visible. With the composer
+inset, the completion footer has 24dp of visible clearance at the end of a
+long transcript. Verify the three visible gaps around the finish group and
+chip at default scale. Text leading may affect the visible edge of the
+preceding reply at other font sizes.
 
 On tap, append the full suggestion to the draft on a new line when needed,
 or select an existing complete-line match. Preserve attachments and
@@ -294,11 +308,21 @@ message and its viewport offset. Keep the draft, input focus, and expanded work
 summary when the chip appears. Remove the footer on the next in-progress send,
 queued message or new turn. Stop, failure and confirmation use their own feedback.
 
+Keep the latest usable result per chat in the current account and workspace's
+[process-memory cache](../shared/state-and-feedback.md#data-patterns). On reentry,
+reuse it immediately when its user event is still the latest eligible completed
+input, even after ten minutes. Empty and failed results can be requested again
+on the next eligible visit. Evict the affected entry on confirmed access loss.
+Clear the cache when its workspace owner retires or the process exits.
+
 Verify the finish row with and without a suggestion, including a failed request.
 Verify single-line and two-line chip layout at default and large text sizes.
 Verify a delayed suggestion at the end of a long transcript and while anchored
 above it. Verify that tapping the chip fills and focuses the draft and that
 tapping again selects the existing text.
+Verify same-event reentry after more than ten minutes, a new completed turn,
+reentry after an empty or failed result, and isolation across chats, accounts,
+and workspaces and after access loss.
 Verify the single-reply static summary and the expandable summary
 at regular and narrow widths and at large text sizes.
 Verify the order and centering of the finish row at regular and narrow

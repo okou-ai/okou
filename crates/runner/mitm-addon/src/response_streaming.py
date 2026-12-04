@@ -213,6 +213,19 @@ def _configure_buffered_connector_inspection(flow: http.HTTPFlow) -> None:
     flow.metadata[_CONNECTOR_RESPONSE_FINALIZER] = finalizer
 
 
+def _uninspectable_model_response_setup(
+    flow: http.HTTPFlow, encoding: str | None, *, reject_uninspectable: bool
+) -> _ResponseStreamSetup:
+    run_usage.mark(flow, "parse_error")
+    return _ResponseStreamSetup(
+        None,
+        False,
+        rejection_reason=(
+            body_decoding.stream_decode_skip_reason(encoding) if reject_uninspectable else None
+        ),
+    )
+
+
 def _configure_model_sse_inspection(
     flow: http.HTTPFlow,
     response: http.Response,
@@ -265,13 +278,8 @@ def _configure_model_sse_inspection(
     encoding = content_encoding.read_folded(response.headers)
     decode_session = body_decoding.create_stream_decode_session(encoding, parser_fn)
     if decode_session is None:
-        run_usage.mark(flow, "parse_error")
-        return _ResponseStreamSetup(
-            None,
-            False,
-            rejection_reason=(
-                body_decoding.stream_decode_skip_reason(encoding) if reject_uninspectable else None
-            ),
+        return _uninspectable_model_response_setup(
+            flow, encoding, reject_uninspectable=reject_uninspectable
         )
 
     finished = False
@@ -365,13 +373,8 @@ def _configure_model_json_inspection(
         should_continue=accepts_more_input if routing is not None else extractor.accepts_more_input,
     )
     if decode_session is None and not body_decoding.can_decode_json_usage_body(encoding):
-        run_usage.mark(flow, "parse_error")
-        return _ResponseStreamSetup(
-            None,
-            False,
-            rejection_reason=(
-                body_decoding.stream_decode_skip_reason(encoding) if reject_uninspectable else None
-            ),
+        return _uninspectable_model_response_setup(
+            flow, encoding, reject_uninspectable=reject_uninspectable
         )
 
     inspection: usage.ModelJsonResponseInspection | None = None
@@ -680,6 +683,13 @@ def streamed_response_size(flow: http.HTTPFlow) -> int | None:
     )
 
 
+def _take_completed_model_json_finalizer(
+    flow: http.HTTPFlow,
+) -> Callable[[], tuple[dict | None, str | None]] | None:
+    _require_response_inspection_complete(flow)
+    return flow.metadata.pop(_MODEL_JSON_USAGE_FINISH, None)
+
+
 def finalize_model_json_usage(flow: http.HTTPFlow, proxy_log_path: str) -> None:
     """Finalize incremental or bounded terminal model-provider JSON usage extraction.
 
@@ -688,8 +698,7 @@ def finalize_model_json_usage(flow: http.HTTPFlow, proxy_log_path: str) -> None:
     On success, writes ``metadata_keys.MODEL_PROVIDER_USAGE``. Parse failures
     are logged to ``proxy_log_path``.
     """
-    _require_response_inspection_complete(flow)
-    finish = flow.metadata.pop(_MODEL_JSON_USAGE_FINISH, None)
+    finish = _take_completed_model_json_finalizer(flow)
     if finish is None:
         return
     usage_result, error = finish()
@@ -723,8 +732,7 @@ def finalize_model_sse_usage(flow: http.HTTPFlow) -> None:
 
 def observe_interrupted_model_json(flow: http.HTTPFlow) -> None:
     """Preserve complete JSON evidence on errors without changing billing admission."""
-    _require_response_inspection_complete(flow)
-    finish = flow.metadata.pop(_MODEL_JSON_USAGE_FINISH, None)
+    finish = _take_completed_model_json_finalizer(flow)
     if finish is not None:
         finish()
 

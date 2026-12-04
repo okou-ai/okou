@@ -81,4 +81,29 @@ final class MessageResultLinkTests: XCTestCase {
       hiddenContents: [step1, step2], finalContent: finalAnswer, resolve: resolve)
     XCTAssertEqual(remaining.map(\.displayTitle), ["Landing Page", "Metrics Deck"])
   }
+
+  @MainActor
+  func testCollapsedWorkAddsNothingOnlyWithoutRemainingDeliverables() async {
+    let markdown = MessageMarkdownCache(baseURL: webURL)
+    let origin = MessageRenderPlan.Context.ArtifactOrigin(webURL: webURL, apiURL: apiURL)
+    let finalAnswer = "See [Summary](https://shared.okou.app/) for the final report."
+    let progress = "Checking the logs before writing the report."
+    let deliverable = "Drafted [Landing Page](https://site-a.okou.app/)."
+    func addsNothing(_ hidden: [String]) -> Bool {
+      MessageRemainingArtifacts.addsNothing(
+        hiddenSources: hidden, finalSource: finalAnswer, markdown: markdown, origin: origin)
+    }
+
+    XCTAssertTrue(addsNothing([]))
+    // A source the worker has not parsed yet may still hold a deliverable.
+    XCTAssertFalse(addsNothing([progress]))
+    for source in [finalAnswer, progress, deliverable] {
+      _ = await markdown.content(for: source)
+    }
+    XCTAssertTrue(addsNothing([progress]))
+    XCTAssertFalse(addsNothing([progress, deliverable]))
+    XCTAssertFalse(
+      MessageRemainingArtifacts.addsNothing(
+        hiddenSources: [progress], finalSource: finalAnswer, markdown: markdown, origin: nil))
+  }
 }

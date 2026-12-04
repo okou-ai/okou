@@ -455,6 +455,16 @@ def _capture_body_fields(
         log_entry[f"{side}_body_encoding"] = "binary"
 
 
+def _publish_captured_headers(
+    log_entry: dict,
+    side: Literal["request", "response"],
+    inspection: _CaptureHeaderInspection,
+) -> None:
+    log_entry[f"{side}_headers"] = inspection.serialized
+    if inspection.serialized_truncated:
+        log_entry[f"{side}_headers_truncated"] = True
+
+
 def _add_request_capture_fields(flow: http.HTTPFlow, log_entry: dict) -> None:
     """Capture request headers/body under suppression and upload-completeness policy."""
     request_body_suppressed = bool(flow.metadata.get(metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE))
@@ -471,9 +481,7 @@ def _add_request_capture_fields(flow: http.HTTPFlow, log_entry: dict) -> None:
             else flow.request.raw_content
         ),
     )
-    log_entry["request_headers"] = request_inspection.serialized
-    if request_inspection.serialized_truncated:
-        log_entry["request_headers_truncated"] = True
+    _publish_captured_headers(log_entry, "request", request_inspection)
 
     # Request body
     if request_body_suppressed:
@@ -523,9 +531,7 @@ def _add_response_capture_fields(
         response_inspection = _inspect_headers_for_capture(
             flow.response.headers, inspect_body_dependencies=bool(raw_response_body)
         )
-        log_entry["response_headers"] = response_inspection.serialized
-        if response_inspection.serialized_truncated:
-            log_entry["response_headers_truncated"] = True
+        _publish_captured_headers(log_entry, "response", response_inspection)
         if raw_response_body is None:
             return
 

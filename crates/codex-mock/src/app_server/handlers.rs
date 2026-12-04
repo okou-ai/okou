@@ -538,7 +538,6 @@ impl AppServerState {
                         format!("codex-mock output {index}"),
                     ),
                 )?;
-                thread::sleep(std::time::Duration::from_millis(1));
             }
             write_json_line(output, &turn_completed_notification(&thread_id, &turn_id))?;
         }
