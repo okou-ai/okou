@@ -1997,8 +1997,7 @@
         "html": "Slide web",
         "htmlDescription": "Buat slide web dengan cepat dan fleksibel.",
         "pptx": "PowerPoint",
-        "pptxDescription": "Slide asli PowerPoint yang dapat tim Anda edit dan gunakan kembali.",
-        "saveFailed": "Format default tidak dapat disimpan. Coba lagi."
+        "pptxDescription": "Slide asli PowerPoint yang dapat tim Anda edit dan gunakan kembali."
       },
       "selectedModelUnavailable": "Model yang dipilih tidak tersedia. Konfigurasikan sebelum mengirim.",
       "selectedModelUnavailableToast": "Model yang dipilih tidak tersedia",

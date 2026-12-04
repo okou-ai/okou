@@ -1997,8 +1997,7 @@
         "html": "网页演示",
         "htmlDescription": "快速灵活地制作网页幻灯片。",
         "pptx": "PowerPoint",
-        "pptxDescription": "原生幻灯片，方便团队改稿和复用。",
-        "saveFailed": "无法保存默认格式，请重试。"
+        "pptxDescription": "原生幻灯片，方便团队改稿和复用。"
       },
       "selectedModelUnavailable": "所选模型当前不可用。配置好之后再发送。",
       "selectedModelUnavailableToast": "所选模型当前不可用",

@@ -102,6 +102,7 @@ export function createComposerTaskChipsSignals(
       home: get(home.task$),
       menuRevision: get(home.menuRevision$),
       slides: get(create.presentationSlideCount$),
+      format: get(create.presentationFormat$),
       visualizationRevision: get(visualization.revision$),
     };
   });

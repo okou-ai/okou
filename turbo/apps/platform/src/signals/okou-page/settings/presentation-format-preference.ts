@@ -1,19 +1,12 @@
-import { command, computed, state } from "ccstate";
+import { command, state } from "ccstate";
 import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
-import { throwIfAbort } from "../../utils.ts";
-import { updateUserPreference$ } from "./user-preferences.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
-import { toast } from "@okouai/ui/components/ui/sonner";
-import { i18n } from "../../../i18n/index.ts";
+import { updateUserPreference$ } from "./user-preferences.ts";
 
 const pending$ = state<{
   client: ApiClientFactory;
-  save: Promise<boolean>;
+  save: Promise<void>;
 } | null>(null);
-export const pendingPresentationFormatSave$ = computed((get) => {
-  const pending = get(pending$);
-  return pending?.client === get(apiClient$) ? pending.save : null;
-});
 
 export const updatePresentationFormat$ = command(
   async (
@@ -21,26 +14,19 @@ export const updatePresentationFormat$ = command(
     format: PresentationOutputFormat,
     signal: AbortSignal,
   ) => {
-    signal.throwIfAborted();
-    if (get(pendingPresentationFormatSave$)) {
-      return;
-    }
     const client = get(apiClient$);
+    const previous = get(pending$);
+    // Preserve selection order when the user switches again during a write.
     const save = (async () => {
-      const [result] = await Promise.allSettled([
-        set(updateUserPreference$, { presentationFormat: format }, signal),
-      ]);
-      signal.throwIfAborted();
-      if (result.status === "fulfilled") {
-        return true;
+      if (previous?.client === client) {
+        await previous.save;
       }
-      throwIfAbort(result.reason);
-      toast.error(
-        i18n.t(($) => {
-          return $.chat.composer.presentationFormat.saveFailed;
-        }),
-      );
-      return false;
+      if (!signal.aborted && get(apiClient$) === client) {
+        // Saving the default is best effort; the message carries the draft's choice.
+        await Promise.allSettled([
+          set(updateUserPreference$, { presentationFormat: format }, signal),
+        ]);
+      }
     })();
     set(pending$, { client, save });
     await save.finally(() => {

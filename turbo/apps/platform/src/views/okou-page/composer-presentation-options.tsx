@@ -6,10 +6,7 @@ import {
   SelectValue,
 } from "@okouai/ui/components/ui/select";
 import { PRESENTATION_OUTPUT_FORMATS } from "@okouai/core/presentation-output-format";
-import {
-  pendingPresentationFormatSave$,
-  updatePresentationFormat$,
-} from "../../signals/okou-page/settings/presentation-format-preference.ts";
+import { updatePresentationFormat$ } from "../../signals/okou-page/settings/presentation-format-preference.ts";
 import { presentationFormatPreference$ } from "../../signals/okou-page/presentation-output-format.ts";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -20,6 +17,7 @@ import {
 } from "../../signals/okou-page/composer-create.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
 
@@ -38,18 +36,24 @@ export function ComposerPresentationOptions({
 
   return (
     <>
-      <PresentationFormatSelect />
+      <PresentationFormatSelect signals={signals} />
       <PresentationSlideCountSelect signals={signals} />
     </>
   );
 }
 
-function PresentationFormatSelect() {
+function PresentationFormatSelect({
+  signals,
+}: {
+  readonly signals: ComposerSignals;
+}) {
   const { t } = useTranslation();
   const preference = useLoadable(presentationFormatPreference$);
-  const saving = useGet(pendingPresentationFormatSave$);
+  const selected = useGet(signals.create.presentationFormat$);
+  const setSelected = useSet(signals.create.presentationFormat$);
   const select = useSet(updatePresentationFormat$);
-  const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
+
   const items = PRESENTATION_OUTPUT_FORMATS.map((value) => {
     return {
       value,
@@ -67,12 +71,14 @@ function PresentationFormatSelect() {
     <Select
       items={items}
       value={
-        preference.state === "hasData" ? (preference.data ?? "html") : null
+        selected ??
+        (preference.state === "hasData" ? preference.data : null) ??
+        "html"
       }
-      disabled={preference.state !== "hasData" || saving !== null}
       onValueChange={(format) => {
         if (format !== null) {
-          detach(select(format, pageSignal), Reason.DomCallback);
+          setSelected(format);
+          detach(select(format, rootSignal), Reason.DomCallback);
         }
       }}
     >

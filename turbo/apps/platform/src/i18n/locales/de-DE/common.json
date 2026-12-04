@@ -2003,8 +2003,7 @@
         "html": "Web-Folien",
         "htmlDescription": "Webfolien schnell und flexibel erstellen.",
         "pptx": "PowerPoint",
-        "pptxDescription": "Native Folien, die Ihr Team bearbeiten und wiederverwenden kann.",
-        "saveFailed": "Das Standardformat konnte nicht gespeichert werden. Versuche es erneut."
+        "pptxDescription": "Native Folien, die Ihr Team bearbeiten und wiederverwenden kann."
       },
       "selectedModelUnavailable": "Das ausgewählte Modell ist nicht verfügbar. Konfigurieren Sie es vor dem Senden.",
       "selectedModelUnavailableToast": "Das ausgewählte Modell ist nicht verfügbar",

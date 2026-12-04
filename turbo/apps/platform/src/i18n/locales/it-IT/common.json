@@ -2033,8 +2033,7 @@
         "html": "Diapositive web",
         "htmlDescription": "Crea slide con rapidità e flessibilità.",
         "pptx": "PowerPoint",
-        "pptxDescription": "Diapositive native che il team può modificare e riutilizzare.",
-        "saveFailed": "Impossibile salvare il formato predefinito. Riprova."
+        "pptxDescription": "Diapositive native che il team può modificare e riutilizzare."
       },
       "selectedModelUnavailable": "Il modello selezionato non è disponibile. Configuralo prima dell'invio.",
       "selectedModelUnavailableToast": "Il modello selezionato non è disponibile",

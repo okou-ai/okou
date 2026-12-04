@@ -2003,8 +2003,7 @@
         "html": "Web slides",
         "htmlDescription": "Fast, flexible web slides.",
         "pptx": "PowerPoint",
-        "pptxDescription": "Native slides your team can edit and reuse.",
-        "saveFailed": "Could not save your default format. Try again."
+        "pptxDescription": "Native slides your team can edit and reuse."
       },
       "selectedModelUnavailable": "The selected model is not available. Configure it before sending.",
       "selectedModelUnavailableToast": "The selected model is not available",

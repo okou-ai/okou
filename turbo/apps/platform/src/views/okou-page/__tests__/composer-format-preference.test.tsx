@@ -37,7 +37,7 @@ async function openFormat() {
   click(getAction("button", "Presentation", group));
   return screen.findByRole("combobox", { name: "Output format" });
 }
-test("An immediate send waits for the selected member preference to be saved", async () => {
+test("An immediate send includes the selected format while its preference save is pending", async () => {
   const release = context.mocks.deferred<void>();
   const started = context.mocks.deferred<void>();
   context.mocks.data.userPreferences({ presentationFormat: null });
@@ -61,35 +61,77 @@ test("An immediate send waits for the selected member preference to be saved", a
   await started.promise;
   try {
     click(getAction("button", "Send"));
-    expect(submission.settled()).toBeFalsy();
+    expect((await submission.promise).userMessage?.parts).toContainEqual({
+      type: "additional_info",
+      text: expect.stringContaining("User-selected presentation format: pptx"),
+    });
   } finally {
     release.resolve();
   }
-  await expect(submission.promise).resolves.toBeDefined();
 });
-test("A rejected format change restores the confirmed selection and can be retried", async () => {
+test("A failed save leaves the selected format available for sending", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "pptx" });
-  let fail = true;
+  const attempted = context.mocks.deferred<void>();
   context.mocks.api(userPreferencesContract.update, ({ respond }) => {
-    if (fail) {
-      return respond(500, {
-        error: { code: "INTERNAL_SERVER_ERROR", message: "Save failed" },
-      });
-    }
-    return respond(200, preferences("html"));
+    attempted.resolve();
+    return respond(500, {
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Save failed" },
+    });
   });
+  const submission = captureTemplateSubmission(context);
   const trigger = await openFormat();
   await waitFor(() => {
     expect(trigger).toHaveTextContent("PowerPoint");
   });
   click(trigger);
   click(await screen.findByRole("option", { name: "Web slides" }));
-  await screen.findByText("Could not save your default format. Try again.");
-  expect(trigger).toHaveTextContent("PowerPoint");
-  fail = false;
-  click(trigger);
-  click(await screen.findByRole("option", { name: "Web slides" }));
-  await waitFor(() => {
+  await attempted.promise;
+  expect(trigger).toHaveTextContent("Web slides");
+  await fill(await findComposerEditor(), "Prepare a deck");
+  click(getAction("button", "Send"));
+  expect((await submission.promise).userMessage?.parts).toContainEqual({
+    type: "additional_info",
+    text: expect.stringContaining("User-selected presentation format: html"),
+  });
+  expect(
+    screen.queryByText("Could not save your default format. Try again."),
+  ).toBeNull();
+});
+
+test("Switching again updates immediately and saves the newest preference last", async () => {
+  context.mocks.data.userPreferences({ presentationFormat: "html" });
+  const first = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const writes: string[] = [];
+  context.mocks.api(
+    userPreferencesContract.update,
+    async ({ body, respond }) => {
+      const format = body.presentationFormat;
+      if (!format) {
+        throw new Error("Expected a presentation format");
+      }
+      writes.push(format);
+      if (format === "pptx") {
+        first.resolve();
+        await release.promise;
+      }
+      return respond(200, preferences(format));
+    },
+  );
+  const trigger = await openFormat();
+  try {
+    click(trigger);
+    click(await screen.findByRole("option", { name: "PowerPoint" }));
+    await first.promise;
+    expect(trigger).toHaveTextContent("PowerPoint");
+    click(trigger);
+    click(await screen.findByRole("option", { name: "Web slides" }));
     expect(trigger).toHaveTextContent("Web slides");
+    expect(writes).toStrictEqual(["pptx"]);
+  } finally {
+    release.resolve();
+  }
+  await waitFor(() => {
+    expect(writes).toStrictEqual(["pptx", "html"]);
   });
 });

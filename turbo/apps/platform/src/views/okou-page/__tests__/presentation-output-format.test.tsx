@@ -130,8 +130,8 @@ test.each([
     format: "html",
   },
 ] as const)(
-  "The format dropdown saves $format before sending",
-  async ({ preference, initial, option }) => {
+  "The format dropdown attaches $format to the submitted message",
+  async ({ preference, initial, option, format }) => {
     context.mocks.data.userPreferences({ presentationFormat: preference });
     const submission = captureTemplateSubmission(context);
     await setupPage({
@@ -159,7 +159,7 @@ test.each([
     expect((await submission.promise).userMessage?.parts).toStrictEqual([
       {
         type: "additional_info",
-        text: presentationMode,
+        text: `${presentationMode}\n\nUser-selected presentation format: ${format}`,
       },
       { type: "text", text: prompt },
     ]);

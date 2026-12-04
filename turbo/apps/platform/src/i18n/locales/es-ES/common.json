@@ -2033,8 +2033,7 @@
         "html": "Diapositivas web",
         "htmlDescription": "Crea diapositivas con rapidez y flexibilidad.",
         "pptx": "PowerPoint",
-        "pptxDescription": "Diapositivas nativas que tu equipo puede editar y reutilizar.",
-        "saveFailed": "No se pudo guardar el formato predeterminado. Inténtalo de nuevo."
+        "pptxDescription": "Diapositivas nativas que tu equipo puede editar y reutilizar."
       },
       "selectedModelUnavailable": "El modelo seleccionado no está disponible. Configúralo antes de enviar.",
       "selectedModelUnavailableToast": "El modelo seleccionado no está disponible",

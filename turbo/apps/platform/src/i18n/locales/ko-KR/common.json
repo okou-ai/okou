@@ -1997,8 +1997,7 @@
         "html": "웹 슬라이드",
         "htmlDescription": "빠르고 유연한 웹 슬라이드 제작.",
         "pptx": "PowerPoint",
-        "pptxDescription": "팀에서 편집하고 재사용하기 쉬운 PowerPoint 슬라이드입니다.",
-        "saveFailed": "기본 형식을 저장하지 못했습니다. 다시 시도하세요."
+        "pptxDescription": "팀에서 편집하고 재사용하기 쉬운 PowerPoint 슬라이드입니다."
       },
       "selectedModelUnavailable": "선택한 모델을 사용할 수 없습니다. 전송 전에 구성하세요.",
       "selectedModelUnavailableToast": "선택한 모델을 사용할 수 없습니다",

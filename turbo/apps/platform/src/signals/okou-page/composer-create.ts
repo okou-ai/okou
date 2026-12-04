@@ -1,3 +1,4 @@
+import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import { command, computed, state } from "ccstate";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { FREE_PRESENTATION_SLIDE_LIMIT } from "@okouai/core/presentation-generation-instructions";
@@ -119,6 +120,7 @@ export function createComposerCreateSignals(
 ) {
   const modes = COMPOSER_CREATE_MODES;
   const internalMode$ = state<ComposerCreateMode | null>(null);
+  const presentationFormat$ = state<PresentationOutputFormat | null>(null);
   const slideCount = createPresentationSlideCountSignals();
   const mode$ = computed((get) => {
     return get(internalMode$);
@@ -129,6 +131,7 @@ export function createComposerCreateSignals(
       set(composer.closeSuggestionMenu$);
       set(ui.model.setModelPickerOpen$, false);
       if (mode !== "presentation") {
+        set(presentationFormat$, null);
         set(slideCount.setPresentationSlideCount$, null);
       }
       if (focus) {
@@ -162,6 +165,7 @@ export function createComposerCreateSignals(
     restoreCheckout$,
     setMode$,
     selectCommand$,
+    presentationFormat$,
     ...slideCount,
   };
 }

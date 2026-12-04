@@ -71,7 +71,6 @@ import {
   type ComposerUiSignalGroups,
 } from "./chat-composer.ts";
 import { buildComposerAdditionalInfo } from "./composer-additional-info.ts";
-import { pendingPresentationFormatSave$ } from "./settings/presentation-format-preference.ts";
 import type { ComposerProjectSignals } from "../projects/composer-project.ts";
 import {
   createComposerConnectorCompletion,
@@ -1032,12 +1031,6 @@ function createSubmitCurrentInput({
         return false;
       }
       const menuRevision = get(taskChips.home.menuRevision$);
-      // The server freezes this preference for every submitted message.
-      const formatSave = get(pendingPresentationFormatSave$);
-      if (formatSave && !(await formatSave)) {
-        return false;
-      }
-      signal.throwIfAborted();
       if (!(await get(draft.attachmentUploadsReady$))) {
         return false;
       }
@@ -1088,6 +1081,9 @@ function createSubmitCurrentInput({
       const additionalInfo = joinAdditionalInfo(
         callerAdditionalInfo,
         composerAdditionalInfo,
+        mode === "presentation" && selection.format
+          ? `User-selected presentation format: ${selection.format}`
+          : undefined,
       );
       const editorDocument =
         additionalInfo || voiceClipIds.length > 0

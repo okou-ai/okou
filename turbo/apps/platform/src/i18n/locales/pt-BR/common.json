@@ -2033,8 +2033,7 @@
         "html": "Slides web",
         "htmlDescription": "Crie slides com rapidez e flexibilidade.",
         "pptx": "PowerPoint",
-        "pptxDescription": "Slides nativos que sua equipe pode editar e reutilizar.",
-        "saveFailed": "Não foi possível salvar o formato padrão. Tente novamente."
+        "pptxDescription": "Slides nativos que sua equipe pode editar e reutilizar."
       },
       "selectedModelUnavailable": "O modelo selecionado não está disponível. Configure-o antes de enviar.",
       "selectedModelUnavailableToast": "O modelo selecionado não está disponível",
