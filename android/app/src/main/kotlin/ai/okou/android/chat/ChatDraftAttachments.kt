@@ -183,7 +183,7 @@ internal fun ChatDraftAttachmentCount(
         horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(18.dp), tint = color)
+        Icon(painterResource(R.drawable.ic_folder_open), null, Modifier.size(18.dp), tint = color)
         Text(count.toString(), style = MaterialTheme.typography.bodySmall, color = color)
     }
 }

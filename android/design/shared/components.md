@@ -331,8 +331,9 @@ and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.m
 
 Use Material Symbols Outlined. Use Google's 24dp Android vectors with weight
 400, grade 0, fill 0, and component-provided tint. Use native
-`Icon(painterResource(...))`, preserve the asset viewport, and auto-mirror
-directional navigation. A toolbar icon is 24dp and the stop icon is 20dp.
+`Icon(painterResource(...))`. Preserve the source viewport and
+`android:autoMirrored` setting. Directional navigation mirrors in RTL.
+A toolbar icon is 24dp and the stop icon is 20dp.
 Standalone icons have localized action names. Decorative icons inherit a
 visible label or parent semantics.
 
@@ -344,7 +345,7 @@ visible label or parent semantics.
 | Archive/Unarchive, Pin/Unpin, Mute/Unmute, Mark all read                  | `archive`, `unarchive`, `keep`, `keep_off`, `notifications_off`, `notifications`, `done_all` |
 | Read and unread actions                                                   | `mark_chat_read`, `mark_chat_unread`                                                         |
 | Inbox, Unread, Archived, Muted filters                                    | `inbox`, `mail`, `archive`, `notifications_off`                                              |
-| Draft attachment, Rename/Edit, Delete, Disclosure chevrons                | `folder_open`, `edit`, `delete`, `chevron_right`, `expand_more`                              |
+| Compact draft attachment count, Rename/Edit, Delete, Disclosure chevrons  | `folder_open`, `edit`, `delete`, `chevron_right`, `expand_more`                              |
 | Draft, New Project, closed/open Project                                   | `edit_note`, `create_new_folder`, `folder`, `folder_open`                                    |
 | Reply actions, Copy, Share                                                | `more_vert`, `content_copy`, `share`                                                         |
 | Stop, Stopped, Follow-up, Selected choice                                 | `stop_circle`, `stop`, `lightbulb`, `check`                                                  |
@@ -352,7 +353,8 @@ visible label or parent semantics.
 | Enter or exit fullscreen in a viewer or full-code panel                   | `fullscreen`, `fullscreen_exit`                                                              |
 | Open externally, Play, Pause, Chat link                                   | `open_in_new`, `play_arrow`, `pause`, `chat`                                                 |
 | Document, Website, Presentation, Video, Audio artifacts                   | `description`, `language`, `slideshow`, `videocam`, `audio_file`                             |
-| Workflow, Connector, Artifact, Schedule, Event trigger                    | `account_tree`, `extension`, `inventory_2`, `event`, `bolt`                                  |
+| Workflow, Connector, Artifact                                             | `account_tree`, `extension`, `inventory_2`                                                   |
+| Workflow catalog triggers (schedule/calendar, chat, Gmail, other events)  | `event`, `chat_bubble`, `mail`, `bolt`                                                       |
 | For You, Send to existing chat, Acknowledge expiring credits              | `volunteer_activism`, `chat_bubble`, `check_circle`                                          |
 | Already done, Unplanned, Later, Fewer similar, Dismiss (For You feedback) | `check_circle`, `block`, `schedule`, `thumb_down`, `close`                                   |
 | Mode, Palette, Language, Time zone                                        | `brightness_6`, `palette`, `translate`, `schedule`                                           |
