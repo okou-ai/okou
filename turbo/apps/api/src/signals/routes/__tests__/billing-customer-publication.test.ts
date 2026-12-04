@@ -38,6 +38,7 @@ function setup() {
     name: "Customer Publication Org",
     createdBy: admin.userId,
     createdAt: now(),
+    maxAllowedMemberships: 3,
   });
   const appFor = setupApp({
     context,

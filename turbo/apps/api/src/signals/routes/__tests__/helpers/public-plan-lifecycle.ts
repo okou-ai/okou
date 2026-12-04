@@ -127,6 +127,7 @@ export function publicPlanLifecycle(
         tier,
         status: status === "canceled" ? "suspended" : "active",
       });
+      return subscription;
     },
   };
 }

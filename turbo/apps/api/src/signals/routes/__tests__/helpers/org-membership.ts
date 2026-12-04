@@ -136,6 +136,7 @@ function installMembershipMocks(memberships: readonly MockMembership[]): void {
         slug: membership?.slug ?? `org-${organizationId.slice(-8)}`,
         name: membership?.name ?? "",
         createdBy: membership?.userId ?? null,
+        maxAllowedMemberships: 3,
       });
     },
   );

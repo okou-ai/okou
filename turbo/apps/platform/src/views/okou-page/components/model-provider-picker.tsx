@@ -86,14 +86,16 @@ export function ProBadge() {
 
 function ResponsiveTriggerContent({
   mobileIcon,
+  iconOnly,
   iconType,
   label,
 }: {
   mobileIcon: boolean;
+  iconOnly: boolean;
   iconType: ModelProviderType | undefined;
   label: ReactNode;
 }) {
-  if (!mobileIcon) {
+  if (!mobileIcon && !iconOnly) {
     return label;
   }
   // Only the composer asks for the icon-only trigger, and its trigger is
@@ -103,17 +105,24 @@ function ResponsiveTriggerContent({
   // its first character.
   return (
     <span className="flex items-center min-w-0">
-      <span className="flex items-center justify-center composer-wide:hidden">
+      <span
+        className={cn(
+          "flex items-center justify-center",
+          !iconOnly && "composer-wide:hidden",
+        )}
+      >
         {iconType ? (
           <ProviderIcon type={iconType} size={18} />
         ) : (
           <Cpu size={18} />
         )}
       </span>
-      <span className="hidden min-w-0 composer-wide:inline-flex composer-wide:items-center composer-wide:gap-1.5">
-        {iconType && <ProviderIcon type={iconType} size={16} />}
-        {label}
-      </span>
+      {!iconOnly && (
+        <span className="hidden min-w-0 composer-wide:inline-flex composer-wide:items-center composer-wide:gap-1.5">
+          {iconType && <ProviderIcon type={iconType} size={16} />}
+          {label}
+        </span>
+      )}
     </span>
   );
 }
@@ -187,16 +196,19 @@ export function ModelFirstTriggerLabel({
   selection,
   placeholder,
   mobileIcon,
+  iconOnly = false,
 }: {
   selection: ModelProviderSelection | null;
   placeholder: string;
   mobileIcon: boolean;
+  iconOnly?: boolean;
 }) {
   const catalog = useLastResolved(modelCatalog$);
   if (!selection) {
     return (
       <ResponsiveTriggerContent
         mobileIcon={mobileIcon}
+        iconOnly={iconOnly}
         iconType={undefined}
         label={<span>{placeholder}</span>}
       />
@@ -206,6 +218,7 @@ export function ModelFirstTriggerLabel({
   return (
     <ResponsiveTriggerContent
       mobileIcon={mobileIcon}
+      iconOnly={iconOnly}
       iconType={iconType}
       label={
         <span className="min-w-0 truncate">

@@ -8,6 +8,7 @@ import { accept } from "../../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../../auth.ts";
 import { effectiveImageModel$ } from "../../external/user-model-preference.ts";
+import { createImageModelUpgradeDialogSignals } from "../image-model-picker.ts";
 import { disabledPaidTools$, reloadDisabledPaidTools$ } from "../paid-tools.ts";
 import { dataRouterCatalog$ } from "./paid-tools-catalog.ts";
 import {
@@ -148,7 +149,7 @@ function createImageModelSignals(
     draft$: computed((get) => {
       return get(draft$);
     }),
-    upgradeDialogOpen$: state(false),
+    upgrade: createImageModelUpgradeDialogSignals(),
     discardDraft$,
     update$,
   };

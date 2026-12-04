@@ -7,11 +7,8 @@ import {
   revokeGetStartedInvitation$,
 } from "../services/get-started-invitation.service";
 import { command, computed, type Command } from "ccstate";
-import { users } from "@okouai/db/schema/user";
-import { orgMetadata } from "@okouai/db/schema/org-metadata";
-import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { usagePackSubscriptions } from "@okouai/db/schema/usage-pack-subscription";
-import { and, desc, eq, isNotNull, lt, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, notInArray } from "drizzle-orm";
 import type { UsagePackUsd } from "@okouai/api-contracts/contracts/billing";
 import { orgInviteContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import type { OrgRole } from "@okouai/api-contracts/contracts/org-members";
@@ -21,6 +18,7 @@ import { billingRedirectAllowed } from "../../lib/billing-redirect";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import {
+  workspaceMemberLimitReached,
   badRequestMessage,
   conflict,
   providerUnavailable,
@@ -35,14 +33,15 @@ import {
   clerkRateLimit,
   isClerkInvitationEmailFormatError,
   isClerkInvitationNotPending,
+  isClerkOrganizationMemberLimitReached,
   readClerkInvitationAuthority,
 } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
 import { getStripeClient } from "../external/stripe-client";
 import { BillingClerkReadRateLimitError } from "../services/billing-clerk-directory.service";
 import { parseBillingPaymentMethodPreviewToken } from "../services/billing-purchase-preview-token.service";
-import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "../services/org-plan-entitlement-tier-values";
-import { orgPlanCapabilitiesFromRow } from "../services/org-plan-entitlement-read.service";
+import { syncOrgMemberLimit$ } from "../services/org-member-limit.service";
+import { orgPlanCapabilities } from "../services/org-plan-entitlement-read.service";
 import {
   confirmUsagePackInvitationPurchase$,
   createUsagePackInvitationPreview$,
@@ -185,6 +184,12 @@ const INVITATION_PURCHASE_ERRORS = {
     message:
       "Billing changed while this invitation was being purchased. Review the invitation and try again.",
   },
+  invitation_not_sent: {
+    status: 409,
+    code: "INVITATION_PURCHASE_NOT_SENT",
+    message:
+      "The invitation was not sent. Any payment for it will be refunded.",
+  },
   invitee_unavailable: {
     status: 409,
     code: "INVITATION_PURCHASE_INVITEE_UNAVAILABLE",
@@ -292,30 +297,6 @@ function invitationPurchaseError(args: {
   };
 }
 
-// Charge the attempt before asking Clerk to send. Revocation and an uncertain
-// provider response must not release a slot that may already have sent mail.
-const consumeFreeMemberInvitation$ = command(
-  async ({ set }, userId: string, limit: number, signal: AbortSignal) => {
-    if (limit < 1) {
-      return false;
-    }
-    const [reserved] = await set(writeDb$)
-      .insert(users)
-      .values({ id: userId, freeMemberInvitationAttempts: 1 })
-      .onConflictDoUpdate({
-        target: users.id,
-        set: {
-          freeMemberInvitationAttempts: sql`${users.freeMemberInvitationAttempts} + 1`,
-          updatedAt: nowDate(),
-        },
-        setWhere: lt(users.freeMemberInvitationAttempts, limit),
-      })
-      .returning({ id: users.id });
-    signal.throwIfAborted();
-    return reserved !== undefined;
-  },
-);
-
 const inviteBody$ = bodyResultOf(orgInviteContract.invite);
 
 const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -335,30 +316,14 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (capabilities?.status !== "active") {
     return activePlanRequired;
   }
-  const isFreePlan = capabilities.planKey === FREE_PLAN_KEY;
-  // Pre-1684 billing writers can omit the cap or leave the previous tier's
-  // value. Retire this guard once those writers have drained, their builds
-  // are no longer rollback targets, and affected snapshots are normalized.
-  const limit = isFreePlan
-    ? (capabilities.memberInvitationLifetimeLimit ??
-      ORG_PLAN_ENTITLEMENT_TIER_VALUES[FREE_PLAN_KEY]
-        .memberInvitationLifetimeLimit)
-    : null;
-  if (
-    limit !== null &&
-    !(await set(consumeFreeMemberInvitation$, auth.userId, limit, signal))
-  ) {
-    return {
-      status: 403 as const,
-      body: {
-        error: {
-          code: "INVITATION_LIMIT_REACHED",
-          message: `You have used all ${limit} member invitation attempts on the free plan. Upgrade your workspace plan to invite more people.`,
-        },
-      },
-    };
+  const policy = await set(syncOrgMemberLimit$, auth.orgId, signal, {
+    invite: "direct",
+  });
+  signal.throwIfAborted();
+  if (policy?.status !== "active") {
+    return activePlanRequired;
   }
-
+  const isFreePlan = policy.limit !== null;
   const client = get(clerk$);
   const rewardClaim = isFreePlan
     ? null
@@ -397,6 +362,9 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
         signal,
       );
       signal.throwIfAborted();
+    }
+    if (isClerkOrganizationMemberLimitReached(invitationResult.error)) {
+      return workspaceMemberLimitReached(policy.limit);
     }
     if (conflictReason) {
       return invitationConflictError(conflictReason);
@@ -506,35 +474,11 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const invitationPlanState$ = computed((get) => {
-  const { orgId } = get(organizationAuthContext$);
-  const db = get(db$);
-  return (async () => {
-    const [plan] = await db
-      .select({
-        planKey: orgPlanEntitlements.planKey,
-        memberInvitationLifetimeLimit:
-          orgPlanEntitlements.memberInvitationLifetimeLimit,
-        status: orgPlanEntitlements.status,
-        restrictedBuiltInModels: orgPlanEntitlements.restrictedBuiltInModels,
-      })
-      .from(orgPlanEntitlements)
-      .where(eq(orgPlanEntitlements.orgId, orgId))
-      .limit(1);
-    if (plan) {
-      return orgPlanCapabilitiesFromRow(plan, orgId);
-    }
-    const [org] = await db
-      .select({ orgId: orgMetadata.orgId })
-      .from(orgMetadata)
-      .where(eq(orgMetadata.orgId, orgId))
-      .limit(1);
-    if (org) {
-      throw new Error(`Missing org plan entitlement for ${orgId}`);
-    }
-    return null;
-  })();
-});
+const invitationPlanState$ = orgPlanCapabilities(
+  computed((get) => {
+    return get(organizationAuthContext$).orgId;
+  }),
+);
 
 const invitationPurchaseBilling$ = command(
   async ({ set }, orgId: string, signal: AbortSignal) => {
@@ -796,6 +740,14 @@ const purchaseConfirmInner$ = command(
         });
       }
       paymentMethod = revalidated.paymentMethod;
+    }
+    const currentPolicy = await set(syncOrgMemberLimit$, auth.orgId, signal, {
+      invite: "paid",
+    });
+    signal.throwIfAborted();
+    const currentPlanRejection = invitationPurchasePlanRejection(currentPolicy);
+    if (currentPlanRejection) {
+      return currentPlanRejection;
     }
     const result = await set(
       confirmUsagePackInvitationPurchase$,

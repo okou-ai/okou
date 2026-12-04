@@ -10,6 +10,7 @@ import { ProviderResponseError } from "../../provider-error";
 const VERCEL_RESOLVE_URL =
   "https://api.vercel.com/v1/integrations/configuration/resolve";
 const VERCEL_TOKEN_URL = "https://api.vercel.com/v2/oauth/access_token";
+const VERCEL_USER_URL = "https://api.vercel.com/v2/user";
 
 interface VercelUserInfo {
   id: string;
@@ -232,13 +233,34 @@ export async function verifyVercelLegacyInstallation(
   return { ...token, installationId };
 }
 
-/**
- * Fetch the authenticated Vercel user's profile via the REST API.
- */
+export async function vercelLegacyTokenNeedsReconnect(
+  accessToken: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const response = await fetch(VERCEL_USER_URL, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    redirect: "error",
+    signal,
+  });
+  if (response.status !== 403) {
+    await response.arrayBuffer();
+    return response.status === 401;
+  }
+  const payload: unknown = await response.json().catch(() => {
+    signal.throwIfAborted();
+    return undefined;
+  });
+  return (
+    object({ error: object({ code: string() }) }).safeParse(payload).data?.error
+      .code === "invalid_token"
+  );
+}
+
+/** Fetch the authenticated Vercel user's profile via the REST API. */
 export async function fetchVercelUserInfo(
   accessToken: string,
 ): Promise<VercelUserInfo> {
-  const response = await fetch("https://api.vercel.com/v2/user", {
+  const response = await fetch(VERCEL_USER_URL, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
     },

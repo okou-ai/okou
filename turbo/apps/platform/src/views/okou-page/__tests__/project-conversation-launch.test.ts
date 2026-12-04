@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -160,7 +159,6 @@ test("An empty Project composer stays blank in creation mode with the follow-up 
   await setupPage({
     context,
     path: `/projects/${launch.id}`,
-    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: true },
   });
   const editor = await screen.findByRole("textbox", { name: "Message" });
   const cards = await screen.findByRole("group", {

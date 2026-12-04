@@ -24,6 +24,7 @@ final class MessageArtifactPreviewRead: Identifiable {
   }
 
   let id = UUID()
+  let galleryID: UUID
   let artifact: ChatArtifact
   let images: [ChatArtifact]
   let group: MessageArtifactGroup?
@@ -45,10 +46,12 @@ final class MessageArtifactPreviewRead: Identifiable {
   private var closed = false
 
   init(
-    artifact: ChatArtifact, images: [ChatArtifact], group: MessageArtifactGroup?, thumbnail: Data?,
+    galleryID: UUID, artifact: ChatArtifact, images: [ChatArtifact], group: MessageArtifactGroup?,
+    thumbnail: Data?,
     renewedHTMLSignature: Bool, reads: MessageArtifactResources, service: ChatArtifacts,
     markdown: MessageMarkdownCache, webURL: URL, didFail: @escaping @MainActor (Error) -> Void
   ) {
+    self.galleryID = galleryID
     self.artifact = artifact
     self.images = images
     self.group = group

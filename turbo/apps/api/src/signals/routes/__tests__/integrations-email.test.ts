@@ -345,6 +345,7 @@ function createEmailHarness() {
           slug: `org-${orgId.slice(-8)}`,
           name: "Workspace",
           createdBy: owner?.id ?? null,
+          maxAllowedMemberships: 3,
         });
       },
     );
@@ -1890,6 +1891,7 @@ describe("Email integration runs", () => {
                 slug: matchedOrg.slug ?? `org-${matchedOrg.id.slice(-8)}`,
                 name: matchedOrg.name,
                 createdBy: entry.id,
+                maxAllowedMemberships: 3,
               });
             }
           }
