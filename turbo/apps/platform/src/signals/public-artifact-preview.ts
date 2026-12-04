@@ -87,7 +87,10 @@ const downloadStoredArtifact$ = command(
       "public",
       signal,
     );
-    await downloadAttachmentUrl(
+    if (source.kind === "unavailable") {
+      return source;
+    }
+    return await downloadAttachmentUrl(
       source.kind === "managed" ? source.downloadUrl : source.resourceUrl,
       signal,
       preview.filename,
@@ -171,20 +174,21 @@ export function createPublicArtifactPreviewSignals() {
   });
   const download$ = command(async ({ get, set }, parentSignal: AbortSignal) => {
     const current = get(current$);
-    if (current && get(visible$)) {
-      captureArtifactAction({
-        action: "download",
-        surface: "shared_preview",
-        artifact_type: artifactDownloadType({
-          filename: current.preview.filename,
-          contentType: current.preview.contentType,
-          artifactKind: current.preview.artifactKind,
-          previewKind: current.preview.kind,
-        }),
-      });
-      const signal = set(resetDownload$, parentSignal);
-      await set(downloadStoredArtifact$, current.preview, signal);
+    if (!current || !get(visible$)) {
+      return;
     }
+    captureArtifactAction({
+      action: "download",
+      surface: "shared_preview",
+      artifact_type: artifactDownloadType({
+        filename: current.preview.filename,
+        contentType: current.preview.contentType,
+        artifactKind: current.preview.artifactKind,
+        previewKind: current.preview.kind,
+      }),
+    });
+    const signal = set(resetDownload$, parentSignal);
+    return await set(downloadStoredArtifact$, current.preview, signal);
   });
 
   return {

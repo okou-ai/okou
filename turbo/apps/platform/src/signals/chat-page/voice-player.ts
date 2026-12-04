@@ -1,5 +1,5 @@
 import { command, computed, state } from "ccstate";
-import { attachmentDownloadSource$ } from "../attachment-download-source.ts";
+import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
 import { createAttachmentResourceUrl$ } from "../attachment-resource-url.ts";
 import { onRef, resetSignal } from "../utils.ts";
 import { canonicalUserMessageFileUrl } from "./user-message-files.ts";
@@ -95,7 +95,7 @@ export function createVoicePlayer(clips: readonly { fileId: string }[]) {
         const track = tracks[index]!;
         const url =
           action === "retry"
-            ? (await set(attachmentDownloadSource$, track.url, "app", signal))
+            ? (await set(requiredAttachmentSource$, track.url, signal))
                 .resourceUrl
             : await get(track.resourceUrl$);
         signal.throwIfAborted();

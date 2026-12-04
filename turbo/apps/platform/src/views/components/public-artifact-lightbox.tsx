@@ -59,6 +59,19 @@ function PublicArtifactDialog({
   const finishClose = useSet(signals.finishClose$);
   const toggleFullscreen = useSet(signals.toggleFullscreen$);
   const [downloadState, download] = useLoadableSet(signals.download$);
+  let downloadMessage: string | undefined;
+  if (downloadState.state === "hasError") {
+    downloadMessage = t(($) => {
+      return $.artifacts.toasts.downloadFailed;
+    });
+  } else if (
+    downloadState.state === "hasData" &&
+    downloadState.data?.kind === "unavailable"
+  ) {
+    downloadMessage = t(($) => {
+      return $.artifacts.toasts.attachmentUnavailable;
+    });
+  }
   const resource = useLoadable(current.preview.resourceUrl$);
   const pageSignal = useGet(pageSignal$);
   return (
@@ -101,17 +114,11 @@ function PublicArtifactDialog({
                 {current.title}
               </DialogTitle>
               <div
-                role={downloadState.state === "hasError" ? "alert" : undefined}
+                role={downloadMessage ? "alert" : undefined}
                 className="truncate text-xs text-muted-foreground"
               >
-                {downloadState.state === "hasError"
-                  ? t(($) => {
-                      return $.artifacts.toasts.downloadFailed;
-                    })
-                  : artifactFallbackSubtitle(
-                      current.preview.kind,
-                      current.title,
-                    )}
+                {downloadMessage ??
+                  artifactFallbackSubtitle(current.preview.kind, current.title)}
               </div>
             </div>
             <PublicArtifactActions

@@ -1032,6 +1032,7 @@
     },
     "title": "आर्टिफ़ैक्ट",
     "toasts": {
+      "attachmentUnavailable": "यह अटैचमेंट अभी उपलब्ध नहीं है।",
       "copyLinkFailed": "लिंक कॉपी करने में विफल",
       "downloadFailed": "डाउनलोड विफल रहा",
       "linkCopied": "लिंक कॉपी किया गया"

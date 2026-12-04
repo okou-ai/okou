@@ -235,6 +235,15 @@ export const downloadAttachment$ = command(
       "app",
       signal,
     );
+    if (source.kind === "unavailable") {
+      signal.throwIfAborted();
+      toast.info(
+        i18n.t(($) => {
+          return $.artifacts.toasts.attachmentUnavailable;
+        }),
+      );
+      return;
+    }
     if (source.kind === "paywalled") {
       await set(openSettingsBillingPlansDialog$, "artifact_download", signal);
       return;
