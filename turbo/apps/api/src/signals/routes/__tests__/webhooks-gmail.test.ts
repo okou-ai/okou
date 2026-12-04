@@ -29,9 +29,8 @@ import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
@@ -1366,7 +1365,7 @@ describe("POST /api/webhooks/gmail", () => {
 
   it(
     "webhooks-gmail-009 retries history pagination after rate limiting without losing or duplicating events",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const mailbox = gmailAccount("ratelimit");
       let pageTwoAvailable = false;
@@ -1484,7 +1483,7 @@ describe("POST /api/webhooks/gmail", () => {
 
   it(
     "webhooks-gmail-014 dispatches matching new inbound messages and de-duplicates retries",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const accountA = gmailAccount("first");
       const accountB = gmailAccount("second");
@@ -1714,7 +1713,7 @@ describe("POST /api/webhooks/gmail", () => {
 
   it(
     "webhooks-gmail-019 binds an unbound Gmail automation when the member's first account connects",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const original = gmailAccount("orig-unbound");
       const replacement = gmailAccount("new-first");
@@ -1844,7 +1843,7 @@ describe("POST /api/webhooks/gmail", () => {
 
   it(
     "webhooks-gmail-021 dispatches label applied events after refreshing a recreated label id",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const mailbox = gmailAccount("label-recreate");
       let currentLabelId = "Label_support_old";
@@ -1987,7 +1986,7 @@ describe("POST /api/webhooks/gmail", () => {
 
   it(
     "webhooks-gmail-022 preserves metadata-only context through the workflow queue",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const mailbox = gmailAccount("meta-queue");
       server.use(

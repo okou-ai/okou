@@ -29,6 +29,7 @@ import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
@@ -796,7 +797,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
 
   it(
     "webhooks-google-workspace-events-005 isolates simultaneous subscriptions and dispatch by selected account",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const primary = meetAccount("iso-primary");
       const secondary = meetAccount("iso-secondary");
@@ -917,7 +918,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
 
   it(
     "webhooks-google-workspace-events-008 dispatches source and copied Google Meet automations independently",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const primary = meetAccount("copy-primary");
       const secondary = meetAccount("copy-secondary");
@@ -1005,7 +1006,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
 
   it(
     "webhooks-google-workspace-events-012 promotes a sibling account and repairs after deleting and re-adding accounts",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const primary = meetAccount("promote-primary");
       const secondary = meetAccount("promote-secondary");

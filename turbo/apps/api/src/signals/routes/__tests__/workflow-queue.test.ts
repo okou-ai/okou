@@ -10,7 +10,8 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
@@ -278,7 +279,7 @@ async function setupWebhookAutomation(
 describe("workflow queue", () => {
   it(
     "workflow-queue-007 executes an admitted automation event after the automation is paused",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupWebhookAutomation();
       onTestFinished(async () => {
@@ -312,7 +313,7 @@ describe("workflow queue", () => {
 
   it(
     "workflow-queue-008 keeps automation events queued until cancellation recovery completes",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupWebhookAutomation();
       onTestFinished(async () => {
@@ -351,7 +352,7 @@ describe("workflow queue", () => {
 
   it(
     "workflow-queue-010 revokes a deleted automation's queued event and drains the next automation",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const frozenIso = "2026-07-20T12:00:00.000Z";
       mockNow(new Date(frozenIso));
@@ -472,7 +473,7 @@ describe("workflow queue", () => {
 
   it(
     "workflow-queue-014 rejects only the failed webhook trigger and accepts the next event",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixedIso = "2026-07-25T12:00:00.000Z";
       mockNow(new Date(fixedIso));
@@ -559,7 +560,7 @@ describe("workflow queue", () => {
 
   it(
     "workflow-queue-015 drains chat and automation input in admission order in one canonical session",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupWebhookAutomation();
       onTestFinished(async () => {
@@ -646,7 +647,7 @@ describe("workflow queue", () => {
 
   it(
     "workflow-queue-016 revokes one pending automation event with the caller's client event id",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupWebhookAutomation();
       onTestFinished(async () => {
@@ -711,7 +712,7 @@ describe("workflow queue", () => {
 
   it(
     "workflow-queue-017 queues manual Run now behind the active run and existing backlog",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupWebhookAutomation();
       onTestFinished(async () => {

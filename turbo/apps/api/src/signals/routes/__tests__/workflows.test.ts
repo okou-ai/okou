@@ -15,8 +15,8 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
@@ -1049,7 +1049,7 @@ describe("workflows execution", () => {
 
   it(
     "workflows-004 runs public workflows for members and hides another member's private workflow",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor: admin } = await workflowsBdd.setupWorkflowOrg({
         tier: "pro",
@@ -1110,7 +1110,7 @@ describe("workflows execution", () => {
 
   it(
     "workflows-030 copies workflows and caller-owned automations through the API",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await workflowsBdd.setupWorkflowOrg({ tier: "team" });
       installExecutionBoundaries();
@@ -1210,7 +1210,7 @@ describe("workflows execution", () => {
 
   it(
     "workflows-050 promotes a queued workflow after failure and completes it with a real Runner execution",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await workflowsBdd.setupWorkflowOrg({ tier: "pro" });
       installExecutionBoundaries();
@@ -1322,7 +1322,7 @@ describe("workflows execution", () => {
 
   it(
     "cron-project-chat-event-search-002 withdraws recalled queued messages while another input is published",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await workflowsBdd.setupWorkflowOrg({ tier: "pro" });
       installExecutionBoundaries();

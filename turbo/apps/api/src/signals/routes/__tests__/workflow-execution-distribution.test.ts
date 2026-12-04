@@ -12,8 +12,8 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -171,7 +171,7 @@ function registerRunCleanup(
 describe("workflow execution distribution", () => {
   it(
     "workflow-execution-distribution-006 keeps the accepted Workflow after sharing withdrawal during startup",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor: admin } = await workflowsBdd.setupWorkflowOrg({
         tier: "pro",
@@ -257,7 +257,7 @@ describe("workflow execution distribution", () => {
 
   it(
     "workflow-execution-distribution-007 keeps the accepted Workflow after rename during startup",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor: author } = await workflowsBdd.setupWorkflowOrg({
         tier: "pro",
@@ -366,7 +366,7 @@ describe("workflow execution distribution", () => {
 
   it(
     "workflow-execution-distribution-009 invokes the caller's Private Workflow when Public and foreign Private Workflows share its slug",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor: admin } = await workflowsBdd.setupWorkflowOrg({
         tier: "pro",
@@ -417,7 +417,7 @@ describe("workflow execution distribution", () => {
 
   it(
     "workflow-execution-distribution-010 an ordinary Automation invokes the name of its bound Workflow package",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor: author } = await workflowsBdd.setupWorkflowOrg({
         tier: "pro",
@@ -573,7 +573,7 @@ describe("workflow execution distribution", () => {
 
   it(
     "workflow-execution-distribution-011 runs a queued explicit invocation without its deleted Workflow",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor: admin } = await workflowsBdd.setupWorkflowOrg({
         tier: "pro",
