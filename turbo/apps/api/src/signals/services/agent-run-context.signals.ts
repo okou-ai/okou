@@ -68,10 +68,7 @@ import {
   contextJsonRows,
   contextProjectionSchema,
 } from "./context-rowset";
-import {
-  createGlobalModelContext,
-  type GlobalModelCatalogTimingObserver,
-} from "./execution-global-model-context.service";
+import type { ExecutionSnapshotTimingObserver } from "./execution-global-model-context.service";
 import { createExecutionPackageSources } from "./execution-package-sources";
 import { createExecutionOrgMemberContext } from "./execution-org-member-context.signals";
 import type { ExecutionMemberMetadata } from "./execution-member-metadata.service";
@@ -111,8 +108,13 @@ type ChatRunContextIdentity = Pick<
   "userId" | "orgId" | "chatThreadId"
 >;
 
+const globalModelOwner = Symbol("agentRunGlobalModelOwner");
+
 /** The only cross-graph read-only signal interface; no state or commands. */
 export interface AgentRunContextSignals {
+  readonly [globalModelOwner]: ReturnType<
+    typeof createExecutionOrgMemberContext
+  >["globalModels"];
   readonly userId: string;
   readonly orgId: string;
   readonly chatThreadId: string;
@@ -254,7 +256,7 @@ interface RunContextRequestInputs {
   readonly requireVisibleThread?: boolean;
   readonly presentationIds: readonly string[];
   readonly userTemplateIds: readonly string[];
-  readonly observeGlobalModelCatalogTiming?: GlobalModelCatalogTimingObserver;
+  readonly observeExecutionSnapshotTiming?: ExecutionSnapshotTimingObserver;
 }
 
 /** Compose the authoritative read definitions once per execution identity. */
@@ -266,23 +268,7 @@ export function createAgentRunContextSignals(
     ...identity,
     chatThreadId: identity.chatThreadId.toLowerCase(),
   };
-  const memberContext = createExecutionOrgMemberContext(
-    scope,
-    true,
-    requestInputs.newThread ? undefined : scope.chatThreadId,
-    requestInputs.requireVisibleThread,
-  );
-  const context = createIdentityContext(
-    scope,
-    undefined,
-    requestInputs,
-    memberContext,
-  );
-  return {
-    context,
-    existingThread$: memberContext.existingThread$,
-    globalModelCatalog$: context[globalModelOwner].catalog$,
-  };
+  return createIdentityContext(scope, undefined, requestInputs);
 }
 
 /** Reuse by each group's authority key before wiring dependent computeds. */
@@ -299,18 +285,8 @@ export function matchAgentRunContextSignals(
   ) {
     return supplied;
   }
-  return createIdentityContext({ userId, orgId, chatThreadId }, supplied);
-}
-
-// Private graph ownership metadata; no package cache or public interface change.
-const globalModelOwner = Symbol("agentRunGlobalModelOwner");
-type OwnedAgentRunContext = AgentRunContextSignals & {
-  readonly [globalModelOwner]: ReturnType<typeof createGlobalModelContext>;
-};
-function hasGlobalModelOwner(
-  context: AgentRunContextSignals,
-): context is OwnedAgentRunContext {
-  return globalModelOwner in context;
+  return createIdentityContext({ userId, orgId, chatThreadId }, supplied)
+    .context;
 }
 
 function capturedFeatureSwitchContext(
@@ -327,40 +303,38 @@ function capturedFeatureSwitchContext(
 }
 
 function createOrgContextReferences(
-  scope: { readonly orgId: string; readonly userId: string },
-  supplied: AgentRunContextSignals | undefined,
-  observeGlobalModelCatalogTiming?: GlobalModelCatalogTimingObserver,
+  scope: ChatRunContextIdentity,
+  supplied?: AgentRunContextSignals,
+  requestInputs?: RunContextRequestInputs,
 ) {
-  const sharedOrg = supplied?.orgId === scope.orgId ? supplied : undefined;
-  const sharedMember =
-    sharedOrg?.userId === scope.userId ? sharedOrg : undefined;
-  const globalReferences = supplied
-    ? hasGlobalModelOwner(supplied)
-      ? supplied[globalModelOwner]
-      : undefined
-    : createGlobalModelContext(observeGlobalModelCatalogTiming);
-  if (!globalReferences) {
-    throw new Error("Agent run context has no global reference owner");
-  }
-  return { sharedOrg, sharedMember, globalReferences };
+  const { orgId, userId } = scope;
+  const sharedOrg = supplied?.orgId === orgId ? supplied : undefined;
+  const sharedMember = sharedOrg?.userId === userId ? sharedOrg : undefined;
+  const memberContext = createExecutionOrgMemberContext(scope, {
+    includeOrg: sharedOrg === undefined,
+    sharedGlobalModels: supplied?.[globalModelOwner],
+    existingThreadId:
+      requestInputs && !requestInputs.newThread
+        ? scope.chatThreadId
+        : undefined,
+    requireVisibleThread: requestInputs?.requireVisibleThread,
+    observeTiming: requestInputs?.observeExecutionSnapshotTiming,
+  });
+  return { sharedOrg, sharedMember, memberContext };
 }
 
 function createOrgContext(
-  orgId: string,
-  userId: string,
+  scope: ChatRunContextIdentity,
   supplied?: AgentRunContextSignals,
-  memberContext = createExecutionOrgMemberContext(
-    { userId, orgId },
-    supplied?.orgId !== orgId,
-  ),
-  observeGlobalModelCatalogTiming?: GlobalModelCatalogTimingObserver,
+  requestInputs?: RunContextRequestInputs,
 ) {
-  const { sharedOrg, sharedMember, globalReferences } =
-    createOrgContextReferences(
-      { orgId, userId },
-      supplied,
-      observeGlobalModelCatalogTiming,
-    );
+  const { orgId } = scope;
+  const { sharedOrg, sharedMember, memberContext } = createOrgContextReferences(
+    scope,
+    supplied,
+    requestInputs,
+  );
+  const globalReferences = memberContext.globalModels;
   // Unshared member sources ride on the member statement read before enqueue.
   const providers = sharedMember ?? {
     memberModels$: memberContext.memberModels$,
@@ -431,6 +405,7 @@ function createOrgContext(
     });
   return {
     memberContext,
+    sharedMember,
     orgRows$,
     orgMetadata$,
     plan$,
@@ -488,11 +463,10 @@ function createIdentityContext(
   scope: ChatRunContextIdentity,
   supplied?: AgentRunContextSignals,
   requestInputs?: RunContextRequestInputs,
-  preparedMemberContext?: ReturnType<typeof createExecutionOrgMemberContext>,
-): OwnedAgentRunContext {
-  const { userId, orgId } = scope;
+) {
   const {
     memberContext,
+    sharedMember,
     orgRows$,
     orgMetadata$,
     plan$,
@@ -501,17 +475,7 @@ function createIdentityContext(
     globalReferences,
     memberModels$,
     modelSources,
-  } = createOrgContext(
-    orgId,
-    userId,
-    supplied,
-    preparedMemberContext,
-    requestInputs?.observeGlobalModelCatalogTiming,
-  );
-  const sharedMember =
-    supplied?.orgId === orgId && supplied.userId === userId
-      ? supplied
-      : undefined;
+  } = createOrgContext(scope, supplied, requestInputs);
   const requestSources = createRequestInputSources(
     scope,
     requestInputs,
@@ -544,7 +508,7 @@ function createIdentityContext(
   );
   const disabledPaidTools$ =
     sharedMember?.disabledPaidTools$ ?? memberContext.disabledPaidTools$;
-  return {
+  const context: AgentRunContextSignals = {
     [globalModelOwner]: globalReferences,
     ...scope,
     orgRows$,
@@ -564,6 +528,11 @@ function createIdentityContext(
     featureSwitches$: featureSwitchContext$,
     disabledPaidTools$,
   };
+  return {
+    context,
+    existingThread$: memberContext.existingThread$,
+    globalModelCatalog$: globalReferences.catalog$,
+  };
 }
 
 /**
@@ -573,7 +542,7 @@ function createIdentityContext(
 export const preloadAgentRunContext$ = command(
   ({ get }, signals: AgentRunContextSignals, signal: AbortSignal): void => {
     signal.throwIfAborted();
-    // Start the org/member and global model reads before launch-only prefetches.
+    // Start the execution snapshot before launch-only prefetches.
     // Normal sends have already captured the organization/member and Chat row.
     // All nodes start in this turn; the starter awaits none of them.
     const nodes: readonly Computed<Promise<unknown>>[] = [

@@ -389,7 +389,7 @@ describe("CHAT-02: web chat send and client ids", () => {
     expect(missingDefault.body).toHaveProperty("threadId");
   }, 30_000);
 
-  it("authorizes existing-thread sends by owner", async () => {
+  it("checks existing-thread ownership before validating the requested model", async () => {
     const actor = bdd.user();
     const thread = await chat.createThread(actor, { title: "Owner thread" });
 
@@ -399,6 +399,7 @@ describe("CHAT-02: web chat send and client ids", () => {
       {
         threadId: thread.id,
         prompt: "send to another member’s thread",
+        model: "unknown-model-on-foreign-thread",
       },
       [404],
     );
