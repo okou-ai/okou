@@ -131,9 +131,10 @@ A policy receipt updates only the affected account's policy lifetime. When
 the overview reports a change in access alone, reuse the service's account
 list and recheck the affected policy.
 Connecting, repairing, renaming or disconnecting an account invalidates
-the affected service data. If a connection change has an unknown outcome,
-read the affected data on the next visit. A denied read clears the affected
-cache, including cached accounts and policies when service detail loses access.
+the affected service data. If a change has an unknown outcome or reports a
+missing account, read the affected data on the next visit. Use the refreshed
+overview to scope new account reads. A denied read clears the affected cache,
+including cached accounts and policies when service detail loses access.
 Signing out or changing the signed-in account, workspace or membership
 permissions discards the workspace cache.
 

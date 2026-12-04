@@ -184,6 +184,8 @@ internal class ChatConnectorOptions(
         val visible =
             if (opening) withCachedPolicies(summary, previous.accounts.forEntry()) else previous
         if (visible != previous) updateDetails(slug) { visible }
+        // Account reads filter against the overview's connection IDs.
+        if (snapshot.overview.confirmedAt == null) return
         if (visible.accounts.data != null) {
             showPolicies(slug)
             return

@@ -439,6 +439,42 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
         }
 
     @Test
+    fun aMissingAccountOnDirectoryRenameIsRemovedFromThePicker() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            val picker = model.chatOptions
+            val id = CONNECTOR_CALENDAR_PRIMARY
+            picker.openOverview()
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            withTimeout(10.seconds) {
+                picker.state.first {
+                    it.details[CONNECTOR_CALENDAR]?.policies?.data?.containsKey(id) == true
+                }
+            }
+
+            fixture.removeAccount(id)
+            model.rename(id, "Meeting calendar")
+            model.await { it.action?.problem == ConnectorProblem.Failed && !it.action.busy }
+            model.setOpen(false)
+
+            val summary = picker.openOverview().single { it.entry.slug == CONNECTOR_CALENDAR }
+            assertEquals(
+                listOf(CONNECTOR_CALENDAR_SECONDARY),
+                summary.accounts.map { it.connectionId },
+            )
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            val reopened =
+                withTimeout(10.seconds) {
+                    picker.state.first {
+                        val detail = it.details[CONNECTOR_CALENDAR]
+                        detail?.accounts?.data != null && detail.policies.confirmedAt != null
+                    }
+                }
+            val detail = reopened.details.getValue(CONNECTOR_CALENDAR)
+            assertEquals(listOf(CONNECTOR_CALENDAR_SECONDARY), detail.accounts.data?.map { it.id })
+            assertEquals(setOf(CONNECTOR_CALENDAR_SECONDARY), detail.policies.data?.keys)
+        }
+
+    @Test
     fun directoryAccountDenialClearsThePickersCachedAccountsAndPolicies() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             val picker = model.chatOptions
@@ -1032,6 +1068,16 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
     @Test
     fun anUnsentRenameRemainsEditableAndRefreshingDoesNotSendIt() {
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            val picker = model.chatOptions
+            picker.openOverview()
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            val warm =
+                withTimeout(10.seconds) {
+                    picker.state.first {
+                        it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
+                    }
+                }
+
             fixture.rejectConnection = true
             model.rename(CONNECTOR_CALENDAR_PRIMARY, "Meeting calendar")
             val failed = model.await {
@@ -1039,6 +1085,13 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             }
             assertTrue(failed.canChangeAccounts)
             assertEquals(0, fixture.renameRequests.get())
+            picker.showOverview(opening = true)
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            assertEquals(warm.overview.data, picker.state.value.overview.data)
+            assertEquals(
+                warm.details[CONNECTOR_CALENDAR],
+                picker.state.value.details[CONNECTOR_CALENDAR],
+            )
 
             fixture.rejectConnection = false
             model.resume()

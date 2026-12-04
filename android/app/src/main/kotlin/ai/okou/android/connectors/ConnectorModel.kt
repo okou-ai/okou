@@ -619,7 +619,12 @@ class ConnectorModel(
             try {
                 write()
             } catch (error: ApiFailure) {
-                if (error.hasUncertainResponse()) invalidatePicker(target, result)
+                when {
+                    error is ApiFailure.Http && error.status == 404 ->
+                        chatOptions.invalidate(target.slug, target.connectionId)
+                    error.hasUncertainResponse() && !error.connectionFailed() ->
+                        invalidatePicker(target, result)
+                }
                 throw error
             }
             if (!authorized()) return@runAction

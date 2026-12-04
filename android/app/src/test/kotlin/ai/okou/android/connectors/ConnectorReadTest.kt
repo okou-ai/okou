@@ -29,6 +29,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -289,6 +290,50 @@ class ConnectorReadTest {
             )
             assertEquals(listOf(CONNECTOR_CALENDAR_SECONDARY), detail.accounts.data?.map { it.id })
             assertEquals(setOf(CONNECTOR_CALENDAR_SECONDARY), detail.policies.data?.keys)
+        }
+    }
+
+    @Test
+    fun openingAccountsWaitsForAnInvalidatedOverview() = runBlocking {
+        ConnectorApiFixture().use { fixture ->
+            val options = ChatConnectorOptions(fixture.service, this, { true }, TestTimeSource()) {}
+            val slug = CONNECTOR_CALENDAR
+            val accountRead = "/api/connector-accounts/connections" to slug
+            options.openCalendar()
+            options.awaitCalendar { it.policies.confirmedAt != null }
+            val initialReads = fixture.chatConnectorReads.count { it == accountRead }
+            val overviewStarted = CountDownLatch(1)
+            val reply = CountDownLatch(1)
+            fixture.overviewReplyStarted = overviewStarted
+            fixture.overviewReplyGate = reply
+            fixture.accountsReplyGate = reply
+            try {
+                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                options.invalidate(slug, CONNECTOR_CALENDAR_PRIMARY)
+                options.showOverview(opening = false)
+                withContext(Dispatchers.IO) {
+                    assertTrue(overviewStarted.await(10, TimeUnit.SECONDS))
+                }
+                options.showAccounts(slug, opening = true)
+                yield()
+                assertNull(options.state.value.details[slug]?.accounts?.startedAt)
+                assertEquals(initialReads, fixture.chatConnectorReads.count { it == accountRead })
+
+                reply.countDown()
+                withTimeout(10.seconds) { options.state.first { it.overview.confirmedAt != null } }
+                options.showAccounts(slug, opening = false)
+                val updated = options.awaitCalendar { it.accounts.data != null }
+                assertEquals(
+                    listOf(CONNECTOR_CALENDAR_SECONDARY),
+                    updated.accounts.data?.map { it.id },
+                )
+                assertEquals(
+                    initialReads + 1,
+                    fixture.chatConnectorReads.count { it == accountRead },
+                )
+            } finally {
+                reply.countDown()
+            }
         }
     }
 
