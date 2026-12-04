@@ -54,11 +54,9 @@ function redactAuthorizationUrl(value: string): string {
         : pathname === INTEGRATION_SETTINGS_PATHS.telegram ||
             pathname === "/telegram/connect"
           ? ["sig", "ts", "tgUser", "tgUserName", "tgDisplayName"]
-          : pathname === "/gift"
-            ? ["redeemCode"]
-            : [];
+          : [];
   let changed = false;
-  for (const key of [...keys, "prefill"]) {
+  for (const key of [...keys, "prefill", "redeemCode"]) {
     if (url.searchParams.has(key)) {
       url.searchParams.set(key, "[redacted]");
       changed = true;
@@ -81,12 +79,9 @@ function redactRedirectParams(params: URLSearchParams): URLSearchParams {
 /** Diagnostic copies only. Never use this to construct browser navigation. */
 export function redactProofUrl(value: string): string {
   const direct = redactAuthorizationUrl(value);
-  if (direct !== value) {
-    return direct;
-  }
-  const url = parseUrl(value);
+  const url = parseUrl(direct);
   if (!url || !/^\/sign-(?:in|up)(?:\/|$)/u.test(url.pathname)) {
-    return value;
+    return direct;
   }
   const search = redactRedirectParams(url.searchParams);
   let changed = search.toString() !== url.searchParams.toString();
@@ -103,5 +98,5 @@ export function redactProofUrl(value: string): string {
       changed = true;
     }
   }
-  return changed ? diagnosticUrl(url, value) : value;
+  return changed ? diagnosticUrl(url, value) : direct;
 }

@@ -12,7 +12,6 @@ import { purchaseToolCredits } from "./helpers/public-tool-actor";
 import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { getStartedRoutes } from "../get-started";
 import { billingAutoRechargeRoutes } from "../billing-auto-recharge";
-import { billingRedeemRoutes } from "../billing-redeem";
 import { randomUUID } from "node:crypto";
 import { createFixtureOperationOwner } from "./helpers/fixture-operation-owner";
 
@@ -20,7 +19,6 @@ import {
   billingStatusContract,
   billingUsagePackManagementContract,
   billingAutoRechargeContract,
-  billingRedeemContract,
   billingUsagePackCheckoutContract,
   billingUsagePackCreditsContract,
   type UsagePackCreditsResponse,
@@ -1999,36 +1997,16 @@ describe("usage pack subscription Stripe lifecycle", () => {
         ZERO100: { priceId: "price_one_time", couponId: "coupon_one_time" },
       }),
     );
-    const sessionId = `cs_campaign_${randomUUID()}`;
-    context.mocks.stripe.checkout.sessions.create.mockResolvedValueOnce({
-      id: sessionId,
-      url: `https://checkout.stripe.test/${sessionId}`,
-    });
-    routeMocks.clerk.session(fixture.userId, fixture.orgId, "org:admin");
-    await accept(
-      setupApp({ context, routes: billingRedeemRoutes })(
-        billingRedeemContract,
-      ).create({
-        headers: { authorization: "Bearer clerk-session" },
-        params: { campaign: "ZERO100" },
-        body: {
-          successUrl: `${new URL(env("APP_URL")).origin}/billing`,
-          cancelUrl: `${new URL(env("APP_URL")).origin}/billing`,
-        },
-      }),
-      [200],
-    );
-    const input =
-      context.mocks.stripe.checkout.sessions.create.mock.calls.at(-1)?.[0];
-    if (!input || typeof input !== "object" || !("metadata" in input)) {
-      throw new Error("Expected actual campaign checkout metadata");
-    }
     await postStripeEvent(
       stripeEvent("checkout.session.completed", {
-        id: sessionId,
+        id: `cs_campaign_${randomUUID()}`,
         customer: fixture.customerId,
         payment_status: "paid",
-        metadata: input.metadata,
+        metadata: {
+          purpose: "one_time_purchase",
+          orgId: fixture.orgId,
+          campaignKey: "ZERO100",
+        },
       }),
       200,
     );

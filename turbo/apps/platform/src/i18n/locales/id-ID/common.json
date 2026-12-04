@@ -4494,48 +4494,6 @@
       "stepThree": "Pastikan namanya {{assistantName}} lalu ketuk Tambahkan.",
       "stepTwo": "Pilih Tambahkan ke Layar Utama.",
       "title": "Instal {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Kembali ke {{brandName}}",
-        "redeem": "Tukarkan kredit"
-      },
-      "documentTitle": "Klaim kredit Anda",
-      "organizationFallback": "organisasi Anda",
-      "states": {
-        "adminRequired": {
-          "body": "Hanya admin organisasi yang dapat menukarkan kredit kampanye untuk {{orgName}}. Minta admin di organisasi Anda untuk membuka tautan ini.",
-          "title": "Diperlukan akses admin"
-        },
-        "alreadyGranted": {
-          "body": "Kredit Anda sudah ada di akun {{orgName}}. Kembali ke aplikasi untuk mulai menggunakannya.",
-          "title": "Anda sudah menukarkan penawaran ini"
-        },
-        "billingUnavailable": {
-          "body": "Sistem pembayaran kami sedang tidak tersedia saat ini.",
-          "title": "Penagihan sementara tidak tersedia"
-        },
-        "broken": {
-          "body": "Kami tidak dapat menyelesaikan penukaran Anda. Silakan hubungi dukungan.",
-          "title": "Terjadi kesalahan"
-        },
-        "campaignUnavailable": {
-          "body": "Kode promo mungkin sudah kedaluwarsa, mencapai batas penukaran, atau telah dihapus. Jika Anda yakin ini kesalahan, hubungi dukungan.",
-          "title": "Penawaran ini tidak tersedia"
-        },
-        "paymentSuccessful": {
-          "body": "Kredit Anda sedang menuju ke {{orgName}}. Buka dasbor untuk melihat saldo baru Anda.",
-          "title": "Pembayaran berhasil"
-        },
-        "processing": {
-          "body": "Kredit Anda sedang diterapkan ke {{orgName}}. Biasanya proses ini hanya membutuhkan beberapa detik.",
-          "title": "Pembayaran diterima"
-        },
-        "ready": {
-          "body": "Selesaikan checkout untuk menambahkan kredit ini ke saldo {{orgName}}.",
-          "title": "Klaim kredit Anda"
-        }
-      }
     }
   },
   "markdown": {

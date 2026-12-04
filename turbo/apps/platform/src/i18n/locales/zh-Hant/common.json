@@ -4494,48 +4494,6 @@
       "stepThree": "確認名稱是 {{assistantName}}，然後點按「新增」。",
       "stepTwo": "選擇「新增到主螢幕」。",
       "title": "安裝 {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "返回 {{brandName}}",
-        "redeem": "兌換積分"
-      },
-      "documentTitle": "領取你的積分",
-      "organizationFallback": "你的組織",
-      "states": {
-        "adminRequired": {
-          "body": "只有組織管理員可以為{{orgName}}兌換活動積分。請讓組織裡的管理員開啟這個連結。",
-          "title": "需要管理員權限"
-        },
-        "alreadyGranted": {
-          "body": "積分已經在{{orgName}}的帳戶裡了，回到應用就能開始使用。",
-          "title": "你已經兌換過這個優惠"
-        },
-        "billingUnavailable": {
-          "body": "支付系統暫時不可用。",
-          "title": "帳單服務暫時不可用"
-        },
-        "broken": {
-          "body": "兌換沒有完成。請聯絡客服。",
-          "title": "出了點問題"
-        },
-        "campaignUnavailable": {
-          "body": "這個優惠碼可能已過期、達到兌換上限，或已被下線。如果你認為這是誤判，請聯絡客服。",
-          "title": "該優惠不可用"
-        },
-        "paymentSuccessful": {
-          "body": "積分正在發放到{{orgName}}。開啟儀表板即可檢視新的餘額。",
-          "title": "支付成功"
-        },
-        "processing": {
-          "body": "正在將額度套用至 {{orgName}}，通常只需幾秒鐘。",
-          "title": "已收到付款"
-        },
-        "ready": {
-          "body": "完成結賬，即可把這些積分加入{{orgName}}的餘額。",
-          "title": "領取你的積分"
-        }
-      }
     }
   },
   "markdown": {

@@ -131,8 +131,6 @@ export const clientContractImportManifest = [
       "billingFeedbackRewardContract",
       "billingInvoicesContract",
       "billingPortalContract",
-      "billingRedeemCodeContract",
-      "billingRedeemContract",
       "billingRestoreContract",
       "billingStatusContract",
       "billingUsagePackCatalogContract",

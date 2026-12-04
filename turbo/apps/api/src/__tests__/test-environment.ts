@@ -59,7 +59,6 @@ export const apiTestEnvironment = {
   OKOU_PRICE_USAGE_PACK_200: "price_test_usage_pack_200",
   OKOU_PRICE_USAGE_PACK_PLAN_PRO: "price_test_usage_pack_plan_pro",
   OKOU_PRICE_USAGE_PACK_PLAN_TEAM: "price_test_usage_pack_plan_team",
-  ATOM_URL: "https://atom.example.test",
   OKOU_MACHINE_SECRET_KEY: "msk_test_dummy_for_unit_tests",
   ABLY_API_KEY: "test-ably-key",
   VERCEL_INTEGRATION_SLUG: "okou-test-integration",

@@ -1286,15 +1286,15 @@ Choose the existing layout that owns the page structure. Route setup selects
 `pageLayout$`; the Router's `LayoutHost` supplies `SidebarLayout` or
 `StandaloneLayout`, and the page supplies the content inside it.
 
-| Component                                         | Use it for                                                                                               | Placement                                    |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `SidebarLayout`                                   | Workspace pages with navigation and a workspace pane                                                     | Selected by the router's `sidebar` layout    |
-| `StandaloneLayout`                                | Independent flows with shared theme and dialogs, such as authorization, browser sessions, and redemption | Selected by the router's `standalone` layout |
-| `OnboardingShell`                                 | Step-based onboarding with progress, account controls, and an optional footer                            | The onboarding page's outer layout           |
-| `PageShell` in `okou-page/connect-page-shell.tsx` | Connector sign-in, authorization, and status content in a centered card                                  | The connection page's outer layout           |
-| `DirectedCardShell`                               | Connector-specific title, icon, description, and actions in a centered handoff card                      | Content inside `StandaloneLayout`            |
-| `DetailPageShell`                                 | A detail page's flex and scroll container                                                                | Content inside an existing workspace layout  |
-| `PageScrollArea`                                  | The scroll region below a workspace page header that stays in place                                      | Content inside an existing workspace layout  |
+| Component                                         | Use it for                                                                                  | Placement                                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `SidebarLayout`                                   | Workspace pages with navigation and a workspace pane                                        | Selected by the router's `sidebar` layout    |
+| `StandaloneLayout`                                | Independent flows with shared theme and dialogs, such as authorization and browser sessions | Selected by the router's `standalone` layout |
+| `OnboardingShell`                                 | Step-based onboarding with progress, account controls, and an optional footer               | The onboarding page's outer layout           |
+| `PageShell` in `okou-page/connect-page-shell.tsx` | Connector sign-in, authorization, and status content in a centered card                     | The connection page's outer layout           |
+| `DirectedCardShell`                               | Connector-specific title, icon, description, and actions in a centered handoff card         | Content inside `StandaloneLayout`            |
+| `DetailPageShell`                                 | A detail page's flex and scroll container                                                   | Content inside an existing workspace layout  |
+| `PageScrollArea`                                  | The scroll region below a workspace page header that stays in place                         | Content inside an existing workspace layout  |
 
 Pages rendered inside a shared layout reuse that layout's outer container.
 Independent pages that already own their structure, such as `ExportPage`, keep

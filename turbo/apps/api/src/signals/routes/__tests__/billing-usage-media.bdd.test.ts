@@ -4,7 +4,7 @@ import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 //   pricing. Full provider matrices still stay out of this BDD slice.
 // - Billing settlement needs Stripe webhooks or checkout completion that grants
 //   entitlements. This file asserts the route-visible checkout, portal, invoice,
-//   campaign redemption, status, and usage surfaces without direct database fixtures.
+//   status, and usage surfaces without direct database fixtures.
 // - Banking success needs a current Okou run, banking connection, account grant,
 //   and provider account state. This file covers the public credential gate and
 //   records the success-chain gap instead of seeding banking tables.
@@ -75,7 +75,7 @@ function checkoutUrls() {
 }
 
 describe("BILL-01: billing status and Stripe-backed actions through public API", () => {
-  it("chains status, checkout, portal, invoices, campaigns, and admin errors without hidden DB state", async () => {
+  it("chains status, checkout, portal, invoices, and admin errors without hidden DB state", async () => {
     const { api, admin, member } = testActors();
     await completeVisibleOnboarding(admin);
 
@@ -117,19 +117,13 @@ describe("BILL-01: billing status and Stripe-backed actions through public API",
     const stripeIdSuffix = admin.userId.replaceAll("-", "");
     const stripeCustomerId = `cus_${stripeIdSuffix}`;
     const subscriptionSessionId = `cs_sub_${stripeIdSuffix}`;
-    const campaignSessionId = `cs_campaign_${stripeIdSuffix}`;
     context.mocks.stripe.customers.create.mockResolvedValue({
       id: stripeCustomerId,
     });
-    context.mocks.stripe.checkout.sessions.create
-      .mockResolvedValueOnce({
-        id: `cs_credit_${stripeIdSuffix}`,
-        url: "https://checkout.stripe.test/credits",
-      })
-      .mockResolvedValueOnce({
-        id: campaignSessionId,
-        url: "https://checkout.stripe.test/campaign",
-      });
+    context.mocks.stripe.checkout.sessions.create.mockResolvedValueOnce({
+      id: `cs_credit_${stripeIdSuffix}`,
+      url: "https://checkout.stripe.test/credits",
+    });
 
     context.mocks.stripe.billingPortal.configurations.list.mockResolvedValue({
       data: [RESTRICTED_PORTAL_CONFIGURATION],
@@ -235,27 +229,6 @@ describe("BILL-01: billing status and Stripe-backed actions through public API",
     );
     expectApiError(restore.body);
     expect(restore.body.error.message).toBe("Org has no active subscription");
-
-    const missingCampaign = await api.redeemCampaign(
-      admin,
-      "UNKNOWN",
-      checkoutUrls(),
-    );
-    expect(missingCampaign.body).toStrictEqual({
-      status: "error",
-      reason: "campaign_misconfigured",
-    });
-
-    api.configureCampaign();
-    const readyCampaign = await api.redeemCampaign(
-      admin,
-      "ZERO100",
-      checkoutUrls(),
-    );
-    expect(readyCampaign.body).toStrictEqual({
-      status: "ready",
-      checkoutUrl: "https://checkout.stripe.test/campaign",
-    });
 
     const finalStatus = await api.readBillingStatus(admin);
     expect(finalStatus.credits).toBe(0);

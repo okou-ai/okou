@@ -25,10 +25,7 @@ import { pageVersion$ } from "../page-signal.ts";
 import { updatePage$ } from "../react-router.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { searchParams$ } from "../route.ts";
-import {
-  completeOnboarding$,
-  redeemOnboardingCode$,
-} from "./onboarding-actions.ts";
+import { completeOnboarding$ } from "./onboarding-actions.ts";
 import { claimSourcesFirstStartEvent$ } from "./onboarding-sources-first-state.ts";
 
 interface ReviewOrigin {
@@ -70,11 +67,8 @@ function createReviewControls() {
       const status = await get(onboardingStatus$);
       signal.throwIfAborted();
       checkOwner();
-      const code = status.isAdmin ? get(searchParams$).get("redeemCode") : null;
       if (status.needsOnboarding) {
-        await set(completeOnboarding$, code, signal);
-      } else if (code) {
-        await set(redeemOnboardingCode$, code, signal);
+        await set(completeOnboarding$, signal);
       }
       signal.throwIfAborted();
       checkOwner();

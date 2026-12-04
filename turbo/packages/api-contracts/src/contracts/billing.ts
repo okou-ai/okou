@@ -160,47 +160,9 @@ const checkoutCompleteResponseSchema = object({
   completed: boolean(),
 });
 
-export const giftReceiptSchema = object({
-  planId: zEnum(["pro", "team"]).nullable(),
-  creditAmount: number().int().positive(),
-  subscriptionDurationMonths: number().int().positive().optional(),
-  subscriptionDurationDays: number().int().positive().optional(),
-}).refine((gift) => {
-  return (
-    (gift.subscriptionDurationMonths === undefined) !==
-    (gift.subscriptionDurationDays === undefined)
-  );
-});
-
-const redeemCodeResponseSchema = object({
-  redeemed: boolean(),
-  gift: giftReceiptSchema.optional(),
-});
-
 const portalResponseSchema = object({
   url: string(),
 });
-
-const redeemResponseSchema = discriminatedUnion("status", [
-  object({
-    status: literal("ready"),
-    checkoutUrl: url(),
-  }),
-  object({
-    status: literal("already_granted"),
-  }),
-  object({
-    status: literal("processing"),
-  }),
-  object({
-    status: literal("error"),
-    reason: zEnum([
-      "campaign_misconfigured",
-      "admin_required",
-      "billing_unavailable",
-    ]),
-  }),
-]);
 
 // ---------------------------------------------------------------------------
 // Request schemas
@@ -587,16 +549,6 @@ const autoRechargeUpdateRequestSchema = object({
   },
   { message: "threshold must be less than amount to avoid recharge loops" },
 );
-
-const redeemRequestSchema = object({
-  successUrl: stripeRedirectUrlSchema,
-  cancelUrl: stripeRedirectUrlSchema,
-});
-
-const redeemCodeRequestSchema = object({
-  expectedOrgId: string().min(1).optional(),
-  code: string().trim().min(1),
-});
 
 // ---------------------------------------------------------------------------
 // Contracts
@@ -1253,62 +1205,6 @@ export const billingRestoreContract = c.router({
 
 export type BillingRestoreContract = typeof billingRestoreContract;
 
-/**
- * Contract for POST /api/billing/redeem/:campaign
- *
- * One-time campaign redemption. The handler validates the campaign whitelist,
- * creates (or resumes) a Stripe Checkout session, and returns a discriminated
- * union so a single landing page on the platform can render the appropriate
- * state (ready / already_granted / processing / error).
- */
-export const billingRedeemContract = c.router({
-  create: {
-    method: "POST",
-    path: "/api/billing/redeem/:campaign",
-    pathParams: object({
-      campaign: string(),
-    }),
-    headers: authHeadersSchema,
-    body: redeemRequestSchema,
-    responses: {
-      200: redeemResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      500: apiErrorSchema,
-    },
-    summary: "Redeem a one-time campaign",
-  },
-});
-
-export type BillingRedeemContract = typeof billingRedeemContract;
-
-/**
- * Contract for POST /api/billing/redeem-code
- *
- * Proxies onboarding invite codes to the Atom redeem endpoint. The platform
- * waits for billing status to update through realtime before completing
- * onboarding.
- */
-export const billingRedeemCodeContract = c.router({
-  create: {
-    method: "POST",
-    path: "/api/billing/redeem-code",
-    headers: authHeadersSchema,
-    body: redeemCodeRequestSchema,
-    responses: {
-      200: redeemCodeResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      500: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary: "Redeem a billing gift for the selected workspace",
-  },
-});
-
-export type BillingRedeemCodeContract = typeof billingRedeemCodeContract;
-
 /** Reward eligibility only; survey content and responses belong to PostHog. */
 export const billingFeedbackRewardContract = c.router({
   get: {
@@ -1340,7 +1236,6 @@ export type UsagePackPurchasePreviewResponse = zInfer<
 export type BillingPurchaseConfirmResponse = zInfer<
   typeof billingPurchaseConfirmResponseSchema
 >;
-export type RedeemCodeResponse = zInfer<typeof redeemCodeResponseSchema>;
 export type ConcurrencyCheckoutRequest = zInfer<
   typeof concurrencyCheckoutRequestSchema
 >;
@@ -1364,6 +1259,3 @@ export type BillingInvoicesResponse = zInfer<
 >;
 export type DowngradeResponse = zInfer<typeof downgradeResponseSchema>;
 export type RestoreResponse = zInfer<typeof restoreResponseSchema>;
-export type RedeemRequest = zInfer<typeof redeemRequestSchema>;
-export type RedeemCodeRequest = zInfer<typeof redeemCodeRequestSchema>;
-export type RedeemResponse = zInfer<typeof redeemResponseSchema>;
