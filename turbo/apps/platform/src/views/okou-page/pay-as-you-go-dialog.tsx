@@ -30,9 +30,9 @@ function PayAsYouGoSummary({
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   return (
-    <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-6 gap-y-3">
+    <div className="grid min-w-0 grid-cols-2 items-end gap-6">
       <div className="min-w-0">
-        <p className="break-words text-4xl font-medium tracking-tight tabular-nums text-foreground">
+        <p className="break-words text-3xl font-medium tracking-tight tabular-nums text-foreground">
           {numberFormat.format(credits)}
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -42,7 +42,7 @@ function PayAsYouGoSummary({
         </p>
       </div>
       <div className="min-w-0 text-right">
-        <p className="text-2xl font-medium tracking-tight tabular-nums text-foreground">
+        <p className="break-words text-3xl font-medium tracking-tight tabular-nums text-foreground">
           {amount}
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -96,32 +96,34 @@ function PayAsYouGoProOption({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="-mx-6 -mb-6 grid min-w-0 gap-1 bg-gray-50 px-6 py-4">
-      <p className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.chat.billing.payAsYouGo.proTitle;
-        })}
-      </p>
+    <div className="grid min-w-0 gap-1 border-t border-t-gray-400 pt-4">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <p className="text-sm font-medium text-foreground">
+          {t(($) => {
+            return $.chat.billing.payAsYouGo.proTitle;
+          })}
+        </p>
+        <DialogClose
+          render={
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto min-h-8 max-w-full justify-start whitespace-normal px-0 py-1 text-left"
+            />
+          }
+          onClick={onComparePlans}
+        >
+          {t(($) => {
+            return $.chat.billing.comparePlans;
+          })}
+          <ArrowRight aria-hidden="true" />
+        </DialogClose>
+      </div>
       <p className="text-sm text-muted-foreground">
         {t(($) => {
           return $.chat.billing.payAsYouGo.proHint;
         })}
       </p>
-      <DialogClose
-        render={
-          <Button
-            type="button"
-            variant="link"
-            className="mt-1 h-auto min-h-8 justify-self-start whitespace-normal px-0 py-1 text-left"
-          />
-        }
-        onClick={onComparePlans}
-      >
-        {t(($) => {
-          return $.chat.billing.comparePlans;
-        })}
-        <ArrowRight aria-hidden="true" />
-      </DialogClose>
     </div>
   );
 }
@@ -144,7 +146,7 @@ export function PayAsYouGoDialog({
   return (
     <Dialog>
       <DialogTrigger render={trigger} />
-      <DialogContent smMaxWidth={420} contentClassName="gap-6">
+      <DialogContent smMaxWidth={420} contentClassName="gap-5">
         <DialogHeader className="min-w-0 gap-0 pr-8 text-left">
           <DialogTitle className="break-words leading-tight">
             {t(($) => {
