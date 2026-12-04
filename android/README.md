@@ -787,14 +787,11 @@ Foreground/manual opening refreshes a clean editor; automatic live draft events
 remain later work. Sending and clearing a saved draft are separate operations;
 uncertain submissions retain their original identities in memory.
 
-Chat options lets users choose built-in connector accounts. Format 4 stores
-explicit account choices with the workspace draft shared by the ordinary and
-Project new-chat entry points. The first input carries those choices in memory
-until the client confirms them on the created chat. A rejected chat creation
-retains the original choices so they can be restored with the draft. A rejected
-connector choice leaves the unsent input and its identities available for
-correction in the current process. Existing chats save exact account overrides
-through the canonical chat API and display confirmed values.
+Chat options shows the same connector account access policies as the connector
+directory. Each policy applies to the signed-in member across all chats and
+drafts in the active workspace. The picker reuses its overview, accounts and
+policies for ten minutes across composer visits. Sending a message uses
+confirmed access and remains available while a policy is saving.
 
 A sent text draft appears in the conversation immediately using its frozen input
 ID. The first send opens the timeline with its allocated thread ID while creation

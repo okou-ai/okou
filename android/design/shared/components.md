@@ -214,8 +214,8 @@ outline, default indicator motion, arrow navigation, and accessibility state.
 
 ## Switches and single choices
 
-Use Material 3 `Switch` for settings, chat options, connector defaults,
-and model fast mode, with one row-owned `toggleable` action and role.
+Use Material 3 `Switch` for settings and model fast mode, with one row-owned
+`toggleable` action and role.
 Use the component defaults for interaction and animation. Its reference
 track is 52 × 32dp with 16dp corners. Off thumb is 16dp with 8dp end
 inset and on thumb is 24dp with 4dp inset. During an enabled press the

@@ -219,8 +219,7 @@ internal fun ChatConnectorOptionsButton(
     val showingOverview = page == ComposerOptionsPage.Connectors
     val showingAccounts = page == ComposerOptionsPage.ConnectorAccounts
     val showingConnectors = showingOverview || showingAccounts
-    val state =
-        options?.state?.collectAsStateWithLifecycle()?.value?.takeIf { it.target == target.key }
+    val state = options?.state?.collectAsStateWithLifecycle()?.value
     SideEffect {
         readAnnouncements.retain(
             listOfNotNull(state?.overview?.failureRound) +
@@ -255,32 +254,29 @@ internal fun ChatConnectorOptionsButton(
         key(page, slug.takeIf { showingAccounts }) {
             rememberConnectorReadFeedback(readNotice, readAnnouncements)
         }
-    val save = state?.policySave
+    val save =
+        state?.policySave?.takeIf {
+            it.saving || showingAccounts && it.composerKey == target.key && it.slug == slug
+        }
     val saving = save?.saving == true
-    var openingOverview by remember(options, target) { mutableStateOf(false) }
-    var openingAccounts by remember(options, target) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(options, target, showingConnectors, saving, state?.revision, lifecycle) {
-        if (showingConnectors && !saving && options != null && state != null)
+    LaunchedEffect(options, showingConnectors, state?.revision, lifecycle) {
+        if (showingConnectors && options != null)
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                options.showOverview(target, openingOverview)
-                openingOverview = false
+                options.showOverview(opening = false)
             }
     }
     LaunchedEffect(
         options,
-        target,
         showingAccounts,
-        saving,
         summary,
         overviewConfirmed,
         state?.revision,
         lifecycle,
     ) {
-        if (showingAccounts && !saving && options != null && summary != null && overviewConfirmed)
+        if (showingAccounts && options != null && summary != null && overviewConfirmed)
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                options.showAccounts(target, summary.entry.slug, openingAccounts)
-                openingAccounts = false
+                options.showAccounts(summary.entry.slug, opening = false)
             }
     }
 
@@ -291,8 +287,7 @@ internal fun ChatConnectorOptionsButton(
     }
 
     fun back() {
-        if (saving) return
-        options?.dismissFailure(target)
+        options?.dismissFailure()
         when (page) {
             ComposerOptionsPage.ConnectorAccounts -> returnToConnectorOverview()
             ComposerOptionsPage.Connectors,
@@ -470,10 +465,9 @@ internal fun ChatConnectorOptionsButton(
             title,
             dismiss = {
                 // Material has already hidden the sheet. Start a fresh one for the parent page.
-                if (showingConnectors && !saving) sheetGeneration++
+                if (showingConnectors) sheetGeneration++
                 back()
             },
-            dismissible = !saving,
             expandInShortWindow = true,
             back = if (showingConnectors || isShortWindowHeight()) ::back else null,
             actions = footer,
@@ -575,7 +569,8 @@ internal fun ChatConnectorOptionsButton(
                         ConnectorOptionRow(
                             stringResource(R.string.connector_title),
                             onClick = {
-                                openingOverview = true
+                                options?.dismissFailure()
+                                options?.showOverview(opening = true)
                                 presentation =
                                     presentation.copy(
                                         page = ComposerOptionsPage.Connectors,
@@ -630,8 +625,8 @@ internal fun ChatConnectorOptionsButton(
                                         selected = false,
                                         containerColor = Color.Transparent,
                                         open = {
-                                            options.dismissFailure(target)
-                                            openingAccounts = true
+                                            options.dismissFailure()
+                                            options.showAccounts(entry.slug, opening = true)
                                             presentation =
                                                 presentation.copy(
                                                     page = ComposerOptionsPage.ConnectorAccounts,
@@ -643,7 +638,6 @@ internal fun ChatConnectorOptionsButton(
                                                     Modifier.focusRequester(serviceFocus)
                                                 else Modifier)
                                                 .testTag("chat-connector-service-${entry.slug}"),
-                                        enabled = !saving,
                                     )
                                 }
                             }
