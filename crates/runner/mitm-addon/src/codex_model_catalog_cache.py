@@ -675,7 +675,7 @@ def _reject_encoded_response(
     state: _FlowState,
 ) -> None:
     _bypass_response(flow, state, "response_encoding")
-    response_streaming.reject_uninspectable_response(flow)
+    response_streaming.replace_with_empty_bad_gateway(flow)
 
 
 def handle_response_headers(flow: http.HTTPFlow) -> bool:
