@@ -88,7 +88,7 @@ export function legacyPlanSubscriptionEntitlementPublication(
     )}::jsonb
     ELSE ${sql.param(values.sourceMetadata, orgPlanEntitlements.sourceMetadata)}::jsonb END`,
   };
-  // The installed INSERT SELECT builder requires all 27 columns in schema order.
+  // The installed INSERT SELECT builder requires all columns in schema order.
   // Keep current schema defaults on insert and exclude them from conflict SET.
   return {
     values: projected,
@@ -105,6 +105,7 @@ export function legacyPlanSubscriptionEntitlementPublication(
     ${sql.param(values.autoRechargeAllowed, orgPlanEntitlements.autoRechargeAllowed)},
     ${sql.param(values.restrictedBuiltInModels, orgPlanEntitlements.restrictedBuiltInModels)},
     ${sql.param(values.workflowWebhookTriggerAllowed, orgPlanEntitlements.workflowWebhookTriggerAllowed)},
+    ${sql.param(values.memberInvitationLifetimeLimit, orgPlanEntitlements.memberInvitationLifetimeLimit)},
     ${sql.param(values.audioLifetimeLimit, orgPlanEntitlements.audioLifetimeLimit)},
     ${sql.param(values.audioDailyRateLimit, orgPlanEntitlements.audioDailyRateLimit)},
     ${sql.param(values.audioDailyDurationSeconds, orgPlanEntitlements.audioDailyDurationSeconds)},

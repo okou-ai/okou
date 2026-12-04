@@ -201,10 +201,10 @@ export const getStartedQuests$ = computed(
     const hasInviteQuest = mappedQuests.some((quest) => {
       return quest.key === "invite";
     });
-    const canInviteMembers = hasInviteQuest
-      ? (await get(orgPlanCapabilities$)).canInviteMembers
+    const canEarnInviteBonus = hasInviteQuest
+      ? (await get(orgPlanCapabilities$)).canEarnInviteBonus
       : true;
-    const quests = canInviteMembers
+    const quests = canEarnInviteBonus
       ? mappedQuests
       : mappedQuests.filter((quest) => {
           return quest.key !== "invite";

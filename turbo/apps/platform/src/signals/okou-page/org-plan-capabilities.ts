@@ -7,7 +7,7 @@ export interface OrgPlanCapabilities {
   readonly status: "active" | "suspended";
   readonly canBuyConcurrency: boolean;
   readonly canBuyCredits: boolean;
-  readonly canInviteMembers: boolean;
+  readonly canEarnInviteBonus: boolean;
   readonly showUsagePack: boolean;
   readonly autoRechargeAllowed: boolean;
   readonly restrictedBuiltInModels: boolean;
@@ -20,7 +20,7 @@ export function orgPlanCapabilitiesFromBilling(
   return {
     canBuyConcurrency: billing.canBuyConcurrency,
     canBuyCredits: billing.canBuyCredits,
-    canInviteMembers: billing.tier !== "limited-free-1",
+    canEarnInviteBonus: billing.tier !== "limited-free-1",
     showUsagePack: billing.showUsagePack,
     status: billing.status,
     autoRechargeAllowed: billing.autoRechargeAllowed,
