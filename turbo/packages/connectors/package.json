@@ -88,6 +88,10 @@
       "import": "./src/auth-providers/connector-auth.ts",
       "types": "./src/auth-providers/connector-auth.ts"
     },
+    "./auth-providers/vercel": {
+      "import": "./src/auth-providers/connectors/vercel/oauth.ts",
+      "types": "./src/auth-providers/connectors/vercel/oauth.ts"
+    },
     "./auth-providers/model-provider-auth": {
       "import": "./src/auth-providers/model-provider-auth.ts",
       "types": "./src/auth-providers/model-provider-auth.ts"
