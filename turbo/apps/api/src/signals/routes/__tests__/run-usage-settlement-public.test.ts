@@ -175,7 +175,13 @@ test(
           breakdown: [
             expect.objectContaining({
               kind: "model",
-              providers: [{ provider: "@preset/okou-1-0", credits: 10 }],
+              providers: [
+                {
+                  provider: "@preset/okou-1-0",
+                  displayName: "Auto",
+                  credits: 10,
+                },
+              ],
               credits: 10,
             }),
           ],
@@ -340,7 +346,13 @@ test(
       expect.objectContaining({
         kind: "model",
         credits: 10,
-        providers: [{ provider: "@preset/okou-1-0", credits: 10 }],
+        providers: [
+          {
+            provider: "@preset/okou-1-0",
+            displayName: "Auto",
+            credits: 10,
+          },
+        ],
       }),
     ];
 
