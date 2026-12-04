@@ -20,7 +20,7 @@ import type { UserLocale } from "@okouai/api-contracts/contracts/user-preference
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { command, computed } from "ccstate";
-import { and, eq, inArray, lt } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { literal, object } from "zod";
 
 import { optionalEnv } from "../../lib/env";
@@ -39,7 +39,11 @@ import {
   enqueueBackgroundJob$,
   transitionBackgroundJob$,
 } from "./background-job-command.service";
-import type { ClaimedBackgroundJob } from "./background-job.service";
+import {
+  BACKGROUND_JOB_LEASE_MS,
+  backgroundJobDatabaseNow,
+  type ClaimedBackgroundJob,
+} from "./background-job.service";
 import {
   loadBuiltinConnectorCredentialConnection$,
   loadBuiltinConnectorCredentialValues$,
@@ -67,8 +71,6 @@ const L = logger("onboarding-recommendation.service");
 const JOB_KIND = "onboarding-recommendation";
 const JOB_HANDLER_VERSION = 1;
 const JOB_ATTEMPT_TIMEOUT_MS = 45_000;
-const JOB_RETRY_DELAY_MS = 3000;
-const MAX_JOB_FAILURES = 2;
 const TERMINAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const GENERATION_MODEL = VERTEX_TEXT_MODEL;
 const ACCESS_TOKEN_REFRESH_BUFFER_MS = 60_000;
@@ -742,34 +744,16 @@ const settleJobAttempt$ = command(
         ? attempt.error.message
         : "Onboarding recommendation attempt failed";
     const persistenceSignal = AbortSignal.timeout(5000);
-    if (
-      attempt.error instanceof OnboardingGenerationAttemptedError ||
-      job.failureCount + 1 >= MAX_JOB_FAILURES
-    ) {
-      await set(
-        transitionBackgroundJob$,
-        job,
-        { kind: "fail", error: errorMessage },
-        persistenceSignal,
-      );
-      signal.throwIfAborted();
-      persistenceSignal.throwIfAborted();
-      await publishOnboardingRecommendationChangedSafely(job.userId);
-      signal.throwIfAborted();
-      return;
-    }
     await set(
       transitionBackgroundJob$,
       job,
-      {
-        kind: "retry",
-        error: errorMessage,
-        availableAt: new Date(nowDate().getTime() + JOB_RETRY_DELAY_MS),
-      },
+      { kind: "fail", error: errorMessage },
       persistenceSignal,
     );
     signal.throwIfAborted();
     persistenceSignal.throwIfAborted();
+    await publishOnboardingRecommendationChangedSafely(job.userId);
+    signal.throwIfAborted();
   },
 );
 
@@ -815,6 +799,11 @@ export function onboardingRecommendationStatus(args: {
           id: backgroundJobs.id,
           status: backgroundJobs.status,
           checkpoint: backgroundJobs.checkpoint,
+          createdAt: backgroundJobs.createdAt,
+          leaseExpiresAt: backgroundJobs.leaseExpiresAt,
+          databaseNow: sql`${backgroundJobDatabaseNow}`.mapWith(
+            backgroundJobs.createdAt,
+          ),
         })
         .from(backgroundJobs)
         .where(
@@ -843,7 +832,14 @@ export function onboardingRecommendationStatus(args: {
           recommendation: checkpoint.data.recommendation,
         };
       }
-      if (job.status === "failed") {
+      const expired =
+        (job.status === "running" &&
+          job.leaseExpiresAt !== null &&
+          job.leaseExpiresAt.getTime() <= job.databaseNow.getTime()) ||
+        (job.status === "pending" &&
+          job.createdAt.getTime() + BACKGROUND_JOB_LEASE_MS <=
+            job.databaseNow.getTime());
+      if (job.status === "failed" || expired) {
         return { jobId: job.id, status: "failed" };
       }
       return {
@@ -854,7 +850,7 @@ export function onboardingRecommendationStatus(args: {
   );
 }
 
-/** Request waitUntil reduces latency; cron is the durable recovery path. */
+/** Executed directly from POST waitUntil; failed or expired jobs fall back to preset prompts. */
 export const executeOnboardingRecommendationWork$ = command(
   async (
     { set },

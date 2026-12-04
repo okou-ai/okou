@@ -1,7 +1,7 @@
 import {
   chatThreadDraftArtifactTransforms,
   threadComposerDraftArtifactTransforms,
-} from "@okouai/api-contracts/client-transforms/artifact-mentions";
+} from "@okouai/api-contracts/client-transforms/artifact-mention-drafts";
 import { computed } from "ccstate";
 import { chatThreadDraftContract } from "@okouai/api-contracts/contracts/chat-threads";
 

@@ -1,3 +1,4 @@
+import { taskProgress } from "./helpers/get-started-progress";
 import { randomUUID } from "node:crypto";
 import { orgInviteContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import { beforeEach, expect, test } from "vitest";
@@ -6,11 +7,12 @@ import { server } from "../../../mocks/server";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
-import { mockNow, now, nowDate } from "../../../lib/time";
+import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { orgInviteRoutes } from "../org-invite";
 import { createBddApi } from "./helpers/api-bdd";
-import { marketingRewardConsumer } from "./helpers/marketing-reward-consumer";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
+
 import { createRouteMocks } from "./helpers/route-test";
 import { createApp } from "../../../app-factory";
 import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
@@ -40,11 +42,13 @@ test("the source-only operator reports durable progress without settling the pub
     sourcePending: expect.any(Number),
     unobservedInvitations: expect.any(Number),
   });
-  expect(
-    fixture.consumer.received.some((event) => {
-      return event.type === "invitation.status-observed";
-    }),
-  ).toBeTruthy();
+  await expect(
+    taskProgress(context, fixture.actor, "invite"),
+  ).resolves.toMatchObject({
+    completedCount: 0,
+    earnedCredits: 0,
+    pendingCount: 1,
+  });
 });
 
 async function invited(
@@ -55,9 +59,9 @@ async function invited(
     | "provider failure"
     | "different organization",
 ) {
-  const consumer = marketingRewardConsumer();
   const actor = bdd.user();
   await bdd.completeOnboarding(actor);
+  await publicPlanLifecycle(context, actor).update("active");
   mocks.clerk.session(actor.userId, actor.orgId);
   const invitationId = `inv_${randomUUID()}`;
   const expiry = new Date(now() + 24 * 3_600_000);
@@ -97,71 +101,5 @@ async function invited(
     [200],
   );
   await flushWaitUntilForTest();
-  const source = consumer.received.find((event) => {
-    return event.type === "invitation.attributed";
-  });
-  if (!source || source.type !== "invitation.attributed") {
-    throw new Error("Expected original public invitation provenance");
-  }
-  return { actor, consumer, source, expiry };
+  return { actor };
 }
-
-test.each(["pending", "accepted", "unavailable"] as const)(
-  "durably publishes minimal %s authority from the real invitation flow without issuing credits",
-  async (status) => {
-    const observedAt = nowDate();
-    mockNow(observedAt);
-    const fixture = await invited(status);
-    const observations = fixture.consumer.received.filter((event) => {
-      return (
-        event.type === "invitation.status-observed" &&
-        event.claimId === fixture.source.claimId
-      );
-    });
-    expect(observations).toHaveLength(1);
-    expect(observations[0]).toMatchObject({
-      version: 6,
-      type: "invitation.status-observed",
-      environment: "development",
-      occurredAt: observedAt.toISOString(),
-      claimCreatedAt: observedAt.toISOString(),
-      orgId: fixture.actor.orgId,
-      userId: fixture.actor.userId,
-      claimId: fixture.source.claimId,
-      sourceKey: fixture.source.sourceKey,
-      invitationId: fixture.source.invitationId,
-      observation:
-        status === "unavailable"
-          ? { kind: "unavailable" }
-          : {
-              kind: "invitation",
-              status,
-              expiresAt: fixture.expiry.toISOString(),
-            },
-    });
-    const serialized = JSON.stringify(observations);
-    for (const value of [
-      "private-invitee@example.com",
-      "private-provider-metadata",
-      "private-invitation-ticket",
-    ]) {
-      expect(serialized).not.toContain(value);
-    }
-  },
-);
-
-test.each(["provider failure", "different organization"] as const)(
-  "retains pending state on %s instead of inventing unavailability",
-  async (failure) => {
-    mockNow(nowDate());
-    const fixture = await invited(failure);
-    expect(
-      fixture.consumer.received.filter((event) => {
-        return (
-          event.type === "invitation.status-observed" &&
-          event.claimId === fixture.source.claimId
-        );
-      }),
-    ).toHaveLength(0);
-  },
-);

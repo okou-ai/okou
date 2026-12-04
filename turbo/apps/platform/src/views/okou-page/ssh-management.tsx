@@ -1,3 +1,4 @@
+import { remoteFormVersion } from "../../signals/remote-form-draft.ts";
 import { requestRemoteLoginSave$ } from "../../signals/remote-login.ts";
 import { sshCloudflareConfigId } from "../../signals/remote-resource-detail.ts";
 import {
@@ -17,8 +18,11 @@ import {
   useLoadable,
   useSet,
 } from "ccstate-react";
-import { RemoteConnectionEditButton } from "./remote-connection-edit-button.tsx";
-import { RemoteFormFooter } from "./remote-form-footer.tsx";
+import { RemoteResourceConnectionMenu } from "./remote-device-connection-actions.tsx";
+import {
+  RemoteFormBackButton,
+  RemoteFormFooter,
+} from "./remote-form-footer.tsx";
 import {
   RemoteLoginPicker,
   RemoteSelectedLogin,
@@ -43,6 +47,7 @@ import {
   mountSshPrivateKey$,
   mountSshForm$,
   sshConnectionModeEditor$,
+  sshEndpointDraftRoute$,
   chooseSshConnectionMode$,
   usesTailscaleNetwork,
 } from "../../signals/ssh.ts";
@@ -1430,8 +1435,10 @@ function SshHostForm({
     submit,
   } = useSshFormSubmission(dialog, saveAction, inline);
   const close = useSet(closeSshDialog$);
+  const dismiss = onCancel ?? close;
   const fieldsDisabled = isSaving || uncertain;
   const mountForm = useSet(mountSshForm$);
+  const draftRoute = useGet(sshEndpointDraftRoute$);
   const { title, description } = useDialogCopy(dialog, inline);
   const hostEditor = dialog.kind === "create" || dialog.kind === "edit";
   return (
@@ -1448,11 +1455,13 @@ function SshHostForm({
         )
       }
       busy={isSaving}
-      onClose={onCancel ?? close}
+      onClose={dismiss}
     >
       <form
         ref={mountForm}
         id="remote-ssh-edit-form"
+        data-draft-version={remoteFormVersion(dialog)}
+        data-draft-route={draftRoute}
         hidden={Boolean(entry)}
         className={
           entry ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col gap-4"
@@ -1504,12 +1513,13 @@ function SshHostForm({
           leading={
             inline && dialog.kind === "create" ? (
               <RemoteSetupNavigation saving={isSaving} />
+            ) : inline &&
+              (dialog.kind === "edit" || dialog.kind === "edit-credential") ? (
+              <RemoteFormBackButton onClick={dismiss} disabled={isSaving} />
             ) : undefined
           }
           separated
-          onCancel={
-            !inline || dialog.kind === "edit" ? (onCancel ?? close) : undefined
-          }
+          onCancel={inline ? undefined : dismiss}
           cancelLabel={t(($) => {
             return $.ssh.cancel;
           })}
@@ -1565,22 +1575,45 @@ function HostKeyIdentity({
   readonly connection: SshConnectionResponse;
 }) {
   const { t } = useTranslation();
+  const open = useSet(openSshDialog$);
+  const signal = useGet(pageSignal$);
+  const { unavailable } = useSshHostDetails(connection);
   return (
-    <p className="break-all text-sm">
-      {connection.learnedHostKey ? (
-        <>
-          {t(($) => {
-            return $.ssh.fingerprint;
+    <div className="grid justify-items-start gap-2">
+      <p className="break-all text-sm">
+        {connection.learnedHostKey ? (
+          <>
+            {t(($) => {
+              return $.ssh.fingerprint;
+            })}
+            : {connection.learnedHostKey.algorithm}{" "}
+            <code>{connection.learnedHostKey.fingerprint}</code>
+          </>
+        ) : (
+          t(($) => {
+            return $.ssh.notLearned;
+          })
+        )}
+      </p>
+      {connection.learnedHostKey && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={unavailable}
+          aria-label={t(($) => {
+            return $.ssh.reset;
           })}
-          : {connection.learnedHostKey.algorithm}{" "}
-          <code>{connection.learnedHostKey.fingerprint}</code>
-        </>
-      ) : (
-        t(($) => {
-          return $.ssh.notLearned;
-        })
+          onClick={() => {
+            detach(open("reset", connection, signal), Reason.DomCallback);
+          }}
+        >
+          {t(($) => {
+            return $.ssh.reset;
+          })}
+          …
+        </Button>
       )}
-    </p>
+    </div>
   );
 }
 
@@ -1621,7 +1654,7 @@ function useSshHostDetails(connection: SshConnectionResponse) {
   const needsRebind =
     "transport" in connection && "needsRebind" in connection.transport;
   const unavailable =
-    configId !== null && configs.state === "hasData" && configs.data === null;
+    configId !== null && (configs.state !== "hasData" || configs.data === null);
   const config =
     configs.state === "hasData"
       ? configs.data?.find((value) => {
@@ -1643,13 +1676,19 @@ function SshHostOverview({
   readonly connection: SshConnectionResponse;
 }) {
   const { t } = useTranslation();
-  const { transport, tailscale, configId, needsRebind, config } =
+  const { transport, tailscale, configId, needsRebind, config, unavailable } =
     useSshHostDetails(connection);
   return (
     <>
       <RemoteConnectionSummary
         connection={connection}
         protocol="ssh"
+        actions={
+          <RemoteResourceConnectionMenu
+            resource={{ kind: "ssh", connection }}
+            disabled={unavailable}
+          />
+        }
         account={connection.username}
         route={
           tailscale ? (
@@ -1697,14 +1736,11 @@ export function SshHostCard({
   readonly connection: SshConnectionResponse;
 }) {
   const { t } = useTranslation();
-  const open = useSet(openSshDialog$);
-  const signal = useGet(pageSignal$);
-  const { unavailable } = useSshHostDetails(connection);
   return (
     <article className="grid gap-4">
       <SshHostOverview connection={connection} />
       <details className="border-t border-divider pt-4">
-        <summary className="cursor-default text-sm text-muted-foreground">
+        <summary className="cursor-default rounded-md text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {t(($) => {
             return $.remoteControlSetup.securityAndPermissions;
           })}
@@ -1717,40 +1753,6 @@ export function SshHostCard({
           />
         </div>
       </details>
-      <div className="flex flex-wrap gap-2">
-        <RemoteConnectionEditButton
-          resource={{ kind: "ssh", connection }}
-          disabled={unavailable}
-        />
-        <Button
-          variant="outline"
-          disabled={unavailable || !connection.learnedHostKey}
-          onClick={() => {
-            return detach(
-              open("reset", connection, signal),
-              Reason.DomCallback,
-            );
-          }}
-        >
-          {t(($) => {
-            return $.ssh.reset;
-          })}
-        </Button>
-        <Button
-          variant="outline"
-          disabled={unavailable}
-          onClick={() => {
-            return detach(
-              open("delete", connection, signal),
-              Reason.DomCallback,
-            );
-          }}
-        >
-          {t(($) => {
-            return $.remoteControlSetup.deleteConnection;
-          })}
-        </Button>
-      </div>
     </article>
   );
 }

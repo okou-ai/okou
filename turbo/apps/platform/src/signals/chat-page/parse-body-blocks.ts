@@ -885,7 +885,7 @@ function createActionBlockFromUrl(
   if (planUpgrade) {
     return {
       type: "plan-upgrade",
-      resourceKey: planUpgrade.href,
+      resourceKey: planUpgrade.presentationRunId ?? planUpgrade.href,
       descriptor: planUpgrade,
     };
   }

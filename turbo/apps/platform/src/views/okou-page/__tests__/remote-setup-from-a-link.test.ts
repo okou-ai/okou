@@ -38,9 +38,9 @@ test("remote-control-guided-setup-004 The device guide walks forward and back to
     return history.back();
   });
   await w.findByText(permissions);
-  click(await findFastControl("button", "Previous", d));
+  click(await findFastControl("button", "Back", d));
   await w.findByText(install);
-  await userEvent.setup({ delay: null }).keyboard("{Escape}");
+  click(await findFastControl("button", "Back", d));
   await waitFor(() => {
     return expect(d).not.toBeInTheDocument();
   });

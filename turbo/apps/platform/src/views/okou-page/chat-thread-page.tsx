@@ -3438,10 +3438,6 @@ function ChatThreadSkeletonOverlay({ thread }: { thread: ChatPanelSignals }) {
 }
 
 function ChatThreadEventsPane({ thread }: { thread: ChatPanelSignals }) {
-  const latestTurnScrollRoom =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ChatLatestTurnScrollRoom
-    ];
   const scrollContainerOnRef = useSet(thread.scrollContainerOnRef$);
   const loadEarlierGroupsAfterScroll = useSet(
     thread.loadEarlierGroupsAfterScroll$,
@@ -3468,7 +3464,6 @@ function ChatThreadEventsPane({ thread }: { thread: ChatPanelSignals }) {
         className={cn(
           "absolute inset-0 focus:outline-none",
           SCROLL_FADE_Y_END,
-          latestTurnScrollRoom && "[container-type:size]",
           standalonePwa && "overscroll-contain",
         )}
       >
@@ -7475,11 +7470,9 @@ function UserMessageTextActions({
 function WorkflowUserMessage({
   event,
   thread,
-  scrollRoomClass,
 }: {
   event: EnrichedChatEvent & ChatInputEvent;
   thread: ChatPanelSignals;
-  scrollRoomClass: string | undefined;
 }) {
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const nameLine =
@@ -7506,7 +7499,7 @@ function WorkflowUserMessage({
       data-role="user"
       data-chat-scroll-anchor-event-id={event.id}
       data-turn-created-at={event.createdAt}
-      className={cn("relative group/user-message", scrollRoomClass)}
+      className="relative group/user-message"
       ref={turnOnRef}
     >
       <ChatConversationLandingHighlight thread={thread} eventId={event.id} />
@@ -7597,22 +7590,6 @@ function OptimisticSpinner({ eventId }: { eventId: string }) {
   );
 }
 
-function useLatestTurnScrollRoomClass(
-  thread: ChatPanelSignals,
-  eventId: string,
-) {
-  const enabled =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ChatLatestTurnScrollRoom
-    ];
-  const latestUserTurnId = useGet(thread.locator.latestUserTurnId$);
-  // Extend scrollable overflow from the prompt without changing the height
-  // of its row or virtual page. The inset matches the transcript's py-4.
-  return enabled && latestUserTurnId === eventId
-    ? "after:pointer-events-none after:absolute after:top-0 after:start-0 after:h-[calc(100cqb-1rem)] after:w-px"
-    : undefined;
-}
-
 function PagedUserMessage({
   event,
   thread,
@@ -7652,7 +7629,6 @@ function PagedUserMessage({
   const nameLine =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
     true;
-  const scrollRoomClass = useLatestTurnScrollRoomClass(thread, event.id);
   // Under `chatReplyNameLine` a selected group is tinted, so sharing drops the
   // empty copy row together with the pull measured against it.
   const collapseForSharing = nameLine && sharingPhase !== "idle";
@@ -7674,13 +7650,7 @@ function PagedUserMessage({
   };
 
   if (isWorkflowUserMessage(event)) {
-    return (
-      <WorkflowUserMessage
-        event={event}
-        thread={thread}
-        scrollRoomClass={scrollRoomClass}
-      />
-    );
+    return <WorkflowUserMessage event={event} thread={thread} />;
   }
 
   const nonContentRenderPart = userMessageAnnotationRenderPart(renderDocument);
@@ -7697,7 +7667,6 @@ function PagedUserMessage({
       data-chat-user-message-stacked={pulled || undefined}
       className={cn(
         "relative group/user-message",
-        scrollRoomClass,
         pulled && CHAT_THREAD_MESSAGE_STACK_PULL_CLASS,
       )}
     >
@@ -7857,11 +7826,13 @@ function PagedAssistantTimeline({
   thread,
   mainActions,
   workHistory = false,
+  artifactLinkHoverCard = false,
 }: {
   items: readonly PagedAssistantTimelineItem[];
   thread: ChatPanelSignals;
   mainActions?: ReactNode;
   workHistory?: boolean;
+  artifactLinkHoverCard?: boolean;
 }) {
   return items.map((item) => {
     if (item.kind === "model-change") {
@@ -7896,6 +7867,7 @@ function PagedAssistantTimeline({
                 items={item.historyItems}
                 thread={thread}
                 workHistory
+                artifactLinkHoverCard={artifactLinkHoverCard}
               />
             </div>
           )}
@@ -7909,7 +7881,11 @@ function PagedAssistantTimeline({
           data-chat-run-work-main
           className={CHAT_THREAD_RESPONSE_STACK_CLASS}
         >
-          <PagedAssistantEventItem event={item.event} thread={thread} />
+          <PagedAssistantEventItem
+            event={item.event}
+            thread={thread}
+            artifactLinkHoverCard={artifactLinkHoverCard}
+          />
           {mainActions}
         </div>
       );
@@ -7920,6 +7896,7 @@ function PagedAssistantTimeline({
         event={item.event}
         thread={thread}
         workHistory={workHistory}
+        artifactLinkHoverCard={artifactLinkHoverCard}
       />
     );
   });
@@ -7932,6 +7909,7 @@ function PagedRunWorkAssistantContent({
   runWorkSection,
   statusRow,
   statusTailEvents,
+  artifactLinkHoverCard = false,
 }: Pick<
   PagedAssistantGroupProps,
   | "group"
@@ -7940,7 +7918,9 @@ function PagedRunWorkAssistantContent({
   | "runWorkSection"
   | "statusRow"
   | "statusTailEvents"
->) {
+> & {
+  artifactLinkHoverCard?: boolean;
+}) {
   const timelineItems = buildPagedAssistantTimeline({
     group: {
       ...group,
@@ -7981,6 +7961,7 @@ function PagedRunWorkAssistantContent({
         items={timelineItems}
         thread={thread}
         mainActions={mainActions}
+        artifactLinkHoverCard={artifactLinkHoverCard}
       />
       {(statusTailEvents?.length ?? 0) > 0 || statusRow !== undefined ? (
         <div
@@ -7994,6 +7975,7 @@ function PagedRunWorkAssistantContent({
                   key={event.id}
                   event={event}
                   thread={thread}
+                  artifactLinkHoverCard={artifactLinkHoverCard}
                 />
               );
             })
@@ -8022,6 +8004,8 @@ function PagedAssistantGroup({
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const switches = useLastResolved(featureSwitches$);
   const nameLine = switches?.[FeatureSwitchKey.ChatReplyNameLine] === true;
+  const artifactLinkHoverCard =
+    switches?.[FeatureSwitchKey.ArtifactLinkHoverCard] === true;
   const hasRenderableEvent = group.events.some((event) => {
     return isRenderableAssistantEvent(event);
   });
@@ -8092,6 +8076,7 @@ function PagedAssistantGroup({
               runWorkSection={runWorkSection}
               statusRow={statusRow}
               statusTailEvents={statusTailEvents}
+              artifactLinkHoverCard={artifactLinkHoverCard}
             />
           ) : (
             <PagedAssistantTimeline
@@ -8101,6 +8086,7 @@ function PagedAssistantGroup({
                 runWorkSection: undefined,
               })}
               thread={thread}
+              artifactLinkHoverCard={artifactLinkHoverCard}
             />
           )}
         </div>
@@ -8121,10 +8107,12 @@ function PagedAssistantEventItem({
   event,
   thread,
   workHistory = false,
+  artifactLinkHoverCard = false,
 }: {
   event: EnrichedChatEvent;
   thread: ChatPanelSignals;
   workHistory?: boolean;
+  artifactLinkHoverCard?: boolean;
 }) {
   const error = chatEventDisplayError(event);
   if (error) {
@@ -8172,6 +8160,7 @@ function PagedAssistantEventItem({
           }
           tree={event.tree}
           mediaPreview
+          artifactLinkHoverCard={artifactLinkHoverCard}
         />
       </ChatAssistantMessageBody>
     );

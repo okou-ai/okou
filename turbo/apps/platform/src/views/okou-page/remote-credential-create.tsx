@@ -1,9 +1,12 @@
 import {
+  RemoteCancelButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
+import {
   Button,
   Dialog,
   DialogBody,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@okouai/ui";
@@ -131,12 +134,8 @@ export function CreateRemoteCredentialDialog({
             );
           })}
         </DialogBody>
-        <DialogFooter className="shrink-0 border-t border-divider pt-4">
-          <Button variant="outline" onClick={close} disabled={pending}>
-            {t(($) => {
-              return $.ssh.cancel;
-            })}
-          </Button>
+        <RemoteDialogFooter>
+          <RemoteCancelButton onClick={close} disabled={pending} />
           <Button
             type="submit"
             form={`remote-credential-create-${protocol}`}
@@ -144,10 +143,10 @@ export function CreateRemoteCredentialDialog({
             pending={pending}
           >
             {t(($) => {
-              return $.ssh.save;
+              return $.ssh.credential.add;
             })}
           </Button>
-        </DialogFooter>
+        </RemoteDialogFooter>
       </DialogContent>
     </Dialog>
   );

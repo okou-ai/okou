@@ -1,23 +1,29 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.ArtifactCatalogRead
 import ai.okou.android.artifacts.ArtifactContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.height
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -26,9 +32,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -156,10 +164,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun chatResourcesUsesOnlyItsLoadedResults() {
         val fixture = installGallery()
-        compose.onNodeWithText(fixture.sourceTitle).performClick()
-        compose.onNodeWithContentDescription("Chat actions").performClick()
-        awaitText("Chat resources")
-        compose.onNodeWithText("Chat resources").performClick()
+        openChatResources(fixture)
         val (first, last) = fixture.galleryImages
         awaitText(first.title)
         compose.onNodeWithText(first.title).performClick()
@@ -172,16 +177,111 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         awaitImage(last.title)
         heading.assertTextEquals("Chat resources")
         compose.onNodeWithContentDescription("Back to chat resources").performClick()
-        compose.onNodeWithText(first.title).assertIsDisplayed()
+        compose.onNodeWithText(first.title).assertIsDisplayed().assertIsFocused()
+    }
+
+    @Test
+    fun chatResourcesRestoresTheOpeningRowOffsetAfterRefreshMovesItOffscreen() =
+        verifyChatResourcesOffsetAfterRefresh(closeDuringRefresh = false)
+
+    @Test
+    fun chatResourcesKeepsTheOpeningRowVisibleWhenItMovesAfterReturning() =
+        verifyChatResourcesOffsetAfterRefresh(closeDuringRefresh = true)
+
+    private fun verifyChatResourcesOffsetAfterRefresh(closeDuringRefresh: Boolean) {
+        val releaseRefresh = CountDownLatch(1)
+        try {
+            val fixture = installGallery(extraFiles = 24)
+            val opening = fixture.allItems.single { it.title == "Launch reference 16" }
+            fixture.removedCatalogIds =
+                fixture.allItems.drop(1).takeWhile { it != opening }.map { it.id }.toSet()
+            openChatResources(fixture)
+            awaitText(opening.title)
+            val model = ready.chatArtifacts
+            val list = compose.onNodeWithTag("chat_resources_list")
+            val opened = compose.onNodeWithText(opening.title)
+            val openingOffset =
+                opened.getUnclippedBoundsInRoot().top - list.getUnclippedBoundsInRoot().top
+            opened.performClick()
+            compose.waitUntilExactlyOneExists(
+                hasTestTag("artifact_preview_title") and hasText(opening.title),
+                8_000,
+            )
+
+            val refreshStarted = CountDownLatch(1)
+            fixture.removedCatalogIds = emptySet()
+            fixture.beforeCatalog = { request ->
+                if (request.requestUrl?.queryParameter("chatThreadId") == CHAT_PERSONAL) {
+                    refreshStarted.countDown()
+                    check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                }
+            }
+            resumeArtifactRoute()
+            compose.waitUntil("resource catalog refresh started", 8_000) {
+                refreshStarted.count == 0L
+            }
+            val back = compose.onNodeWithContentDescription("Back to chat resources")
+            if (closeDuringRefresh) {
+                back.performClick()
+                opened.assertIsDisplayed().assertIsFocused()
+            }
+            releaseRefresh.countDown()
+            compose.waitUntil("resource catalog refresh finished", 8_000) {
+                compose.runOnIdle { model.state.value.reading == null }
+            }
+            val refreshed = model.state.value
+            val refreshedRows = refreshed.page?.items.orEmpty()
+            assertTrue(
+                "Expected the opening row below the old viewport after refresh. " +
+                    "Read failure: ${refreshed.failedRead}. Rows: ${refreshedRows.map { it.title }}",
+                refreshedRows.indexOfFirst { it.id == opening.id } >= 16,
+            )
+            if (!closeDuringRefresh) back.performClick()
+
+            opened.assertIsDisplayed().assertIsFocused()
+            assertEquals(
+                openingOffset,
+                opened.getUnclippedBoundsInRoot().top - list.getUnclippedBoundsInRoot().top,
+            )
+        } finally {
+            releaseRefresh.countDown()
+        }
+    }
+
+    @Test
+    fun chatResourcesRevealsTheOpeningRowWhenTheWindowBecomesShorter() {
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
+        try {
+            val fixture = installGallery()
+            openChatResources(fixture)
+            val opening = fixture.galleryImages.last()
+            awaitText(opening.title)
+            val list = compose.onNodeWithTag("chat_resources_list")
+            val opened = compose.onNodeWithText(opening.title)
+            val openingOffset =
+                opened.getUnclippedBoundsInRoot().top - list.getUnclippedBoundsInRoot().top
+            opened.performClick()
+            awaitImage(opening.title)
+
+            RuntimeEnvironment.setQualifiers("en-rUS-w400dp-h280dp")
+            compose.activityRule.scenario.recreate()
+            compose.waitUntilExactlyOneExists(
+                hasContentDescription("Back to chat resources"),
+                8_000,
+            )
+            compose.onNodeWithContentDescription("Back to chat resources").performClick()
+
+            opened.assertIsDisplayed().assertIsFocused()
+            assertTrue(openingOffset > list.getUnclippedBoundsInRoot().height)
+        } finally {
+            RuntimeEnvironment.setQualifiers(originalQualifiers)
+        }
     }
 
     @Test
     fun chatResourcesRestoresFocusToTheNextArtifactWhenTheOpeningRowWasRemoved() {
         val fixture = installGallery()
-        compose.onNodeWithText(fixture.sourceTitle).performClick()
-        compose.onNodeWithContentDescription("Chat actions").performClick()
-        awaitText("Chat resources")
-        compose.onNodeWithText("Chat resources").performClick()
+        openChatResources(fixture)
         val opened = fixture.galleryImages.first()
         awaitText(opened.title)
         compose.onNodeWithText(opened.title).performClick()
@@ -197,6 +297,54 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
 
         compose.onNodeWithText(opened.title).assertDoesNotExist()
         compose.onNodeWithText(fixture.slides.title).assertIsDisplayed().assertIsFocused()
+    }
+
+    @Test
+    fun chatResourcesHandsOffFocusWhenAnInFlightRefreshRemovesTheOpeningRow() =
+        verifyChatResourcesFocusAfterRefresh(moveFocus = false)
+
+    @Test
+    fun chatResourcesKeepsManualFocusWhenAnInFlightRefreshRemovesTheOpeningRow() =
+        verifyChatResourcesFocusAfterRefresh(moveFocus = true)
+
+    private fun verifyChatResourcesFocusAfterRefresh(moveFocus: Boolean) {
+        val releaseRefresh = CountDownLatch(1)
+        try {
+            val fixture = installGallery()
+            openChatResources(fixture)
+            val opening = fixture.galleryImages.first()
+            val opened = compose.onNodeWithText(opening.title)
+            awaitText(opening.title)
+            opened.performClick()
+            awaitImage(opening.title)
+            fixture.removedCatalogIds = setOf(opening.id)
+            fixture.beforeCatalog = { request ->
+                if (request.requestUrl?.queryParameter("chatThreadId") == CHAT_PERSONAL) {
+                    check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                }
+            }
+            resumeArtifactRoute()
+            val model = ready.chatArtifacts
+            compose.waitUntil(8_000) {
+                model.state.value.reading == ArtifactCatalogRead.Refreshing
+            }
+            compose.onNodeWithContentDescription("Back to chat resources").performClick()
+            opened.assertIsFocused()
+            val expected =
+                compose.onNodeWithText(
+                    if (moveFocus) fixture.checklist.title else fixture.slides.title,
+                )
+            if (moveFocus) {
+                expected.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                expected.assertIsFocused()
+            }
+
+            releaseRefresh.countDown()
+            compose.waitUntilDoesNotExist(hasText(opening.title), 8_000)
+            expected.assertIsFocused()
+        } finally {
+            releaseRefresh.countDown()
+        }
     }
 
     @Test
@@ -349,12 +497,20 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithTag("image_viewer_pager").assertDoesNotExist()
     }
 
-    private fun installGallery(): ArtifactApiFixture {
-        val fixture = ArtifactApiFixture(app.fixture, includeGalleryImages = true)
+    private fun installGallery(extraFiles: Int = 0): ArtifactApiFixture {
+        val fixture =
+            ArtifactApiFixture(app.fixture, includeGalleryImages = true, extraFiles = extraFiles)
         fixture.install()
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         return fixture
+    }
+
+    private fun openChatResources(fixture: ArtifactApiFixture) {
+        compose.onNodeWithText(fixture.sourceTitle).performClick()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        awaitText("Chat resources")
+        compose.onNodeWithText("Chat resources").performClick()
     }
 
     private fun awaitImage(title: String) {

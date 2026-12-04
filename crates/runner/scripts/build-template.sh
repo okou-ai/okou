@@ -115,13 +115,14 @@ CACHE_TMP_TAR=""
 NODE_VERSION="26.14.0"
 GO_VERSION="1.27.4"
 RUST_VERSION="1.100.1"
-CLAUDE_CODE_VERSION="2.1.335"
-CODEX_CLI_VERSION="0.173.0"
-AGY_VERSION="1.5.22"
-AGY_BUILD="5241614164164608"
+CLAUDE_CODE_VERSION="2.1.336"
+CODEX_CLI_VERSION="0.174.0"
+AGY_VERSION="1.5.23"
+AGY_BUILD="4790387785728000"
+GWSCLI_VERSION="1.0.6.1026726559"
 XURL_VERSION="1.3.4"
 AGENT_BROWSER_VERSION="0.39.4-vm0.1"
-PNPM_VERSION="12.25.1"
+PNPM_VERSION="12.26.0"
 UV_VERSION="0.13.12"
 CHROMIUM_VERSION="156.0.8078.114-1~deb12u1"
 CHROMIUM_SECURITY_SNAPSHOT_URL="https://snapshot.debian.org/archive/debian-security/20261128T112414Z"
@@ -529,11 +530,11 @@ install_runtimes() {
     case "$(dpkg --print-architecture)" in
       amd64)
         asset=linux-x64/cli_linux_x64.tar.gz
-        digest=eeaee801572073a8fa8c1b9faaac62fd2d7e9b76e8b9bd27d5f14707cfa5c64ee8661e08e57ebba8a25efe0714c5fe9d029a29e0412c352eb6714c9699d1fb35
+        digest=cc4e39f1b45ea810ffebb0616d0d411202462429078fc95bd70ca944f6d9845c55b07c2a768107b19460aa8b7cdd83ec6894d050d43eba56dcee36414ca88397
         ;;
       arm64)
         asset=linux-arm/cli_linux_arm64.tar.gz
-        digest=c42f8dbf045f4041634155bcc42ad8297cbe34bf6c3e08da87cb31d9b857556496dc6bb06c57ada81e6010457c750008bacd7a4d6d599b3c951870681a857f2b
+        digest=88cae256113f33260a6bff218c23e69724f07d2e62a50637b0195b5082abd73e7d2189fde58ed7ee8d6014b1720e71feab529f9a3579ddc26834c3c9eeeaa4e3
         ;;
       *) echo "Unsupported Antigravity CLI architecture" >&2; exit 1 ;;
     esac
@@ -569,7 +570,7 @@ install_runtimes() {
   "
 
   # Google distributes the official Workspace CLI through rolling downloads.
-  sudo chroot "$ROOTFS_DIR" bash -c '
+  sudo chroot "$ROOTFS_DIR" env GWSCLI_VERSION="$GWSCLI_VERSION" bash -c '
     set -euo pipefail
     case "$(dpkg --print-architecture)" in
       amd64) platform=linux ;;
@@ -583,7 +584,11 @@ install_runtimes() {
     curl -fsSL "$base_url/README.md" -o "$doc_dir/README.md"
     curl -fsSL "$base_url/NOTICES.txt" -o "$doc_dir/NOTICES.txt"
     chmod 0755 /usr/local/bin/gwscli
-    /usr/local/bin/gwscli version
+    actual_version=$(/usr/local/bin/gwscli version)
+    if [[ "$actual_version" != "gwscli version $GWSCLI_VERSION" ]]; then
+      echo "Expected gwscli version $GWSCLI_VERSION, got: $actual_version" >&2
+      exit 1
+    fi
   '
 
   # npm global packages (combined into one install)

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.19.14](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.13...runner-lifecycle-v0.19.14) (2026-12-04)
+
+## [0.19.13](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.12...runner-lifecycle-v0.19.13) (2026-12-04)
+
+
+### Refactoring
+
+* **runner-lifecycle:** share active run registration ([#53580](https://github.com/okou-ai/okou/issues/53580)) ([b04eae7](https://github.com/okou-ai/okou/commit/b04eae7c33f887ef5dce0a70bb8ed17557015b53))
+* **runner-lifecycle:** share conditional run status updates ([#54055](https://github.com/okou-ai/okou/issues/54055)) ([1316e85](https://github.com/okou-ai/okou/commit/1316e85fca0f23d61b53ab2e7e9642fa8c817310))
+
 ## [0.19.12](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.11...runner-lifecycle-v0.19.12) (2026-12-03)
 
 ## [0.19.11](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.10...runner-lifecycle-v0.19.11) (2026-12-03)

@@ -116,7 +116,7 @@ test("remote-control-guided-setup-096 Cancelling a shared SSH update preserves t
   });
   await within(dialog).findByText(other.displayName);
   expect(dialog).toHaveTextContent(/shared by 2 connections/);
-  await press("Continue editing", dialog);
+  await press("Back", dialog);
   expect(secret).toHaveValue(password);
   expect(updated.settled()).toBeFalsy();
   expect(login.settled()).toBeFalsy();

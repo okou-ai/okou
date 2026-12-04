@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,6 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MinimumInteractiveTopAlignmentLine
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +41,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.HorizontalAlignmentLine
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -52,7 +57,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -211,13 +218,78 @@ internal fun ConversationReplyTimeline(content: @Composable ColumnScope.() -> Un
     )
 }
 
+internal val ConversationTaskEndSpace = 24.dp - ChatComposerTopInset
+internal val ConversationCompletionEndInset = 8.dp
+internal val ConversationActivityEndInset = 2.dp
+
+private val ConversationFrameBottom = HorizontalAlignmentLine(::maxOf)
+
+internal fun Modifier.conversationFrame() = layout { measurable, constraints ->
+    val frame = measurable.measure(constraints)
+    layout(frame.width, frame.height, mapOf(ConversationFrameBottom to frame.height)) {
+        frame.placeRelative(0, 0)
+    }
+}
+
+/** An outlined frame ends at its layout bounds. Text already has lower leading. */
+internal fun Modifier.spaceAfterFinalFrame() = layout { measurable, constraints ->
+    val message = measurable.measure(constraints)
+    val extra = if (message[ConversationFrameBottom] == message.height) 6.dp.roundToPx() else 0
+    layout(message.width, constraints.constrainHeight(message.height + extra)) {
+        message.placeRelative(0, 0)
+    }
+}
+
 @Composable
 internal fun ConversationCompletionRow(
+    followup: ConversationFollowup?,
     modifier: Modifier = Modifier,
     completedAtMillis: Long? = null,
+    onFollowup: ((String) -> Unit)?,
 ) {
-    Column(modifier.fillMaxWidth().testTag(ConversationCompletionKey)) {
-        ConversationFinishMark(completedAtMillis)
+    Layout(
+        modifier = modifier.fillMaxWidth().testTag(ConversationCompletionKey),
+        content = {
+            ConversationFinishMark(completedAtMillis)
+            if (followup != null && onFollowup != null) {
+                SuggestionChip(
+                    onClick = { onFollowup(followup.prompt) },
+                    label = {
+                        Text(followup.prompt, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    },
+                    modifier = Modifier.testTag("conversation_followup"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    icon = {
+                        Icon(
+                            painterResource(R.drawable.ic_lightbulb),
+                            contentDescription = null,
+                            modifier = Modifier.size(SuggestionChipDefaults.IconSize),
+                        )
+                    },
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val itemConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val finish = measurables.first().measure(itemConstraints)
+        val chip = measurables.getOrNull(1)?.measure(itemConstraints)
+        val finishRowHeight = maxOf(finish.height, 24.dp.roundToPx())
+        val finishTop = (finishRowHeight - finish.height + 1) / 2
+        val finishBottom = finishTop + finish.height
+        // The native chip centers its outline inside the minimum touch target.
+        val touchInset = chip?.get(MinimumInteractiveTopAlignmentLine)?.coerceAtLeast(0) ?: 0
+        val chipTop = finishBottom + 24.dp.roundToPx() - touchInset
+        val visibleBottomGap = ConversationCompletionEndInset.roundToPx()
+        val height =
+            if (chip == null) {
+                finishBottom + visibleBottomGap
+            } else {
+                chipTop + chip.height + (visibleBottomGap - touchInset).coerceAtLeast(0)
+            }
+        layout(finish.width, constraints.constrainHeight(height)) {
+            finish.placeRelative(0, finishTop)
+            chip?.placeRelative(0, chipTop)
+        }
     }
 }
 
@@ -226,7 +298,7 @@ private fun ConversationFinishMark(completedAtMillis: Long?) {
     val colors = MaterialTheme.colorScheme
     val time = completedAtMillis?.let { completionTimeLabel(it) }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 24.dp).testTag("conversation_finish_row"),
+        Modifier.fillMaxWidth().testTag("conversation_finish_row"),
         horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {

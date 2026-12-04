@@ -3,8 +3,9 @@ package ai.okou.android.artifacts
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
-import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
@@ -15,6 +16,7 @@ import ai.okou.android.chat.displayName
 import ai.okou.android.chat.sourceLink
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.state.ArtifactOpeningRow
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.updates.updateFocusOutline
 import androidx.activity.compose.BackHandler
@@ -116,11 +118,11 @@ internal fun ChatArtifactResources(
         }
     val selected = page.selectedId.takeIf { unavailable == null }
     val gallery = model.previewVisit?.takeIf { it.initialLink == selected }
-    val refreshAnnouncements = remember(model) { ReadFailureAnnouncement() }
+    val refreshAnnouncements = remember(model, query) { PaneReadAnnouncements() }
     LaunchedEffect(unavailable) {
         if (unavailable != null) {
             page.selectedId = null
-            page.selectedRowIndex = null
+            page.openingRow = null
             page.restoreSourceArtifactId = null
             model.showArtifactVisit(null)
         }
@@ -149,10 +151,11 @@ internal fun ChatArtifactResources(
                 selected,
                 inputMode.inputMode,
                 keyboardOnly = false,
-                previousIndex = page.selectedRowIndex,
+                previousIndex = page.openingRow?.index,
+                rowOffset = page.openingRow?.offset,
             )
             page.selectedId = null
-            page.selectedRowIndex = null
+            page.openingRow = null
             page.restoreSourceArtifactId = null
             model.showArtifactVisit(null)
             model.select(null)
@@ -197,11 +200,18 @@ internal fun ChatArtifactResources(
         }
         return
     }
-    val refreshSnackbar = rememberArtifactRefreshFeedback(model, query, state, refreshAnnouncements)
     val result = state.page.takeIf { matchesQuery }
+    val artifacts = result?.items.orEmpty()
     val reading = state.reading.takeIf { matchesQuery }
     val related = state.relatedChats.takeIf { matchesQuery }
     val workflows = state.workflows.takeIf { matchesQuery && workflowIds.isNotEmpty() }
+    val refreshSnackbar =
+        rememberResourcesRefreshFeedback(
+            state.refreshFailure.takeIf { matchesQuery },
+            workflows?.refreshFailure,
+            related?.refreshFailure,
+            refreshAnnouncements,
+        )
     val workflowRows = workflows?.confirmed?.items.orEmpty().filter { it.id in workflowIds }
     val showWorkflowSkeleton =
         rememberContentReadSkeleton(
@@ -251,7 +261,13 @@ internal fun ChatArtifactResources(
             relatedError == null &&
             (workflowIds.isEmpty() ||
                 workflows?.confirmedIds == workflowIds && workflowRows.isEmpty())
-    val restoreRow = focusReturn.pending?.rowKey
+    val returnRequest = focusReturn.pending
+    val restoreRow = returnRequest?.rowKey
+    val artifactReturnRow = restoreRow?.let { key ->
+        val index = artifacts.indexOfFirst { it.id == key }
+        // A section heading precedes the confirmed artifact rows.
+        if (index < 0) null else RowPosition(key, index + 1)
+    }
     fun returnFocus(key: String): Modifier =
         if (key == restoreRow) Modifier.focusRequester(rowFocus) else Modifier
     val targetReady =
@@ -280,9 +296,9 @@ internal fun ChatArtifactResources(
                     relatedRows.any { "related:${it.threadId}" == restoreRow }
             restoreRow == "origin-external" ->
                 externalTitle != null && external.sourceLink() != null
-            else -> result?.items?.any { it.id == restoreRow } == true
+            else -> artifactReturnRow != null
         }
-    val canChooseAlternative = focusReturn.pending?.previousIndex != null && !targetAvailable
+    val canChooseAlternative = returnRequest?.previousIndex != null && !targetAvailable
     LoadNextArtifactPage(
         position,
         result.takeIf { reading == null && failure == null },
@@ -301,6 +317,11 @@ internal fun ChatArtifactResources(
                     canChooseAlternative &&
                         focusReturn.requestNearestVisibleRow(position, request.previousIndex)
                 },
+                revealRow = artifactReturnRow,
+                refreshInProgress =
+                    artifactReturnRow != null &&
+                        (reading == ArtifactCatalogRead.Refreshing ||
+                            reading == ArtifactCatalogRead.SyncingStale),
             )
             .testTag("chat_artifact_resources"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -373,7 +394,24 @@ internal fun ChatArtifactResources(
                         )
                     }
                 }
-                items(result?.items.orEmpty(), key = { it.id }) { item ->
+                items(artifacts, key = { it.id }) { item ->
+                    val focusModifier =
+                        when {
+                            returnRequest != null && item.id == artifactReturnRow?.key ->
+                                Modifier.artifactReturnRowFocus(
+                                    focusReturn,
+                                    returnRequest,
+                                    rowFocus,
+                                    item.id,
+                                    model,
+                                    query,
+                                )
+                            canChooseAlternative ->
+                                with(focusReturn) {
+                                    PreserveCatalogRowPosition.alternativeRow(item.id)
+                                }
+                            else -> Modifier
+                        }
                     ChatResourceRow(
                         item.title,
                         stringResource(
@@ -382,22 +420,13 @@ internal fun ChatArtifactResources(
                             dates.timestamp(checkNotNull(item.createdAt), showDay = true),
                         ),
                         item.kind.icon(),
-                        if (canChooseAlternative)
-                            with(focusReturn) {
-                                PreserveCatalogRowPosition.alternativeRow(item.id)
-                            }
-                        else returnFocus(item.id),
+                        focusModifier,
                     ) {
                         focusReturn.cancel()
-                        page.selectedRowIndex =
-                            position.layoutInfo.visibleItemsInfo
-                                .firstOrNull { it.key == item.id }
-                                ?.index
-                        val visit =
-                            result
-                                ?.items
-                                .orEmpty()
-                                .artifactVisit(item.id, query, result?.nextCursor)
+                        val row =
+                            position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == item.id }
+                        page.openingRow = row?.let { ArtifactOpeningRow(it.index, it.offset) }
+                        val visit = artifacts.artifactVisit(item.id, query, result?.nextCursor)
                         model.showArtifactVisit(visit)
                         page.selectedId = item.id
                         page.restoreSourceArtifactId = null

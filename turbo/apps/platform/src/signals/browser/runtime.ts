@@ -253,7 +253,6 @@ function createRuntimeState(
   const observer$ = state<object | null>(null);
   const recovery$ = state<RecoveryAttempt | null>(null);
   const resetRecovery$ = resetSignal();
-  const inViewport$ = state(true);
   const documentHidden$ = state(document.hidden);
   const resetNativeOwner$ = resetSignal();
   const resetObservation$ = resetSignal();
@@ -277,7 +276,7 @@ function createRuntimeState(
     return get(connection$) !== get(confirmedRequest$);
   });
   const paused$ = computed((get) => {
-    return get(documentHidden$) || !get(inViewport$);
+    return get(documentHidden$);
   });
   const frameRate = createFrameRateSignals(
     createFrameRateSource(
@@ -308,7 +307,6 @@ function createRuntimeState(
     addressConnection$,
     presentedFrame$,
     retiring$,
-    inViewport$,
     documentHidden$,
     resetNativeOwner$,
     resetObservation$,
@@ -1114,7 +1112,6 @@ function createPauseObservation(
     RuntimeState,
     | "paused$"
     | "documentHidden$"
-    | "inViewport$"
     | "connectionChanged$"
     | "installed$"
     | "cancelAutomatic$"
@@ -1122,19 +1119,10 @@ function createPauseObservation(
   >,
 ) {
   return command(
-    async (
-      { get, set },
-      source: "document" | "viewport",
-      visible: boolean,
-      signal: AbortSignal,
-    ) => {
+    async ({ get, set }, visible: boolean, signal: AbortSignal) => {
       signal.throwIfAborted();
       const previous = get(context.paused$);
-      if (source === "document") {
-        set(context.documentHidden$, !visible);
-      } else {
-        set(context.inViewport$, visible);
-      }
+      set(context.documentHidden$, !visible);
       const paused = get(context.paused$);
       if (paused === previous) {
         return;
@@ -1206,38 +1194,17 @@ function createRootObservation(
         const signal = AbortSignal.any([mountSignal, get(pageSignal$)]);
         signal.throwIfAborted();
         set(context.documentHidden$, document.hidden);
-        set(context.inViewport$, true);
         document.addEventListener(
           "visibilitychange",
           () => {
             detachBrowser(
-              set(updatePause$, "document", !document.hidden, signal),
+              set(updatePause$, !document.hidden, signal),
               Reason.DomCallback,
               "browser visibility",
             );
           },
           { signal },
         );
-        let observedCanvas: HTMLCanvasElement | null = null;
-        const viewport = new IntersectionObserver((entries) => {
-          const entry = entries
-            .filter((entry) => {
-              return entry.target === observedCanvas;
-            })
-            .at(-1);
-          if (entry) {
-            detachBrowser(
-              set(updatePause$, "viewport", entry.isIntersecting, signal),
-              Reason.DomCallback,
-              "browser viewport",
-            );
-          }
-        });
-        using _viewport = {
-          [Symbol.dispose]() {
-            viewport.disconnect();
-          },
-        };
         signal.addEventListener(
           "abort",
           () => {
@@ -1277,17 +1244,6 @@ function createRootObservation(
             })
               ? nodes
               : null;
-          const canvas = mountedNodes?.canvas.node ?? null;
-          if (canvas !== observedCanvas) {
-            if (observedCanvas) {
-              viewport.unobserve(observedCanvas);
-            }
-            observedCanvas = canvas;
-            if (canvas) {
-              set(context.inViewport$, true);
-              viewport.observe(canvas);
-            }
-          }
           const request = get(connection$);
           set(supersedeRecovery$, request, mountedNodes);
           if (!get(context.paused$)) {

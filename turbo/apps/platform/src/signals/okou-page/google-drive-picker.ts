@@ -431,14 +431,29 @@ function createPickerPreparation() {
     const selectedTemporary = temporaryAccounts.find((account) => {
       return account.id === temporary?.selectedId;
     });
+    // Both sources get their email from Google. Reuse the saved connection
+    // once the same account appears there, keeping the user's selection.
+    const savedByEmail = new Map(
+      accounts?.map((account) => {
+        return [account.externalEmail.toLowerCase(), account] as const;
+      }),
+    );
+    const savedForTemporary = selectedTemporary
+      ? savedByEmail.get(selectedTemporary.email.toLowerCase())
+      : undefined;
     const selectedSaved =
       accounts?.find((account) => {
         return account.connectionId === remembered;
       }) ?? (accounts?.length === 1 && !remembered ? accounts[0] : undefined);
     return {
       accounts,
-      temporaryAccounts,
-      selectedId: selectedTemporary?.id ?? selectedSaved?.connectionId,
+      temporaryAccounts: temporaryAccounts.filter((account) => {
+        return !savedByEmail.has(account.email.toLowerCase());
+      }),
+      selectedId:
+        savedForTemporary?.connectionId ??
+        selectedTemporary?.id ??
+        selectedSaved?.connectionId,
     };
   });
   return {

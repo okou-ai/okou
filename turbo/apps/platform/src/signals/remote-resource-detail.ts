@@ -1,6 +1,6 @@
 import type { RemoteDeviceConnectionKind } from "@okouai/api-contracts/contracts/remote-devices";
 import { authenticatedSessionKey$ } from "./auth.ts";
-import { onRef } from "./utils.ts";
+import { onRef, resetSignal } from "./utils.ts";
 import { closeSshDialog$, openSshDialog$ } from "./ssh.ts";
 import { closeVncDialog$, openVncDialog$ } from "./vnc.ts";
 import type { SshConnectionResponse } from "@okouai/api-contracts/contracts/ssh-connections";
@@ -45,8 +45,10 @@ export type RemoteConnectionEditor =
   | { readonly kind: "ssh"; readonly connection: SshConnectionResponse }
   | { readonly kind: "vnc"; readonly connection: VncConnectionResponse };
 
+const resetRemoteEditorOpen$ = resetSignal();
 export const openRemoteConnectionEditor$ = command(
-  async ({ set }, resource: RemoteConnectionEditor, signal: AbortSignal) => {
+  async ({ set }, resource: RemoteConnectionEditor, lifetime: AbortSignal) => {
+    const signal = set(resetRemoteEditorOpen$, lifetime);
     if (resource.kind === "ssh") {
       await set(openSshDialog$, "edit", resource.connection, signal);
     } else {
@@ -93,6 +95,13 @@ export const openDeviceConnectionAction$ = command(
 // request even when the user stays on the same /connectors page.
 export const mountDeviceConnectionAction$ = onRef(
   command(async ({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(resetRemoteEditorOpen$);
+      },
+      { once: true },
+    );
     const pending = get(pendingDeviceConnectionAction$);
     if (!pending) {
       return;
@@ -229,6 +238,20 @@ export const closeRemoteNetworkPage$ = command(({ get, set }) => {
   if (get(searchParams$).get("setup") === "computer") {
     set(startComputerSetup$);
   }
+});
+
+export const backRemoteNetworkPage$ = command(({ get, set }) => {
+  const location = get(remoteNetworkLocation$);
+  if (
+    location &&
+    location.provider !== "add" &&
+    !location.id &&
+    get(searchParams$).get("setup") !== "computer"
+  ) {
+    set(setRemoteNetworkPicker$, true);
+    return;
+  }
+  set(closeRemoteNetworkPage$);
 });
 
 export const saveRemoteTailscale$ = command(

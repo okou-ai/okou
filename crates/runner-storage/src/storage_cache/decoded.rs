@@ -337,6 +337,35 @@ impl DecodedCache {
             .unwrap_or(false))
     }
 
+    /// Seed ready entries from one fixture archive in an isolated test home.
+    #[cfg(feature = "test-support")]
+    pub fn seed_decoded_archive_fixture<'a>(
+        &self,
+        archive: &[u8],
+        entries: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> io::Result<()> {
+        if archive.len() > MAX_ADMITTED_COMPRESSED_BYTES {
+            return Err(io::Error::other(
+                "fixture archive exceeds decoded admission",
+            ));
+        }
+        let cancel = CancellationToken::new();
+        let files = decode(archive, &cancel)?.ok_or_else(|| {
+            io::Error::other("fixture archive is not eligible for decoded delivery")
+        })?;
+        for (name, version) in entries {
+            disk::publish(
+                &self.0.home,
+                name,
+                version,
+                archive.len(),
+                Some(&files),
+                &cancel,
+            )?;
+        }
+        Ok(())
+    }
+
     #[cfg(test)]
     async fn resolve(
         &self,
@@ -492,6 +521,24 @@ fn decode(bytes: &[u8], cancel: &CancellationToken) -> io::Result<Option<Vec<Sto
         return Ok(None);
     }
     Ok(Some(files))
+}
+
+#[cfg(test)]
+pub(super) fn publish_rejection_fixture(
+    home: &HomePaths,
+    name: &str,
+    version: &str,
+    compressed_bytes: usize,
+) {
+    disk::publish(
+        home,
+        name,
+        version,
+        compressed_bytes,
+        None,
+        &CancellationToken::new(),
+    )
+    .unwrap();
 }
 
 #[cfg(test)]

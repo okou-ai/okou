@@ -234,7 +234,11 @@ export const artifactCatalogContentCollection$ = pageCatalog.contentCollection$;
 export const artifactCatalogContentIdentity$ = pageCatalog.contentIdentity$;
 export const artifactCatalogQueryIdentity$ = pageCatalog.queryIdentity$;
 
-export const artifactCatalogArtifacts$ = pageCatalog.artifacts$;
+export const artifactLibraryResults$ = pageCatalog.libraryResults$;
+
+export const emptyArtifactLibraryContentRef$ = command(
+  (_context, _element: HTMLDivElement | null) => {},
+);
 
 export const artifactCatalogPagingState$ = pageCatalog.pagingState$;
 

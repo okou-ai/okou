@@ -28,6 +28,10 @@ describe("captured My Okou execution guidance", () => {
       expect(prompt).toContain("okou instructions view");
       expect(prompt).toContain("okou instructions edit --file <path>");
       expect(prompt).toContain(
+        "Before replying, consult the relevant sections of `notes/user-profile.md`",
+      );
+      expect(prompt).toContain("preferred reply tone and interaction style");
+      expect(prompt).toContain(
         "Workflows are shared within the current workspace",
       );
       expect(prompt).toContain(

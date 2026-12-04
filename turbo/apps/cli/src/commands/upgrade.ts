@@ -3,7 +3,10 @@ import chalk from "chalk";
 
 import { withErrorHandler } from "../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../lib/platform-url";
-import { planUpgradeUrl } from "./shared/billing-links";
+import {
+  planUpgradeUrl,
+  presentationPlanUpgradeUrl,
+} from "./shared/billing-links";
 
 type UpgradePlan = "pro";
 
@@ -18,6 +21,10 @@ export const upgradeCommand = new Command()
   .name("upgrade")
   .description("Create a link to compare and upgrade workspace plans")
   .argument("[plan]", "Plan to upgrade to: pro", parseUpgradePlan, "pro")
+  .option(
+    "--presentation-limit",
+    "Open the plans dialog for a blocked presentation request",
+  )
   .addHelpText(
     "after",
     `
@@ -28,9 +35,15 @@ Output:
   Prints a platform link that chat can render as an upgrade card`,
   )
   .action(
-    withErrorHandler(async (plan: UpgradePlan) => {
-      const platformOrigin = await getPlatformOrigin();
-      console.log(chalk.bold(`Upgrade to ${plan === "pro" ? "Pro" : plan}:`));
-      console.log(planUpgradeUrl(platformOrigin));
-    }),
+    withErrorHandler(
+      async (plan: UpgradePlan, options: { presentationLimit?: boolean }) => {
+        const platformOrigin = await getPlatformOrigin();
+        console.log(chalk.bold(`Upgrade to ${plan === "pro" ? "Pro" : plan}:`));
+        console.log(
+          options.presentationLimit
+            ? presentationPlanUpgradeUrl(platformOrigin)
+            : planUpgradeUrl(platformOrigin),
+        );
+      },
+    ),
   );

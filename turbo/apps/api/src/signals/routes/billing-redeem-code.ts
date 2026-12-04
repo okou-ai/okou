@@ -5,9 +5,6 @@ import {
   giftReceiptSchema,
 } from "@okouai/api-contracts/contracts/billing";
 
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { optionalEnv } from "../../lib/env";
 import { badRequestMessage, providerUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -196,23 +193,6 @@ const redeemCodeOrgId$ = computed((get) => {
   return get(organizationAuthContext$).orgId;
 });
 
-const giftFeatureContext$ = createUserFeatureSwitchContext(
-  organizationAuthContext$,
-);
-const giftPageEnabled$ = computed(async (get) => {
-  return isFeatureEnabled(
-    FeatureSwitchKey.GiftRedemptionPage,
-    await get(giftFeatureContext$),
-  );
-});
-
-const usagePackGiftCodesEnabled$ = computed(async (get) => {
-  return isFeatureEnabled(
-    FeatureSwitchKey.UsagePackGiftCodes,
-    await get(giftFeatureContext$),
-  );
-});
-
 const redeemCodePlan$ = orgPlanCapabilities(redeemCodeOrgId$);
 
 interface EligibleRedemption {
@@ -357,30 +337,12 @@ const redeemCodeAuthed$ = command(async ({ get, set }, signal: AbortSignal) => {
     };
   }
 
-  if (expectedOrgId !== undefined) {
-    const enabled = await get(giftPageEnabled$);
-    signal.throwIfAborted();
-    if (!enabled) {
-      return {
-        status: 403 as const,
-        body: {
-          error: {
-            code: "FORBIDDEN",
-            message: "Gift redemption page unavailable for this workspace",
-          },
-        },
-      };
-    }
-  }
-
   const plan = await get(redeemCodePlan$);
   signal.throwIfAborted();
   const allowPlan = plan?.planKey === "limited-free-1";
   const allowStandalonePack =
     plan?.status === "active" &&
-    ["limited-free-1", "free", "pro", "team"].includes(plan.planKey) &&
-    (await get(usagePackGiftCodesEnabled$));
-  signal.throwIfAborted();
+    ["limited-free-1", "free", "pro", "team"].includes(plan.planKey);
   if (!allowPlan && !allowStandalonePack) {
     return { status: 200 as const, body: { redeemed: false } };
   }

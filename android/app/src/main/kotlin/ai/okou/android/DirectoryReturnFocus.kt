@@ -30,11 +30,11 @@ internal class DirectoryReturnFocus {
         val revealItemSize: Int?,
         val rowOffset: Int?,
     ) {
-        var refreshFocusKey by mutableStateOf<String?>(null)
+        var refreshRow by mutableStateOf<RowPosition?>(null)
             private set
 
-        fun waitForRowRefresh(key: String) {
-            refreshFocusKey = key
+        fun waitForRowRefresh(row: RowPosition) {
+            refreshRow = row
         }
     }
 
@@ -76,12 +76,11 @@ internal class DirectoryReturnFocus {
         inputMode: InputMode,
         requestFocus: () -> Boolean,
         requestFallback: () -> Boolean = { false },
-        refreshFocusKey: String? = null,
+        refreshRow: RowPosition? = null,
     ) {
         if (!isCurrent(request, inputMode)) return
         if (requestFocus()) {
-            if (refreshFocusKey == null) finish(request)
-            else request.waitForRowRefresh(refreshFocusKey)
+            if (refreshRow == null) finish(request) else request.waitForRowRefresh(refreshRow)
         } else if (requestFallback()) {
             finish(request)
         }
@@ -146,16 +145,17 @@ internal fun Modifier.restoreDirectoryFocus(
         return this
     }
     val focusKey = revealRow?.key ?: request.rowKey
-    if (rowEnabled && request.refreshFocusKey == focusKey) {
+    val refreshRow = request.refreshRow
+    if (rowEnabled && refreshRow != null && refreshRow == revealRow) {
         if (!refreshInProgress) SideEffect { returnFocus.finish(request) }
         return this
     }
     val rowOffset = request.rowOffset
-    if (rowOffset != null && revealRow != null) {
+    if (revealRow != null) {
         var scrolled by remember(request, revealRow) { mutableStateOf(false) }
         if (!scrolled) {
             LaunchedEffect(request, position, revealRow) {
-                if (focusKey == request.rowKey) {
+                if (rowOffset != null && focusKey == request.rowKey) {
                     position.scrollToItem(revealRow.index, scrollOffset = -rowOffset)
                 }
                 // A shorter window or a different search can leave the return target offscreen.
@@ -184,7 +184,7 @@ internal fun Modifier.restoreDirectoryFocus(
             requestFallback = {
                 (!rowEnabled && requestMissingRowAlternative(request)) || fallback.requestFocus()
             },
-            refreshFocusKey = focusKey.takeIf { refreshInProgress },
+            refreshRow = revealRow.takeIf { refreshInProgress },
         )
     }
 }

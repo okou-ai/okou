@@ -1,3 +1,4 @@
+import { remoteFormVersion } from "../../signals/remote-form-draft.ts";
 import {
   RemoteSetupCaption,
   RemoteSetupNavigation,
@@ -24,7 +25,11 @@ import {
 } from "./remote-editor-frame.tsx";
 import { KerberosConnectionFields } from "./vnc-kerberos-fields.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { RemoteDialogFooter, RemoteFormFooter } from "./remote-form-footer.tsx";
+import {
+  RemoteFormBackButton,
+  RemoteDialogFooter,
+  RemoteFormFooter,
+} from "./remote-form-footer.tsx";
 import { useTranslation } from "react-i18next";
 import { Button, DialogBody } from "@okouai/ui";
 import {
@@ -39,6 +44,7 @@ import {
   vncEditor$,
   vncProfile$,
   vncTransport$,
+  vncEndpointDraftRoute$,
   vncNetworkConfigId$,
   vncKdcTransport$,
   vncKdcNetworkConfigId$,
@@ -647,7 +653,7 @@ function useVncFormSubmission(
       : dialog.kind === "delete" || dialog.kind === "delete-credential"
         ? title
         : t(($) => {
-            return $.vnc.save;
+            return inlineCreate ? $.remoteControlSetup.add : $.vnc.save;
           }),
     submit(form: HTMLFormElement) {
       if (saving || uncertain || conflict || blocked) {
@@ -698,7 +704,9 @@ function VncForm({
     submit,
   } = useVncFormSubmission(dialog, saveAction, inline);
   const close = useSet(closeVncDialog$);
+  const dismiss = onCancel ?? close;
   const mount = useSet(mountVncForm$);
+  const draftRoute = useGet(vncEndpointDraftRoute$);
   const clearSaveMessage = useSet(clearVncSaveMessage$);
   const { title, description } = useVncPresentation(dialog, inline);
   const update = useSet(updateRemoteSetup$);
@@ -706,6 +714,9 @@ function VncForm({
     dialog.kind === "delete" || dialog.kind === "delete-credential";
   const back = inlineCreate ? (
     <RemoteSetupNavigation saving={saving} />
+  ) : inline &&
+    (dialog.kind === "edit" || dialog.kind === "edit-credential") ? (
+    <RemoteFormBackButton onClick={dismiss} disabled={saving} />
   ) : undefined;
   return (
     <RemoteEditorFrame
@@ -721,11 +732,13 @@ function VncForm({
         )
       }
       busy={saving}
-      onClose={onCancel ?? close}
+      onClose={dismiss}
     >
       <form
         ref={mount}
         id="remote-vnc-edit-form"
+        data-draft-version={remoteFormVersion(dialog)}
+        data-draft-route={draftRoute}
         autoComplete="off"
         noValidate={inlineCreate}
         aria-busy={saving}
@@ -778,11 +791,7 @@ function VncForm({
           <RemoteFormFooter
             leading={back}
             separated
-            onCancel={
-              !inline || dialog.kind === "edit"
-                ? (onCancel ?? close)
-                : undefined
-            }
+            onCancel={inline ? undefined : dismiss}
             cancelLabel={t(($) => {
               return conflict ? $.vnc.close : $.vnc.cancel;
             })}

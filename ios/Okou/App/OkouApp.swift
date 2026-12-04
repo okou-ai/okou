@@ -655,7 +655,12 @@ private struct WorkspaceChatDetail: View {
   var body: some View {
     ChatDetailView(
       conversation: conversation, workspaceName: workspaceName,
-      didSend: { await notifications.requestAfterSend() },
+      didSend: {
+        guard conversation.error == nil else { return await notifications.requestAfterSend() }
+        await notifications.didSend(
+          threadID: conversation.thread.id, title: conversation.thread.titleParts,
+          followsInLiveActivity: store.followsTasksInLiveActivity)
+      },
       topContentInset: topContentInset,
       mentionSource: ComposerMentionSource(threads: threads ?? store.list.threads),
       onFirstMessagePresented: { store.newChatSubmission?.presentMessage($0) },
@@ -694,7 +699,13 @@ private struct WorkspaceNewChatComposer: View {
       submit: {
         await store.sendNewChat(
           sendTransition: ConversationSendTransition(), reduceMotion: reduceMotion)
-        await notifications.requestAfterSend()
+        // Creating the chat selected it.
+        guard let conversation = store.selectedConversation, conversation.error == nil else {
+          return await notifications.requestAfterSend()
+        }
+        await notifications.didSend(
+          threadID: conversation.thread.id, title: conversation.thread.titleParts,
+          followsInLiveActivity: store.followsTasksInLiveActivity)
       },
       refresh: nil,
       modelSelection: store.newModelSelection,

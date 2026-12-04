@@ -28,6 +28,7 @@ export function canceledPlanEntitlementProjection(
     autoRechargeAllowed: limits.autoRechargeAllowed,
     restrictedBuiltInModels: limits.restrictedBuiltInModels,
     workflowWebhookTriggerAllowed: limits.workflowWebhookAutomationAllowed,
+    memberInvitationLifetimeLimit: limits.memberInvitationLifetimeLimit,
     audioLifetimeLimit: limits.audioLifetimeLimit,
     audioDailyRateLimit: limits.audioDailyRateLimit,
     audioDailyDurationSeconds: limits.audioDailyDurationSeconds,
@@ -57,6 +58,7 @@ export function canceledPlanEntitlementConflictValues(
     autoRechargeAllowed: values.autoRechargeAllowed,
     restrictedBuiltInModels: values.restrictedBuiltInModels,
     workflowWebhookTriggerAllowed: values.workflowWebhookTriggerAllowed,
+    memberInvitationLifetimeLimit: values.memberInvitationLifetimeLimit,
     audioLifetimeLimit: values.audioLifetimeLimit,
     audioDailyRateLimit: values.audioDailyRateLimit,
     audioDailyDurationSeconds: values.audioDailyDurationSeconds,
@@ -109,6 +111,10 @@ function canceledPlanEntitlementUpdateSet(
     workflowWebhookTriggerAllowed: sql.param(
       reset.workflowWebhookTriggerAllowed,
       orgPlanEntitlements.workflowWebhookTriggerAllowed,
+    ),
+    memberInvitationLifetimeLimit: sql.param(
+      reset.memberInvitationLifetimeLimit,
+      orgPlanEntitlements.memberInvitationLifetimeLimit,
     ),
     audioLifetimeLimit: sql.param(
       reset.audioLifetimeLimit,
@@ -175,6 +181,7 @@ export function canceledPlanEntitlementInsertSql(
     ${sql.identifier(orgPlanEntitlements.autoRechargeAllowed.name)},
     ${sql.identifier(orgPlanEntitlements.restrictedBuiltInModels.name)},
     ${sql.identifier(orgPlanEntitlements.workflowWebhookTriggerAllowed.name)},
+    ${sql.identifier(orgPlanEntitlements.memberInvitationLifetimeLimit.name)},
     ${sql.identifier(orgPlanEntitlements.audioLifetimeLimit.name)},
     ${sql.identifier(orgPlanEntitlements.audioDailyRateLimit.name)},
     ${sql.identifier(orgPlanEntitlements.audioDailyDurationSeconds.name)},
@@ -198,6 +205,7 @@ export function canceledPlanEntitlementInsertSql(
     ${sql.param(values.autoRechargeAllowed, orgPlanEntitlements.autoRechargeAllowed)},
     ${sql.param(values.restrictedBuiltInModels, orgPlanEntitlements.restrictedBuiltInModels)},
     ${sql.param(values.workflowWebhookTriggerAllowed, orgPlanEntitlements.workflowWebhookTriggerAllowed)},
+    ${sql.param(values.memberInvitationLifetimeLimit, orgPlanEntitlements.memberInvitationLifetimeLimit)},
     ${sql.param(values.audioLifetimeLimit, orgPlanEntitlements.audioLifetimeLimit)},
     ${sql.param(values.audioDailyRateLimit, orgPlanEntitlements.audioDailyRateLimit)},
     ${sql.param(values.audioDailyDurationSeconds, orgPlanEntitlements.audioDailyDurationSeconds)},

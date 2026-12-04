@@ -10,7 +10,9 @@ and eligible Share conversation before the divider and management actions.
 The [queue and stop layout](composer.md#send-and-queue) owns the other end slots.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
-phones and 32dp at 600dp window width, with 20dp between messages.
+phones and 32dp at 600dp window width. Start the first item 24dp below
+the top of the transcript, including when it is a queued activity group.
+Use 20dp between ordinary messages. Keep a short transcript top-aligned.
 Render user content in end-aligned `SurfaceContainerHigh` bubbles with 16dp
 corners, up to 85% of the column width, with 16dp horizontal / 8dp vertical
 padding. Use the full available text
@@ -114,8 +116,8 @@ indicators without moving the current viewport.
 ### Reading jump
 
 Place at most one control 4dp above the message region's visible bottom,
-centered normally and 12dp from the end in compact height. Leave 4dp
-between messages and composer. When there is more below or a feedback
+centered normally and 12dp from the end in compact height. Use a 4dp top
+inset on the composer. When there is more below or a feedback
 row, fade the last 24dp of the transcript to the page background. Make
 the final message and controls entirely visible at the end.
 
@@ -141,7 +143,7 @@ actually becomes visible, mark it read locally and submit in the
 background. Use a boundary at the latest actually displayed reply.
 Apply the same rule on initial open, jump to latest, and following live
 content. Preserve unread state while viewing skeleton, an old message,
-stale cache, a hidden latest reply, or background content.
+stale cache, only suggestions below a hidden reply, or background content.
 
 Project the read marker, Unread inclusion and Project count immediately
 for the covered boundary. Preserve a later incoming reply that is still
@@ -204,8 +206,22 @@ Center icon, status and action vertically. Use a supporting-color clock
 for queue and the [running pulse](inbox.md#running-pulse) at base phase
 for active work. Pause animation outside the foreground and viewport.
 
-Use `stop_circle` at 20dp in a circular 48 × 48dp target and
-`OnSurface` with default ripple. Its accessible name is `Stop task`.
+At the end of a full transcript, keep 24dp from the last visible activity,
+stopped status, failure or confirmation card border, or completion footer
+to the input frame. Measure from the bottom of the visible artwork, text,
+or outer border. The row can include some of that space below its visible
+content. Keep the whole inline Stop target in the row and continue to move
+the action to the toolbar when the inline target is clipped or covered.
+Reserve the final clearance with the transcript's stable end item and keep
+the reading position relative to its existing 16dp reference. When
+feedback occupies the bottom lane, reserve its measured height as before.
+
+Use `stop_circle` at 20dp in a circular 48 × 48dp target with default
+ripple. Tint the inline glyph with the active theme's `OnSurface` at 60%
+opacity, matching the [Okou completion mark](#completion-and-follow-ups).
+Use this tint for both the enabled icon and the glyph retained in the
+row when the app bar owns the action. Use the default Material 3
+`IconButton` foreground in the app bar. The accessible name is `Stop task`.
 Let inline Stop scroll and clip with the message. If its full touch
 area is out of view or occluded, use the app bar Stop in the same message
 scope and transfer keyboard access to the usable target. Remove the
@@ -255,8 +271,12 @@ while a second reply turns a static row into an expandable one.
 
 Keep the reply header and its overflow menu.
 
-Center the finish row after the final reply and results, 20dp below the
-preceding item. From start to end, show a short line, the official 16dp
+Center the finish row after the final reply and results. At default text
+size, target 24dp from the last line's visible text or the last frame's
+outer edge to the visible finish group. Use a 14dp layout gap after text
+and 20dp after an outlined code, table, image, or artifact frame. Text
+leading can change the apparent gap at larger sizes. From start to end,
+show a short line, the official 16dp
 four-petal Okou mark, the normal completion event's local date and time,
 and a second short line. Use 18dp × 1dp `OutlineVariant` lines, 9dp gaps,
 and a minimum row height of 24dp. Render the decorative mark in
@@ -267,43 +287,57 @@ zone, and system hour cycle. Allow the timestamp to wrap within its slot
 at narrow widths or large text sizes. Omit the timestamp when the
 completion event has no time. Keep the work summary in its existing layout.
 
-The finish mark and any timestamp appear as soon as the turn normally
-completes, including while a suggestion is pending or when it is
-unavailable. Remove the footer on the next in-progress send, queued
-message or new turn. Stop, failure and confirmation use their own feedback.
+Show up to one suggestion for the latest eligible normally completed reply.
+Fetch a suggestion when the cache has no matching result.
+Request it once per eligible reply during a visit. Align the chip to the start
+of the footer. Place its outline 24dp below the visible finish group for
+both single-line and multiline labels. It scrolls with the transcript.
+Use the standard outlined Material 3 `SuggestionChip` and
+the Material Symbols Outlined `lightbulb`. Use the default `labelLarge`
+style, icon size, and icon-to-label gap. Keep 8dp horizontal padding and add
+4dp at the top and bottom inside the border for both single-line and
+multiline labels. Keep the native touch target and 32dp minimum visible
+height. At default text size, a single line stays at 32dp and two lines
+measure about 48dp. Let the chip grow with the measured content at larger
+text sizes.
+Ellipsize after two lines and expose the full suggestion to accessibility.
 
-Use zero or one `followup` for the latest eligible normally completed
-reply. Present it as the [composer follow-up chip](composer.md#reply-follow-up).
-A newer message makes the old suggestion ineligible. A pending, empty or
-failed result leaves the slot empty.
+Keep 8dp of space between the bottom of the last visible footer element and
+the end of the footer. Measure from the finish group when it stands alone
+and from the chip outline when a suggestion appears. Count the chip's lower
+touch-target inset toward that space. The transcript end item and composer
+inset supply the remaining 16dp of visible clearance when the footer is at
+the end of a full transcript. Verify the three visible gaps around the
+finish group and chip at default scale.
 
-Use the [process-memory cache by reply event](../shared/state-and-feedback.md#data-patterns).
-Cache successful, usable suggestions within the current account, workspace,
-chat and the completed turn's `userEventId`. On reentry reuse the cached
-suggestion immediately when that event is still the latest eligible one,
-even after ten minutes. Clear the affected suggestion on access loss or
-process exit. Retry an empty or failed result on the next eligible visit.
+On tap, append the full suggestion to the draft on a new line when needed,
+or select an existing complete-line match. Preserve attachments and
+references, focus the editor, and wait for an explicit Send.
 
-Fade the chip in and out with the Material 3 theme's fast effects motion.
-Use the same progress for opacity and for the transcript's extra bottom
-clearance, from zero to the measured chip height and spacing. Reverse from
-the current progress if eligibility changes during the fade. Apply the final
-state directly when the system disables animations. Follow the moving end
-frame by frame while already there. Keep the same message and viewport
-offset while reading older content. A drag takes over scrolling immediately.
+Show the finish mark and any timestamp as soon as the reply normally
+completes. Keep them while waiting for a suggestion and when the result is
+empty or unavailable. At the end of the transcript, keep a late suggestion
+visible as the footer grows. While reading above the end, preserve the visible
+message and its viewport offset. Keep the draft, input focus, and expanded work
+summary when the chip appears. Remove the footer on the next in-progress send,
+queued message or new turn. Stop, failure and confirmation use their own feedback.
 
-Keep the composer fixed and float the chip above it as the keyboard moves.
-Place the reading jump and conversation Snackbar above the chip's lane.
-Reserve the measured clearance once and keep the end of the latest reply,
-its actions and finish row clear at the bottom. In constrained space where
-the latest reply stays offscreen, retain the reading jump and unread state.
+Keep the latest usable result per chat in the current account and workspace's
+[process-memory cache](../shared/state-and-feedback.md#data-patterns). On reentry,
+include it in the first transcript layout when its user event is still the latest
+eligible completed input, even after ten minutes. Empty and failed results can be
+requested again on the next eligible visit. Evict the affected entry on confirmed
+access loss.
+Clear the cache when its workspace owner retires or the process exits.
 
-Verify a late suggestion at the bottom of a long transcript frame by frame,
-including the first and last frames, and while anchored in older content.
-Verify a drag during the fade, a reversal, and disabled animations. Verify
-no suggestion and a failed request, same-event reentry more than ten minutes
-later without an additional request, a new eligible turn, and isolation
-across chats, accounts and workspaces and after access loss.
+Verify the finish row with and without a suggestion, including a failed request.
+Verify single-line and two-line chip layout at default and large text sizes.
+Verify a delayed suggestion at the end of a long transcript and while anchored
+above it. Verify that tapping the chip fills and focuses the draft and that
+tapping again selects the existing text.
+Verify same-event reentry after more than ten minutes, a new completed turn,
+reentry after an empty or failed result, and isolation across chats, accounts,
+and workspaces and after access loss.
 Verify the single-reply static summary and the expandable summary
 at regular and narrow widths and at large text sizes.
 Verify the order and centering of the finish row at regular and narrow
@@ -677,17 +711,32 @@ turns. Page at the end without moving the anchor.
 Below it list accessible origins, workflows and automations, and
 related chats if present. Use confirmed per-chat persisted cache
 immediately and sync on open, fetching uncached pages as needed.
+When updates arrive during a Related Chats read, finish that read and
+keep its feedback in place. Refresh once more for pending updates in
+the same conversation.
 Show ordinary first-page, top bar, and paging feedback. Preview failure
 belongs in the preview. Show full empty only when every section is
 confirmed empty, and `No artifacts yet` when only the artifact section is
 empty. Remove affected records on revocation.
+When a section refresh fails with confirmed results, including an empty
+result or one confirmed Related Chats direction, keep its content in place.
+Use the Resources Snackbar to announce these failures in completion order.
+Dismiss the displayed notice when the list leaves. Announce a still-current
+failure that arrives while covered when the list returns. Keep first-read
+failures and access-loss feedback in their own sections.
 
 Use up to 768dp width, 16dp sides, 13/20sp headings and 16dp group
 spacing. Use shared Material 3 `ListItem` with a 40dp leading area
 and 24dp end icon. Use 16/24sp title and 14/20sp supporting text.
 Open the resource with its own permitted action. Back restores item
-focus and scrolling, then the original conversation anchor. Messages
-and turns are reached through Find.
+focus and scrolling, then the original conversation anchor. Closing an
+artifact preview returns to the artifact that opened it, including after
+paging. Keep its original position in the viewport when possible and
+scroll it into view if the window became shorter or a pending refresh
+moves it. If the artifact is gone, focus the nearest visible artifact
+or the toolbar Back button.
+Honor focus moves made while the return is pending. Messages and turns
+are reached through Find.
 
 ## Acceptance scenarios
 
@@ -701,6 +750,17 @@ and turns are reached through Find.
   pending confirmation, completed, stopped and failed. Scroll Stop
   partially offscreen and then back. Exercise fixed status geometry,
   terminal identity before first reply, and late suggestions.
+- Verify the 24dp clearance before the composer at the end of a full
+  transcript in all available activity and terminal states, at default
+  and large text. Compare a short queued-only transcript with a short
+  conversation containing a message. Verify completion after text and
+  framed content with zero, single-line, and multiline suggestions.
+  Check that late completion and suggestions preserve older reading
+  positions and that Snackbar and IME insets keep the last action reachable.
+- In light and dark appearance, verify the enabled and retained inline
+  Stop glyphs match the Okou completion mark at 60% `OnSurface` opacity.
+  Check that activity text uses `OnSurfaceVariant` and the app bar Stop
+  uses the default Material 3 `IconButton` foreground during handoff.
 - Verify categorized recovery, unsafe automatic re-execution avoided
   on an unknown external result, and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
@@ -712,3 +772,14 @@ and turns are reached through Find.
   font, wide code, invalid diagram and full code during streaming.
   Verify selection, exact copy, contrast, clipped gestures, and
   return to the original block.
+- Open an artifact from Conversation Resources and page the preview.
+  Verify the opening row, scroll position and focus on Back after
+  shrinking the window or refreshing the list to move the opening row
+  past the previous viewport. Repeat with the refresh completing
+  after Back, with the opening row removed, and with a manual focus
+  move while a refresh is pending.
+- Fail refreshes with cached workflows and confirmed empty or partial
+  Related Chats. Verify the Snackbar order and retained content.
+  Cover the list with a preview, fail another section, and verify that
+  Back announces only current, undisplayed feedback. Refresh successfully
+  to clear the notice.

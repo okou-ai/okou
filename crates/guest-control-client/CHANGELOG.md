@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.24.15](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.14...guest-control-client-v0.24.15) (2026-12-04)
+
+## [0.24.14](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.13...guest-control-client-v0.24.14) (2026-12-03)
+
+
+### Refactoring
+
+* **guest-control-client:** share lifecycle response validation ([#53395](https://github.com/okou-ai/okou/issues/53395)) ([e0239da](https://github.com/okou-ai/okou/commit/e0239da7795e08ab01d7471eb69b5a67ac72484b))
+
 ## [0.24.13](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.12...guest-control-client-v0.24.13) (2026-12-03)
 
 

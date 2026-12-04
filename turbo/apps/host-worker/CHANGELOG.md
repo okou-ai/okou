@@ -1,5 +1,79 @@
 # Changelog
 
+## [1.11.10](https://github.com/okou-ai/okou/compare/host-worker-v1.11.9...host-worker-v1.11.10) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.2
+    * @okouai/core bumped to 8.912.1
+    * @okouai/ui bumped to 1.25.5
+
+## [1.11.9](https://github.com/okou-ai/okou/compare/host-worker-v1.11.8...host-worker-v1.11.9) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.1
+    * @okouai/core bumped to 8.912.0
+    * @okouai/ui bumped to 1.25.4
+
+## [1.11.8](https://github.com/okou-ai/okou/compare/host-worker-v1.11.7...host-worker-v1.11.8) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.911.0
+    * @okouai/ui bumped to 1.25.3
+
+## [1.11.7](https://github.com/okou-ai/okou/compare/host-worker-v1.11.6...host-worker-v1.11.7) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.0
+    * @okouai/core bumped to 8.910.1
+    * @okouai/ui bumped to 1.25.2
+
+## [1.11.6](https://github.com/okou-ai/okou/compare/host-worker-v1.11.5...host-worker-v1.11.6) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.910.0
+    * @okouai/ui bumped to 1.25.1
+
+## [1.11.5](https://github.com/okou-ai/okou/compare/host-worker-v1.11.4...host-worker-v1.11.5) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.164.0
+    * @okouai/core bumped to 8.909.0
+    * @okouai/ui bumped to 1.25.0
+
+## [1.11.4](https://github.com/okou-ai/okou/compare/host-worker-v1.11.3...host-worker-v1.11.4) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.908.0
+    * @okouai/ui bumped to 1.24.4
+
 ## [1.11.3](https://github.com/okou-ai/okou/compare/host-worker-v1.11.2...host-worker-v1.11.3) (2026-12-03)
 
 

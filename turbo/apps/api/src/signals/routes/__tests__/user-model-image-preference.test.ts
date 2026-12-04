@@ -110,6 +110,44 @@ describe("member image preference", () => {
     expect(explicitlyCleared.body.selectedImageModel).toBeNull();
   });
 
+  it.each(["PUT", "PATCH"] as const)(
+    "clears a preference when a legacy %s request selects GPT Image 1",
+    async (method) => {
+      useSession(seedFixture());
+      const client = setupApp({ context, routes: userModelPreferenceRoutes })(
+        userModelPreferenceContract,
+      );
+      await accept(
+        client.updateImageModel({
+          headers: authHeaders(),
+          body: { selectedImageModel: "ideogram/v4" },
+        }),
+        [200],
+      );
+
+      const legacyRequest = {
+        headers: authHeaders(),
+        body: { selectedImageModel: "gpt-image-1" as const },
+      };
+      const response = await accept(
+        method === "PATCH"
+          ? client.updateImageModel(legacyRequest)
+          : client.update({
+              ...legacyRequest,
+              body: {
+                ...legacyRequest.body,
+                selectedModel: "auto",
+                serviceTier: null,
+              },
+            }),
+        [200],
+      );
+      expect(response.body.selectedImageModel).toBeNull();
+      const read = await accept(client.get({ headers: authHeaders() }), [200]);
+      expect(read.body.selectedImageModel).toBeNull();
+    },
+  );
+
   it("pushes the image-default kind whenever the request carries the field", async () => {
     const fixture = await seedFixture();
     useSession(fixture);

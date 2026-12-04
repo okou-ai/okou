@@ -1,6 +1,8 @@
 import {
   chatThreadDraftArtifactTransforms,
   composerDraftArtifactTransforms,
+} from "./artifact-mention-drafts";
+import {
   feedListArtifactTransforms,
   feedSummaryArtifactTransforms,
   feedConsumeArtifactTransforms,

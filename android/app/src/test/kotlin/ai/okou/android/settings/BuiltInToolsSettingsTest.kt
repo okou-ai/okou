@@ -303,7 +303,7 @@ class BuiltInToolsSettingsTest {
         runCurrent()
         settings.chooseImage(otherImage)
         runCurrent()
-        settings.chooseImage("gpt-image-1")
+        settings.chooseImage("gpt-image-2")
         settings.chooseImage(initialImage)
         assertEquals(listOf(otherImage), writes)
         assertEquals(initialImage, settings.state.value.displayedImage)
@@ -338,7 +338,7 @@ class BuiltInToolsSettingsTest {
         assertEquals(listOf(otherImage), writes)
         assertEquals(otherImage, settings.state.value.displayedImage)
 
-        val latest = "gpt-image-1"
+        val latest = "gpt-image-2"
         settings.chooseImage(latest)
         runCurrent()
         assertEquals(latest, settings.state.value.confirmedImage)
@@ -380,12 +380,12 @@ class BuiltInToolsSettingsTest {
         runCurrent()
         settings.chooseImage(otherImage)
         runCurrent()
-        settings.chooseImage("gpt-image-1")
+        settings.chooseImage("gpt-image-2")
         release.complete(Unit)
         runCurrent()
 
-        assertEquals(listOf(otherImage, "gpt-image-1"), writes)
-        assertEquals("gpt-image-1", settings.state.value.confirmedImage)
+        assertEquals(listOf(otherImage, "gpt-image-2"), writes)
+        assertEquals("gpt-image-2", settings.state.value.confirmedImage)
         assertEquals(1, reads)
         assertNull(settings.state.value.pendingImage)
         assertTrue(notices.isEmpty())

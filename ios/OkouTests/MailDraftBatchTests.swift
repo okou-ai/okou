@@ -13,10 +13,14 @@ final class MailDraftBatchParsingTests: XCTestCase {
   private typealias Fixture = MailDraftBatchHTTPFixture
 
   func testAbsoluteRelativeLabeledBareBatchesPreserveLegacyLinks() async throws {
-    let origin = URL(string: "https://app.example.invalid")!
-    let relative = Fixture.link(ids: Array(Fixture.ids.prefix(2)), title: "Review together")
-    let absolute = origin.absoluteString + relative
-    for reference in ["[Review](\(absolute))", absolute, "[Review](\(relative))", relative] {
+    let ids = Array(Fixture.ids.prefix(2))
+    let relative = Fixture.link(ids: ids, title: "Review together")
+    for (absolute, labeled) in [(true, true), (true, false), (false, true), (false, false)] {
+      let review = try MailDraftMessageReview()
+      defer { review.close() }
+      let origin = review.origin
+      let href = absolute ? origin.absoluteString + relative : relative
+      let reference = labeled ? "[Review](\(href))" : href
       let source = """
         Before the mail cards.
 
@@ -26,61 +30,71 @@ final class MailDraftBatchParsingTests: XCTestCase {
 
         \(origin)/mail/drafts/\(Fixture.ids[1])
         """
-      let units = await render(source, webURL: origin)
-      let batches = batches(in: units)
-      XCTAssertEqual(batches.count, 1, reference)
-      let action = try XCTUnwrap(batches.first)
-      XCTAssertEqual(action.ids, Array(Fixture.ids.prefix(2)))
-      XCTAssertEqual(action.title, "Review together")
-      XCTAssertEqual(action.url.host, origin.host)
-      XCTAssertEqual(action.url.path, "/mail/drafts/batch")
-      XCTAssertEqual(
-        units.compactMap { unit -> String? in
-          if case .mailDraft(let id) = unit { return id }
-          return nil
-        }, Array(Fixture.ids.prefix(2)))
-      XCTAssertTrue(
-        units.contains { unit in
-          if case .markdown(let text, _) = unit {
-            return String(text.characters).contains("Before the mail cards.")
-          }
-          return false
-        })
+      let opened = try await review.open(source)
+      let batch = try XCTUnwrap(opened.batches.first)
+      XCTAssertEqual(batch.action.title, "Review together")
+      XCTAssertEqual(batch.action.url.absoluteString, origin.absoluteString + relative, reference)
+      XCTAssertEqual(batch.readyIDs, ids)
+      XCTAssertEqual(opened.subjects, ["Email 1", "Email 2"])
+      XCTAssertTrue(opened.text.contains("Before the mail cards."))
+      XCTAssertEqual(ids.map(review.fixture.readCount), [1, 1])
+      await batch.send(ids: batch.readyIDs)
+      XCTAssertEqual(review.fixture.postedIDs, ids)
     }
   }
 
   func testIdenticalSourcePromotesBatchesOnlyAfterStreamingBecomesDurable() async throws {
-    let origin = URL(string: "https://app.example.invalid")!
-    let markdown = MessageMarkdownCache(baseURL: origin)
-    defer { markdown.clear() }
-    let relative = Fixture.link(ids: [Fixture.ids[0]])
-    let absolute = origin.absoluteString + Fixture.link(ids: [Fixture.ids[1]])
-    let source = "[Review](\(relative))\n\n\(absolute)"
-    let streaming = MessageRenderPlan.Context(
-      webURL: origin, action: .init(threadID: Fixture.threadID, isStreaming: true),
-      permissionMember: nil, artifacts: nil)
-    let pending = await markdown.renderPlan(for: source, context: streaming)
-    let partial = try XCTUnwrap(pending)
-    XCTAssertTrue(batches(in: flatten(partial.root)).isEmpty)
-    let durable = MessageRenderPlan.Context(
-      webURL: origin, action: .init(threadID: Fixture.threadID), permissionMember: nil,
-      artifacts: nil)
-    let completed = await markdown.renderPlan(for: source, context: durable)
-    let final = try XCTUnwrap(completed)
-    XCTAssertEqual(
-      batches(in: flatten(final.root)).map(\.ids), [[Fixture.ids[0]], [Fixture.ids[1]]])
+    let review = try MailDraftMessageReview()
+    defer { review.close() }
+    let first = Fixture.ids[0]
+    let second = Fixture.ids[1]
+    let legacy = Fixture.ids[2]
+    let source = """
+      [First review](\(Fixture.link(ids: [first])))
+
+      \(review.origin)\(Fixture.link(ids: [second]))
+
+      [Legacy draft](\(review.origin)/mail/drafts/\(legacy))
+      """
+    for streaming in [true, false] {
+      let window = try await review.present(source, streaming: streaming)
+      defer { unmount(window) }
+      // The legacy draft can demand HTTP in either state.
+      try await eventually { review.fixture.readCount(legacy) > 0 }
+      if !streaming {
+        try await eventually(
+          message:
+            "Durable review GET counts: \([first, second, legacy].map(review.fixture.readCount))"
+        ) {
+          review.fixture.readCount(first) > 0 && review.fixture.readCount(second) > 0
+        }
+      }
+      XCTAssertEqual([first, second].map(review.fixture.readCount), streaming ? [0, 0] : [1, 1])
+    }
+    let opened = try await review.open(source)
+    // Each review can send only its own ready draft, even when both IDs are selected.
+    var sentByReview: [[String]] = []
+    for batch in opened.batches {
+      let before = review.fixture.postedIDs.count
+      await batch.send(ids: [first, second])
+      sentByReview.append(Array(review.fixture.postedIDs.dropFirst(before)))
+    }
+    XCTAssertEqual(sentByReview, [[first], [second]])
   }
 
   func testMarkdownDoesNotPromoteCodeUntrustedOriginsOrMalformedBatches() async throws {
-    let origin = URL(string: "https://app.example.invalid")!
+    let review = try MailDraftMessageReview()
+    defer { review.close() }
+    let origin = review.origin
+    let host = try XCTUnwrap(origin.host)
     let relative = Fixture.link(ids: [Fixture.ids[0]])
     let invalid = [
       "https://foreign.invalid" + relative,
       "//foreign.invalid" + relative,
-      "https://app.example.invalid:444" + relative,
-      "http://app.example.invalid" + relative,
-      "ftp://app.example.invalid" + relative,
-      "https://user:password@app.example.invalid" + relative,
+      "https://\(host):444" + relative,
+      "http://\(host)" + relative,
+      "ftp://\(host)" + relative,
+      "https://user:password@\(host)" + relative,
       origin.absoluteString + relative + "#fragment",
       "/mail/drafts/batch",
       Fixture.link(ids: []),
@@ -93,9 +107,7 @@ final class MailDraftBatchParsingTests: XCTestCase {
       XCTAssertNil(ChatMailDraftBatchAction(value: value, webURL: origin), value)
     }
     let fence = String(repeating: "\u{60}", count: 3)
-    let rejectedLinks = invalid.enumerated().map { index, value in
-      "[Not a native action \(index)](\(value))\n\n\(value)"
-    }.joined(separator: "\n\n")
+    let rejected = invalid.map { "[Untrusted](\($0))\n\n\($0)" }.joined(separator: "\n\n")
     let source = """
       [Real batch](\(relative))
 
@@ -106,10 +118,15 @@ final class MailDraftBatchParsingTests: XCTestCase {
       \(origin)\(relative)
       \(fence)
 
-      \(rejectedLinks)
+      \(rejected)
       """
-    let units = await render(source, webURL: origin)
-    XCTAssertEqual(batches(in: units).map(\.ids), [[Fixture.ids[0]]])
+    let opened = try await review.open(source)
+    let batch = try XCTUnwrap(opened.batches.first)
+    XCTAssertEqual(batch.readyIDs, [Fixture.ids[0]])
+    let readPaths = review.fixture.state.withLock { $0.requests.compactMap { $0.url?.path } }
+    XCTAssertEqual(readPaths, [Fixture.path(Fixture.ids[0])])
+    await batch.send(ids: batch.readyIDs)
+    XCTAssertEqual(review.fixture.postedIDs, [Fixture.ids[0]])
   }
 
   func testParserUsesEffectivePortsAndOnlyTrustedHTTPOrigins() throws {
@@ -768,30 +785,5 @@ extension MailDraftBatchTests {
     ChatThread(
       id: Fixture.threadID, title: "Batch mail review",
       createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
-  }
-}
-
-@MainActor
-private func render(_ source: String, webURL: URL) async -> [MessageRenderPlan.Unit] {
-  let markdown = MessageMarkdownCache(baseURL: webURL)
-  defer { markdown.clear() }
-  let content = await markdown.content(for: source)
-  let plan = MessageRenderPlan(
-    content: content, source: source,
-    context: .init(
-      webURL: webURL, action: .init(threadID: MailDraftBatchHTTPFixture.threadID),
-      permissionMember: nil, artifacts: nil))
-  return flatten(plan.root)
-}
-
-private func flatten(_ unit: MessageRenderPlan.Unit) -> [MessageRenderPlan.Unit] {
-  if case .group(let children, _) = unit { return children.flatMap { flatten($0) } }
-  return [unit]
-}
-
-private func batches(in units: [MessageRenderPlan.Unit]) -> [ChatMailDraftBatchAction] {
-  units.compactMap { unit in
-    if case .mailDraftBatch(let action) = unit { return action }
-    return nil
   }
 }

@@ -673,6 +673,8 @@ async fn server_sends_disconnected_without_message_reports_reason() {
     });
 
     let mut timing = TimingConfig::default();
+    // The dedicated rate-limit test covers spacing between real reconnects.
+    timing.min_reconnect_interval = Duration::ZERO;
     timing.disconnected_retry_timeout = Duration::from_millis(10);
     let mut sub = subscribe(test_config_with_timing(ws_port, http.port(), "ch", timing))
         .await
@@ -967,7 +969,8 @@ async fn rejected_reconnect_tokens_are_replaced() {
         &http,
         vec![
             ("initial-token", now + 3_600_000),
-            ("rejected-token", now + 3_600_000),
+            ("detached-token", now + 3_600_000),
+            ("attach-error-token", now + 3_600_000),
             ("replacement-token", now + 3_600_000),
         ],
     );
@@ -997,31 +1000,32 @@ async fn rejected_reconnect_tokens_are_replaced() {
             .unwrap();
         drop(committed_rejected);
 
-        let mut pending_rejected = accept_reconnect(&ws, uri_tx.clone()).await.unwrap();
-        send_connected(&mut pending_rejected, "conn-2")
-            .await
-            .unwrap();
-        let attach = expect_protocol_msg(&mut pending_rejected, "ATTACH with rejected token")
-            .await
-            .unwrap();
-        assert_eq!(attach.action, action::ATTACH);
-        let detached = ProtocolMessage {
-            action: action::DETACHED,
-            channel: Some("ch".into()),
-            error: Some(ErrorInfo {
-                code: 40143,
-                status_code: Some(401),
-                message: "Token not recognized".into(),
-            }),
-            ..Default::default()
-        };
-        pending_rejected
-            .send(tungstenite::Message::Binary(
-                encode_msg(&detached).unwrap().into(),
-            ))
-            .await
-            .unwrap();
-        drop(pending_rejected);
+        for rejection_action in [action::DETACHED, action::ERROR] {
+            let mut pending_rejected = accept_reconnect(&ws, uri_tx.clone()).await.unwrap();
+            send_connected(&mut pending_rejected, "conn-2")
+                .await
+                .unwrap();
+            let attach = expect_protocol_msg(&mut pending_rejected, "ATTACH with rejected token")
+                .await
+                .unwrap();
+            assert_eq!(attach.action, action::ATTACH);
+            let rejection = ProtocolMessage {
+                action: rejection_action,
+                channel: Some("ch".into()),
+                error: Some(ErrorInfo {
+                    code: 40143,
+                    status_code: Some(401),
+                    message: "Token not recognized".into(),
+                }),
+                ..Default::default()
+            };
+            pending_rejected
+                .send(tungstenite::Message::Binary(
+                    encode_msg(&rejection).unwrap().into(),
+                ))
+                .await
+                .unwrap();
+        }
 
         let mut recovered = accept_reconnect(&ws, uri_tx).await.unwrap();
         complete_reconnect_handshake(&mut recovered, "ch", "conn-2")
@@ -1066,7 +1070,8 @@ async fn rejected_reconnect_tokens_are_replaced() {
     ));
 
     let committed_uri = uri_rx.recv().await.unwrap();
-    let rejected_uri = uri_rx.recv().await.unwrap();
+    let detached_uri = uri_rx.recv().await.unwrap();
+    let attach_error_uri = uri_rx.recv().await.unwrap();
     let replacement_uri = uri_rx.recv().await.unwrap();
     assert_eq!(
         reconnect_query_parameter(&committed_uri, "access_token")
@@ -1075,10 +1080,16 @@ async fn rejected_reconnect_tokens_are_replaced() {
         Some("initial-token")
     );
     assert_eq!(
-        reconnect_query_parameter(&rejected_uri, "access_token")
+        reconnect_query_parameter(&detached_uri, "access_token")
             .unwrap()
             .as_deref(),
-        Some("rejected-token")
+        Some("detached-token")
+    );
+    assert_eq!(
+        reconnect_query_parameter(&attach_error_uri, "access_token")
+            .unwrap()
+            .as_deref(),
+        Some("attach-error-token")
     );
     assert_eq!(
         reconnect_query_parameter(&replacement_uri, "access_token")
@@ -1086,8 +1097,8 @@ async fn rejected_reconnect_tokens_are_replaced() {
             .as_deref(),
         Some("replacement-token")
     );
-    assert_eq!(provider_calls.load(Ordering::Relaxed), 3);
-    token_mock.assert_calls(3);
+    assert_eq!(provider_calls.load(Ordering::Relaxed), 4);
+    token_mock.assert_calls(4);
 
     message_seen_tx.send(()).unwrap();
     join_server_task(server_task, "mock server").await.unwrap();

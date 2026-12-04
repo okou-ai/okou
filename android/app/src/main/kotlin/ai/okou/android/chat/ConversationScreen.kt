@@ -11,7 +11,6 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
@@ -54,12 +53,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -90,7 +87,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filterNotNull
@@ -104,7 +100,7 @@ private const val TimelineEnd = "conversation_end"
 private const val TimelineStart = "conversation_start"
 private const val TimelineInitial = "conversation_initial"
 private const val TimelineActivity = "conversation_activity"
-private val TimelineEndPadding = 16.dp
+private val DefaultTimelineEndClearance = 16.dp
 private val ReadingEdgeFadeHeight = 24.dp
 
 private data class ConversationActivityRow(
@@ -223,8 +219,10 @@ internal fun ConversationRoute(
     // Request a follow-up only where it can be inserted, and show it only for the current key.
     val followupKey = completion?.followupKey?.takeIf { onFollowup != null }
     SideEffect { visit?.showFollowup(followupKey) }
+    // A cached transcript can be laid out before the foreground read visit attaches.
     val followupResult =
         visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf { it.key == followupKey }
+            ?: followupKey?.let { model.cachedFollowup(threadId, state.generation, it) }
     val incomingTimeline =
         remember(content, activity, activeMessage, completion, activeRun) {
             val messages = content.asReversed()
@@ -346,19 +344,21 @@ internal fun ConversationRoute(
                 timelineFocus.requestFocus()
             queueWasOpen = queueOpen
         }
+        // Defer status changes that would resize the row under an active reading gesture.
+        val presentedTimeline = remember { mutableStateOf(incomingTimeline) }
+        val completionAnchor = completion?.anchorKey
         val holdTimeline by
-            remember(position) {
+            remember(position, completionAnchor) {
                 derivedStateOf {
                     position.isScrollInProgress &&
                         position.canScrollBackward &&
-                        position.firstVisibleRowIsStatus()
+                        (position.firstVisibleRowIsStatus() ||
+                            position.firstVisibleMessage()?.let { message ->
+                                presentedTimeline.value.finishChangedFor(message, completionAnchor)
+                            } == true)
                 }
             }
-        // Compose anchors to the first row's key. If that key is a status row, defer row changes
-        // until its message can be re-anchored without cancelling the reader's gesture.
-        var presentedTimeline by remember { mutableStateOf(incomingTimeline) }
-        val timeline = if (holdTimeline && !missing) presentedTimeline else incomingTimeline
-        SideEffect { presentedTimeline = timeline }
+        val timeline = if (holdTimeline && !missing) presentedTimeline.value else incomingTimeline
         val runningRows =
             if (execution == HistoryExecution.Running) setOf(TimelineActivity) else emptySet()
         val runningFrame = rememberRunningWaveFrame(position, runningRows)
@@ -401,45 +401,29 @@ internal fun ConversationRoute(
         var paneFeedbackHeight by remember(feedback, queueFeedback) { mutableIntStateOf(0) }
         val waitingForFeedbackLayout = paneFeedbackVisible && paneFeedbackHeight == 0
         val showFeedbackLane = paneFeedbackVisible || paneFeedbackHeight > 0
-        val followupPrompt =
-            followupResult?.followup?.prompt.takeIf { stopPlacement?.workflowBounds == null }
-        var retainedPrompt by remember { mutableStateOf<String?>(null) }
-        SideEffect { if (followupPrompt != null) retainedPrompt = followupPrompt }
-        val displayedPrompt = followupPrompt ?: retainedPrompt
-        var measuredFollowupHeight by remember { mutableIntStateOf(0) }
-        val followupFade = remember { Animatable(0f).apply { updateBounds(0f, 1f) } }
-        val followupOpacity = followupFade.asState()
-        val hasMeasuredFollowup = measuredFollowupHeight > 0
-        val feedbackClearance =
+        val alignTail = !showFeedbackLane
+        val tail = timeline.firstOrNull()
+        val feedbackSpacerHeight =
             if (paneFeedbackHeight > 0)
-                paneFeedbackHeight +
-                    with(density) {
-                        ReadingEdgeFadeHeight.roundToPx() - TimelineEndPadding.roundToPx()
-                    }
+                paneFeedbackHeight + with(density) { ReadingEdgeFadeHeight.roundToPx() }
             else 0
-        val followupClearance = (measuredFollowupHeight * followupOpacity.value).roundToInt()
-        val overlayHeight = paneFeedbackHeight + followupClearance
-        val endSpacerHeight = feedbackClearance + followupClearance
-        val currentFeedbackClearance by rememberUpdatedState(feedbackClearance)
-        val fadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-        LaunchedEffect(followupPrompt != null, hasMeasuredFollowup, fadeSpec) {
-            val target = if (followupPrompt != null && hasMeasuredFollowup) 1f else 0f
-            fun keepAnchor(progress: Float) {
-                val clearance = (measuredFollowupHeight * progress).roundToInt()
-                position.keepMessageAboveEndSpacer(currentFeedbackClearance + clearance)
+        // Reserve end space in the stable item so the reverse list's origin stays fixed.
+        val endSpacerHeight =
+            with(density) {
+                when {
+                    feedbackSpacerHeight > 0 -> feedbackSpacerHeight
+                    tail is ConversationCompletion ->
+                        (ConversationTaskEndSpace - ConversationCompletionEndInset).roundToPx()
+                    !alignTail -> DefaultTimelineEndClearance.roundToPx()
+                    // Read confirmation requires the end item to be visible at the viewport edge.
+                    tail is ConversationActivityRow ||
+                        tail is ConversationMessage && tail.message.status == "run.cancelled" ->
+                        ConversationActivityEndInset.roundToPx()
+                    tail is ConversationMessage && tail.message.isTurnFeedback() ->
+                        ConversationTaskEndSpace.roundToPx()
+                    else -> DefaultTimelineEndClearance.roundToPx()
+                }
             }
-            // Wait for measurement, then drive both the drawing and the list from this value.
-            if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) {
-                keepAnchor(target)
-                followupFade.snapTo(target)
-            } else if (followupOpacity.value != target) {
-                followupFade.animateTo(target, fadeSpec) { keepAnchor(value) }
-            }
-            if (followupPrompt == null) {
-                retainedPrompt = null
-                measuredFollowupHeight = 0
-            }
-        }
         val jumpDistance = with(density) { 80.dp.roundToPx() }
         // Measure the tail and the nearest four rows, including their message spacing.
         val recentKeys =
@@ -516,7 +500,9 @@ internal fun ConversationRoute(
         val row = (if (jumpIndex >= 0) jumpIndex else restoredIndex) + 1
         val offset =
             if (jumpIndex < 0 && restoredIndex >= 0 && restoredAnchor != null)
-                with(density) { restoredAnchor.offsetDp.dp.roundToPx() }
+                with(density) {
+                    restoredAnchor.offsetDp.dp.roundToPx() - DefaultTimelineEndClearance.roundToPx()
+                }
             else 0
         if (showTimeline && hasContent && !missing && !transcriptShown) {
             SideEffect {
@@ -617,14 +603,13 @@ internal fun ConversationRoute(
                         ?.id
                 content.lastOrNull { it.includes(id) }?.key
             }
-        val completionAnchor = completion?.anchorKey
         val completingReply = latestConfirmed?.takeIf { it == completionAnchor }
         val latestAtReadingEdge by
             remember(
                 position,
                 latestConfirmed,
                 completionAnchor,
-                endSpacerHeight,
+                feedbackSpacerHeight,
                 waitingForFeedbackLayout,
             ) {
                 derivedStateOf {
@@ -633,11 +618,12 @@ internal fun ConversationRoute(
                     when {
                         waitingForFeedbackLayout -> false
                         latest == null && latestConfirmed != null -> false
-                        latest != null && endSpacerHeight > 0 && latest.offset < endSpacerHeight ->
-                            false
+                        latest != null &&
+                            feedbackSpacerHeight > 0 &&
+                            latest.offset < feedbackSpacerHeight -> false
                         atEnd -> laidOut.any { it.key == TimelineEnd }
                         latest != null && latest.key == completionAnchor ->
-                            // The completion and bottom overlays can fill a short viewport.
+                            // Suggestions can fill a short viewport below the newest reply.
                             position.firstVisibleItemIndex < latest.index ||
                                 position.firstVisibleItemIndex == latest.index &&
                                     position.firstVisibleItemScrollOffset == 0
@@ -652,10 +638,19 @@ internal fun ConversationRoute(
         LaunchedEffect(visit, displayedConfirmation) {
             displayedConfirmation?.let { visit?.confirmDisplayed(it) }
         }
+        var waitingFollowupKey by remember(position) { mutableStateOf<String?>(null) }
         SideEffect {
+            val lateFollowup =
+                followupResult?.followup != null && waitingFollowupKey == followupResult.key
             if (readingReady) {
+                // At the end, the reverse list stays anchored as the completion row grows.
                 if (!atEnd) {
-                    position.keepMessageWhenStatusMoves(timeline)
+                    position.keepMessageWhenStatusMoves(
+                        presentedTimeline.value,
+                        timeline,
+                        completionAnchor,
+                        keepOffset = lateFollowup,
+                    )
                 }
                 if (visible && latestAtReadingEdge) {
                     hasSeenLatest = true
@@ -668,6 +663,8 @@ internal fun ConversationRoute(
                     newReply = true
                 }
             }
+            presentedTimeline.value = timeline
+            waitingFollowupKey = followupKey.takeIf { followupResult?.followup == null }
             lastReply = newestReply
         }
         LaunchedEffect(model, thread?.id, position, readingReady, visible, density) {
@@ -775,7 +772,8 @@ internal fun ConversationRoute(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                val emptyViewport = (maxHeight - 24.dp - TimelineEndPadding).coerceAtLeast(0.dp)
+                val emptyViewport =
+                    (maxHeight - 24.dp - DefaultTimelineEndClearance).coerceAtLeast(0.dp)
                 LazyColumn(
                     contentWidth
                         .fillMaxSize()
@@ -798,7 +796,6 @@ internal fun ConversationRoute(
                             start = messageInset,
                             end = messageInset,
                             top = 24.dp,
-                            bottom = TimelineEndPadding,
                         ),
                     verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
                 ) {
@@ -819,14 +816,25 @@ internal fun ConversationRoute(
                         when (entry) {
                             is ConversationCompletion ->
                                 ConversationCompletionRow(
-                                    trackSize.padding(top = 20.dp),
+                                    followupResult
+                                        ?.takeIf { it.key == entry.followupKey }
+                                        ?.followup,
+                                    trackSize.padding(top = 14.dp),
                                     completedAtMillis = entry.completedAtMillis,
+                                    onFollowup = onFollowup,
                                 )
                             is ConversationActivityRow ->
                                 Column(
                                     trackSize
                                         .fillMaxWidth()
-                                        .padding(top = if (entry.showHeader) 20.dp else 8.dp),
+                                        .padding(
+                                            top =
+                                                when {
+                                                    index == timeline.lastIndex -> 0.dp
+                                                    entry.showHeader -> 20.dp
+                                                    else -> 8.dp
+                                                },
+                                        ),
                                 ) {
                                     if (entry.showHeader) {
                                         ConversationReplyHeader(
@@ -844,6 +852,7 @@ internal fun ConversationRoute(
                                         controls =
                                             controls.takeIf { it?.currentRunId == entry.runId },
                                         stopPlacement = stopPlacement,
+                                        alignTail = index == 0 && alignTail,
                                     )
                                 }
                             is ConversationMessage -> {
@@ -864,16 +873,24 @@ internal fun ConversationRoute(
                                         entry.message.runId == previous?.message?.runId &&
                                         previous.message.hasReplyBody() &&
                                         entry.message.isTurnFeedback()
+                                val followedByFinish =
+                                    (timeline.getOrNull(index - 1) as? ConversationCompletion)
+                                        ?.anchorKey == entry.key
                                 // Keep a message's lower edge independent of a new reply below it.
                                 Column(
-                                    trackSize.padding(
-                                        top =
-                                            when {
-                                                index == timeline.lastIndex -> 0.dp
-                                                statusWithReply -> 8.dp
-                                                else -> 20.dp
-                                            },
-                                    ),
+                                    trackSize
+                                        .padding(
+                                            top =
+                                                when {
+                                                    index == timeline.lastIndex -> 0.dp
+                                                    statusWithReply -> 8.dp
+                                                    else -> 20.dp
+                                                },
+                                        )
+                                        .then(
+                                            if (followedByFinish) Modifier.spaceAfterFinalFrame()
+                                            else Modifier,
+                                        ),
                                 ) {
                                     ConversationMessageRow(
                                         entry,
@@ -911,6 +928,7 @@ internal fun ConversationRoute(
                                             )
                                                 position.keepReplyTop(entry.key)
                                         },
+                                        alignStoppedTail = index == 0 && alignTail,
                                         failureContent = recovery,
                                     )
                                 }
@@ -948,36 +966,18 @@ internal fun ConversationRoute(
                                     Brush.verticalGradient(listOf(Color.Transparent, background)),
                                 ),
                         )
-                        if (overlayHeight > 0) {
+                        if (paneFeedbackHeight > 0) {
                             Box(
                                 Modifier.fillMaxWidth()
-                                    .height(with(density) { overlayHeight.toDp() })
+                                    .height(with(density) { paneFeedbackHeight.toDp() })
                                     .background(background),
                             )
                         }
                     }
                 }
-                if (displayedPrompt != null) {
-                    Box(
-                        contentWidth
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(horizontal = composerHorizontalInset(window)),
-                    ) {
-                        ConversationFollowupChip(
-                            displayedPrompt,
-                            followupOpacity,
-                            followupPrompt?.let { prompt -> onFollowup?.let { { it(prompt) } } },
-                            Modifier.onSizeChanged { measuredFollowupHeight = it.height },
-                        )
-                    }
-                }
                 // The jump and feedback float over the transcript to preserve its reading viewport.
                 Column(
-                    contentWidth
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(bottom = with(density) { followupClearance.toDp() }),
+                    contentWidth.align(Alignment.BottomCenter).fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (jump != null) {
@@ -1017,7 +1017,7 @@ internal fun ConversationRoute(
                                             if (replyIndex >= 0)
                                                 position.scrollToItem(
                                                     replyIndex + 1,
-                                                    -endSpacerHeight,
+                                                    -feedbackSpacerHeight,
                                                 )
                                         }
                                         timelineFocus.requestFocus()
@@ -1096,7 +1096,11 @@ private fun LazyListState.keepReplyTop(key: String) {
 }
 
 private fun LazyListItemInfo.readingAnchor(density: Density): ConversationAnchor =
-    ConversationAnchor(key as String, with(density) { (-offset).toDp().value })
+    // The saved offset is relative to the original 16dp reference, including across upgrades.
+    ConversationAnchor(
+        key as String,
+        with(density) { (DefaultTimelineEndClearance.roundToPx() - offset).toDp().value },
+    )
 
 private fun LazyListState.firstVisibleMessage(): LazyListItemInfo? =
     layoutInfo.visibleItemsInfo.firstOrNull { it.key !in TimelineFixedKeys }
@@ -1106,24 +1110,35 @@ private fun LazyListState.firstVisibleRowIsStatus(): Boolean {
     return layoutInfo.visibleItemsInfo.any { it.index == index && it.key in TimelineFixedKeys }
 }
 
-private fun LazyListState.keepMessageWhenStatusMoves(timeline: List<ConversationTimelineRow>) {
-    if (isScrollInProgress || !firstVisibleRowIsStatus()) return
-    val message = firstVisibleMessage() ?: return
-    val newIndex = timeline.indexOfFirst { it.key == message.key } + 1
-    if (newIndex > 0 && newIndex != message.index) {
-        requestScrollToItem(newIndex, -message.offset)
-    }
+private fun List<ConversationTimelineRow>.finishChangedFor(
+    message: LazyListItemInfo,
+    completionAnchor: String?,
+): Boolean {
+    // Convert the lazy index past the end spacer and inspect the next row toward the end.
+    val previousFinish = getOrNull(message.index - 2) as? ConversationCompletion
+    return (previousFinish?.anchorKey == message.key) != (completionAnchor == message.key)
 }
 
-private fun LazyListState.keepMessageAboveEndSpacer(newHeight: Int) {
-    // The reverse list already keeps the real end and keyed messages anchored. Only a partly
-    // scrolled spacer needs compensation, and a gesture always owns its own scrolling.
-    if (isScrollInProgress || firstVisibleItemIndex != 0 || firstVisibleItemScrollOffset == 0)
-        return
-    val spacer = layoutInfo.visibleItemsInfo.firstOrNull { it.key == TimelineEnd } ?: return
-    val delta = newHeight - spacer.size
-    if (delta != 0 && spacer.offset < 0)
-        requestScrollToItem(0, (delta - spacer.offset).coerceAtLeast(0))
+private fun LazyListState.keepMessageWhenStatusMoves(
+    previousTimeline: List<ConversationTimelineRow>,
+    timeline: List<ConversationTimelineRow>,
+    completionAnchor: String?,
+    keepOffset: Boolean,
+) {
+    if (isScrollInProgress) return
+    val statusAtAnchor = firstVisibleRowIsStatus()
+    if (!statusAtAnchor && previousTimeline === timeline) return
+    val message = firstVisibleMessage() ?: return
+    val finishChanged = previousTimeline.finishChangedFor(message, completionAnchor)
+    if (!statusAtAnchor && !finishChanged) return
+    val newIndex = timeline.indexOfFirst { it.key == message.key } + 1
+    if (newIndex == 0) return
+    if (finishChanged) {
+        // A finish can add or remove space below a trailing frame. Keep the reply's top fixed.
+        requestScrollToItem(newIndex + 1, -(message.offset + message.size))
+    } else if (keepOffset || newIndex != message.index) {
+        requestScrollToItem(newIndex, -message.offset)
+    }
 }
 
 private fun LazyListState.pastEnd(

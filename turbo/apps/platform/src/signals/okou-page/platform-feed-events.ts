@@ -1,4 +1,4 @@
-import { command, state, type State } from "ccstate";
+import { command, state, type Command, type State } from "ccstate";
 import type { PlatformEvent } from "@okouai/api-contracts/contracts/feed";
 import { feedContract } from "@okouai/api-contracts/client/feed";
 import { workflowAutomationsContract } from "@okouai/api-contracts/client/workflows";
@@ -10,6 +10,7 @@ import { createForYouReadRef } from "./for-you-sources.ts";
 export function createPlatformEventEntry(
   item: PlatformEvent,
   settledOrder$: State<readonly string[]>,
+  onDismissed$: Command<void, []>,
 ) {
   const dismissed$ = state(false);
   const dismiss$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -32,6 +33,7 @@ export function createPlatformEventEntry(
         item.id,
       ];
     });
+    set(onDismissed$);
   });
   const enable$ = command(
     async ({ get, set }, automationId: string, signal: AbortSignal) => {

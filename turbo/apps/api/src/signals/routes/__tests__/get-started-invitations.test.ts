@@ -1,14 +1,19 @@
+import { taskProgress } from "./helpers/get-started-progress";
 import { orgInviteContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { http, HttpResponse } from "msw";
+import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { marketingRewardConsumer } from "./helpers/marketing-reward-consumer";
+
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { orgInviteRoutes } from "../org-invite";
 import { createBddApi } from "./helpers/api-bdd";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -34,13 +39,144 @@ class ClerkInvitationTestError extends Error {
 
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
-async function org(userId = `user_${randomUUID()}`) {
+async function org(
+  userId = `user_${randomUUID()}`,
+  tier: "limited-free-1" | "pro" = "pro",
+) {
   const orgId = `org_${randomUUID()}`;
   const api = createBddApi(context);
-  await api.completeOnboarding(api.user({ userId, orgId }));
+  const actor = api.user({ userId, orgId });
+  await api.completeOnboarding(actor);
+  if (tier === "pro") {
+    await publicPlanLifecycle(context, actor).update("active");
+  }
   mocks.clerk.session(userId, orgId);
   return { userId, orgId };
 }
+
+test("shares three lifetime attempts across an inviter's free workspaces, including revoked invitations and concurrent sends", async () => {
+  const { userId } = await org(`user_${randomUUID()}`, "limited-free-1");
+  const client = setupApp({ context, routes: orgInviteRoutes })(
+    orgInviteContract,
+  );
+  const invite = () => {
+    return client.invite({
+      headers,
+      body: { email: `${randomUUID()}@example.com`, role: "member" },
+    });
+  };
+  const send = context.mocks.clerk.organizations.createOrganizationInvitation;
+  const revokedId = `inv_${randomUUID()}`;
+  await accept(
+    client.invite({ headers, body: { email: "invalid-address" } }),
+    [400],
+  );
+  send.mockResolvedValueOnce({ id: revokedId });
+  await accept(invite(), [200]);
+  await accept(
+    client.revoke({ headers, body: { invitationId: revokedId } }),
+    [200],
+  );
+
+  await org(userId, "limited-free-1");
+  await accept(invite(), [200]);
+  const lastSlot = await Promise.all([invite(), invite()]);
+  expect(
+    lastSlot.map((response) => {
+      return response.status;
+    }),
+  ).toContain(200);
+  expect(
+    lastSlot.find((response) => {
+      return response.status === 403;
+    })?.body,
+  ).toStrictEqual({
+    error: {
+      code: "INVITATION_LIMIT_REACHED",
+      message:
+        "You have used all 3 member invitation attempts on the free plan. Upgrade your workspace plan to invite more people.",
+    },
+  });
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
+test("counts a send attempt when Clerk's outcome is unknown", async () => {
+  await org(`user_${randomUUID()}`, "limited-free-1");
+  const client = setupApp({ context, routes: orgInviteRoutes })(
+    orgInviteContract,
+  );
+  const invite = () => {
+    return client.invite({
+      headers,
+      body: { email: `${randomUUID()}@example.com` },
+    });
+  };
+  const send = context.mocks.clerk.organizations.createOrganizationInvitation;
+  send.mockRejectedValueOnce(new Error("Connection closed"));
+  await accept(invite(), [500]);
+  await accept(invite(), [200]);
+  await accept(invite(), [200]);
+  await accept(invite(), [403]);
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
+test("a free invitation accepted after upgrade has no Get more credits reward", async () => {
+  const { userId, orgId } = await org(`user_${randomUUID()}`, "limited-free-1");
+  const client = setupApp({ context, routes: orgInviteRoutes })(
+    orgInviteContract,
+  );
+  const send = context.mocks.clerk.organizations.createOrganizationInvitation;
+  const invitationId = `inv_${randomUUID()}`;
+  const email = `${randomUUID()}@example.com`;
+  send.mockResolvedValueOnce({ id: invitationId });
+  await accept(client.invite({ headers, body: { email } }), [200]);
+  expect(send.mock.lastCall?.[0]).not.toHaveProperty(
+    "privateMetadata.getStartedClaimId",
+  );
+
+  const actor = createBddApi(context).user({ userId, orgId });
+  await publicPlanLifecycle(context, actor).update("active");
+  const webhooks = createWebhookCallbackApi(context);
+  webhooks.configureClerkWebhookSecret();
+  webhooks.verifyNextClerkWebhook({
+    type: "organizationInvitation.accepted",
+    data: {
+      id: invitationId,
+      organization_id: orgId,
+      user_id: `user_${randomUUID()}`,
+      email_address: email,
+      updated_at: now(),
+    },
+  });
+  await webhooks.requestClerkWebhook("{}", {}, [200]);
+  await flushWaitUntilForTest();
+  await expect(taskProgress(context, actor, "invite")).resolves.toMatchObject({
+    completedCount: 0,
+    claimedCount: 0,
+    pendingCount: 0,
+  });
+  expect(
+    (await createRunsApi(context).readUsagePackCredits(actor)).bonusCredits,
+  ).toBe(0);
+});
+
+test("allows a limited-free workspace admin to revoke an existing pending invitation", async () => {
+  await org(`user_${randomUUID()}`, "limited-free-1");
+  const invitationId = `inv_${randomUUID()}`;
+  context.mocks.clerk.organizations.revokeOrganizationInvitation.mockResolvedValueOnce(
+    { id: invitationId, status: "revoked" },
+  );
+
+  const response = await accept(
+    setupApp({ context, routes: orgInviteRoutes })(orgInviteContract).revoke({
+      headers,
+      body: { invitationId },
+    }),
+    [200],
+  );
+
+  expect(response.body).toStrictEqual({ message: "Invitation revoked" });
+});
 
 test.each([
   [
@@ -209,7 +345,6 @@ test.each([
   "a legacy revoke racing a status change resolves the exact invitation (%s)",
   async (finalState, status, body) => {
     const { orgId } = await org();
-    const consumer = marketingRewardConsumer();
     const invitationId = `inv_${randomUUID()}`;
     let authority: typeof finalState = "pending";
     server.use(
@@ -258,13 +393,7 @@ test.each([
       await accept(revoke(), [200]);
     }
     await flushWaitUntilForTest();
-    const revocations = consumer.received.filter((event) => {
-      return (
-        event.type === "invitation.revoked" &&
-        event.invitationId === invitationId
-      );
-    });
-    expect(revocations).toHaveLength(finalState === "revoked" ? 1 : 0);
+    expect(response.status).toBe(status);
   },
 );
 

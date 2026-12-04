@@ -246,71 +246,15 @@ test("browser-response-deadlines-054 Retiring the target with a pending attachme
   expect(errors.reports).toStrictEqual([]);
 });
 
-function observeCanvas() {
-  const observations = new Map<Element, (visible: boolean) => void>();
-  const show = (visible: boolean) => {
-    const canvas = document.querySelector("canvas");
-    if (!canvas) {
-      throw new Error("The browser canvas is missing");
-    }
-    const report = observations.get(canvas);
-    if (!report) {
-      throw new Error(
-        "The displayed browser canvas has no intersection observer",
-      );
-    }
-    report(visible);
-  };
-  const NativeObserver = IntersectionObserver;
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class extends NativeObserver {
-      constructor(
-        private readonly receive: IntersectionObserverCallback,
-        options?: IntersectionObserverInit,
-      ) {
-        super(receive, options);
-      }
-      override observe(element: Element) {
-        super.observe(element);
-        if (element instanceof HTMLCanvasElement) {
-          observations.set(element, (visible) => {
-            const bounds = element.getBoundingClientRect();
-            this.receive(
-              [
-                {
-                  target: element,
-                  time: performance.now(),
-                  boundingClientRect: bounds,
-                  intersectionRect: bounds,
-                  rootBounds: bounds,
-                  intersectionRatio: visible ? 1 : 0,
-                  isIntersecting: visible,
-                },
-              ],
-              this,
-            );
-          });
-        }
-      }
-      override unobserve(element: Element) {
-        super.unobserve(element);
-        observations.delete(element);
-      }
-    },
-  );
-  return show;
-}
-
-test("browser-response-deadlines-004 The original tab accepts input after setup completes with the browser canvas outside the viewport", async () => {
+test("browser-response-deadlines-004 The original tab accepts input after setup completes while the document is hidden", async () => {
   const clock = browserRecoveryClock(context.signal);
-  const show = observeCanvas();
+  const visibility = context.mocks.browser.visibilityState("visible");
   const { cdp, openPage } = viewer();
   const setup = cdp.holdNext("Page.enable");
   await openPage();
   await setup.received;
 
-  show(false);
+  visibility.changeTo("hidden");
   const consumed = context.mocks.deferred<void>();
   await setup.release(undefined, () => {
     if (!consumed.settled()) {
@@ -321,9 +265,9 @@ test("browser-response-deadlines-004 The original tab accepts input after setup 
   await screen.findByText("Viewing paused");
   expect(remoteInput()).toBeDisabled();
   clock(121_000);
-  show(true);
+  visibility.changeTo("visible");
   await expectStreamingAt(original.url);
-  await sendText(cdp, "viewport restored to original");
+  await sendText(cdp, "visibility restored to original");
   expect(cdp.connections()).toBe(1);
 });
 
@@ -603,7 +547,7 @@ test("browser-response-deadlines-031 Releasing the expired capture and its stop 
 });
 
 test("browser-response-deadlines-034 A paused mode switch yields to the assigned replacement window", async () => {
-  const viewport = observeCanvas();
+  const visibility = context.mocks.browser.visibilityState("visible");
   const {
     cdp,
     openPage,
@@ -622,7 +566,7 @@ test("browser-response-deadlines-034 A paused mode switch yields to the assigned
   await modes();
   click(await screen.findByText("Separate image connection"));
   await pending.received;
-  viewport(false);
+  visibility.changeTo("hidden");
   await screen.findByText("Viewing paused");
   await expect(modes()).resolves.toHaveAttribute("aria-disabled", "true");
   await userEvent.keyboard("{Escape}{Escape}");
@@ -656,7 +600,7 @@ test("browser-response-deadlines-034 A paused mode switch yields to the assigned
     return expect(option).not.toHaveAttribute("aria-disabled", "true");
   });
   await userEvent.keyboard("{Escape}{Escape}");
-  viewport(true);
+  visibility.changeTo("visible");
   await expectStreamingAt(replacement.url);
   await pending.release();
   await sendText(cdp, "belongs to the new window", replacement.targetId);

@@ -37,6 +37,10 @@ export const orgPlanEntitlements = pgTable(
         sql`${table.baseConcurrencyLimit} >= 0`,
       ),
       check(
+        "chk_org_plan_entitlements_member_invitation_lifetime",
+        sql`${table.memberInvitationLifetimeLimit} >= 0`,
+      ),
+      check(
         "chk_org_plan_entitlements_audio_lifetime",
         sql`${table.audioLifetimeLimit} IS NULL OR ${table.audioLifetimeLimit} >= 0`,
       ),

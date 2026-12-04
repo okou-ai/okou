@@ -107,30 +107,28 @@ final class ChatConnectorTests: XCTestCase {
   }
   func testCustomReconnectUsesItsSelectedAccountAndIgnoresTheDefault() async throws {
     let fixture = ChatHTTPFixture { request in
-      let path = request.url?.path
-      if path == "/api/connector-accounts/\(FixtureData.accountID)" {
-        XCTAssertEqual(connectorQuery("kind", in: request), "custom")
-        XCTAssertEqual(connectorQuery("customConnectorId", in: request), FixtureData.customID)
+      switch (request.httpMethod, request.url?.path) {
+      case ("GET", "/api/connector-accounts/\(FixtureData.accountID)"):
+        guard connectorQuery("kind", in: request) == "custom",
+          connectorQuery("customConnectorId", in: request) == FixtureData.customID
+        else { throw URLError(.unsupportedURL) }
         return ChatHTTPResponse(
           body: FixtureData.account(custom: true, connected: false, isDefault: false))
-      }
-      if path == "/api/custom-connectors/\(FixtureData.customID)/oauth2/start" {
-        let body =
-          try JSONSerialization.jsonObject(with: chatRequestBody(request))
-          as? [String: [String: String]]
-        XCTAssertEqual(
-          body?["account"], ["intent": "reconnect", "connectionId": FixtureData.accountID])
+      case ("POST", "/api/custom-connectors/\(FixtureData.customID)/oauth2/start"):
+        guard
+          let body = try? JSONDecoder().decode(
+            [String: [String: String]].self, from: chatRequestBody(request)),
+          body["account"] == ["intent": "reconnect", "connectionId": FixtureData.accountID]
+        else { throw URLError(.unsupportedURL) }
         return ChatHTTPResponse(
           body: """
             {"result":"authorization","authorizationUrl":"https://provider.example.invalid/renew","oauthAttemptId":"\(FixtureData.attemptID)"}
             """)
+      case ("GET", "/api/custom-connectors/\(FixtureData.customID)"),
+        ("GET", "/api/chat-threads/\(FixtureData.threadID)/metadata"):
+        return try XCTUnwrap(FixtureData.response(request, customMode: "oauth"))
+      default: throw URLError(.unsupportedURL)
       }
-      XCTAssertTrue(
-        [
-          "/api/custom-connectors/\(FixtureData.customID)",
-          "/api/chat-threads/\(FixtureData.threadID)/metadata"
-        ].contains(path ?? ""))
-      return try XCTUnwrap(FixtureData.response(request, customMode: "oauth"))
     }
     let action = try action(
       "/connectors/custom:\(FixtureData.customID)/reconnect/\(FixtureData.accountID)")

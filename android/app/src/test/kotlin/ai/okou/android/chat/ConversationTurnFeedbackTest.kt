@@ -24,7 +24,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -39,7 +38,9 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -385,11 +386,13 @@ class ConversationTurnFeedbackTest {
     }
 
     @Test
-    fun completionWithoutATimestampShowsOnlyTheFinishMark() {
+    fun completionWithoutASuggestionShowsOnlyTheFinishMark() {
         compose.setContent {
-            OkouTheme { ConversationCompletionRow() }
+            OkouTheme { ConversationCompletionRow(null, onFollowup = {}) }
         }
-        compose.onNodeWithTag("conversation_finish_mark").assertExists()
+        val mark = compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
+        val footer = compose.onNodeWithTag(ConversationCompletionKey).getUnclippedBoundsInRoot()
+        assertEquals(8.dp, footer.bottom - mark.bottom)
         compose.onNodeWithTag("conversation_finish_time").assertDoesNotExist()
         compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
     }
@@ -402,13 +405,16 @@ class ConversationTurnFeedbackTest {
                 val density = Density(LocalDensity.current.density, if (compact.value) 2f else 1f)
                 CompositionLocalProvider(LocalDensity provides density) {
                     ConversationCompletionRow(
+                        followup = null,
                         modifier = Modifier.width(if (compact.value) 160.dp else 350.dp),
                         completedAtMillis = 1_796_144_100_000L,
+                        onFollowup = null,
                     )
                 }
             }
         }
         val row = compose.onNodeWithTag("conversation_finish_row")
+        val footer = compose.onNodeWithTag(ConversationCompletionKey)
         val mark = compose.onNodeWithTag("conversation_finish_mark")
         val timestamp = compose.onNodeWithTag("conversation_finish_time").assertHasNoClickAction()
         for (isCompact in listOf(false, true)) {
@@ -416,6 +422,12 @@ class ConversationTurnFeedbackTest {
             val rowBounds = row.getUnclippedBoundsInRoot()
             val markBounds = mark.getUnclippedBoundsInRoot()
             val timeBounds = timestamp.getUnclippedBoundsInRoot()
+            val footerBottom = footer.getUnclippedBoundsInRoot().bottom
+            assertEquals(
+                8f,
+                (footerBottom - maxOf(markBounds.bottom, timeBounds.bottom)).value,
+                1f,
+            )
             assertTrue(timeBounds.left > markBounds.right)
             val rowCenter = (rowBounds.left + rowBounds.right) / 2
             val groupCenter = (markBounds.left + timeBounds.right) / 2
@@ -427,18 +439,67 @@ class ConversationTurnFeedbackTest {
     }
 
     @Test
+    fun suggestionChipKeepsItsMinimumHeightAndPadsWrappedAndScaledText() {
+        val prompt = mutableStateOf("Review release")
+        val fontScale = mutableStateOf(1f)
+        compose.setContent {
+            val density = Density(LocalDensity.current.density, fontScale.value)
+            CompositionLocalProvider(LocalDensity provides density) {
+                OkouTheme {
+                    ConversationCompletionRow(
+                        ConversationFollowup(prompt.value, ConversationFollowupKind.Talk),
+                        Modifier.width(350.dp),
+                        onFollowup = {},
+                    )
+                }
+            }
+        }
+
+        val footer = compose.onNodeWithTag(ConversationCompletionKey)
+        val chip = compose.onNodeWithTag("conversation_followup")
+        val finish = compose.onNodeWithTag("conversation_finish_row")
+        chip.assertTouchHeightIsEqualTo(48.dp, tolerance = 1.dp)
+        val singleLineBounds = chip.getBoundsInRoot()
+        assertEquals(32f, (singleLineBounds.bottom - singleLineBounds.top).value, 1f)
+
+        for (scale in listOf(1f, 2f)) {
+            for ((label, lines) in listOf("Review release" to 1, "Review\nrelease" to 2)) {
+                compose.runOnIdle {
+                    prompt.value = label
+                    fontScale.value = scale
+                }
+                val visibleChip = chip.getBoundsInRoot()
+                val finishBottom = finish.getUnclippedBoundsInRoot().bottom
+                val footerBottom = footer.getUnclippedBoundsInRoot().bottom
+                assertEquals(24f, (visibleChip.top - finishBottom).value, 1f)
+                assertEquals(8f, (footerBottom - visibleChip.bottom).value, 1f)
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(
+                    SemanticsActions.GetTextLayoutResult,
+                ) {
+                    it(layouts)
+                }
+                val layout = layouts.single()
+                assertEquals(lines, layout.lineCount)
+                assertFalse(layout.didOverflowHeight)
+                val textHeight = with(layout.layoutInput.density) { layout.size.height.toDp() }
+                val visibleHeight = visibleChip.bottom - visibleChip.top
+                assertEquals(maxOf(32.dp, textHeight + 8.dp).value, visibleHeight.value, 1f)
+            }
+        }
+    }
+
+    @Test
     fun anEllipsizedSuggestionStillProvidesItsFullTextAndAction() {
         val prompt =
             "Summarize the release notes, include the deployment dates and flag follow-up tasks."
+        val followup = ConversationFollowup(prompt, ConversationFollowupKind.Talk)
         var selected: String? = null
         compose.setContent {
             OkouTheme {
-                ConversationFollowupChip(
-                    prompt,
-                    remember { mutableFloatStateOf(1f) },
-                    onClick = { selected = prompt },
-                    modifier = Modifier.width(160.dp),
-                )
+                ConversationCompletionRow(followup, Modifier.width(160.dp)) {
+                    selected = it
+                }
             }
         }
 

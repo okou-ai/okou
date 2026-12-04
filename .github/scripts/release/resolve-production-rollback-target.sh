@@ -169,6 +169,7 @@ readonly SESSION_STORAGE_MOUNT_RUNTIME_PATH=turbo/packages/db/src/runtime/agent-
 readonly SESSION_CONVERSATION_RUNTIME_PATH=.github/rollback-floors/session-conversation-runtime
 readonly WECHAT_WORKFLOWS_ONLY_PATH=.github/rollback-floors/wechat-workflows-only
 readonly CONNECTOR_RESOURCE_SPLIT_PATH=.github/rollback-floors/connector-resource-split
+readonly VERCEL_OAUTH_V2_API_PATH=.github/rollback-floors/vercel-oauth-v2-api
 readonly RETIRED_BILLING_ISSUANCE_PATH=.github/rollback-floors/retired-billing-issuance
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
@@ -207,6 +208,7 @@ readonly OFFICIAL_RESULT_EMAIL_STORAGE_CONTRACTION_PATH=turbo/packages/db/src/mi
 readonly OFFICIAL_WORKFLOW_STORAGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1638_retire_official_workflow_installation_state.sql
 readonly ARTIFACT_STORAGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1658_drop_retired_artifact_tables_and_rename_shares.sql
 readonly WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_PATH=turbo/packages/db/src/migrations/1660_retire_legacy_workflow_attachment_ownership.sql
+readonly CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_PATH=turbo/packages/db/src/migrations/1677_drop_claimed_workflow_attachment_run_fk.sql
 readonly SSH_NEEDS_REBIND_INDEPENDENT_PATH=turbo/packages/db/src/runtime/ssh-connection.ts
 
 fail() {
@@ -818,6 +820,17 @@ if ! git merge-base --is-ancestor "$workflow_backfill_runtime_retirement_commit"
   fail "Rollback target predates the Workflow backfill runtime retirement: ${workflow_backfill_runtime_retirement_commit}."
 fi
 
+# The 1677 release removed every claimed_workflow_attachments statement, which a
+# later migration drops. Earlier APIs delete from it in every Run completion.
+claimed_workflow_attachment_removal_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_PATH" | sed -n '1p')
+if [[ ! "$claimed_workflow_attachment_removal_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged claimed Workflow attachment removal on main."
+fi
+if ! git merge-base --is-ancestor "$claimed_workflow_attachment_removal_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the claimed Workflow attachment removal: ${claimed_workflow_attachment_removal_commit}."
+fi
+
 # The first API release with archive readers only prepares storage. Physical
 # retirement requires a second distinct verified API release and a drained writer.
 proactive_history_reader=$(git log --reverse --first-parent --diff-filter=A --format=%H \
@@ -1030,6 +1043,16 @@ if ! git merge-base --is-ancestor "$connector_resource_split_commit" origin/main
 fi
 if ! git merge-base --is-ancestor "$connector_resource_split_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates the Connector resource split: ${connector_resource_split_commit}."
+fi
+
+# Once v2 OAuth credentials are written, an older API cannot execute them.
+vercel_oauth_v2_api_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$VERCEL_OAUTH_V2_API_PATH" | sed -n '1p')
+if [[ ! "$vercel_oauth_v2_api_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Vercel OAuth v2 API rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$vercel_oauth_v2_api_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates Vercel OAuth v2 support: ${vercel_oauth_v2_api_commit}."
 fi
 
 # Current CLI diagnostics require canonical targets for environment and URL

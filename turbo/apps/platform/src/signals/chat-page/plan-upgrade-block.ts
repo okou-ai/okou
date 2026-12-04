@@ -3,10 +3,13 @@ import {
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
 import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
+import { PRESENTATION_PAYWALL_RUN_PARAM } from "@okouai/core/presentation-generation-instructions";
+import { uuid } from "zod";
 import { parseTrustedPlatformActionUrl } from "./platform-action-url.ts";
 
 export interface PlanUpgradeDescriptor {
   readonly href: string;
+  readonly presentationRunId?: string;
 }
 
 export interface PlanUpgradeSignals extends PlanUpgradeDescriptor {
@@ -31,15 +34,19 @@ export function parsePlanUpgradeUrl(
     return null;
   }
 
+  const run = uuid().safeParse(
+    url.searchParams.get(PRESENTATION_PAYWALL_RUN_PARAM),
+  );
   return {
     href: "/?settings=billing&billingView=plans",
+    ...(run.success ? { presentationRunId: run.data } : {}),
   };
 }
 
 export function createPlanUpgradeCardSignalsRegistry(): PlanUpgradeCardSignalsRegistry {
   return createCardSignalsRegistry(
     (descriptor: PlanUpgradeDescriptor) => {
-      return descriptor.href;
+      return descriptor.presentationRunId ?? descriptor.href;
     },
     (descriptor) => {
       return {

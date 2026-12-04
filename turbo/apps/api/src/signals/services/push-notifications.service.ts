@@ -3,6 +3,7 @@ import { recordIosNotificationFact } from "./ios-notification-telemetry";
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
 import { hasApnsConfiguration, sendApnsNotification } from "../external/apns";
 import { isActiveIosPushSession$ } from "./ios-push-registrations.service";
+import { pushIosLiveActivities$ } from "./ios-live-activities.service";
 import webpush, { WebPushError } from "web-push";
 import { and, eq } from "drizzle-orm";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -31,6 +32,8 @@ interface PushDelivery {
   readonly runId: string;
   readonly status: "completed" | "failed";
   readonly notification: PushNotification;
+  /** How the run ended, for a Live Activity that follows its chat. */
+  readonly detail?: string | null;
 }
 
 interface NativePushDelivery {
@@ -42,7 +45,8 @@ interface NativePushDelivery {
 
 function nativeRunNotification(
   args: PushDelivery,
-  unreadCount?: number,
+  unreadCount: number | undefined,
+  liveActivityAlerted: boolean,
 ): NativePushDelivery {
   const notificationId = `${args.runId}:${args.status}`;
   return {
@@ -57,7 +61,11 @@ function nativeRunNotification(
           ).slice(0, 120),
           body: args.notification.body.slice(0, 512),
         },
-        sound: "default",
+        // The installation's Live Activity already alerted for this run, so
+        // the notification only files it and updates the badge.
+        ...(liveActivityAlerted
+          ? { "interruption-level": "passive" }
+          : { sound: "default" }),
         ...(unreadCount === undefined ? {} : { badge: unreadCount }),
         "content-available": 1,
         "mutable-content": 1,
@@ -73,6 +81,35 @@ function nativeRunNotification(
     }),
   };
 }
+
+/**
+ * A Live Activity that follows the chat shows the run's end; unless the chat
+ * is quiet, its alert stands in for the notification's sound and banner.
+ */
+const pushLiveActivityEnd$ = command(
+  ({ set }, args: PushDelivery, quiet: boolean, signal: AbortSignal) => {
+    return set(
+      pushIosLiveActivities$,
+      {
+        userId: args.userId,
+        orgId: args.orgId,
+        threadId: args.threadId,
+        ...(quiet
+          ? {}
+          : {
+              end: {
+                threadId: args.threadId,
+                title:
+                  args.notification.title ?? BRAND_PRESENTATION.assistantName,
+                body: args.notification.body,
+                detail: args.detail ?? null,
+              },
+            }),
+      },
+      signal,
+    );
+  },
+);
 
 function notificationUrl(pathOrUrl: string) {
   if (/^https?:\/\//u.test(pathOrUrl)) {
@@ -118,7 +155,9 @@ export const sendUserPushNotifications$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!thread || thread.muted || thread.hidden || thread.archived) {
+    const quiet = !thread || thread.muted || thread.hidden || thread.archived;
+    const alerted = await set(pushLiveActivityEnd$, args, quiet, signal);
+    if (quiet) {
       return;
     }
 
@@ -167,7 +206,11 @@ export const sendUserPushNotifications$ = command(
       ...nativeSubscriptions.map((subscription, index) => {
         return set(
           sendNativeRegistration$,
-          nativeRunNotification(args, unreadCounts[index]),
+          nativeRunNotification(
+            args,
+            unreadCounts[index],
+            alerted.has(subscription.installationId),
+          ),
           subscription,
           signal,
         );

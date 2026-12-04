@@ -92,7 +92,11 @@ internal fun ConversationInlineImage(
     val shape = RoundedCornerShape(imageCorner)
     val density = LocalDensity.current
     BoxWithConstraints(
-        Modifier.widthIn(max = 240.dp).fillMaxWidth().heightIn(min = 48.dp).aspectRatio(10f / 9),
+        Modifier.widthIn(max = 240.dp)
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .aspectRatio(10f / 9)
+            .conversationFrame(),
     ) {
         val frameWidth = maxWidth
         val width = with(density) { frameWidth.roundToPx().coerceIn(1, 2048) }

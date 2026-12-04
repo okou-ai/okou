@@ -169,7 +169,7 @@ internal constructor(
 
     /**
      * Reuses the workspace owner's suggestion for this chat and key. A null key leaves the visit's
-     * latest request and result in place; a view shows it only for its current key.
+     * latest request and result in place. The view shows a result only for its current key.
      */
     internal fun showFollowup(key: String?) {
         if (!current() || key == null || key == followupKey) return

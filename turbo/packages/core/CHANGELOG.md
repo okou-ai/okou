@@ -1,5 +1,102 @@
 # Changelog
 
+## [8.912.1](https://github.com/okou-ai/okou/compare/core-v8.912.0...core-v8.912.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **image:** retire gpt image 1 ([#54173](https://github.com/okou-ai/okou/issues/54173)) ([5374092](https://github.com/okou-ai/okou/commit/5374092d81cbbfb287aa9fb6a31ab4e2baf3fc9f))
+
+
+### Refactoring
+
+* remove chatLatestTurnScrollRoom feature switch ([#54183](https://github.com/okou-ai/okou/issues/54183)) ([76d3c94](https://github.com/okou-ai/okou/commit/76d3c9412000c418a7dde1b0c35ee2f055117d73))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.2
+
+## [8.912.0](https://github.com/okou-ai/okou/compare/core-v8.911.0...core-v8.912.0) (2026-12-04)
+
+
+### Features
+
+* roll out the email integration and remove its feature switch ([#54165](https://github.com/okou-ai/okou/issues/54165)) ([b1db4ee](https://github.com/okou-ai/okou/commit/b1db4ee1c1732edabb36af5a48c77e8c3c1e5975))
+
+
+### Refactoring
+
+* remove the artifact sharing roles feature switch ([#54163](https://github.com/okou-ai/okou/issues/54163)) ([2af2b01](https://github.com/okou-ai/okou/commit/2af2b01e3d3af29b56eeae906e5410b104017835))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.1
+
+## [8.911.0](https://github.com/okou-ai/okou/compare/core-v8.910.1...core-v8.911.0) (2026-12-04)
+
+
+### Features
+
+* enable private marketing prefill review for all browser users ([#54151](https://github.com/okou-ai/okou/issues/54151)) ([36078a7](https://github.com/okou-ai/okou/commit/36078a7df0088bf9dc8521685038a4c1437a76fe))
+* expose the free image quota switch in lab beta ([#54145](https://github.com/okou-ai/okou/issues/54145)) ([ae29220](https://github.com/okou-ai/okou/commit/ae29220c2e70f5f6a075914b097c4a07f61ef561))
+
+## [8.910.1](https://github.com/okou-ai/okou/compare/core-v8.910.0...core-v8.910.1) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.0
+
+## [8.910.0](https://github.com/okou-ai/okou/compare/core-v8.909.0...core-v8.910.0) (2026-12-04)
+
+
+### Features
+
+* **app:** enable google drive picker for staff workspaces ([#54136](https://github.com/okou-ai/okou/issues/54136)) ([ee85e9c](https://github.com/okou-ai/okou/commit/ee85e9c8cc602ccbb6d068c45bbc8f57278f0448))
+
+
+### Bug Fixes
+
+* allow lab overrides for four beta switches ([#54134](https://github.com/okou-ai/okou/issues/54134)) ([bcbe280](https://github.com/okou-ai/okou/commit/bcbe2800bf0175a8a513c0c7c4924d4524b3ab81))
+
+
+### Refactoring
+
+* **billing:** retire the gift redemption feature switches ([#54142](https://github.com/okou-ai/okou/issues/54142)) ([ec12d75](https://github.com/okou-ai/okou/commit/ec12d75f965a30b8eda88f1ce71e9bd6e35dfdeb))
+
+## [8.909.0](https://github.com/okou-ai/okou/compare/core-v8.908.0...core-v8.909.0) (2026-12-04)
+
+
+### Features
+
+* **app:** add upward hover card with unified actions for artifact links ([#53396](https://github.com/okou-ai/okou/issues/53396)) ([13fe90d](https://github.com/okou-ai/okou/commit/13fe90d5c59ea86afa159ed0c81b53b3eb31eca6))
+* enforce the free presentation slide limit in chat ([#53384](https://github.com/okou-ai/okou/issues/53384)) ([4b89df8](https://github.com/okou-ai/okou/commit/4b89df8a91d45356d61887fa2f0a82d7b9ea0908))
+* **image:** add opt-in paywall and default to gpt image 2 ([#53467](https://github.com/okou-ai/okou/issues/53467)) ([1d49156](https://github.com/okou-ai/okou/commit/1d491568147e99b10cbc47b5f1849e50c4d1e8c8))
+* **ios:** follow tasks sent from ios in a live activity ([#53158](https://github.com/okou-ai/okou/issues/53158)) ([a1fa546](https://github.com/okou-ai/okou/commit/a1fa546a078afaad9263dbbe4892577680594e28))
+* limit free-plan built-in image generation behind a switch ([#53475](https://github.com/okou-ai/okou/issues/53475)) ([db464b7](https://github.com/okou-ai/okou/commit/db464b7b8c36a0c3772de8af3acac385033eb696))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.164.0
+
+## [8.908.0](https://github.com/okou-ai/okou/compare/core-v8.907.0...core-v8.908.0) (2026-12-03)
+
+
+### Features
+
+* **billing:** enable gift redemption for all workspaces ([#53398](https://github.com/okou-ai/okou/issues/53398)) ([32b36af](https://github.com/okou-ai/okou/commit/32b36af6b01dc47ed622eb01987e1af2729a42e6))
+
 ## [8.907.0](https://github.com/okou-ai/okou/compare/core-v8.906.2...core-v8.907.0) (2026-12-03)
 
 

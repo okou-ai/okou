@@ -73,7 +73,7 @@ class NativeRealtimeTest {
             Files.createTempDirectory(app.cacheDir.toPath(), "realtime-native-").toFile()
         val journal = ComposerJournalStore(app, directory)
         val fixture = ChatListApiFixture()
-        val followupPrompt = " Review the release."
+        val followupPrompt = "Review the release."
         fixture.followup = { request ->
             val key =
                 Json.parseToJsonElement(request.body.clone().readUtf8())
@@ -246,23 +246,16 @@ class NativeRealtimeTest {
                         10_000,
                     ),
                 )
-            val followupChip =
-                By.pkg(app.packageName)
-                    .text(Pattern.compile("\\s*" + Pattern.quote(followupPrompt.trim()) + "\\s*"))
             editor.click()
             editor.text = "Keep this draft"
             ime(true)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            ime(false)
-            checkNotNull(device.wait(Until.findObject(followupChip), 10_000)).click()
-            ime(true)
-            val chipWithIme = checkNotNull(device.wait(Until.findObject(followupChip), 10_000))
-            assertTrue(chipWithIme.visibleBounds.bottom <= editor.visibleBounds.top)
-            chipWithIme.click()
-            condition("Repeated suggestions append verbatim and keep the editor focused") {
+            val expectedDraft = "Keep this draft\n$followupPrompt"
+            step = "Tap the follow-up in the reply footer"
+            text(followupPrompt).click()
+            condition("The suggestion fills a new line and focuses the draft") {
                 val input =
                     device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))
-                input?.text == "Keep this draft$followupPrompt$followupPrompt" && input.isFocused
+                input?.text == expectedDraft && input.isFocused
             }
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             ime(false)
@@ -333,16 +326,15 @@ class NativeRealtimeTest {
                 )
                 .click()
             text("External input")
-            assertTrue(device.wait(Until.gone(followupChip), 10_000))
             // The queue can close without the accessibility event awaited by pressBack().
             assertTrue("Could not inject Back", device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             condition("System Back closes the queue") { !device.hasObject(label(queueTitle)) }
-            assertTrue(
+            assertEquals(
+                expectedDraft,
                 checkNotNull(
                         device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText")),
                     )
-                    .text
-                    .contains("Keep this draft"),
+                    .text,
             )
 
             reveal("Changed on another client")

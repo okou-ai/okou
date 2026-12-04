@@ -413,6 +413,50 @@ export const cronTelegramCleanupContract = c.router({
   },
 });
 
+export const cronVercelInstallationBackfillContract = c.router({
+  backfill: {
+    method: "GET",
+    path: "/api/cron/vercel-installation-backfill",
+    headers: authHeadersSchema,
+    query: object({
+      cursor: uuid().optional(),
+      verifyConnectionId: uuid().optional(),
+    }),
+    responses: {
+      200: object({
+        status: zEnum(["catalog-not-ready", "processed"]),
+        migrated: number().int().nonnegative(),
+        verified: number().int().nonnegative(),
+        changed: number().int().nonnegative(),
+        retryable: number().int().nonnegative(),
+        unresolved: number().int().nonnegative(),
+        nextCursor: uuid().nullable(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary: "Verify or backfill Vercel OAuth installation IDs",
+  },
+});
+
+export const vercelInstallationMigrationContract = c.router({
+  progress: {
+    method: "GET",
+    path: "/api/staff/vercel-installation-backfill/progress",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        total: number().int().nonnegative(),
+        migrated: number().int().nonnegative(),
+        remaining: number().int().nonnegative(),
+        needsReconnect: number().int().nonnegative(),
+      }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "Read aggregate Vercel OAuth migration progress (staff only)",
+  },
+});
+
 export const cronConnectorOauthStateCleanupContract = c.router({
   cleanup: {
     method: "GET",
@@ -697,6 +741,51 @@ export const cronProcessBackgroundJobsContract = c.router({
       503: apiErrorSchema,
     },
     summary:
-      "Resume compatible background jobs and reclaim terminal export resources",
+      "Process minute-level background jobs (link approvals and hosted domain checks)",
+  },
+});
+
+export const cronProcessMarketingRewardJobsContract = c.router({
+  process: {
+    method: "GET",
+    path: "/api/cron/process-marketing-reward-jobs",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ processed: number() }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Observe marketing invitations and deliver pending reward and workflow events",
+  },
+});
+
+export const cronProcessUserExportsContract = c.router({
+  process: {
+    method: "GET",
+    path: "/api/cron/process-user-exports",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        processed: number(),
+        cleaned: number(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Advance durable user exports and reclaim terminal export resources",
+  },
+});
+
+export const cronCleanupBackgroundJobsContract = c.router({
+  cleanup: {
+    method: "GET",
+    path: "/api/cron/cleanup-background-jobs",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ cleaned: number() }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Clean up expired onboarding recommendation records and retired workflow attachments",
   },
 });

@@ -179,7 +179,10 @@ fn restored_instruction_check(overrides: &MockSandboxOverrides, root: &Path, fra
             guest_storage_apply::ApplyFailure::TargetUnavailable => {
                 RestoredInstructionCheck::TargetUnavailable
             }
-            guest_storage_apply::ApplyFailure::Failed => RestoredInstructionCheck::Failed,
+            guest_storage_apply::ApplyFailure::Failed
+            | guest_storage_apply::ApplyFailure::InlineArchiveStagingRequired => {
+                RestoredInstructionCheck::Failed
+            }
         },
     };
     overrides.push_guest_state_restore_result(Ok(sandbox::ExecResult::new(

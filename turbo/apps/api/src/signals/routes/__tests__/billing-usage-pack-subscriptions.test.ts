@@ -5596,26 +5596,46 @@ describe("usage pack allocation management", () => {
     });
   });
 
-  it("invites members from a Limited Free workspace without billing", async () => {
+  it("rejects invitation purchase previews and confirmations from a Limited Free workspace", async () => {
     const fixture = await createPublicBillingOrg();
     await fixture.run(async () => {
       authenticateOrg(fixture);
       const billing = await readBillingStatus(fixture);
       expect(billing.status).toBe("active");
       expect(billing.showUsagePack).toBeFalsy();
-      context.mocks.clerk.organizations.createOrganizationInvitation.mockResolvedValueOnce(
-        { id: `inv_${randomUUID()}` },
+      const send =
+        context.mocks.clerk.organizations.createOrganizationInvitation;
+      send.mockClear();
+      const inviteClient = setupApp({ context, routes: orgInviteRoutes })(
+        orgInviteContract,
       );
-      const invited = await accept(
-        setupApp({ context, routes: orgInviteRoutes })(
-          orgInviteContract,
-        ).invite({
+      const blockedConfirm = await accept(
+        inviteClient.confirmPurchase({
           headers: { authorization: "Bearer clerk-session" },
-          body: { email: "limited-free-1@example.test", role: "member" },
+          params: { purchaseId: randomUUID() },
+          body: {},
         }),
-        [200],
+        [403],
       );
-      expect(invited.body.message).toContain("limited-free-1@example.test");
+      const blockedPreview = await accept(
+        inviteClient.previewPurchase({
+          headers: { authorization: "Bearer clerk-session" },
+          body: {
+            email: "limited-free-1@example.test",
+            role: "member",
+            usagePackUsd: 50,
+          },
+        }),
+        [403],
+      );
+      expect(blockedPreview.body).toStrictEqual({
+        error: {
+          code: "FORBIDDEN",
+          message: "Upgrade your workspace plan to purchase a member package",
+        },
+      });
+      expect(blockedConfirm.body).toStrictEqual(blockedPreview.body);
+      expect(send).not.toHaveBeenCalled();
       expect(
         context.mocks.stripe.checkout.sessions.create,
       ).not.toHaveBeenCalled();

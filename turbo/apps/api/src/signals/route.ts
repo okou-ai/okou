@@ -82,13 +82,17 @@ import { cronCompactChatThreadSnapshotsRoutes } from "./routes/cron-compact-chat
 import { cronCompactUsageEventsRoutes } from "./routes/cron-compact-usage-events";
 import { cronComputerUseScreenshotCleanupRoutes } from "./routes/cron-computer-use-screenshot-cleanup";
 import { cronConnectorCatalogRoutes } from "./routes/cron-connector-catalog";
+import { cronVercelInstallationBackfillRoutes } from "./routes/cron-vercel-installation-backfill";
 import { cronConnectorOauthStateCleanupRoutes } from "./routes/cron-connector-oauth-state-cleanup";
 import { cronCleanupSuggestionsRoutes } from "./routes/cron-cleanup-suggestions";
 import { cronDrainEmailOutboxRoutes } from "./routes/cron-drain-email-outbox";
 import { cronProactiveRoutes } from "./routes/cron-proactive";
 import { cronExecuteWorkflowAutomationsRoutes } from "./routes/cron-execute-workflow-automations";
 import { cronMonitorChatEventQueueRoutes } from "./routes/cron-monitor-chat-event-queue";
+import { cronCleanupBackgroundJobsRoutes } from "./routes/cron-cleanup-background-jobs";
 import { cronProcessBackgroundJobsRoutes } from "./routes/cron-process-background-jobs";
+import { cronProcessMarketingRewardJobsRoutes } from "./routes/cron-process-marketing-reward-jobs";
+import { cronProcessUserExportsRoutes } from "./routes/cron-process-user-exports";
 import { cronReconcileImageGenerationsRoutes } from "./routes/cron-reconcile-image-generations";
 import { cronProcessUsageEventsRoutes } from "./routes/cron-process-usage-events";
 import { cronProjectChatEventSearchRoutes } from "./routes/cron-project-chat-event-search";
@@ -191,6 +195,7 @@ import { orgReadRoutes } from "./routes/org-read";
 import { orgOpenrouterPresetRoutes } from "./routes/org-openrouter-preset";
 import { paidToolsRoutes } from "./routes/paid-tools";
 import { presentationTemplatesRoutes } from "./routes/presentation-templates";
+import { iosLiveActivitiesRoutes } from "./routes/ios-live-activities";
 import { iosPushRegistrationsRoutes } from "./routes/ios-push-registrations";
 import { iosNotificationsRoutes } from "./routes/ios-notifications";
 import { pushSubscriptionsRoutes } from "./routes/push-subscriptions";
@@ -279,6 +284,9 @@ export const ROUTES: readonly RouteEntry[] = [
   ...githubOauthRoutes,
   ...userExportRoutes,
   ...cronProcessBackgroundJobsRoutes,
+  ...cronProcessMarketingRewardJobsRoutes,
+  ...cronProcessUserExportsRoutes,
+  ...cronCleanupBackgroundJobsRoutes,
   ...cronReconcileImageGenerationsRoutes,
   ...webhooksClerkRoutes,
   ...webhooksBuiltInGenerationRoutes,
@@ -313,6 +321,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronCleanupSandboxesRoutes,
   ...cronCleanupXResourceReadsRoutes,
   ...cronConnectorCatalogRoutes,
+  ...cronVercelInstallationBackfillRoutes,
   ...cronConnectorOauthStateCleanupRoutes,
   ...cronCleanupSuggestionsRoutes,
   ...cronDrainEmailOutboxRoutes,
@@ -447,6 +456,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...orgOpenrouterPresetRoutes,
   ...googleDrivePickerRoutes,
   ...pushSubscriptionsRoutes,
+  ...iosLiveActivitiesRoutes,
   ...iosPushRegistrationsRoutes,
   ...iosNotificationsRoutes,
   ...userPreferencesRoutes,

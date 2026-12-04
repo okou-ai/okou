@@ -77,6 +77,7 @@ import {
   ArtifactDownloadMenu,
   ArtifactImageZoomControls,
   ArtifactShareButton,
+  artifactSidebarSyncTarget,
   type ArtifactDownloadSyncTarget,
   type ArtifactImageNavigationActions,
 } from "./artifact-actions.tsx";
@@ -484,46 +485,6 @@ type ArtifactKindForBody =
   | "video"
   | "audio"
   | "file";
-
-export function artifactSidebarSyncTarget(params: {
-  threadId?: string | undefined;
-  file: Pick<
-    ChatThreadArtifactFile,
-    "artifactId" | "filename" | "googleDriveConnectionId" | "googleDriveSync"
-  >;
-}): ArtifactDownloadSyncTarget | undefined {
-  const { file } = params;
-  const artifactId = file.artifactId;
-  if (!artifactId || !params.threadId) {
-    return undefined;
-  }
-  const driveStatus = file.googleDriveSync?.status;
-  return {
-    accountReady: driveStatus !== undefined && driveStatus !== "disconnected",
-    threadId: params.threadId,
-    disconnected: driveStatus === "disconnected",
-    recovery:
-      file.googleDriveSync?.status === "disconnected"
-        ? file.googleDriveSync.recovery
-        : undefined,
-    artifactId,
-    connectionId: file.googleDriveConnectionId,
-    filename: file.filename,
-    synced: file.googleDriveSync?.status === "synced",
-    originalUploaded:
-      file.googleDriveSync?.status === "synced"
-        ? file.googleDriveSync.originalUploaded
-        : undefined,
-    mimeType:
-      file.googleDriveSync?.status === "synced"
-        ? file.googleDriveSync.mimeType
-        : undefined,
-    webViewLink:
-      file.googleDriveSync?.status === "synced"
-        ? file.googleDriveSync.webViewLink
-        : undefined,
-  };
-}
 
 function resolveArtifactDisplay(
   ref: ArtifactRef,

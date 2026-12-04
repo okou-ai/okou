@@ -296,9 +296,7 @@ fn parse_systemctl_show_properties(
     }
     for property in properties {
         if !values.contains_key(*property) {
-            return Err(HostError::Internal(format!(
-                "missing systemctl show property for {svc}: {property}"
-            )));
+            return Err(missing_systemctl_property(svc, property));
         }
     }
     Ok(values)
@@ -309,12 +307,7 @@ fn required_systemctl_property<'a>(
     values: &'a BTreeMap<String, String>,
     property: &str,
 ) -> HostResult<&'a str> {
-    let value = values.get(property).ok_or_else(|| {
-        HostError::Internal(format!(
-            "missing systemctl show property for {svc}: {property}"
-        ))
-    })?;
-    let value = value.trim();
+    let value = systemctl_property(svc, values, property)?;
     if value.is_empty() {
         return Err(HostError::Internal(format!(
             "empty systemctl show property for {svc}: {property}"
@@ -328,12 +321,16 @@ fn systemctl_property<'a>(
     values: &'a BTreeMap<String, String>,
     property: &str,
 ) -> HostResult<&'a str> {
-    let value = values.get(property).ok_or_else(|| {
-        HostError::Internal(format!(
-            "missing systemctl show property for {svc}: {property}"
-        ))
-    })?;
-    Ok(value.trim())
+    values
+        .get(property)
+        .map(|value| value.trim())
+        .ok_or_else(|| missing_systemctl_property(svc, property))
+}
+
+fn missing_systemctl_property(svc: &str, property: &str) -> HostError {
+    HostError::Internal(format!(
+        "missing systemctl show property for {svc}: {property}"
+    ))
 }
 
 fn classify_unit_active(svc: &str, load_state: &str, active_state: &str) -> HostResult<bool> {

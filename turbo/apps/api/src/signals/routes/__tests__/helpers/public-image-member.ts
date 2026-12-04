@@ -20,9 +20,12 @@ import { createRouteMocks } from "./route-test";
 /** A paid member built from ordinary checkout metadata, with case-owned provider work. */
 export async function createPublicImageMember(
   context: TestContext,
-  options: { readonly credits: number },
+  options: { readonly credits: number; readonly orgId?: string },
 ) {
-  const actor = createBddApi(context).user({ orgRole: "org:admin" });
+  const actor = createBddApi(context).user({
+    orgRole: "org:admin",
+    orgId: options.orgId,
+  });
   if (!actor.orgId) {
     throw new Error("Image generation requires an owned organization");
   }

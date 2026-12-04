@@ -100,20 +100,68 @@ function useGrowthActions() {
   };
 }
 
+function GrowthLeadAction({
+  slackInstalled,
+  openInvite,
+}: {
+  slackInstalled: boolean;
+  openInvite: () => void;
+}) {
+  const { t } = useTranslation();
+  const assistantName = useGet(assistantName$);
+
+  if (!slackInstalled) {
+    return (
+      <Link
+        pathname={ROUTES.works}
+        className={cn(
+          buttonVariants({ variant: "quiet", size: "sm" }),
+          "h-full gap-[9px] rounded-l-[11px] rounded-r-none px-[11px] pr-[9px] text-foreground",
+        )}
+        data-testid="growth-entry"
+      >
+        <SlackMark size={16} />
+        <span className="text-[13px] font-medium">
+          {t(
+            ($) => {
+              return $.chat.homePage.growth.addInSlack;
+            },
+            { assistantName },
+          )}
+        </span>
+      </Link>
+    );
+  }
+
+  return (
+    <Button
+      type="button"
+      variant="quiet"
+      size="sm"
+      className="h-full gap-[9px] rounded-l-[11px] rounded-r-none px-[11px] pr-[9px] text-foreground"
+      onClick={openInvite}
+      data-testid="growth-entry"
+    >
+      <PlusCircle className="text-brand-text" />
+      <span className="text-[13px] font-medium">
+        {t(($) => {
+          return $.chat.homePage.growth.inviteMember;
+        })}
+      </span>
+    </Button>
+  );
+}
+
 /**
  * The home page's growth entry.
  *
- * The corner names one thing — whichever growth step is still worth taking —
- * and the panel carries the rest. Slack is a one-time setup so it can be
- * finished; inviting never finishes, so it is the resting state and the entry
- * always has something to say.
+ * Before Slack is installed the primary action opens Works. After installation
+ * it opens People so admins can invite teammates.
  */
 function GrowthEntry({ slackInstalled }: { slackInstalled: boolean }) {
   const { t } = useTranslation();
   const assistantName = useGet(assistantName$);
   const { openInvite, openCredits } = useGrowthActions();
-
-  const leadIsSlack = !slackInstalled;
 
   return (
     <DropdownMenu>
@@ -125,42 +173,10 @@ function GrowthEntry({ slackInstalled }: { slackInstalled: boolean }) {
         // decisions, so the two controls cannot drift apart.
         className="inline-flex h-8 items-stretch rounded-surface-compact border border-surface-border bg-card shadow-surface"
       >
-        {leadIsSlack ? (
-          <Link
-            pathname={ROUTES.works}
-            className={cn(
-              buttonVariants({ variant: "quiet", size: "sm" }),
-              "h-full gap-[9px] rounded-l-[11px] rounded-r-none px-[11px] pr-[9px] text-foreground",
-            )}
-            data-testid="growth-entry"
-          >
-            <SlackMark size={16} />
-            <span className="text-[13px] font-medium">
-              {t(
-                ($) => {
-                  return $.chat.homePage.growth.addInSlack;
-                },
-                { assistantName },
-              )}
-            </span>
-          </Link>
-        ) : (
-          <Button
-            type="button"
-            variant="quiet"
-            size="sm"
-            className="h-full gap-[9px] rounded-l-[11px] rounded-r-none px-[11px] pr-[9px] text-foreground"
-            onClick={openInvite}
-            data-testid="growth-entry"
-          >
-            <PlusCircle className="text-brand-text" />
-            <span className="text-[13px] font-medium">
-              {t(($) => {
-                return $.chat.homePage.growth.inviteMember;
-              })}
-            </span>
-          </Button>
-        )}
+        <GrowthLeadAction
+          slackInstalled={slackInstalled}
+          openInvite={openInvite}
+        />
 
         <DropdownMenuTrigger
           render={

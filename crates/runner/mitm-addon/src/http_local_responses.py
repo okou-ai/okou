@@ -312,6 +312,17 @@ def block_connector_auth_owner_conflict(
     )
 
 
+def _finish_upstream_denial(flow: http.HTTPFlow, body: dict[str, object]) -> None:
+    firewall_base = flow_metadata.firewall_base(flow.metadata)
+    if firewall_base:
+        body["base"] = firewall_base
+    flow.response = make_local_json_response(
+        flow,
+        403,
+        body,
+    )
+
+
 def block_upstream_destination_unbound(
     flow: http.HTTPFlow,
     *,
@@ -346,14 +357,7 @@ def block_upstream_destination_unbound(
         "request_host": flow.request.host,
         "request_port": flow.request.port,
     }
-    firewall_base = flow_metadata.firewall_base(flow.metadata)
-    if firewall_base:
-        body["base"] = firewall_base
-    flow.response = make_local_json_response(
-        flow,
-        403,
-        body,
-    )
+    _finish_upstream_denial(flow, body)
 
 
 def block_builtin_host_policy_denied(
@@ -389,14 +393,7 @@ def block_builtin_host_policy_denied(
         "trusted_host": trusted_host,
         "request_port": flow.request.port,
     }
-    firewall_base = flow_metadata.firewall_base(flow.metadata)
-    if firewall_base:
-        body["base"] = firewall_base
-    flow.response = make_local_json_response(
-        flow,
-        403,
-        body,
-    )
+    _finish_upstream_denial(flow, body)
 
 
 def block_outlook_send(flow: http.HTTPFlow) -> None:

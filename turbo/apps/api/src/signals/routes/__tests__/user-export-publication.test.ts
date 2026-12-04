@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 
 import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
-import { cronProcessBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
+import { cronProcessUserExportsContract } from "@okouai/api-contracts/contracts/cron";
 import {
   chatThreadEventsContract,
   chatThreadByIdContract,
@@ -24,7 +24,7 @@ import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { chatThreadPatchRoutes } from "../chat-threads-patch";
 import { userExportRoutes } from "../user-export";
-import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
+import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { workflowsRoutes } from "../workflows";
 import { installDurableUserExportStorage } from "./helpers/durable-user-export-storage";
 import { mockClerkUsers } from "./helpers/clerk-users";
@@ -36,12 +36,14 @@ import {
 
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
+const exportCronSecret = "user-export-cron-secret";
 const routes = Object.freeze([
   ...instructionsRoutes,
   ...chatThreadCreateRoutes,
   ...chatThreadPatchRoutes,
   ...workflowsRoutes,
   ...userExportRoutes,
+  ...cronProcessUserExportsRoutes,
 ]);
 
 function actor(orgId = `org_${randomUUID()}`) {
@@ -95,13 +97,24 @@ function initialize(
 
 type Fixture = ReturnType<typeof initialize>;
 
+async function runExportCron(fixture: Fixture) {
+  mockEnv("CRON_SECRET", exportCronSecret);
+  await accept(
+    fixture.app(cronProcessUserExportsContract).process({
+      headers: { authorization: `Bearer ${exportCronSecret}` },
+    }),
+    [200],
+  );
+  await flushWaitUntilForTest();
+}
+
 async function startExport(fixture: Fixture, owner: ReturnType<typeof actor>) {
   authenticate(owner);
   const started = await accept(
     fixture.app(userExportContract).post({ headers }),
     [202],
   );
-  await flushWaitUntilForTest();
+  await runExportCron(fixture);
   return started.body.jobId;
 }
 
@@ -126,7 +139,7 @@ function archive(fixture: Fixture, url: string | null | undefined) {
 test("exports PATCH-created drafts with owned thread timestamps and absent draft nulls", async () => {
   const owner = actor();
   const peer = actor(owner.orgId);
-  const app = setupApp({ context, routes });
+  const app = await setupApp({ context, routes, isolatePg: true });
   const fixture = initialize(app, [owner, peer]);
   authenticate(owner);
   const threads = [];
@@ -259,7 +272,7 @@ test("publishes an owned ZIP, deduplicates concurrent requests and excludes peer
   const owner = actor();
   const peer = actor(owner.orgId);
   const outsider = actor();
-  const app = setupApp({ context, routes });
+  const app = await setupApp({ context, routes, isolatePg: true });
   const fixture = initialize(app, [owner, peer, outsider]);
   authenticate(owner);
   const workflow = await accept(
@@ -293,7 +306,7 @@ test("publishes an owned ZIP, deduplicates concurrent requests and excludes peer
     return response.body.jobId;
   });
   expect(new Set(accepted).size).toBe(1);
-  await flushWaitUntilForTest();
+  await runExportCron(fixture);
   const ready = await status(fixture, owner);
   expect(ready.job).toMatchObject({
     id: accepted[0],
@@ -323,7 +336,7 @@ test("publishes an owned ZIP, deduplicates concurrent requests and excludes peer
 
 test("publishes the exact owned memory bytes committed by a genuine Runner execution", async () => {
   const owner = actor();
-  const app = setupApp({ context, routes });
+  const app = await setupApp({ context, routes, isolatePg: true });
   const fixture = initialize(app, [owner]);
   const carrier = createPublicRunnerMemory(context, owner);
   await carrier.run(async () => {
@@ -415,7 +428,7 @@ test.each([
   "exports completed Runner history across $name without losing rows",
   async ({ count, size, firstSize, firstCharacter }) => {
     const owner = actor();
-    const app = setupApp({ context, routes });
+    const app = await setupApp({ context, routes, isolatePg: true });
     const fixture = initialize(app, [owner]);
     const carrier = createPublicRunnerMemory(context, owner);
     await carrier.run(async () => {
@@ -575,7 +588,7 @@ test("recovers the owner's private Instructions export after an S3 failure witho
   const peer = actor(owner.orgId);
   const app = await setupApp({
     context,
-    routes: [...routes, ...cronProcessBackgroundJobsRoutes],
+    routes,
     isolatePg: true,
   });
   const initial = initialize(app, [owner, peer]);
@@ -622,7 +635,7 @@ test("recovers the owner's private Instructions export after an S3 failure witho
     .poll(
       async () => {
         await accept(
-          app(cronProcessBackgroundJobsContract).process({
+          app(cronProcessUserExportsContract).process({
             headers: { authorization: `Bearer ${cronSecret}` },
           }),
           [200],

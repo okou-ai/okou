@@ -3,6 +3,7 @@
 
 import type {
   cronBrowserReconcileContract as OriginalCronBrowserReconcileContract,
+  cronCleanupBackgroundJobsContract as OriginalCronCleanupBackgroundJobsContract,
   cronCleanupSandboxesContract as OriginalCronCleanupSandboxesContract,
   cronCleanupSuggestionsContract as OriginalCronCleanupSuggestionsContract,
   cronCompactChatThreadSnapshotsContract as OriginalCronCompactChatThreadSnapshotsContract,
@@ -15,7 +16,9 @@ import type {
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
+  cronProcessMarketingRewardJobsContract as OriginalCronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
+  cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
   cronProjectChatEventSearchContract as OriginalCronProjectChatEventSearchContract,
   cronPruneStoragePresignedUrlsContract as OriginalCronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract as OriginalCronReconcileBillingEntitlementsContract,
@@ -29,6 +32,8 @@ import type {
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
   cronSyncSkillsContract as OriginalCronSyncSkillsContract,
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
+  cronVercelInstallationBackfillContract as OriginalCronVercelInstallationBackfillContract,
+  vercelInstallationMigrationContract as OriginalVercelInstallationMigrationContract,
 } from "../contracts/cron";
 import type { ClientDescriptor } from "./types";
 
@@ -38,6 +43,19 @@ export const cronBrowserReconcileContract: ClientDescriptor<
   reconcile: {
     method: "GET",
     path: "/api/cron/reconcile-browsers",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
+};
+
+export const cronCleanupBackgroundJobsContract: ClientDescriptor<
+  typeof OriginalCronCleanupBackgroundJobsContract
+> = {
+  cleanup: {
+    method: "GET",
+    path: "/api/cron/cleanup-background-jobs",
     statuses: {
       200: true,
       401: true,
@@ -212,12 +230,38 @@ export const cronProcessBackgroundJobsContract: ClientDescriptor<
   },
 };
 
+export const cronProcessMarketingRewardJobsContract: ClientDescriptor<
+  typeof OriginalCronProcessMarketingRewardJobsContract
+> = {
+  process: {
+    method: "GET",
+    path: "/api/cron/process-marketing-reward-jobs",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
+};
+
 export const cronProcessUsageEventsContract: ClientDescriptor<
   typeof OriginalCronProcessUsageEventsContract
 > = {
   process: {
     method: "GET",
     path: "/api/cron/process-usage-events",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
+};
+
+export const cronProcessUserExportsContract: ClientDescriptor<
+  typeof OriginalCronProcessUserExportsContract
+> = {
+  process: {
+    method: "GET",
+    path: "/api/cron/process-user-exports",
     statuses: {
       200: true,
       401: true,
@@ -392,6 +436,33 @@ export const cronTelegramCleanupContract: ClientDescriptor<
     statuses: {
       200: true,
       401: true,
+    },
+  },
+};
+
+export const cronVercelInstallationBackfillContract: ClientDescriptor<
+  typeof OriginalCronVercelInstallationBackfillContract
+> = {
+  backfill: {
+    method: "GET",
+    path: "/api/cron/vercel-installation-backfill",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
+};
+
+export const vercelInstallationMigrationContract: ClientDescriptor<
+  typeof OriginalVercelInstallationMigrationContract
+> = {
+  progress: {
+    method: "GET",
+    path: "/api/staff/vercel-installation-backfill/progress",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
     },
   },
 };

@@ -1,3 +1,4 @@
+import { getStartedTaskFacts } from "@okouai/db/schema/get-started-task";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { workflows } from "@okouai/db/schema/workflow";
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
@@ -54,12 +55,13 @@ export function workflowRewardQueuedEventInsert(
     workflowId: args.workflowId,
   };
   return sql`INSERT INTO ${backgroundJobs}
-    (id, kind, handler_version, user_id, org_id, input, available_at, created_at, updated_at)
+    (id, kind, handler_version, user_id, org_id, input, status, checkpoint, completed_at, available_at, created_at, updated_at)
     SELECT ${id}::uuid, ${MARKETING_REWARD_EVENT_JOB_KIND}, ${MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION},
       ${args.userId}, ${args.orgId}, ${JSON.stringify(input)}::jsonb || jsonb_build_object('creatorUserId', ${workflows.createdBy}),
+      'completed', '{"taskSource":"app"}'::jsonb, timezone('UTC', clock_timestamp()),
       timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp())
     FROM ${workflows} WHERE ${and(eq(workflows.id, args.workflowId), eq(workflows.orgId, args.orgId), isNull(workflows.officialDefinitionName))}
-      AND ${accepted} RETURNING ${backgroundJobs.id}`;
+      AND ${accepted} RETURNING ${backgroundJobs.id}, ${backgroundJobs.orgId}, ${backgroundJobs.input}`;
 }
 
 /** Primary-key lookup retains immutable provenance after Workflow/input deletion. */
@@ -113,9 +115,10 @@ function linkedFactInsert(
     occurredAt: args.occurredAt.toISOString(),
   };
   return sql`INSERT INTO ${backgroundJobs}
-    (id, kind, handler_version, user_id, org_id, input, available_at, created_at, updated_at)
+    (id, kind, handler_version, user_id, org_id, input, status, checkpoint, completed_at, available_at, created_at, updated_at)
     SELECT ${id}::uuid, ${MARKETING_REWARD_EVENT_JOB_KIND}, ${MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION},
       ${backgroundJobs.userId}, ${backgroundJobs.orgId}, ${backgroundJobs.input} || ${JSON.stringify(changes)}::jsonb,
+      'completed', '{"taskSource":"app"}'::jsonb, timezone('UTC', clock_timestamp()),
       timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp())
     FROM ${backgroundJobs} WHERE ${and(eq(backgroundJobs.id, args.sourceId), eq(backgroundJobs.kind, MARKETING_REWARD_EVENT_JOB_KIND), eq(backgroundJobs.handlerVersion, MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION), eq(backgroundJobs.orgId, args.orgId), eq(backgroundJobs.userId, args.userId))}
       AND ${backgroundJobs.input}->>'environment' = ${args.environment}
@@ -131,4 +134,11 @@ export function atomWorkflowCompletedEventInsert(runId: string) {
     (id, kind, handler_version, user_id, org_id, input)
     SELECT ${jobId}::uuid, ${ATOM_WORKFLOW_EVENT_JOB_KIND}, ${MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION},
       user_id, org_id, input FROM completion_workflow_source`;
+}
+
+/** Old binaries can still link the immutable workflow anchors during a rolling deploy. */
+export function copyWorkflowTaskFact(source: string) {
+  return sql`INSERT INTO ${getStartedTaskFacts} (id,org_id,user_id,input)
+    SELECT id,org_id,input->>'creatorUserId',input FROM ${sql.identifier(source)}
+    RETURNING id`;
 }

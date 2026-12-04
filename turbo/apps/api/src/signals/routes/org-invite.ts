@@ -1,5 +1,5 @@
 import { waitUntil } from "../context/wait-until";
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import {
   invalidateGetStartedInvitationClaim$,
   linkGetStartedInvitation$,
@@ -7,10 +7,11 @@ import {
   revokeGetStartedInvitation$,
 } from "../services/get-started-invitation.service";
 import { command, computed, type Command } from "ccstate";
+import { users } from "@okouai/db/schema/user";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { usagePackSubscriptions } from "@okouai/db/schema/usage-pack-subscription";
-import { and, desc, eq, isNotNull, notInArray } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lt, notInArray, sql } from "drizzle-orm";
 import type { UsagePackUsd } from "@okouai/api-contracts/contracts/billing";
 import { orgInviteContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import type { OrgRole } from "@okouai/api-contracts/contracts/org-members";
@@ -40,10 +41,8 @@ import { db$, writeDb$ } from "../external/db";
 import { getStripeClient } from "../external/stripe-client";
 import { BillingClerkReadRateLimitError } from "../services/billing-clerk-directory.service";
 import { parseBillingPaymentMethodPreviewToken } from "../services/billing-purchase-preview-token.service";
-import {
-  orgPlanCapabilitiesFromRow,
-  runtimeStatusForEntitlement,
-} from "../services/org-plan-entitlement-read.service";
+import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "../services/org-plan-entitlement-tier-values";
+import { orgPlanCapabilitiesFromRow } from "../services/org-plan-entitlement-read.service";
 import {
   confirmUsagePackInvitationPurchase$,
   createUsagePackInvitationPreview$,
@@ -72,6 +71,8 @@ const adminRequired = Object.freeze({
   }),
 });
 
+const FREE_PLAN_KEY = "limited-free-1";
+
 const activePlanRequired = Object.freeze({
   status: 403 as const,
   body: Object.freeze({
@@ -81,6 +82,31 @@ const activePlanRequired = Object.freeze({
     }),
   }),
 });
+
+const paidPurchasePlanRequired = Object.freeze({
+  status: 403 as const,
+  body: Object.freeze({
+    error: Object.freeze({
+      message: "Upgrade your workspace plan to purchase a member package",
+      code: "FORBIDDEN",
+    }),
+  }),
+});
+
+function invitationPurchasePlanRejection(
+  capabilities: {
+    readonly planKey: string;
+    readonly status: "active" | "suspended";
+  } | null,
+) {
+  if (capabilities?.status !== "active") {
+    return activePlanRequired;
+  }
+  if (capabilities.planKey === FREE_PLAN_KEY) {
+    return paidPurchasePlanRequired;
+  }
+  return null;
+}
 
 const INVITATION_CONFLICT_ERRORS = {
   already_accepted: {
@@ -266,6 +292,30 @@ function invitationPurchaseError(args: {
   };
 }
 
+// Charge the attempt before asking Clerk to send. Revocation and an uncertain
+// provider response must not release a slot that may already have sent mail.
+const consumeFreeMemberInvitation$ = command(
+  async ({ set }, userId: string, limit: number, signal: AbortSignal) => {
+    if (limit < 1) {
+      return false;
+    }
+    const [reserved] = await set(writeDb$)
+      .insert(users)
+      .values({ id: userId, freeMemberInvitationAttempts: 1 })
+      .onConflictDoUpdate({
+        target: users.id,
+        set: {
+          freeMemberInvitationAttempts: sql`${users.freeMemberInvitationAttempts} + 1`,
+          updatedAt: nowDate(),
+        },
+        setWhere: lt(users.freeMemberInvitationAttempts, limit),
+      })
+      .returning({ id: users.id });
+    signal.throwIfAborted();
+    return reserved !== undefined;
+  },
+);
+
 const inviteBody$ = bodyResultOf(orgInviteContract.invite);
 
 const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -280,22 +330,43 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
 
-  const capabilities = await get(invitationPurchasePlanCapabilities$);
+  const capabilities = await get(invitationPlanState$);
   signal.throwIfAborted();
   if (capabilities?.status !== "active") {
     return activePlanRequired;
   }
+  const isFreePlan = capabilities.planKey === FREE_PLAN_KEY;
+  // Pre-1684 billing writers can omit the cap or leave the previous tier's
+  // value. Retire this guard once those writers have drained, their builds
+  // are no longer rollback targets, and affected snapshots are normalized.
+  const limit = isFreePlan
+    ? (capabilities.memberInvitationLifetimeLimit ??
+      ORG_PLAN_ENTITLEMENT_TIER_VALUES[FREE_PLAN_KEY]
+        .memberInvitationLifetimeLimit)
+    : null;
+  if (
+    limit !== null &&
+    !(await set(consumeFreeMemberInvitation$, auth.userId, limit, signal))
+  ) {
+    return {
+      status: 403 as const,
+      body: {
+        error: {
+          code: "INVITATION_LIMIT_REACHED",
+          message: `You have used all ${limit} member invitation attempts on the free plan. Upgrade your workspace plan to invite more people.`,
+        },
+      },
+    };
+  }
 
-  // Clerk side effect: sends the invitation email server-side.
   const client = get(clerk$);
-  const rewardClaim = await set(
-    prepareGetStartedInvitation$,
-    {
-      orgId: auth.orgId,
-      userId: auth.userId,
-    },
-    signal,
-  );
+  const rewardClaim = isFreePlan
+    ? null
+    : await set(
+        prepareGetStartedInvitation$,
+        { orgId: auth.orgId, userId: auth.userId },
+        signal,
+      );
   signal.throwIfAborted();
   const invitationResult = await settle(
     client.organizations.createOrganizationInvitation({
@@ -304,7 +375,9 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       inviterUserId: auth.userId,
       role: body.data.role === "admin" ? "org:admin" : "org:member",
       redirectUrl: env("APP_URL"),
-      privateMetadata: { getStartedClaimId: rewardClaim.id },
+      ...(rewardClaim && {
+        privateMetadata: { getStartedClaimId: rewardClaim.id },
+      }),
     }),
     signal,
   );
@@ -312,17 +385,19 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     const conflictReason = clerkOrganizationInvitationConflict(
       invitationResult.error,
     );
-    await set(
-      invalidateGetStartedInvitationClaim$,
-      {
-        claimId: rewardClaim.id,
-        reason: conflictReason
-          ? "invitee_unavailable"
-          : "invitation_create_failed",
-      },
-      signal,
-    );
-    signal.throwIfAborted();
+    if (rewardClaim) {
+      await set(
+        invalidateGetStartedInvitationClaim$,
+        {
+          claimId: rewardClaim.id,
+          reason: conflictReason
+            ? "invitee_unavailable"
+            : "invitation_create_failed",
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+    }
     if (conflictReason) {
       return invitationConflictError(conflictReason);
     }
@@ -331,23 +406,18 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     throw invitationResult.error;
   }
-  const invitation = invitationResult.value;
-  const marketingRewardEventId = await set(
-    linkGetStartedInvitation$,
-    rewardClaim.id,
-    invitation.id,
-    signal,
-  );
-  if (marketingRewardEventId) {
-    waitUntil(
-      set(
-        deliverMarketingRewardEvents$,
-        { jobId: marketingRewardEventId, handlerVersion: 3 },
-        signal,
-      ),
+  if (rewardClaim) {
+    const marketingRewardEventId = await set(
+      linkGetStartedInvitation$,
+      rewardClaim.id,
+      invitationResult.value.id,
+      signal,
     );
+    if (marketingRewardEventId) {
+      waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
+    }
+    signal.throwIfAborted();
   }
-  signal.throwIfAborted();
 
   return {
     status: 200 as const,
@@ -378,11 +448,7 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (result.status !== "not_found" && result.marketingRewardEventId) {
     waitUntil(
-      set(
-        deliverMarketingRewardEvents$,
-        { jobId: result.marketingRewardEventId, handlerVersion: 3 },
-        signal,
-      ),
+      set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
     );
   }
   if (result.status === "accepted") {
@@ -427,13 +493,7 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (marketingRewardEventId) {
-    waitUntil(
-      set(
-        deliverMarketingRewardEvents$,
-        { jobId: marketingRewardEventId, handlerVersion: 3 },
-        signal,
-      ),
-    );
+    waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
   }
   return {
     status: 200 as const,
@@ -446,38 +506,35 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const invitationPurchasePlanActive$ = command(
-  async ({ set }, orgId: string, signal: AbortSignal): Promise<boolean> => {
-    const db = set(writeDb$);
-    const [capabilities] = await db
+const invitationPlanState$ = computed((get) => {
+  const { orgId } = get(organizationAuthContext$);
+  const db = get(db$);
+  return (async () => {
+    const [plan] = await db
       .select({
+        planKey: orgPlanEntitlements.planKey,
+        memberInvitationLifetimeLimit:
+          orgPlanEntitlements.memberInvitationLifetimeLimit,
         status: orgPlanEntitlements.status,
         restrictedBuiltInModels: orgPlanEntitlements.restrictedBuiltInModels,
       })
       .from(orgPlanEntitlements)
       .where(eq(orgPlanEntitlements.orgId, orgId))
       .limit(1);
-    signal.throwIfAborted();
-    if (!capabilities) {
-      const [org] = await db
-        .select({ orgId: orgMetadata.orgId })
-        .from(orgMetadata)
-        .where(eq(orgMetadata.orgId, orgId))
-        .limit(1);
-      signal.throwIfAborted();
-      if (org) {
-        throw new Error(`Missing org plan entitlement for ${orgId}`);
-      }
-      return false;
+    if (plan) {
+      return orgPlanCapabilitiesFromRow(plan, orgId);
     }
-    if (capabilities.restrictedBuiltInModels === null) {
-      throw new Error(
-        `Unexpected NULL restricted_built_in_models for org plan entitlement ${orgId}`,
-      );
+    const [org] = await db
+      .select({ orgId: orgMetadata.orgId })
+      .from(orgMetadata)
+      .where(eq(orgMetadata.orgId, orgId))
+      .limit(1);
+    if (org) {
+      throw new Error(`Missing org plan entitlement for ${orgId}`);
     }
-    return runtimeStatusForEntitlement(capabilities.status) === "active";
-  },
-);
+    return null;
+  })();
+});
 
 const invitationPurchaseBilling$ = command(
   async ({ set }, orgId: string, signal: AbortSignal) => {
@@ -523,10 +580,12 @@ const purchasePreviewInner$ = command(
       return providerUnavailable("Billing not configured");
     }
     signal.throwIfAborted();
-    if (!(await set(invitationPurchasePlanActive$, auth.orgId, signal))) {
-      return activePlanRequired;
-    }
+    const capabilities = await get(invitationPlanState$);
     signal.throwIfAborted();
+    const planRejection = invitationPurchasePlanRejection(capabilities);
+    if (planRejection) {
+      return planRejection;
+    }
     const body = await get(purchasePreviewBody$);
     signal.throwIfAborted();
     if (!body.ok) {
@@ -695,49 +754,6 @@ const revalidateInvitationPurchasePreview$ = command(
   },
 );
 
-const invitationPurchasePlanCapabilities$ = computed((get) => {
-  const db = get(db$);
-  const { orgId } = get(organizationAuthContext$);
-  // Acquisition stays synchronous; query and decoder failures stay async.
-  return (async () => {
-    const query = db
-      .select({
-        planKey: orgPlanEntitlements.planKey,
-        status: orgPlanEntitlements.status,
-        baseConcurrencyLimit: orgPlanEntitlements.baseConcurrencyLimit,
-        canBuyConcurrency: orgPlanEntitlements.canBuyConcurrency,
-        canBuyCredits: orgPlanEntitlements.canBuyCredits,
-        showUsagePack: orgPlanEntitlements.showUsagePack,
-        autoRechargeAllowed: orgPlanEntitlements.autoRechargeAllowed,
-        restrictedBuiltInModels: orgPlanEntitlements.restrictedBuiltInModels,
-        workflowWebhookAutomationAllowed:
-          orgPlanEntitlements.workflowWebhookTriggerAllowed,
-        audioLifetimeLimit: orgPlanEntitlements.audioLifetimeLimit,
-        audioDailyRateLimit: orgPlanEntitlements.audioDailyRateLimit,
-        audioDailyDurationSeconds:
-          orgPlanEntitlements.audioDailyDurationSeconds,
-      })
-      .from(orgPlanEntitlements)
-      .where(eq(orgPlanEntitlements.orgId, orgId))
-      .limit(1);
-    const [capabilities] = await query;
-    if (!capabilities) {
-      const orgQuery = db
-        .select({ orgId: orgMetadata.orgId })
-        .from(orgMetadata)
-        .where(eq(orgMetadata.orgId, orgId))
-        .limit(1);
-      const [org] = await orgQuery;
-      if (!org) {
-        return null;
-      }
-      throw new Error(`Missing org plan entitlement for ${orgId}`);
-    }
-
-    return orgPlanCapabilitiesFromRow(capabilities, orgId);
-  })();
-});
-
 const purchaseConfirmInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -748,10 +764,11 @@ const purchaseConfirmInner$ = command(
       return providerUnavailable("Billing not configured");
     }
     signal.throwIfAborted();
-    const capabilities = await get(invitationPurchasePlanCapabilities$);
+    const capabilities = await get(invitationPlanState$);
     signal.throwIfAborted();
-    if (capabilities?.status !== "active") {
-      return activePlanRequired;
+    const planRejection = invitationPurchasePlanRejection(capabilities);
+    if (planRejection) {
+      return planRejection;
     }
     const body = await get(bodyResultOf(orgInviteContract.confirmPurchase));
     signal.throwIfAborted();
@@ -788,11 +805,7 @@ const purchaseConfirmInner$ = command(
     signal.throwIfAborted();
     if (result.status === "confirmed" && result.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: result.marketingRewardEventId, handlerVersion: 3 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
       );
     }
     if (result.status === "not_found") {

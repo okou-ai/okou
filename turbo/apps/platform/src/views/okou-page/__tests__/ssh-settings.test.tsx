@@ -21,7 +21,7 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
-  credentialMenuItem,
+  remoteMenuItem,
   getConnectorAction,
   queryConnectorAction,
 } from "./connector-page-test-helpers.ts";
@@ -171,7 +171,7 @@ test("Password credentials preserve whitespace, clear mode-switched secrets, and
   const password = await within(dialog).findByLabelText("Password");
   expect(password).toHaveValue("");
   await fill(password, "  open sesame  ");
-  click(getConnectorAction("button", "Save", dialog));
+  click(getConnectorAction("button", "Add credential", dialog));
 
   await waitFor(() => {
     expect(
@@ -202,7 +202,7 @@ test("A known credential rejection leaves the retained input editable", async ()
   const password = await within(dialog).findByLabelText("Password");
   await fill(password, "s3cret password");
 
-  click(getConnectorAction("button", "Save", dialog));
+  click(getConnectorAction("button", "Add credential", dialog));
 
   await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
     "Some SSH settings are invalid. Check the fields and try again.",
@@ -239,7 +239,7 @@ test("A concurrent shared-credential edit preserves its draft and blocks stale s
     });
   });
   await openCredentials();
-  click(await credentialMenuItem("Deployment login", "Edit credential"));
+  click(await remoteMenuItem("Deployment login", "Edit credential"));
   const dialog = await screen.findByRole("dialog", { name: "Edit credential" });
   const username = within(dialog).getByLabelText("SSH username");
   await fill(username, "release");
@@ -275,7 +275,7 @@ test("An unused credential can be deleted with confirmation and the rendered rev
     },
   );
   await openCredentials();
-  click(await credentialMenuItem("Old login", "Delete credential"));
+  click(await remoteMenuItem("Old login", "Delete credential"));
   const dialog = await screen.findByRole("dialog", {
     name: "Delete credential",
   });
@@ -395,7 +395,12 @@ test.each([
     expect(fingerprint).toBeVisible();
     expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
     expect(getConnectorAction("button", "Reset host key")).toBeEnabled();
-    expect(getConnectorAction("button", "Delete connection")).toBeEnabled();
+    const remove = await remoteMenuItem(
+      retained.displayName,
+      "Delete connection",
+    );
+    expect(remove).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.setup({ delay: null }).keyboard("{Escape}");
     expect(
       screen.getByRole("dialog", { name: "Connection details" }),
     ).toBeVisible();
@@ -452,6 +457,7 @@ test.each([
     });
 
     await setupPage({ context, path: hostPath(learned) });
+    click(await screen.findByText("Server identity and chat permissions"));
     await waitFor(() => {
       expect(getConnectorAction("button", "Reset host key")).toBeEnabled();
     });
@@ -471,7 +477,7 @@ test.each([
     });
     expect(resetRequest.expectedGeneration).toBe(1);
 
-    click(getConnectorAction("button", "Delete connection"));
+    click(await remoteMenuItem(learned.displayName, "Delete connection"));
     const deletion = await screen.findByRole("dialog", {
       name: "Delete connection",
     });

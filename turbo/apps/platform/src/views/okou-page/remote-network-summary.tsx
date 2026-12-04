@@ -1,3 +1,7 @@
+import {
+  NetworkActionsMenu,
+  type PrivateNetworkResource,
+} from "./remote-network-actions.tsx";
 import { RemoteNetworkAccessSummary } from "./remote-network-scope.tsx";
 import { useTranslation } from "react-i18next";
 import { useGet, useLoadable } from "ccstate-react";
@@ -6,40 +10,42 @@ import { vncConnections$ } from "../../signals/vnc.ts";
 import { nameCollator$ } from "../../signals/locale-formatters.ts";
 import { sortRemoteHosts } from "../../lib/remote-resource-order.ts";
 import type { ScopedCloudflareAccessConfig } from "@okouai/api-contracts/contracts/cloudflare-access";
-import {
-  cn,
-  Button,
-  IconButton,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@okouai/ui";
+import { cn } from "@okouai/ui";
 import { Link } from "../router/link.tsx";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { searchParams$ } from "../../signals/route.ts";
-import { ChevronRight, Monitor, Terminal, Info } from "lucide-react";
+import { ChevronRight, Monitor, Terminal } from "lucide-react";
 import { CloudflareConnectorReferences } from "./cloudflare-connector-references.tsx";
 export function RemoteNetworkSummary({
-  config,
-  kind,
-  tags,
+  resource,
+  canManage,
 }: {
-  readonly config: ScopedCloudflareAccessConfig;
-  readonly kind: "tailscale" | "cloudflare";
-  readonly tags?: readonly string[];
+  readonly resource: PrivateNetworkResource;
+  readonly canManage: boolean;
 }) {
   const { t } = useTranslation();
+  const { kind, config } = resource;
   return (
-    <div className="grid gap-6">
-      <header className="grid gap-2">
-        <h2 className="break-words text-lg font-semibold">{config.name}</h2>
-        <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return kind === "tailscale"
-              ? $.tailscale.title
-              : $.cloudflareAccess.title;
-          })}
-        </p>
+    <section
+      className="grid gap-6"
+      aria-label={t(($) => {
+        return config.scope === "personal"
+          ? $.cloudflareAccess.personal
+          : $.cloudflareAccess.organization;
+      })}
+    >
+      <header className="flex min-w-0 items-center justify-between gap-3">
+        <div className="grid min-w-0 gap-1">
+          <h2 className="break-words text-lg font-semibold">{config.name}</h2>
+          <p className="text-sm text-muted-foreground">
+            {t(($) => {
+              return kind === "tailscale"
+                ? $.tailscale.title
+                : $.cloudflareAccess.title;
+            })}
+          </p>
+        </div>
+        {canManage && <NetworkActionsMenu resource={resource} />}
       </header>
       <dl className="grid grid-cols-[7.25rem_minmax(0,1fr)] gap-x-6 gap-y-4 text-sm">
         <RemoteNetworkAccessSummary scope={config.scope} />
@@ -53,19 +59,19 @@ export function RemoteNetworkSummary({
             return $.remoteControlSetup.securelySaved;
           })}
         </dd>
-        {tags && (
+        {kind === "tailscale" && (
           <>
             <dt className="text-muted-foreground">
               {t(($) => {
                 return $.remoteControlSetup.allowedTags;
               })}
             </dt>
-            <dd className="break-all">{tags.join(", ")}</dd>
+            <dd className="break-all">{config.tags.join(", ")}</dd>
           </>
         )}
       </dl>
       <RemoteNetworkConnections config={config} />
-    </div>
+    </section>
   );
 }
 export function RemoteNetworkConnections({
@@ -178,57 +184,5 @@ export function RemoteNetworkConnections({
       )}
       <CloudflareConnectorReferences config={config} />
     </section>
-  );
-}
-
-export function RemoteNetworkDeleteAction({
-  label,
-  disabled,
-  disabledReason,
-  onClick,
-}: {
-  readonly label: string;
-  readonly disabled: boolean;
-  readonly disabledReason?: string;
-  readonly onClick: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex items-center gap-1">
-      <Button
-        type="button"
-        variant="neutral"
-        disabled={disabled}
-        onClick={onClick}
-      >
-        {label}
-      </Button>
-      {disabled && (
-        <Popover>
-          <PopoverTrigger
-            render={
-              <IconButton
-                type="button"
-                aria-label={t(($) => {
-                  return $.remoteControlSetup.networkDeleteInfo;
-                })}
-                className="size-7 text-muted-foreground"
-              />
-            }
-          >
-            <Info size={16} aria-hidden />
-          </PopoverTrigger>
-          <PopoverContent
-            aria-label={label}
-            className="w-80 max-w-[calc(100vw-2rem)] text-sm leading-6"
-          >
-            {disabledReason ??
-              t(($) => {
-                return $.vnc.native.inUse;
-              })}
-          </PopoverContent>
-        </Popover>
-      )}
-    </div>
   );
 }

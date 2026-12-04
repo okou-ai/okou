@@ -1,3 +1,4 @@
+import { restoreRemoteFormDraft$ } from "./remote-form-draft.ts";
 import {
   applyRemoteNetworkScope$,
   resetRemoteNetworkScope$,
@@ -229,6 +230,7 @@ export const closeTailscaleDialog$ = command(
 export const mountTailscaleForm$ = onRef(
   command(({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
     const mounted = get(dialog$);
+    set(restoreRemoteFormDraft$, form, mounted);
     signal.addEventListener(
       "abort",
       () => {

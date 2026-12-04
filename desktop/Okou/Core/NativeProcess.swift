@@ -4,14 +4,18 @@ import OSLog
 private final class NativeHelperOutputReader: @unchecked Sendable {
   private let lock = NSLock()
   private var sequence = 0
+  private var byteCount = 0
 
   func read(_ handle: FileHandle) -> (data: Data, sequence: Int) {
     lock.withLock {
       let data = handle.availableData
       sequence += 1
+      byteCount += data.count
       return (data, sequence)
     }
   }
+
+  var bytesRead: Int { lock.withLock { byteCount } }
 }
 
 // Never report arbitrary request names or payloads as operation labels.
@@ -69,6 +73,8 @@ public actor NativeProcess {
     let timeout: TimeInterval
     let started: ContinuousClock.Instant
     let awakeStarted: SuspendingClock.Instant
+    let stdoutReadAtStart: Int
+    let stdoutProcessedAtStart: Int
     var written = false
 
     var deadline: ContinuousClock.Instant { started.advanced(by: .seconds(timeout)) }
@@ -84,6 +90,8 @@ public actor NativeProcess {
   private var input: FileHandle?
   private var output: FileHandle?
   private var errors: FileHandle?
+  private var outputReader: NativeHelperOutputReader?
+  private var stdoutBytesProcessed = 0
   private var standardError = NativeHelperStandardError()
   private var timeouts: [Int: Task<Void, Never>] = [:]
   private var buffer = Data()
@@ -159,6 +167,7 @@ public actor NativeProcess {
     input = stdin.fileHandleForWriting
     output = stdout.fileHandleForReading
     errors = stderr.fileHandleForReading
+    outputReader = reader
     self.standardError = standardError
   }
   public func request(
@@ -177,7 +186,9 @@ public actor NativeProcess {
         let request = PendingRequest(
           continuation: continuation,
           operation: NativeHelperOperation(rawValue: values["kind"].string ?? "") ?? .unknown,
-          intent: intent, timeout: timeout, started: now(), awakeStarted: awakeNow())
+          intent: intent, timeout: timeout, started: now(), awakeStarted: awakeNow(),
+          stdoutReadAtStart: outputReader?.bytesRead ?? 0,
+          stdoutProcessedAtStart: stdoutBytesProcessed)
         pending[id] = request
         let current = generation
         guard
@@ -226,6 +237,7 @@ public actor NativeProcess {
     while let next = queuedReads.removeValue(forKey: nextReadSequence) {
       nextReadSequence += 1
       queuedReadBytes -= next.count
+      stdoutBytesProcessed += next.count
       consume(next, generation: current)
       guard current == generation else { return }
     }
@@ -260,15 +272,28 @@ public actor NativeProcess {
         return
       }
       if response["status"].string == "failed",
+        response["error"]["code"].string == "permission_check_unresponsive",
+        let request = pending[responseId]
+      {
+        // The helper cannot cancel the stalled macOS query either, so reap it like
+        // an unresponsive command. The permission read itself started no action.
+        reportFailure(
+          .permissionCheckUnresponsive,
+          timeout: helperTimeout(for: request, observedAt: now(), awakeObservedAt: awakeNow()))
+        pending.removeValue(forKey: responseId)
+        stop(error: Self.unresponsiveFailure)
+        request.continuation.resume(
+          throwing: DesktopFailure(
+            "permission_check_unresponsive",
+            "macOS did not answer the permission check in time; no action was started."))
+        return
+      }
+      if response["status"].string == "failed",
         response["error"]["code"].string == "target_app_unresponsive"
       {
         // The helper's watchdog cannot cancel an in-flight native operation.
         // Reap it before exposing failure or admitting another command.
-        stop(
-          error: DesktopFailure(
-            "target_app_unresponsive",
-            "Native command became unresponsive. An action may have been delivered; do not replay automatically."
-          ))
+        stop(error: Self.unresponsiveFailure)
         return
       }
       timeouts.removeValue(forKey: responseId)?.cancel()
@@ -300,6 +325,10 @@ public actor NativeProcess {
         "\(message) Reconnect Computer Use; do not replay the failed action automatically."),
       failure: failure, responseBytes: response.count, attachments: attachments)
   }
+  private static let unresponsiveFailure = DesktopFailure(
+    "target_app_unresponsive",
+    "Native command became unresponsive. An action may have been delivered; do not replay automatically."
+  )
   private static func timeoutFailure(
     interruption: DesktopFailure.Interruption? = nil
   ) -> DesktopFailure {
@@ -332,6 +361,18 @@ public actor NativeProcess {
     else { return nil }
     return request.intent == .permissionRefresh
       ? .suspendedPermissionRefresh : .suspendedCommandPreflight
+  }
+  private func helperTimeout(
+    for request: PendingRequest, observedAt: ContinuousClock.Instant,
+    awakeObservedAt: SuspendingClock.Instant
+  ) -> DesktopTelemetry.HelperTimeout {
+    DesktopTelemetry.HelperTimeout(
+      operation: request.operation.rawValue, intent: request.intent, budget: request.timeout,
+      elapsed: request.started.duration(to: observedAt).seconds,
+      awakeElapsed: request.awakeStarted.duration(to: awakeObservedAt).seconds,
+      requestWritten: request.written,
+      stdoutBytes: (outputReader?.bytesRead ?? 0) - request.stdoutReadAtStart,
+      stdoutBytesProcessed: stdoutBytesProcessed - request.stdoutProcessedAtStart)
   }
   private func cancel(_ id: Int) { if pending[id] != nil { stop(error: CancellationError()) } }
   private func exited(generation current: Int, termination: NativeHelperTermination) {
@@ -371,10 +412,8 @@ public actor NativeProcess {
       error = Self.timeoutFailure(interruption: interruption)
       reportFailure(
         .timeout,
-        timeout: DesktopTelemetry.HelperTimeout(
-          operation: request.operation.rawValue, intent: request.intent, budget: request.timeout,
-          elapsed: request.started.duration(to: observedAt).seconds,
-          awakeElapsed: request.awakeStarted.duration(to: awakeObservedAt).seconds),
+        timeout: helperTimeout(
+          for: request, observedAt: observedAt, awakeObservedAt: awakeObservedAt),
         interruption: interruption)
     } else if let failure {
       reportFailure(
@@ -388,6 +427,8 @@ public actor NativeProcess {
     input = nil
     output = nil
     errors = nil
+    outputReader = nil
+    stdoutBytesProcessed = 0
     standardError = NativeHelperStandardError()
     buffer.removeAll()
     queuedReads.removeAll()

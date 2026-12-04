@@ -1,8 +1,6 @@
+import { taskProgress } from "./helpers/get-started-progress";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import {
-  marketingRewardConsumer,
-  settleMarketingRequest,
-} from "./helpers/marketing-reward-consumer";
+
 import { HeadObjectCommand } from "@aws-sdk/client-s3";
 import { createPublicConnectorActor } from "./helpers/public-connector-actor";
 import { publicChatActor } from "./helpers/public-chat-actor";
@@ -23,7 +21,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
 
 import type { BuiltinConnectorResponse } from "@okouai/api-contracts/contracts/connector-schemas";
-import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
+
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES,
@@ -75,7 +73,6 @@ import { useSecretKmsProbe } from "./helpers/secret-kms-probe";
 import { holdSecretKms } from "./helpers/hold-secret-kms";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { connectorCatalogRoutes } from "../connector-catalog";
-import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 
 const context = testContext();
 const connectorsApi = createConnectorBddApi(context);
@@ -1717,8 +1714,7 @@ describe("CONN-02: OAuth device authorization", () => {
     await connectorsApi.deleteFeatureSwitches(actor);
   });
 
-  it("settles device connector facts once across concurrent connections and reconnects", async () => {
-    const consumer = marketingRewardConsumer();
+  it("records unique device connectors across concurrent connections and reconnects", async () => {
     const actor = createBddApi(context).user();
     mockBase44OAuthProvider();
     mockSlockOAuthProvider();
@@ -1767,54 +1763,13 @@ describe("CONN-02: OAuth device authorization", () => {
       }),
     );
     await flushWaitUntilForTest();
-    const facts = consumer.received.filter((event) => {
-      return event.type === "connector.oauth-authorized";
+    await expect(
+      taskProgress(context, actor, "connector"),
+    ).resolves.toMatchObject({
+      completedCount: 2,
+      earnedCredits: 0,
+      claimedCount: 0,
     });
-    expect(facts).toHaveLength(4);
-    for (const fact of facts) {
-      if (
-        fact.type !== "connector.oauth-authorized" ||
-        fact.connector.kind !== "builtin"
-      ) {
-        throw new Error("Expected device authorization source");
-      }
-      const sourceKey = `builtin:${fact.connector.connectorSlug}`;
-      await settleMarketingRequest(context, {
-        version: 1,
-        environment: fact.environment,
-        policy: "get-started-v1",
-        sourceEventId: fact.id,
-        questKey: "connector",
-        sourceKey,
-        rewardKey: `connector:${fact.userId}:${sourceKey}`,
-        orgId: fact.orgId,
-        actorUserId: fact.userId,
-        beneficiaryUserId: fact.userId,
-        rewardTarget: "user",
-        rewardAmount: 100,
-        completedAt: fact.occurredAt,
-      });
-    }
-    const balance = await accept(
-      setupApp({ context, routes: billingUsagePackCreditsRoutes })(
-        billingUsagePackCreditsContract,
-      ).get({ headers: { authorization: "Bearer clerk-session" } }),
-      [200],
-    );
-    expect(balance.body.bonusCredits).toBe(200);
-    expect(balance.body.creditGrants).toHaveLength(2);
-    expect(balance.body.creditGrants).toStrictEqual([
-      expect.objectContaining({
-        grantType: "bonus",
-        amount: 100,
-        remaining: 100,
-      }),
-      expect.objectContaining({
-        grantType: "bonus",
-        amount: 100,
-        remaining: 100,
-      }),
-    ]);
   });
 
   it("completes Base44 and Slock device sessions with provider metadata visible through connector reads", async () => {

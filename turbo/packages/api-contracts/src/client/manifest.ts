@@ -248,6 +248,7 @@ export const clientDescriptorManifest = [
     module: "cron",
     contracts: [
       "cronBrowserReconcileContract",
+      "cronCleanupBackgroundJobsContract",
       "cronCleanupSandboxesContract",
       "cronCleanupSuggestionsContract",
       "cronCompactChatThreadSnapshotsContract",
@@ -260,7 +261,9 @@ export const clientDescriptorManifest = [
       "cronMonitorChatEventQueueContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
+      "cronProcessMarketingRewardJobsContract",
       "cronProcessUsageEventsContract",
+      "cronProcessUserExportsContract",
       "cronProjectChatEventSearchContract",
       "cronPruneStoragePresignedUrlsContract",
       "cronReconcileBillingEntitlementsContract",
@@ -274,6 +277,8 @@ export const clientDescriptorManifest = [
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
+      "cronVercelInstallationBackfillContract",
+      "vercelInstallationMigrationContract",
     ],
   },
   {
@@ -490,6 +495,10 @@ export const clientDescriptorManifest = [
       "integrationsTelegramUploadCompleteContract",
       "integrationsTelegramUploadInitContract",
     ],
+  },
+  {
+    module: "ios-live-activities",
+    contracts: ["iosLiveActivitiesContract"],
   },
   {
     module: "ios-notifications",

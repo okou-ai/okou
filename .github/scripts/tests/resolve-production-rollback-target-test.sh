@@ -84,6 +84,8 @@ case "${1:-}" in
       fi
     elif [ "${3:-}" = "7373737373737373737373737373737373737373" ]; then
       [ "${MOCK_SEED_SKILL_BUNDLE_ONLY_API_VALID:-1}" = "1" ]
+    elif [ "${3:-}" = "7676767676767676767676767676767676767676" ]; then
+      [ "${MOCK_VERCEL_OAUTH_V2_API_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "$MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_FLOOR" ]; then
       if [ "${4:-}" = "origin/main" ]; then
         [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_ON_MAIN:-1}" = "1" ]
@@ -434,6 +436,8 @@ case "${1:-}" in
       [ "${MOCK_ARTIFACT_STORAGE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "1660166016601660166016601660166016601660" ]; then
       [ "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+    elif [ "${3:-}" = "1677167716771677167716771677167716771677" ]; then
+      [ "${MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_FLOOR_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "5151515151515151515151515151515151515151" ]; then
       [ "${MOCK_SSH_NEEDS_REBIND_INDEPENDENT_FLOOR_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "5757575757575757575757575757575757575757" ]; then
@@ -478,6 +482,10 @@ case "${1:-}" in
     fi
     if [[ "$*" == *rollback-floors/seed-skill-bundle-only-api* ]]; then
       printf '%s\n' "${MOCK_SEED_SKILL_BUNDLE_ONLY_API_COMMIT-7373737373737373737373737373737373737373}"
+      exit 0
+    fi
+    if [[ "$*" == *rollback-floors/vercel-oauth-v2-api* ]]; then
+      printf '%s\n' "${MOCK_VERCEL_OAUTH_V2_API_COMMIT-7676767676767676767676767676767676767676}"
       exit 0
     fi
     if [[ "$*" == *1538_retire_workflow_publication_bridge.sql* ]]; then
@@ -554,6 +562,8 @@ case "${1:-}" in
       printf '%s\n' "${MOCK_ARTIFACT_STORAGE_RETIREMENT_COMMIT-1658165816581658165816581658165816581658}"
     elif [[ "$*" == *1660_retire_legacy_workflow_attachment_ownership.sql* ]]; then
       printf '%s\n' "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_COMMIT-1660166016601660166016601660166016601660}"
+    elif [[ "$*" == *1677_drop_claimed_workflow_attachment_run_fk.sql* ]]; then
+      printf '%s\n' "${MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_COMMIT-1677167716771677167716771677167716771677}"
     elif [[ "$*" == *1386_drop_official_result_email_storage.sql* ]]; then
       printf '%s\n' '5050505050505050505050505050505050505050'
     elif [[ "$*" == *.github/rollback-floors/project-wire-contracts* ]]; then
@@ -1797,6 +1807,20 @@ if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
 fi
 
 : >"${tmp_dir}/boundaries.log"
+assert_failure "Cannot resolve the merged claimed Workflow attachment removal on main" \
+  run_resolver "${tmp_dir}/claimed-workflow-attachment-history.output" MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_COMMIT=invalid
+[ ! -s "${tmp_dir}/claimed-workflow-attachment-history.output" ] || fail "invalid claimed Workflow attachment history must not publish rollback outputs"
+
+: >"${tmp_dir}/boundaries.log"
+assert_failure "Rollback target predates the claimed Workflow attachment removal" \
+  run_resolver "${tmp_dir}/claimed-workflow-attachment-floor.output" MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_FLOOR_VALID=0
+grep -Fq '1677167716771677167716771677167716771677' "${tmp_dir}/failure.err" || fail "claimed Workflow attachment rejection must identify the canonical main commit"
+[ ! -s "${tmp_dir}/claimed-workflow-attachment-floor.output" ] || fail "API that deletes claimed Workflow attachments must not publish rollback outputs"
+if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
+  fail "claimed Workflow attachment floor must fail before artifact or host access"
+fi
+
+: >"${tmp_dir}/boundaries.log"
 assert_failure "Cannot resolve the merged needs_rebind-independent SSH preparation" \
   run_resolver "${tmp_dir}/ssh-preparation-history.output" "MOCK_SSH_NEEDS_REBIND_INDEPENDENT_COMMIT=invalid"
 [ ! -s "${tmp_dir}/ssh-preparation-history.output" ] || fail "invalid SSH preparation history must not publish outputs"
@@ -2569,6 +2593,19 @@ for expectation in \
   [ ! -s "${tmp_dir}/content-bundle-reference-api.output" ] || fail "incompatible API must not publish rollback outputs"
   if grep -Eq '^(curl|ssh|git rev-list) ' "${tmp_dir}/boundaries.log"; then
     fail "reference-only API floor must fail before artifact or host access"
+  fi
+done
+
+for expectation in \
+  "MOCK_VERCEL_OAUTH_V2_API_COMMIT=|Cannot resolve the merged Vercel OAuth v2 API rollback floor on main" \
+  "MOCK_VERCEL_OAUTH_V2_API_VALID=0|Rollback target predates Vercel OAuth v2 support"; do
+  : >"${tmp_dir}/boundaries.log"
+  setting=${expectation%%|*}
+  message=${expectation#*|}
+  assert_failure "$message" run_resolver "${tmp_dir}/vercel-oauth-v2-api.output" "$setting"
+  [ ! -s "${tmp_dir}/vercel-oauth-v2-api.output" ] || fail "incompatible Vercel OAuth reader must not publish rollback outputs"
+  if grep -Eq '^(curl|ssh|git rev-list) ' "${tmp_dir}/boundaries.log"; then
+    fail "Vercel OAuth floor must fail before artifact or host access"
   fi
 done
 

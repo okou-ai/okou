@@ -405,6 +405,7 @@ internal fun ChatListScreen(
     ChatListViewport(
         Modifier.fillMaxSize(),
         listState,
+        contentInset = listInset,
         contentChangeKey = lastContentKey to knownProjects,
         syncing = syncVisible,
         filter = state.filter,
@@ -509,8 +510,7 @@ internal fun ChatListScreen(
                 }
             }
         LazyColumn(
-            Modifier.widthIn(max = 720.dp)
-                .fillMaxSize()
+            Modifier.fillMaxSize()
                 .focusProperties {
                     canFocus = restoreInboxFocus || undoReturnFocus.pending != null || listFocused
                 }

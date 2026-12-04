@@ -644,37 +644,17 @@ impl StatusTracker {
         run_id: RunId,
         sandbox_id: SandboxId,
     ) -> StatusResult<()> {
-        self.add_run_with_phase(run_id, sandbox_id, ActiveRunPhase::Preparing)
+        self.register_active_run(run_id, sandbox_id, ActiveRunPhase::Preparing, None)
             .await
+            .map(|_| ())
     }
 
     /// Register an active run whose Firecracker VM should already exist.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn add_running_run(&self, run_id: RunId, sandbox_id: SandboxId) -> StatusResult<()> {
-        self.add_run_with_phase(run_id, sandbox_id, ActiveRunPhase::Running)
+        self.register_active_run(run_id, sandbox_id, ActiveRunPhase::Running, None)
             .await
-    }
-
-    async fn add_run_with_phase(
-        &self,
-        run_id: RunId,
-        sandbox_id: SandboxId,
-        phase: ActiveRunPhase,
-    ) -> StatusResult<()> {
-        let snapshot = {
-            let mut state = self.state.lock().await;
-            state.active_runs.insert(
-                run_id,
-                ActiveRunState {
-                    sandbox_id,
-                    phase,
-                    phase_started_at: Utc::now(),
-                },
-            );
-            self.capture_changed_snapshot(&mut state)
-        };
-        self.persist_snapshot(snapshot, RetainedWritePolicy::Confirm)
-            .await
+            .map(|_| ())
     }
 
     /// Register a running active run and replace both parked inventories in the same
@@ -685,8 +665,13 @@ impl StatusTracker {
         sandbox_id: SandboxId,
         idle_snapshot: IdlePoolSnapshot,
     ) -> StatusResult<bool> {
-        self.add_run_with_idle_snapshot(run_id, sandbox_id, ActiveRunPhase::Running, idle_snapshot)
-            .await
+        self.register_active_run(
+            run_id,
+            sandbox_id,
+            ActiveRunPhase::Running,
+            Some(idle_snapshot),
+        )
+        .await
     }
 
     /// Register a preparing active run and replace both parked inventories in the
@@ -697,21 +682,21 @@ impl StatusTracker {
         sandbox_id: SandboxId,
         idle_snapshot: IdlePoolSnapshot,
     ) -> StatusResult<bool> {
-        self.add_run_with_idle_snapshot(
+        self.register_active_run(
             run_id,
             sandbox_id,
             ActiveRunPhase::Preparing,
-            idle_snapshot,
+            Some(idle_snapshot),
         )
         .await
     }
 
-    async fn add_run_with_idle_snapshot(
+    async fn register_active_run(
         &self,
         run_id: RunId,
         sandbox_id: SandboxId,
         phase: ActiveRunPhase,
-        idle_snapshot: IdlePoolSnapshot,
+        idle_snapshot: Option<IdlePoolSnapshot>,
     ) -> StatusResult<bool> {
         let (applied, snapshot) = {
             let mut state = self.state.lock().await;
@@ -723,7 +708,8 @@ impl StatusTracker {
                     phase_started_at: Utc::now(),
                 },
             );
-            let applied = apply_idle_snapshot(&mut state, idle_snapshot);
+            let applied =
+                idle_snapshot.is_some_and(|snapshot| apply_idle_snapshot(&mut state, snapshot));
             let snapshot = self.capture_changed_snapshot(&mut state);
             (applied, snapshot)
         };
@@ -739,21 +725,14 @@ impl StatusTracker {
         run_id: RunId,
         sandbox_id: SandboxId,
     ) -> StatusResult<bool> {
-        let snapshot = {
-            let mut state = self.state.lock().await;
-            let Some(current) = state.active_runs.get_mut(&run_id) else {
-                return Ok(false);
-            };
-            if current.sandbox_id != sandbox_id {
-                return Ok(false);
-            }
-            current.phase = ActiveRunPhase::Running;
-            current.phase_started_at = Utc::now();
-            self.capture_changed_snapshot(&mut state)
-        };
-        self.persist_snapshot(snapshot, RetainedWritePolicy::Confirm)
-            .await?;
-        Ok(true)
+        self.update_run_if_matching(
+            run_id,
+            sandbox_id,
+            sandbox_id,
+            ActiveRunPhase::Running,
+            None,
+        )
+        .await
     }
 
     /// Transfer a retired run resource to another physical sandbox while also
@@ -765,6 +744,24 @@ impl StatusTracker {
         replacement: SandboxId,
         idle_snapshot: IdlePoolSnapshot,
     ) -> StatusResult<bool> {
+        self.update_run_if_matching(
+            run_id,
+            expected,
+            replacement,
+            ActiveRunPhase::Preparing,
+            Some(idle_snapshot),
+        )
+        .await
+    }
+
+    async fn update_run_if_matching(
+        &self,
+        run_id: RunId,
+        expected: SandboxId,
+        sandbox_id: SandboxId,
+        phase: ActiveRunPhase,
+        idle_snapshot: Option<IdlePoolSnapshot>,
+    ) -> StatusResult<bool> {
         let snapshot = {
             let mut state = self.state.lock().await;
             let Some(current) = state.active_runs.get_mut(&run_id) else {
@@ -773,10 +770,12 @@ impl StatusTracker {
             if current.sandbox_id != expected {
                 return Ok(false);
             }
-            current.sandbox_id = replacement;
-            current.phase = ActiveRunPhase::Preparing;
+            current.sandbox_id = sandbox_id;
+            current.phase = phase;
             current.phase_started_at = Utc::now();
-            apply_idle_snapshot(&mut state, idle_snapshot);
+            if let Some(idle_snapshot) = idle_snapshot {
+                apply_idle_snapshot(&mut state, idle_snapshot);
+            }
             self.capture_changed_snapshot(&mut state)
         };
         self.persist_snapshot(snapshot, RetainedWritePolicy::Confirm)

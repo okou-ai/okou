@@ -176,9 +176,16 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
             assertEquals(listOf(CHAT_PERSONAL to "event-1", CHAT_IN_PROJECT to "event-1"), requests)
 
             model.show(CHAT_PERSONAL, "event-2")
+            val visit =
+                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
+            visit.showFollowup("event-2")
+            assertNotNull(visit.followup.value?.followup)
             service.threadStatus = 403
             model.refresh()
             model.uiState.first { it.phase == HistoryPhase.Missing }
+            assertNull(visit.followup.value)
+            model.endVisit(visit)
+
             service.threadStatus = null
             model.refresh()
             model.show(CHAT_PERSONAL, "event-2")
@@ -189,13 +196,62 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
             )
 
             model.close()
+            history(identity).show(CHAT_PERSONAL, "event-2")
             history(identity.copy(workspaceId = "different-workspace"))
                 .show(CHAT_PERSONAL, "event-2")
             history(identity.copy(userId = "different-user")).show(CHAT_PERSONAL, "event-2")
-            assertEquals(6, requests.size)
+            assertEquals(7, requests.size)
         } finally {
             models.forEach { it.close() }
             leases.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun reentryRetriesEmptyAndFailedSuggestionsUntilOneIsAvailable() = runTest {
+        val event = "event-1"
+        val suggestion = ConversationFollowup("Draft a checklist", ConversationFollowupKind.Talk)
+        var requests = 0
+        val service =
+            object : Service() {
+                override suspend fun suggestFollowup(
+                    threadId: String,
+                    userEventId: String,
+                ): ConversationFollowup? =
+                    when (++requests) {
+                        1 -> null
+                        2 -> throw IOException("Follow-up request failed")
+                        else -> suggestion
+                    }
+            }
+        val lease = cache().open(identity) { true }
+        val model =
+            ConversationHistoryModel(
+                service,
+                lease,
+                backgroundScope,
+                { true },
+                {},
+                {},
+                StandardTestDispatcher(testScheduler),
+            )
+        try {
+            model.open(thread())
+            model.uiState.first { it.phase == HistoryPhase.Ready }
+            for (expected in listOf(null, null, suggestion, suggestion)) {
+                val visit =
+                    checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
+                visit.showFollowup(event)
+                assertEquals(
+                    ConversationFollowupResult(event, expected),
+                    visit.followup.first { it != null },
+                )
+                model.endVisit(visit)
+            }
+            assertEquals(3, requests)
+        } finally {
+            model.close()
+            lease.close()
         }
     }
 }

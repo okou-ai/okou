@@ -1145,6 +1145,10 @@ describe("Standalone proactive dispatch", () => {
     const { execution, sandboxHeaders } = await owned.runExecution(run.id);
     expect(execution.prompt).toContain("# Proactive Learning");
     expect(execution.prompt).toContain("notes/user-profile.md");
+    expect(execution.prompt).toContain(
+      "Record the member's preferred reply tone",
+    );
+    expect(execution.prompt).toContain("individual interaction preferences");
     mockEnv("OKOU_DATA_ROUTER_URL", "https://data-router.test/mcp");
     mockEnv("OKOU_DATA_TOKEN", "router-test-service-token");
     const tool = await createFirewallApi(context).requestFirewallAuth(

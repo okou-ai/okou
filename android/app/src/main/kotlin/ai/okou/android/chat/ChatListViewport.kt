@@ -69,6 +69,7 @@ private enum class ListLayer {
 internal fun ChatListViewport(
     modifier: Modifier,
     listState: LazyListState,
+    contentInset: Dp,
     contentChangeKey: Any?,
     syncing: Boolean,
     filter: ChatListFilter,
@@ -85,19 +86,20 @@ internal fun ChatListViewport(
         val edge = ChatPaneBottomInset.roundToPx()
         val gap = 8.dp.roundToPx()
         val loose = bounds.copy(minWidth = 0, minHeight = 0)
+        val columnBounds = loose.copy(maxWidth = minOf(loose.maxWidth, 720.dp.roundToPx()))
         val floating =
             if (short) null
             else
                 subcompose(ListLayer.Controls) {
                         Box(
-                            Modifier.zIndex(1f).fillMaxWidth().padding(horizontal = 16.dp),
+                            Modifier.zIndex(1f).fillMaxWidth().padding(horizontal = contentInset),
                             contentAlignment = Alignment.CenterEnd,
                         ) {
                             NewChatAction(newChatEnabled, newChat)
                         }
                     }
                     .single()
-                    .measure(loose)
+                    .measure(columnBounds)
         val actionTop = bounds.maxHeight - edge - (floating?.height ?: 0)
         val feedbackBottom = (if (short) height - gap else actionTop - gap).coerceAtLeast(0)
         val feedbackLayer =
@@ -124,7 +126,7 @@ internal fun ChatListViewport(
                     content(height.toDp(), reserve, inline)
                 }
                 .single()
-                .measure(loose)
+                .measure(columnBounds)
         val progress =
             subcompose(ListLayer.Sync) {
                     Box {
@@ -139,7 +141,7 @@ internal fun ChatListViewport(
             val rowsLeft = (bounds.maxWidth - rows.width) / 2
             rows.placeRelative(rowsLeft, 0)
             progress.placeRelative(rowsLeft, 0)
-            floating?.placeRelative(0, actionTop)
+            floating?.placeRelative((bounds.maxWidth - floating.width) / 2, actionTop)
             feedbackLayer.placeRelative((bounds.maxWidth - feedbackLayer.width) / 2, feedbackTop)
         }
     }

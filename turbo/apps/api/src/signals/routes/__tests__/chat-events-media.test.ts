@@ -38,7 +38,7 @@ describe("CHAT-02: run image model through public prompts", () => {
     const first = await sendChatRun(actor, {
       prompt: "image model comes from the global default",
     });
-    await expectImageGuidance(first.runId, "gpt-image-2.5-flare");
+    await expectImageGuidance(first.runId, "gpt-image-2");
     await cancelChatRun(actor, first.runId);
 
     await chat.updateUserModelPreference(

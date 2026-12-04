@@ -74,6 +74,10 @@ function stripePlanEntitlementUpdateSet(
       reset.workflowWebhookTriggerAllowed,
       orgPlanEntitlements.workflowWebhookTriggerAllowed,
     ),
+    memberInvitationLifetimeLimit: sql.param(
+      reset.memberInvitationLifetimeLimit,
+      orgPlanEntitlements.memberInvitationLifetimeLimit,
+    ),
     audioLifetimeLimit: sql.param(
       reset.audioLifetimeLimit,
       orgPlanEntitlements.audioLifetimeLimit,
@@ -137,6 +141,7 @@ export function stripePlanEntitlementInsertSql(
     ${sql.identifier(orgPlanEntitlements.autoRechargeAllowed.name)},
     ${sql.identifier(orgPlanEntitlements.restrictedBuiltInModels.name)},
     ${sql.identifier(orgPlanEntitlements.workflowWebhookTriggerAllowed.name)},
+    ${sql.identifier(orgPlanEntitlements.memberInvitationLifetimeLimit.name)},
     ${sql.identifier(orgPlanEntitlements.audioLifetimeLimit.name)},
     ${sql.identifier(orgPlanEntitlements.audioDailyRateLimit.name)},
     ${sql.identifier(orgPlanEntitlements.audioDailyDurationSeconds.name)},
@@ -160,6 +165,7 @@ export function stripePlanEntitlementInsertSql(
     ${sql.param(values.autoRechargeAllowed, orgPlanEntitlements.autoRechargeAllowed)},
     ${sql.param(values.restrictedBuiltInModels, orgPlanEntitlements.restrictedBuiltInModels)},
     ${sql.param(values.workflowWebhookTriggerAllowed, orgPlanEntitlements.workflowWebhookTriggerAllowed)},
+    ${sql.param(values.memberInvitationLifetimeLimit, orgPlanEntitlements.memberInvitationLifetimeLimit)},
     ${sql.param(values.audioLifetimeLimit, orgPlanEntitlements.audioLifetimeLimit)},
     ${sql.param(values.audioDailyRateLimit, orgPlanEntitlements.audioDailyRateLimit)},
     ${sql.param(values.audioDailyDurationSeconds, orgPlanEntitlements.audioDailyDurationSeconds)},

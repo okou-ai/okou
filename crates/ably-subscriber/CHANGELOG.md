@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.29](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.28...ably-subscriber-v2.0.29) (2026-12-04)
+
+
+### Refactoring
+
+* **ably:** centralize reconnect token rejection ([#53890](https://github.com/okou-ai/okou/issues/53890)) ([2b3c142](https://github.com/okou-ai/okou/commit/2b3c1427504f8feea07f72e220019206e44a3250))
+
 ## [2.0.28](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.0.27...ably-subscriber-v2.0.28) (2026-12-02)
 
 

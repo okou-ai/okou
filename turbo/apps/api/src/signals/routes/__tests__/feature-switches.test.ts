@@ -26,6 +26,21 @@ function client() {
 }
 
 describe("/api/feature-switches", () => {
+  it("advertises workspace-bound redemption to already-open gift pages", async () => {
+    createRouteMocks(context).clerk.session(
+      `user_${randomUUID()}`,
+      `org_${randomUUID()}`,
+      "org:admin",
+    );
+    const response = await accept(
+      client().get({ headers: { authorization: "Bearer clerk-session" } }),
+      [200],
+    );
+    expect(response.body.effectiveSwitches).toMatchObject({
+      giftRedemptionPage: true,
+    });
+  });
+
   it("signals custom domain availability to installed CLI builds", async () => {
     const clerk = createRouteMocks(context).clerk;
     const headers = { authorization: "Bearer clerk-session" };
@@ -86,7 +101,7 @@ describe("/api/feature-switches", () => {
     expect(current.body.effectiveSwitches).toMatchObject({ [key]: false });
   });
 
-  it("keeps presentation preferences available to older web apps", async () => {
+  it("keeps presentation preferences and Email connections available to older web apps", async () => {
     const clerk = createRouteMocks(context).clerk;
     clerk.session(`user_${randomUUID()}`, `org_${randomUUID()}`, "org:member");
     const headers = {
@@ -97,6 +112,7 @@ describe("/api/feature-switches", () => {
     const response = await accept(client().get({ headers }), [200]);
     expect(response.body.effectiveSwitches).toMatchObject({
       presentationOutputFormat: true,
+      emailIntegration: true,
     });
   });
 
@@ -129,7 +145,7 @@ describe("/api/feature-switches", () => {
     expect(reset.body.effectiveSwitches).toMatchObject({ [key]: true });
   });
 
-  it("rejects a customer's direct batch-mail opt-in without storing any overrides", async () => {
+  it("allows a customer to opt into batch mail and persists the override", async () => {
     const api = client();
     const clerk = createRouteMocks(context).clerk;
     const headers = { authorization: "Bearer clerk-session" };
@@ -137,17 +153,14 @@ describe("/api/feature-switches", () => {
     clerk.session(`user_${randomUUID()}`, `org_${randomUUID()}`, "org:admin");
     const initial = await accept(api.get({ headers }), [200]);
     expect(initial.body.effectiveSwitches).toMatchObject({ [key]: false });
-    await accept(
-      api.update({
-        headers,
-        body: { switches: { [key]: true, [FeatureSwitchKey.Dummy]: false } },
-      }),
-      [403],
+    const enabled = await accept(
+      api.update({ headers, body: { switches: { [key]: true } } }),
+      [200],
     );
+    expect(enabled.body.effectiveSwitches).toMatchObject({ [key]: true });
     const current = await accept(api.get({ headers }), [200]);
-    expect(current.body.switches).not.toHaveProperty(key);
-    expect(current.body.switches).not.toHaveProperty(FeatureSwitchKey.Dummy);
-    expect(current.body.effectiveSwitches).toMatchObject({ [key]: false });
+    expect(current.body.switches).toMatchObject({ [key]: true });
+    expect(current.body.effectiveSwitches).toMatchObject({ [key]: true });
   });
 
   it("keeps three-point timing overrides scoped to one user and workspace", async () => {
@@ -366,6 +379,7 @@ describe("/api/feature-switches", () => {
               batchConnectorPermissions: false,
               memberConnectorAccountAccess: false,
               presentationOutputFormat: false,
+              emailIntegration: false,
             },
           },
         }),
@@ -382,14 +396,17 @@ describe("/api/feature-switches", () => {
         batchConnectorPermissions: true,
         memberConnectorAccountAccess: true,
         presentationOutputFormat: true,
+        emailIntegration: true,
       });
       expect(Object.keys(updated.body.effectiveSwitches).sort()).toStrictEqual(
         [
           ...Object.values(FeatureSwitchKey),
+          "giftRedemptionPage",
           "hostedSiteCustomDomains",
           "batchConnectorPermissions",
           "memberConnectorAccountAccess",
           "presentationOutputFormat",
+          "emailIntegration",
         ].sort(),
       );
       const current = await accept(client().get({ headers }), [200]);

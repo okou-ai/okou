@@ -40,7 +40,11 @@ import {
   remoteDevicesEnabled$,
   selectedRemoteDeviceId$,
 } from "../../signals/remote-devices.ts";
-import { RemoteDialogFooter } from "./remote-form-footer.tsx";
+import {
+  RemoteBackButton,
+  RemoteCancelButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
 import { RemoteSetupNavigation } from "./remote-setup-navigation.tsx";
 
 function ComputerUseChoice({ attaching }: { readonly attaching: boolean }) {
@@ -104,6 +108,7 @@ function ComputerUseChoice({ attaching }: { readonly attaching: boolean }) {
         <ComputerUseDownloadDialog
           open
           downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
+          onBack={closeComputerUse}
           onOpenChange={(open) => {
             if (!open) {
               closeComputerUse();
@@ -208,11 +213,7 @@ function ProtocolChoice({
         {attaching || setup.fromComputer || setup.sourceNetwork ? (
           <RemoteSetupNavigation />
         ) : (
-          <Button variant="outline" onClick={leave}>
-            {t(($) => {
-              return $.remoteDevices.cancel;
-            })}
-          </Button>
+          <RemoteCancelButton onClick={leave} />
         )}
       </RemoteDialogFooter>
     </>
@@ -271,69 +272,64 @@ function RemoteSetupSaved({ setup }: { readonly setup: RemoteSetup }) {
   const params = useGet(searchParams$);
   const leave = useSet(leaveRemoteSetup$);
   const name = useLoadable(remoteSetupSavedName$);
-  if (name.state !== "hasData" || name.data === null) {
-    return (
-      <div className="grid justify-items-center gap-4 py-12">
-        {name.state === "loading" ? (
-          <LoadingSkeleton
-            variant="text"
-            label={t(($) => {
-              return $.remoteControlSetup.loading;
-            })}
-          />
-        ) : (
-          <p role="alert" className="text-sm text-muted-foreground">
-            {t(($) => {
-              return name.state === "hasError"
-                ? setup.protocol === "ssh"
-                  ? $.ssh.loadFailed
-                  : $.vnc.loadFailed
-                : $.remoteControlSetup.resourceUnavailable;
-            })}
-          </p>
-        )}
-        <Button variant="outline" onClick={leave}>
-          {t(($) => {
-            return $.remoteControlSetup.cancel;
-          })}
-        </Button>
-      </div>
-    );
-  }
+  const savedName = name.state === "hasData" ? name.data : null;
   return (
-    <div className="mx-auto grid w-full max-w-xl justify-items-center gap-5 py-12 text-center">
-      <span className="rounded-full bg-gray-50 p-3">
-        <Check size={24} aria-hidden />
-      </span>
-      <p className="font-medium">{name.data}</p>
-      <p className="text-sm text-muted-foreground">
-        {t(($) => {
-          return $.remoteControlSetup.savedHelp;
-        })}
-      </p>
-      {setup.savedId && (
-        <Link
-          pathname="/connectors"
-          options={{
-            searchParams: remoteResourceSearchParams(
-              params,
-              setup.protocol,
-              setup.savedId,
-            ),
-          }}
-          className={buttonVariants({ className: "justify-self-center" })}
-        >
-          {t(($) => {
-            return $.remoteControlSetup.viewConnection;
-          })}
-        </Link>
-      )}
-      <Button variant="outline" className="justify-self-center" onClick={leave}>
-        {t(($) => {
-          return $.remoteControlSetup.cancel;
-        })}
-      </Button>
-    </div>
+    <>
+      <DialogBody>
+        <div className="mx-auto grid w-full max-w-xl justify-items-center gap-5 py-12 text-center">
+          {savedName ? (
+            <>
+              <span className="rounded-full bg-gray-50 p-3">
+                <Check size={24} aria-hidden />
+              </span>
+              <p className="font-medium">{savedName}</p>
+              <p className="text-sm text-muted-foreground">
+                {t(($) => {
+                  return $.remoteControlSetup.savedHelp;
+                })}
+              </p>
+            </>
+          ) : name.state === "loading" ? (
+            <LoadingSkeleton
+              variant="text"
+              label={t(($) => {
+                return $.remoteControlSetup.loading;
+              })}
+            />
+          ) : (
+            <p role="alert" className="text-sm text-muted-foreground">
+              {t(($) => {
+                return name.state === "hasError"
+                  ? setup.protocol === "ssh"
+                    ? $.ssh.loadFailed
+                    : $.vnc.loadFailed
+                  : $.remoteControlSetup.resourceUnavailable;
+              })}
+            </p>
+          )}
+        </div>
+      </DialogBody>
+      <RemoteDialogFooter>
+        <RemoteBackButton onClick={leave} />
+        {savedName && setup.savedId && (
+          <Link
+            pathname="/connectors"
+            options={{
+              searchParams: remoteResourceSearchParams(
+                params,
+                setup.protocol,
+                setup.savedId,
+              ),
+            }}
+            className={buttonVariants()}
+          >
+            {t(($) => {
+              return $.remoteControlSetup.viewConnection;
+            })}
+          </Link>
+        )}
+      </RemoteDialogFooter>
+    </>
   );
 }
 
@@ -414,6 +410,7 @@ export function RemoteConnectionSetup() {
   }
   return (
     <RemoteEditorFrame
+      formLayout
       title={title}
       onClose={leave}
       description={
@@ -425,15 +422,20 @@ export function RemoteConnectionSetup() {
       }
     >
       {entry?.content}
-      {setup.step === "computer-network" && <RemoteComputerNetwork />}
-      {setup.step === "login" && (
-        <LoadingSkeleton
-          variant="fields"
-          count={2}
-          label={t(($) => {
-            return $.remoteControlSetup.loading;
-          })}
-        />
+      {(setup.step === "computer-network" || setup.step === "login") && (
+        <DialogBody>
+          {setup.step === "computer-network" ? (
+            <RemoteComputerNetwork />
+          ) : (
+            <LoadingSkeleton
+              variant="fields"
+              count={2}
+              label={t(($) => {
+                return $.remoteControlSetup.loading;
+              })}
+            />
+          )}
+        </DialogBody>
       )}
       {setup.step === "saved" ? (
         <RemoteSetupSaved setup={setup} />

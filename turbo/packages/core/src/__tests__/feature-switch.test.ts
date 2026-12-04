@@ -18,13 +18,14 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
     expect(FeatureSwitchKey.CodexExecution).toBe("_codexExecution");
+    expect(FeatureSwitchKey.FreeImageQuota).toBe("freeImageQuota");
   });
 });
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.ArtifactLinkHoverCard,
     FeatureSwitchKey.ChatListAllFilter,
-    FeatureSwitchKey.PresentationDeliveryActions,
   ])("limits %s and its Lab overrides to staff workspaces", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     const customer = { orgId: "external-org" };
@@ -76,10 +77,8 @@ describe("isFeatureEnabled", () => {
       expect(getAllFeatureStates(optedOut)[key]).toBe(false);
     }
   });
-  it.each([
-    FeatureSwitchKey.MailBatchSend,
-    FeatureSwitchKey.ProjectArtifactMentions,
-  ])("rejects %s overrides outside the rollout audience", (key) => {
+  it("rejects ProjectArtifactMentions overrides outside the rollout audience", () => {
+    const key = FeatureSwitchKey.ProjectArtifactMentions;
     for (const identity of [
       {},
       {
@@ -98,11 +97,17 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.RemoteDevices,
     FeatureSwitchKey.IosChatImageStacks,
+    FeatureSwitchKey.IosLiveActivities,
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.FollowupPlaceholder,
+    FeatureSwitchKey.FreeImageQuota,
+    FeatureSwitchKey.ImageModelPaywall,
+    FeatureSwitchKey.MailBatchSend,
+    FeatureSwitchKey.PresentationDeliveryActions,
+    FeatureSwitchKey.PresentationSlideCountPaywall,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -114,8 +119,20 @@ describe("isFeatureEnabled", () => {
       [staff, true],
       [{ ...staff, overrides: { [key]: false } }, false],
     ] as const) {
+      expect(isFeatureSwitchAvailable(key, context)).toBe(true);
       expect(isFeatureEnabled(key, context)).toBe(enabled);
       expect(getAllFeatureStates(context)[key]).toBe(enabled);
+    }
+  });
+
+  it("enables Marketing prefill by default before and after workspace selection", () => {
+    const key = FeatureSwitchKey.MarketingPrefill;
+    for (const identity of [
+      { userId: "new-user" },
+      { userId: "existing-user", orgId: "external-org" },
+    ]) {
+      expect(isFeatureEnabled(key, identity)).toBe(true);
+      expect(getAllFeatureStates(identity)[key]).toBe(true);
     }
   });
 

@@ -14,6 +14,145 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1225.1](https://github.com/okou-ai/okou/compare/app-v0.1225.0...app-v0.1225.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **image:** retire gpt image 1 ([#54173](https://github.com/okou-ai/okou/issues/54173)) ([5374092](https://github.com/okou-ai/okou/commit/5374092d81cbbfb287aa9fb6a31ab4e2baf3fc9f))
+
+
+### Refactoring
+
+* remove chatLatestTurnScrollRoom feature switch ([#54183](https://github.com/okou-ai/okou/issues/54183)) ([76d3c94](https://github.com/okou-ai/okou/commit/76d3c9412000c418a7dde1b0c35ee2f055117d73))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.2
+    * @okouai/core bumped to 8.912.1
+    * @okouai/ui bumped to 1.25.5
+
+## [0.1225.0](https://github.com/okou-ai/okou/compare/app-v0.1224.3...app-v0.1225.0) (2026-12-04)
+
+
+### Features
+
+* roll out the email integration and remove its feature switch ([#54165](https://github.com/okou-ai/okou/issues/54165)) ([b1db4ee](https://github.com/okou-ai/okou/commit/b1db4ee1c1732edabb36af5a48c77e8c3c1e5975))
+
+
+### Bug Fixes
+
+* handle unavailable attachment downloads ([#54157](https://github.com/okou-ai/okou/issues/54157)) ([154eee4](https://github.com/okou-ai/okou/commit/154eee4ebc611611c0e725d8d1f2a1d233ab246d))
+* **platform:** handle foreground presence updates as best-effort ([#54171](https://github.com/okou-ai/okou/issues/54171)) ([e8cbbcc](https://github.com/okou-ai/okou/commit/e8cbbcc5dca76429644281d28bd77bf7cd05d9ea))
+
+
+### Refactoring
+
+* **app:** remove IntersectionObserver usages and ban DOM observers ([#54167](https://github.com/okou-ai/okou/issues/54167)) ([d8c538a](https://github.com/okou-ai/okou/commit/d8c538ade3ada7f21bad15e86ffaa4c35cf6e2c5))
+* remove the artifact sharing roles feature switch ([#54163](https://github.com/okou-ai/okou/issues/54163)) ([2af2b01](https://github.com/okou-ai/okou/commit/2af2b01e3d3af29b56eeae906e5410b104017835))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.1
+    * @okouai/core bumped to 8.912.0
+    * @okouai/ui bumped to 1.25.4
+
+## [0.1224.3](https://github.com/okou-ai/okou/compare/app-v0.1224.2...app-v0.1224.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **org-invite:** cap free invitations and remove their credit bonus ([#54140](https://github.com/okou-ai/okou/issues/54140)) ([7b360a1](https://github.com/okou-ai/okou/commit/7b360a1732a92eb7e7dad956370e8ac8b0ed7971))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.911.0
+    * @okouai/ui bumped to 1.25.3
+
+## [0.1224.2](https://github.com/okou-ai/okou/compare/app-v0.1224.1...app-v0.1224.2) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.0
+    * @okouai/connectors bumped to 3.30.0
+    * @okouai/core bumped to 8.910.1
+    * @okouai/ui bumped to 1.25.2
+
+## [0.1224.1](https://github.com/okou-ai/okou/compare/app-v0.1224.0...app-v0.1224.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* allow lab overrides for four beta switches ([#54134](https://github.com/okou-ai/okou/issues/54134)) ([bcbe280](https://github.com/okou-ai/okou/commit/bcbe2800bf0175a8a513c0c7c4924d4524b3ab81))
+
+
+### Refactoring
+
+* **platform:** add bucketed throttle command and replace chat event sync loop ([#54139](https://github.com/okou-ai/okou/issues/54139)) ([9b32023](https://github.com/okou-ai/okou/commit/9b32023e812b7444f83c26d3096a12f1fbe42e9e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.910.0
+    * @okouai/ui bumped to 1.25.1
+
+## [0.1224.0](https://github.com/okou-ai/okou/compare/app-v0.1223.1...app-v0.1224.0) (2026-12-04)
+
+
+### Features
+
+* **app:** add upward hover card with unified actions for artifact links ([#53396](https://github.com/okou-ai/okou/issues/53396)) ([13fe90d](https://github.com/okou-ai/okou/commit/13fe90d5c59ea86afa159ed0c81b53b3eb31eca6))
+* enforce the free presentation slide limit in chat ([#53384](https://github.com/okou-ai/okou/issues/53384)) ([4b89df8](https://github.com/okou-ai/okou/commit/4b89df8a91d45356d61887fa2f0a82d7b9ea0908))
+* **image:** add opt-in paywall and default to gpt image 2 ([#53467](https://github.com/okou-ai/okou/issues/53467)) ([1d49156](https://github.com/okou-ai/okou/commit/1d491568147e99b10cbc47b5f1849e50c4d1e8c8))
+
+
+### Bug Fixes
+
+* **app:** keep drive account choices in a submenu ([#53460](https://github.com/okou-ai/okou/issues/53460)) ([353a9c1](https://github.com/okou-ai/okou/commit/353a9c132414ffa61338eb6a2a2c69cf7a45e48e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.164.0
+    * @okouai/core bumped to 8.909.0
+    * @okouai/ui bumped to 1.25.0
+
+## [0.1223.1](https://github.com/okou-ai/okou/compare/app-v0.1223.0...app-v0.1223.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **app:** align usage rings across subscription accounts ([#53385](https://github.com/okou-ai/okou/issues/53385)) ([c110d5a](https://github.com/okou-ai/okou/commit/c110d5aeea342505dc7b02d1d5d58452a18c126e))
+
+
+### Performance Improvements
+
+* **app:** restore artifact tabs and defer favorite status ([#53315](https://github.com/okou-ai/okou/issues/53315)) ([3f60fcc](https://github.com/okou-ai/okou/commit/3f60fcc74ee8561bbf8d9d7cae1d6a6572568318))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.908.0
+    * @okouai/ui bumped to 1.24.4
+
 ## [0.1223.0](https://github.com/okou-ai/okou/compare/app-v0.1222.1...app-v0.1223.0) (2026-12-03)
 
 

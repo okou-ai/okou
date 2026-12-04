@@ -910,6 +910,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         project.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val header = project.getUnclippedBoundsInRoot()
         val collapsedTop = followingChat.getUnclippedBoundsInRoot().top
+        assertEquals(header.bottom, collapsedTop)
         compose.mainClock.autoAdvance = false
         try {
             fun toggle(key: Key, newAction: SemanticsPropertyKey<*>) {
@@ -934,6 +935,8 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             )
 
             val child = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").getUnclippedBoundsInRoot()
+            assertEquals(header.bottom, child.top)
+            assertEquals(child.bottom, expandedTop)
             assertEquals(24f, (child.left - header.left).value, 1f)
             assertEquals(56f, (child.bottom - child.top).value, 1f)
 

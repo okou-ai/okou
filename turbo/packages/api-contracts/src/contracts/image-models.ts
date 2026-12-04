@@ -4,7 +4,6 @@
 import { enum as zEnum } from "zod";
 
 export const IMAGE_MODEL_IDS = [
-  "gpt-image-1",
   "gpt-image-2",
   "gpt-image-2.5-flare",
   "gpt-image-2.5-sunburst",
@@ -40,10 +39,6 @@ interface ImageModelConfig {
 }
 
 export const IMAGE_MODEL_CONFIGS = {
-  "gpt-image-1": {
-    alias: "gpt-image-1",
-    label: "GPT Image 1",
-  },
   "gpt-image-2": {
     alias: "gpt-image-2",
     label: "GPT Image 2",
@@ -99,7 +94,6 @@ export const IMAGE_MODEL_CONFIGS = {
  * because it is the cheaper way to reach the same family.
  */
 export const PUBLIC_IMAGE_MODELS = [
-  "gpt-image-1",
   "gpt-image-2",
   "gpt-image-2.5-flare",
   "gpt-image-2.5-sunburst",
@@ -111,4 +105,4 @@ export const PUBLIC_IMAGE_MODELS = [
 ] as const satisfies readonly ImageModelId[];
 
 /** Global fallback when no more specific image model default exists. */
-export const DEFAULT_IMAGE_MODEL = "gpt-image-2.5-flare" satisfies ImageModelId;
+export const DEFAULT_IMAGE_MODEL = "gpt-image-2" satisfies ImageModelId;

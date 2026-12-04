@@ -8,6 +8,10 @@ import { command } from "ccstate";
 import { monotonicNow } from "../../lib/time";
 import { joinAllInOrder } from "../utils";
 import { billableFirewallsForPermissions } from "./built-in-route-pricing";
+import {
+  FREE_PRESENTATION_SLIDE_LIMIT,
+  PRESENTATION_SLIDE_LIMIT_ENV,
+} from "@okouai/core/presentation-generation-instructions";
 import type { AdmittedExecutionFacts } from "./admitted-execution-facts";
 import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "./chat-session-continuity.service";
 import { dataRouterEnvironment } from "./data-router-environment";
@@ -73,6 +77,13 @@ function executionPlatform({ run, facts }: ExecutionInput) {
         modelProviderType: facts.modelProvider.type,
         piExecution: framework === "pi",
       }),
+      ...(facts.limitsPresentationSlides
+        ? {
+            [PRESENTATION_SLIDE_LIMIT_ENV]: String(
+              FREE_PRESENTATION_SLIDE_LIMIT,
+            ),
+          }
+        : {}),
       ...(integration ? { OKOU_CURRENT_INTEGRATION: integration } : {}),
       ...(run.reasoningEffort
         ? { OKOU_REASONING_EFFORT: run.reasoningEffort }

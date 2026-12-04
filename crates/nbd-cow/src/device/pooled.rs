@@ -184,19 +184,11 @@ pub struct PooledNbdCowDevice {
     pool: pool::DevicePoolHandle,
 }
 
-pub(super) struct LeaseGuard {
+struct LeaseGuard {
     lease: Option<pool::DeviceLease>,
-    pool: pool::DevicePoolHandle,
 }
 
 impl LeaseGuard {
-    pub(super) fn new(lease: pool::DeviceLease, pool: pool::DevicePoolHandle) -> Self {
-        Self {
-            lease: Some(lease),
-            pool,
-        }
-    }
-
     fn take(&mut self) -> Option<pool::DeviceLease> {
         self.lease.take()
     }
@@ -215,7 +207,7 @@ impl Drop for LeaseGuard {
                 device_index,
                 "pooled NBD COW device dropped without finalizer; retiring pool lease as uncertain"
             );
-            self.pool.retire_uncertain_detached(lease);
+            drop(lease);
         }
     }
 }
@@ -224,7 +216,7 @@ impl PooledNbdCowDevice {
     fn new(device: NbdCowDevice, lease: pool::DeviceLease, pool: &pool::DevicePoolHandle) -> Self {
         Self {
             device,
-            lease: LeaseGuard::new(lease, pool.clone()),
+            lease: LeaseGuard { lease: Some(lease) },
             pool: pool.clone(),
         }
     }
@@ -382,9 +374,7 @@ impl PooledNbdCowDevice {
     ) -> std::result::Result<(), PooledDestroyError> {
         let save_bitmap = matches!(mode, DestroyMode::KeepCow);
         let mut attempts_remaining = policy.attempts();
-        while let Err(source) =
-            Self::shutdown_device_with_lease(device, lease, pool, save_bitmap).await
-        {
+        while let Err(source) = Self::shutdown_device_with_lease(device, lease, save_bitmap).await {
             attempts_remaining -= 1;
             if attempts_remaining == 0 {
                 device.abandon();
@@ -407,7 +397,6 @@ impl PooledNbdCowDevice {
     async fn shutdown_device_with_lease(
         device: &mut NbdCowDevice,
         lease: &mut LeaseGuard,
-        pool: &pool::DevicePoolHandle,
         save_bitmap: bool,
     ) -> Result<()> {
         device.prepare_shutdown(save_bitmap).await?;
@@ -424,7 +413,6 @@ impl PooledNbdCowDevice {
             };
             let outcome = disconnect_connected_if_owned_result_with_lease_critical_section(
                 connected,
-                pool.clone(),
                 device_lease,
             )
             .await?;

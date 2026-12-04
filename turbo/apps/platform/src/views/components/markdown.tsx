@@ -92,12 +92,14 @@ export function MarkdownEventBody({
   className,
   tree,
   mediaPreview,
+  artifactLinkHoverCard = false,
 }: {
   /** Opt into the chat bubble treatment described above. */
   readonly chatBubble?: boolean;
   readonly className?: string;
   readonly tree: Root | undefined;
   readonly mediaPreview: boolean | "link";
+  readonly artifactLinkHoverCard?: boolean;
 }) {
   const frameClassName = cn(
     "text-[length:inherit]! leading-[inherit]!",
@@ -116,6 +118,7 @@ export function MarkdownEventBody({
       className={frameClassName}
       tree={tree}
       mediaPreview={mediaPreview}
+      artifactLinkHoverCard={artifactLinkHoverCard}
     />
   );
 }

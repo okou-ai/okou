@@ -291,6 +291,41 @@ test("vnc-settings-019 Replacing a missing SSH route with a public desktop addre
   });
   await expectConnectionName(host.displayName);
 });
+test("Returning to a VNC editor restores its address only for the same SSH tunnel", async () => {
+  const savedTunnel = sshHost(20, "Studio gateway");
+  const otherTunnel = sshHost(21, "Lab gateway");
+  const host = vncHost(22, "Display", {
+    host: "studio.internal",
+    transport: { type: "ssh", connectionId: savedTunnel.id },
+  });
+  mockRemoteInventory(context, {
+    ssh: [savedTunnel, otherTunnel],
+    vnc: [host],
+    vncCredentials: [{ ...login(), authMethod: "vnc_password" }],
+  });
+  await setupPage({ context, path: detail(host.id) });
+  const editSettings = async () => {
+    await expectConnectionName(host.displayName);
+    await press("Edit connection");
+    click(
+      await screen.findByText("Connection settings", { selector: "summary" }),
+    );
+    return field("Device address");
+  };
+  const address = await editSettings();
+  await fill(address, "draft.studio.internal");
+  await press("Back");
+  const restored = await editSettings();
+  expect(restored).toHaveValue("draft.studio.internal");
+  await select(/SSH host/, /^Lab gateway/);
+  await fill(restored, "display.lab.internal");
+  await press("Back");
+  const reopened = await editSettings();
+  expect(screen.getByRole("combobox", { name: /SSH host/ })).toHaveTextContent(
+    savedTunnel.displayName,
+  );
+  expect(reopened).toHaveValue(host.host);
+});
 test("vnc-settings-020 Saving an unchanged Apple screen-sharing connection keeps its IPv6 endpoint, carrier and saved login", async () => {
   const carrier = sshHost(20, "Studio carrier"),
     host = vncHost(20, "Mac display", {

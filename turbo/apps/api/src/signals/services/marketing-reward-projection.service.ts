@@ -12,7 +12,7 @@ import {
 } from "zod";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
-import { publishMarketingRewardProjection } from "../external/realtime";
+import { publishGetStartedProgressChanged } from "../external/realtime";
 import { settle } from "../utils";
 import {
   claimBackgroundJob$,
@@ -61,7 +61,7 @@ const publishProjection$ = command(
       throw new Error("Reward projection job ownership mismatch");
     }
     const published = await settle(
-      publishMarketingRewardProjection(target, signal),
+      publishGetStartedProgressChanged(target, signal),
     );
     signal.throwIfAborted();
     if (!published.ok) {
@@ -128,16 +128,9 @@ export const deliverMarketingRewardProjections$ = command(
         jobs.push(job);
       }
     }
-    const outcomes = await Promise.allSettled(
-      jobs.map((job) => {
-        return set(publishProjection$, job, signal);
-      }),
-    );
-    signal.throwIfAborted();
-    for (const outcome of outcomes) {
-      if (outcome.status === "rejected") {
-        throw outcome.reason;
-      }
+    for (const job of jobs) {
+      await set(publishProjection$, job, signal);
+      signal.throwIfAborted();
     }
     return jobs.length;
   },

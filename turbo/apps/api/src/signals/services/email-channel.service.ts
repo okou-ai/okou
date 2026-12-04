@@ -12,11 +12,6 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { v5 as uuidv5 } from "uuid";
 import { array, object, string, uuid, record, type infer as zInfer } from "zod";
 import { accept } from "@okouai/connectors/accept";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectors } from "@okouai/db/runtime/connector";
 import {
@@ -31,7 +26,6 @@ import { writeDb$ } from "../external/db";
 import { clerk$, type ClerkUser } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
 import { waitUntil } from "../context/wait-until";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { completeOnboarding$ } from "./onboarding.service";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
@@ -105,16 +99,6 @@ function header(
 
 function messageReferences(value: string | undefined): string[] {
   return value?.match(/<[^<>\s]+>/gu)?.slice(-100) ?? [];
-}
-
-function emailIntegrationEnabled(
-  features: FeatureSwitchContext,
-  sender: string,
-): boolean {
-  return isFeatureEnabled(FeatureSwitchKey.EmailIntegration, {
-    ...features,
-    email: sender,
-  });
 }
 
 function ownsVerifiedEmail(user: ClerkUser, email: string): boolean {
@@ -435,16 +419,6 @@ export const processEmailChannelMessage$ = command(
     if (role.kind !== "member") {
       return;
     }
-    const features = await set(
-      loadUserFeatureSwitchContext$,
-      link.orgId,
-      link.userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!emailIntegrationEnabled(features, message.sender)) {
-      return;
-    }
     await set(
       completeEmailOnboarding$,
       { orgId: link.orgId, user, role: role.role },
@@ -569,16 +543,6 @@ const resolveConnectedMailSender$ = command(
     if (role.kind !== "member") {
       return { kind: "ignored" } as const;
     }
-    const features = await set(
-      loadUserFeatureSwitchContext$,
-      owner.orgId,
-      owner.userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!isFeatureEnabled(FeatureSwitchKey.EmailIntegration, features)) {
-      return { kind: "ignored" } as const;
-    }
     const mailboxLink = await set(
       linkEmailIdentity$,
       { email: sender, ...owner },
@@ -594,7 +558,7 @@ const resolveConnectedMailSender$ = command(
 const resolveEmailSender$ = command(
   async ({ get, set }, sender: string, signal: AbortSignal) => {
     const db = set(writeDb$);
-    let [link] = await db
+    const [link] = await db
       .select()
       .from(emailUserLinks)
       .where(eq(emailUserLinks.emailAddress, sender))
@@ -604,16 +568,7 @@ const resolveEmailSender$ = command(
       if (link.disconnectedAt) {
         return { kind: "ignored" } as const;
       }
-      const features = await set(
-        loadUserFeatureSwitchContext$,
-        link.orgId,
-        link.userId,
-        signal,
-      );
-      signal.throwIfAborted();
-      return emailIntegrationEnabled(features, sender)
-        ? ({ kind: "connected", link } as const)
-        : ({ kind: "ignored" } as const);
+      return { kind: "connected", link } as const;
     }
     const mailSender = await set(resolveConnectedMailSender$, sender, signal);
     signal.throwIfAborted();
@@ -638,67 +593,27 @@ const resolveEmailSender$ = command(
       return { kind: "ignored" } as const;
     }
     const user = matchingUsers[0];
-    let mayOnboard = isFeatureEnabled(FeatureSwitchKey.EmailIntegration, {
-      email: sender,
-    });
-    if (!link && user) {
+    if (user) {
       const memberships = await get(clerk$).users.getOrganizationMembershipList(
-        { userId: user.id, limit: 100 },
+        { userId: user.id, limit: 2 },
         undefined,
         signal,
       );
       signal.throwIfAborted();
-      for (const membership of memberships.data) {
-        const context = await set(
-          loadUserFeatureSwitchContext$,
-          membership.organization.id,
-          user.id,
-          signal,
-        );
-        signal.throwIfAborted();
-        if (emailIntegrationEnabled(context, sender)) {
-          mayOnboard = true;
-        }
-      }
       if (memberships.totalCount === 1 && memberships.data[0]) {
         const orgId = memberships.data[0].organization.id;
-        const features = await set(
-          loadUserFeatureSwitchContext$,
-          orgId,
-          user.id,
+        const linked = await set(
+          linkEmailIdentity$,
+          { email: sender, userId: user.id, orgId },
           signal,
         );
         signal.throwIfAborted();
-        if (!emailIntegrationEnabled(features, sender)) {
-          return { kind: "ignored" } as const;
+        if (linked) {
+          return { kind: "connected", link: linked } as const;
         }
-        link =
-          (await set(
-            linkEmailIdentity$,
-            { email: sender, userId: user.id, orgId },
-            signal,
-          )) ?? undefined;
-        signal.throwIfAborted();
       }
     }
-    const allowed = link
-      ? isFeatureEnabled(FeatureSwitchKey.EmailIntegration, {
-          ...(await set(
-            loadUserFeatureSwitchContext$,
-            link.orgId,
-            link.userId,
-            signal,
-          )),
-          email: sender,
-        })
-      : mayOnboard;
-    signal.throwIfAborted();
-    if (!allowed) {
-      return { kind: "ignored" } as const;
-    }
-    return link
-      ? ({ kind: "connected", link } as const)
-      : ({ kind: "unconnected", hasAccount: users.data.length > 0 } as const);
+    return { kind: "unconnected", hasAccount: users.data.length > 0 } as const;
   },
 );
 

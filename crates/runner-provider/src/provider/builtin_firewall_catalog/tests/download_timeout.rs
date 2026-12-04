@@ -209,7 +209,23 @@ async fn initial_refresh_publishes_large_body_after_delayed_download() {
         .expect("complete large catalog must publish")
         .unwrap();
 
-    let cache = read_catalog_cache(&cache_path).await.unwrap().unwrap();
+    // Publication already validated the full catalog. Read the actual file under
+    // the same safety bounds and check its complete contents against the input.
+    let content = runner_host::state_file::read_to_string(
+        &cache_path,
+        BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
+        runner_host::state_file::OwnerCheck::CurrentEuidNoUntrustedWrites,
+    )
+    .await
+    .unwrap()
+    .expect("refresh should publish the cache");
+    let cache: BuiltinFirewallCatalogCache = serde_json::from_str(&content).unwrap();
+    drop(content);
+    assert_eq!(
+        cache.schema_version,
+        BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION
+    );
+    assert!(!cache.updated_at.is_empty());
     assert_eq!(cache.catalog_digest, expected.catalog_digest);
     assert_eq!(cache.catalog_version, expected.catalog_version);
     assert_eq!(cache.firewalls.len(), LARGE_CATALOG_COUNT);

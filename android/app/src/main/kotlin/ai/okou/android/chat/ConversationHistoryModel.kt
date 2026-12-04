@@ -93,8 +93,7 @@ class ConversationHistoryModel(
     private var detailJob: Job? = null
     private var visit: ConversationReadSession? = null
     private val readQueues = mutableMapOf<String, AutomaticReadQueue>()
-    // This owner's authorization scopes each chat's last usable result to the account and
-    // workspace.
+    // The history owner's authorization scopes each chat's last result to this workspace.
     private val followups = mutableMapOf<String, ConversationFollowupResult>()
 
     private data class ConfirmedTimeline(
@@ -134,6 +133,21 @@ class ConversationHistoryModel(
 
     internal fun checkpoint(threadId: String): HistoryCheckpoint? =
         confirmed?.history?.checkpoint?.takeIf { current(generation) && it.threadId == threadId }
+
+    internal fun cachedFollowup(
+        threadId: String,
+        generation: Long,
+        key: String,
+    ): ConversationFollowupResult? {
+        val state = mutable.value
+        if (
+            !current(generation) ||
+                state.thread?.id != threadId ||
+                state.phase == HistoryPhase.Missing
+        )
+            return null
+        return followups[threadId]?.takeIf { it.key == key }
+    }
 
     private val dirty = mutableMapOf<String, CachedHistory>()
     // Confirmed access loss survives navigation until a successful history read. A new cache

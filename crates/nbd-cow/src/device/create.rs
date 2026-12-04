@@ -279,7 +279,6 @@ impl<'a, 'observer, K: CreateKernel> CreateContext<'a, 'observer, K> {
             client_fds,
             self.size,
             BLOCK_SIZE as u64,
-            self.device_pool.clone(),
             lease,
             self.kernel.clone(),
         )
@@ -407,7 +406,6 @@ impl<K: CreateKernel> CreateAttemptGuard<K> {
             Some(lease) => {
                 match disconnect_connected_if_owned_result_with_lease_and_kernel(
                     connected,
-                    self.pool.clone(),
                     lease,
                     self.kernel.clone(),
                 )
@@ -588,7 +586,7 @@ impl<K: CreateKernel> Drop for CreateAttemptGuard<K> {
     fn drop(&mut self) {
         self.dispatch.abort();
         if let Some(connected) = self.connected.take() {
-            DeferredCreateCleanup::new(connected, self.pool.clone(), self.lease.take())
+            DeferredCreateCleanup::new(connected, self.lease.take())
                 .dispatch(&self.runtime, self.kernel.clone());
         }
         if let Some(lease) = self.lease.take() {
@@ -597,7 +595,7 @@ impl<K: CreateKernel> Drop for CreateAttemptGuard<K> {
                 device_index,
                 "NBD COW create attempt dropped before completion; retiring pool lease as uncertain"
             );
-            self.pool.retire_uncertain_detached(lease);
+            drop(lease);
         }
     }
 }

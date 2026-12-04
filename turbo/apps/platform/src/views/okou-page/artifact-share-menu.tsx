@@ -491,7 +491,11 @@ function ShareSessionMenu({
   className,
   iconSize = 16,
   ariaLabel,
-}: ShareButtonProps & { readonly session: ArtifactShareSession }) {
+  onOpenChange,
+}: ShareButtonProps & {
+  readonly session: ArtifactShareSession;
+  readonly onOpenChange?: (open: boolean) => void;
+}) {
   const { t } = useTranslation();
   // Subscribing as soon as the preview mounts preloads permissions before Share.
   const loadable = useLoadable(session.details$);
@@ -527,6 +531,7 @@ function ShareSessionMenu({
         } else {
           close();
         }
+        onOpenChange?.(next);
       }}
     >
       <PopoverTrigger
@@ -587,8 +592,9 @@ function ShareSessionMenu({
 
 interface ArtifactShareMenuProps extends ShareButtonProps {
   readonly url: string;
-  readonly surface: "dialog" | "sidebar" | "viewer";
+  readonly surface: "dialog" | "sidebar" | "viewer" | "hover-card";
   readonly copyUrl?: string;
+  readonly onOpenChange?: (open: boolean) => void;
 }
 
 export function ArtifactShareMenu({

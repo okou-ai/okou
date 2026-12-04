@@ -1,12 +1,11 @@
 import { VncAuthenticationLabel } from "./vnc-authentication-label.tsx";
 import { RemoteConnectionSummary } from "./remote-connection-summary.tsx";
 import { useGet, useLoadable, useSet } from "ccstate-react";
-import { RemoteConnectionEditButton } from "./remote-connection-edit-button.tsx";
+import { RemoteResourceConnectionMenu } from "./remote-device-connection-actions.tsx";
 import { useTranslation } from "react-i18next";
 import { Button } from "@okouai/ui";
 import type { VncConnectionResponse } from "@okouai/api-contracts/contracts/vnc-connections";
 import {
-  openVncDialog$,
   vncAuthMethodForProfile,
   vncSshConnectionId,
   vncProfileForConnection,
@@ -368,9 +367,6 @@ export function VncHostCard({
 }: {
   readonly connection: VncConnectionResponse;
 }) {
-  const { t } = useTranslation();
-  const open = useSet(openVncDialog$);
-  const signal = useGet(pageSignal$);
   const sshConnections = useLoadable(sshConnections$);
   const sshConnectionId = vncSshConnectionId(connection);
   const sshConnection =
@@ -393,6 +389,11 @@ export function VncHostCard({
       <RemoteConnectionSummary
         connection={connection}
         protocol="vnc"
+        actions={
+          <RemoteResourceConnectionMenu
+            resource={{ kind: "vnc", connection }}
+          />
+        }
         route={
           <VncHostRouteDetails
             connection={connection}
@@ -409,19 +410,6 @@ export function VncHostCard({
         generation={connection.generation}
         createdAt={connection.createdAt}
       />
-      <div className="flex flex-wrap gap-2">
-        <RemoteConnectionEditButton resource={{ kind: "vnc", connection }} />
-        <Button
-          variant="quiet"
-          onClick={() => {
-            detach(open("delete", connection, signal), Reason.DomCallback);
-          }}
-        >
-          {t(($) => {
-            return $.remoteControlSetup.deleteConnection;
-          })}
-        </Button>
-      </div>
     </article>
   );
 }

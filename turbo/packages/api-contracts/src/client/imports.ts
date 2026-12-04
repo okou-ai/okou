@@ -642,6 +642,7 @@ export const clientContractImportManifest = [
     module: "cron",
     contracts: [
       "cronBrowserReconcileContract",
+      "cronCleanupBackgroundJobsContract",
       "cronCleanupSandboxesContract",
       "cronCleanupSuggestionsContract",
       "cronCompactChatThreadSnapshotsContract",
@@ -654,7 +655,9 @@ export const clientContractImportManifest = [
       "cronMonitorChatEventQueueContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
+      "cronProcessMarketingRewardJobsContract",
       "cronProcessUsageEventsContract",
+      "cronProcessUserExportsContract",
       "cronProjectChatEventSearchContract",
       "cronPruneStoragePresignedUrlsContract",
       "cronReconcileBillingEntitlementsContract",
@@ -668,6 +671,8 @@ export const clientContractImportManifest = [
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
+      "cronVercelInstallationBackfillContract",
+      "vercelInstallationMigrationContract",
     ],
     bindings: [],
   },
@@ -1147,6 +1152,11 @@ export const clientContractImportManifest = [
   {
     module: "integrations-whatsapp",
     contracts: ["integrationsWhatsappContract"],
+    bindings: [],
+  },
+  {
+    module: "ios-live-activities",
+    contracts: ["iosLiveActivitiesContract"],
     bindings: [],
   },
   {

@@ -8,6 +8,7 @@ import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.contentReadCacheIsStale
+import ai.okou.android.nextPaneFeedbackOrder
 import android.graphics.Bitmap
 import android.util.Log
 import android.util.LruCache
@@ -21,6 +22,8 @@ import java.io.IOException
 import java.io.OutputStream
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -32,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal enum class ArtifactProblem {
@@ -96,7 +100,7 @@ internal enum class ArtifactCatalogFailure {
 
 internal data class ConfirmedArtifactCatalog(val page: ArtifactPage, val confirmedAt: Long)
 
-internal class ArtifactRefreshFailure
+internal class ArtifactRefreshFailure(val order: Long = nextPaneFeedbackOrder())
 
 internal class ArtifactCatalogReadRound(val startedAt: TimeMark)
 
@@ -159,9 +163,8 @@ internal constructor(
     private var catalogVisible = false
     private var catalogJob: Job? = null
     private var catalogWrite: Job? = null
-    private var relatedRead: Job? = null
-    private var workflowRead: Job? = null
-    private var workflowRefreshPending = false
+    private val relatedRefresh = ResourceRefresh(viewModelScope)
+    private val workflowRefresh = ResourceRefresh(viewModelScope)
     private var workflowReferences: Pair<String, Set<String>>? = null
     private val previewJobs = mutableMapOf<String, Job>()
     private var previewPageJob: Job? = null
@@ -228,8 +231,8 @@ internal constructor(
         } else {
             catalogJob?.cancel()
             cancelPreviewReads()
-            relatedRead?.cancel()
-            cancelWorkflowRefresh()
+            relatedRefresh.cancel()
+            workflowRefresh.cancel()
             mutable.update {
                 it.copy(
                     reading = null,
@@ -240,9 +243,15 @@ internal constructor(
                             checking = false,
                             syncingStale = false,
                             readStart = null,
+                            refreshFailure = null,
                         ),
                     workflows =
-                        it.workflows.copy(checking = false, syncingStale = false, readStart = null),
+                        it.workflows.copy(
+                            checking = false,
+                            syncingStale = false,
+                            readStart = null,
+                            refreshFailure = null,
+                        ),
                 )
             }
         }
@@ -251,8 +260,8 @@ internal constructor(
     internal fun query(next: ArtifactQuery, debounce: Boolean) {
         if (next == mutable.value.query) return
         catalogJob?.cancel()
-        relatedRead?.cancel()
-        cancelWorkflowRefresh()
+        relatedRefresh.cancel()
+        workflowRefresh.cancel()
         mutable.update {
             it.copy(
                 query = next,
@@ -274,7 +283,7 @@ internal constructor(
         val previous = workflowReferences
         if (previous?.first == threadId && previous.second == ids) return
         workflowReferences = threadId to ids
-        cancelWorkflowRefresh()
+        workflowRefresh.cancel()
         if (mutable.value.query.chatThreadId == threadId) {
             mutable.update {
                 it.copy(
@@ -606,10 +615,10 @@ internal constructor(
     private fun refreshRelatedChats() {
         val threadId = mutable.value.query.chatThreadId ?: return
         if (!catalogVisible || threadId == missingThread) return
-        relatedRead?.cancel()
-        relatedRead = viewModelScope.launch {
+        relatedRefresh.request {
             val startedAt = wallMillis()
-            val base = mutable.value.relatedChats.confirmed ?: restoreRelatedChats(threadId)
+            val previous = mutable.value.relatedChats
+            val base = previous.confirmed ?: restoreRelatedChats(threadId)
             currentCoroutineContext().ensureActive()
             val confirmedAt = base?.oldestConfirmation
             val state =
@@ -619,6 +628,7 @@ internal constructor(
                     syncingStale =
                         confirmedAt != null && contentReadCacheIsStale(confirmedAt, startedAt),
                     readStart = MemorySnapshotClock.markNow(),
+                    refreshFailure = previous.refreshFailure,
                 )
             mutable.update { it.copy(relatedChats = state) }
             try {
@@ -642,6 +652,9 @@ internal constructor(
                         storeCatalog { lease.saveRelatedResources(threadId, updated) }
                     }
                 }
+                val failed = createdResult.isFailure || communicatingResult.isFailure
+                val refreshFailure =
+                    if (failed && updated != null) ArtifactRefreshFailure() else null
                 mutable.update {
                     it.copy(
                         relatedChats =
@@ -649,13 +662,15 @@ internal constructor(
                                 confirmed = updated,
                                 failure =
                                     RelatedChatReadFailure.Temporary.takeIf {
-                                        createdResult.isFailure || communicatingResult.isFailure
+                                        failed && updated == null
                                     },
+                                refreshFailure = refreshFailure,
                             ),
                     )
                 }
             } catch (_: RelatedChatAccessLost) {
                 currentCoroutineContext().ensureActive()
+                relatedRefresh.discardPending()
                 cache?.let { lease -> storeCatalog { lease.saveRelatedResources(threadId, null) } }
                 mutable.update {
                     it.copy(
@@ -709,22 +724,7 @@ internal constructor(
                 current.failedRead == ArtifactCatalogFailure.ChatUnavailable
         )
             return
-        if (workflowRead?.isActive == true) {
-            workflowRefreshPending = true
-            return
-        }
-        workflowRead = viewModelScope.launch {
-            do {
-                workflowRefreshPending = false
-                readWorkflows(threadId, ids)
-            } while (workflowRefreshPending)
-        }
-    }
-
-    private fun cancelWorkflowRefresh() {
-        workflowRead?.cancel()
-        workflowRead = null
-        workflowRefreshPending = false
+        workflowRefresh.request { readWorkflows(threadId, ids) }
     }
 
     private suspend fun readWorkflows(threadId: String, ids: Set<String>) {
@@ -740,6 +740,7 @@ internal constructor(
                     baseline != null && contentReadCacheIsStale(baseline.confirmedAt, startedAt),
                 readStart = MemorySnapshotClock.markNow(),
                 confirmedIds = previous.confirmedIds.takeIf { it == ids },
+                refreshFailure = previous.refreshFailure,
             )
         mutable.update { it.copy(workflows = state) }
         val result =
@@ -759,11 +760,17 @@ internal constructor(
                         ConfirmedWorkflowResources(emptyList(), wallMillis()),
                         confirmedIds = ids,
                     )
-                else WorkflowResourcesState(confirmed = baseline, failed = true)
+                else
+                    WorkflowResourcesState(
+                        confirmed = baseline,
+                        failed = baseline == null,
+                        confirmedIds = state.confirmedIds,
+                        refreshFailure = baseline?.let { ArtifactRefreshFailure() },
+                    )
             }
         currentCoroutineContext().ensureActive()
         val confirmed = result.confirmed
-        if (confirmed != null && !result.failed) {
+        if (confirmed != null && result.refreshFailure == null) {
             cache?.let { lease ->
                 storeCatalog { lease.saveWorkflowResources(threadId, confirmed) }
             }
@@ -890,20 +897,20 @@ internal constructor(
             }
             catalogs.remove(query)
         }
+        val failure =
+            when {
+                removed -> ArtifactCatalogFailure.Missing
+                append -> ArtifactCatalogFailure.More
+                mutable.value.catalog == null -> ArtifactCatalogFailure.Initial
+                else -> ArtifactCatalogFailure.Refresh
+            }
+        val refreshFailure =
+            if (failure == ArtifactCatalogFailure.Refresh) ArtifactRefreshFailure() else null
         mutable.update {
-            val failure =
-                when {
-                    removed -> ArtifactCatalogFailure.Missing
-                    append -> ArtifactCatalogFailure.More
-                    it.catalog == null -> ArtifactCatalogFailure.Initial
-                    else -> ArtifactCatalogFailure.Refresh
-                }
             it.copy(
                 catalog = it.catalog.takeUnless { removed },
                 failedRead = failure,
-                refreshFailure =
-                    if (failure == ArtifactCatalogFailure.Refresh) ArtifactRefreshFailure()
-                    else null,
+                refreshFailure = refreshFailure,
                 reading = null,
                 initialReadRound = null,
             )
@@ -925,8 +932,8 @@ internal constructor(
         }
         if (mutable.value.query != query) return
         catalogJob?.cancel()
-        relatedRead?.cancel()
-        cancelWorkflowRefresh()
+        relatedRefresh.cancel()
+        workflowRefresh.cancel()
         if (catalogVisible) {
             cancelPreviewReads()
             val state = mutable.value
@@ -958,8 +965,8 @@ internal constructor(
 
     internal fun evictDeniedCatalogs() {
         catalogJob?.cancel()
-        relatedRead?.cancel()
-        cancelWorkflowRefresh()
+        relatedRefresh.cancel()
+        workflowRefresh.cancel()
         previewVisit?.denyAccess()
         cancelPreviewReads()
         catalogs.clear()
@@ -1330,6 +1337,38 @@ internal constructor(
 
     internal fun linkEditor(source: ArtifactLinkSource) =
         ArtifactLinkEditor(source, service.links, viewModelScope, ::handleSessionFailure)
+}
+
+/** Coalesces invalidations into one follow-up for the current resource scope. */
+private class ResourceRefresh(private val scope: CoroutineScope) {
+    private var job: Job? = null
+    private var pending = false
+
+    fun request(read: suspend () -> Unit) {
+        if (job?.isActive == true) {
+            pending = true
+            return
+        }
+        val refresh =
+            scope.launch(start = CoroutineStart.LAZY) {
+                do {
+                    pending = false
+                    read()
+                } while (isActive && pending)
+            }
+        job = refresh
+        refresh.start()
+    }
+
+    fun discardPending() {
+        pending = false
+    }
+
+    fun cancel() {
+        job?.cancel()
+        job = null
+        discardPending()
+    }
 }
 
 private fun artifactProblem(error: Exception): ArtifactProblem =

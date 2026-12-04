@@ -53,6 +53,12 @@ public actor CommandExecutor {
       where failure.interruption == .suspendedPermissionRefresh
     {
       return nil
+    } catch let failure as DesktopFailure
+      where failure.code == "command_timeout" || failure.code == "permission_check_unresponsive"
+    {
+      // A refresh only reads state, so its expiry never delivered an action.
+      throw DesktopFailure(
+        failure.code, "Permission check did not finish in time. Okou will check again automatically.")
     }
   }
   public func requestPermission(screenRecording: Bool) async throws -> JSONValue {

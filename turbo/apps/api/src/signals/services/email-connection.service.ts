@@ -18,17 +18,11 @@ import {
   emailUserLinks,
 } from "@okouai/db/schema/email-integration";
 import { connectors } from "@okouai/db/runtime/connector";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { writeDb$ } from "../external/db";
 import { publishUserSignal } from "../external/realtime";
 import { clerk$, type ClerkUser } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { nowDate } from "../../lib/time";
 import { env } from "../../lib/env";
 import { email } from "zod";
@@ -325,17 +319,8 @@ export const consumeEmailConnectionCode$ = command(
       code.userId,
       signal,
     );
-    const features = await set(
-      loadUserFeatureSwitchContext$,
-      code.orgId,
-      code.userId,
-      signal,
-    );
     signal.throwIfAborted();
-    if (
-      role.kind !== "member" ||
-      !isFeatureEnabled(FeatureSwitchKey.EmailIntegration, features)
-    ) {
+    if (role.kind !== "member") {
       return { kind: "ignored" } as const;
     }
     if (code.consumedAt) {
@@ -441,7 +426,6 @@ export const connectEmailFromMailAccount$ = command(
       readonly userId: string;
       readonly connectorSlug: string;
       readonly email: string | null;
-      readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
   ) => {
@@ -450,14 +434,6 @@ export const connectEmailFromMailAccount$ = command(
       (args.connectorSlug !== "gmail" &&
         args.connectorSlug !== "outlook-mail") ||
       !address.success
-    ) {
-      return;
-    }
-    if (
-      !isFeatureEnabled(
-        FeatureSwitchKey.EmailIntegration,
-        args.featureSwitchContext,
-      )
     ) {
       return;
     }

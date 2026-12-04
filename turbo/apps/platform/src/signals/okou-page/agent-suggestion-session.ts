@@ -46,8 +46,8 @@ type SuggestionMutation =
   | { readonly type: "consume"; readonly optionId: string };
 
 function createSuggestionImpression(item: Suggestion) {
-  // A click can precede the first intersection notification. Both paths use
-  // the same impression for the lifetime of the active card.
+  // Setup and deck-transition commands record an impression for the active
+  // card; user actions reuse that same impression for the card's active life.
   const show$ = command(({ get, set }) => {
     const activeImpression$ = get(activeSuggestionImpression$);
     const previous = get(activeImpression$);
@@ -68,30 +68,7 @@ function createSuggestionImpression(item: Suggestion) {
     });
     return impression;
   });
-  const observe$ = command(
-    ({ set }, element: HTMLElement, signal: AbortSignal) => {
-      let intersecting = false;
-      const report = () => {
-        if (intersecting && !document.hidden && !signal.aborted) {
-          set(show$);
-        }
-      };
-      const observer = new IntersectionObserver(([entry]) => {
-        intersecting = entry?.isIntersecting === true;
-        report();
-      });
-      observer.observe(element);
-      document.addEventListener("visibilitychange", report, { signal });
-      signal.addEventListener(
-        "abort",
-        () => {
-          observer.disconnect();
-        },
-        { once: true },
-      );
-    },
-  );
-  return { show$, readOnRef$: createForYouReadRef(item.id, observe$) };
+  return { show$, readOnRef$: createForYouReadRef(item.id) };
 }
 
 function createSuggestionEntry(item: Suggestion) {
@@ -267,7 +244,11 @@ function createSuggestionSession() {
   function createEntry(item: ActiveFeedItem): ForYouEntry {
     return item.type === "suggestion"
       ? createSuggestionEntry(item)
-      : createPlatformEventEntry(item, settledOrder$);
+      : createPlatformEventEntry(
+          item,
+          settledOrder$,
+          recordActiveSuggestionImpression$,
+        );
   }
 
   // Reuse entries across the preview and list so drafts, feedback and Undo
@@ -322,6 +303,7 @@ function createSuggestionSession() {
         );
       });
       set(snapshot$, { source: "list", entries: cards });
+      set(recordActiveSuggestionImpression$);
     },
   );
 
@@ -361,6 +343,7 @@ function createSuggestionSession() {
       get(forYouSummary$) === summary
     ) {
       set(snapshot$, { source: "preview", entries: [createEntry(firstItem)] });
+      set(recordActiveSuggestionImpression$);
     }
   });
   // Handled cards, in the order the member handled them.
@@ -415,6 +398,39 @@ export const agentSuggestionListItems$ = computed(
 );
 export const forYouVisitSnapshot$ = computed((get) => {
   return get(get(session$).snapshot$);
+});
+
+/**
+ * Records an impression for the card currently at the front of the For You
+ * deck, or clears the active impression when no suggestion is at the front.
+ */
+export const recordActiveSuggestionImpression$ = command(({ get, set }) => {
+  const entries = get(forYouVisitSnapshot$)?.entries ?? [];
+  const selectedId =
+    get(searchParams$).get("suggestion") ?? get(suggestionDirectionItemId$);
+  const start = Math.max(
+    0,
+    entries.findIndex((entry) => {
+      return entry.item.id === selectedId;
+    }),
+  );
+  const ordered = [...entries.slice(start), ...entries.slice(0, start)];
+  const active = ordered.find((entry) => {
+    if ("dismissed$" in entry) {
+      return !get(entry.dismissed$);
+    }
+    return (
+      !get(entry.hidden$) &&
+      !get(entry.unavailable$) &&
+      getSuggestionExpiresAt(entry.item) > now()
+    );
+  });
+  const impression$ = get(activeSuggestionImpression$);
+  if (!active || "dismissed$" in active) {
+    set(impression$, null);
+    return;
+  }
+  set(active.show$);
 });
 export const settledFeedOrder$ = computed((get) => {
   return get(get(session$).settledOrder$);
@@ -516,6 +532,7 @@ export const settleAgentSuggestion$ = command(
       }),
       { entry, outcome },
     ]);
+    set(recordActiveSuggestionImpression$);
   },
 );
 
@@ -553,6 +570,7 @@ export const restoreAgentSuggestion$ = command(
         return candidate.entry !== entry;
       }),
     );
+    set(recordActiveSuggestionImpression$);
   },
 );
 
@@ -576,6 +594,7 @@ export const closeSettledSuggestion$ = command(
         return candidate.entry !== entry;
       }),
     );
+    set(recordActiveSuggestionImpression$);
   },
 );
 const submitAgentSuggestionFeedback$ = command(

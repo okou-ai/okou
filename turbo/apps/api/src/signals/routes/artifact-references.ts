@@ -1,8 +1,7 @@
 import { editableFileArtifactId$ } from "../services/artifact-content-edits.service";
 import {
-  liveArtifactFile$,
-  findActiveArtifactForFile$,
   resolveInvitedArtifactFile$,
+  resolveLiveArtifactFile$,
 } from "../services/artifact-file-share-access.service";
 import { officialStaticTemplatePreview } from "@okouai/core/official-template-preview";
 import { inferMimetype } from "../../lib/mimetype";
@@ -13,6 +12,7 @@ import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import {
   artifactReferencesContract,
+  type DownloadFallbackFrom,
   parseArtifactReference,
 } from "@okouai/api-contracts/contracts/artifact-references";
 import {
@@ -21,10 +21,15 @@ import {
   messageArtifactPreview,
   ownedMessageArtifact$,
 } from "../services/message-artifact.service";
+import { logger } from "../../lib/log";
 import { notFound } from "../../lib/error";
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { authorization$, setResHeader$ } from "../context/hono";
+import {
+  authorization$,
+  requestLogContext$,
+  setResHeader$,
+} from "../context/hono";
 import { pathParamsOf, queryOf } from "../context/request";
 import { s3ObjectHead } from "../external/s3";
 import { resolveArtifactPreviewUrl$ } from "../services/artifact-preview-url.service";
@@ -35,7 +40,8 @@ import { uploadedArtifactPreviewImageUrl$ } from "../services/uploaded-artifact.
 import {
   resolveArtifactShare$,
   resolveArtifactTargetShare$,
-  resolvePublicArtifactUrl$,
+  lookupPublicArtifactUrl$,
+  type PublicArtifactMiss,
 } from "../services/artifact-shares.service";
 import {
   artifactReferenceRecord$,
@@ -44,6 +50,8 @@ import {
 import { resolveSharedThreadArtifactReference$ } from "../services/shared-thread-artifact-reference.service";
 import type { RouteEntry } from "../route-entry";
 import { getOwnedArtifactCatalogFromReference$ } from "../services/artifact-catalog.service";
+
+const log = logger("api:artifact-download");
 
 const ownerArtifact$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
@@ -76,9 +84,10 @@ const resolveFileReference$ = command(
   ) => {
     const { id, ownerKind } = args;
     const auth = get(authContext$);
-    const file = await set(liveArtifactFile$, id, signal);
+    const live = await set(resolveLiveArtifactFile$, id, signal);
     signal.throwIfAborted();
-    if (file) {
+    if (live) {
+      const { file, artifact: activeArtifact } = live;
       if (ownerKind === "html") {
         return notFound("Artifact unavailable");
       }
@@ -88,7 +97,7 @@ const resolveFileReference$ = command(
         }
         const invited = await set(
           resolveInvitedArtifactFile$,
-          { file, userId: auth.userId },
+          { file, userId: auth.userId, artifact: activeArtifact },
           signal,
         );
         const shared =
@@ -116,11 +125,6 @@ const resolveFileReference$ = command(
         signal,
       );
       const downloadUrl = await set(resolveArtifactDownloadUrl$, file, signal);
-      const activeArtifact = await set(
-        findActiveArtifactForFile$,
-        file,
-        signal,
-      );
       const previewImageUrl =
         activeArtifact?.thumbnail?.url ??
         (await set(
@@ -379,10 +383,35 @@ const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const resolvePublicReference$ = command(
-  async ({ set }, reference: string, signal: AbortSignal) => {
+  async (
+    { get, set },
+    {
+      reference,
+      downloadFallbackFrom,
+    }: { reference: string; downloadFallbackFrom?: DownloadFallbackFrom },
+    signal: AbortSignal,
+  ) => {
+    // Keep the authority decision private; only a terminal download miss is diagnostic.
+    function unavailable(
+      reason:
+        | PublicArtifactMiss
+        | "invalid_reference"
+        | "reference_record_missing"
+        | "shared_snapshot_unavailable",
+    ) {
+      signal.throwIfAborted();
+      if (downloadFallbackFrom) {
+        log.warn("Attachment download unavailable", {
+          ...get(requestLogContext$),
+          downloadFallbackFrom,
+          reason,
+        });
+      }
+      return notFound("Artifact unavailable");
+    }
     const parsed = parseArtifactReference(`/artifacts/${reference}`);
     if (!parsed) {
-      return notFound("Artifact unavailable");
+      return unavailable("invalid_reference");
     }
     const record =
       parsed.id === null
@@ -412,7 +441,7 @@ const resolvePublicReference$ = command(
               },
             },
           }
-        : notFound("Artifact unavailable");
+        : unavailable("shared_snapshot_unavailable");
     }
     const target =
       parsed.id !== null
@@ -421,12 +450,12 @@ const resolvePublicReference$ = command(
           ? { id: record.shareId, kind: "share" as const }
           : record?.target;
     if (!target) {
-      return notFound("Artifact unavailable");
+      return unavailable("reference_record_missing");
     }
-    const result = await set(resolvePublicArtifactUrl$, target, signal);
-    return result
-      ? { status: 200 as const, body: result }
-      : notFound("Artifact unavailable");
+    const result = await set(lookupPublicArtifactUrl$, target, signal);
+    return result.unavailable !== undefined
+      ? unavailable(result.unavailable)
+      : { status: 200 as const, body: result };
   },
 );
 
@@ -445,7 +474,7 @@ const read$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   // Public content remains readable outside its originating organization,
   // just as it is in the artifact viewer.
-  const published = await set(resolvePublicReference$, reference, signal);
+  const published = await set(resolvePublicReference$, { reference }, signal);
   return published.status === 200
     ? {
         status: 200 as const,
@@ -541,7 +570,14 @@ export const artifactReferenceRoutes: readonly RouteEntry[] = [
       const { reference } = get(
         pathParamsOf(artifactReferencesContract.publicUrl),
       );
-      return await set(resolvePublicReference$, reference, signal);
+      const { downloadFallbackFrom } = get(
+        queryOf(artifactReferencesContract.publicUrl),
+      );
+      return await set(
+        resolvePublicReference$,
+        { reference, downloadFallbackFrom },
+        signal,
+      );
     }),
   },
   {

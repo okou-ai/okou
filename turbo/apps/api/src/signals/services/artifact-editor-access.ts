@@ -1,20 +1,6 @@
-import {
-  and,
-  eq,
-  exists,
-  inArray,
-  isNull,
-  ne,
-  notLike,
-  or,
-  sql,
-} from "drizzle-orm";
+import { command } from "ccstate";
+import { and, eq, exists, isNull, ne, notLike, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import {
-  getStaffOrgRolloutDigests,
-  isFeatureEnabled,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type {
   ArtifactShareRole,
   ArtifactVisibilityValue,
@@ -24,38 +10,69 @@ import {
   artifactEditorVisits,
   artifactShares,
 } from "@okouai/db/schema/artifact-share";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
-import { ORG_SENTINEL_USER_ID } from "./feature-switch-scope";
-import { pgBooleanDecoder } from "../../lib/db-structured-result";
+import { db$ } from "../external/db";
 
 export interface ArtifactEditorIdentity {
   readonly userId: string;
   readonly orgId?: string;
 }
 
-const key = FeatureSwitchKey.ArtifactSharingRoles;
-const rollout = getStaffOrgRolloutDigests(key);
-
-/** Evaluate the resource workspace's switch, including for anonymous link visitors. */
-export function artifactSharingRolesEnabled() {
-  const fallback =
-    isFeatureEnabled(key, {}) ||
-    (rollout.length > 0 &&
-      inArray(
-        sql`encode(sha256(convert_to(${artifacts.orgId}, 'UTF8')), 'hex')`,
-        rollout,
-      ));
-  const override = new QueryBuilder()
-    .select({ value: sql`(${userFeatureSwitches.switches}->>${key})::boolean` })
-    .from(userFeatureSwitches)
-    .where(
-      and(
-        eq(userFeatureSwitches.orgId, artifacts.orgId),
-        eq(userFeatureSwitches.userId, ORG_SENTINEL_USER_ID),
-      ),
-    );
-  return sql`coalesce((${override}), ${fallback})`.mapWith(pgBooleanDecoder);
+interface EditableArtifactCandidate {
+  readonly id: string;
+  readonly orgId: string;
+  readonly authorUserId: string;
+  readonly logicalKey: string;
+  readonly visibility: ArtifactVisibilityValue;
+  readonly organizationRole: ArtifactShareRole;
+  readonly publicRole: ArtifactShareRole;
+  readonly deletedAt?: Date | null;
 }
+
+/** Check editor access for a single loaded artifact with indexed point lookups. */
+export const canEditArtifact$ = command(
+  async (
+    { get },
+    artifact: EditableArtifactCandidate,
+    identity: ArtifactEditorIdentity,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    if (
+      Boolean(artifact.deletedAt) ||
+      artifact.logicalKey.startsWith("shared-thread:")
+    ) {
+      return false;
+    }
+    if (
+      artifact.orgId === identity.orgId &&
+      artifact.authorUserId === identity.userId
+    ) {
+      return true;
+    }
+    if (artifact.visibility === "public") {
+      return artifact.publicRole === "editor";
+    }
+    if (
+      artifact.orgId === identity.orgId &&
+      artifact.visibility === "organization" &&
+      artifact.organizationRole === "editor"
+    ) {
+      return true;
+    }
+    const [share] = await get(db$)
+      .select({ role: artifactShares.role })
+      .from(artifactShares)
+      .where(
+        and(
+          eq(artifactShares.userId, identity.userId),
+          eq(artifactShares.orgId, artifact.orgId),
+          eq(artifactShares.artifactId, artifact.id),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return share?.role === "editor";
+  },
+);
 
 function workspaceEditorAudience(orgId: string) {
   return and(
@@ -143,7 +160,6 @@ export function artifactEditorAccess(
   return and(
     isNull(artifacts.deletedAt),
     notLike(artifacts.logicalKey, "shared-thread:%"),
-    artifactSharingRolesEnabled(),
     or(
       !library && identity?.orgId
         ? and(

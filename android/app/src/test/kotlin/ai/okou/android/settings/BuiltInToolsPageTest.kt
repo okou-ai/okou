@@ -182,7 +182,7 @@ class BuiltInToolsPageTest {
             render(ToolFixture("gpt-image-newer-client"), keyboard)
             compose.onNodeWithText("Image generation model").performClick()
 
-            compose.onNode(hasText("GPT Image 1") and isSelectable()).assertIsFocused()
+            compose.onNode(hasText("GPT Image 2") and isSelectable()).assertIsFocused()
         } finally {
             instrumentation.resetInTouchMode()
         }

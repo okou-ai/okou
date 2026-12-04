@@ -1,5 +1,92 @@
 # Changelog
 
+## [10.55.5](https://github.com/okou-ai/okou/compare/cli-v10.55.4...cli-v10.55.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **image:** retire gpt image 1 ([#54173](https://github.com/okou-ai/okou/issues/54173)) ([5374092](https://github.com/okou-ai/okou/commit/5374092d81cbbfb287aa9fb6a31ab4e2baf3fc9f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.165.2
+    * @okouai/core bumped to 8.912.1
+    * @okouai/pi-agent-runtime bumped to 1.52.160
+
+## [10.55.4](https://github.com/okou-ai/okou/compare/cli-v10.55.3...cli-v10.55.4) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.165.1
+    * @okouai/core bumped to 8.912.0
+    * @okouai/pi-agent-runtime bumped to 1.52.159
+
+## [10.55.3](https://github.com/okou-ai/okou/compare/cli-v10.55.2...cli-v10.55.3) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.911.0
+    * @okouai/pi-agent-runtime bumped to 1.52.158
+
+## [10.55.2](https://github.com/okou-ai/okou/compare/cli-v10.55.1...cli-v10.55.2) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.165.0
+    * @okouai/connectors bumped to 3.30.0
+    * @okouai/core bumped to 8.910.1
+    * @okouai/pi-agent-runtime bumped to 1.52.157
+
+## [10.55.1](https://github.com/okou-ai/okou/compare/cli-v10.55.0...cli-v10.55.1) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.910.0
+    * @okouai/pi-agent-runtime bumped to 1.52.156
+
+## [10.55.0](https://github.com/okou-ai/okou/compare/cli-v10.54.4...cli-v10.55.0) (2026-12-04)
+
+
+### Features
+
+* enforce the free presentation slide limit in chat ([#53384](https://github.com/okou-ai/okou/issues/53384)) ([4b89df8](https://github.com/okou-ai/okou/commit/4b89df8a91d45356d61887fa2f0a82d7b9ea0908))
+* **image:** add opt-in paywall and default to gpt image 2 ([#53467](https://github.com/okou-ai/okou/issues/53467)) ([1d49156](https://github.com/okou-ai/okou/commit/1d491568147e99b10cbc47b5f1849e50c4d1e8c8))
+* limit free-plan built-in image generation behind a switch ([#53475](https://github.com/okou-ai/okou/issues/53475)) ([db464b7](https://github.com/okou-ai/okou/commit/db464b7b8c36a0c3772de8af3acac385033eb696))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.164.0
+    * @okouai/core bumped to 8.909.0
+    * @okouai/pi-agent-runtime bumped to 1.52.155
+
+## [10.54.4](https://github.com/okou-ai/okou/compare/cli-v10.54.3...cli-v10.54.4) (2026-12-03)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.908.0
+    * @okouai/pi-agent-runtime bumped to 1.52.154
+
 ## [10.54.3](https://github.com/okou-ai/okou/compare/cli-v10.54.2...cli-v10.54.3) (2026-12-03)
 
 

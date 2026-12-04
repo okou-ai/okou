@@ -91,6 +91,8 @@ final class NotificationService {
   private var workspace: NotificationWorkspace?
   private let registration: NotificationRegistrationIdentity
   private let workspaceCache = NotificationWorkspaceCache()
+  @ObservationIgnored let liveActivities = LiveActivityService()
+  private(set) var liveActivitiesEnabled: Bool
 
   private var registrationTask: Task<Void, Never>?
   private var generation = UUID()
@@ -131,6 +133,7 @@ final class NotificationService {
     self.system = system
     self.defaults = defaults
     registration = NotificationRegistrationIdentity(defaults: defaults)
+    liveActivitiesEnabled = defaults.object(forKey: Self.liveActivitiesKey) as? Bool ?? true
     pendingBadgeClearSequence = defaults.object(forKey: "ios-pending-badge-clear-sequence") as? Int
   }
 
@@ -273,6 +276,7 @@ final class NotificationService {
     workspaceNavigation?.cancel()
     workspaceNavigation = nil
     pendingDestination = nil
+    await liveActivities.endAll(context: liveActivityContext)
     do { try await unregister() } catch {
       log.error(
         "event=notifications.binding.unregister.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code) error=\(error.localizedDescription, privacy: .private)"
@@ -284,13 +288,6 @@ final class NotificationService {
     try await authentication.signOut()
     await update(workspace: nil)
     await refreshNotificationState(userID: nil)
-  }
-
-  /// Asks once, right after a message is sent: the first moment a notification has a job
-  /// ("your chat finished"), instead of waiting for the user to find Settings.
-  func requestAfterSend() async {
-    guard status == .notDetermined else { return }
-    await enable()
   }
 
   func unregister() async throws {
@@ -632,6 +629,44 @@ final class NotificationService {
 }
 
 /// Installation identity and monotonic revisions shared by registration and removal.
+/// Sending from this phone, and the tasks Live Activity that follows what was sent.
+extension NotificationService {
+  /// The Settings preference; on unless the user turns it off.
+  fileprivate static let liveActivitiesKey = "ios-live-activities-enabled"
+
+  /// Asks once, right after a message is sent: the first moment a notification has a job
+  /// ("your chat finished"), instead of waiting for the user to find Settings.
+  func requestAfterSend() async {
+    guard status == .notDetermined else { return }
+    await enable()
+  }
+
+  /// A chat was sent from this phone. Where the workspace offers it, the tasks Live Activity
+  /// follows the chat until it finishes.
+  func didSend(
+    threadID: String, title: (emoji: String?, text: String), followsInLiveActivity: Bool
+  ) async {
+    if followsInLiveActivity, liveActivitiesEnabled, let liveActivityContext {
+      liveActivities.follow(threadID: threadID, title: title, context: liveActivityContext)
+    }
+    await requestAfterSend()
+  }
+
+  /// The Settings preference for the tasks Live Activity; turning it off ends any running one.
+  func setLiveActivitiesEnabled(_ enabled: Bool) async {
+    liveActivitiesEnabled = enabled
+    defaults.set(enabled, forKey: Self.liveActivitiesKey)
+    if !enabled { await liveActivities.endAll(context: liveActivityContext) }
+  }
+
+  private var liveActivityContext: LiveActivityService.Context? {
+    guard let workspace, let environment = system.environment else { return nil }
+    return LiveActivityService.Context(
+      client: workspace.client, workspaceID: workspace.workspaceID,
+      installationID: registration.installationID, environment: environment)
+  }
+}
+
 @MainActor
 private final class NotificationRegistrationIdentity {
   private let defaults: UserDefaults

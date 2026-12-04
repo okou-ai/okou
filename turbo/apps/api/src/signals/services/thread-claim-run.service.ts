@@ -1,4 +1,8 @@
 import {
+  copyWorkflowTaskFact,
+  workflowRewardRunEventInsert,
+} from "./workflow-reward-source-publication";
+import {
   proactiveInputSql,
   PROACTIVE_SELECTED_MODEL,
 } from "./proactive-run-context.service";
@@ -179,8 +183,6 @@ import type { ChatThreadContinuation } from "./chat-session-continuity.service";
 
 import { DiscordQueuedLaunchUnavailableError } from "./discord-queued-launch-context.service";
 import { WechatLaunchUnavailableError } from "./wechat-context.service";
-
-import { workflowRewardRunEventInsert } from "./workflow-reward-source-publication";
 
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/contracts/integrations-telegram";
@@ -1077,14 +1079,6 @@ export function createThreadClaimRunObjects(
   );
   const emailPromptMaterial$ = computed(
     async (get): Promise<QueuedLaunchMaterial> => {
-      if (
-        !isFeatureEnabled(
-          FeatureSwitchKey.EmailIntegration,
-          await get(bootstrap.featureSwitches$),
-        )
-      ) {
-        throw new QueuedPromptLaunchUnavailableError();
-      }
       const context = await get(threadContext.emailContext$);
       if (!context) {
         throw new QueuedPromptLaunchUnavailableError();
@@ -2212,11 +2206,17 @@ export function createThreadClaimRunObjects(
   const prepareRunnerInput$ = command(
     async ({ get, set }, args: ThreadRunnerFacts, signal: AbortSignal) => {
       signal.throwIfAborted();
-      const [tokenInput, packagePlan, disabledPaidTools] = await Promise.all([
-        get(okouTokenInput$),
-        get(runnerPackages$),
-        get(bootstrap.disabledPaidTools$),
-      ]);
+      const presentationPaywallEnabled = isFeatureEnabled(
+        FeatureSwitchKey.PresentationSlideCountPaywall,
+        args.featureSwitchContext,
+      );
+      const [tokenInput, packagePlan, disabledPaidTools, presentationPlan] =
+        await Promise.all([
+          get(okouTokenInput$),
+          get(runnerPackages$),
+          get(bootstrap.disabledPaidTools$),
+          presentationPaywallEnabled ? get(bootstrap.plan$) : null,
+        ]);
       signal.throwIfAborted();
       if (isRouteError(packagePlan)) {
         return packagePlan;
@@ -2228,6 +2228,8 @@ export function createThreadClaimRunObjects(
           packageMounts: packagePlan.packages.mounts,
           okouToken,
           disabledPaidTools,
+          limitsPresentationSlides:
+            presentationPlan?.planKey === "limited-free-1",
         }),
         memoryMountPath: packagePlan.memoryMountPath,
       };
@@ -3540,6 +3542,7 @@ function prepareRunnerLaunch(input: {
   readonly packageMounts: AdmittedRunLaunch["packageMounts"];
   readonly okouToken: string;
   readonly disabledPaidTools: readonly PaidToolId[];
+  readonly limitsPresentationSlides: boolean;
 }): Omit<PreparedRunnerLaunch, "memoryMount"> {
   const { args } = input;
   const facts = {
@@ -3551,6 +3554,9 @@ function prepareRunnerLaunch(input: {
     nativeContinuation: args.nativeContinuation,
     okouToken: input.okouToken,
     disabledPaidTools: input.disabledPaidTools,
+    ...(input.limitsPresentationSlides
+      ? { limitsPresentationSlides: true }
+      : {}),
     realAgentInPreview: args.realAgentInPreview || undefined,
     apiStartTime: args.apiStartTime,
     featureFlags: {
@@ -3879,7 +3885,10 @@ function pendingAtomicLaunchPlan(
         sql`EXISTS (SELECT 1 FROM ${context.insertedRun})`,
       ),
     );
-  const ctes = [...context.ctes, attribution, rewardSource];
+  const taskFact = new QueryBuilder()
+    .$with("launch_task_fact", {})
+    .as(copyWorkflowTaskFact("launch_workflow_source"));
+  const ctes = [...context.ctes, attribution, rewardSource, taskFact];
   const names = ctes.map((cte) => {
     return cte._.alias;
   });
