@@ -543,4 +543,84 @@ describe("/api/feature-switches", () => {
       ).toBe(enabled);
     },
   );
+
+  it("returns only enabled switch keys from GET /api/feature-switches/enabled and reflects overrides", async () => {
+    const api = client();
+    const clerk = createRouteMocks(context).clerk;
+    const headers = { authorization: "Bearer clerk-session" };
+    const orgId = createUniqueStaffOrgIdFixture();
+    const userId = `user_${randomUUID()}`;
+    clerk.session(userId, orgId, "org:member");
+
+    const initial = await accept(api.enabled({ headers }), [200]);
+    expect(initial.body.enabled).toContain(FeatureSwitchKey.Lab);
+    expect(initial.body.enabled).toContain(FeatureSwitchKey.Dummy);
+    expect(initial.body.enabled).not.toContain(FeatureSwitchKey.Banking);
+    expect(initial.body.enabled).not.toContain("giftRedemptionPage");
+    expect(initial.body.enabled).not.toContain("emailIntegration");
+
+    await accept(
+      api.update({
+        headers,
+        body: {
+          switches: {
+            [FeatureSwitchKey.Banking]: true,
+            [FeatureSwitchKey.Dummy]: false,
+          },
+        },
+      }),
+      [200],
+    );
+    const updated = await accept(api.enabled({ headers }), [200]);
+    expect(updated.body.enabled).toContain(FeatureSwitchKey.Banking);
+    expect(updated.body.enabled).not.toContain(FeatureSwitchKey.Dummy);
+
+    await accept(api.delete({ headers }), [200]);
+    const reset = await accept(api.enabled({ headers }), [200]);
+    expect(reset.body.enabled).not.toContain(FeatureSwitchKey.Banking);
+    expect(reset.body.enabled).toContain(FeatureSwitchKey.Dummy);
+  });
+
+  it("returns audience-filtered Lab metadata and live states from GET /api/feature-switches/lab", async () => {
+    const api = client();
+    const clerk = createRouteMocks(context).clerk;
+    const headers = { authorization: "Bearer clerk-session" };
+    const externalOrgId = `org_${randomUUID()}`;
+    const staffOrgId = createUniqueStaffOrgIdFixture();
+    const userId = `user_${randomUUID()}`;
+
+    clerk.session(userId, externalOrgId, "org:member");
+    const externalLab = await accept(api.lab({ headers }), [200]);
+    const externalKeys = externalLab.body.items.map((item) => {
+      return item.key;
+    });
+    expect(externalKeys).toContain(FeatureSwitchKey.Banking);
+    expect(externalKeys).not.toContain(FeatureSwitchKey.GeminiAntigravity);
+    expect(externalKeys).not.toContain(FeatureSwitchKey.ChatListAllFilter);
+
+    clerk.session(userId, staffOrgId, "org:member");
+    await accept(
+      api.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.Banking]: true } },
+      }),
+      [200],
+    );
+    const staffLab = await accept(api.lab({ headers }), [200]);
+    const bankingItem = staffLab.body.items.find((item) => {
+      return item.key === FeatureSwitchKey.Banking;
+    });
+    expect(bankingItem).toMatchObject({
+      key: FeatureSwitchKey.Banking,
+      enabled: true,
+      rolloutStage: "alpha",
+    });
+    expect(bankingItem?.description).toMatch(/\S/u);
+    expect(bankingItem?.maintainer).toMatch(/@okou\.ai$/u);
+    expect(
+      staffLab.body.items.some((item) => {
+        return item.key === FeatureSwitchKey.ChatListAllFilter;
+      }),
+    ).toBeTruthy();
+  });
 });

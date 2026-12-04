@@ -98,14 +98,11 @@ Notes:
         featureSwitchesContract,
         await getClientConfig(),
       );
-      const features = await client.get({});
+      const features = await client.enabled({});
       if (features.status !== 200) {
         handleError(features, "Unable to verify batch email access.");
       }
-      if (
-        features.body.effectiveSwitches?.[FeatureSwitchKey.MailBatchSend] !==
-        true
-      ) {
+      if (!features.body.enabled.includes(FeatureSwitchKey.MailBatchSend)) {
         throw new Error(
           "Batch email review is not available for this account.",
         );

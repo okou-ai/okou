@@ -11,10 +11,12 @@ final class ChatModelResourceTests: XCTestCase {
   func testSettingsCanDiscoverSubscriptionsBeforeOpeningAChatOrConnectingAnAccount() async throws {
     let enabled = Mutex(false)
     let fixture = ChatHTTPFixture { request in
-      guard request.url?.path == "/api/feature-switches" else { throw URLError(.unsupportedURL) }
+      guard request.url?.path == "/api/feature-switches/enabled" else {
+        throw URLError(.unsupportedURL)
+      }
       let value = enabled.withLock { $0 }
       return ChatHTTPResponse(
-        body: "{\"effectiveSwitches\":{\"subscriptionLinkingEntry\":\(value)}}")
+        body: value ? #"{"enabled":["subscriptionLinkingEntry"]}"# : #"{"enabled":[]}"#)
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
     defer { workspace.close() }
@@ -205,7 +207,7 @@ final class ChatModelResourceTests: XCTestCase {
   private var initialRequests: [String: Int] {
     [
       "/api/user-model-preference": 1, "/api/run-models": 1,
-      "/api/model-catalog": 1, "/api/feature-switches": 1
+      "/api/model-catalog": 1, "/api/feature-switches/enabled": 1
     ]
   }
 }

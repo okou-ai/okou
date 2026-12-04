@@ -63,7 +63,6 @@ Add an entry to the `FEATURE_SWITCHES` record:
 | `description`        | `string`   | One or two short sentences shown in Lab            |
 | `enabled`            | `boolean`  | `true` = on for everyone, `false` = off by default |
 | `enabledUserHashes`  | `string[]` | FNV-1a hashes of allowed user IDs                  |
-| `enabledEmailHashes` | `string[]` | FNV-1a hashes of allowed emails                    |
 | `enabledOrgIdHashes` | `string[]` | FNV-1a hashes of allowed org IDs                   |
 
 **Common default states:**
@@ -154,7 +153,7 @@ const CONDITIONAL_CAPABILITIES = [
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | `turbo/packages/core/src/feature-switch-key.ts`                                 | Enum of all feature switch keys                             |
 | `turbo/packages/core/src/feature-switch.ts`                                     | Registry and evaluation logic                               |
-| `turbo/apps/platform/src/signals/external/feature-switch.ts`                    | Client-side reactive state with override layers             |
+| `turbo/apps/platform/src/signals/external/feature-switch.ts`                    | Client-side reactive state reading server-evaluated enabled keys |
 | `turbo/apps/platform/src/views/okou-page/sidebar.tsx`                           | Sidebar nav item records (`MANAGE_NAV`, `FOOTER_NAV`)       |
 | `turbo/apps/api/src/signals/services/connector-auth-method-feature-switches.ts` | Connector auth-method → feature switch rollout associations |
 | `turbo/apps/api/src/signals/services/feature-switches.service.ts`               | Override loading/writing and the org-scoped key list        |
@@ -164,7 +163,7 @@ const CONDITIONAL_CAPABILITIES = [
 
 Evaluation has two layers (lowest to highest priority):
 
-1. **Core registry** — static config in source code, evaluated against `userId` / `email` / `orgId` hashes.
+1. **Core registry** — static config in source code, evaluated on the server against `userId` / `orgId` hashes.
 2. **DB overrides** — most switches are per-user rows in
    `user_feature_switches` keyed by `(orgId, userId)`. Some switches are
    org-scoped and stored under the org sentinel user id (`ORG_SENTINEL_USER_ID`,

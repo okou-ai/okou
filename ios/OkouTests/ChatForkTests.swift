@@ -214,9 +214,9 @@ private final class ForkFixture: Sendable {
         let path = request.url?.path ?? ""
         let createdThreadID = writes.value.withLock { $0.threadID }
         switch (request.httpMethod, path) {
-        case ("GET", "/api/feature-switches"):
+        case ("GET", "/api/feature-switches/enabled"):
           return try ChatHTTPResponse(json: [
-            "effectiveSwitches": ["composerVoiceMessages": recordAsMessage]
+            "enabled": recordAsMessage ? ["composerVoiceMessages"] : []
           ])
         case ("POST", "/api/uploads/prepare/private"):
           let url = try XCTUnwrap(

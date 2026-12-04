@@ -384,6 +384,11 @@ internal interface CanonicalApi {
     @GET("/api/feature-switches")
     suspend fun `featureSwitches`(@Header("Authorization") token: String): Response<FeatureSwitches>
 
+    @GET("/api/feature-switches/enabled")
+    suspend fun `enabledFeatureSwitches`(
+        @Header("Authorization") token: String,
+    ): Response<EnabledFeatureSwitches>
+
     @GET("/api/preferences/morning-brief")
     suspend fun `morningBriefPreference`(
         @Header("Authorization") token: String,

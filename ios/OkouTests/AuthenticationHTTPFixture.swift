@@ -35,8 +35,8 @@ final class AuthenticationHTTPFixture: Sendable {
   let clientReads = AuthenticationRequestGate()
   let api = ChatHTTPFixture { request in
     switch (request.httpMethod ?? "GET", request.url?.path ?? "") {
-    case ("GET", "/api/feature-switches"):
-      return ChatHTTPResponse(body: "{\"effectiveSwitches\":{}}")
+    case ("GET", "/api/feature-switches/enabled"):
+      return ChatHTTPResponse(body: "{\"enabled\":[]}")
     case ("GET", "/api/chat-threads/snapshot"):
       return ChatHTTPResponse(
         body: "{\"chatThreads\":[],\"latestEventId\":null,\"latestSeqId\":null}")

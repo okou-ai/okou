@@ -80,8 +80,32 @@ test("chat-codex-execution-003 returning from Lab restores the saved Ultra effor
     };
     return { switches, effectiveSwitches: switches };
   }
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
-    return respond(200, savedLabSettings());
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: codexEnabled
+        ? [FeatureSwitchKey.Lab, FeatureSwitchKey.CodexExecution]
+        : [FeatureSwitchKey.Lab],
+    });
+  });
+  context.mocks.api(featureSwitchesContract.lab, ({ respond }) => {
+    return respond(200, {
+      items: [
+        {
+          key: FeatureSwitchKey.CodexExecution,
+          enabled: codexEnabled,
+          maintainer: "liangyou@okou.ai",
+          description: "Codex execution",
+          rolloutStage: "internal",
+        },
+        {
+          key: FeatureSwitchKey.Lab,
+          enabled: true,
+          maintainer: "ethan@okou.ai",
+          description: "Lab",
+          rolloutStage: "internal",
+        },
+      ],
+    });
   });
   context.mocks.api(featureSwitchesContract.update, ({ body, respond }) => {
     codexEnabled =

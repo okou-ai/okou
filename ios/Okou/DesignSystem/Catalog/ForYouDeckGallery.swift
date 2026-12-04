@@ -86,7 +86,7 @@
       let isPreference = path == "/api/user-model-preference"
       let isRunModels = path == "/api/run-models"
       let isCatalog = path == "/api/model-catalog"
-      let isSwitches = path == "/api/feature-switches"
+      let isSwitches = path == "/api/feature-switches/enabled"
       switch (request.httpMethod ?? "GET", path) {
       case ("GET", _) where isItems && Self.isFailing:
         status = 503
@@ -110,7 +110,7 @@
       case ("GET", _) where isCatalog:
         body = Self.modelCatalog
       case ("GET", _) where isSwitches:
-        body = "{\"effectiveSwitches\":{}}"
+        body = "{\"enabled\":[]}"
       case ("POST", _) where path.hasSuffix("/suggestion/feedback"):
         if segments.count > 3 {
           Self.settled.withLock { _ = $0[host, default: []].insert(segments[3]) }

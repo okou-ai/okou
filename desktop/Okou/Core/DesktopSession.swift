@@ -220,7 +220,7 @@ public final class DesktopSessionCoordinator {
       state.shellAvailable = false
       if identity.organizationId != nil {
         let switches = try await authenticatedGet(
-          ApiRoutes.featureSwitches, identity: identity, generation: current)
+          ApiRoutes.enabledFeatureSwitches, identity: identity, generation: current)
         if switches.status == 403 {
           try checkIdentity(identity, generation: current)
           state.error = "Desktop feature switches are unavailable."
@@ -232,9 +232,9 @@ public final class DesktopSessionCoordinator {
         guard switches.status == 200 else {
           throw DesktopFailure("network_error", "Unable to refresh Desktop feature switches")
         }
-        let features = try switches.decode(FeatureSwitches.self).effectiveSwitches
-        state.developerToolsAvailable = features["_debug"] == true
-        state.shellAvailable = features["desktopShell"] == true
+        let enabled = Set(try switches.decode(EnabledFeatureSwitches.self).enabled)
+        state.developerToolsAvailable = enabled.contains("_debug")
+        state.shellAvailable = enabled.contains("desktopShell")
       }
       try checkIdentity(identity, generation: current)
       state.error = nil

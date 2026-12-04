@@ -241,8 +241,8 @@ final class ThreadActionsFixture: Sendable {
       return parentResponse(state: state)
     case "/api/chat-threads/\(Self.thread)/connector-selections":
       return ChatHTTPResponse(body: "{\"selections\":[]}")
-    case "/api/feature-switches":
-      return ChatHTTPResponse(body: "{\"effectiveSwitches\":{}}")
+    case "/api/feature-switches/enabled":
+      return ChatHTTPResponse(body: "{\"enabled\":[]}")
     case "/api/chat-threads/snapshot":
       if !state.value.withLock({ $0.snapshotIncludesThread }) {
         return ChatHTTPResponse(

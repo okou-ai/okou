@@ -21,9 +21,8 @@ const deviceId = "b0000000-0000-4000-8000-000000000001";
 const runId = "c0000000-0000-4000-8000-000000000001";
 
 function enableRemoteDevices() {
-  const feature = { [FeatureSwitchKey.RemoteDevices]: true };
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
-    return respond(200, { switches: feature, effectiveSwitches: feature });
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteDevices] });
   });
 }
 

@@ -43,10 +43,9 @@ final class ChatModelConfigurationTests: XCTestCase {
 
   func testNativeExecutionAndSubscriptionCapabilitiesBothConstrainEffort() async throws {
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/feature-switches" {
+      if request.url?.path == "/api/feature-switches/enabled" {
         return ChatHTTPResponse(
-          body: ModelHTTPFixtures.features.replacingOccurrences(
-            of: "\"_codexExecution\":false", with: "\"_codexExecution\":true"))
+          body: #"{"enabled":["subscriptionLinkingEntry","_codexExecution"]}"#)
       }
       return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
     }

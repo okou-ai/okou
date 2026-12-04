@@ -657,12 +657,12 @@ test("bootstrap-feature-switch-002 Workspace features release the page and the f
     }
     return respond(200, { edition: null });
   });
-  context.mocks.api(featureSwitchesContract.get, async ({ respond }) => {
+  context.mocks.api(featureSwitchesContract.enabled, async ({ respond }) => {
     if (!arrived.settled()) {
       arrived.resolve();
     }
     await reply.promise;
-    return respond(200, { switches: {}, effectiveSwitches: {} });
+    return respond(200, { enabled: [] });
   });
   const page = await startPage(workspace);
   await arrived.promise;
@@ -722,9 +722,9 @@ test("authentication-startup-013 An old onboarding response cannot redirect the 
 
 test("bootstrap-feature-switch-001 Workspace features stay private while the signed-out member sees sign-in", async () => {
   const unexpected = context.mocks.deferred<void>();
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     unexpected.resolve();
-    return respond(200, { switches: {}, effectiveSwitches: {} });
+    return respond(200, { enabled: [] });
   });
   await setupPage({ context, path: "/sign-in", auth: null });
   await expect(screen.findByTestId("clerk-sign-in")).resolves.toBeVisible();

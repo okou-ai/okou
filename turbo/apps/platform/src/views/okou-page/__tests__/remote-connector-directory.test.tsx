@@ -210,9 +210,8 @@ test("connectors-remote-control-001 the connection inventory links to type-speci
 });
 
 test("one Remote access tab keeps each resource's search, protocol and actions in its own section", async () => {
-  const switches = { [FeatureSwitchKey.RemoteDevices]: true };
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
-    return respond(200, { switches, effectiveSwitches: switches });
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteDevices] });
   });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [] });
