@@ -588,7 +588,6 @@
     "favorites": {
       "add": "Ajouter aux favoris",
       "added": "Ajouté aux favoris",
-      "collections": "Collections d’artéfacts",
       "continueBrowsing": "Chargez plus d’éléments pour continuer à parcourir vos favoris.",
       "emptyDescription": "Enregistrez des artéfacts dans vos favoris depuis leur menu d’actions supplémentaires pour les retrouver ici.",
       "emptyTitle": "Aucun favori pour le moment",
@@ -597,8 +596,7 @@
       "removed": "Retiré des favoris",
       "title": "Favoris",
       "unavailable": "Artéfact indisponible",
-      "view": "Afficher les favoris",
-      "yourArtifacts": "Vos artéfacts"
+      "view": "Afficher les favoris"
     },
     "fileBadges": {
       "artwork": "ART",
@@ -660,6 +658,7 @@
     },
     "library": {
       "addToChat": "Ajouter au chat",
+      "allArtifacts": "Tous les artefacts",
       "categories": {
         "all": "Tous",
         "audio": "Audio",
@@ -675,12 +674,15 @@
       "clearSearch": "Effacer la recherche",
       "created": "Créé",
       "emptyDescription": "Essayez un autre nom ou type.",
+      "emptyProjectDescription": "Les artefacts des conversations de ce projet apparaissent ici.",
+      "emptyProjectTitle": "Ce projet ne contient encore aucun artefact",
       "emptyTitle": "Aucun artéfact trouvé",
       "gridView": "Vue en grille",
       "listView": "Vue en liste",
       "loadMore": "Charger plus",
       "name": "Nom",
       "openSourceChat": "Ouvrir la source",
+      "projectFilter": "Projet",
       "retry": "Réessayer",
       "search": "Rechercher des artéfacts",
       "sortAscending": "Trier par ordre croissant",

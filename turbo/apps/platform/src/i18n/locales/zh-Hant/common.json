@@ -572,7 +572,6 @@
     "favorites": {
       "add": "收藏",
       "added": "已收藏",
-      "collections": "成果集合",
       "continueBrowsing": "載入更多，繼續瀏覽收藏。",
       "emptyDescription": "在成果的「⋯」選單中收藏，即可在這裡找到。",
       "emptyTitle": "暫無收藏",
@@ -581,8 +580,7 @@
       "removed": "已取消收藏",
       "title": "已收藏",
       "unavailable": "已失效",
-      "view": "查看收藏",
-      "yourArtifacts": "我的成果"
+      "view": "查看收藏"
     },
     "fileBadges": {
       "artwork": "美術",
@@ -643,6 +641,7 @@
     },
     "library": {
       "addToChat": "新增至對話",
+      "allArtifacts": "所有成果",
       "categories": {
         "all": "全部",
         "audio": "音訊",
@@ -658,12 +657,15 @@
       "clearSearch": "清除搜尋",
       "created": "建立時間",
       "emptyDescription": "請嘗試其他名稱或類型。",
+      "emptyProjectDescription": "此專案對話產出的成果會顯示在這裡。",
+      "emptyProjectTitle": "這個專案還沒有成果",
       "emptyTitle": "沒有找到成果",
       "gridView": "網格檢視",
       "listView": "清單檢視",
       "loadMore": "載入更多",
       "name": "名稱",
       "openSourceChat": "開啟來源",
+      "projectFilter": "專案",
       "retry": "重試",
       "search": "搜尋成果",
       "sortAscending": "升冪排序",

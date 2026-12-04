@@ -572,7 +572,6 @@
     "favorites": {
       "add": "즐겨찾기에 추가",
       "added": "즐겨찾기에 추가되었습니다",
-      "collections": "아티팩트 컬렉션",
       "continueBrowsing": "즐겨찾기를 계속 둘러보려면 더 불러오세요.",
       "emptyDescription": "각 아티팩트의 추가 작업 메뉴에서 즐겨찾기에 추가하면 여기에 표시됩니다.",
       "emptyTitle": "아직 즐겨찾기가 없습니다",
@@ -581,8 +580,7 @@
       "removed": "즐겨찾기에서 제거되었습니다",
       "title": "즐겨찾기",
       "unavailable": "사용할 수 없는 아티팩트",
-      "view": "즐겨찾기 보기",
-      "yourArtifacts": "내 아티팩트"
+      "view": "즐겨찾기 보기"
     },
     "fileBadges": {
       "artwork": "ART",
@@ -643,6 +641,7 @@
     },
     "library": {
       "addToChat": "채팅에 추가",
+      "allArtifacts": "모든 결과물",
       "categories": {
         "all": "전체",
         "audio": "오디오",
@@ -658,12 +657,15 @@
       "clearSearch": "검색 지우기",
       "created": "생성일",
       "emptyDescription": "다른 이름이나 유형으로 검색해 보세요.",
+      "emptyProjectDescription": "이 프로젝트의 대화에서 만든 결과물이 여기에 표시됩니다.",
+      "emptyProjectTitle": "이 프로젝트에 아직 결과물이 없어요",
       "emptyTitle": "아티팩트를 찾을 수 없습니다",
       "gridView": "그리드 보기",
       "listView": "목록 보기",
       "loadMore": "더 불러오기",
       "name": "이름",
       "openSourceChat": "원본 열기",
+      "projectFilter": "프로젝트",
       "retry": "다시 시도",
       "search": "아티팩트 검색",
       "sortAscending": "오름차순 정렬",

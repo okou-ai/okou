@@ -1111,28 +1111,30 @@ function ArtifactLibraryEmpty() {
         className="h-24 w-36 object-contain"
       />
       <h2 className="mt-3 text-sm font-medium text-foreground">
-        {t(($) => {
-          if (emptyProject) {
-            return $.artifacts.library.emptyProjectTitle;
-          }
-          return collection === "favorites" && !project
-            ? $.artifacts.favorites.emptyTitle
-            : $.artifacts.library.emptyTitle;
-        })}
+        {emptyProject
+          ? t(($) => {
+              return $.artifacts.library.emptyProjectTitle;
+            })
+          : t(($) => {
+              return collection === "favorites" && !project
+                ? $.artifacts.favorites.emptyTitle
+                : $.artifacts.library.emptyTitle;
+            })}
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
         {filtered
           ? t(($) => {
               return $.artifacts.library.emptyDescription;
             })
-          : t(($) => {
-              if (emptyProject) {
+          : emptyProject
+            ? t(($) => {
                 return $.artifacts.library.emptyProjectDescription;
-              }
-              return collection === "favorites"
-                ? $.artifacts.favorites.emptyDescription
-                : $.artifacts.catalog.emptyDescription;
-            })}
+              })
+            : t(($) => {
+                return collection === "favorites"
+                  ? $.artifacts.favorites.emptyDescription
+                  : $.artifacts.catalog.emptyDescription;
+              })}
       </p>
       {filtered && (
         <Button

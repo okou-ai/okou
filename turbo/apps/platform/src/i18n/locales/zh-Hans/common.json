@@ -572,7 +572,6 @@
     "favorites": {
       "add": "收藏",
       "added": "已收藏",
-      "collections": "成果集合",
       "continueBrowsing": "加载更多，继续浏览收藏。",
       "emptyDescription": "在成果的「⋯」菜单中收藏，即可在这里找到。",
       "emptyTitle": "暂无收藏",
@@ -581,8 +580,7 @@
       "removed": "已取消收藏",
       "title": "已收藏",
       "unavailable": "已失效",
-      "view": "查看收藏",
-      "yourArtifacts": "我的成果"
+      "view": "查看收藏"
     },
     "fileBadges": {
       "artwork": "美术",
@@ -659,8 +657,8 @@
       "clearSearch": "清除搜索",
       "created": "创建时间",
       "emptyDescription": "尝试其他名称或类型。",
-      "emptyProjectTitle": "这个项目还没有成果",
       "emptyProjectDescription": "此项目对话产出的成果会显示在这里。",
+      "emptyProjectTitle": "这个项目还没有成果",
       "emptyTitle": "没有找到成果",
       "gridView": "网格视图",
       "listView": "列表视图",

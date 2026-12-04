@@ -145,6 +145,36 @@ export const removeArtifactFavorite$ = command(
   },
 );
 
+function favoriteProjectFilter(
+  args: CollectionOwner & ArtifactFavoritesListQuery,
+) {
+  return args.projectId
+    ? exists(
+        new QueryBuilder()
+          .select({ id: artifacts.id })
+          .from(artifacts)
+          .innerJoin(chatThreads, eq(chatThreads.id, artifacts.chatThreadId))
+          .where(
+            and(
+              eq(artifacts.id, artifactFavorites.artifactId),
+              eq(artifacts.orgId, args.orgId),
+              isNull(artifacts.deletedAt),
+              args.category === "other"
+                ? or(
+                    eq(artifacts.category, "other"),
+                    isNull(artifacts.category),
+                  )
+                : args.category && eq(artifacts.category, args.category),
+              artifactProjectThreadFilter({
+                ...args,
+                projectId: args.projectId,
+              }),
+            ),
+          ),
+      )
+    : undefined;
+}
+
 /** Scan one bounded relation page. Filter only AFTER live authorization. */
 export const listArtifactFavorites$ = command(
   async (
@@ -188,35 +218,7 @@ export const listArtifactFavorites$ = command(
         and(
           eq(artifactFavorites.orgId, args.orgId),
           eq(artifactFavorites.userId, args.userId),
-          args.projectId
-            ? exists(
-                new QueryBuilder()
-                  .select({ id: artifacts.id })
-                  .from(artifacts)
-                  .innerJoin(
-                    chatThreads,
-                    eq(chatThreads.id, artifacts.chatThreadId),
-                  )
-                  .where(
-                    and(
-                      eq(artifacts.id, artifactFavorites.artifactId),
-                      eq(artifacts.orgId, args.orgId),
-                      isNull(artifacts.deletedAt),
-                      args.category === "other"
-                        ? or(
-                            eq(artifacts.category, "other"),
-                            isNull(artifacts.category),
-                          )
-                        : args.category &&
-                            eq(artifacts.category, args.category),
-                      artifactProjectThreadFilter({
-                        ...args,
-                        projectId: args.projectId,
-                      }),
-                    ),
-                  ),
-              )
-            : undefined,
+          favoriteProjectFilter(args),
           cursor
             ? lt(
                 sql`(${artifactFavorites.createdAt}, ${artifactFavorites.artifactId})`,

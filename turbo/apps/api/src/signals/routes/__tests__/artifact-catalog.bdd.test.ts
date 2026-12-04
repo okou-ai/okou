@@ -635,14 +635,14 @@ describe("GET /api/artifacts/catalog", () => {
           return id;
         })
         .sort(),
-    ).toEqual(insideIds.sort());
+    ).toStrictEqual(insideIds.sort());
     expect(
       [...starred.body.favorites, ...starsNext.body.favorites]
         .map(({ artifactId }) => {
           return artifactId;
         })
         .sort(),
-    ).toEqual(insideIds);
+    ).toStrictEqual(insideIds);
 
     await accept(
       catalog.list({
@@ -679,7 +679,7 @@ describe("GET /api/artifacts/catalog", () => {
     );
 
     const movedFrom = await accept(catalog.list({ headers, query }), [200]);
-    expect(movedFrom.body.artifacts).toEqual([]);
+    expect(movedFrom.body.artifacts).toStrictEqual([]);
     const movedTo = await accept(
       favorites.list({
         headers,
@@ -693,7 +693,7 @@ describe("GET /api/artifacts/catalog", () => {
           return artifactId;
         })
         .sort(),
-    ).toEqual(insideIds);
+    ).toStrictEqual(insideIds);
   });
 
   it("publishes a readable private video catalog and preserves its original chat on reuse", async () => {

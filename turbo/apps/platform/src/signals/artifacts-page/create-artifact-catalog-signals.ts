@@ -690,7 +690,11 @@ function createCatalogSource(
     ) => Promise<CatalogList>;
   },
 ) {
-  const { readFirstPage, activation$, ...filter } = tab ?? {};
+  const {
+    readFirstPage,
+    activation$,
+    ...filter
+  }: Partial<NonNullable<typeof tab>> = tab ?? {};
   const kind$ = state<ArtifactCatalogKind | null>(null);
   const category$ = state<ArtifactCatalogCategory | null>(null);
   const reloadVersion$ = state(0);
