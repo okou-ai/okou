@@ -17,16 +17,25 @@ const MEMORY_LIMIT: usize = 256 * 1024 * 1024;
 fn noisy_pixels(width: u16, height: u16) -> Vec<u8> {
     let count = usize::from(width) * usize::from(height);
     let mut pixels = vec![0; count * 4];
-    for (index, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+    fill_noisy_pixels(pixels.as_chunks_mut::<4>().0, 0, 0);
+    pixels
+}
+
+fn fill_noisy_pixels(pixels: &mut [[u8; 4]], start: usize, fourth_byte: u8) {
+    for (index, pixel) in (start..start + pixels.len()).zip(pixels) {
         // Deterministic avalanche mixing supplies independent RGB bytes without
-        // random seeds. The fourth wire byte is padding, not another color.
+        // random seeds. The caller supplies the wire padding or expected alpha.
         let mut value = (index as u32).wrapping_add(0x9e37_79b9);
         value = (value ^ (value >> 16)).wrapping_mul(0x85eb_ca6b);
         value = (value ^ (value >> 13)).wrapping_mul(0xc2b2_ae35);
         value ^= value >> 16;
-        *pixel = [value as u8, (value >> 8) as u8, (value >> 16) as u8, 0];
+        *pixel = [
+            value as u8,
+            (value >> 8) as u8,
+            (value >> 16) as u8,
+            fourth_byte,
+        ];
     }
-    pixels
 }
 
 async fn capture_raw(
@@ -34,12 +43,13 @@ async fn capture_raw(
     peer: &mut Peer,
     width: u16,
     height: u16,
-    rows: &[u8],
+    frame: impl AsRef<[u8]>,
 ) -> Result<Capture, Error> {
     let row_bytes = usize::from(width) * 4;
-    assert!(!rows.is_empty() && rows.len().is_multiple_of(row_bytes));
     let frame_bytes = row_bytes * usize::from(height);
-    let server = async {
+    let server = async move {
+        let rows = frame.as_ref();
+        assert!(!rows.is_empty() && rows.len().is_multiple_of(row_bytes));
         read_request(peer, false, width, height).await;
         peer.write_all(&[0, 0, 0, 1]).await?;
         peer.write_all(&rectangle(0, 0, width, height, 0, &[]))
@@ -49,6 +59,8 @@ async fn capture_raw(
             let write_len = rows.len().min(frame_bytes - offset);
             peer.write_all(&rows[..write_len]).await?;
         }
+        // Flushing the TLS peer no longer needs the fixture's source bytes.
+        drop(frame);
         peer.flush().await?;
         Ok::<(), io::Error>(())
     };
@@ -81,7 +93,7 @@ async fn captures_the_maximum_frame_as_complete_png_within_the_shared_budget() {
     let (client, mut peer) = initialized(6144, 3456).await;
     let mut session = Session::new(client);
     let rows = [17, 34, 51, 0].repeat(6144 * ROWS_PER_WRITE);
-    let capture = capture_raw(&mut session, &mut peer, 6144, 3456, &rows)
+    let capture = capture_raw(&mut session, &mut peer, 6144, 3456, rows.as_slice())
         .await
         .unwrap();
     assert_eq!(
@@ -133,30 +145,37 @@ async fn captures_the_maximum_frame_as_complete_png_within_the_shared_budget() {
 
 #[tokio::test]
 async fn captures_noisy_6k_above_the_old_image_limit_and_releases_storage() {
+    const WIDTH: u16 = 6144;
+    const HEIGHT: u16 = 3456;
     // Build the independent input before starting the operation deadline.
-    let mut pixels = noisy_pixels(6144, 3456);
-    let (client, mut peer) = initialized(6144, 3456).await;
+    let pixels = noisy_pixels(WIDTH, HEIGHT);
+    let (client, mut peer) = initialized(WIDTH, HEIGHT).await;
     let mut session = Session::new(client);
-    let capture = capture_raw(&mut session, &mut peer, 6144, 3456, &pixels)
+    let capture = capture_raw(&mut session, &mut peer, WIDTH, HEIGHT, pixels)
         .await
         .unwrap();
     assert_eq!(
         (capture.metadata().width, capture.metadata().height),
-        (6144, 3456)
+        (WIDTH, HEIGHT)
     );
     assert!(capture.png().len() > 16 * 1024 * 1024);
     assert!(capture.png().len() <= 96 * 1024 * 1024);
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        pixel[3] = 255;
-    }
     let mut reader = png::Decoder::new(Cursor::new(capture.png()))
         .read_info()
         .unwrap();
-    let mut rows = pixels.as_chunks::<{ 6144 * 4 }>().0.iter();
-    while let Some(row) = reader.next_row().unwrap() {
-        assert_eq!(row.data(), rows.next().unwrap());
+    // Regenerate one expected RGBA row at a time after releasing the RGBX frame.
+    let width = usize::from(WIDTH);
+    let mut expected = vec![[0; 4]; width];
+    for y in 0..usize::from(HEIGHT) {
+        let row = reader
+            .next_row()
+            .unwrap()
+            .expect("PNG must contain every original row");
+        fill_noisy_pixels(&mut expected, y * width, 255);
+        assert_eq!(row.data(), expected.as_flattened());
     }
-    assert!(rows.next().is_none(), "PNG must contain every original row");
+    assert!(reader.next_row().unwrap().is_none(), "PNG has excess rows");
+    drop(expected);
     assert!(session.memory_usage().1 <= MEMORY_LIMIT);
     eprintln!(
         "noisy 6K PNG: bytes={}, retained={}, peak={}",
@@ -187,7 +206,7 @@ async fn retained_captures_exhaust_the_shared_budget_and_release_it_when_dropped
     let mut captures = Vec::new();
     let mut exhausted = false;
     for _ in 0..20 {
-        match capture_raw(&mut session, &mut peer, WIDTH, HEIGHT, &pixels).await {
+        match capture_raw(&mut session, &mut peer, WIDTH, HEIGHT, pixels.as_slice()).await {
             Ok(capture) => {
                 assert!(capture.png().len() > 8 * 1024 * 1024);
                 assert!(
