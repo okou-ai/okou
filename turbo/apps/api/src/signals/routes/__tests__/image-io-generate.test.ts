@@ -491,10 +491,10 @@ describe("POST /api/image-io/generate", () => {
     },
     {
       staff: false,
-      models: [["fal-ai/nano-banana-2", FAL_NANO_BANANA_2_URL]] as const,
+      models: [["fal-ai/nano-banana-2", FAL_GPT_IMAGE_2_URL]] as const,
     },
   ])(
-    "applies the image model paywall on Free only within the staff rollout (staff: $staff)",
+    "applies the image model paywall on Free for staff and opted-in customers (staff: $staff)",
     async ({ staff, models }) => {
       const fixture = await createPublicImageMember(context, {
         credits: 1000,
