@@ -5,6 +5,7 @@ import { isTextPreviewKind } from "../../signals/text-preview.ts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
 import { now } from "../../lib/time.ts";
+import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import type {
   CatalogConnectorSignals,
@@ -93,9 +94,12 @@ type ChatImagePreviewLinkProps = {
   onPreview: () => void;
   placeholderClassName: string;
   resourceUrl$: ArtifactSignals["resourceUrl$"];
-  thumbnailUrl$: ArtifactSignals["thumbnailUrl$"];
+  thumbnailSource$: ArtifactSignals["thumbnailSource$"];
   url: string;
 };
+
+// 3x target for the w-[50px] aspect-[10/9] inline attachment thumbnail.
+const CHAT_INLINE_IMAGE_THUMBNAIL_SIZE = { width: 160, height: 144 } as const;
 
 const CHAT_INLINE_MEDIA_PREVIEW_CHROME_CLASS = cn(
   "border border-foreground/10 transition-all duration-200",
@@ -129,7 +133,7 @@ export function ChatImagePreviewLink({
   onPreview,
   placeholderClassName,
   resourceUrl$,
-  thumbnailUrl$,
+  thumbnailSource$,
   url,
 }: ChatImagePreviewLinkProps) {
   const imageStatus = useGet(load.status$);
@@ -137,7 +141,10 @@ export function ChatImagePreviewLink({
   const markFailed = useSet(load.failed$);
   const imageUrl = publicAttachmentUrl(url);
   const resourceUrl = useLastResolved(resourceUrl$) ?? null;
-  const previewImageUrl = useLastResolved(thumbnailUrl$) ?? null;
+  const thumbnailSource = useLastResolved(thumbnailSource$) ?? null;
+  const previewImageUrl = thumbnailSource
+    ? attachmentThumbnailUrl(thumbnailSource, CHAT_INLINE_IMAGE_THUMBNAIL_SIZE)
+    : null;
 
   const showPlaceholder = imageStatus !== "loaded";
 
@@ -452,7 +459,7 @@ function ArtifactCardView({
         load={signals.previewImageLoad}
         placeholderClassName="h-full w-full"
         resourceUrl$={signals.linkUrl$}
-        thumbnailUrl$={signals.thumbnailUrl$}
+        thumbnailSource$={signals.thumbnailSource$}
         url={signals.url}
       />
     );
