@@ -9,6 +9,7 @@ import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
@@ -21,6 +22,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +58,44 @@ class ConversationFollowupRouteTest {
     private val fixture = ChatListApiFixture()
     private var cache: ChatCacheStore? = null
     private var ownerJob: Job? = null
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h500dp")
+    fun completionAfterAFrameKeepsTheCurrentLongReplyInPlaceWhileReading() {
+        val body =
+            (1..30).joinToString("\n\n") { "Reading line $it" } +
+                "\n\n| State |\n| --- |\n| Ready |"
+        val events = completedTurn(1, "Prepare the release.", body)
+        fixture.setHistoryEvents(CHAT_PERSONAL, events.dropLast(1))
+        val model = openConversation()
+        compose.waitUntilExactlyOneExists(hasText("Ready"), 10_000)
+        val conversation = compose.onNodeWithTag("conversation")
+        conversation.performScrollToIndex(2)
+        val reading = compose.onNodeWithText("Reading line 24").assertIsDisplayed()
+        conversation.performTouchInput {
+            down(center)
+            moveBy(Offset(x = 0f, y = 22.dp.toPx()))
+        }
+        val duringDrag =
+            try {
+                val bounds = reading.getUnclippedBoundsInRoot()
+                fixture.setHistoryEvents(CHAT_PERSONAL, events)
+                compose.runOnIdle { model.history.refresh() }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle {
+                        model.history.uiState.value.transcript?.execution ==
+                            HistoryExecution.Completed
+                    }
+                }
+                assertEquals(bounds, reading.getUnclippedBoundsInRoot())
+                bounds
+            } finally {
+                conversation.performTouchInput { cancel() }
+            }
+        assertEquals(duringDrag, reading.getUnclippedBoundsInRoot())
+        conversation.performScrollToIndex(0)
+        compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
@@ -209,7 +250,7 @@ class ConversationFollowupRouteTest {
             ),
         )
 
-    private fun openConversation(onFollowup: (String) -> Unit): ChatListModel {
+    private fun openConversation(onFollowup: ((String) -> Unit)? = null): ChatListModel {
         val model = compose.runOnIdle {
             val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
             cache = storage

@@ -343,22 +343,20 @@ internal fun ConversationRoute(
             queueWasOpen = queueOpen
         }
         // Defer status changes that would resize the row under an active reading gesture.
-        var presentedTimeline by remember { mutableStateOf(incomingTimeline) }
-        val previousTimeline = presentedTimeline
+        val presentedTimeline = remember { mutableStateOf(incomingTimeline) }
         val completionAnchor = completion?.anchorKey
         val holdTimeline by
-            remember(position, previousTimeline, completionAnchor) {
+            remember(position, completionAnchor) {
                 derivedStateOf {
                     position.isScrollInProgress &&
                         position.canScrollBackward &&
                         (position.firstVisibleRowIsStatus() ||
                             position.firstVisibleMessage()?.let { message ->
-                                previousTimeline.finishChangedFor(message, completionAnchor)
+                                presentedTimeline.value.finishChangedFor(message, completionAnchor)
                             } == true)
                 }
             }
-        val timeline = if (holdTimeline && !missing) previousTimeline else incomingTimeline
-        SideEffect { presentedTimeline = timeline }
+        val timeline = if (holdTimeline && !missing) presentedTimeline.value else incomingTimeline
         val runningRows =
             if (execution == HistoryExecution.Running) setOf(TimelineActivity) else emptySet()
         val runningFrame = rememberRunningWaveFrame(position, runningRows)
@@ -646,7 +644,7 @@ internal fun ConversationRoute(
                 // At the end, the reverse list stays anchored as the completion row grows.
                 if (!atEnd) {
                     position.keepMessageWhenStatusMoves(
-                        previousTimeline,
+                        presentedTimeline.value,
                         timeline,
                         completionAnchor,
                         keepOffset = lateFollowup,
@@ -663,6 +661,7 @@ internal fun ConversationRoute(
                     newReply = true
                 }
             }
+            presentedTimeline.value = timeline
             waitingFollowupKey = followupKey.takeIf { followupResult?.followup == null }
             lastReply = newestReply
         }
