@@ -98,16 +98,18 @@ export function createPublicRunnerMemory(
     bdd.acceptStorageWrites();
     api.acceptStorageDownloads();
     api.acceptTelemetryIngest();
-    await api.configureRunnerGroup();
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     const admin =
       fixture.actor.orgRole === "org:member"
         ? bdd.user({ orgId: fixture.actor.orgId, orgRole: "org:admin" })
         : fixture.actor;
-    await fixture.fund(admin);
-    await api.ensurePersonalSubscriptionModel(fixture.actor, {
-      model: "claude-fable-5-1",
-    });
+    await Promise.all([
+      api.configureRunnerGroup(),
+      fixture.fund(admin),
+      api.ensurePersonalSubscriptionModel(fixture.actor, {
+        model: "claude-fable-5-1",
+      }),
+    ]);
     createFirewallApi(context).seedClerkDirectory(fixture.actor);
     if (admin.userId !== fixture.actor.userId) {
       await bdd.completeOnboarding(fixture.actor);

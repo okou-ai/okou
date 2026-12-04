@@ -13,7 +13,9 @@ import { webhooksRunMemoryArchiveRoutes } from "../webhooks-run-memory-archive";
 import {
   createPublicRunnerMemory,
   memoryArchive,
+  memoryFilesArchive,
 } from "./helpers/public-runner-memory";
+import { storageTextFile } from "./helpers/api-bdd-storage-files";
 
 const context = testContext();
 const storage = setupApp({ context, routes: webhooksAgentStorageRoutes })(
@@ -192,6 +194,160 @@ test(
       const downloaded = await archiveContents(next.memory.archiveUrl);
       expect(downloaded).toStrictEqual(memoryArchive(filename, content));
       expect(gunzipSync(downloaded).includes(content)).toBeTruthy();
+    });
+  },
+);
+
+test(
+  "memory-publication-authorization-010 rejects a prepared Memory publication after its Run is cancelled",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const owner = await account();
+    const filename = "release-policy.md";
+    const publishedContent = "Ship after QA sign-off.";
+    await owner.run(async () => {
+      const initial = await owner.startExecution("Save the release policy");
+      const publishedVersionId = await owner.publish(initial, [
+        { path: filename, content: publishedContent },
+      ]);
+
+      const cancelled = await owner.startExecution("Draft an unapproved edit");
+      const prepared = await owner.prepare(cancelled, [
+        { path: filename, content: "Unapproved draft that must not publish." },
+      ]);
+      await owner.cancel(cancelled);
+
+      const rejected = await accept(
+        storage.storageCommit(prepareCommit(cancelled, prepared)),
+        [404],
+      );
+      expect(rejected.body.error.code).toBe("NOT_FOUND");
+
+      const current = await readPublished(initial);
+      const expectedArchive = memoryArchive(filename, publishedContent);
+      expect(current.body.archive).toMatchObject({
+        versionId: publishedVersionId,
+        archiveSize: expectedArchive.length,
+      });
+      if (!current.body.archive) {
+        throw new Error("Expected the previously published Memory archive");
+      }
+      await expect(
+        archiveContents(current.body.archive.archiveUrl),
+      ).resolves.toStrictEqual(expectedArchive);
+    });
+  },
+);
+
+test(
+  "memory-publication-authorization-002 offers the captured base and fresh HEAD only to the active Memory owner",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const owner = await account();
+    const headFile = { path: "notes.md", content: "Fresh HEAD release note." };
+    const mergedFile = {
+      path: "notes.md",
+      content: "Merged base and HEAD release note.",
+    };
+
+    await owner.run(async () => {
+      const [headQueued, staleQueued] = await Promise.all([
+        owner.enqueue("Publish fresh HEAD Memory"),
+        owner.enqueue("Start stale candidate from initial base Memory"),
+      ]);
+      const [headRun, staleRun] = await Promise.all([
+        owner.readExecution(headQueued),
+        owner.readExecution(staleQueued),
+      ]);
+      const baseVersionId = staleRun.memory.versionId;
+      expect(headRun.memory.versionId).toBe(baseVersionId);
+
+      const headVersionId = await owner.publish(headRun, [headFile]);
+
+      const mergedEntries = [
+        storageTextFile(mergedFile.path, mergedFile.content),
+      ];
+      const prepared = await accept(
+        storage.storagePrepare({
+          headers: staleRun.headers,
+          body: {
+            runId: staleRun.run.runId,
+            storageId: staleRun.memory.storageId,
+            files: mergedEntries,
+            includeMemoryMerge: true,
+          },
+        }),
+        [200],
+      );
+      const merge = prepared.body.memoryMerge;
+      if (!merge?.head.archiveUrl || !prepared.body.uploads) {
+        throw new Error("Expected base and downloadable HEAD merge context");
+      }
+      expect(merge.base).toMatchObject({
+        versionId: baseVersionId,
+        empty: true,
+      });
+      expect(merge.head).toMatchObject({
+        versionId: headVersionId,
+        empty: false,
+      });
+      await expect(
+        archiveContents(merge.head.archiveUrl),
+      ).resolves.toStrictEqual(memoryFilesArchive([headFile]));
+
+      const mergedArchive = memoryFilesArchive([mergedFile]);
+      owner.objects.set(prepared.body.uploads.archive.key, mergedArchive);
+      owner.objects.set(
+        prepared.body.uploads.manifest.key,
+        Buffer.from(
+          JSON.stringify({
+            version: 1,
+            files: mergedEntries,
+            createdAt: new Date(0).toISOString(),
+          }),
+        ),
+      );
+      await accept(
+        storage.storageCommit({
+          headers: staleRun.headers,
+          body: {
+            runId: staleRun.run.runId,
+            storageId: staleRun.memory.storageId,
+            parentVersionId: headVersionId,
+            versionId: prepared.body.versionId,
+            files: mergedEntries,
+          },
+        }),
+        [200],
+      );
+      await owner.completePublication(staleRun, prepared.body.versionId);
+
+      const [afterTerminal, published] = await Promise.all([
+        accept(
+          storage.storagePrepare({
+            headers: staleRun.headers,
+            body: {
+              runId: staleRun.run.runId,
+              storageId: staleRun.memory.storageId,
+              files: mergedEntries,
+              includeMemoryMerge: true,
+            },
+          }),
+          [404],
+        ),
+        readPublished(staleRun),
+      ]);
+      expect(afterTerminal.body.error.code).toBe("NOT_FOUND");
+      expect(published.body.archive).toMatchObject({
+        versionId: prepared.body.versionId,
+        archiveSize: mergedArchive.length,
+      });
+      if (!published.body.archive) {
+        throw new Error("Expected merged published Memory archive");
+      }
+      await expect(
+        archiveContents(published.body.archive.archiveUrl),
+      ).resolves.toStrictEqual(mergedArchive);
     });
   },
 );
