@@ -257,6 +257,7 @@ public actor CommandExecutor {
     publicValues.removeValue(forKey: "elements")
     return .object(["status": .string("succeeded"), "result": .object(publicValues)])
   }
+  public func markAppTerminating() async { await helper.markAppTerminating() }
   public func stop() async {
     for upload in activeUploads.values { upload.cancel() }
     await retireShellSessions()
