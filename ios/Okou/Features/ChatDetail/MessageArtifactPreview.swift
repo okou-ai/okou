@@ -89,7 +89,8 @@ private struct ArtifactMetadataPreview: View {
     self.viewer = viewer
     self.preview = preview
     self.markdown = markdown
-    _detail = LoadableValue(task: preview.reads.detail(preview.artifact).value, keepLast: true)
+    // Paging keeps this view alive. A pending file must not inherit the previous file’s warning.
+    _detail = LoadableValue(task: preview.reads.detail(preview.artifact).value)
   }
 
   var body: some View {
