@@ -7,9 +7,6 @@ export const proactiveTasks = [
 ] as const;
 export type ProactiveTask = (typeof proactiveTasks)[number];
 
-export const PROACTIVE_LEARNING_DEFINITION_NAME = "proactive-learning";
-export const PROACTIVE_LEARNING_BLUEPRINT_KEY = "nightly-learning";
-
 export type ProactiveWorkflowKind = "suggestions" | "learning";
 
 export const proactivePreferenceSchema = object({

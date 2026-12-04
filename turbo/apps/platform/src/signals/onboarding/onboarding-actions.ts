@@ -11,6 +11,7 @@ import type {
 import { modelsV2Contract } from "@okouai/api-contracts/client/models";
 import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboarding";
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
+import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
@@ -132,7 +133,11 @@ export const completeOnboarding$ = command(
     signal.throwIfAborted();
     // Completion provisions organization state these routes read. Snapshots
     // prefetched into the onboarding page's HTML predate them.
-    for (const route of [orgContract.get, modelsV2Contract.list]) {
+    for (const route of [
+      orgContract.get,
+      platformRealtimeTokenContract.get,
+      modelsV2Contract.list,
+    ]) {
       discardApiBootstrapResponse(route.method, route.path);
     }
     set(refreshOrg$);

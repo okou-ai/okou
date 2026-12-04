@@ -28,7 +28,7 @@ import {
   setAblyLoop$,
   type RealtimeInvalidationCommands,
 } from "../realtime.ts";
-import { createDeferredPromise } from "../utils.ts";
+import { logger } from "../log.ts";
 import {
   reloadSidebarDraftThreads$,
   sidebarDraftThreadIds$,
@@ -59,7 +59,6 @@ interface ChatThreadRealtimeHandlers {
     Promise<boolean> | boolean,
     [AbortSignal]
   >;
-  readonly onSubscribed$?: Command<Promise<void> | void, [AbortSignal]>;
 }
 
 interface PatchDraftArgs {
@@ -241,13 +240,14 @@ export const patchChatThreadComputerUseHost$ = command(
   },
 );
 
+const L = logger("ChatThreadRealtime");
+
 export const subscribeChatThreadRealtime$ = command(
-  async (
+  (
     { set },
     { threadId, invalidations, handlers }: SubscribeRealtimeArgs,
     signal: AbortSignal,
-  ) => {
-    const ready = createDeferredPromise<void>(signal);
+  ): void => {
     const subscriptions: ChatRealtimeSubscription[] = [
       {
         kind: "command",
@@ -276,21 +276,9 @@ export const subscribeChatThreadRealtime$ = command(
       },
     ];
 
-    let pendingSubscriptions = subscriptions.length;
-    const markSubscribed = () => {
-      pendingSubscriptions -= 1;
-      if (pendingSubscriptions === 0 && !ready.settled()) {
-        ready.resolve();
-      }
-    };
     const options = {
-      onSubscribed: markSubscribed,
       onError: (error: unknown) => {
-        if (!ready.settled()) {
-          ready.reject(error);
-        } else {
-          throw error;
-        }
+        L.warn("chat thread realtime subscriptions failed", error);
       },
     };
     for (const subscription of subscriptions) {
@@ -316,20 +304,10 @@ export const subscribeChatThreadRealtime$ = command(
         signal,
       );
     }
-
-    await ready.promise;
-    signal.throwIfAborted();
-    if (ready.settled() && handlers.onSubscribed$) {
-      await set(handlers.onSubscribed$, signal);
-      signal.throwIfAborted();
-    }
   },
 );
 
-export function createCancellationRecoverySignals(
-  threadId: string,
-  options: { readonly deferInitialRead?: boolean } = {},
-) {
+export function createCancellationRecoverySignals(threadId: string) {
   const threadDetailReloadCounter$ = state(0);
   const optimisticCreateUnsettled$ =
     optimisticChatThreadCreateUnsettled(threadId);
@@ -338,12 +316,7 @@ export function createCancellationRecoverySignals(
     if (get(optimisticCreateUnsettled$)) {
       return false;
     }
-    const reloadCounter = get(threadDetailReloadCounter$);
-    // Full panels reload after their realtime subscriptions attach. Reading
-    // once then covers the subscription gap without an earlier speculative GET.
-    if (options.deferInitialRead && reloadCounter === 0) {
-      return false;
-    }
+    get(threadDetailReloadCounter$);
     const client = get(apiClient$)(chatThreadByIdContract);
     const result = await accept(
       client.get({ params: { id: threadId } }),

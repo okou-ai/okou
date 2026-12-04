@@ -1,7 +1,6 @@
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import { useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { cn, ScrollBar, surfaceVariants } from "@okouai/ui";
+import { cn, ScrollArea, ScrollBar, surfaceVariants } from "@okouai/ui";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import {
   WORKFLOW_RECOMMENDATIONS,
@@ -140,11 +139,7 @@ export function QuestWorkflowPicker({
     <div className="-mx-6" data-testid="quest-workflow-picker">
       <ScrollArea.Root className="relative" data-testid="quest-workflow-list">
         <ScrollArea.Viewport
-          data-slot="scroll-area-viewport"
-          className={cn(
-            "px-6 pb-2 focus:outline-none",
-            SCROLL_FADE_Y_START_WHEN_OVERFLOWING,
-          )}
+          className={cn("px-6 pb-2", SCROLL_FADE_Y_START_WHEN_OVERFLOWING)}
           style={{ maxHeight: LIST_MAX_H }}
         >
           <ScrollArea.Content className="grid grid-cols-2 gap-2">

@@ -1,9 +1,9 @@
 import {
-  GET_STARTED_REWARDS,
   getStartedClaimSchema,
   getStartedQuestKeySchema,
   type GetStartedStatus,
 } from "@okouai/api-contracts/contracts/get-started";
+import { GET_STARTED_REWARDS } from "../../lib/get-started-constants";
 import {
   getStartedTaskFacts,
   getStartedTaskPayments,

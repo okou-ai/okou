@@ -19,7 +19,7 @@ import { env } from "../../lib/env";
 import { db$ } from "../external/db";
 import { generatePresignedGetUrl } from "../external/s3";
 import { refreshChatEventSnapshotThread$ } from "./cron-snapshot-chat-events.service";
-import { PRESIGNED_URL_TTL_SECONDS } from "@okouai/api-contracts/contracts/presigned-urls";
+import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
 
 const SNAPSHOT_URL_TTL_SECONDS = PRESIGNED_URL_TTL_SECONDS;
 /** Cursor that reads a thread from its very first event. */

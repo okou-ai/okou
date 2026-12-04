@@ -1,5 +1,25 @@
 # Changelog
 
+## [8.915.0](https://github.com/okou-ai/okou/compare/core-v8.914.0...core-v8.915.0) (2026-12-04)
+
+
+### Features
+
+* **app:** choose the presentation format in the composer ([#54193](https://github.com/okou-ai/okou/issues/54193)) ([85ee723](https://github.com/okou-ai/okou/commit/85ee7231630e1798d3ee873088daceb899ae8d34))
+
+
+### Performance Improvements
+
+* **app:** serve built-in template catalogs via api ([#54238](https://github.com/okou-ai/okou/issues/54238)) ([3740421](https://github.com/okou-ai/okou/commit/37404210a3bcd62deb7e2ac18e14cfef7457d01c))
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.0
+
 ## [8.914.0](https://github.com/okou-ai/okou/compare/core-v8.913.0...core-v8.914.0) (2026-12-04)
 
 

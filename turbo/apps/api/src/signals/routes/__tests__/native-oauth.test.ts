@@ -210,6 +210,12 @@ describe("native organization OAuth grants", () => {
     },
     {
       scope: "user:org:read okou:chat:read",
+      path: "/api/realtime/token",
+      method: "GET",
+      expectedStatus: 401,
+    },
+    {
+      scope: "user:org:read okou:chat:read",
       path: "/api/projects",
       method: "GET",
       expectedStatus: 403,

@@ -7,7 +7,10 @@ import {
 } from "../contracts/desktop-updates";
 import { desktopShellResultSchema } from "../contracts/desktop-shell-schemas";
 import { apiErrorSchema } from "../contracts/errors";
-import { featureSwitchesResponseSchema } from "../contracts/feature-switches";
+import {
+  enabledFeatureSwitchesResponseSchema,
+  featureSwitchesResponseSchema,
+} from "../contracts/feature-switches";
 import { orgResponseSchema } from "../contracts/orgs";
 
 export interface SwiftTypeBinding {
@@ -77,6 +80,11 @@ export const swiftTypeBindings = [
     schema: featureSwitchesResponseSchema,
     swiftTypeName: "FeatureSwitches",
     doc: ["`GET /api/feature-switches` success body."],
+  },
+  {
+    schema: enabledFeatureSwitchesResponseSchema,
+    swiftTypeName: "EnabledFeatureSwitches",
+    doc: ["`GET /api/feature-switches/enabled` success body."],
   },
   {
     schema: apiErrorSchema,

@@ -588,7 +588,6 @@
     "favorites": {
       "add": "Ajouter aux favoris",
       "added": "Ajouté aux favoris",
-      "collections": "Collections d’artéfacts",
       "continueBrowsing": "Chargez plus d’éléments pour continuer à parcourir vos favoris.",
       "emptyDescription": "Enregistrez des artéfacts dans vos favoris depuis leur menu d’actions supplémentaires pour les retrouver ici.",
       "emptyTitle": "Aucun favori pour le moment",
@@ -597,8 +596,7 @@
       "removed": "Retiré des favoris",
       "title": "Favoris",
       "unavailable": "Artéfact indisponible",
-      "view": "Afficher les favoris",
-      "yourArtifacts": "Vos artéfacts"
+      "view": "Afficher les favoris"
     },
     "fileBadges": {
       "artwork": "ART",
@@ -660,6 +658,7 @@
     },
     "library": {
       "addToChat": "Ajouter au chat",
+      "allArtifacts": "Tous les artefacts",
       "categories": {
         "all": "Tous",
         "audio": "Audio",
@@ -675,12 +674,15 @@
       "clearSearch": "Effacer la recherche",
       "created": "Créé",
       "emptyDescription": "Essayez un autre nom ou type.",
+      "emptyProjectDescription": "Les artefacts des conversations de ce projet apparaissent ici.",
+      "emptyProjectTitle": "Ce projet ne contient encore aucun artefact",
       "emptyTitle": "Aucun artéfact trouvé",
       "gridView": "Vue en grille",
       "listView": "Vue en liste",
       "loadMore": "Charger plus",
       "name": "Nom",
       "openSourceChat": "Ouvrir la source",
+      "projectFilter": "Projet",
       "retry": "Réessayer",
       "search": "Rechercher des artéfacts",
       "sortAscending": "Trier par ordre croissant",
@@ -1295,7 +1297,7 @@
     }
   },
   "browserSession": {
-    "addressPlaceholder": "Saisir une URL",
+    "addressPlaceholder": "Saisir une adresse ou une recherche",
     "authorizationRequired": "Le navigateur cloud n’est pas activé pour cette conversation",
     "blankPage": {
       "description": "{{assistantName}} ouvre les pages ici pendant qu’il travaille. Saisissez une URL ci-dessus pour naviguer vous-même.",
@@ -1824,14 +1826,11 @@
       "message": "Message",
       "modelForThisChat": "Modèle pour cette discussion",
       "placeholder": "Demandez-moi d’automatiser des workflows, de gérer des tâches...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Diapositives web",
-        "openSettings": "Ouvrir les paramètres",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Format de présentation par défaut enregistré.",
-        "saveFailed": "Impossible d’enregistrer le format par défaut. Réessayez.",
-        "saving": "Enregistrement…",
-        "title": "Choisissez votre format de présentation par défaut"
+      "presentationFormat": {
+        "html": "Diapositives web",
+        "htmlDescription": "Création rapide et flexible de diapos.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "Des diapositives natives que votre équipe peut modifier et réutiliser."
       },
       "selectedModelUnavailable": "Le modèle sélectionné n'est pas disponible. Configurez-le avant d'envoyer.",
       "selectedModelUnavailableToast": "Le modèle sélectionné n'est pas disponible",
@@ -2125,14 +2124,6 @@
           "description": "Transformez une tâche répétitive en compétence réutilisable",
           "name": "Créer un workflow"
         }
-      },
-      "growth": {
-        "addInSlack": "Ajouter {{assistantName}} dans Slack",
-        "connect": "Connecter",
-        "credits": "Crédits",
-        "inSlack": "{{assistantName}} est dans Slack",
-        "inviteMember": "Inviter des humains 🤝",
-        "otherChannels": "Telegram et téléphone"
       },
       "taglines": {
         "anonymous": {
@@ -2834,7 +2825,6 @@
       "unmuted": "Notifications de la discussion réactivées"
     },
     "voice": {
-      "checkingLimit": "Vérification de la limite d'entrée vocale",
       "cleanupFailed": "Le texte a été ajouté, mais l’enregistrement sauvegardé n’a pas pu être supprimé.",
       "confirmRecording": "Terminé",
       "createRecordingFailed": "Impossible de créer le brouillon vocal.",
@@ -5219,32 +5209,7 @@
     "searchCredentials": "Rechercher des identifiants"
   },
   "remoteAccessGuide": {
-    "accessHelp": "Ce réglage s’applique à toutes les connexions de l’appareil. Choisissez « {{always}} » pour autoriser l’accès en continu. Avec « {{off}} », vous pouvez approuver une demande d’une heure dans le chat.",
-    "addDevice": "Ajoutez votre appareil",
-    "addDeviceHelp": "Dans « {{devices}} », choisissez « {{add}} » et donnez à votre appareil un nom facile à reconnaître dans le chat.",
-    "askInChat": "Demandez à Okou dans le chat",
-    "bannerTitle": "Comment utiliser l’accès à distance",
-    "chatHelp": "Réglez l’accès à l’appareil et indiquez son nom dans votre demande. Si Okou demande une autorisation, choisissez « {{allow}} ».",
-    "chooseConnection": "Choisissez une connexion",
-    "connectionHelp": "Ouvrez l’appareil et choisissez « {{add}} ». Utilisez SSH pour exécuter des commandes ou VNC pour contrôler l’écran.",
-    "connectionTypes": "Types de connexion",
-    "credentialHelp": "Saisissez vos identifiants SSH ou VNC dans le formulaire de configuration. Vous pouvez les réutiliser lors de l’ajout d’une connexion compatible. Toute modification s’applique à toutes les connexions qui les utilisent.",
-    "deviceAccess": "Accès à l’appareil",
-    "done": "Terminé",
-    "draftSaveFailed": "Votre brouillon est ouvert, mais il n’a pas pu être enregistré.",
-    "example": "Vérifie l’espace disque disponible sur {{device}}.",
-    "exampleDevice": "mon ordinateur",
-    "exampleLabel": "Exemple de demande",
-    "intro": "Dites à Okou ce que vous voulez connecter. Il peut vous aider à configurer votre appareil, ses connexions et, si nécessaire, le réseau privé et les identifiants.",
-    "networkHelp": "Pour un appareil derrière Tailscale ou Cloudflare Access, choisissez « {{add}} » dans « {{networks}} », puis sélectionnez le réseau enregistré dans les réglages de connexion. Pour un hôte accessible directement, choisissez « {{direct}} ».",
-    "openChatFailed": "Impossible d’ouvrir un nouveau chat. Réessayez.",
-    "openInNewChat": "Ouvrir dans un nouveau chat",
-    "quickStart": "Premiers pas",
-    "reference": "Référence",
-    "seeConnections": "Voir tous les types de connexion",
-    "setupPrompt": "Aide-moi à connecter mon ordinateur de travail en SSH. Il se trouve sur un réseau privé.",
-    "setupPromptLabel": "Demander de l’aide à la configuration",
-    "title": "Guide de l’accès à distance"
+    "bannerTitle": "Comment utiliser l’accès à distance"
   },
   "remoteComputerSetup": {
     "addNetwork": "Configurer Tailscale",
@@ -5999,16 +5964,6 @@
           "title": "Modèle par défaut"
         },
         "description": "Choisissez les paramètres par défaut des nouvelles discussions et le mode d’envoi des messages.",
-        "presentationFormat": {
-          "html": "Diapositives web",
-          "htmlDescription": "Utiliser les diapositives web sauf si vous demandez un autre format.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Utiliser PowerPoint sauf si vous demandez un autre format.",
-          "saveFailed": "Impossible d’enregistrer le format par défaut. Réessayez.",
-          "title": "Format de présentation par défaut",
-          "unavailable": "Votre préférence de format de présentation est indisponible.",
-          "unsetDescription": "Choisissez un format par défaut pour vos présentations dans cet espace de travail."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {

@@ -4,7 +4,8 @@ import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.ts
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { remoteDevicesEnabled$ } from "../../signals/remote-devices.ts";
 import { ComposerRemoteDevicesMenu } from "./composer-remote-devices.tsx";
-import { findDocumentTemplateItem } from "@okouai/core/document-template-items";
+import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
+import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 
 import { ChatConnectorMenu } from "./chat-connector-menu.tsx";
 import {
@@ -15,10 +16,8 @@ import {
 import { ConnectorPermissionsDialog } from "./components/settings/connector-permissions-dialog.tsx";
 import { DocumentTemplatePreviewPage } from "./document-template-preview-page.tsx";
 
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import {
   composerVoiceMessagesEnabled$,
-  composerVoiceQuota$,
   type ComposerVoiceInputStatus,
 } from "../../signals/okou-page/composer-voice-input.ts";
 import {
@@ -53,12 +52,14 @@ import type {
 import type { PublicConnectorCatalogDiscoveryResponse } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { UserTemplateKind } from "@okouai/api-contracts/contracts/user-templates";
-import {
-  PRESENTATION_TEMPLATE_PICKER_ITEMS,
-  type PresentationTemplateItem,
-} from "@okouai/core/presentation-template-items";
+import type { BuiltinPresentationTemplateItem as PresentationTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
-import { ElapsedTime, getShortcutLabel, ScrollBar } from "@okouai/ui";
+import {
+  ElapsedTime,
+  getShortcutLabel,
+  ScrollArea,
+  ScrollBar,
+} from "@okouai/ui";
 import { Button } from "@okouai/ui/components/ui/button";
 import { Card, CardContent } from "@okouai/ui/components/ui/card";
 import {
@@ -86,7 +87,6 @@ import {
   useLastLoadable,
   useLastResolved,
   useLoadable,
-  useLoadableState,
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -187,11 +187,11 @@ import type { ConnectorConnectHandlers } from "./components/settings/launch-conn
 import type { ComposerPasteEvent } from "./composer-input-types.ts";
 import { ComposerNoticeTray } from "./composer-notice-tray.tsx";
 import { ComposerRail } from "./composer-rail.tsx";
-import { ComposerPresentationFormatSetup } from "./composer-presentation-format-setup.tsx";
 import {
   TEMPLATE_CARD,
   TemplateCard,
   TemplateCardFace,
+  templateCardSkeletons,
 } from "./template-card.tsx";
 import {
   defaultPresentationTemplateThemeId,
@@ -1640,11 +1640,7 @@ function TemplateDetailThemeList({
       </p>
       <ScrollArea.Root className="group relative mt-2 min-h-0 flex-1">
         <ScrollArea.Viewport
-          data-slot="scroll-area-viewport"
-          className={cn(
-            "h-full focus-visible:outline-none",
-            SCROLL_FADE_Y_WHEN_OVERFLOWING,
-          )}
+          className={cn("h-full", SCROLL_FADE_Y_WHEN_OVERFLOWING)}
         >
           <ScrollArea.Content className="flex flex-col gap-2 pb-1">
             {groups.map(({ group, label }) => {
@@ -1798,7 +1794,9 @@ export function ComposerPresentationRecommendations({
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const custom = useCustomTemplateRecommendations(signals, "presentation");
-  const builtIn = PRESENTATION_TEMPLATE_PICKER_ITEMS;
+  const { catalog: builtinCatalog, isLoading: builtinLoading } =
+    useBuiltinTemplateCatalog();
+  const builtIn = builtinCatalog?.presentations ?? [];
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
   const presentationSelection =
     usePresentationTemplatePreviewSelection(signals);
@@ -1812,6 +1810,7 @@ export function ComposerPresentationRecommendations({
       className="flex min-w-0 flex-col gap-3"
       role="group"
       aria-label={label}
+      aria-busy={builtinLoading || undefined}
     >
       <ComposerRail
         rail="templates:presentation"
@@ -1858,30 +1857,38 @@ export function ComposerPresentationRecommendations({
               </ComposerPresentationSuggestion>
             );
           }),
-          ...builtIn.map((item) => {
-            return (
-              <ComposerPresentationSuggestion
-                key={item.slug}
-                title={item.title}
-                onPreview={() => {
-                  previewRecommendation({
-                    type: "presentation",
-                    selection: presentationSelection(item),
-                  });
-                }}
-                onSelect={() => {
-                  selection.onChange(toPresentationGenerationTemplate(item));
-                }}
-              >
-                <img
-                  src={presentationTemplateCoverImage(item)}
-                  alt=""
-                  loading="lazy"
-                  className="absolute inset-0 h-full w-full object-cover"
-                />
-              </ComposerPresentationSuggestion>
-            );
-          }),
+          ...(builtinLoading
+            ? templateCardSkeletons({
+                columns: 4,
+                leadingCount: 1 + custom.length,
+                ratio: "aspect-video",
+              })
+            : builtIn.map((item) => {
+                return (
+                  <ComposerPresentationSuggestion
+                    key={item.slug}
+                    title={item.title}
+                    onPreview={() => {
+                      previewRecommendation({
+                        type: "presentation",
+                        selection: presentationSelection(item),
+                      });
+                    }}
+                    onSelect={() => {
+                      selection.onChange(
+                        toPresentationGenerationTemplate(item),
+                      );
+                    }}
+                  >
+                    <img
+                      src={presentationTemplateCoverImage(item)}
+                      alt=""
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  </ComposerPresentationSuggestion>
+                );
+              })),
         ]}
       />
     </div>
@@ -1900,10 +1907,7 @@ function BuiltInTemplatePreviewDialog({
   const close = useSet(signals.template.closeTemplatePreview$);
   const completeClose = useSet(signals.template.completeTemplatePreviewClose$);
   const finalFocus = useSet(signals.template.templatePreviewFinalFocus$);
-  const previewSlug = useGet(signals.template.openedTemplateId$);
-  const previewItem = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((item) => {
-    return item.slug === previewSlug;
-  });
+  const previewItem = useGet(signals.template.openedTemplateItem$);
   const documentPreview = useGet(signals.template.documentPreview$);
   return (
     <Dialog
@@ -1971,18 +1975,19 @@ function usePresentationTemplatePreviewSelection(signals: ComposerSignals) {
 
 function selectedComposerTemplateAttachment(
   value: GenerationTemplateRequest | undefined,
+  builtinCatalog: BuiltinTemplateCatalog | null,
 ): ComposerTemplateAttachment | undefined {
   if (value?.type === "document") {
-    const item = findDocumentTemplateItem(value.selection.documentTemplateId);
+    const item = builtinCatalog?.findDocument(
+      value.selection.documentTemplateId,
+    );
     return item
       ? { type: "document", title: item.title, category: "document" }
       : undefined;
   }
   const presentationItem =
     value?.type === "presentation"
-      ? PRESENTATION_TEMPLATE_PICKER_ITEMS.find((item) => {
-          return item.templateId === value.selection.templateId;
-        })
+      ? builtinCatalog?.findPresentationByTemplateId(value.selection.templateId)
       : undefined;
   if (presentationItem && value?.type === "presentation") {
     const selectedTheme = findPresentationTemplateTheme(
@@ -2004,12 +2009,11 @@ function selectedComposerTemplateAttachment(
 }
 
 /** Only the selected detail mounts; it owns focus and its exit completion. */
-function ComposerTemplatePreviewSlot({
+function MountedComposerTemplatePreviewSlot({
   signals,
 }: {
   signals: ComposerSignals;
 }) {
-  const mounted = useGet(signals.template.templatePreviewMounted$);
   const kind = useGet(signals.template.templatePreviewKind$);
   const close = useSet(signals.template.closeTemplatePreview$);
   const setFinalFocus = useSet(signals.template.setTemplatePreviewFinalFocus$);
@@ -2020,9 +2024,6 @@ function ComposerTemplatePreviewSlot({
     selection.onChange(value);
     close();
   };
-  if (!mounted) {
-    return null;
-  }
   if (kind === "custom") {
     return (
       <CustomTemplatePreviewSlot
@@ -2040,6 +2041,18 @@ function ComposerTemplatePreviewSlot({
     return <WebsiteTemplatePreviewDialogSlot signals={signals} />;
   }
   return <BuiltInTemplatePreviewDialog signals={signals} onChange={select} />;
+}
+
+function ComposerTemplatePreviewSlot({
+  signals,
+}: {
+  signals: ComposerSignals;
+}) {
+  const mounted = useGet(signals.template.templatePreviewMounted$);
+  if (!mounted) {
+    return null;
+  }
+  return <MountedComposerTemplatePreviewSlot signals={signals} />;
 }
 
 function ComposerCloudBrowserToggle({
@@ -2367,20 +2380,10 @@ function ChatConnectorsPopoverBody({
 // Voice input mic button
 // ---------------------------------------------------------------------------
 
-interface MicButtonStatus {
-  readonly starting: boolean;
-  readonly quotaLoading: boolean;
-}
-
-function micButtonAriaLabel(status: MicButtonStatus): string {
-  if (status.starting) {
+function micButtonAriaLabel(starting: boolean): string {
+  if (starting) {
     return i18n.t(($) => {
       return $.chat.voice.starting;
-    });
-  }
-  if (status.quotaLoading) {
-    return i18n.t(($) => {
-      return $.chat.voice.checkingLimit;
     });
   }
   return i18n.t(($) => {
@@ -2388,15 +2391,10 @@ function micButtonAriaLabel(status: MicButtonStatus): string {
   });
 }
 
-function micButtonTooltip(status: MicButtonStatus): string {
-  if (status.starting) {
+function micButtonTooltip(starting: boolean): string {
+  if (starting) {
     return i18n.t(($) => {
       return $.chat.voice.openingMicrophone;
-    });
-  }
-  if (status.quotaLoading) {
-    return i18n.t(($) => {
-      return $.chat.voice.checkingLimit;
     });
   }
   return i18n.t(($) => {
@@ -2406,8 +2404,6 @@ function micButtonTooltip(status: MicButtonStatus): string {
 
 function MicButton({ signals }: { signals: ComposerSignals }) {
   const available = useGet(audioInputAvailable$);
-  const quotaState = useLoadableState(composerVoiceQuota$);
-  const quotaResolved = useLastResolved(composerVoiceQuota$) !== undefined;
   // The last resolved status keeps this control stable while a composer
   // target reads its stored draft; run$ awaits that read before acting.
   const voiceDraftStatus = useLastResolved(signals.voice.state$)?.status;
@@ -2416,11 +2412,6 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
 
   const signal = useGet(pageSignal$);
   const draftLoading = voiceDraftStatus === undefined;
-  const actionDisabled = starting || !quotaResolved;
-  const status = {
-    starting,
-    quotaLoading: quotaState === "loading" && !quotaResolved,
-  };
 
   if (!available) {
     return null;
@@ -2442,14 +2433,14 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
               iconSize="md"
               className={cn("relative shrink-0", {
                 // Background draft checks should not dim the mic on thread switches.
-                "disabled:opacity-100": draftLoading && !actionDisabled,
+                "disabled:opacity-100": draftLoading && !starting,
                 "bg-[#2E9E9F] text-white hover:bg-[#279394] hover:text-white":
                   starting,
               })}
               data-composer-voice-toggle
               onClick={handleClick}
-              disabled={actionDisabled || draftLoading}
-              aria-label={micButtonAriaLabel(status)}
+              disabled={starting || draftLoading}
+              aria-label={micButtonAriaLabel(starting)}
               aria-busy={starting}
               aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
             >
@@ -2469,7 +2460,7 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
           side="top"
           className="flex flex-col items-center gap-1 py-1.5"
         >
-          <span>{micButtonTooltip(status)}</span>
+          <span>{micButtonTooltip(starting)}</span>
           <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
             {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
           </kbd>
@@ -3011,6 +3002,7 @@ function useComposerTemplateSelection(
 ): ComposerTemplateSelection {
   const selectTemplateAndSave = useSet(signals.template.selectTemplateAndSave$);
   const pageSignal = useGet(pageSignal$);
+  const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   return {
     onChange(value) {
       // Chip presentation is pure; catalog resolution, insertion, task
@@ -3018,7 +3010,7 @@ function useComposerTemplateSelection(
       detach(
         selectTemplateAndSave(
           value,
-          selectedComposerTemplateAttachment(value),
+          selectedComposerTemplateAttachment(value, builtinCatalog),
           pageSignal,
         ),
         Reason.DomCallback,
@@ -3214,11 +3206,9 @@ function ComposerInputSlot({
 function ComposerSendButton({
   action,
   onActivate,
-  sendRef,
 }: {
   action: ComposerPrimaryAction;
   onActivate: () => void;
-  sendRef: RefCallback<HTMLButtonElement>;
 }) {
   const { t } = useTranslation();
   const sendModeLoadable = useLastLoadable(sendMode$);
@@ -3245,7 +3235,6 @@ function ComposerSendButton({
   });
   const button = (
     <Button
-      ref={sendRef}
       size="icon-sm"
       className="shrink-0"
       onClick={onActivate}
@@ -3284,9 +3273,6 @@ function ComposerSendControl({
   actions: ComposerActions;
 }) {
   const action = useComposerPrimaryAction(signals, actions);
-  const setSendAnchor = useSet(
-    signals.submission.presentationFormatSetup.setAnchor$,
-  );
   const activatePrimaryAction = actions.submit;
   const ensurePushSubscription = useSet(ensurePushSubscription$);
   const rootSignal = useGet(rootSignal$);
@@ -3306,18 +3292,7 @@ function ComposerSendControl({
       rootSignal,
     );
   };
-  return (
-    <>
-      <ComposerSendButton
-        action={action}
-        onActivate={activate}
-        sendRef={setSendAnchor}
-      />
-      <ComposerPresentationFormatSetup
-        signals={signals.submission.presentationFormatSetup}
-      />
-    </>
-  );
+  return <ComposerSendButton action={action} onActivate={activate} />;
 }
 
 function ModelConfigurationWarning({

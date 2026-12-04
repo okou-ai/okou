@@ -3,7 +3,7 @@ import { browserChatSessions } from "@okouai/db/schema/browser-chat-session";
 import {
   BROWSER_INITIAL_SCREEN_HEIGHT,
   BROWSER_SCREEN_WIDTH,
-} from "@okouai/api-contracts/contracts/browser";
+} from "../../lib/browser-constants";
 import { array, string } from "zod";
 import { command } from "ccstate";
 import { and, eq, exists } from "drizzle-orm";

@@ -407,7 +407,7 @@ internal class ConnectorApiFixture(
         val parts = url.pathSegments
         val querySlug = url.queryParameter("connectorSlug")
         return when {
-            path == "/api/feature-switches" -> jsonResponse("""{"effectiveSwitches":{}}""")
+            path == "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
             path == "/api/connector-account-access" -> {
                 if (failChatOverview) return rejected(503).setHeader("Retry-After", 0)
                 json(

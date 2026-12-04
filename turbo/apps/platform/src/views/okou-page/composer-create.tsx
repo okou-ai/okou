@@ -131,7 +131,7 @@ function ComposerSelectedTask({
     <ComposerChoiceChip
       icon={<Icon size={16} />}
       label={label}
-      labelClassName={TASK_CONTROL_LABEL}
+      labelClassName={task === "presentation" ? "hidden" : TASK_CONTROL_LABEL}
       removeLabel={t(
         ($) => {
           return $.chat.taskChips.removeTask;
@@ -148,7 +148,7 @@ function ComposerSelectedTask({
 /**
  * What the run will make, at the end of the footer's icon row.
  *
- * The selected task stays after a send. Its parameters follow it on the same
+ * The selected task applies to the next send. Its parameters follow it on the same
  * line, so a value sits beside the task it belongs to.
  */
 export function ComposerTaskControls({

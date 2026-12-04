@@ -516,7 +516,7 @@ class ApiClient(
         updateEmailSubscription(it, UpdateEmailSubscriptionRequest(subscribed))
     }
 
-    suspend fun featureSwitches() = read { featureSwitches(it) }
+    suspend fun featureSwitches() = read { enabledFeatureSwitches(it) }
 
     internal suspend fun morningBriefPreference() = read { morningBriefPreference(it) }
 

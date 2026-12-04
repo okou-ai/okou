@@ -1,5 +1,4 @@
-import { ScrollArea } from "@base-ui/react/scroll-area";
-import { cn, ScrollBar } from "@okouai/ui";
+import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
 import type { ReactNode, Ref, UIEventHandler } from "react";
 import { SCROLL_FADE_Y_START_WHEN_OVERFLOWING } from "../okou-page/scroll-fade.ts";
 
@@ -53,13 +52,12 @@ export function PageScrollArea({
     <ScrollArea.Root className="min-h-0 flex-1">
       <ScrollArea.Viewport
         ref={viewportRef}
-        data-slot="scroll-area-viewport"
         data-testid={testId}
         {...(tabIndex === undefined ? {} : { tabIndex })}
         onScroll={onScroll}
         aria-busy={busy}
         className={cn(
-          "absolute inset-0 focus:outline-none",
+          "absolute inset-0",
           SCROLL_FADE_Y_START_WHEN_OVERFLOWING,
           className,
         )}

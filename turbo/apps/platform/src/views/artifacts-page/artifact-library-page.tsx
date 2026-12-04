@@ -11,7 +11,9 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   File,
+  Folder,
   LayoutGrid,
   List,
   Loader2,
@@ -19,10 +21,16 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import {
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuRadioItemIndicator,
+  DropdownMenuTrigger,
   Input,
+  ScrollArea,
   ScrollBar,
   SegmentControl,
   SegmentControlItem,
@@ -61,8 +69,11 @@ import {
   artifactCatalogSearch$,
   artifactCatalogDirection$,
   artifactLibraryCollection$,
+  artifactLibraryProjectId$,
+  clearArtifactLibraryFilters$,
   closeArtifactCatalogPreview$,
   setArtifactLibraryCollection$,
+  setArtifactLibraryProject$,
   loadMoreArtifactCatalog$,
   loadMoreArtifactCatalogNearEnd$,
   openArtifact$,
@@ -94,6 +105,7 @@ import {
   displayMediumDateFormat$,
 } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { projects$ } from "../../signals/projects/projects.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatThreadSidebarShell } from "../okou-page/chat-thread-sidebar-shell.tsx";
 import {
@@ -695,28 +707,93 @@ function ArtifactLibraryCollectionToggle() {
     return null;
   }
   return (
-    <SegmentControl<"all" | "favorites">
-      value={collection}
-      className="shrink-0"
-      aria-label={t(($) => {
-        return $.artifacts.favorites.collections;
-      })}
-      onValueChange={(next) => {
-        setCollection(next);
+    <Button
+      type="button"
+      variant="neutral"
+      className={cn(
+        PAGE_TOOLBAR_TRIGGER_CLASS,
+        "aria-pressed:bg-state-selected",
+      )}
+      aria-pressed={collection === "favorites"}
+      onClick={() => {
+        setCollection(collection === "favorites" ? "all" : "favorites");
       }}
     >
-      <SegmentControlItem value="all">
-        {t(($) => {
-          return $.artifacts.favorites.yourArtifacts;
-        })}
-      </SegmentControlItem>
-      <SegmentControlItem value="favorites">
-        <Star aria-hidden="true" />
-        {t(($) => {
-          return $.artifacts.favorites.title;
-        })}
-      </SegmentControlItem>
-    </SegmentControl>
+      <Star aria-hidden="true" />
+      {t(($) => {
+        return $.artifacts.favorites.title;
+      })}
+    </Button>
+  );
+}
+
+function ArtifactLibraryProjectFilter() {
+  const { t } = useTranslation();
+  const projects = useGet(projects$);
+  const projectId = useGet(artifactLibraryProjectId$);
+  const setProject = useSet(setArtifactLibraryProject$);
+  if (projects.length === 0 && !projectId) {
+    return null;
+  }
+
+  const selected = projects.find(({ id }) => {
+    return id === projectId;
+  });
+  const label = t(($) => {
+    return $.artifacts.library.projectFilter;
+  });
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="neutral"
+            aria-label={selected ? `${label}: ${selected.name}` : label}
+            className={cn(
+              PAGE_TOOLBAR_TRIGGER_CLASS,
+              "min-w-0 max-w-full shrink",
+              projectId && "bg-state-selected",
+            )}
+          />
+        }
+      >
+        <Folder aria-hidden="true" />
+        <span className="min-w-0 max-w-32 truncate">
+          {selected?.name ?? label}
+        </span>
+        <ChevronDown aria-hidden="true" className="size-3.5" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-w-64">
+        <DropdownMenuRadioGroup
+          value={projectId ?? ""}
+          onValueChange={(value) => {
+            setProject(value || null);
+          }}
+        >
+          <DropdownMenuRadioItem value="" closeOnClick>
+            <LayoutGrid aria-hidden="true" />
+            {t(($) => {
+              return $.artifacts.library.allArtifacts;
+            })}
+            <DropdownMenuRadioItemIndicator />
+          </DropdownMenuRadioItem>
+          {projects.map((project) => {
+            return (
+              <DropdownMenuRadioItem
+                key={project.id}
+                value={project.id}
+                closeOnClick
+              >
+                <Folder aria-hidden="true" />
+                <span className="min-w-0 truncate">{project.name}</span>
+                <DropdownMenuRadioItemIndicator />
+              </DropdownMenuRadioItem>
+            );
+          })}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -824,7 +901,10 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
       <div className="shrink-0 px-4 pt-6 sm:px-6">
         <div className="@container mx-auto flex w-full max-w-[900px] flex-col gap-3">
           <div className="flex flex-col items-start gap-3 @3xl:flex-row @3xl:items-center">
-            <ArtifactLibraryCollectionToggle />
+            <div className="flex min-w-0 max-w-full items-center gap-2">
+              <ArtifactLibraryProjectFilter />
+              <ArtifactLibraryCollectionToggle />
+            </div>
             {/* The workflow list's toolbar: search first, controls at the
                 end. */}
             <div className="flex w-full items-center gap-2 @3xl:ml-auto @3xl:w-auto">
@@ -841,10 +921,9 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
           band whenever the tabs overflow, and draw a permanent gray bar. */}
           <ScrollArea.Root className="overflow-clip">
             <ScrollArea.Viewport
-              data-slot="scroll-area-viewport"
               // Fade whichever edge still has tabs past it: the overlaid bar is
               // hidden at rest, and a cleanly cut last tab reads as the end.
-              className="focus:outline-none data-has-overflow-x:overscroll-x-contain data-overflow-x-start:mask-l-from-[calc(100%-2.5rem)] data-overflow-x-end:mask-r-from-[calc(100%-2.5rem)]"
+              className="data-has-overflow-x:overscroll-x-contain not-focus-visible:data-overflow-x-start:mask-l-from-[calc(100%-2.5rem)] not-focus-visible:data-overflow-x-end:mask-r-from-[calc(100%-2.5rem)]"
             >
               <ScrollArea.Content>
                 <TabsList
@@ -1007,11 +1086,14 @@ function ArtifactLibraryEmpty() {
   const category = useGet(selectedArtifactCatalogCategory$);
   const kind = useGet(selectedArtifactCatalogKind$);
   const search = useGet(artifactCatalogSearch$);
-  const setCategory = useSet(setArtifactCatalogCategory$);
-  const setSearch = useSet(setArtifactCatalogSearch$);
+  const clearFilters = useSet(clearArtifactLibraryFilters$);
   const signal = useGet(pageSignal$);
   const collection = useGet(artifactLibraryCollection$);
-  const filtered = Boolean(category || kind || search);
+  const project = useGet(artifactLibraryProjectId$);
+  const filtered = Boolean(
+    category || kind || search || (project && collection === "favorites"),
+  );
+  const emptyProject = Boolean(project && !filtered);
   return (
     // The workflow list's empty state: a page surface with the product's empty
     // illustration over a title and one sentence.
@@ -1028,22 +1110,30 @@ function ArtifactLibraryEmpty() {
         className="h-24 w-36 object-contain"
       />
       <h2 className="mt-3 text-sm font-medium text-foreground">
-        {t(($) => {
-          return collection === "favorites"
-            ? $.artifacts.favorites.emptyTitle
-            : $.artifacts.library.emptyTitle;
-        })}
+        {emptyProject
+          ? t(($) => {
+              return $.artifacts.library.emptyProjectTitle;
+            })
+          : t(($) => {
+              return collection === "favorites" && !project
+                ? $.artifacts.favorites.emptyTitle
+                : $.artifacts.library.emptyTitle;
+            })}
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
         {filtered
           ? t(($) => {
               return $.artifacts.library.emptyDescription;
             })
-          : t(($) => {
-              return collection === "favorites"
-                ? $.artifacts.favorites.emptyDescription
-                : $.artifacts.catalog.emptyDescription;
-            })}
+          : emptyProject
+            ? t(($) => {
+                return $.artifacts.library.emptyProjectDescription;
+              })
+            : t(($) => {
+                return collection === "favorites"
+                  ? $.artifacts.favorites.emptyDescription
+                  : $.artifacts.catalog.emptyDescription;
+              })}
       </p>
       {filtered && (
         <Button
@@ -1051,9 +1141,8 @@ function ArtifactLibraryEmpty() {
           size="sm"
           className="mt-4"
           onClick={() => {
-            setCategory(null);
             detach(
-              setSearch("", signal),
+              clearFilters(signal),
               Reason.DomCallback,
               "clear artifact library filters",
             );
@@ -1278,7 +1367,13 @@ function useCollectionSwitching(): boolean {
   const loading = useLoadableState(artifactCatalogContent$) === "loading";
   const loaded = useLastResolved(artifactCatalogContentCollection$);
   const collection = useGet(artifactLibraryCollection$);
-  return loading && loaded !== undefined && loaded !== collection;
+  const contentQuery = useLastResolved(artifactCatalogContentIdentity$);
+  const projectId = useGet(artifactLibraryProjectId$);
+  return (
+    loading &&
+    ((loaded !== undefined && loaded !== collection) ||
+      (contentQuery !== undefined && contentQuery.projectId !== projectId))
+  );
 }
 
 /**

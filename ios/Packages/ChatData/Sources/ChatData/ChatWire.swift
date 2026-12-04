@@ -208,12 +208,38 @@ struct ChatEventRow: Decodable, Sendable {
 }
 
 public struct SidebarFeatureSwitches: Codable, Sendable {
-  public let effectiveSwitches: [String: Bool]
+  public let enabled: Set<String>
 
-  public var stacksChatImages: Bool { effectiveSwitches["iosChatImageStacks"] == true }
-  public var canLinkSubscriptions: Bool { effectiveSwitches["subscriptionLinkingEntry"] == true }
-  public var usesRemoteDevices: Bool { effectiveSwitches["remoteDevices"] == true }
-  public var followsTasksInLiveActivity: Bool { effectiveSwitches["iosLiveActivities"] == true }
+  public init(enabled: Set<String> = []) {
+    self.enabled = enabled
+  }
+
+  public func isEnabled(_ key: String) -> Bool {
+    enabled.contains(key)
+  }
+
+  public var effectiveSwitches: [String: Bool] {
+    Dictionary(uniqueKeysWithValues: enabled.map { ($0, true) })
+  }
+
+  public var stacksChatImages: Bool { enabled.contains("iosChatImageStacks") }
+  public var canLinkSubscriptions: Bool { enabled.contains("subscriptionLinkingEntry") }
+  public var usesRemoteDevices: Bool { enabled.contains("remoteDevices") }
+  public var followsTasksInLiveActivity: Bool { enabled.contains("iosLiveActivities") }
+
+  private enum CodingKeys: String, CodingKey {
+    case enabled
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.enabled = Set(try container.decode([String].self, forKey: .enabled))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(enabled.sorted(), forKey: .enabled)
+  }
 }
 
 struct CreatedThread: Decodable, Sendable {

@@ -176,7 +176,7 @@ open class TestOkouApplication : OkouApplication() {
 
             override suspend fun featureSwitches() =
                 fixture?.featureSwitches()
-                    ?: ai.okou.android.api.generated.FeatureSwitches(emptyMap())
+                    ?: ai.okou.android.api.generated.EnabledFeatureSwitches(emptyList())
 
             override suspend fun activateModelAccount(accountId: String) =
                 (fixture ?: canonical.value).activateModelAccount(accountId)

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.18](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.17...runner-provider-v0.24.18) (2026-12-04)
+
+
+### Bug Fixes
+
+* **runner:** discover antigravity skill bundles ([#54243](https://github.com/okou-ai/okou/issues/54243)) ([acd1a44](https://github.com/okou-ai/okou/commit/acd1a449520b21476c93d8dc7d994aaa314806ab))
+
 ## [0.24.17](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.16...runner-provider-v0.24.17) (2026-12-04)
 
 ## [0.24.16](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.15...runner-provider-v0.24.16) (2026-12-04)

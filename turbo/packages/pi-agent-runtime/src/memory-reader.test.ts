@@ -15,8 +15,10 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createPiAgentSessionForRuntime } from "./session-runtime";
-import { createPiMemoryReader } from "./memory-reader-node";
-import { PI_MEMORY_SUMMARY_EXCERPT_BYTES } from "@okouai/api-contracts/contracts/memory-reader";
+import {
+  PI_MEMORY_SUMMARY_EXCERPT_BYTES,
+  createPiMemoryReader,
+} from "./memory-reader-node";
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "pi-reader-"));

@@ -3,7 +3,7 @@ import {
   proactiveRunReceipt$,
 } from "./proactive-run-context.service";
 import { createHash } from "node:crypto";
-import { MORNING_BRIEF_PREFERENCES_PATH } from "@okouai/api-contracts/contracts/morning-brief-preference";
+import { MORNING_BRIEF_PREFERENCES_PATH } from "../../lib/proactive-constants";
 import type {
   NotificationResponse,
   NotifyMailBody,

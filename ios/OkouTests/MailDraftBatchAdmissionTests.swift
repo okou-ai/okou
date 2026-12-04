@@ -57,9 +57,7 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     let graph = makeTestWorkspaceGraph()
     let switches = CCState.State(
       WorkspaceFeatureSwitches.Confirmed(
-        switches: try JSONDecoder().decode(
-          SidebarFeatureSwitches.self,
-          from: Data("{\"effectiveSwitches\":{\"mailBatchSend\":true}}".utf8)),
+        switches: SidebarFeatureSwitches(enabled: ["mailBatchSend"]),
         revision: 1))
     let featureSwitches = Computed { try $0(switches) }
     let sync = ChatSync(client: fixture.http.client)
@@ -91,9 +89,7 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     try graph.set(
       switches,
       WorkspaceFeatureSwitches.Confirmed(
-        switches: try JSONDecoder().decode(
-          SidebarFeatureSwitches.self,
-          from: Data("{\"effectiveSwitches\":{\"mailBatchSend\":false}}".utf8)),
+        switches: SidebarFeatureSwitches(enabled: []),
         revision: 2))
     gate.open()
     await operation.value

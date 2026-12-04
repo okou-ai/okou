@@ -504,6 +504,10 @@ export const iosClientContracts: readonly {
     route: customConnectorsContract.list,
   },
   { id: "ios.featureSwitchesContract.get", route: featureSwitchesContract.get },
+  {
+    id: "ios.featureSwitchesContract.enabled",
+    route: featureSwitchesContract.enabled,
+  },
   { id: "ios.hostContract.sitePreview", route: hostContract.sitePreview },
   {
     id: "ios.iosNotificationsContract.prefetch",

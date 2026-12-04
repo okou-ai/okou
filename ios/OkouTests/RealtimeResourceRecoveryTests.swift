@@ -288,7 +288,7 @@ private final class RealtimeResourceHarness {
         let path = request.url!.path
         metadata.requests.withLock { $0[path, default: 0] += 1 }
         guard var result = ModelHTTPFixtures.response(path) else { throw URLError(.unsupportedURL) }
-        if path == "/api/feature-switches" {
+        if path == "/api/feature-switches/enabled" {
           let onRequest = metadata.nextFeatureSwitchRequest.withLock { handler in
             defer { handler = nil }
             return handler
@@ -349,7 +349,7 @@ private final class RealtimeResourceHarness {
   }
 
   func expectedRequests(rounds: Int) -> [String: Int] {
-    ["/api/v2/models": rounds, "/api/feature-switches": rounds]
+    ["/api/v2/models": rounds, "/api/feature-switches/enabled": rounds]
   }
 }
 

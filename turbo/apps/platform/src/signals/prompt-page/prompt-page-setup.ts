@@ -5,12 +5,13 @@ import {
 } from "./marketing-handoff.ts";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
+import {
+  builtinTemplateCatalog$,
+  type BuiltinTemplateCatalog,
+} from "../external/builtin-template-catalog.ts";
 import { findUserModel, userModels$ } from "../external/user-models.ts";
 import type { MarketingHandoffManifest } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
-import { ILLUSTRATION_TEMPLATE_ITEMS } from "@okouai/core/illustration-template-items";
-import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core/presentation-template-items";
-import { findWebsiteTemplateItem } from "@okouai/core/website-template-items";
 import { i18n } from "../../i18n/index.ts";
 import { sendNewThread$ } from "../chat-page/optimistic-chat-thread-page.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
@@ -35,8 +36,9 @@ function templateIdFromSearchParam(
 
 function websiteGenerationTemplateFromId(
   id: string,
+  catalog: BuiltinTemplateCatalog,
 ): ResolvedGenerationTemplate | undefined {
-  const websiteTemplate = findWebsiteTemplateItem(id);
+  const websiteTemplate = catalog.findWebsite(id);
   if (!websiteTemplate) {
     return undefined;
   }
@@ -53,17 +55,16 @@ function websiteGenerationTemplateFromId(
 
 function presentationGenerationTemplateFromId(
   id: string,
+  catalog: BuiltinTemplateCatalog,
 ): ResolvedGenerationTemplate | undefined {
   const presentationTemplateId = id.replace(/^presentation-template:/, "");
-  const presentationTemplate = PRESENTATION_TEMPLATE_PICKER_ITEMS.find(
-    (item) => {
-      return (
-        item.slug === presentationTemplateId ||
-        item.templateId === id ||
-        item.templateId === presentationTemplateId
-      );
-    },
-  );
+  const presentationTemplate = catalog.presentations.find((item) => {
+    return (
+      item.slug === presentationTemplateId ||
+      item.templateId === id ||
+      item.templateId === presentationTemplateId
+    );
+  });
   if (!presentationTemplate) {
     return undefined;
   }
@@ -82,11 +83,12 @@ function presentationGenerationTemplateFromId(
 
 function illustrationGenerationTemplateFromId(
   id: string,
+  catalog: BuiltinTemplateCatalog,
 ): ResolvedGenerationTemplate | undefined {
   const illustrationTemplateId = id
     .replace(/^illustration-template:/, "")
     .replace(/^image-template:/, "");
-  const illustrationTemplate = ILLUSTRATION_TEMPLATE_ITEMS.find((item) => {
+  const illustrationTemplate = catalog.illustrations.find((item) => {
     return (
       item.slug === illustrationTemplateId ||
       item.illustrationStyleId === id ||
@@ -115,13 +117,14 @@ const generationTemplateParsers = [
 
 function generationTemplateFromSearchParam(
   template: string | null,
+  catalog: BuiltinTemplateCatalog,
 ): ResolvedGenerationTemplate | undefined {
   const id = templateIdFromSearchParam(template);
   if (!id) {
     return undefined;
   }
   for (const parse of generationTemplateParsers) {
-    const resolved = parse(id);
+    const resolved = parse(id, catalog);
     if (resolved) {
       return resolved;
     }
@@ -199,8 +202,15 @@ export const setupPromptPage$ = command(
     }
     const { prompt, requestedModel, template, hasContent } =
       promptRequestContent(params, handoff?.manifest);
-    const resolvedGenerationTemplate =
-      generationTemplateFromSearchParam(template);
+    let resolvedGenerationTemplate: ResolvedGenerationTemplate | undefined;
+    if (templateIdFromSearchParam(template)) {
+      const builtinTemplates = await get(builtinTemplateCatalog$);
+      signal.throwIfAborted();
+      resolvedGenerationTemplate = generationTemplateFromSearchParam(
+        template,
+        builtinTemplates,
+      );
+    }
     // A link naming a template the App no longer offers (for example a retired
     // video style) keeps its brief as an editable draft instead of running it.
     const unresolvedTemplate =

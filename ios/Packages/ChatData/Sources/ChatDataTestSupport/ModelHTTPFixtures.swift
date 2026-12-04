@@ -8,7 +8,7 @@ public enum ModelHTTPFixtures {
     {"selectedModel":"codex-model","serviceTier":null,"modelSettings":{"codex-model":{"effort":"ultra"},"claude-model":{"effort":"extra"}},"selectedImageModel":null,"updatedAt":null}
     """
   public static let features = """
-    {"effectiveSwitches":{"subscriptionLinkingEntry":true,"_codexExecution":false}}
+    {"enabled":["subscriptionLinkingEntry"]}
     """
   public static let userModels = """
     {"preference":\(preference),"models":[
@@ -25,7 +25,7 @@ public enum ModelHTTPFixtures {
   public static func response(_ path: String) -> ChatHTTPResponse? {
     switch path {
     case "/api/v2/models": ChatHTTPResponse(body: userModels)
-    case "/api/feature-switches": ChatHTTPResponse(body: features)
+    case "/api/feature-switches/enabled": ChatHTTPResponse(body: features)
     case "/api/me/3rd-party-subscriptions": ChatHTTPResponse(body: subscriptions)
     case "/api/chat-threads/\(threadID)/metadata": ChatHTTPResponse(body: metadata)
     default: nil

@@ -188,6 +188,15 @@ fn task_kind_classification_identifies_instructions_and_skill_children() {
     assert_eq!(
         DownloadTaskTelemetry::storage(
             "https://example.com/archive.tar.gz",
+            Path::new("/home/user/.gemini/skills/tool"),
+            false,
+        )
+        .task_kind,
+        DownloadTaskKind::FrameworkSkillChild
+    );
+    assert_eq!(
+        DownloadTaskTelemetry::storage(
+            "https://example.com/archive.tar.gz",
             Path::new("/home/user/.codex/skills"),
             false,
         )

@@ -17,7 +17,7 @@ final class ChatModelStore {
     fileprivate let revisions: [Int]
 
     var usesFollowupPlaceholder: Bool {
-      switches?.effectiveSwitches["followupPlaceholder"] == true
+      switches?.isEnabled("followupPlaceholder") == true
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {

@@ -493,6 +493,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: featureSwitchesContract.get,
   },
   {
+    name: "enabledFeatureSwitches",
+    response: "EnabledFeatureSwitches",
+    route: featureSwitchesContract.enabled,
+  },
+  {
     name: "morningBriefPreference",
     response: "MorningBriefPreference",
     route: morningBriefPreferenceContract.get,
@@ -1177,6 +1182,11 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     readSchema: featureSwitchesContract.get.responses[200].pick({
       effectiveSwitches: true,
     }),
+    direction: "output",
+  },
+  {
+    name: "EnabledFeatureSwitches",
+    schema: featureSwitchesContract.enabled.responses[200],
     direction: "output",
   },
   {

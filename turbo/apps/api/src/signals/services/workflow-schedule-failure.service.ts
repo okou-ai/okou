@@ -1,5 +1,5 @@
 import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
-import { MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY } from "@okouai/api-contracts/contracts/morning-brief-preference";
+import { MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY } from "../../lib/proactive-constants";
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
 import { morningBriefScheduleClaims } from "@okouai/db/schema/morning-brief-schedule-claim";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";

@@ -1,15 +1,17 @@
 import { command, computed, type Computed } from "ccstate";
 import { and, eq, getTableColumns, gt, isNotNull } from "drizzle-orm";
+import type {
+  BrowserSession,
+  BrowserConnection,
+  BrowserViewerConnection,
+  BrowserViewerAcquisition,
+} from "@okouai/api-contracts/contracts/browser";
 import {
   BROWSER_MAX_SCREEN_HEIGHT,
   BROWSER_MIN_SCREEN_HEIGHT,
   BROWSER_PROVIDER_TIMEOUT_MINUTES,
   BROWSER_SCREEN_WIDTH,
-  type BrowserSession,
-  type BrowserConnection,
-  type BrowserViewerConnection,
-  type BrowserViewerAcquisition,
-} from "@okouai/api-contracts/contracts/browser";
+} from "../../lib/browser-constants";
 import type { BrowserDisplaySize } from "@okouai/core/browser-display";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";

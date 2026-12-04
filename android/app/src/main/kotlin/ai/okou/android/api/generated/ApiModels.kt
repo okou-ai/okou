@@ -2013,6 +2013,7 @@ object ArtifactCatalogArtifactsItemSerializer : KSerializer<ArtifactCatalogArtif
 data class ArtifactCatalog(
     val `artifacts`: List<ArtifactCatalogArtifactsItem>,
     val `nextCursor`: String?,
+    val `projectId`: String? = null,
 )
 
 @Serializable(with = ArtifactDetailSerializer::class)
@@ -9663,6 +9664,11 @@ data class FeatureSwitches(
 )
 
 @Serializable
+data class EnabledFeatureSwitches(
+    val `enabled`: List<String>,
+)
+
+@Serializable
 enum class MorningBriefPreferenceStatus {
     @SerialName("preparing")
     PREPARING,
@@ -12946,6 +12952,7 @@ data class ArtifactCatalogQuery(
     val `cursor`: String? = null,
     val `kind`: ArtifactCatalogQueryKind? = null,
     val `category`: ArtifactCatalogQueryCategory? = null,
+    val `projectId`: String? = null,
     val `chatThreadId`: String? = null,
     val `keyword`: String? = null,
     val `direction`: ArtifactCatalogQueryDirection? = null,

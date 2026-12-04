@@ -36,9 +36,10 @@ internal class DefaultModelApiFixture(
                     beforeCatalogReturn?.invoke()
                     jsonResponse(v2Models)
                 }
-                "/api/feature-switches" ->
+                "/api/feature-switches/enabled" ->
                     jsonResponse(
-                        """{"switches":{},"effectiveSwitches":{"_codexExecution":$codexExecution}}""",
+                        if (codexExecution) """{"enabled":["_codexExecution"]}"""
+                        else """{"enabled":[]}""",
                     )
                 "/api/user-model-preference" -> {
                     if (request.method == "PUT") {

@@ -19,7 +19,7 @@ import { queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import { generatePresignedGetUrl } from "../external/s3";
 import type { RouteEntry } from "../route-entry";
-import { PRESIGNED_URL_TTL_SECONDS } from "@okouai/api-contracts/contracts/presigned-urls";
+import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
 
 const DOWNLOAD_URL_TTL_SECONDS = PRESIGNED_URL_TTL_SECONDS;
 

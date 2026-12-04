@@ -89,52 +89,12 @@ export function builtinConnectorCredentialStorageIsCompatible(args: {
   );
 }
 
-// The v2 catalog can serve retained v1 credentials during the rollout.
-// Remove after v1 credentials are reconciled and no supported rollback uses
-// them. See #53400.
-function vercelLegacyRuntimeMethod(
-  runtimeMethod: ConnectorRuntimeMethod,
-  storageVersion: number,
-): ConnectorRuntimeMethod {
-  const { method } = runtimeMethod;
-  if (
-    runtimeMethod.connectorSlug !== "vercel" ||
-    runtimeMethod.authMethodId !== "oauth" ||
-    storageVersion !== 1 ||
-    method.storage.version !== 2 ||
-    method.client === undefined ||
-    method.revoke.kind !== "none" ||
-    method.grant.kind !== "auth-code" ||
-    method.access.kind !== "refresh-token" ||
-    method.grant.outputs.accessToken !== "$secrets.VERCEL_ACCESS_TOKEN"
-  ) {
-    return runtimeMethod;
-  }
-  return {
-    ...runtimeMethod,
-    method: {
-      client: method.client,
-      revoke: { kind: "none" },
-      storage: { version: 1, secrets: ["VERCEL_ACCESS_TOKEN"], variables: [] },
-      grant: {
-        ...method.grant,
-        outputs: { accessToken: "$secrets.VERCEL_ACCESS_TOKEN" },
-      },
-      access: {
-        kind: "static",
-        envBindings: { VERCEL_TOKEN: "$secrets.VERCEL_ACCESS_TOKEN" },
-      },
-    },
-  };
-}
-
 export function resolveStoredBuiltinConnectorRuntimeMethod(args: {
   readonly snapshot: ConnectorRuntimeAuthLookup;
   readonly stored: {
     readonly authMethodId: string;
     readonly connectorId: string;
     readonly connectorSlug: string;
-    readonly storageVersion: number;
   };
 }): ConnectorRuntimeMethod | undefined {
   const runtimeConnector = args.snapshot.connectors.get(
@@ -163,7 +123,7 @@ export function resolveStoredBuiltinConnectorRuntimeMethod(args: {
     });
     return undefined;
   }
-  return vercelLegacyRuntimeMethod(runtimeMethod, args.stored.storageVersion);
+  return runtimeMethod;
 }
 
 export function resolveBuiltinConnectorCredentialAccess(args: {

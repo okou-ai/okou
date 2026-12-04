@@ -82,7 +82,6 @@ import { cronCompactChatThreadSnapshotsRoutes } from "./routes/cron-compact-chat
 import { cronCompactUsageEventsRoutes } from "./routes/cron-compact-usage-events";
 import { cronComputerUseScreenshotCleanupRoutes } from "./routes/cron-computer-use-screenshot-cleanup";
 import { cronConnectorCatalogRoutes } from "./routes/cron-connector-catalog";
-import { cronVercelInstallationBackfillRoutes } from "./routes/cron-vercel-installation-backfill";
 import { cronConnectorOauthStateCleanupRoutes } from "./routes/cron-connector-oauth-state-cleanup";
 import { cronCleanupSuggestionsRoutes } from "./routes/cron-cleanup-suggestions";
 import { cronProactiveRoutes } from "./routes/cron-proactive";
@@ -178,6 +177,7 @@ import {
 import { meModelProvidersResetSubscriptionRoutes } from "./routes/me-model-providers-reset-subscription";
 import { meModelProvidersUpsertRoutes } from "./routes/me-model-providers-upsert";
 import { modelCatalogRoutes } from "./routes/model-catalog";
+import { builtinTemplatesRoutes } from "./routes/builtin-templates";
 import { modelsV2Routes } from "./routes/models";
 import { morningBriefPreferenceRoutes } from "./routes/morning-brief-preference";
 import { proactiveSuggestionsRoutes } from "./routes/proactive-preferences";
@@ -321,7 +321,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronCleanupSandboxesRoutes,
   ...cronCleanupXResourceReadsRoutes,
   ...cronConnectorCatalogRoutes,
-  ...cronVercelInstallationBackfillRoutes,
   ...cronConnectorOauthStateCleanupRoutes,
   ...cronCleanupSuggestionsRoutes,
   ...cronExecuteWorkflowAutomationsRoutes,
@@ -425,6 +424,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...browserUserActionRoutes,
   ...modelCatalogRoutes,
   ...modelsV2Routes,
+  ...builtinTemplatesRoutes,
   ...runModelsRoutes,
   ...runPhaseTimingRoutes,
   ...meModelProvidersDeleteRoutes,

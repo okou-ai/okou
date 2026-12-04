@@ -218,7 +218,7 @@ final class WorkspaceStartupFixture: Sendable {
   func setRemoteModel(_ value: String) { state.remoteModel.withLock { $0 = value } }
 
   func expectedModelRequests(rounds: Int) -> [String: Int] {
-    ["/api/v2/models": rounds, "/api/feature-switches": rounds]
+    ["/api/v2/models": rounds, "/api/feature-switches/enabled": rounds]
   }
 }
 

@@ -1,4 +1,4 @@
-@layer theme, base, clerk, components, utilities;
+@layer theme, base, clerk, components, markdown-vendor, utilities;
 
 @import "tailwindcss";
 @import "@okouai/ui/styles/globals.css";
@@ -1499,16 +1499,15 @@ body {
 
 /* ==========================================================================
    Markdown Preview — full theme override for @uiw/react-markdown-preview.
-   We set data-color-mode on the wrapper (via React prop) so the library's
-   [data-color-mode] selectors activate. Then we override with the same
-   selector pattern (same specificity, later source order wins).
+   The data-color-mode attribute selects the vendor theme. Normal overrides in
+   app CSS and component utilities take precedence over the vendor layer.
    ========================================================================== */
 
 /* Keep generated Markdown typography out of embedded application cards.
    Tailwind resolves the nested import at build time; the pinned vendor file
    stays unchanged and the theme overrides follow it in the same scope. */
 @scope ([data-slot="markdown"]) to ([data-markdown-ui]) {
-  @import "./vendor/uiw-react-markdown-preview-5.2.0.css";
+  @import "./vendor/uiw-react-markdown-preview-5.2.0.css" layer(markdown-vendor);
 
   /* --- Color Variables (Light) -------------------------------------------- */
   [data-color-mode*="light"] .wmde-markdown,
@@ -1636,7 +1635,6 @@ body {
   }
 
   .wmde-markdown blockquote,
-  .wmde-markdown table,
   .wmde-markdown pre,
   .wmde-markdown details {
     margin-top: 14px;
@@ -1769,39 +1767,6 @@ body {
   .wmde-markdown mark {
     background-color: hsl(var(--brand-subtle));
     color: hsl(var(--foreground));
-  }
-
-  /* --- Tables ------------------------------------------------------------- */
-  .wmde-markdown table {
-    border-collapse: separate;
-    border-spacing: 0;
-    width: 100%;
-    display: table;
-    overflow: hidden;
-    border: var(--default-border-width) solid hsl(var(--gray-400));
-    border-radius: 8px;
-  }
-
-  .wmde-markdown table th,
-  .wmde-markdown table td {
-    border: none;
-    padding: 8px 12px;
-    text-align: left;
-    color: hsl(var(--foreground));
-  }
-
-  .wmde-markdown table th {
-    font-weight: 600;
-    background-color: hsl(var(--gray-100));
-  }
-
-  .wmde-markdown table tr {
-    border: none;
-    background-color: transparent;
-  }
-
-  .wmde-markdown table tr:nth-child(2n) {
-    background-color: hsl(var(--gray-100) / 0.5);
   }
 
   /* --- Inline Code -------------------------------------------------------- */

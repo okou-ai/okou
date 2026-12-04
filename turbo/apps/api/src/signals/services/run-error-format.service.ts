@@ -5,10 +5,10 @@ import {
 } from "@okouai/api-contracts/contracts/errors";
 import {
   getFrameworkForType,
-  normalizeRunModelId,
   modelProviderTypeSchema,
   type ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
+import { normalizeRunModelId } from "../../lib/model-provider-config";
 import type { ModelProviderFramework } from "@okouai/api-contracts/contracts/model-provider-types";
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { agentRuns } from "@okouai/db/runtime/agent-run";

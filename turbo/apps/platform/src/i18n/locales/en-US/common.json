@@ -573,7 +573,6 @@
     "favorites": {
       "add": "Add to favorites",
       "added": "Added to favorites",
-      "collections": "Artifact collections",
       "continueBrowsing": "Load more to keep browsing your favorites.",
       "emptyDescription": "Save artifacts from their more menu to find them here.",
       "emptyTitle": "No favorites yet",
@@ -582,8 +581,7 @@
       "removed": "Removed from favorites",
       "title": "Favorites",
       "unavailable": "Unavailable artifact",
-      "view": "View favorites",
-      "yourArtifacts": "Your artifacts"
+      "view": "View favorites"
     },
     "fileBadges": {
       "artwork": "ART",
@@ -644,6 +642,7 @@
     },
     "library": {
       "addToChat": "Add to chat",
+      "allArtifacts": "All artifacts",
       "categories": {
         "all": "All",
         "audio": "Audio",
@@ -659,12 +658,15 @@
       "clearSearch": "Clear search",
       "created": "Created",
       "emptyDescription": "Try another name or type.",
+      "emptyProjectDescription": "Artifacts from this project’s chats appear here.",
+      "emptyProjectTitle": "No artifacts in this project yet",
       "emptyTitle": "No artifacts found",
       "gridView": "Grid view",
       "listView": "List view",
       "loadMore": "Load more",
       "name": "Name",
       "openSourceChat": "Open source",
+      "projectFilter": "Project",
       "retry": "Try again",
       "search": "Search artifacts",
       "sortAscending": "Sort ascending",
@@ -1271,7 +1273,7 @@
     }
   },
   "browserSession": {
-    "addressPlaceholder": "Enter a URL",
+    "addressPlaceholder": "Enter an address or search",
     "authorizationRequired": "Cloud browser is not enabled for this chat",
     "blankPage": {
       "description": "{{assistantName}} opens pages here as it works. Enter a URL above to browse yourself.",
@@ -1794,14 +1796,11 @@
       "message": "Message",
       "modelForThisChat": "Model for this chat",
       "placeholder": "Ask me to automate workflows, manage tasks...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Web slides",
-        "openSettings": "Open settings",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Default presentation format saved.",
-        "saveFailed": "Could not save your default format. Try again.",
-        "saving": "Saving…",
-        "title": "Choose your default presentation format"
+      "presentationFormat": {
+        "html": "Web slides",
+        "htmlDescription": "Fast, flexible web slides.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "Native slides your team can edit and reuse."
       },
       "selectedModelUnavailable": "The selected model is not available. Configure it before sending.",
       "selectedModelUnavailableToast": "The selected model is not available",
@@ -2089,14 +2088,6 @@
           "description": "Turn a repeat task into a reusable skill",
           "name": "Build a workflow"
         }
-      },
-      "growth": {
-        "addInSlack": "Add {{assistantName}} in Slack",
-        "connect": "Connect",
-        "credits": "Credits",
-        "inSlack": "{{assistantName}} is in Slack",
-        "inviteMember": "Invite humans 🤝",
-        "otherChannels": "Telegram and phone"
       },
       "taglines": {
         "anonymous": {
@@ -2780,7 +2771,6 @@
       "unmuted": "Chat unmuted"
     },
     "voice": {
-      "checkingLimit": "Checking voice input limit",
       "cleanupFailed": "Text was added, but the saved recording could not be removed.",
       "confirmRecording": "Done",
       "createRecordingFailed": "Could not create the voice draft.",
@@ -5147,32 +5137,7 @@
     "searchCredentials": "Search credentials"
   },
   "remoteAccessGuide": {
-    "accessHelp": "Access applies to every connection on a device. Choose “{{always}}” for ongoing access. When access is “{{off}}”, you can approve a one-hour request in chat.",
-    "addDevice": "Add your device",
-    "addDeviceHelp": "In {{devices}}, choose “{{add}}” and give your device a name you’ll recognize in chat.",
-    "askInChat": "Ask Okou in chat",
-    "bannerTitle": "How to use remote access",
-    "chatHelp": "Set access on the device, then name it in your request. If Okou asks for access, choose “{{allow}}”.",
-    "chooseConnection": "Choose a connection",
-    "connectionHelp": "Open the device and choose “{{add}}”. Use SSH to run commands or VNC to control the screen.",
-    "connectionTypes": "Connection types",
-    "credentialHelp": "Enter your SSH or VNC login in the setup form. You can reuse it when adding a compatible connection. Edits to a saved login apply to every connection that uses it.",
-    "deviceAccess": "Device access",
-    "done": "Done",
-    "draftSaveFailed": "Your draft is open, but it couldn’t be saved.",
-    "example": "Check free disk space on {{device}}.",
-    "exampleDevice": "my computer",
-    "exampleLabel": "Try asking",
-    "intro": "Tell Okou what you want to connect. It can help you set up your device, its connections, and any private network or credentials you need.",
-    "networkHelp": "For a device behind Tailscale or Cloudflare Access, choose “{{add}}” in {{networks}}, then select the saved network in the connection settings. For a directly reachable host, choose “{{direct}}”.",
-    "openChatFailed": "Couldn’t open a new chat. Try again.",
-    "openInNewChat": "Open in new chat",
-    "quickStart": "Quick start",
-    "reference": "Reference",
-    "seeConnections": "See all connection types",
-    "setupPrompt": "Help me connect my work computer over SSH. It’s on a private network.",
-    "setupPromptLabel": "Ask for setup help",
-    "title": "Remote access guide"
+    "bannerTitle": "How to use remote access"
   },
   "remoteComputerSetup": {
     "addNetwork": "Set up Tailscale",
@@ -5922,16 +5887,6 @@
           "title": "Default model"
         },
         "description": "Choose defaults for new chats and how messages are sent.",
-        "presentationFormat": {
-          "html": "Web slides",
-          "htmlDescription": "Use Web slides unless you request another format.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Use PowerPoint unless you request another format.",
-          "saveFailed": "Could not save your default format. Try again.",
-          "title": "Default presentation format",
-          "unavailable": "Your presentation format preference is unavailable.",
-          "unsetDescription": "Choose a default for your presentations in this workspace."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {

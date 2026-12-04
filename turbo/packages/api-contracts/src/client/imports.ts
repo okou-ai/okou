@@ -212,6 +212,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "builtin-templates",
+    contracts: ["builtinTemplatesContract"],
+    bindings: [],
+  },
+  {
     module: "chat-connector-access",
     contracts: ["chatConnectorAccessContract"],
     bindings: [],
@@ -670,8 +675,6 @@ export const clientContractImportManifest = [
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
-      "cronVercelInstallationBackfillContract",
-      "vercelInstallationMigrationContract",
     ],
     bindings: [],
   },
@@ -1784,13 +1787,7 @@ export const clientContractImportManifest = [
   {
     module: "skill-import",
     contracts: ["skillImportSessionsContract", "skillImportSkillsContract"],
-    bindings: [
-      {
-        name: "SKILL_IMPORT_SESSION_TTL_SECONDS",
-        source: "contracts/skill-import-session",
-        imported: "SKILL_IMPORT_SESSION_TTL_SECONDS",
-      },
-    ],
+    bindings: [],
   },
   {
     module: "slack-channels",

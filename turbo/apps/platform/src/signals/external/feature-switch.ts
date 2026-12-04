@@ -1,92 +1,42 @@
 import { command, computed, state } from "ccstate";
-import type { BrowserClerk as Clerk } from "@clerk/shared/types";
-import {
-  getAllFeatureStates,
-  getEmailEnabledFeatureStates,
-  isFeatureSwitchAvailable,
-} from "@okouai/core/feature-switch";
 import { featureSwitchesContract } from "@okouai/api-contracts/client/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { authenticatedSessionKey$, clerk$ } from "../auth";
+import { clerk$ } from "../auth";
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
 import { invalidateUserModels$ } from "./user-models.ts";
 
-type FeatureSwitchClerk = Pick<Clerk, "organization" | "session" | "user">;
-
-interface FeatureSwitchIdentity {
-  readonly email: string | undefined;
-  readonly orgId: string;
-  readonly userId: string;
-}
-
-function readFeatureSwitchIdentity(
-  clerk: FeatureSwitchClerk,
-): FeatureSwitchIdentity | null {
-  const user = clerk.user;
-  const organization = clerk.organization;
-  const session = clerk.session;
-  if (!user || !organization || !session) {
-    return null;
+function buildFeatureStates(
+  enabled: readonly string[],
+): Record<FeatureSwitchKey, boolean> {
+  const enabledSet = new Set(enabled);
+  const states = {} as Record<FeatureSwitchKey, boolean>;
+  for (const key of Object.values(FeatureSwitchKey)) {
+    states[key] = enabledSet.has(key);
   }
-  return {
-    email: user.primaryEmailAddress?.emailAddress,
-    orgId: organization.id,
-    userId: user.id,
-  };
+  return states;
 }
 
-function applySwitches(
-  result: Record<FeatureSwitchKey, boolean>,
-  switches: Partial<Record<string, boolean>> | undefined,
-) {
-  if (switches) {
-    for (const key of Object.values(FeatureSwitchKey)) {
-      const value = switches[key];
-      if (value !== undefined) {
-        result[key] = Boolean(value);
-      }
-    }
-  }
-}
+const EMPTY_FEATURE_SWITCHES: Record<FeatureSwitchKey, boolean> = Object.freeze(
+  buildFeatureStates([]),
+);
 
 const internalReloadFeatureSwitches$ = state(0);
 
-export const availableFeatureSwitchKeys$ = computed(async (get) => {
-  get(authenticatedSessionKey$);
-  const identity = readFeatureSwitchIdentity(await get(clerk$));
-  return Object.values(FeatureSwitchKey).filter((key) => {
-    return isFeatureSwitchAvailable(key, identity ?? {});
-  });
-});
-
-/** The authoritative feature switches for the active workspace. */
+/** The server-evaluated feature switches for the active workspace. */
 export const featureSwitches$ = computed(async (get) => {
   get(internalReloadFeatureSwitches$);
   const createClient = get(apiClient$);
   const clerk = await get(clerk$);
-  const identity = readFeatureSwitchIdentity(clerk);
-  if (!identity) {
-    return getAllFeatureStates({});
+  if (!clerk.user || !clerk.organization || !clerk.session) {
+    return EMPTY_FEATURE_SWITCHES;
   }
 
   const client = createClient(featureSwitchesContract, {
     apiBase: "api",
   });
-  const result = await accept(client.get(), [200]);
-  const combined = getAllFeatureStates({
-    userId: identity.userId,
-    email: identity.email,
-    orgId: identity.orgId,
-  });
-  applySwitches(
-    combined,
-    result.body.effectiveSwitches ?? result.body.switches,
-  );
-  applySwitches(combined, getEmailEnabledFeatureStates(identity.email));
-  applySwitches(combined, result.body.switches);
-  // Reapply audience restrictions after both server and stored overrides.
-  return getAllFeatureStates({ ...identity, overrides: combined });
+  const result = await accept(client.enabled(), [200]);
+  return buildFeatureStates(result.body.enabled);
 });
 
 const reloadFeatureSwitch$ = command(

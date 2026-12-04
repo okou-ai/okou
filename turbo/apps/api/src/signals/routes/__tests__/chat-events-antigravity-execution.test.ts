@@ -1,5 +1,5 @@
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
-import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "@okouai/api-contracts/contracts/model-provider-firewalls";
+import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../../lib/model-provider-firewalls";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";

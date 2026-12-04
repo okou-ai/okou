@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.256.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.1...runner-rs-v0.256.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **runner:** discover antigravity skill bundles ([#54243](https://github.com/okou-ai/okou/issues/54243)) ([acd1a44](https://github.com/okou-ai/okou/commit/acd1a449520b21476c93d8dc7d994aaa314806ab))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.256.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.0...runner-rs-v0.256.1) (2026-12-04)
 
 ### Release Dependencies

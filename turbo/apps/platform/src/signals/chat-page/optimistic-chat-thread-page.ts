@@ -32,10 +32,6 @@ import {
 } from "../okou-page/chat-draft.ts";
 import { chatPageModelSelection$ } from "../okou-page/chat-page.ts";
 import {
-  rememberComposerTaskForThread$,
-  type ComposerTaskSelection,
-} from "../okou-page/composer-task-handoff.ts";
-import {
   isServiceTierAvailableForSelection,
   resolveDefaultModelSelection,
 } from "../okou-page/model-default-selection.ts";
@@ -93,8 +89,6 @@ interface SendNewThreadMessageRequest {
   editorDocument?: EditorDocumentSnapshot;
   computerUseHostId?: string | null;
   cloudBrowserEnabled?: boolean;
-  /** What the composer was set to make, for the thread this send creates. */
-  composerTask?: ComposerTaskSelection;
   routeSearchParams?: URLSearchParams;
   forward?: ChatForwardContext;
   /** Runs once the new thread is published, before its send is confirmed. */
@@ -768,9 +762,6 @@ const sendNewThreadMessage$ = command(
       },
       signal,
     );
-    if (request.composerTask) {
-      set(rememberComposerTaskForThread$, threadId, request.composerTask);
-    }
     request.onOptimisticSend?.(threadId);
     const clearDraftResult = set(
       clearSubmittedNewThreadDraft$,

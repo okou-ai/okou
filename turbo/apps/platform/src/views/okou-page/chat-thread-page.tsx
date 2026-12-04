@@ -23,7 +23,6 @@ import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { MessagePdfAction } from "./message-pdf-action.tsx";
 import { VisualizationPreferencesChip } from "./visualization-preferences-chip.tsx";
 import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { Field } from "@base-ui/react/field";
 import type {
@@ -54,6 +53,7 @@ import {
   zonedDateTimeFormat$,
 } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import {
   runUsagePopoverOpenRunId$,
@@ -108,6 +108,7 @@ import {
   Checkbox,
   Input,
   Skeleton,
+  ScrollArea,
   ScrollBar,
   Dialog,
   DialogContent,
@@ -3457,12 +3458,11 @@ function ChatThreadEventsPane({ thread }: { thread: ChatPanelSignals }) {
     <ScrollArea.Root className="flex-1 min-h-0 isolate">
       <ScrollArea.Viewport
         ref={scrollContainerOnRef}
-        data-slot="scroll-area-viewport"
         data-scroll-container
         tabIndex={-1}
         onScroll={handleScroll}
         className={cn(
-          "absolute inset-0 focus:outline-none",
+          "absolute inset-0 focus-visible:[-webkit-mask-image:none] focus-visible:mask-none",
           SCROLL_FADE_Y_END,
           standalonePwa && "overscroll-contain",
         )}
@@ -5055,6 +5055,7 @@ function AssistantRecoveryActions({
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
   const numberFormat = useGet(numberFormat$);
   const [retryLoadable, retry] = useLoadableSet(thread.retryAssistantError$);
   const [resetLoadable, resetAndRetry] = useLoadableSet(
@@ -5091,7 +5092,7 @@ function AssistantRecoveryActions({
           className={ERROR_CARD_ACTION_CLASS}
           disabled={actionsDisabled}
           onClick={() => {
-            detach(retry(pageSignal), Reason.DomCallback);
+            detach(retry(rootSignal), Reason.DomCallback);
           }}
         >
           <AssistantRecoveryActionSpinner loading={retrying} />
@@ -5112,7 +5113,7 @@ function AssistantRecoveryActions({
           className={ERROR_CARD_ACTION_CLASS}
           disabled={actionsDisabled}
           onClick={() => {
-            detach(resetAndRetry(pageSignal), Reason.DomCallback);
+            detach(resetAndRetry(rootSignal), Reason.DomCallback);
           }}
         >
           <AssistantRecoveryActionSpinner loading={resetting} />

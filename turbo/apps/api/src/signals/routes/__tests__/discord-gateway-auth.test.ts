@@ -1,10 +1,10 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
-  DISCORD_GATEWAY_AUTH_TEST_VECTORS,
   DISCORD_GATEWAY_SIGNATURE_HEADER,
   DISCORD_GATEWAY_TIMESTAMP_HEADER,
   discordGatewaySigningPayload,
 } from "@okouai/api-contracts/contracts/discord-gateway";
+import { DISCORD_GATEWAY_AUTH_TEST_VECTORS } from "@okouai/api-contracts/contracts/discord-gateway-test-vectors";
 
 import { createApp } from "../../../app-factory";
 import { testContext } from "../../../__tests__/test-context";

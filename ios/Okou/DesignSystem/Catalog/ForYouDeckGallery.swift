@@ -84,7 +84,7 @@
       let isItems = path == "/api/feed/items"
       let isSummary = path == "/api/feed/summary"
       let isModels = path == "/api/v2/models"
-      let isSwitches = path == "/api/feature-switches"
+      let isSwitches = path == "/api/feature-switches/enabled"
       switch (request.httpMethod ?? "GET", path) {
       case ("GET", _) where isItems && Self.isFailing:
         status = 503
@@ -104,7 +104,7 @@
       case ("GET", _) where isModels:
         body = Self.v2Models
       case ("GET", _) where isSwitches:
-        body = "{\"effectiveSwitches\":{}}"
+        body = "{\"enabled\":[]}"
       case ("POST", _) where path.hasSuffix("/suggestion/feedback"):
         if segments.count > 3 {
           Self.settled.withLock { _ = $0[host, default: []].insert(segments[3]) }

@@ -1,3 +1,7 @@
+import type {
+  BuiltinDocumentTemplateItem,
+  BuiltinWebsiteTemplateItem,
+} from "@okouai/api-contracts/contracts/builtin-templates";
 import { createDocumentTemplateSignals } from "./document-template-preview.ts";
 import { command, computed, state } from "ccstate";
 import { onRef } from "../utils.ts";
@@ -127,10 +131,10 @@ function createTemplatePreviewSignals(
   const templatePreviewOpen$ = computed((get) => {
     return get(open$);
   });
-  const websiteId$ = state<string | null>(null);
+  const websiteItem$ = state<BuiltinWebsiteTemplateItem | null>(null);
   const websiteLoaded$ = state(false);
-  const websiteTemplatePreviewId$ = computed((get) => {
-    return get(websiteId$);
+  const websiteTemplatePreviewItem$ = computed((get) => {
+    return get(websiteItem$);
   });
   const websiteTemplatePreviewLoaded$ = computed((get) => {
     return get(websiteLoaded$);
@@ -138,16 +142,18 @@ function createTemplatePreviewSignals(
   const markWebsiteTemplatePreviewLoaded$ = command(({ set }) => {
     set(websiteLoaded$, true);
   });
-  const openWebsiteTemplatePreview$ = command(({ set }, id: string) => {
-    set(websiteId$, id);
-    set(websiteLoaded$, false);
-  });
+  const openWebsiteTemplatePreview$ = command(
+    ({ set }, item: BuiltinWebsiteTemplateItem) => {
+      set(websiteItem$, item);
+      set(websiteLoaded$, false);
+    },
+  );
   const clearContent$ = command(({ set }) => {
     set(presentation.clearPresentationTemplatePreviews$);
     set(document.closeDocumentPreview$);
     set(closeCustomTemplate$);
     set(cancelDeleteCustomTemplate$);
-    set(websiteId$, null);
+    set(websiteItem$, null);
     set(websiteLoaded$, false);
   });
   const openTemplatePreview$ = command(({ set }, kind: TemplatePreviewKind) => {
@@ -192,7 +198,7 @@ function createTemplatePreviewSignals(
     setTemplatePreviewFinalFocus$: focus.setFinalFocus$,
     focusTemplatePreviewRef$,
     deleteCustomTemplate$,
-    websiteTemplatePreviewId$,
+    websiteTemplatePreviewItem$,
     websiteTemplatePreviewLoaded$,
     markWebsiteTemplatePreviewLoaded$,
     openWebsiteTemplatePreview$,
@@ -262,8 +268,12 @@ type TemplateRecommendationPreview =
       readonly selection: SelectTemplatePreview;
     }
   | {
-      readonly type: "website" | "document";
-      readonly templateId: string;
+      readonly type: "document";
+      readonly item: BuiltinDocumentTemplateItem;
+    }
+  | {
+      readonly type: "website";
+      readonly item: BuiltinWebsiteTemplateItem;
     }
   | {
       readonly type: "custom";
@@ -282,11 +292,11 @@ export function createTemplateRecommendationPreviewCommand(
         break;
       }
       case "document": {
-        set(template.openDocumentPreview$, preview.templateId);
+        set(template.openDocumentPreview$, preview.item);
         break;
       }
       case "website": {
-        set(template.openWebsiteTemplatePreview$, preview.templateId);
+        set(template.openWebsiteTemplatePreview$, preview.item);
         break;
       }
       case "custom": {

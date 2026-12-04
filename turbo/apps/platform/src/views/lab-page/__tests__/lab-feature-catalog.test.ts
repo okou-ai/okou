@@ -3,7 +3,6 @@ import { getButtonByName } from "../../artifacts-page/__tests__/artifact-catalog
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { onboardingStatusContract } from "@okouai/api-contracts/contracts/onboarding";
 import {
-  getAllFeatureStates,
   getFeatureSwitchMetadata,
   isFeatureSwitchAvailable,
 } from "@okouai/core/feature-switch";
@@ -11,6 +10,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { setupPage, click } from "../../../__tests__/page-helper.ts";
+import { buildMockLabItems } from "../../../mocks/handlers/api-feature-switches.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 
 const context = testContext();
@@ -80,7 +80,6 @@ test("lab-page-002 Each staff-visible feature has exactly one switch under its r
       return isFeatureSwitchAvailable(key, {
         orgId,
         userId: user.id,
-        email: user.email,
       });
     })
     .map((key) => {
@@ -109,10 +108,9 @@ test("lab-page-002 Each staff-visible feature has exactly one switch under its r
 test.each([[FeatureSwitchKey.MailBatchSend, "Beta"]] as const)(
   "Staff see %s enabled by default in %s",
   async (key, stage) => {
-    context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
+    context.mocks.api(featureSwitchesContract.lab, ({ respond }) => {
       return respond(200, {
-        switches: {},
-        effectiveSwitches: getAllFeatureStates({ userId: user.id, orgId }),
+        items: buildMockLabItems(),
       });
     });
     await visitLab(false, true);
@@ -144,8 +142,21 @@ test("lab-page-005 Filtering the Lab catalog preserves the All total and restore
 test("lab-page-006 Reset all restores the test OAuth connector's original off state", async () => {
   const featureKey = FeatureSwitchKey.TestOauthConnector;
   let overrides: Partial<Record<FeatureSwitchKey, boolean>> = {};
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
-    return respond(200, { switches: overrides, effectiveSwitches: overrides });
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: Object.entries(overrides)
+        .filter(([, value]) => {
+          return value;
+        })
+        .map(([key]) => {
+          return key;
+        }),
+    });
+  });
+  context.mocks.api(featureSwitchesContract.lab, ({ respond }) => {
+    return respond(200, {
+      items: buildMockLabItems(overrides),
+    });
   });
   context.mocks.api(featureSwitchesContract.update, ({ respond, body }) => {
     overrides = { ...overrides, ...body.switches };
@@ -181,25 +192,33 @@ test("Lab reads the embedded Banking preference before showing the service's lat
   bootstrap.type = "application/json";
   bootstrap.dataset.okouApiBootstrap = "";
   bootstrap.dataset.method = "GET";
-  bootstrap.dataset.path = encodeURIComponent("/api/feature-switches");
+  bootstrap.dataset.path = encodeURIComponent("/api/feature-switches/enabled");
   bootstrap.dataset.contentType = "application/json";
   bootstrap.textContent = JSON.stringify({
-    switches: { [banking]: true },
-    effectiveSwitches: { [banking]: true },
+    enabled: [FeatureSwitchKey.Lab, banking],
   });
   document.head.append(bootstrap);
   let network = false;
+  let labBanking = true;
   const confirmed = new Map<string | null, boolean>();
   mockedClerk.sessionGetToken.mockResolvedValue("lab-reader");
-  context.mocks.api(featureSwitchesContract.get, ({ request, respond }) => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ request, respond }) => {
     confirmed.set(request.headers.get("Authorization"), network);
     return respond(200, {
-      switches: { [banking]: network },
-      effectiveSwitches: { [banking]: network },
+      enabled: network ? [FeatureSwitchKey.Lab, banking] : [],
+    });
+  });
+  context.mocks.api(featureSwitchesContract.lab, ({ respond }) => {
+    return respond(200, {
+      items: buildMockLabItems({
+        [FeatureSwitchKey.Lab]: true,
+        [banking]: labBanking,
+      }),
     });
   });
   context.mocks.api(featureSwitchesContract.update, ({ body, respond }) => {
     network = Boolean(body.switches[banking]);
+    labBanking = network;
     return respond(200, {
       switches: { [banking]: network },
       effectiveSwitches: { [banking]: network },
@@ -207,10 +226,17 @@ test("Lab reads the embedded Banking preference before showing the service's lat
   });
   context.mocks.api(featureSwitchesContract.delete, ({ respond }) => {
     network = true;
+    labBanking = true;
     return respond(200, { deleted: true });
   });
   try {
     await visitLab(false, true);
+    const accountTrigger = getButtonByName(user.fullName);
+    click(accountTrigger);
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("Lab")).toBeInTheDocument();
+    expect(confirmed.size).toBe(0);
+    click(accountTrigger);
     const toggle = () => {
       return screen.getByRole("switch", { name: FeatureSwitchKey.Banking });
     };

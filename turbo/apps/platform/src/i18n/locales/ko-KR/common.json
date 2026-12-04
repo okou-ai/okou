@@ -572,7 +572,6 @@
     "favorites": {
       "add": "즐겨찾기에 추가",
       "added": "즐겨찾기에 추가되었습니다",
-      "collections": "아티팩트 컬렉션",
       "continueBrowsing": "즐겨찾기를 계속 둘러보려면 더 불러오세요.",
       "emptyDescription": "각 아티팩트의 추가 작업 메뉴에서 즐겨찾기에 추가하면 여기에 표시됩니다.",
       "emptyTitle": "아직 즐겨찾기가 없습니다",
@@ -581,8 +580,7 @@
       "removed": "즐겨찾기에서 제거되었습니다",
       "title": "즐겨찾기",
       "unavailable": "사용할 수 없는 아티팩트",
-      "view": "즐겨찾기 보기",
-      "yourArtifacts": "내 아티팩트"
+      "view": "즐겨찾기 보기"
     },
     "fileBadges": {
       "artwork": "ART",
@@ -643,6 +641,7 @@
     },
     "library": {
       "addToChat": "채팅에 추가",
+      "allArtifacts": "모든 결과물",
       "categories": {
         "all": "전체",
         "audio": "오디오",
@@ -658,12 +657,15 @@
       "clearSearch": "검색 지우기",
       "created": "생성일",
       "emptyDescription": "다른 이름이나 유형으로 검색해 보세요.",
+      "emptyProjectDescription": "이 프로젝트의 대화에서 만든 결과물이 여기에 표시됩니다.",
+      "emptyProjectTitle": "이 프로젝트에 아직 결과물이 없어요",
       "emptyTitle": "아티팩트를 찾을 수 없습니다",
       "gridView": "그리드 보기",
       "listView": "목록 보기",
       "loadMore": "더 불러오기",
       "name": "이름",
       "openSourceChat": "원본 열기",
+      "projectFilter": "프로젝트",
       "retry": "다시 시도",
       "search": "아티팩트 검색",
       "sortAscending": "오름차순 정렬",
@@ -1267,7 +1269,7 @@
     }
   },
   "browserSession": {
-    "addressPlaceholder": "URL 입력",
+    "addressPlaceholder": "주소 또는 검색어 입력",
     "authorizationRequired": "이 채팅에서는 클라우드 브라우저가 활성화되지 않았습니다",
     "blankPage": {
       "description": "{{assistantName}}이(가) 작업하는 동안 여기에서 페이지를 엽니다. 위에 URL을 입력해 직접 둘러볼 수도 있습니다.",
@@ -1788,14 +1790,11 @@
       "message": "메시지",
       "modelForThisChat": "이 채팅의 모델",
       "placeholder": "워크플로 자동화, 작업 관리 등을 요청하세요...",
-      "presentationFormatSetup": {
-        "htmlLabel": "웹 슬라이드",
-        "openSettings": "설정 열기",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "기본 프레젠테이션 형식이 저장되었습니다.",
-        "saveFailed": "기본 형식을 저장하지 못했습니다. 다시 시도하세요.",
-        "saving": "저장 중…",
-        "title": "기본 프레젠테이션 형식을 선택하세요"
+      "presentationFormat": {
+        "html": "웹 슬라이드",
+        "htmlDescription": "빠르고 유연한 웹 슬라이드 제작.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "팀에서 편집하고 재사용하기 쉬운 PowerPoint 슬라이드입니다."
       },
       "selectedModelUnavailable": "선택한 모델을 사용할 수 없습니다. 전송 전에 구성하세요.",
       "selectedModelUnavailableToast": "선택한 모델을 사용할 수 없습니다",
@@ -2080,14 +2079,6 @@
           "description": "반복 작업을 재사용 가능한 스킬로 만들기",
           "name": "워크플로 만들기"
         }
-      },
-      "growth": {
-        "addInSlack": "Slack에 {{assistantName}} 추가",
-        "connect": "연결",
-        "credits": "크레딧",
-        "inSlack": "{{assistantName}}이(가) Slack에 있습니다",
-        "inviteMember": "사람 초대 🤝",
-        "otherChannels": "Telegram, 전화"
       },
       "taglines": {
         "anonymous": {
@@ -2761,7 +2752,6 @@
       "unmuted": "채팅 알림을 켰습니다"
     },
     "voice": {
-      "checkingLimit": "음성 입력 제한 확인 중",
       "cleanupFailed": "텍스트가 추가되었지만 저장된 녹음을 삭제하지 못했습니다.",
       "confirmRecording": "완료",
       "createRecordingFailed": "음성 초안을 만들 수 없습니다.",
@@ -5122,32 +5112,7 @@
     "searchCredentials": "자격 증명 검색"
   },
   "remoteAccessGuide": {
-    "accessHelp": "접근 설정은 기기의 모든 연결에 적용됩니다. 계속 허용하려면 ‘{{always}}’을(를) 선택하세요. ‘{{off}}’ 상태에서는 채팅에서 한 시간 동안 접근을 허용할 수 있습니다.",
-    "addDevice": "기기 추가하기",
-    "addDeviceHelp": "‘{{devices}}’에서 ‘{{add}}’을(를) 선택하고 채팅에서 알아보기 쉬운 이름을 지정하세요.",
-    "askInChat": "채팅에서 Okou에게 요청하기",
-    "bannerTitle": "원격 액세스 사용 방법",
-    "chatHelp": "기기 접근 권한을 설정한 뒤 요청에 기기 이름을 포함하세요. Okou가 접근 권한을 요청하면 ‘{{allow}}’을(를) 선택하세요.",
-    "chooseConnection": "연결 방법 선택하기",
-    "connectionHelp": "기기를 열고 ‘{{add}}’을(를) 선택하세요. 명령을 실행하려면 SSH를, 화면을 제어하려면 VNC를 사용하세요.",
-    "connectionTypes": "연결 유형",
-    "credentialHelp": "설정 양식에 SSH 또는 VNC 로그인 정보를 입력하세요. 호환되는 연결을 추가할 때 다시 사용할 수 있습니다. 저장한 정보를 수정하면 해당 정보를 사용하는 모든 연결에 적용됩니다.",
-    "deviceAccess": "기기 접근 권한",
-    "done": "완료",
-    "draftSaveFailed": "초안이 열렸지만 저장하지 못했어요.",
-    "example": "{{device}}의 디스크 여유 공간을 확인해 줘.",
-    "exampleDevice": "내 컴퓨터",
-    "exampleLabel": "이렇게 물어보세요",
-    "intro": "무엇을 연결하려는지 Okou에게 알려 주세요. 기기와 연결은 물론 필요한 사설 네트워크와 자격 증명 설정도 도와드려요.",
-    "networkHelp": "Tailscale 또는 Cloudflare Access를 통해 연결하려면 ‘{{networks}}’에서 ‘{{add}}’을(를) 선택한 뒤 연결 설정에서 저장한 네트워크를 선택하세요. 직접 접근할 수 있는 호스트는 ‘{{direct}}’을(를) 선택하세요.",
-    "openChatFailed": "새 채팅을 열 수 없어요. 다시 시도해 주세요.",
-    "openInNewChat": "새 채팅에서 열기",
-    "quickStart": "빠른 시작",
-    "reference": "참고 자료",
-    "seeConnections": "모든 연결 유형 보기",
-    "setupPrompt": "사설 네트워크에 있는 회사 컴퓨터에 SSH로 연결할 수 있게 도와줘.",
-    "setupPromptLabel": "설정 도움 요청하기",
-    "title": "원격 액세스 가이드"
+    "bannerTitle": "원격 액세스 사용 방법"
   },
   "remoteComputerSetup": {
     "addNetwork": "Tailscale 설정",
@@ -5896,16 +5861,6 @@
           "title": "기본 모델"
         },
         "description": "새 채팅의 기본값과 메시지 전송 방식을 선택하세요.",
-        "presentationFormat": {
-          "html": "웹 슬라이드",
-          "htmlDescription": "다른 형식을 요청하지 않으면 웹 슬라이드를 사용합니다.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "다른 형식을 요청하지 않으면 PowerPoint를 사용합니다.",
-          "saveFailed": "기본 형식을 저장하지 못했습니다. 다시 시도하세요.",
-          "title": "기본 프레젠테이션 형식",
-          "unavailable": "프레젠테이션 형식 설정을 불러올 수 없습니다.",
-          "unsetDescription": "이 워크스페이스에서 내 프레젠테이션에 사용할 기본 형식을 선택하세요."
-        },
         "sectionTitle": "채팅"
       },
       "debug": {

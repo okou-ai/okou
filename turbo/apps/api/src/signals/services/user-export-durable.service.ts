@@ -34,7 +34,7 @@ import {
   userExportParts,
 } from "@okouai/db/schema/user-export-entry";
 import { sendEmail$ } from "./email-common.service";
-import { PRESIGNED_URL_TTL_SECONDS } from "@okouai/api-contracts/contracts/presigned-urls";
+import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";

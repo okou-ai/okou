@@ -176,6 +176,25 @@ export {
   type V2ModelTier,
 } from "./models";
 export {
+  BUILTIN_DOCUMENT_TEMPLATE_CATEGORIES,
+  builtinDocumentTemplateCategorySchema,
+  builtinDocumentTemplateItemSchema,
+  builtinIllustrationTemplateItemSchema,
+  builtinPresentationTemplateItemSchema,
+  builtinTemplatesContract,
+  builtinTemplatesResponseSchema,
+  builtinWebsiteTemplateItemSchema,
+  builtinWorkflowTemplateItemSchema,
+  type BuiltinDocumentTemplateCategory,
+  type BuiltinDocumentTemplateItem,
+  type BuiltinIllustrationTemplateItem,
+  type BuiltinPresentationTemplateItem,
+  type BuiltinTemplatesContract,
+  type BuiltinTemplatesResponse,
+  type BuiltinWebsiteTemplateItem,
+  type BuiltinWorkflowTemplateItem,
+} from "./builtin-templates";
+export {
   runModelsMainContract,
   type RunModelsMainContract,
 } from "./run-models";
@@ -372,21 +391,13 @@ export {
   availableRunModelsResponseSchema,
   runModelIdSchema,
   modelProviderCredentialScopeSchema,
-  MODEL_PROVIDER_TYPES,
+  MODEL_PROVIDER_LABELS,
+  getModelProviderPresentationLabel,
   getFrameworkForType,
-  getSecretNameForType,
-  getModelProviderEnvBindings,
-  // Provider compatibility
-  normalizeRunModelId,
   isBuiltInModelProviderType,
-  // Multi-auth provider support
-  hasAuthMethods,
-  getSecretsForAuthMethod,
-  getSecretNamesForAuthMethod,
   type ModelProviderType,
   type BuiltInModelProviderType,
   type ModelProviderFramework,
-  type ModelProviderEnvBindings,
   type ModelProviderResponse,
   type ModelProviderListResponse,
   type UpsertModelProviderRequest,
@@ -394,9 +405,6 @@ export {
   type AvailableRunModel,
   type AvailableRunModelsResponse,
   type ModelProviderCredentialScope,
-  // Firewall gateway for model providers
-  MODEL_PROVIDER_FIREWALL_CONFIGS,
-  getModelProviderFirewall,
 } from "./model-providers";
 export {
   artifactCatalogContract,
@@ -689,9 +697,17 @@ export {
   type UserLocale,
 } from "./user-preferences";
 export {
+  enabledFeatureSwitchesResponseSchema,
   featureSwitchesResponseSchema,
+  featureSwitchRolloutStageSchema,
+  labFeatureSwitchItemSchema,
+  labFeatureSwitchesResponseSchema,
   updateFeatureSwitchesRequestSchema,
+  type EnabledFeatureSwitchesResponse,
   type FeatureSwitchesResponse,
+  type FeatureSwitchRolloutStageContract,
+  type LabFeatureSwitchItem,
+  type LabFeatureSwitchesResponse,
   type UpdateFeatureSwitchesRequest,
 } from "./feature-switches";
 export {
@@ -1402,7 +1418,6 @@ export {
   DISCORD_GATEWAY_TIMESTAMP_HEADER,
   DISCORD_GATEWAY_SIGNATURE_HEADER,
   DISCORD_GATEWAY_MAX_CLOCK_SKEW_SECONDS,
-  DISCORD_GATEWAY_AUTH_TEST_VECTORS,
   discordGatewayEnvelopeSchema,
   discordGatewayHeadersSchema,
   discordGatewayReceiptSchema,

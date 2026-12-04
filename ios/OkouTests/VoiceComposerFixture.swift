@@ -126,10 +126,10 @@ final class VoiceComposerFixture: Sendable {
         }
         let data = try JSONEncoder().encode(state.value.withLock { $0.remote })
         return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
-      case "/api/feature-switches":
+      case "/api/feature-switches/enabled":
         let enabled = state.value.withLock { $0.recordAsMessage }
         return try ChatHTTPResponse(json: [
-          "effectiveSwitches": ["composerVoiceMessages": enabled]
+          "enabled": enabled ? ["composerVoiceMessages"] : []
         ])
       case "/api/uploads/prepare/private":
         let url = try XCTUnwrap(

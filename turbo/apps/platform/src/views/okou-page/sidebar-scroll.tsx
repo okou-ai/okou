@@ -1,6 +1,5 @@
 import type { CSSProperties, ReactNode, UIEvent } from "react";
-import { ScrollArea } from "@base-ui/react/scroll-area";
-import { cn, ScrollBar } from "@okouai/ui";
+import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
 import { useSet } from "ccstate-react";
 import type { SidebarChatThreadScrollSignals } from "../../signals/chat-page/sidebar-chat-thread-scroll.ts";
 
@@ -43,11 +42,7 @@ export function OverlayScrollArea({
     <ScrollArea.Root className={className}>
       <ScrollArea.Viewport
         ref={setViewportRef}
-        data-slot="scroll-area-viewport"
-        className={cn(
-          "h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          viewportClassName,
-        )}
+        className={cn("h-full", viewportClassName)}
         style={style}
         onScroll={handleScroll}
         tabIndex={tabIndex ?? -1}

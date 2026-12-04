@@ -25,10 +25,8 @@ import { builtinConnectorAutomaticContract } from "@okouai/api-contracts/contrac
 import type { CreateCustomConnectorBody } from "@okouai/api-contracts/contracts/custom-connectors";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
-import {
-  getModelProviderFirewall,
-  type ModelProviderType,
-} from "@okouai/api-contracts/contracts/model-providers";
+import type { ModelProviderType } from "@okouai/api-contracts/contracts/model-providers";
+import { getModelProviderFirewall } from "../../../lib/model-provider-firewalls";
 import {
   AVAILABLE_PAID_TOOL_IDS,
   DISABLED_PAID_TOOLS_ENV_VAR,

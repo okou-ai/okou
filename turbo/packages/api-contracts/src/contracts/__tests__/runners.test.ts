@@ -333,7 +333,7 @@ describe("prepared Seed Skill bundle contract", () => {
   it.each(["x", "workflow-setup", "x".repeat(64)])(
     "preserves captured Skill %s for all supported roots",
     (skillName) => {
-      for (const root of [".claude", ".codex", ".pi/agent"]) {
+      for (const root of [".claude", ".codex", ".pi/agent", ".gemini"]) {
         const bundle = {
           sha256: "a".repeat(64),
           archiveBytes: 200,

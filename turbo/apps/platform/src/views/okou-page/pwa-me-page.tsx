@@ -34,7 +34,6 @@ import { assistantName$ } from "../../signals/branding.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { handleAccountAction$ } from "../../signals/okou-page/nav.ts";
 import { pwaMeSubscriptionUsageRows$ } from "../../signals/okou-page/pwa-me-page.ts";
-import { slackOrgScopeMismatch$ } from "../../signals/okou-page/slack.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { UserAvatar } from "../components/avatar.tsx";
 import { Link } from "../router/link.tsx";
@@ -88,13 +87,11 @@ function MeLink({
   children,
   pathname,
   target,
-  trailing,
 }: {
   readonly icon: LucideIcon;
   readonly children: ReactNode;
   readonly pathname: "/workflows" | "/works" | "/export";
   readonly target?: "_blank";
-  readonly trailing?: ReactNode;
 }) {
   return (
     <Link
@@ -109,7 +106,6 @@ function MeLink({
     >
       <Icon aria-hidden />
       <span className="min-w-0 flex-1 truncate text-left">{children}</span>
-      {trailing}
       <ChevronRight aria-hidden className="text-muted-foreground" />
     </Link>
   );
@@ -215,7 +211,6 @@ function MeNavigation({
   const assistantName = useGet(assistantName$);
 
   const subscriptionEntry = useSubscriptionLinkingEntry();
-  const slackScopeMismatch = useLastResolved(slackOrgScopeMismatch$) ?? false;
 
   return (
     <div className={surfaceVariants({ className: "flex flex-col gap-1 p-1" })}>
@@ -239,18 +234,7 @@ function MeNavigation({
           return $.appShell.sidebar.navigation.workflows;
         })}
       </MeLink>
-      <MeLink
-        icon={LayoutGrid}
-        pathname={ROUTES.works}
-        trailing={
-          slackScopeMismatch && (
-            <span
-              data-testid="slack-scope-mismatch-indicator"
-              className="size-2 shrink-0 rounded-full bg-red-500"
-            />
-          )
-        }
-      >
+      <MeLink icon={LayoutGrid} pathname={ROUTES.works}>
         {t(
           ($) => {
             return $.appShell.sidebar.navigation.works;
