@@ -127,6 +127,10 @@ function response(): AvailableRunModelsResponse {
   };
 }
 
+export function getMockAvailableRunModelsResponse(): AvailableRunModelsResponse {
+  return response();
+}
+
 export const apiAvailableRunModelsHandlers = [
   mockApi(runModelsMainContract.list, ({ respond }) =>
     respond(200, response()),

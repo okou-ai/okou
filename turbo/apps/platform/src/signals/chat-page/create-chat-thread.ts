@@ -100,8 +100,7 @@ import {
 import { createPlainMarkdownTree } from "../../lib/markdown/plain-markdown.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { modelCatalog$ } from "../external/model-catalog.ts";
-import { availableRunModels$ } from "../external/run-models.ts";
+import { findUserModel, userModels$ } from "../external/user-models.ts";
 import {
   createImageLoadRegistry,
   embedImageLoadSignals,
@@ -429,33 +428,25 @@ function createModelSelection(
   });
 
   /**
-   * The selection the composer shows and sends. A pin of a retired model runs
-   * as its catalog replacement; a pin without an offered route runs as Auto
-   * (null).
+   * The selection the composer shows and sends. A pin without an offered route
+   * runs as Auto (null).
    */
   const effectiveSelectedModel$ = computed(
     async (get): Promise<string | null> => {
-      const [models, catalog] = await Promise.all([
-        get(availableRunModels$),
-        get(modelCatalog$),
-      ]);
+      const models = await get(userModels$);
       const storedModel = get(selectedModel$);
       if (storedModel === null || isAutoSelectedModel(storedModel)) {
         return null;
       }
-      const resolvedModel = catalog.resolve(storedModel);
-      return resolvedModel !== undefined &&
-        models.models.some((runModel) => {
-          return runModel.model === resolvedModel;
-        })
-        ? resolvedModel
+      return findUserModel(models, storedModel) !== undefined
+        ? storedModel
         : null;
     },
   );
 
   const codexServiceTier$ = computed(async (get) => {
     const [models, selectedModel] = await Promise.all([
-      get(availableRunModels$),
+      get(userModels$),
       get(effectiveSelectedModel$),
     ]);
     const tier = get(threadMeta$)?.serviceTier;

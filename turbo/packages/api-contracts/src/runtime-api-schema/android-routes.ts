@@ -1,6 +1,9 @@
 import { kotlinRouteBindings } from "../kotlin-bindings/bindings";
 import { androidUpgradeRequiredSchema } from "../contracts/android-client-compatibility";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
+import { modelCatalogContract } from "../contracts/model-catalog";
+import { runModelsMainContract } from "../contracts/run-models";
+import { userModelPreferenceContract } from "../contracts/user-model-preference";
 import type { RuntimeApiRouteBinding } from "./routes";
 
 // Installed Android builds retain these contracts after current bindings retire.
@@ -27,9 +30,26 @@ const retiredConnectorBindings = [
   },
 ] as const;
 
+// Installed Android builds retain these model contracts until they move to GET /api/v2/models.
+const retiredModelBindings = [
+  {
+    name: "recoveryCatalog",
+    route: modelCatalogContract.get,
+  },
+  {
+    name: "recoveryModels",
+    route: runModelsMainContract.list,
+  },
+  {
+    name: "defaultModelPreference",
+    route: userModelPreferenceContract.get,
+  },
+] as const;
+
 export const androidRouteBindings: readonly RuntimeApiRouteBinding[] = [
   ...kotlinRouteBindings,
   ...retiredConnectorBindings,
+  ...retiredModelBindings,
 ].map(({ name, route, ...rest }) => {
   const authenticated = "authenticated" in rest ? rest.authenticated : true;
   return {

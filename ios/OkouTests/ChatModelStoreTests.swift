@@ -29,7 +29,7 @@ final class ChatModelCommandTests: XCTestCase {
     let gate = ModelResponseGate()
     let began = expectation(description: "Old model read")
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/model-catalog" {
+      if request.url?.path == "/api/v2/models" {
         began.fulfill()
         await gate.wait()
       }
@@ -61,7 +61,7 @@ final class ChatModelCommandTests: XCTestCase {
       if path == "/api/me/3rd-party-subscriptions" { quotaReads.withLock { $0 += 1 } }
       var response = try XCTUnwrap(ModelHTTPFixtures.response(path))
       if changed.withLock({ $0 })
-        && (path.hasSuffix("metadata") || path == "/api/user-model-preference")
+        && (path.hasSuffix("metadata") || path == "/api/v2/models")
       {
         response.body = response.body.replacingOccurrences(
           of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
@@ -137,7 +137,7 @@ final class ChatModelCommandTests: XCTestCase {
         default:
           var response = try XCTUnwrap(
             ModelHTTPFixtures.response(path), "Unhandled request: \(path)")
-          if path == "/api/user-model-preference", changed.withLock({ $0 }) {
+          if path == "/api/v2/models", changed.withLock({ $0 }) {
             response.body = response.body.replacingOccurrences(
               of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"\(nextDefault)\"")
           }
@@ -479,7 +479,7 @@ final class ChatModelPreferenceTests: XCTestCase {
     let changed = Mutex(false)
     let fixture = ChatHTTPFixture { request in
       var response = try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
-      if request.url?.path == "/api/user-model-preference", changed.withLock({ $0 }) {
+      if request.url?.path == "/api/v2/models", changed.withLock({ $0 }) {
         response.body = response.body.replacingOccurrences(
           of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
       }
@@ -549,10 +549,12 @@ final class ChatModelPreferenceTests: XCTestCase {
         return ChatHTTPResponse(body: preference)
       }
       reads.withLock { $0[request.url!.path, default: 0] += 1 }
-      if request.url?.path == "/api/user-model-preference",
+      if request.url?.path == "/api/v2/models",
         let saved = savedPreference.withLock({ $0 })
       {
-        return ChatHTTPResponse(body: saved)
+        return ChatHTTPResponse(
+          body: ModelHTTPFixtures.userModels.replacingOccurrences(
+            of: ModelHTTPFixtures.preference, with: saved))
       }
       return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
     }
@@ -590,10 +592,10 @@ final class ChatModelPreferenceTests: XCTestCase {
   func testPlanRestrictionsAndMissingRoutesStayVisibleButCannotSend() async throws {
     let fixture = ChatHTTPFixture { request in
       var response = try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
-      if request.url?.path == "/api/run-models" {
+      if request.url?.path == "/api/v2/models" {
         response.body = response.body.replacingOccurrences(
-          of: "\"availability\":\"available\",\"providerType\":\"codex-oauth-token\"",
-          with: "\"availability\":\"plan_restricted\",\"providerType\":\"codex-oauth-token\"")
+          of: "\"provider\":\"codex\"",
+          with: "\"provider\":\"codex\",\"availability\":\"plan_restricted\"")
       }
       return response
     }
@@ -611,7 +613,7 @@ final class ChatModelPreferenceTests: XCTestCase {
       let configuration = try XCTUnwrap(resource.configuration)
       let row = try XCTUnwrap(configuration.row(for: picker.selection))
       XCTAssertEqual(row.selectedModel, "codex-model")
-      XCTAssertEqual(row.memberEffective.availability, "plan_restricted")
+      XCTAssertEqual(row.effectiveAvailability, "plan_restricted")
       XCTAssertFalse(row.isConfigurable)
       XCTAssertFalse(picker.canSend)
       XCTAssertTrue(configuration.efforts(for: picker.selection).isEmpty)

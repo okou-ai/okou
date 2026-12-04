@@ -8,16 +8,7 @@ import XCTest
 
 @MainActor
 final class ChatModelConfigurationTests: XCTestCase {
-  func testHistoricalCatalogNamesDoNotRequireExecutionOrSubscriptionReads() async throws {
-    let fixture = ChatHTTPFixture { request in
-      XCTAssertEqual(request.url?.path, "/api/model-catalog")
-      return modelCatalogResponse()
-    }
-    let catalog = try await ChatModelService(client: fixture.client).catalog()
-    XCTAssertEqual(catalog.name("claude-opus-4-8"), "Claude Opus 4.8")
-  }
-
-  func testCatalogRouteNarrowsPreferredEffortWithoutDestroyingIt() async throws {
+  func testServerNarrowedEffortsPreserveSavedPreferenceWithoutDestroyingIt() async throws {
     let fixture = ChatHTTPFixture { request in
       try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
     }
@@ -29,23 +20,23 @@ final class ChatModelConfigurationTests: XCTestCase {
       configuration.efforts(for: selection), ["low", "medium", "high", "xhigh", "max"])
     XCTAssertEqual(configuration.effectiveEffort(for: selection), "medium")
     XCTAssertNil(configuration.requestedEffort(for: selection))
-    XCTAssertEqual(configuration.catalog.fastMultiplier(selection.model), 3.75)
+    XCTAssertEqual(configuration.fastMultiplier(selection.model), 3.75)
     var claude = selection
     claude.model = "claude-model"
     XCTAssertEqual(configuration.efforts(for: claude), ["low", "medium", "high", "extra", "max"])
     XCTAssertEqual(configuration.effectiveEffort(for: claude), "extra")
     XCTAssertFalse(configuration.canUseFast(claude))
     XCTAssertEqual(
-      configuration.resolved(ChatModelSelection(model: "retired")).model, "codex-model")
-    XCTAssertEqual(
       configuration.resolved(ChatModelSelection(model: "unavailable")).model, "unavailable")
   }
 
-  func testNativeExecutionAndSubscriptionCapabilitiesBothConstrainEffort() async throws {
+  func testServerAdvertisedUltraEffortRestoresSavedPreference() async throws {
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/feature-switches/enabled" {
+      if request.url?.path == "/api/v2/models" {
         return ChatHTTPResponse(
-          body: #"{"enabled":["subscriptionLinkingEntry","_codexExecution"]}"#)
+          body: ModelHTTPFixtures.userModels.replacingOccurrences(
+            of: "\"efforts\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"]",
+            with: "\"efforts\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\",\"ultra\"]"))
       }
       return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
     }
@@ -54,18 +45,12 @@ final class ChatModelConfigurationTests: XCTestCase {
     XCTAssertEqual(configuration.requestedEffort(for: configuration.defaultSelection), "ultra")
   }
 
-  func testMissingExecutionMetadataLoadsNormallyAndAutoWritesExplicitNull() async throws {
+  func testAutoSelectionWritesExplicitNull() async throws {
     let requests = Mutex<[URLRequest]>([])
     let fixture = ChatHTTPFixture { request in
       requests.withLock { $0.append(request) }
       if request.httpMethod == "POST" { return ChatHTTPResponse(status: 204, body: "") }
-      var response = try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
-      if request.url?.path == "/api/model-catalog" {
-        response.body = response.body.replacingOccurrences(
-          of: ",\"piRuntimeCapable\":true", with: ""
-        ).replacingOccurrences(of: ",\"piRuntimeCapable\":false", with: "")
-      }
-      return response
+      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
     }
     let service = ChatModelService(client: fixture.client)
     let configuration = try await service.load()

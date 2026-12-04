@@ -138,13 +138,14 @@ describe("okou chat get command", () => {
     expect(output).not.toContain("effort");
   });
 
-  it("shows a retired stored selection as the model it resolves to", async () => {
+  it("displays an unlisted stored model id with its saved effort", async () => {
     server.use(
       http.get(GET_URL, () => {
         return HttpResponse.json({
           id: THREAD_ID,
           title: "Legacy thread",
           selectedModel: "claude-opus-4-8",
+          modelSettings: { "claude-opus-4-8": { effort: "medium" } },
         });
       }),
     );
@@ -152,9 +153,7 @@ describe("okou chat get command", () => {
     await chatCommand.parseAsync(["node", "cli", "get"]);
 
     const output = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(output).toContain(
-      "Model:  Claude Opus 5.5 (claude-opus-5-5) · effort medium",
-    );
+    expect(output).toContain("Model:  claude-opus-4-8 · effort medium");
   });
 
   it("loads another chat thread passed with --thread-id", async () => {

@@ -40,7 +40,7 @@ internal fun newRecovery(data: FailureRecoveryData, reset: Boolean): ComposerRec
     val fast =
         selected.priority &&
             selected.model?.let { model ->
-                model == "auto" || data.catalog?.models?.any { it.model == model } == true
+                model == "auto" || data.models?.any { it.id == model } == true
             } == true
     val parts =
         buildList<SendRequestVariant1UserMessagePartsItem> {

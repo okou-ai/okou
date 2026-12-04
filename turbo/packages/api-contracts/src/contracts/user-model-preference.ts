@@ -55,6 +55,7 @@ export const imageModelPreferenceSchema = object({
 export type ImageModelPreference = zInfer<typeof imageModelPreferenceSchema>;
 
 export const userModelPreferenceContract = c.router({
+  /** @deprecated Read preferences from `modelsV2Contract.list` (`GET /api/v2/models`). Retained for legacy installed native apps. */
   get: {
     method: "GET",
     path: "/api/user-model-preference",

@@ -1,69 +1,45 @@
-import type { AvailableRunModelsResponse } from "@okouai/api-contracts/contracts/model-providers";
+import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import chalk from "chalk";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { server } from "../../../mocks/server";
 import { modelCommand } from "../index";
 
-const available: AvailableRunModelsResponse = {
-  models: [
-    {
-      model: null,
-      modelLabel: "Auto",
-      modelProviderId: null,
-      memberEffective: {
-        providerType: "built-in",
-        runtimeProviderType: "openrouter-codex",
-        credentialScope: "org",
-        availability: "available",
-        accountSelection: "not_applicable",
-      },
-    },
-    {
-      model: "gpt-6-sol",
-      modelLabel: "GPT 6 Sol",
-      modelProviderId: "00000000-0000-4000-8000-000000000102",
-      memberEffective: {
-        providerType: "codex-oauth-token",
-        runtimeProviderType: "codex-oauth-token",
-        credentialScope: "member",
-        availability: "available",
-        accountSelection: "capture_required",
-      },
-      subscriptionOptions: {
-        efforts: ["medium", "high"],
-        serviceTier: "priority",
-      },
-    },
-    {
-      model: "gpt-6-sol-mini",
-      modelLabel: "GPT 6 Sol Mini",
-      modelProviderId: "00000000-0000-4000-8000-000000000102",
-      memberEffective: {
-        providerType: "codex-oauth-token",
-        runtimeProviderType: "codex-oauth-token",
-        credentialScope: "member",
-        availability: "available",
-        accountSelection: "capture_required",
-      },
-      subscriptionOptions: {
-        efforts: ["medium", "high"],
-        serviceTier: "priority",
-      },
-    },
-    {
-      model: "claude-sonnet-5",
-      modelLabel: "Claude Sonnet 5",
-      modelProviderId: "00000000-0000-4000-8000-000000000103",
-      memberEffective: {
-        providerType: "claude-code-oauth-token",
-        runtimeProviderType: "claude-code-oauth-token",
-        credentialScope: "member",
-        availability: "available",
-        accountSelection: "capture_required",
-      },
-    },
-  ],
+const baseModels: V2ModelsResponse["models"] = [
+  {
+    id: "auto",
+    name: "Auto",
+    provider: "built-in",
+  },
+  {
+    id: "gpt-6-sol",
+    name: "GPT 6 Sol",
+    provider: "codex",
+    efforts: ["medium", "high"],
+    tiers: ["priority"],
+  },
+  {
+    id: "gpt-6-sol-mini",
+    name: "GPT 6 Sol Mini",
+    provider: "codex",
+    efforts: ["medium", "high"],
+    tiers: ["priority"],
+  },
+  {
+    id: "claude-sonnet-5",
+    name: "Claude Sonnet 5",
+    provider: "claude",
+  },
+];
+
+const available: V2ModelsResponse = {
+  preference: {
+    selectedModel: null,
+    serviceTier: null,
+    modelSettings: {},
+    selectedImageModel: null,
+  },
+  models: baseModels,
 };
 
 describe("okou model command", () => {
@@ -74,7 +50,7 @@ describe("okou model command", () => {
     vi.stubEnv("OKOU_TOKEN", "test-token");
     log.mockClear();
     server.use(
-      http.get("http://localhost:3000/api/run-models", () => {
+      http.get("http://localhost:3000/api/v2/models", () => {
         return HttpResponse.json(available);
       }),
     );
@@ -99,12 +75,14 @@ describe("okou model command", () => {
   }): { saved?: unknown } {
     const captured: { saved?: unknown } = {};
     server.use(
-      http.get("http://localhost:3000/api/user-model-preference", () => {
+      http.get("http://localhost:3000/api/v2/models", () => {
         return HttpResponse.json({
-          ...stored,
-          modelSettings: {},
-          selectedImageModel: null,
-          updatedAt: "2026-10-01T00:00:00Z",
+          preference: {
+            ...stored,
+            modelSettings: {},
+            selectedImageModel: null,
+          },
+          models: baseModels,
         });
       }),
       http.put(
@@ -136,28 +114,15 @@ describe("okou model command", () => {
     return log.mock.calls.flat().join("\n");
   }
 
-  it.each([null, "auto"])(
-    "selects Auto from API choice %s with predecessor-compatible intent",
-    async (model) => {
-      server.use(
-        http.get("http://localhost:3000/api/run-models", () => {
-          return HttpResponse.json({
-            ...available,
-            models: available.models.map((row) => {
-              return row.model === null ? { ...row, model } : row;
-            }),
-          });
-        }),
-      );
-      const request = serveSelection({
-        selectedModel: "gpt-6-sol",
-        serviceTier: null,
-      });
-      const output = await select("auto");
-      expect(request.saved).toEqual({ selectedModel: null, serviceTier: null });
-      expect(output).toContain("Default model selected: Auto");
-    },
-  );
+  it("selects Auto with predecessor-compatible null intent", async () => {
+    const request = serveSelection({
+      selectedModel: "gpt-6-sol",
+      serviceTier: null,
+    });
+    const output = await select("auto");
+    expect(request.saved).toEqual({ selectedModel: null, serviceTier: null });
+    expect(output).toContain("Default model selected: Auto");
+  });
 
   it("selects a subscription model as the default for new chats", async () => {
     const request = serveSelection({ selectedModel: null, serviceTier: null });

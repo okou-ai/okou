@@ -124,12 +124,11 @@ import {
 import { ensurePushSubscription$ } from "../../lib/push-notifications.ts";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
 import { withConnectorCompletion } from "../../signals/external/connectors.ts";
-import { modelCatalog$ } from "../../signals/external/model-catalog.ts";
-import { availableRunModels$ } from "../../signals/external/run-models.ts";
 import {
   updateUserModelPreference$,
-  userModelPreference$,
-} from "../../signals/external/user-model-preference.ts";
+  userModels$,
+} from "../../signals/external/user-models.ts";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import type { RestorableAttachment } from "../../signals/okou-page/chat-draft.ts";
 import { readChatMessageFromClipboard } from "../../signals/okou-page/clipboard.ts";
 import type {
@@ -3438,12 +3437,16 @@ function ComposerModelPickerSlot({
   iconOnly: boolean;
 }) {
   const modelSelection = useLastLoadable(signals.model.modelSelection$);
+  const lastModelSelection = useLastResolved(signals.model.modelSelection$);
   const selectedModelOauthAvailable =
     useLastResolved(signals.model.selectedModelOauthAvailable$) ?? true;
   const setModelSelection = useSet(signals.model.setModelSelection$);
   const pageSignal = useGet(pageSignal$);
-  const models = useLastResolved(availableRunModels$);
-  const value = modelSelection.state === "hasData" ? modelSelection.data : null;
+  const models = useLastResolved(userModels$);
+  const value =
+    modelSelection.state === "hasData"
+      ? modelSelection.data
+      : (lastModelSelection ?? null);
   const modelPickerLoading = modelSelection.state === "loading";
   const onModelPickerChange = (selection: ModelProviderSelection | null) => {
     detach(setModelSelection(selection, pageSignal), Reason.DomCallback);
@@ -3452,7 +3455,7 @@ function ComposerModelPickerSlot({
   const autoOnly =
     models === undefined ||
     models.models.every((runModel) => {
-      return runModel.model === null;
+      return isAutoSelectedModel(runModel.id);
     });
   if (models !== undefined && autoOnly) {
     return <ComposerSubscriptionLinkingSlot />;
@@ -3535,39 +3538,32 @@ function ComposerTemporaryModelNotice({
 }) {
   const { t } = useTranslation();
   const selection = useLastResolved(signals.model.modelSelection$);
-  const models = useLastResolved(availableRunModels$);
-  const userPreference = useLastResolved(userModelPreference$);
-  const catalog = useLastResolved(modelCatalog$);
+  const models = useLastResolved(userModels$);
   const [updateLoadable, updatePreference] = useLoadableSet(
     updateUserModelPreference$,
   );
   const pageSignal = useGet(pageSignal$);
-  const defaultSelection = resolveDefaultModelSelection({
-    userPreference,
-    models,
-    catalog,
-  });
+  const defaultSelection = resolveDefaultModelSelection(models);
   const selectionServiceTier = runServiceTier(selection);
   const defaultServiceTier = runServiceTier(defaultSelection);
   const modelChanged =
     selection?.selectedModel !== defaultSelection?.selectedModel;
   const serviceTierChanged = selectionServiceTier !== defaultServiceTier;
-  const effort = preferredChatReasoningEffort(selection, catalog);
-  const defaultEffort = preferredChatReasoningEffort(defaultSelection, catalog);
+  const effort = preferredChatReasoningEffort(selection, models);
+  const defaultEffort = preferredChatReasoningEffort(defaultSelection, models);
   const effortChanged = effort !== defaultEffort;
-  // Compare only against a resolved default; until both sources load the
+  // Compare only against a resolved default; until models load the
   // fixed Auto fallback would misreport the member's saved preference.
   if (
     !selection ||
     !defaultSelection ||
-    userPreference === undefined ||
     models === undefined ||
     (!modelChanged && !serviceTierChanged && !effortChanged)
   ) {
     return null;
   }
   const updating = updateLoadable.state === "loading";
-  const modelName = selectedModelDisplayName(catalog, selection.selectedModel);
+  const modelName = selectedModelDisplayName(models, selection.selectedModel);
   const runSpeedLabel = t(($) => {
     if (selectionServiceTier === "ultrafast") {
       return $.settings.models.picker.ultrafast;

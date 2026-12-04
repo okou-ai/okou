@@ -1,19 +1,22 @@
-import { isMemberRunModelAvailable } from "@okouai/api-contracts/contracts/member-run-model";
-import type {
-  AvailableRunModelsResponse,
-  ModelProviderResponse,
-} from "@okouai/api-contracts/contracts/model-providers";
+import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
+import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
+import type { V2ModelItem } from "@okouai/api-contracts/contracts/models";
 import {
-  isPersonalSubscriptionProviderType,
-  type PersonalSubscriptionProviderType,
-} from "@okouai/api-contracts/contracts/model-provider-types";
+  isV2ModelAvailable,
+  v2ModelAvailability,
+  v2ModelProviderToSubscriptionType,
+} from "@okouai/api-contracts/contracts/v2-model-helpers";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { command, computed, state } from "ccstate";
 import {
-  thirdPartySubscriptions$,
   reloadThirdPartySubscriptions$,
+  thirdPartySubscriptions$,
 } from "../external/third-party-subscriptions.ts";
-import { availableRunModels$ } from "../external/run-models.ts";
-import { memberRunModelAllowedForPlan } from "./model-plan-capabilities.ts";
+import {
+  findUserModel,
+  userModelAllowedForPlan,
+  userModels$,
+} from "../external/user-models.ts";
 
 type PersonalModelProviderStatus =
   | {
@@ -47,30 +50,26 @@ export const reloadPersonalModelProvider$ = command(({ set }) => {
 });
 
 function personalStatusForRunModel(
-  runModel: AvailableRunModelsResponse["models"][number],
+  runModel: V2ModelItem,
   personalProviders: readonly ModelProviderResponse[],
 ): PersonalModelProviderStatus | null {
-  const route = runModel.memberEffective;
-  if (
-    route.availability === "plan_restricted" ||
-    !isPersonalSubscriptionProviderType(route.providerType)
-  ) {
+  const providerType = v2ModelProviderToSubscriptionType(runModel.provider);
+  const availability = v2ModelAvailability(runModel);
+  if (availability === "plan_restricted" || providerType === null) {
     return null;
   }
 
   const provider = personalProviders.find((candidate) => {
-    return (
-      candidate.type === route.providerType && candidate.isActive !== false
-    );
+    return candidate.type === providerType && candidate.isActive !== false;
   });
   const providerDetails = {
-    providerType: route.providerType,
-    modelLabel: runModel.modelLabel,
+    providerType,
+    modelLabel: runModel.name,
   };
   if (!provider) {
     return { ...providerDetails, status: "missing" };
   }
-  if (provider.needsReconnect || route.availability === "reconnect_required") {
+  if (provider.needsReconnect || availability === "reconnect_required") {
     return {
       ...providerDetails,
       status: "needs_reconnect",
@@ -84,18 +83,21 @@ export const personalModelProvider$ = computed(
   async (get): Promise<PersonalModelProviderStatusByModel> => {
     get(internalReloadPersonalModelProvider$);
     const [models, personal] = await Promise.all([
-      get(availableRunModels$),
+      get(userModels$),
       get(thirdPartySubscriptions$),
     ]);
 
     const statuses: Record<string, PersonalModelProviderStatus> = {};
     for (const runModel of models.models) {
+      if (isAutoSelectedModel(runModel.id)) {
+        continue;
+      }
       const status = personalStatusForRunModel(
         runModel,
         personal.subscriptions,
       );
-      if (status && runModel.model !== null) {
-        statuses[runModel.model] = status;
+      if (status) {
+        statuses[runModel.id] = status;
       }
     }
     return statuses;
@@ -108,15 +110,13 @@ export const selectedModelAvailable$ = command(
     selectedModel: string | null,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const models = await get(availableRunModels$);
+    const models = await get(userModels$);
     signal.throwIfAborted();
-    const runModel = models.models.find((candidate) => {
-      return candidate.model === selectedModel;
-    });
+    const runModel = findUserModel(models, selectedModel);
     return (
       runModel !== undefined &&
-      isMemberRunModelAvailable(runModel) &&
-      memberRunModelAllowedForPlan(runModel)
+      isV2ModelAvailable(runModel) &&
+      userModelAllowedForPlan(runModel)
     );
   },
 );

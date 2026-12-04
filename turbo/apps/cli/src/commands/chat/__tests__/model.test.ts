@@ -3,15 +3,15 @@
  *
  * Tests command-level behavior via parseAsync() following CLI testing principles:
  * - Entry point: command.parseAsync()
- * - Mock (external): backend metadata, run-model, and model-selection routes via MSW
+ * - Mock (external): backend metadata, v2 models, and model-selection routes via MSW
  * - Real (internal): CLI argument parsing, API client, env handling
  */
 
+import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import chalk from "chalk";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { MODEL_CATALOG_RESPONSE } from "../../../mocks/handlers/model-catalog";
 import { server } from "../../../mocks/server";
 import { chatCommand } from "../index";
 
@@ -21,45 +21,35 @@ const GET_URL = `http://localhost:3000/api/chat-threads/${THREAD_ID}/metadata`;
 const OTHER_GET_URL = `http://localhost:3000/api/chat-threads/${OTHER_THREAD_ID}/metadata`;
 const OTHER_MODEL_SELECTION_URL = `http://localhost:3000/api/chat-threads/${OTHER_THREAD_ID}/model-selection`;
 const MODEL_SELECTION_URL = `http://localhost:3000/api/chat-threads/${THREAD_ID}/model-selection`;
-const MODEL_RUN_MODELS_URL = "http://localhost:3000/api/run-models";
+const MODELS_V2_URL = "http://localhost:3000/api/v2/models";
 
-const AVAILABLE_MODELS_RESPONSE = {
+const AVAILABLE_MODELS_RESPONSE: V2ModelsResponse = {
+  preference: {
+    selectedModel: null,
+    serviceTier: null,
+    modelSettings: {},
+    selectedImageModel: null,
+  },
   models: [
     {
-      model: "claude-sonnet-5",
-      modelLabel: "Claude Sonnet 5",
-      modelProviderId: null,
-      memberEffective: {
-        providerType: "claude-code-oauth-token",
-        runtimeProviderType: "claude-code-oauth-token",
-        credentialScope: "member",
-        availability: "available",
-        accountSelection: "capture_required",
-      },
+      id: "auto",
+      name: "Auto",
+      provider: "built-in",
     },
     {
-      model: "gpt-5.6-luna",
-      modelLabel: "GPT 5.6 Luna",
-      modelProviderId: null,
-      memberEffective: {
-        providerType: "codex-oauth-token",
-        runtimeProviderType: "codex-oauth-token",
-        credentialScope: "member",
-        availability: "reconnect_required",
-        accountSelection: "capture_required",
-      },
+      id: "claude-sonnet-5",
+      name: "Claude Sonnet 5",
+      provider: "claude",
+      efforts: ["low", "medium", "high", "extra", "max", "ultracode"],
+      defaultEffort: "high",
     },
     {
-      model: null,
-      modelLabel: "Auto",
-      modelProviderId: null,
-      memberEffective: {
-        providerType: "built-in",
-        runtimeProviderType: "openrouter-codex",
-        credentialScope: "org",
-        availability: "available",
-        accountSelection: "not_applicable",
-      },
+      id: "gpt-5.6-luna",
+      name: "GPT 5.6 Luna",
+      provider: "codex",
+      availability: "reconnect_required",
+      efforts: ["low", "medium", "high", "xhigh", "max"],
+      defaultEffort: "max",
     },
   ],
 };
@@ -91,7 +81,7 @@ describe("okou chat model command", () => {
   it("shows dynamic help with switchable models", async () => {
     vi.stubEnv("OKOU_CHAT_THREAD_ID", undefined);
     server.use(
-      http.get(MODEL_RUN_MODELS_URL, () => {
+      http.get(MODELS_V2_URL, () => {
         return HttpResponse.json(AVAILABLE_MODELS_RESPONSE);
       }),
     );
@@ -124,7 +114,7 @@ describe("okou chat model command", () => {
           modelSettings: {},
         });
       }),
-      http.get(MODEL_RUN_MODELS_URL, () => {
+      http.get(MODELS_V2_URL, () => {
         return HttpResponse.json(AVAILABLE_MODELS_RESPONSE);
       }),
     );
@@ -150,7 +140,7 @@ describe("okou chat model command", () => {
           selectedModel: null,
         });
       }),
-      http.get(MODEL_RUN_MODELS_URL, () => {
+      http.get(MODELS_V2_URL, () => {
         return HttpResponse.json(AVAILABLE_MODELS_RESPONSE);
       }),
     );
@@ -164,7 +154,7 @@ describe("okou chat model command", () => {
 
   it("switches to Auto with auto by sending a null selection", async () => {
     server.use(
-      http.get(MODEL_RUN_MODELS_URL, () => {
+      http.get(MODELS_V2_URL, () => {
         return HttpResponse.json(AVAILABLE_MODELS_RESPONSE);
       }),
       http.post(MODEL_SELECTION_URL, async ({ request }) => {
@@ -190,7 +180,7 @@ describe("okou chat model command", () => {
           selectedModel: "claude-sonnet-5",
         });
       }),
-      http.get(MODEL_RUN_MODELS_URL, () => {
+      http.get(MODELS_V2_URL, () => {
         return HttpResponse.json(AVAILABLE_MODELS_RESPONSE);
       }),
     );
@@ -211,7 +201,7 @@ describe("okou chat model command", () => {
   it("switches the model for --thread outside a web chat environment", async () => {
     vi.stubEnv("OKOU_CHAT_THREAD_ID", undefined);
     server.use(
-      http.get(MODEL_RUN_MODELS_URL, () => {
+      http.get(MODELS_V2_URL, () => {
         return HttpResponse.json(AVAILABLE_MODELS_RESPONSE);
       }),
       http.post(OTHER_MODEL_SELECTION_URL, async ({ request }) => {
@@ -240,14 +230,16 @@ describe("okou chat model command", () => {
 
   it("switches a model and effort together without a tier patch so the server preserves it", async () => {
     server.use(
-      http.get(MODEL_RUN_MODELS_URL, () => {
+      http.get(MODELS_V2_URL, () => {
         return HttpResponse.json({
           ...AVAILABLE_MODELS_RESPONSE,
           models: [
             {
-              ...AVAILABLE_MODELS_RESPONSE.models[0],
-              model: "claude-opus-5-5",
-              modelLabel: "Claude Opus 5.5",
+              id: "claude-opus-5-5",
+              name: "Claude Opus 5.5",
+              provider: "claude",
+              efforts: ["low", "medium", "high", "extra", "max", "ultracode"],
+              defaultEffort: "medium",
             },
           ],
         });
@@ -326,14 +318,16 @@ describe("okou chat model command", () => {
   it("rejects an unsupported model-effort pair before sending a request", async () => {
     let requests = 0;
     server.use(
-      http.get(MODEL_RUN_MODELS_URL, () => {
+      http.get(MODELS_V2_URL, () => {
         return HttpResponse.json({
           ...AVAILABLE_MODELS_RESPONSE,
           models: [
             {
-              ...AVAILABLE_MODELS_RESPONSE.models[0],
-              model: "claude-opus-5-5",
-              modelLabel: "Claude Opus 5.5",
+              id: "claude-opus-5-5",
+              name: "Claude Opus 5.5",
+              provider: "claude",
+              efforts: ["low", "medium", "high", "extra", "max", "ultracode"],
+              defaultEffort: "medium",
             },
           ],
         });
@@ -385,7 +379,7 @@ describe("okou chat model command", () => {
 
   it("rejects models that are not switchable for this user", async () => {
     server.use(
-      http.get(MODEL_RUN_MODELS_URL, () => {
+      http.get(MODELS_V2_URL, () => {
         return HttpResponse.json(AVAILABLE_MODELS_RESPONSE);
       }),
     );
@@ -400,55 +394,22 @@ describe("okou chat model command", () => {
     expect(stderr).toContain("Run: okou chat model --help");
     expect(mockExit).toHaveBeenCalledWith(1);
   });
-  it("lists and switches to a model that exists only in the catalog", async () => {
+
+  it("lists and switches to a server-advertised model dynamically", async () => {
     vi.stubEnv("OKOU_CHAT_THREAD_ID", undefined);
     const model = "acme-nova-1";
     server.use(
-      http.get("http://localhost:3000/api/model-catalog", () => {
+      http.get(MODELS_V2_URL, () => {
         return HttpResponse.json({
-          ...MODEL_CATALOG_RESPONSE,
-          models: [
-            ...MODEL_CATALOG_RESPONSE.models,
-            {
-              model,
-              displayName: "Acme Nova",
-              sortOrder: 100_000,
-              replacedBy: null,
-              resolvedModel: model,
-              builtInOnRestrictedPlans: false,
-            },
-          ],
-          routes: [
-            ...MODEL_CATALOG_RESPONSE.routes,
-            {
-              model,
-              providerType: "codex-oauth-token",
-              concreteProviderType: "openrouter-codex",
-              upstreamModel: "openai/gpt-6-luna",
-              enabled: true,
-              priority: 0,
-              serviceTiers: [],
-              efforts: ["low", "high"],
-              defaultEffort: "high",
-            },
-          ],
-        });
-      }),
-      http.get(MODEL_RUN_MODELS_URL, () => {
-        return HttpResponse.json({
+          ...AVAILABLE_MODELS_RESPONSE,
           models: [
             ...AVAILABLE_MODELS_RESPONSE.models,
             {
-              model,
-              modelLabel: "Acme Nova",
-              modelProviderId: null,
-              memberEffective: {
-                providerType: "codex-oauth-token",
-                runtimeProviderType: "codex-oauth-token",
-                credentialScope: "member",
-                availability: "available",
-                accountSelection: "capture_required",
-              },
+              id: model,
+              name: "Acme Nova",
+              provider: "codex",
+              efforts: ["low", "high"],
+              defaultEffort: "high",
             },
           ],
         });
@@ -479,45 +440,18 @@ describe("okou chat model command", () => {
     expect(output).toContain("Model:  Acme Nova (acme-nova-1)");
   });
 
-  it("applies an effort-only change to the replacement of a retired selection", async () => {
-    server.use(
-      http.get(GET_URL, () => {
-        return HttpResponse.json({
-          id: THREAD_ID,
-          selectedModel: "claude-opus-4-8",
-        });
-      }),
-      http.post(MODEL_SELECTION_URL, async ({ request }) => {
-        expect(await request.json()).toStrictEqual({
-          model: "claude-opus-5-5",
-          reasoningEffort: "extra",
-        });
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
-
-    await chatCommand.parseAsync(["node", "cli", "model", "--effort", "extra"]);
-
-    expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
-      "Model:  Claude Opus 5.5 (claude-opus-5-5) · effort extra",
-    );
-  });
-
   it("offers and switches a connected personal subscription model", async () => {
     server.use(
-      http.get(MODEL_RUN_MODELS_URL, () => {
+      http.get(MODELS_V2_URL, () => {
         return HttpResponse.json({
           ...AVAILABLE_MODELS_RESPONSE,
           models: [
             {
-              ...AVAILABLE_MODELS_RESPONSE.models[1],
-              memberEffective: {
-                providerType: "codex-oauth-token",
-                runtimeProviderType: "codex-oauth-token",
-                credentialScope: "member",
-                availability: "available",
-                accountSelection: "capture_required",
-              },
+              id: "gpt-5.6-luna",
+              name: "GPT 5.6 Luna",
+              provider: "codex",
+              efforts: ["low", "medium", "high", "xhigh", "max"],
+              defaultEffort: "max",
             },
           ],
         });
@@ -547,23 +481,19 @@ describe("okou chat model command", () => {
     );
   });
 
-  it.each(["reconnect_required", "plan_restricted"])(
+  it.each(["reconnect_required", "plan_restricted"] as const)(
     "rejects a %s personal subscription route despite a valid route status",
     async (availability) => {
       server.use(
-        http.get(MODEL_RUN_MODELS_URL, () => {
+        http.get(MODELS_V2_URL, () => {
           return HttpResponse.json({
             ...AVAILABLE_MODELS_RESPONSE,
             models: [
               {
-                ...AVAILABLE_MODELS_RESPONSE.models[0],
-                memberEffective: {
-                  providerType: "claude-code-oauth-token",
-                  runtimeProviderType: "claude-code-oauth-token",
-                  credentialScope: "member",
-                  availability,
-                  accountSelection: "capture_required",
-                },
+                id: "claude-sonnet-5",
+                name: "Claude Sonnet 5",
+                provider: "claude",
+                availability,
               },
             ],
           });

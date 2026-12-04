@@ -2,10 +2,10 @@ import { command } from "ccstate";
 
 import type { ModelProviderSelection } from "../../../views/okou-page/components/model-provider-picker.tsx";
 import {
-  reloadUserModelPreference$,
+  invalidateUserModels$,
   updateUserModelPreference$,
-  userModelPreference$,
-} from "../../external/user-model-preference.ts";
+  userModels$,
+} from "../../external/user-models.ts";
 
 export const updateDefaultModelPreference$ = command(
   async (
@@ -14,7 +14,7 @@ export const updateDefaultModelPreference$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    const preference = await get(userModelPreference$);
+    const { preference } = await get(userModels$);
     signal.throwIfAborted();
     const selectedModel = selection?.selectedModel;
     const selectedEffort = selectedModel
@@ -42,8 +42,8 @@ export const updateDefaultModelPreference$ = command(
       signal,
     );
     signal.throwIfAborted();
-    set(reloadUserModelPreference$);
-    await get(userModelPreference$);
+    set(invalidateUserModels$);
+    await get(userModels$);
     signal.throwIfAborted();
   },
 );

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
 import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -13,6 +14,7 @@ import {
   holdElementAnimations,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
+import { buildMockV2ModelsResponse } from "../../../mocks/handlers/api-models.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
@@ -53,11 +55,17 @@ function storedModel(selectedImageModel: ImageModel | null) {
   });
 }
 function rejectImageSave() {
-  context.mocks.api(userModelPreferenceContract.update, ({ respond }) => {
-    return respond(500, {
-      error: { code: "SAVE_FAILED", message: "Preference service unavailable" },
-    });
-  });
+  context.mocks.api(
+    userModelPreferenceContract.updateImageModel,
+    ({ respond }) => {
+      return respond(500, {
+        error: {
+          code: "SAVE_FAILED",
+          message: "Preference service unavailable",
+        },
+      });
+    },
+  );
 }
 async function selectModel(settings: HTMLElement, name: RegExp) {
   const picker = await within(settings).findByRole("combobox", {
@@ -253,7 +261,7 @@ test.each([
     storedModel("gpt-image-2.5-sunburst");
     const writes: unknown[] = [];
     context.mocks.api(
-      userModelPreferenceContract.update,
+      userModelPreferenceContract.updateImageModel,
       ({ body, respond }) => {
         writes.push(body);
         return respond(500, {
@@ -362,7 +370,7 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
   const clerk = context.mocks.clerk();
   mockedClerk.sessionGetToken.mockImplementation(async () => {
     const credential = token;
-    if (field === "web search" && saving && !held.settled()) {
+    if (saving && !held.settled()) {
       held.resolve();
       await release.promise;
       returned.resolve();
@@ -382,17 +390,20 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
       return respond(200, { toolId: params.toolId, disabled: body.disabled });
     },
   );
-  context.mocks.api(userModelPreferenceContract.get, ({ respond }) => {
+  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
     return respond(200, {
-      selectedModel: null,
-      serviceTier: null,
-      modelSettings: {},
-      selectedImageModel: model,
-      updatedAt: null,
+      ...buildMockV2ModelsResponse(),
+      preference: {
+        selectedModel: null,
+        serviceTier: null,
+        modelSettings: {},
+        selectedImageModel: model,
+        updatedAt: null,
+      },
     });
   });
   context.mocks.api(
-    userModelPreferenceContract.update,
+    userModelPreferenceContract.updateImageModel,
     ({ body, request, respond }) => {
       modelWrites.push(request.headers.get("authorization") ?? "");
       const selectedImageModel = body.selectedImageModel;
@@ -406,23 +417,6 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
       });
     },
   );
-  const read = Response.prototype.json;
-  vi.spyOn(Response.prototype, "json").mockImplementation(async function (
-    this: Response,
-  ) {
-    const data: unknown = await read.call(this);
-    if (
-      saving &&
-      field === "image model" &&
-      !held.settled() &&
-      new URL(this.url).pathname === userModelPreferenceContract.get.path
-    ) {
-      held.resolve();
-      await release.promise;
-      returned.resolve();
-    }
-    return data;
-  });
   const settings = await openTools();
   const tools = within(settings);
   const web = await tools.findByRole("switch", { name: "Web search" });
@@ -531,12 +525,11 @@ async function pendingImageWrite() {
   ]);
   let credential = "teams-A";
   let selecting = false;
-  let holdWrite = false;
   const identity = context.mocks.clerk();
   mockedClerk.sessionGetToken.mockImplementation(async () => {
     const current = credential;
-    if (holdWrite && current === "teams-A") {
-      holdWrite = false;
+    if (selecting && current === "teams-A") {
+      selecting = false;
       entered.resolve();
       await release.promise;
       issued.resolve();
@@ -552,16 +545,15 @@ async function pendingImageWrite() {
       updatedAt: null,
     };
   };
-  context.mocks.api(userModelPreferenceContract.get, ({ request, respond }) => {
+  context.mocks.api(modelsV2Contract.list, ({ request, respond }) => {
     const auth = request.headers.get("Authorization") ?? "";
-    if (selecting && auth === "Bearer teams-A") {
-      holdWrite = true;
-      selecting = false;
-    }
-    return respond(200, projection(savedModels.get(auth) ?? null));
+    return respond(200, {
+      ...buildMockV2ModelsResponse(),
+      preference: projection(savedModels.get(auth) ?? null),
+    });
   });
   context.mocks.api(
-    userModelPreferenceContract.update,
+    userModelPreferenceContract.updateImageModel,
     ({ request, body, respond }) => {
       const selectedImageModel = body.selectedImageModel;
       const value = isImageModelId(selectedImageModel)
@@ -663,20 +655,23 @@ test.each([
 );
 test("paid-tools-settings-025 the cards layout keeps every switch and saves the image model chosen from its pill", async () => {
   const saved = context.mocks.deferred<ImageModel | null>();
-  context.mocks.api(userModelPreferenceContract.update, ({ body, respond }) => {
-    const selectedImageModel = body.selectedImageModel;
-    const value = isImageModelId(selectedImageModel)
-      ? selectedImageModel
-      : null;
-    saved.resolve(value);
-    return respond(200, {
-      selectedModel: null,
-      serviceTier: null,
-      modelSettings: {},
-      selectedImageModel: value,
-      updatedAt: null,
-    });
-  });
+  context.mocks.api(
+    userModelPreferenceContract.updateImageModel,
+    ({ body, respond }) => {
+      const selectedImageModel = body.selectedImageModel;
+      const value = isImageModelId(selectedImageModel)
+        ? selectedImageModel
+        : null;
+      saved.resolve(value);
+      return respond(200, {
+        selectedModel: null,
+        serviceTier: null,
+        modelSettings: {},
+        selectedImageModel: value,
+        updatedAt: null,
+      });
+    },
+  );
   const settings = await openTools("member", true);
   const tools = within(settings);
   await tools.findByRole("switch", { name: "Financial data" });

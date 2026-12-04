@@ -31,6 +31,10 @@ export function setMockUserModelPreference(
   mockUserModelPreference = preference;
 }
 
+export function getMockUserModelPreference(): UserModelPreferenceResponse {
+  return mockUserModelPreference;
+}
+
 export const apiUserModelPreferenceHandlers = [
   mockApi(userModelPreferenceContract.get, ({ respond }) => {
     return respond(200, mockUserModelPreference);

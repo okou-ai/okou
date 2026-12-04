@@ -1,15 +1,17 @@
-import type { AvailableRunModelsResponse } from "@okouai/api-contracts/contracts/model-providers";
-import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import {
+  modelsV2Contract,
+  type V2ModelsResponse,
+} from "@okouai/api-contracts/contracts/models";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { getClientConfig, handleError } from "../core/client-factory";
 
 /**
- * List Auto and the current user's connected subscription models.
+ * Load the current member's saved model preference and available run models.
  */
-export async function listRunModels(): Promise<AvailableRunModelsResponse> {
+export async function listV2Models(): Promise<V2ModelsResponse> {
   const config = await getClientConfig();
-  const client = initClient(runModelsMainContract, config);
+  const client = initClient(modelsV2Contract, config);
 
   const result = await client.list({ headers: {} });
 
@@ -18,18 +20,6 @@ export async function listRunModels(): Promise<AvailableRunModelsResponse> {
   }
 
   handleError(result, "Failed to list available models");
-}
-
-export async function getUserModelPreference() {
-  const client = initClient(
-    userModelPreferenceContract,
-    await getClientConfig(),
-  );
-  const result = await client.get({ headers: {} });
-  if (result.status === 200) {
-    return result.body;
-  }
-  handleError(result, "Failed to load default model");
 }
 
 /**
