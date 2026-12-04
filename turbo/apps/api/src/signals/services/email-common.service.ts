@@ -449,14 +449,18 @@ function buildResendPayload(request: ProviderRequest) {
   };
 }
 
+async function sendProviderRequest(apiKey: string, email: OutboundEmail) {
+  const resend = new Resend(apiKey);
+  const payload = buildResendPayload(buildProviderRequest(email));
+  return await resend.emails.send(payload);
+}
+
 async function deliverViaResend(
   apiKey: string,
   email: OutboundEmail,
   signal: AbortSignal,
 ): Promise<SendEmailOutcome> {
-  const resend = new Resend(apiKey);
-  const payload = buildResendPayload(buildProviderRequest(email));
-  const settled = await settle(resend.emails.send(payload), signal);
+  const settled = await settle(sendProviderRequest(apiKey, email), signal);
   if (!settled.ok) {
     const errorMessage =
       settled.error instanceof Error
@@ -483,11 +487,7 @@ async function deliverViaResend(
   return { kind: "sent", resendId: data.id };
 }
 
-/**
- * Fire-and-forget Resend delivery: call the provider once without queueing or
- * retrying, and log any provider failure for later inspection.
- */
-export const sendEmail$ = command(
+const attemptSendEmail$ = command(
   async (
     { get, set },
     email: OutboundEmail,
@@ -521,6 +521,33 @@ export const sendEmail$ = command(
     }
 
     return await deliverViaResend(apiKey, email, signal);
+  },
+);
+
+/**
+ * Fire-and-forget Resend delivery: call the provider once without queueing or
+ * retrying, and log any delivery failure for later inspection.
+ */
+export const sendEmail$ = command(
+  async (
+    { set },
+    email: OutboundEmail,
+    signal: AbortSignal,
+  ): Promise<SendEmailOutcome> => {
+    const settled = await settle(set(attemptSendEmail$, email, signal), signal);
+    if (!settled.ok) {
+      const errorMessage =
+        settled.error instanceof Error
+          ? settled.error.message
+          : String(settled.error);
+      log.error("Failed to send email via Resend", {
+        template: email.template.template,
+        error: settled.error,
+        errorMessage,
+      });
+      return { kind: "failed", error: errorMessage };
+    }
+    return settled.value;
   },
 );
 

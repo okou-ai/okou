@@ -42,6 +42,16 @@ type Receipt = Pick<
   "id" | "payloadHash" | "status" | "reason"
 >;
 
+// Explicit column selection keeps retired `outbox_id` out of every generated query.
+function receiptSelection() {
+  return {
+    id: mailNotifications.id,
+    payloadHash: mailNotifications.payloadHash,
+    status: mailNotifications.status,
+    reason: mailNotifications.reason,
+  };
+}
+
 function response(
   receipt: Receipt,
   deduplicated: boolean,
@@ -158,7 +168,7 @@ function mailAdmissionSql(
     .where(activeRunScope(owner))
     .for("update");
   const winner = query
-    .select()
+    .select(receiptSelection())
     .from(mailNotifications)
     .where(notificationKeyScope(owner, delivery.idempotencyKey))
     .limit(1);
@@ -264,7 +274,7 @@ const commitMailNotification$ = command(
     // A uniqueness winner can commit while this statement waits for Run/user.
     // Read a new snapshot before returning source/configuration errors too.
     const [winner] = await db
-      .select()
+      .select(receiptSelection())
       .from(mailNotifications)
       .where(keyScope)
       .limit(1);
@@ -351,7 +361,7 @@ export const prepareMailNotification$ = command(
       )
       .digest("hex");
     const [existing] = await db
-      .select()
+      .select(receiptSelection())
       .from(mailNotifications)
       .where(keyScope)
       .limit(1);
@@ -386,7 +396,7 @@ export const prepareMailNotification$ = command(
 export function mailNotification(owner: Owner, id: string) {
   return computed(async (get) => {
     const [receipt] = await get(db$)
-      .select()
+      .select(receiptSelection())
       .from(mailNotifications)
       .where(
         and(
