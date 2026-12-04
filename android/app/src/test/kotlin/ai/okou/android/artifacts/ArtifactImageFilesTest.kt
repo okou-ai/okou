@@ -2,6 +2,12 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.testImageContext
+import android.app.Application
+import android.content.Context
+import android.util.Base64
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.imageDecoderEnabled
 import coil3.imageLoader
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -16,6 +22,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,7 +30,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = ArtifactImageFilesApplication::class)
 class ArtifactImageFilesTest {
     @Test
     fun signaturesRotateIndependentlyOfContentAndTransformParameters() {
@@ -125,6 +132,37 @@ class ArtifactImageFilesTest {
     }
 
     @Test
+    fun decodedThumbnailSurvivesSourceEvictionUntilItsVersionIsRetired() = runBlocking {
+        val png =
+            Base64.decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                Base64.DEFAULT,
+            )
+        MockWebServer().use { server ->
+            repeat(3) { server.enqueue(MockResponse().setBody(Buffer().write(png))) }
+            val url = server.url("/image")
+            SignedTransferClient().use { transfers ->
+                ArtifactImageFiles(::testImageContext, transfers).use { files ->
+                    val first = checkNotNull(files.bitmap(url, "v1", 120))
+                    val key =
+                        checkNotNull(
+                            files.withFile(url, "v1", cachedOnly = true) { it.cacheKey },
+                        )
+                    assertTrue(checkNotNull(testImageContext().imageLoader.diskCache).remove(key))
+                    assertNull(files.withFile(url, "v1", cachedOnly = true) { it.file })
+
+                    assertSame(first, files.bitmap(url, "v1", 120))
+                    assertEquals(1, server.requestCount)
+
+                    files.invalidate("v1")
+                    assertNotSame(first, checkNotNull(files.bitmap(url, "v1", 120)))
+                    assertEquals(2, server.requestCount)
+                }
+            }
+        }
+    }
+
+    @Test
     fun partialTransfersAreDiscardedAndEvictedOrRevokedFilesAreReadAgain() = runBlocking {
         MockWebServer().use { server ->
             val url = server.url("/image")
@@ -160,4 +198,9 @@ class ArtifactImageFilesTest {
             }
         }
     }
+}
+
+class ArtifactImageFilesApplication : Application(), SingletonImageLoader.Factory {
+    override fun newImageLoader(context: Context): ImageLoader =
+        ImageLoader.Builder(context).imageDecoderEnabled(false).build()
 }

@@ -254,14 +254,22 @@ internal class ArtifactImageFiles(
         version: String?,
         edge: Int,
         onCached: (MemoryCache.Key) -> Unit = {},
-    ): Bitmap? =
-        withFile(url, version) { source ->
+    ): Bitmap? {
+        currentCoroutineContext().ensureActive()
+        val retainedKey = synchronized(reads) { entries[version]?.key }
+        if (retainedKey != null) {
+            val key = thumbnailKey(retainedKey, edge)
+            cachedBitmap(version, key)?.let { bitmap ->
+                onCached(key)
+                return bitmap
+            }
+        }
+        return withFile(url, version) { source ->
             val app = context()
             val request =
                 ImageRequest.Builder(app)
                     .data(source.file)
-                    .memoryCacheKey(source.cacheKey)
-                    .memoryCacheKeyExtra("thumbnail-edge", edge.toString())
+                    .memoryCacheKey(thumbnailKey(source.cacheKey, edge))
                     .size(edge, edge)
                     .scale(Scale.FIT)
                     .allowHardware(false)
@@ -272,6 +280,10 @@ internal class ArtifactImageFiles(
             result?.memoryCacheKey?.let(onCached)
             bitmap
         }
+    }
+
+    private fun thumbnailKey(sourceKey: String, edge: Int) =
+        MemoryCache.Key(sourceKey, mapOf("thumbnail-edge" to edge.toString()))
 
     fun cachedBitmap(version: String?, key: MemoryCache.Key): Bitmap? {
         if (version != null && synchronized(reads) { entries[version]?.key } != key.key) return null

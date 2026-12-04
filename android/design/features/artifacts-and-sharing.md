@@ -100,8 +100,9 @@ becomes unavailable, the user can still open the authorized original.
 After a temporary thumbnail failure, keep the last confirmed image
 while its original version still matches.
 Keep recently read originals in byte-bounded private file storage beyond
-the neighboring pages. Reuse a fitted decode at the same size and use the local file
-for zoom tiles. Foreground reauthorization for the same version can
+the neighboring pages. Reuse a same-size thumbnail still in memory after
+its source file is evicted. Reuse a fitted decode at the same size and use
+the local file for zoom tiles. Foreground reauthorization for the same version can
 reuse both results. A replacement or denial retires the old image
 and its thumbnails. Save reading and playback position on departure.
 A different image starts at fit. Cancel work outside the current or
