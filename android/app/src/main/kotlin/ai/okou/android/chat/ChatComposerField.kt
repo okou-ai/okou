@@ -10,8 +10,10 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.settings.DefaultModelSettings
+import ai.okou.android.state.UploadedAttachmentReturn
 import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
+import ai.okou.android.state.rememberUploadedAttachmentReturn
 import ai.okou.android.workspaceListPaneWidth
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -54,8 +56,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -122,12 +122,6 @@ private data class DraftImageRequest(
 private data class AttachmentSendConfirmation(
     val skip: AttachmentSkip,
     val restoreKeyboard: Boolean,
-)
-
-private data class UploadedAttachmentReturn(
-    val selection: TextRange,
-    val focused: Boolean,
-    val keyboard: Boolean,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -294,29 +288,7 @@ internal fun ChatComposerField(
     val latestInput by rememberUpdatedState(input)
     var inputBeforeOptions by remember(target.key) { mutableStateOf<TextFieldValue?>(null) }
     val hasDraft = state.journal != null
-    var uploadedAttachmentReturn by
-        rememberSaveable(
-            target.key,
-            stateSaver =
-                listSaver<UploadedAttachmentReturn?, Any>(
-                    save = { value ->
-                        value?.let {
-                            listOf(it.selection.start, it.selection.end, it.focused, it.keyboard)
-                        } ?: emptyList()
-                    },
-                    restore = {
-                        if (it.isEmpty()) null
-                        else
-                            UploadedAttachmentReturn(
-                                TextRange(it[0] as Int, it[1] as Int),
-                                it[2] as Boolean,
-                                it[3] as Boolean,
-                            )
-                    },
-                ),
-        ) {
-            mutableStateOf<UploadedAttachmentReturn?>(null)
-        }
+    var uploadedAttachmentReturn by rememberUploadedAttachmentReturn(target.key)
     val openUploaded = openUploadedAttachment?.let { open ->
         { attachment: ChatAttachmentReference ->
             uploadedAttachmentReturn =

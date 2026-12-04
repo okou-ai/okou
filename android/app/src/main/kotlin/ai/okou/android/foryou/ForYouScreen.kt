@@ -165,6 +165,7 @@ internal fun ForYouScreen(
     composer: ChatComposerModel,
     attachmentPicker: ChatAttachmentPicker?,
     cardPositions: RecentPageState,
+    editorState: RecentPageState,
     wide: Boolean,
     compactEditor: Boolean,
     stopPlacement: ConversationStopPlacement,
@@ -234,21 +235,23 @@ internal fun ForYouScreen(
             }
             val direction = state.direction?.takeIf { it.cardId == card?.id }
             if (direction != null) {
-                ForYouDirectionEditor(
-                    model,
-                    state,
-                    composer,
-                    attachmentPicker,
-                    direction,
-                    Modifier.widthIn(max = ConversationContentMaxWidth)
-                        .heightIn(max = editorHeight),
-                    snackbar,
-                    compactEditor,
-                    stopPlacement,
-                    appBarHeight,
-                    openUploadedAttachment,
-                    attachmentImages,
-                )
+                editorState.Content(direction.cardId) {
+                    ForYouDirectionEditor(
+                        model,
+                        state,
+                        composer,
+                        attachmentPicker,
+                        direction,
+                        Modifier.widthIn(max = ConversationContentMaxWidth)
+                            .heightIn(max = editorHeight),
+                        snackbar,
+                        compactEditor,
+                        stopPlacement,
+                        appBarHeight,
+                        openUploadedAttachment,
+                        attachmentImages,
+                    )
+                }
             } else if (card != null) {
                 ForYouPager(model, state, card.id, cardWidth)
             }

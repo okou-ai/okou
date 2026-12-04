@@ -109,6 +109,7 @@ import ai.okou.android.state.rememberConversationLinkReturns
 import ai.okou.android.state.rememberConversationQueueFlag
 import ai.okou.android.state.rememberConversationUiState
 import ai.okou.android.state.rememberForYouCardPositions
+import ai.okou.android.state.rememberForYouEditorState
 import ai.okou.android.state.rememberForYouEntryReturn
 import ai.okou.android.state.rememberSearchWorkflowId
 import ai.okou.android.state.rememberWorkflowChatReturns
@@ -167,7 +168,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
@@ -262,11 +262,7 @@ internal fun OkouApp(
             derivedStateOf { forYouState?.value?.openChat }
         }
     val forYouPositions = rememberForYouCardPositions()
-    val forYouPageState = rememberSaveableStateHolder()
-    val forYouPageKey = selectedForYouCard ?: "for-you"
-    DisposableEffect(forYouPageState, forYouPageKey) {
-        onDispose { forYouPageState.removeState(forYouPageKey) }
-    }
+    val forYouEditorState = rememberForYouEditorState()
     var restoreForYouEntry by rememberForYouEntryReturn()
     if (forYou != null) {
         LifecycleResumeEffect(forYou) {
@@ -498,7 +494,10 @@ internal fun OkouApp(
         onDispose { if (forYouVisible) forYou?.visible(false) }
     }
     LaunchedEffect(selectedForYouCard) {
-        selectedForYouCard?.let(forYouPositions::open)
+        selectedForYouCard?.let {
+            forYouPositions.open(it)
+            forYouEditorState.open(it)
+        }
     }
     val listPositions =
         ChatListFilter.entries.map { filter -> key(filter) { rememberLazyListState() } }
@@ -2627,23 +2626,21 @@ internal fun OkouApp(
                                                 forYouState != null &&
                                                 composer != null
                                         )
-                                            forYouPageState.SaveableStateProvider(forYouPageKey) {
-                                                ForYouScreen(
-                                                    forYou,
-                                                    forYouState,
-                                                    composer,
-                                                    attachmentPicker,
-                                                    forYouPositions,
-                                                    wide = listWidth != null,
-                                                    compactEditor = compactForYouEditor,
-                                                    stopPlacement = stopPlacement,
-                                                    appBarHeight =
-                                                        if (compactForYouEditor) 0.dp
-                                                        else appBarHeight,
-                                                    openUploadedAttachment = openComposerAttachment,
-                                                    attachmentImages = chatArtifacts?.inlineImages,
-                                                )
-                                            }
+                                            ForYouScreen(
+                                                forYou,
+                                                forYouState,
+                                                composer,
+                                                attachmentPicker,
+                                                forYouPositions,
+                                                editorState = forYouEditorState,
+                                                wide = listWidth != null,
+                                                compactEditor = compactForYouEditor,
+                                                stopPlacement = stopPlacement,
+                                                appBarHeight =
+                                                    if (compactForYouEditor) 0.dp else appBarHeight,
+                                                openUploadedAttachment = openComposerAttachment,
+                                                attachmentImages = chatArtifacts?.inlineImages,
+                                            )
                                     is WorkspaceTarget.Chat ->
                                         conversations.Content(target.id) {
                                             ConversationRoute(
