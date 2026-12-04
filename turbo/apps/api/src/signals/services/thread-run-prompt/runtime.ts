@@ -1,15 +1,13 @@
 import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
 import { computed, type Computed } from "ccstate";
-import type { AgentRunContextSignals } from "../agent-run-context.signals";
 import type { ExecutionMemberMetadata } from "../execution-member-metadata.service";
+import type { ExecutionOrgPlan } from "../execution-org-context.service";
 import type { RunPrompt } from "../run-prompt-and-skills";
 
 const RESTRICTED_EXPLICIT_CONTENT_PROMPT = [
@@ -41,7 +39,7 @@ function builtInImageModelPrompt(model: ImageModel): string {
 export function createRuntimePrompt(
   memberMetadata$: Computed<Promise<ExecutionMemberMetadata>>,
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
-  workspace: Pick<AgentRunContextSignals, "plan$" | "featureSwitches$">,
+  plan$: Computed<Promise<ExecutionOrgPlan | null>>,
 ): Computed<
   Promise<{
     readonly prompt: RunPrompt;
@@ -59,13 +57,9 @@ export function createRuntimePrompt(
         : DEFAULT_IMAGE_MODEL;
       if (
         isImageModelRestrictedForPlan(selectedImageModel, null) &&
-        isFeatureEnabled(
-          FeatureSwitchKey.ImageModelPaywall,
-          await get(workspace.featureSwitches$),
-        ) &&
         isImageModelRestrictedForPlan(
           selectedImageModel,
-          (await get(workspace.plan$))?.planKey ?? null,
+          (await get(plan$))?.planKey ?? null,
         )
       ) {
         selectedImageModel = DEFAULT_IMAGE_MODEL;

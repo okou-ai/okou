@@ -34,6 +34,9 @@ function imageModelPicker() {
 
 async function chooseIdeogram() {
   const picker = await imageModelPicker();
+  await waitFor(() => {
+    expect(picker).toBeEnabled();
+  });
   click(picker);
   click(await screen.findByRole("option", { name: /^Ideogram 4 \$$/u }));
   return picker;
@@ -230,7 +233,6 @@ async function clickRestrictedImageModel(role: "admin" | "member") {
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.ComposerImageModelPicker]: true,
-      [FeatureSwitchKey.ImageModelPaywall]: true,
     },
   });
   click(await findFastControl("button", "Image"));

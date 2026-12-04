@@ -18,7 +18,6 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
     expect(FeatureSwitchKey.CodexExecution).toBe("_codexExecution");
-    expect(FeatureSwitchKey.FreeImageQuota).toBe("freeImageQuota");
   });
 });
 
@@ -102,12 +101,9 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,
     FeatureSwitchKey.ChatResponseFeedback,
-    FeatureSwitchKey.FreeImageQuota,
-    FeatureSwitchKey.ImageModelPaywall,
     FeatureSwitchKey.ComposerImageModelPicker,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.PresentationDeliveryActions,
-    FeatureSwitchKey.PresentationSlideCountPaywall,
     FeatureSwitchKey.ToolsSettingsCards,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
