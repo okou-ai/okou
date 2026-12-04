@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.2](https://github.com/okou-ai/okou/compare/ios-v0.87.1...ios-v0.87.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ios:** keep chat image previews visible while paging ([#54149](https://github.com/okou-ai/okou/issues/54149)) ([a724af8](https://github.com/okou-ai/okou/commit/a724af84aa3ed50be0e35474ebcedeaf23379591))
+
 ## [0.87.1](https://github.com/okou-ai/okou/compare/ios-v0.87.0...ios-v0.87.1) (2026-12-04)
 
 
