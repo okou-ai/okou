@@ -12,6 +12,8 @@ final class FailureRecoveryFixture: Sendable {
     var rows: [String]
     var lastID = FailureRecoveryFixture.failureID
     var model = "codex-model"
+    var userModels = ModelHTTPFixtures.userModels
+    var features = ModelHTTPFixtures.features
     var metadataStatus = 200
     var metadataGate: ModelResponseGate?
     var metadataRequested: (@Sendable () -> Void)?
@@ -87,6 +89,10 @@ final class FailureRecoveryFixture: Sendable {
         return await Self.threadEventsResponse(request, state: state)
       case "/api/indicators":
         return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+      case "/api/v2/models":
+        return state.value.withLock { ChatHTTPResponse(body: $0.userModels) }
+      case "/api/feature-switches/enabled":
+        return state.value.withLock { ChatHTTPResponse(body: $0.features) }
       case threadPath + "/event-snapshot":
         return ChatHTTPResponse(
           status: 404,

@@ -7,6 +7,7 @@ export enum FeatureSwitchKey {
   MarketingPrefill = "marketingPrefill",
   IosChatImageStacks = "iosChatImageStacks",
   IosConnectorAppAuthorization = "iosConnectorAppAuthorization",
+  IosGoogleAIUsageRecovery = "iosGoogleAIUsageRecovery",
   IosLiveActivities = "iosLiveActivities",
   ComposerVoiceMessages = "composerVoiceMessages",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",

@@ -41,9 +41,15 @@ struct AssistantFailureState: Equatable {
     let chosen = models?.selection ?? ChatModelSelection()
     let route = models?.configuration?.row(for: chosen)?.providerType
     let framework: ChatFailure.Framework? =
-      route == PersonalSubscriptionType.codex.rawValue
-      ? .codex
-      : (route == PersonalSubscriptionType.claude.rawValue ? .claude : nil)
+      switch route.flatMap(PersonalSubscriptionType.init(rawValue:)) {
+      case .codex: .codex
+      case .claude: .claude
+      case .antigravity
+      where failure.reason == KnownRunFailureReason.usageLimit.rawValue
+        && models?.configuration?.switches["iosGoogleAIUsageRecovery"] == true:
+        .antigravity
+      default: nil
+      }
     let recovery = failure.recovery(personalFramework: current ? framework : nil)
     let subscriptions = selection?.models.subscriptions
     let readsAccount =

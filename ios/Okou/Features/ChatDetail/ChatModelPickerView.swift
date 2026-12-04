@@ -410,8 +410,7 @@ private struct ChatModelPickerContent: View {
   private func modelSections(_ configuration: ChatModelConfiguration) -> some View {
     List {
       ForEach(
-        ["built-in"] + PersonalSubscriptionType.allCases.map(\.rawValue) + ["antigravity"],
-        id: \.self
+        ["built-in"] + PersonalSubscriptionType.allCases.map(\.rawValue), id: \.self
       ) { type in
         let rows = configuration.models.filter {
           ($0.selectedModel == nil ? "built-in" : $0.providerType) == type
@@ -425,14 +424,6 @@ private struct ChatModelPickerContent: View {
               HStack(spacing: OkouSpace.sm) {
                 SubscriptionBrandIcon(type: provider)
                 Text(providerTitle(provider))
-              }
-              .okouSectionHeader()
-            } else if type == "antigravity" {
-              HStack(spacing: OkouSpace.sm) {
-                AuthProviderMark(provider: .google)
-                  .frame(width: OkouIconSize.providerMark, height: OkouIconSize.providerMark)
-                  .accessibilityHidden(true)
-                Text(verbatim: "Google AI")
               }
               .okouSectionHeader()
             }
