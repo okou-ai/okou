@@ -39,6 +39,10 @@
 
 use std::collections::HashSet;
 
+pub use api_contracts::generated::constants::runners::paths::{
+    CANONICAL_ANTIGRAVITY_SKILLS_DIR, CANONICAL_CLAUDE_SKILLS_DIR, CANONICAL_CODEX_SKILLS_DIR,
+    PI_SKILLS_ROOT,
+};
 use api_contracts::generated::constants::runners::paths::{
     CANONICAL_CLAUDE_MEMORY_MOUNT_PATH, CANONICAL_CODEX_MEMORY_MOUNT_PATH,
     CANONICAL_PI_MEMORY_MOUNT_PATH,

@@ -1,13 +1,14 @@
 //! Translate the API's publication protocol into normalized execution inputs.
 
-use api_contracts::generated::constants::runners::paths::{
-    CANONICAL_CLAUDE_CONFIG_DIR, CANONICAL_CODEX_HOME_DIR, CANONICAL_GUEST_HOME_DIR, PI_AGENT_DIR,
-};
+use api_contracts::generated::constants::runners::paths::CANONICAL_GUEST_HOME_DIR;
 use api_contracts::generated::types::runners::storage::ArtifactEntryMissingRootPolicy;
 use guest_contracts::{
     agent_instructions::instruction_paths,
     env::{CliAgentTypeSelection, CliFramework},
-    storage_manifest::{MEMORY_STORAGE_NAME, member_memory_mount},
+    storage_manifest::{
+        CANONICAL_ANTIGRAVITY_SKILLS_DIR, CANONICAL_CLAUDE_SKILLS_DIR, CANONICAL_CODEX_SKILLS_DIR,
+        MEMORY_STORAGE_NAME, PI_SKILLS_ROOT, member_memory_mount,
+    },
 };
 use runner_types::{
     storage_manifest::{
@@ -194,10 +195,11 @@ fn normalize(
     inputs: StartupInputs,
 ) -> Result<ExecutionContext, String> {
     let framework = CliAgentTypeSelection::parse(&context.cli_agent_type);
-    let config_dir = match framework.framework() {
-        CliFramework::ClaudeCode | CliFramework::Antigravity => CANONICAL_CLAUDE_CONFIG_DIR,
-        CliFramework::Codex => CANONICAL_CODEX_HOME_DIR,
-        CliFramework::Pi => PI_AGENT_DIR,
+    let skill_root = match framework.framework() {
+        CliFramework::ClaudeCode => CANONICAL_CLAUDE_SKILLS_DIR,
+        CliFramework::Codex => CANONICAL_CODEX_SKILLS_DIR,
+        CliFramework::Pi => PI_SKILLS_ROOT,
+        CliFramework::Antigravity => CANONICAL_ANTIGRAVITY_SKILLS_DIR,
     };
     let packages = inputs.content_bundles;
     let memory = inputs
@@ -212,10 +214,9 @@ fn normalize(
         storages: Vec::with_capacity(packages.skills.len() + 1 + packages.templates.len()),
         artifacts: memory.into_iter().collect(),
     };
-    let skill_prefix = format!("{config_dir}/skills/");
     for skill in packages.skills {
         validate_workflow_skill_name(&skill.name)?;
-        let mount_path = format!("{skill_prefix}{}", skill.name);
+        let mount_path = format!("{skill_root}/{}", skill.name);
         if !paths.insert(mount_path.clone()) {
             return Err("Conflicting content bundle mount".into());
         }
