@@ -217,9 +217,11 @@ the reading position relative to its existing 16dp reference. When
 feedback occupies the bottom lane, reserve its measured height as before.
 
 Use `stop_circle` at 20dp in a circular 48 × 48dp target with default
-ripple. Tint the inline glyph with the same `OnSurfaceVariant` as the
-activity text. Use the default Material 3 `IconButton` foreground in
-the app bar. The accessible name is `Stop task`.
+ripple. Tint the inline glyph with the active theme's `OnSurface` at 60%
+opacity, matching the [Okou completion mark](#completion-and-follow-ups).
+Use this tint for both the enabled icon and the glyph retained in the
+row when the app bar owns the action. Use the default Material 3
+`IconButton` foreground in the app bar. The accessible name is `Stop task`.
 Let inline Stop scroll and clip with the message. If its full touch
 area is out of view or occluded, use the app bar Stop in the same message
 scope and transfer keyboard access to the usable target. Remove the
@@ -754,8 +756,10 @@ are reached through Find.
   framed content with zero, single-line, and multiline suggestions.
   Check that late completion and suggestions preserve older reading
   positions and that Snackbar and IME insets keep the last action reachable.
-- In light and dark appearance, verify the enabled inline Stop glyph
-  and its activity text share the active palette's `OnSurfaceVariant`.
+- In light and dark appearance, verify the enabled and retained inline
+  Stop glyphs match the Okou completion mark at 60% `OnSurface` opacity.
+  Check that activity text uses `OnSurfaceVariant` and the app bar Stop
+  uses the default Material 3 `IconButton` foreground during handoff.
 - Verify categorized recovery, unsafe automatic re-execution avoided
   on an unknown external result, and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
