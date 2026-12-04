@@ -1,7 +1,6 @@
-import {
-  deliverAtomWorkflowEvents$,
-  deliverMarketingRewardEvents$,
-} from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
+import { deliverAtomWorkflowEvents$ } from "../services/atom-workflow-event-delivery.service";
+import { workflowRewardSourceEventId } from "../services/workflow-reward-source-publication";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { command, computed } from "ccstate";
@@ -12,7 +11,10 @@ import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import { dispatchCompleteSideEffects$ } from "../services/agent-run-lifecycle.service";
 import { scheduleReleasedSlotPicks$ } from "../services/pick-chat-run.service";
-import { createAgentRunCompletion } from "../services/agent-webhook-complete.service";
+import {
+  createAgentRunCompletion,
+  type CompleteSideEffectsInput,
+} from "../services/agent-webhook-complete.service";
 import { createRunPhaseCallback } from "../services/run-phase-callback.service";
 import {
   createRequiredTerminalChatCallback,
@@ -23,6 +25,34 @@ import {
   getSandboxAuthForRun,
   unauthorizedRunMismatch,
 } from "./agent-webhook-auth";
+
+const scheduleWorkflowProgress$ = command(
+  (
+    { set },
+    completedId: string | null | undefined,
+    transition: CompleteSideEffectsInput | undefined,
+    signal: AbortSignal,
+  ) => {
+    if (completedId) {
+      waitUntil(
+        set(deliverAtomWorkflowEvents$, { sourceEventId: completedId }, signal),
+      );
+      waitUntil(set(refreshGetStartedTask$, completedId, signal));
+    } else if (
+      transition?.kind === "terminal" &&
+      transition.firstTerminalTransition &&
+      transition.status !== "completed"
+    ) {
+      waitUntil(
+        set(
+          refreshGetStartedTask$,
+          workflowRewardSourceEventId("run", transition.runId),
+          signal,
+        ),
+      );
+    }
+  },
+);
 
 const L = logger("webhook:complete");
 
@@ -98,25 +128,12 @@ const completeAgentRunRoute$ = command(
     }
     if (result.status === 200) {
       set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
-      if (result.workflowCompletionEventId) {
-        waitUntil(
-          set(
-            deliverAtomWorkflowEvents$,
-            { sourceEventId: result.workflowCompletionEventId },
-            signal,
-          ),
-        );
-        waitUntil(
-          set(
-            deliverMarketingRewardEvents$,
-            {
-              jobId: result.workflowCompletionEventId,
-              handlerVersion: 4,
-            },
-            signal,
-          ),
-        );
-      }
+      set(
+        scheduleWorkflowProgress$,
+        result.workflowCompletionEventId,
+        result.sideEffects,
+        signal,
+      );
     }
     signal.throwIfAborted();
 

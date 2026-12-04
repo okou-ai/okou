@@ -375,12 +375,11 @@ integration_repo_secrets="$(
   jq -c 'with_entries(
     .key |= (if startswith("GITHUB_APP_") then "OKOU_" + . else . end)
     | .value = "github-conflicting-integration"
-  ) + {MARKETING_REWARDS_EVENTS_SECRET: "github-marketing-events-secret"}' <<< "$integration_doppler_json"
+  ) + {MARKETING_REWARDS_SETTLEMENT_SECRET: "github-legacy-settlement-secret"}' <<< "$integration_doppler_json"
 )"
 integration_repo_vars="$(
   jq -c --arg issuer "$integration_mcp_issuer" --arg workers "$(jq . <<< "$pilot_workers")" '
-    del(.MARKETING_REWARDS_EVENTS_SECRET) + {
-      MARKETING_REWARDS_EVENTS_ORIGIN: "https://events.example.test",
+    del(.MARKETING_REWARDS_SETTLEMENT_SECRET) + {
       WHATSAPP_ALLOWED_COUNTRY_PREFIXES: "+1,+49",
       MCP_OAUTH_ISSUER: $issuer,
       ANTIGRAVITY_SUBSCRIPTION_WORKERS: $workers,
@@ -416,8 +415,7 @@ for integration_app in api web; do
     assert_github_app_source_keys_absent "$integration_env_file"
     assert_env_value "$integration_env_file" ATOM_WORKFLOW_EVENTS_ORIGIN "https://atom-events.example.test"
     assert_env_value "$integration_env_file" ATOM_WORKFLOW_EVENTS_SECRET "doppler-atom-workflow-events-secret"
-    assert_env_value "$integration_env_file" MARKETING_REWARDS_EVENTS_SECRET "github-marketing-events-secret"
-    assert_env_value "$integration_env_file" MARKETING_REWARDS_EVENTS_ORIGIN "https://events.example.test"
+    assert_env_value "$integration_env_file" MARKETING_REWARDS_SETTLEMENT_SECRET "github-legacy-settlement-secret"
     assert_env_value "$integration_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES "+1,+49"
     assert_api_backend_url_canonical "$integration_env_file" "$integration_api_url"
     assert_env_value "$integration_env_file" MCP_RESOURCE_URL "$integration_api_origin/mcp"
@@ -434,10 +432,9 @@ for integration_app in api web; do
     done <<< "$integration_rows"
     assert_env_key_absent "$integration_env_file" BILLING_FEEDBACK_WEBHOOK_SECRET
     assert_env_absent_value "$integration_env_file" "doppler-billing-feedback-secret"
-    assert_env_key_absent "$integration_env_file" MARKETING_REWARDS_EVENTS_SECRET
+    assert_env_key_absent "$integration_env_file" MARKETING_REWARDS_SETTLEMENT_SECRET
     assert_env_key_absent "$integration_env_file" ATOM_WORKFLOW_EVENTS_ORIGIN
     assert_env_key_absent "$integration_env_file" ATOM_WORKFLOW_EVENTS_SECRET
-    assert_env_key_absent "$integration_env_file" MARKETING_REWARDS_EVENTS_ORIGIN
     assert_env_key_absent "$integration_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES
     assert_api_backend_url_absent "$integration_env_file"
     assert_env_key_absent "$integration_env_file" MCP_RESOURCE_URL
@@ -487,8 +484,7 @@ assert_debug_canonical "$success_env_file"
 assert_github_app_empty_outputs "$success_env_file"
 assert_github_app_source_keys_absent "$success_env_file"
 
-assert_env_value "$success_env_file" MARKETING_REWARDS_EVENTS_SECRET ""
-assert_env_value "$success_env_file" MARKETING_REWARDS_EVENTS_ORIGIN ""
+assert_env_value "$success_env_file" MARKETING_REWARDS_SETTLEMENT_SECRET ""
 assert_env_value "$success_env_file" R2_STATIC_BUCKET_NAME "static-releases"
 assert_env_value "$success_env_file" R2_STATIC_ACCESS_KEY_ID "static-release-key"
 assert_env_value "$success_env_file" R2_STATIC_SECRET_ACCESS_KEY "static-release-secret"

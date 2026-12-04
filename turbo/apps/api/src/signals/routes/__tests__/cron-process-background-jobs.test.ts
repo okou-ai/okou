@@ -55,9 +55,7 @@ describe("background job cron routes", () => {
     },
   );
 
-  it("fails closed when source-only preparation has no delivery configuration", async () => {
-    mockEnv("MARKETING_REWARDS_EVENTS_ORIGIN", undefined);
-    mockEnv("MARKETING_REWARDS_EVENTS_SECRET", undefined);
+  it("archives old source records without any Marketing connection", async () => {
     const response = await createApp({
       signal: context.signal,
       routes: cronProcessBackgroundJobsRoutes,
@@ -65,9 +63,10 @@ describe("background job cron routes", () => {
       "/api/cron/process-background-jobs?marketingRewardsOnly=true&maxRewardEvents=25",
       { headers: { authorization: "Bearer test-background-jobs-cron-secret" } },
     );
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
-      error: { code: "EVENT_DELIVERY_UNAVAILABLE" },
+      processed: expect.any(Number),
+      cleaned: 0,
     });
   });
 
