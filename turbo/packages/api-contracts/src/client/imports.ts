@@ -212,6 +212,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "builtin-templates",
+    contracts: ["builtinTemplatesContract"],
+    bindings: [],
+  },
+  {
     module: "chat-connector-access",
     contracts: ["chatConnectorAccessContract"],
     bindings: [],

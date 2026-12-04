@@ -1,4 +1,4 @@
-import type { WorkflowTemplateItem } from "@okouai/core/workflow-template-items";
+import type { BuiltinWorkflowTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { i18n } from "../../i18n/index.ts";
 import enUSCommon from "../../i18n/locales/en-US/common.json";
 
@@ -22,8 +22,8 @@ function isTemplateSlug(value: string): value is TemplateSlug {
  * the agent, which answers in the user's language on its own.
  */
 export function localizedWorkflowTemplate(
-  item: WorkflowTemplateItem,
-): WorkflowTemplateItem {
+  item: BuiltinWorkflowTemplateItem,
+): BuiltinWorkflowTemplateItem {
   const slug = item.id.slice(TEMPLATE_ID_PREFIX.length);
   if (!isTemplateSlug(slug)) {
     return item;

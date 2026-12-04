@@ -1,5 +1,7 @@
-import { ILLUSTRATION_TEMPLATE_ITEMS } from "./illustration-template-items";
-import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "./presentation-template-items";
+import {
+  ILLUSTRATION_TEMPLATE_PREVIEW_URLS,
+  PRESENTATION_TEMPLATE_EMBED_URLS,
+} from "./official-template-preview-urls";
 import { HISTORICAL_VIDEO_TEMPLATE_PREVIEW_URLS } from "./historical-video-template-preview-urls";
 import {
   WELCOME_THREAD_ASSETS,
@@ -58,12 +60,8 @@ export function officialTemplatePreviewContentType(
 // The official catalog and welcome assets own these resources. Match complete
 // URLs, never a static-host prefix that could admit unrelated executable HTML.
 const officialPreviewUrls = Object.freeze([
-  ...ILLUSTRATION_TEMPLATE_ITEMS.flatMap((item) => {
-    return item.previewImages;
-  }),
-  ...PRESENTATION_TEMPLATE_PICKER_ITEMS.map((item) => {
-    return item.embedUrl;
-  }),
+  ...ILLUSTRATION_TEMPLATE_PREVIEW_URLS,
+  ...PRESENTATION_TEMPLATE_EMBED_URLS,
   ...HISTORICAL_VIDEO_TEMPLATE_PREVIEW_URLS,
   WELCOME_THREAD_ASSETS.campaignVisualUrl,
   WELCOME_THREAD_ASSETS.slackSceneUrl,
@@ -79,22 +77,4 @@ const officialPreviewUrls = Object.freeze([
 
 export function isOfficialTemplatePreviewUrl(url: string): boolean {
   return officialPreviewUrls.includes(url);
-}
-
-/** Public, static template publications have no author-owned database row. */
-export function officialStaticTemplatePreview(url: URL) {
-  if (
-    url.origin !== "https://static.vm0.io" ||
-    !isOfficialTemplatePreviewUrl(url.href)
-  )
-    return null;
-  const deck = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((item) => {
-    return item.embedUrl === url.href;
-  });
-  return {
-    filename: url.pathname.split("/").at(-1) ?? url.hostname,
-    contentType: officialTemplatePreviewContentType(url.href),
-    artifactKind: deck ? "presentation-html" : undefined,
-    previewImageUrl: deck?.previewImage,
-  };
 }

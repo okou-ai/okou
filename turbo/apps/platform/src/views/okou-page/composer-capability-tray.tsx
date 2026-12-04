@@ -29,7 +29,6 @@ import {
   Tabs,
   TabsContent,
 } from "@okouai/ui";
-import { findWorkflowTemplateItem } from "@okouai/core/workflow-template-items";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
   HomeCapability,
@@ -48,7 +47,6 @@ import { TRIGGER_EXAMPLES } from "../../signals/okou-page/composer-trigger-examp
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ComposerTaskTemplates } from "./composer-task-chips.tsx";
-import { localizedWorkflowTemplate } from "./workflow-template-copy.ts";
 import { WorkflowTile } from "./composer-workflow-recommendations.tsx";
 import {
   ComposerRail,
@@ -559,11 +557,7 @@ function HomeWorkflowSuggestions({
         cover={item.cover}
         onSelect={() => {
           prepare({
-            template: item.templateId
-              ? localizedWorkflowTemplate(
-                  findWorkflowTemplateItem(item.templateId)!,
-                )
-              : null,
+            templateId: item.templateId,
             prompt: recommendations[item.id].prompt,
           });
         }}
@@ -584,7 +578,7 @@ function HomeWorkflowSuggestions({
                   cover={cover}
                   onSelect={() => {
                     prepare({
-                      template: null,
+                      templateId: null,
                       prompt: t(
                         ($) => {
                           return $.chat.capabilityHome.workflow.scheduled
@@ -609,7 +603,7 @@ function HomeWorkflowSuggestions({
                 description={`${source}: ${steps.event} → ${steps.action} → ${steps.result}`}
                 onSelect={() => {
                   prepare({
-                    template: null,
+                    templateId: null,
                     prompt: t(
                       ($) => {
                         return mode === "monitor"

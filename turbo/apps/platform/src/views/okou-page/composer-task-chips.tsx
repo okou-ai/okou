@@ -1,11 +1,8 @@
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
+import type { BuiltinDocumentTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import type { UserTemplateCatalogEntry } from "@okouai/api-contracts/contracts/user-templates";
-import {
-  DOCUMENT_TEMPLATE_ITEMS,
-  type DocumentTemplateItem,
-} from "@okouai/core/document-template-items";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
@@ -26,6 +23,7 @@ import {
   toDocumentGenerationTemplate,
   type ComposerTemplatePreviewCategory,
 } from "./composer-template-catalog.ts";
+import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import { useCustomTemplateRecommendations } from "./use-custom-template-recommendations.ts";
 import { ComposerVisualizationOptions } from "./composer-visualization-options.tsx";
 import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
@@ -119,7 +117,8 @@ function ComposerTemplateShelf({
 }) {
   const { t } = useTranslation();
   const { category, width, ratio } = TASK_TEMPLATE_SHELF[task];
-  const previews = composerTemplatePreviews(category);
+  const builtinCatalog = useBuiltinTemplateCatalog();
+  const previews = composerTemplatePreviews(category, builtinCatalog);
   const custom = useCustomTemplateRecommendations(signals, "illustration");
   const setMode = useSet(signals.create.setMode$);
   const insertTemplate = useSet(signals.template.insertTemplate$);
@@ -186,10 +185,7 @@ function ComposerTemplateShelf({
             );
           }),
           ...previews.map((preview) => {
-            const websiteTemplateId =
-              preview.template.type === "website"
-                ? preview.template.selection.websiteTemplateId
-                : null;
+            const websiteItem = preview.websiteItem ?? null;
             return (
               <ComposerTemplateCover
                 key={preview.slug}
@@ -197,12 +193,12 @@ function ComposerTemplateShelf({
                 coverUrl={preview.coverUrl}
                 ratio={ratio}
                 onPreview={
-                  websiteTemplateId === null
+                  websiteItem === null
                     ? undefined
                     : () => {
                         previewRecommendation({
                           type: "website",
-                          templateId: websiteTemplateId,
+                          item: websiteItem,
                         });
                       }
                 }
@@ -226,7 +222,7 @@ function ComposerDocumentTemplateRail({
 }: {
   readonly signals: ComposerSignals;
   readonly templates: readonly UserTemplateCatalogEntry[];
-  readonly items: readonly DocumentTemplateItem[];
+  readonly items: readonly BuiltinDocumentTemplateItem[];
 }) {
   const setMode = useSet(signals.create.setMode$);
   const selectTemplate = useSet(signals.taskChips.selectTemplate$);
@@ -294,7 +290,7 @@ function ComposerDocumentTemplateRail({
               onPreview={() => {
                 previewRecommendation({
                   type: "document",
-                  templateId: item.id,
+                  item,
                 });
               }}
               onSelect={() => {
@@ -320,6 +316,7 @@ function ComposerDocumentRecommendations({
 }) {
   const { t } = useTranslation();
   const custom = useCustomTemplateRecommendations(signals, "document");
+  const builtinCatalog = useBuiltinTemplateCatalog();
   const label = t(($) => {
     return $.chat.taskChips.shelf.document;
   });
@@ -332,7 +329,7 @@ function ComposerDocumentRecommendations({
       <ComposerDocumentTemplateRail
         signals={signals}
         templates={custom}
-        items={DOCUMENT_TEMPLATE_ITEMS}
+        items={builtinCatalog?.documents ?? []}
       />
     </div>
   );

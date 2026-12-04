@@ -50,6 +50,7 @@ import {
 import { appLogsHandlers } from "./api-logs.ts";
 import { apiMarketingEventsHandlers } from "./api-marketing-events.ts";
 import { apiModelCatalogHandlers } from "./api-model-catalog.ts";
+import { apiBuiltinTemplatesHandlers } from "./api-builtin-templates.ts";
 import {
   apiMorningBriefPreferenceHandlers,
   resetMockMorningBriefPreference,
@@ -120,6 +121,7 @@ export const handlers = [
   ...apiUsageHandlers,
   ...apiUsageRecordHandlers,
   ...apiModelCatalogHandlers,
+  ...apiBuiltinTemplatesHandlers,
   ...apiAvailableRunModelsHandlers,
   ...apiPersonalModelProvidersHandlers,
   ...apiPresentationTemplatesHandlers,
