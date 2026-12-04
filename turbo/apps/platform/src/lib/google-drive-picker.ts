@@ -24,10 +24,6 @@ const PICKER_LOCALES = Object.freeze<
   "zh-Hant": "zh-TW",
 });
 
-export function isGoogleDriveUrl(url: string): boolean {
-  return /^https:\/\/(?:drive|docs)\.google\.com\//iu.test(url);
-}
-
 export interface PickedGoogleDriveFile {
   readonly id: string;
   readonly name: string;

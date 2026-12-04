@@ -37,7 +37,6 @@ import {
 } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type NodeView } from "@tiptap/pm/view";
 import {
-  cn,
   createCompositionGate,
   inlineReferenceVariants,
   isEditableTarget,
@@ -52,7 +51,6 @@ import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows
 import { VOICE_IO_TRANSCRIBE_MAX_EDITOR_CONTEXT_CHARS } from "@okouai/api-contracts/validators/voice-io-transcribe";
 import type { VoiceIoEditorContext } from "@okouai/api-contracts/contracts/voice-io-transcribe";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
-import { isGoogleDriveUrl } from "../../lib/google-drive-picker.ts";
 import { splitPlainTextUrls } from "../../lib/plain-text-urls.ts";
 
 import {
@@ -1432,11 +1430,6 @@ function buildWorkflowDecorations(
   return DecorationSet.create(doc, decorations);
 }
 
-const DRIVE_LINK_CHIP_CLASS = cn(
-  inlineReferenceVariants(),
-  "inline-block max-w-[min(calc(100%_-_0.25rem),18rem)] overflow-clip text-ellipsis whitespace-nowrap leading-[26px]",
-);
-
 function buildUrlDecorations(doc: ProseMirrorNode): DecorationSet {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
@@ -1448,13 +1441,7 @@ function buildUrlDecorations(doc: ProseMirrorNode): DecorationSet {
       const end = offset + segment.value.length;
       if (segment.type === "url") {
         decorations.push(
-          Decoration.inline(
-            offset,
-            end,
-            isGoogleDriveUrl(segment.value)
-              ? { class: DRIVE_LINK_CHIP_CLASS, "data-drive-link-chip": "" }
-              : { class: "text-link" },
-          ),
+          Decoration.inline(offset, end, { class: "text-link" }),
         );
       }
       offset = end;
