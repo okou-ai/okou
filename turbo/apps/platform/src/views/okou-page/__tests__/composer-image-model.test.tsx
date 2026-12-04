@@ -7,6 +7,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import { nowDate } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { accountModels } from "./chat-account-model-fixture.ts";
 import { createTemplateGalleryHelpers } from "./chat-composer-template-gallery-test-helpers.ts";
@@ -108,7 +109,7 @@ async function sendDuringImageModelSave(outcome: "saved" | "rejected") {
         selectedImageModel: isImageModelId(body.selectedImageModel)
           ? body.selectedImageModel
           : null,
-        updatedAt: null,
+        updatedAt: "2026-12-04T07:00:00.000Z",
       };
       selectedImageModel = preference.selectedImageModel;
       context.mocks.data.userModelPreference(preference);
@@ -124,7 +125,7 @@ async function sendDuringImageModelSave(outcome: "saved" | "rejected") {
   await held.promise;
   await waitFor(() => {
     expect(picker).toHaveTextContent("Ideogram 4");
-    expect(picker).toBeDisabled();
+    expect(picker).toBeEnabled();
   });
   const send = await findFastControl("button", "Send");
   click(send);
@@ -133,7 +134,7 @@ async function sendDuringImageModelSave(outcome: "saved" | "rejected") {
   });
   expect(submittedModels).toStrictEqual([]);
   release.resolve();
-  return { editor, picker, prompt, submittedModels, chat };
+  return { prompt, submittedModels, chat };
 }
 
 test("Sending waits for the saved image model, which also appears in Settings", async () => {
@@ -154,16 +155,57 @@ test("Sending waits for the saved image model, which also appears in Settings", 
   ).resolves.toHaveTextContent("Ideogram 4");
 });
 
-test("A rejected image model save restores the original choice and leaves the message unsent", async () => {
-  const { editor, picker, prompt, submittedModels } =
+test("A rejected image model save quietly restores the saved choice and sends the message", async () => {
+  const { chat, prompt, submittedModels } =
     await sendDuringImageModelSave("rejected");
-  await screen.findByText("Image model save failed");
   await waitFor(() => {
-    expect(picker).toBeEnabled();
-    expect(picker).toHaveTextContent("GPT Image 2");
+    expect(chat.runPrompts).toContainEqual(expect.stringContaining(prompt));
+    expect(submittedModels).toStrictEqual([null]);
   });
-  expect(editor).toHaveTextContent(prompt);
-  expect(submittedModels).toStrictEqual([]);
+  await expect(imageModelPicker()).resolves.toHaveTextContent("GPT Image 2");
+  expect(screen.queryByText("Image model save failed")).toBeNull();
+});
+
+test("Rapid image model changes display immediately and save in selection order", async () => {
+  const held = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const writes: (string | null)[] = [];
+  context.mocks.api(
+    userModelPreferenceContract.updateImageModel,
+    async ({ body, respond }) => {
+      const { selectedImageModel } = body;
+      writes.push(selectedImageModel);
+      if (selectedImageModel === "ideogram/v4") {
+        held.resolve();
+        await release.promise;
+      }
+      const preference = {
+        selectedModel: null,
+        serviceTier: null,
+        modelSettings: {},
+        selectedImageModel: isImageModelId(selectedImageModel)
+          ? selectedImageModel
+          : null,
+        updatedAt: nowDate().toISOString(),
+      };
+      context.mocks.data.userModelPreference(preference);
+      return respond(200, preference);
+    },
+  );
+  await openHome();
+  click(await findFastControl("button", "Image"));
+  const picker = await chooseIdeogram();
+  await held.promise;
+  expect(picker).toHaveTextContent("Ideogram 4");
+  click(picker);
+  click(await screen.findByRole("option", { name: /^Nano Banana 2 Lite /u }));
+  expect(picker).toHaveTextContent("Nano Banana 2 Lite");
+  expect(writes).toStrictEqual(["ideogram/v4"]);
+  release.resolve();
+  await waitFor(() => {
+    expect(writes).toStrictEqual(["ideogram/v4", "google/nano-banana-2-lite"]);
+    expect(picker).toHaveTextContent("Nano Banana 2 Lite");
+  });
 });
 
 test("A stale preference refresh cannot replace a confirmed image selection", async () => {
@@ -180,7 +222,9 @@ test("A stale preference refresh cannot replace a confirmed image selection", as
     updatedAt: "2026-12-04T07:00:00.000Z",
   } as const;
   let preference: UserModelPreferenceResponse = stale;
+  let reads = 0;
   context.mocks.api(userModelPreferenceContract.get, ({ respond }) => {
+    reads += 1;
     return respond(200, preference);
   });
   context.mocks.api(
@@ -191,9 +235,11 @@ test("A stale preference refresh cannot replace a confirmed image selection", as
   );
   await openHome();
   click(await findFastControl("button", "Image"));
+  await expect(imageModelPicker()).resolves.toHaveTextContent("GPT Image 2");
+  const initialReads = reads;
   const picker = await chooseIdeogram();
   await waitFor(() => {
-    expect(picker).toBeEnabled();
+    expect(reads).toBeGreaterThan(initialReads);
     expect(picker).toHaveTextContent("Ideogram 4");
   });
   preference = {

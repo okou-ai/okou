@@ -1045,18 +1045,12 @@ function createSubmitComposerMessage(
       { get, set },
       action: ComposerSubmissionAction,
       submission: ComposerSubmission,
-      imageModelSaveOnInvocation: Promise<void> | undefined,
       signal: AbortSignal,
     ): Promise<boolean> => {
-      const imageModelSave =
-        imageModelSaveOnInvocation ??
-        get(pendingComposerImageModelSave$)?.promise;
+      const imageModelSave = get(pendingComposerImageModelSave$)?.promise;
       if (imageModelSave) {
-        const [result] = await Promise.allSettled([imageModelSave]);
+        await Promise.allSettled([imageModelSave]);
         signal.throwIfAborted();
-        if (result.status === "rejected") {
-          return false;
-        }
       }
       const visualization = submission.taskSelection.visualizationSubmission;
       if (!visualization) {
@@ -1108,9 +1102,6 @@ function createSubmitCurrentInput({
       if (action !== "send" && action !== "queue") {
         return false;
       }
-      const pendingImageModelSave = get(
-        pendingComposerImageModelSave$,
-      )?.promise;
       const menuRevision = get(taskChips.home.menuRevision$);
       if (!(await get(draft.attachmentUploadsReady$))) {
         return false;
@@ -1191,7 +1182,6 @@ function createSubmitCurrentInput({
         submitMessage$,
         action,
         nextSubmission,
-        pendingImageModelSave,
         signal,
       );
       if (submitted && workflowUse) {

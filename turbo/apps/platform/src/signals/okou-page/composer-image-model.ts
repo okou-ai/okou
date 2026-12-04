@@ -1,11 +1,8 @@
 import { userModelPreferenceContract } from "@okouai/api-contracts/client/user-model-preference";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
-import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
-import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
-import { isNetworkRequestError } from "../../lib/network-error.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
   authenticatedSessionGuard$,
@@ -61,9 +58,19 @@ export const composerImageModelSelection$ = computed((get) => {
 });
 
 const saveImageModel$ = command(
-  async ({ get, set }, model: ImageModel, signal: AbortSignal) => {
+  async (
+    { get, set },
+    model: ImageModel,
+    previous: Promise<void> | undefined,
+    signal: AbortSignal,
+  ) => {
     const assertCurrent = await get(authenticatedSessionGuard$);
     signal.throwIfAborted();
+    // Serialize the writes so a slower request cannot overwrite a later selection.
+    if (previous) {
+      await Promise.allSettled([previous]);
+      signal.throwIfAborted();
+    }
     assertCurrent();
     const client = get(apiClient$)(userModelPreferenceContract, {
       apiBase: "api",
@@ -79,6 +86,7 @@ const saveImageModel$ = command(
       }),
       [200],
       signal,
+      { showErrorToast: false },
     );
     signal.throwIfAborted();
     assertCurrent();
@@ -92,10 +100,11 @@ export const selectComposerImageModel$ = command(
   async ({ get, set }, model: ImageModel, signal: AbortSignal) => {
     signal.throwIfAborted();
     const sessionKey = get(authenticatedSessionKey$);
-    if (!sessionKey || get(pendingComposerImageModelSave$)) {
+    if (!sessionKey) {
       return;
     }
-    const promise = set(saveImageModel$, model, signal);
+    const previous = get(pendingComposerImageModelSave$)?.promise;
+    const promise = set(saveImageModel$, model, previous, signal);
     const pending = { sessionKey, model, promise };
     set(imageModelSave$, pending);
     using _clearPending = {
@@ -105,22 +114,7 @@ export const selectComposerImageModel$ = command(
         }
       },
     };
-    const [result] = await Promise.allSettled([promise]);
+    await Promise.allSettled([promise]);
     signal.throwIfAborted();
-    if (result.status === "rejected") {
-      // The shared API boundary handles HTTP errors. Network failures need
-      // local feedback because the composer restores its previous selection.
-      if (
-        get(authenticatedSessionKey$) === sessionKey &&
-        isNetworkRequestError(result.reason)
-      ) {
-        toast.error(
-          i18n.t(($) => {
-            return $.settings.paidTools.imageModel.saveError;
-          }),
-        );
-      }
-      throw result.reason;
-    }
   },
 );
