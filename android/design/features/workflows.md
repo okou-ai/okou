@@ -11,11 +11,13 @@ workflow icon for manual or mixed triggers, or the specific icon for
 a single trigger, such as calendar for schedule or envelope for Gmail.
 List mixed trigger types in the supporting line.
 
-The search field and filters have 16dp side insets, and the toolbar's trailing
-`New` `TextButton` uses a 4dp end inset. Catalog rows and their loading
-placeholders fill the pane and use native Material 3 list row padding. At
-standard touch sizing, the leading tile and trailing icon slot align with the
-corresponding edges of the search field.
+The search field and filters have 16dp side insets. Align the toolbar's
+trailing `New` label with the end of the search field, including when the
+catalog reaches its 730dp width cap. Keep the Back button at the pane's
+standard start inset. Catalog rows and their loading placeholders fill the
+catalog width and use native Material 3 list row padding. At standard touch
+sizing, the leading tile and trailing icon slot align with the corresponding
+edges of the search field.
 
 Open a full detail page on phones or the right pane on wide. In wide
 layout, filtering the left pane keeps the right detail. Back preserves

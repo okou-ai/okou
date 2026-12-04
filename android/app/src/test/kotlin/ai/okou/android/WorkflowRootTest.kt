@@ -340,12 +340,26 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
                 newAction.getUnclippedBoundsInRoot().top >=
                     heading.getUnclippedBoundsInRoot().bottom,
             )
-            compose.onNodeWithText("New").assertIsDisplayed()
+            val newLabel = compose.onNodeWithText("New", useUnmergedTree = true).assertIsDisplayed()
+            val query = compose.onNodeWithTag("workflow_query").getUnclippedBoundsInRoot()
+            assertEquals(query.right, newLabel.getUnclippedBoundsInRoot().right)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithContentDescription("Workflows").assertIsDisplayed()
         } finally {
             RuntimeEnvironment.setFontScale(originalScale)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w800dp-h720dp")
+    fun directoryNewLabelAlignsWithTheCappedSearchField() {
+        app.gate.countDown()
+        compose.onNodeWithContentDescription("Workflows").performClick()
+        val query = compose.onNodeWithTag("workflow_query").getUnclippedBoundsInRoot()
+        val newLabel =
+            compose.onNodeWithText("New", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(730.dp - 32.dp, query.width)
+        assertEquals(query.right, newLabel.right)
     }
 
     @Test
@@ -897,7 +911,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val queryBounds = query.getUnclippedBoundsInRoot()
         assertEquals(16.dp, queryBounds.left - row.left)
         assertEquals(16.dp, row.right - queryBounds.right)
-        assertEquals(4.dp, row.right - newButton.right)
+        assertEquals(queryBounds.right, newTextBounds.right)
         selectScope("Workspace shared")
         compose.onNodeWithText("Release checklist").assertDoesNotExist()
         compose.onNodeWithTag("workflow_row_$WORKFLOW_SHARED").performClick()

@@ -118,6 +118,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -441,9 +442,7 @@ private fun WorkflowToolbar(
     val backModifier = if (backFocus == null) Modifier else Modifier.focusRequester(backFocus)
     Column {
         Layout(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(start = 12.dp, end = if (action == null) 12.dp else 4.dp),
+            modifier = Modifier.fillMaxWidth(),
             content = {
                 IconButton(
                     onClick = onBack,
@@ -465,13 +464,29 @@ private fun WorkflowToolbar(
             },
         ) { measurables, constraints ->
             val width = constraints.maxWidth
+            val startInset = 12.dp.roundToPx()
+            // Back follows the pane edge. New follows the centered catalog's trailing edge.
+            val contentEnd =
+                if (action == null) width - startInset
+                else {
+                    val catalogWidth = minOf(width, WorkflowPaneMaxContentWidth.roundToPx())
+                    val left =
+                        Alignment.CenterHorizontally.align(catalogWidth, width, layoutDirection)
+                    if (layoutDirection == LayoutDirection.Ltr) left + catalogWidth
+                    else width - left
+                }
             val gap = 4.dp.roundToPx()
-            val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+            val childConstraints =
+                constraints.copy(
+                    minWidth = 0,
+                    maxWidth = (contentEnd - startInset).coerceAtLeast(0),
+                    minHeight = 0,
+                )
             val back = measurables[0].measure(childConstraints)
             val titleMeasurable = measurables[1]
             val actionButton = measurables.getOrNull(2)?.measure(childConstraints)
-            val titleStart = back.width + gap
-            val titleWidth = (width - titleStart).coerceAtLeast(0)
+            val titleStart = startInset + back.width + gap
+            val titleWidth = (contentEnd - titleStart).coerceAtLeast(0)
             val inlineWidth =
                 if (actionButton == null) titleWidth else titleWidth - actionButton.width - gap
             val inline =
@@ -485,10 +500,10 @@ private fun WorkflowToolbar(
             val topHeight = if (inline) maxOf(rowHeight, actionButton?.height ?: 0) else rowHeight
             val height = topHeight + if (inline) 0 else actionButton.height
             layout(width, constraints.constrainHeight(height)) {
-                back.placeRelative(0, (topHeight - back.height) / 2)
+                back.placeRelative(startInset, (topHeight - back.height) / 2)
                 heading.placeRelative(titleStart, (topHeight - heading.height) / 2)
                 actionButton?.placeRelative(
-                    width - actionButton.width,
+                    contentEnd - actionButton.width,
                     if (inline) (topHeight - actionButton.height) / 2 else topHeight,
                 )
             }
