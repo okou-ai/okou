@@ -6132,6 +6132,7 @@
       "description": "이 도구들은 기본 제공 크레딧을 사용하며, Okou가 작업 중 필요에 따라 자동으로 사용합니다. 도구를 끄면 Okou가 해당 도구를 사용하지 않습니다.",
       "disabledForCreation": "{{tool}} 기능이 내 설정에서 꺼져 있습니다",
       "imageModel": {
+        "description": "내장 이미지 생성은 내 작업에 이 모델을 사용합니다.",
         "label": "모델",
         "saveError": "이미지 모델이 저장되지 않았습니다."
       },
@@ -6140,6 +6141,8 @@
       "openSettings": "설정 열기",
       "saveError": "변경 사항이 저장되지 않았습니다.",
       "saving": "저장 중…",
+      "scope": "이 설정은 {{workspace}}의 본인에게만 적용됩니다.",
+      "timing": "변경 사항은 이후 실행에 적용됩니다. 실행 중이거나 이미 준비된 작업은 이전 설정을 유지할 수 있습니다.",
       "title": "기본 제공 도구",
       "tools": {
         "image-generation": {

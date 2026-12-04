@@ -6235,6 +6235,7 @@
       "description": "Estas ferramentas consomem créditos integrados, e o Okou as usa automaticamente enquanto trabalha nas suas tarefas. Desative uma ferramenta para que o Okou não a use.",
       "disabledForCreation": "{{tool}} está desativado para você",
       "imageModel": {
+        "description": "A geração de imagens integrada usa este modelo nas suas tarefas.",
         "label": "Modelo",
         "saveError": "Seu modelo de imagem não foi salvo."
       },
@@ -6243,6 +6244,8 @@
       "openSettings": "Abrir configurações",
       "saveError": "Sua alteração não foi salva.",
       "saving": "Salvando…",
+      "scope": "Estas configurações se aplicam apenas a você em {{workspace}}.",
+      "timing": "As alterações valem para execuções futuras. Tarefas em andamento ou já preparadas podem manter as configurações anteriores.",
       "title": "Ferramentas integradas",
       "tools": {
         "image-generation": {

@@ -6158,6 +6158,7 @@
       "description": "These tools use built-in credits, and Okou uses them automatically as it works on your tasks. Turn a tool off and Okou won't use it.",
       "disabledForCreation": "{{tool}} is off for you",
       "imageModel": {
+        "description": "Built-in image generation uses this model for your tasks.",
         "label": "Model",
         "saveError": "Your image model was not saved."
       },
@@ -6166,6 +6167,8 @@
       "openSettings": "Open settings",
       "saveError": "Your change was not saved.",
       "saving": "Saving…",
+      "scope": "These settings apply only to you in {{workspace}}.",
+      "timing": "Changes apply to future runs. Tasks already running or prepared may keep their previous settings.",
       "title": "Built-in tools",
       "tools": {
         "image-generation": {

@@ -6160,6 +6160,7 @@
       "description": "Diese Tools verbrauchen integrierte Credits, und Okou nutzt sie automatisch bei der Bearbeitung deiner Aufgaben. Wenn du ein Tool deaktivierst, verwendet Okou es nicht.",
       "disabledForCreation": "{{tool}} ist für dich deaktiviert",
       "imageModel": {
+        "description": "Die integrierte Bildgenerierung verwendet dieses Modell für deine Aufgaben.",
         "label": "Modell",
         "saveError": "Dein Bildmodell wurde nicht gespeichert."
       },
@@ -6168,6 +6169,8 @@
       "openSettings": "Einstellungen öffnen",
       "saveError": "Deine Änderung wurde nicht gespeichert.",
       "saving": "Wird gespeichert…",
+      "scope": "Diese Einstellungen gelten nur für dich in {{workspace}}.",
+      "timing": "Änderungen gelten für zukünftige Ausführungen. Laufende oder bereits vorbereitete Aufgaben können die bisherigen Einstellungen behalten.",
       "title": "Integrierte Tools",
       "tools": {
         "image-generation": {

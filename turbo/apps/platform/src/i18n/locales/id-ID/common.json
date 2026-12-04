@@ -6132,6 +6132,7 @@
       "description": "Alat-alat ini menggunakan kredit bawaan, dan Okou menggunakannya secara otomatis saat mengerjakan tugas Anda. Matikan alat agar Okou tidak menggunakannya.",
       "disabledForCreation": "{{tool}} nonaktif untuk Anda",
       "imageModel": {
+        "description": "Pembuatan gambar bawaan menggunakan model ini untuk tugas Anda.",
         "label": "Model",
         "saveError": "Model gambar Anda tidak tersimpan."
       },
@@ -6140,6 +6141,8 @@
       "openSettings": "Buka pengaturan",
       "saveError": "Perubahan Anda tidak tersimpan.",
       "saving": "Menyimpan…",
+      "scope": "Pengaturan ini hanya berlaku untuk Anda di {{workspace}}.",
+      "timing": "Perubahan berlaku untuk proses berikutnya. Tugas yang sedang berjalan atau sudah disiapkan dapat tetap memakai pengaturan sebelumnya.",
       "title": "Alat bawaan",
       "tools": {
         "image-generation": {

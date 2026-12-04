@@ -20,7 +20,11 @@ import {
 import { billing, setBilling } from "./workspace-billing-fixtures.ts";
 
 const context = testContext();
-async function openTools(role: "admin" | "member" = "member", paywall = false) {
+async function openTools(
+  role: "admin" | "member" = "member",
+  paywall = false,
+  cards = false,
+) {
   const research = {
     id: paywall ? "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" : "org_default",
     name: "Research team",
@@ -29,7 +33,10 @@ async function openTools(role: "admin" | "member" = "member", paywall = false) {
   await setupPage({
     context,
     path: "/?settings=preference",
-    featureSwitches: { [FeatureSwitchKey.ImageModelPaywall]: paywall },
+    featureSwitches: {
+      [FeatureSwitchKey.ImageModelPaywall]: paywall,
+      [FeatureSwitchKey.ToolsSettingsCards]: cards,
+    },
     auth: {
       user: { id: "test-user-123", fullName: "Mira Lane" },
       organization: { activeOrg: research, memberships: [{ id: research.id }] },
@@ -67,11 +74,19 @@ async function selectModel(settings: HTMLElement, name: RegExp) {
   click(await screen.findByRole("option", { name }));
   return picker;
 }
-test("paid-tools-settings-001 opening Tools shows the built-in tool switches", async () => {
+test("paid-tools-settings-001 opening Tools explains which member and future runs the settings affect", async () => {
   const settings = await openTools();
   const tools = within(settings);
   await tools.findByRole("switch", { name: "Financial data" });
   expect(tools.getByRole("switch", { name: "Web search" })).toBeChecked();
+  expect(
+    tools.getByText("These settings apply only to you in Research team."),
+  ).toBeInTheDocument();
+  expect(
+    tools.getByText(
+      "Changes apply to future runs. Tasks already running or prepared may keep their previous settings.",
+    ),
+  ).toBeInTheDocument();
   expect(new URL(location.href).searchParams.get("settings")).toBe("tools");
 });
 test("paid-tools-settings-003 only Image generation is locked during its confirmation read", async () => {
@@ -430,12 +445,9 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
       memberships: [{ id: "org_second" }],
     });
     clerk.stateChanged();
-    // A new identity remounts the panel with fresh controls.
-    await waitFor(() => {
-      return expect(
-        tools.getByRole("switch", { name: "Web search" }),
-      ).not.toBe(web);
-    });
+    await tools.findByText(
+      "These settings apply only to you in Second workspace.",
+    );
   }
   async function deliver() {
     release.resolve();
@@ -573,12 +585,9 @@ async function pendingImageWrite() {
       memberships: [{ id: "org_beta" }],
     });
     identity.stateChanged();
-    // A new identity remounts the panel with fresh controls.
-    await waitFor(() => {
-      return expect(
-        controls.getByRole("combobox", { name: "Model" }),
-      ).not.toBe(picker);
-    });
+    await controls.findByText(
+      "These settings apply only to you in Second workspace.",
+    );
     const fresh = await controls.findByRole("combobox", { name: "Model" });
     await waitFor(() => {
       return expect(fresh).toBeEnabled();
@@ -648,3 +657,29 @@ test.each([
     }
   },
 );
+test("paid-tools-settings-025 the cards layout keeps every switch and saves the image model from its pill", async () => {
+  const writes: (ImageModel | null)[] = [];
+  context.mocks.api(userModelPreferenceContract.update, ({ body, respond }) => {
+    writes.push(body.selectedImageModel ?? null);
+    return respond(200, {
+      selectedModel: null,
+      serviceTier: null,
+      modelSettings: {},
+      selectedImageModel: body.selectedImageModel ?? null,
+      updatedAt: null,
+    });
+  });
+  const settings = await openTools("member", false, true);
+  const tools = within(settings);
+  await tools.findByRole("switch", { name: "Financial data" });
+  expect(tools.getByRole("switch", { name: "Image generation" })).toBeChecked();
+  expect(tools.getByRole("switch", { name: "Web search" })).toBeChecked();
+  expect(
+    tools.queryByText("These settings apply only to you in Research team."),
+  ).toBeNull();
+  const model = await selectModel(settings, /Ideogram 4/u);
+  await waitFor(() => {
+    return expect(writes).toHaveLength(1);
+  });
+  expect(model).toHaveTextContent("Ideogram 4");
+});

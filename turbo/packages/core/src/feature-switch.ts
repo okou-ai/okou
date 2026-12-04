@@ -257,6 +257,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
   },
+  [FeatureSwitchKey.ToolsSettingsCards]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Show Settings > Tools as two-column connector-style cards, with the image model as a pill on the image generation card.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
     description:

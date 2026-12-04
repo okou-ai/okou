@@ -47,6 +47,7 @@ import {
   type PaidToolsSettings,
   type PaidToolSettings,
 } from "../../../../../signals/okou-page/settings/paid-tools.ts";
+import { currentOrgInfo$ } from "../../../../../signals/auth.ts";
 import { featureSwitches$ } from "../../../../../signals/external/feature-switch.ts";
 import { billingStatusAsync$ } from "../../../../../signals/okou-page/billing.ts";
 import {
@@ -58,42 +59,117 @@ import { detach, Reason } from "../../../../../signals/utils.ts";
 import { getToolCapabilityIcon } from "../../../../components/tool-capability-icons.ts";
 import { ProBadge } from "../../model-provider-picker.tsx";
 import { ConnectorEntryCard } from "../connector-entry-card.tsx";
+import { PreferenceCardRow } from "../preference-card-row.tsx";
 import { getMediaModelPriceTierLabel } from "../provider-ui-config.ts";
+import { SettingsSectionHeading } from "../settings-section-heading.tsx";
 
-function ToolToggleRow({
+/** Two-column connector-style cards; off keeps the stacked rows. */
+function useToolsSettingsCards(): boolean {
+  return (
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ToolsSettingsCards] ===
+    true
+  );
+}
+
+function useToolToggle(tool: PaidToolSettings | DataFamilySettings) {
+  const enabled = useLastLoadable(tool.enabled$);
+  const [save, update] = useLoadableSet(tool.update$);
+  const signal = useGet(settingsActionSignal$);
+  const pending = save.state === "loading";
+  const toggle = (checked: boolean) => {
+    if (signal) {
+      detach(update(checked, signal), Reason.DomCallback);
+    }
+  };
+  return {
+    checked: enabled.state === "hasData" ? enabled.data : false,
+    disabled:
+      enabled.state !== "hasData" || pending || !signal || signal.aborted,
+    pending,
+    failed: save.state === "hasError",
+    toggle,
+  };
+}
+
+interface ToolToggleRowProps {
+  readonly tool: PaidToolSettings | DataFamilySettings;
+  readonly icon: LucideIcon;
+  readonly title: string;
+  readonly description: string;
+  readonly grouped?: boolean;
+  /** Cards layout: extra controls shown inline after the description. */
+  readonly extra?: ReactNode;
+  readonly extraStatus?: ReactNode;
+}
+
+function ToolToggleRow(props: ToolToggleRowProps) {
+  return useToolsSettingsCards() ? (
+    <ToolToggleCard {...props} />
+  ) : (
+    <ToolTogglePreferenceRow {...props} />
+  );
+}
+
+function ToolTogglePreferenceRow({
+  tool,
+  icon,
+  title,
+  description,
+  grouped = false,
+}: ToolToggleRowProps) {
+  const { t } = useTranslation();
+  const toggle = useToolToggle(tool);
+  return (
+    <PreferenceCardRow
+      icon={icon}
+      grouped={grouped}
+      title={title}
+      description={description}
+      status={
+        toggle.pending ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t(($) => {
+              return $.settings.paidTools.saving;
+            })}
+          </p>
+        ) : toggle.failed ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <p role="alert" className="text-sm text-destructive">
+              {t(($) => {
+                return $.settings.paidTools.saveError;
+              })}
+            </p>
+          </div>
+        ) : null
+      }
+    >
+      <Switch
+        aria-label={title}
+        checked={toggle.checked}
+        disabled={toggle.disabled}
+        onCheckedChange={toggle.toggle}
+      />
+    </PreferenceCardRow>
+  );
+}
+
+function ToolToggleCard({
   tool,
   icon: Icon,
   title,
   description,
   extra,
   extraStatus,
-}: {
-  readonly tool: PaidToolSettings | DataFamilySettings;
-  readonly icon: LucideIcon;
-  readonly title: string;
-  readonly description: string;
-  /** Extra controls for this tool, shown inline after its description. */
-  readonly extra?: ReactNode;
-  readonly extraStatus?: ReactNode;
-}) {
+}: ToolToggleRowProps) {
   const { t } = useTranslation();
-  const enabled = useLastLoadable(tool.enabled$);
-  const [save, update] = useLoadableSet(tool.update$);
-  const signal = useGet(settingsActionSignal$);
-  const pending = save.state === "loading";
-  const current = enabled.state === "hasData" ? enabled.data : false;
-  const toggle = (checked: boolean) => {
-    if (signal) {
-      detach(update(checked, signal), Reason.DomCallback);
-    }
-  };
-  const status = pending ? (
+  const toggle = useToolToggle(tool);
+  const status = toggle.pending ? (
     <p role="status" className="text-xs text-muted-foreground">
       {t(($) => {
         return $.settings.paidTools.saving;
       })}
     </p>
-  ) : save.state === "hasError" ? (
+  ) : toggle.failed ? (
     <p role="alert" className="text-xs text-destructive">
       {t(($) => {
         return $.settings.paidTools.saveError;
@@ -129,11 +205,9 @@ function ToolToggleRow({
         <Switch
           size="compact"
           aria-label={title}
-          checked={current}
-          disabled={
-            enabled.state !== "hasData" || pending || !signal || signal.aborted
-          }
-          onCheckedChange={toggle}
+          checked={toggle.checked}
+          disabled={toggle.disabled}
+          onCheckedChange={toggle.toggle}
         />
       }
       footer={footer}
@@ -141,12 +215,19 @@ function ToolToggleRow({
   );
 }
 
-function PaidToolRow({ tool }: { readonly tool: PaidToolSettings }) {
+function PaidToolRow({
+  tool,
+  grouped = false,
+}: {
+  readonly tool: PaidToolSettings;
+  readonly grouped?: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <ToolToggleRow
       tool={tool}
       icon={getToolCapabilityIcon(tool.toolId)}
+      grouped={grouped}
       title={t(($) => {
         return $.settings.paidTools.tools[tool.toolId].name;
       })}
@@ -180,13 +261,13 @@ function DataFamilyRows({
 }: {
   readonly settings: PaidToolsSettings;
 }) {
+  const cards = useToolsSettingsCards();
   const families = useLoadable(settings.dataFamilies$);
   if (families.state !== "hasData") {
-    return (
-      <div className="sm:col-span-2">
-        <PaidToolsLoadStatus failed={families.state === "hasError"} />
-      </div>
+    const status = (
+      <PaidToolsLoadStatus failed={families.state === "hasError"} />
     );
+    return cards ? <div className="sm:col-span-2">{status}</div> : status;
   }
   return families.data.map((tool) => {
     return <DataFamilyRow key={tool.toolId} tool={tool} />;
@@ -284,11 +365,11 @@ function ImageModelUpgradeDialog({
   );
 }
 
-/** The image model picker follows the image generation description; its save status uses the card footer. */
-function useImageModelControl(
+/** Shared image model state and change handling for both layouts. */
+function useImageModelPicker(
   imageModel: ImageModelSettings,
   toolEnabled: PaidToolSettings["enabled$"],
-): { readonly picker: ReactNode; readonly status: ReactNode } {
+) {
   const { t } = useTranslation();
   const selected = useLastLoadable(imageModel.selected$);
   const enabled = useLastLoadable(toolEnabled);
@@ -349,6 +430,14 @@ function useImageModelControl(
     }
     submit(model);
   };
+  const toolOn = enabled.state === "hasData" && enabled.data;
+  const disabled =
+    current === null ||
+    (paywallEnabled && billing.state !== "hasData") ||
+    !toolOn ||
+    pending ||
+    !signal ||
+    signal.aborted;
   const status = pending ? (
     <p role="status" className="text-sm text-muted-foreground">
       {t(($) => {
@@ -364,54 +453,88 @@ function useImageModelControl(
       </p>
     </div>
   ) : null;
-  // An inline button after the description. No negative margin: the
-  // description's line clamp would clip the trigger's border.
-  const picker = (
-    <span className="inline-block align-middle">
-      <Select
-        items={options}
-        value={current}
-        disabled={
-          current === null ||
-          (paywallEnabled && billing.state !== "hasData") ||
-          enabled.state !== "hasData" ||
-          !enabled.data ||
-          pending ||
-          !signal ||
-          signal.aborted
-        }
-        onValueChange={handleChange}
-      >
-        {/* Same pill as the workflow list (connectorPillClassName), made interactive. */}
-        <SelectTrigger
-          id={IMAGE_MODEL_PICKER_ID}
-          aria-label={label}
-          className="inline-flex h-6 w-auto max-w-44 gap-1.5 rounded-full border-border/80 bg-white px-2 py-0 text-[11px] font-medium leading-none text-foreground/70 shadow-[0_0_2px_rgba(0,0,0,0.06)] transition-colors hover:border-border hover:bg-state-hover hover:text-foreground [&_[data-slot=select-icon]_svg]:size-3"
-        >
-          <span
-            className={cn(
-              "h-1.5 w-1.5 shrink-0 rounded-full",
-              enabled.state === "hasData" && enabled.data
-                ? "bg-primary-400"
-                : "bg-muted-foreground/40",
-            )}
-          />
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent className="max-h-72">
-          <ImageModelItems options={options} isRestricted={isRestricted} />
-        </SelectContent>
-      </Select>
-      <ImageModelUpgradeDialog
-        open={showUpgrade}
-        onOpenChange={setShowUpgrade}
-      />
-    </span>
+  const upgradeDialog = (
+    <ImageModelUpgradeDialog open={showUpgrade} onOpenChange={setShowUpgrade} />
   );
-  return { picker, status };
+  return {
+    label,
+    current,
+    options,
+    isRestricted,
+    handleChange,
+    toolOn,
+    disabled,
+    status,
+    upgradeDialog,
+  };
 }
 
-function ImageGenerationRow({
+function ImageModelRow({
+  imageModel,
+  toolEnabled,
+}: {
+  readonly imageModel: ImageModelSettings;
+  readonly toolEnabled: PaidToolSettings["enabled$"];
+}) {
+  const { t } = useTranslation();
+  const picker = useImageModelPicker(imageModel, toolEnabled);
+  return (
+    <div className="flex flex-col gap-3 bg-card px-4 pb-4 sm:flex-row sm:items-center sm:gap-4 sm:pl-15">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="text-sm font-medium text-foreground">
+          {picker.label}
+        </div>
+        <div className="text-sm text-muted-foreground">
+          {t(($) => {
+            return $.settings.paidTools.imageModel.description;
+          })}
+        </div>
+        {picker.status}
+      </div>
+      <div className="w-full shrink-0 sm:w-56">
+        <Select
+          items={picker.options}
+          value={picker.current}
+          disabled={picker.disabled}
+          onValueChange={picker.handleChange}
+        >
+          <SelectTrigger
+            id={IMAGE_MODEL_PICKER_ID}
+            aria-label={picker.label}
+            variant="neutral"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="max-h-72">
+            <ImageModelItems
+              options={picker.options}
+              isRestricted={picker.isRestricted}
+            />
+          </SelectContent>
+        </Select>
+        {picker.upgradeDialog}
+      </div>
+    </div>
+  );
+}
+
+function ImageGenerationRows({
+  tool,
+  imageModel,
+}: {
+  readonly tool: PaidToolSettings;
+  readonly imageModel: ImageModelSettings;
+}) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-surface-border">
+      <PaidToolRow tool={tool} grouped />
+      <ImageModelRow imageModel={imageModel} toolEnabled={tool.enabled$} />
+    </div>
+  );
+}
+
+/** Cards layout: the model picker follows the description as a pill; its save status uses the card footer. */
+function ImageGenerationCard({
   tool,
   imageModel,
 }: {
@@ -419,9 +542,42 @@ function ImageGenerationRow({
   readonly imageModel: ImageModelSettings;
 }) {
   const { t } = useTranslation();
-  const model = useImageModelControl(imageModel, tool.enabled$);
+  const picker = useImageModelPicker(imageModel, tool.enabled$);
+  // No negative margin: the description's line clamp would clip the trigger's border.
+  const pill = (
+    <span className="inline-block align-middle">
+      <Select
+        items={picker.options}
+        value={picker.current}
+        disabled={picker.disabled}
+        onValueChange={picker.handleChange}
+      >
+        {/* Same pill as the workflow list (connectorPillClassName), made interactive. */}
+        <SelectTrigger
+          id={IMAGE_MODEL_PICKER_ID}
+          aria-label={picker.label}
+          className="inline-flex h-6 w-auto max-w-44 gap-1.5 rounded-full border-border/80 bg-white px-2 py-0 text-[11px] font-medium leading-none text-foreground/70 shadow-[0_0_2px_rgba(0,0,0,0.06)] transition-colors hover:border-border hover:bg-state-hover hover:text-foreground [&_[data-slot=select-icon]_svg]:size-3"
+        >
+          <span
+            className={cn(
+              "h-1.5 w-1.5 shrink-0 rounded-full",
+              picker.toolOn ? "bg-primary-400" : "bg-muted-foreground/40",
+            )}
+          />
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent className="max-h-72">
+          <ImageModelItems
+            options={picker.options}
+            isRestricted={picker.isRestricted}
+          />
+        </SelectContent>
+      </Select>
+      {picker.upgradeDialog}
+    </span>
+  );
   return (
-    <ToolToggleRow
+    <ToolToggleCard
       tool={tool}
       icon={getToolCapabilityIcon(tool.toolId)}
       title={t(($) => {
@@ -430,8 +586,8 @@ function ImageGenerationRow({
       description={t(($) => {
         return $.settings.paidTools.tools[tool.toolId].description;
       })}
-      extra={model.picker}
-      extraStatus={model.status}
+      extra={pill}
+      extraStatus={picker.status}
     />
   );
 }
@@ -461,7 +617,7 @@ function PaidToolsLoadStatus({
   );
 }
 
-function PaidToolsContent({
+function PaidToolsCards({
   settings,
 }: {
   readonly settings: PaidToolsSettings;
@@ -472,7 +628,7 @@ function PaidToolsContent({
   }
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <ImageGenerationRow
+      <ImageGenerationCard
         tool={settings.imageGeneration}
         imageModel={settings.imageModel}
       />
@@ -482,22 +638,84 @@ function PaidToolsContent({
   );
 }
 
+function PaidToolsContent({
+  settings,
+}: {
+  readonly settings: PaidToolsSettings;
+}) {
+  const { t } = useTranslation();
+  const loadable = useLastLoadable(settings.disabledTools$);
+  const workspace = useLoadable(currentOrgInfo$);
+  return (
+    <div className="flex flex-col gap-4">
+      {loadable.state !== "hasData" ? (
+        <PaidToolsLoadStatus failed={loadable.state === "hasError"} />
+      ) : (
+        <>
+          <div className="flex flex-col gap-3">
+            <PaidToolRow tool={settings.webSearch} />
+            <DataFamilyRows settings={settings} />
+            <ImageGenerationRows
+              tool={settings.imageGeneration}
+              imageModel={settings.imageModel}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {workspace.state === "hasData" && workspace.data && (
+              <>
+                <span>
+                  {t(
+                    ($) => {
+                      return $.settings.paidTools.scope;
+                    },
+                    {
+                      workspace: workspace.data.name,
+                    },
+                  )}
+                </span>{" "}
+              </>
+            )}
+            <span>
+              {t(($) => {
+                return $.settings.paidTools.timing;
+              })}
+            </span>
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function PaidToolsSection() {
+  const cards = useToolsSettingsCards();
   const settings = useLoadable(paidToolsSettings$);
   if (settings.state !== "hasData" || !settings.data) {
     return <PaidToolsLoadStatus />;
   }
-  return <PaidToolsContent key={settings.data.key} settings={settings.data} />;
+  return cards ? (
+    <PaidToolsCards key={settings.data.key} settings={settings.data} />
+  ) : (
+    <PaidToolsContent key={settings.data.key} settings={settings.data} />
+  );
 }
 
 export function ToolsSection() {
   const { t } = useTranslation();
+  const cards = useToolsSettingsCards();
+  const title = t(($) => {
+    return $.settings.paidTools.title;
+  });
+  if (cards) {
+    return (
+      <section aria-label={title}>
+        <PaidToolsSection />
+      </section>
+    );
+  }
   return (
-    <section
-      aria-label={t(($) => {
-        return $.settings.paidTools.title;
-      })}
-    >
+    <section className="flex flex-col gap-3">
+      <SettingsSectionHeading title={title} />
       <PaidToolsSection />
     </section>
   );
