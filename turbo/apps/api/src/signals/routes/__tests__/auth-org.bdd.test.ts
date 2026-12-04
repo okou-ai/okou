@@ -160,6 +160,7 @@ describe("ORG-01 and ORG-02", () => {
   it("auth-org.bdd-006 (2/4) lists the renamed org's people and lets only the admin invite", async () => {
     const { admin, member, requester, invitation, request, workspace } =
       await onboardedBddOrg();
+    await runs.grantProEntitlement(admin);
     await renameBddOrg(admin, workspace);
 
     const listed = await api.listMembers(admin);

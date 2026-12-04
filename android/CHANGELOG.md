@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.87.0](https://github.com/okou-ai/okou/compare/android-v0.86.0...android-v0.87.0) (2026-12-04)
+
+
+### Features
+
+* **image:** add opt-in paywall and default to gpt image 2 ([#53467](https://github.com/okou-ai/okou/issues/53467)) ([1d49156](https://github.com/okou-ai/okou/commit/1d491568147e99b10cbc47b5f1849e50c4d1e8c8))
+
+
+### Bug Fixes
+
+* **android:** align the visible gap below completed replies ([#53481](https://github.com/okou-ai/okou/issues/53481)) ([da03c45](https://github.com/okou-ai/okou/commit/da03c45a4434b57cd73e10316a44b3f1b579a8b0))
+* **android:** coalesce related chat refreshes in conversation resources ([#53403](https://github.com/okou-ai/okou/issues/53403)) ([80d1db6](https://github.com/okou-ai/okou/commit/80d1db64b79a937f79edc806c77c5961c2fb010c))
+* **android:** match the inline stop icon to activity text ([#53465](https://github.com/okou-ai/okou/issues/53465)) ([459ce26](https://github.com/okou-ai/okou/commit/459ce26c8acbd8dfa99541b212d3e20ab4d35a9e))
+* **android:** restore follow-up chips below completed replies ([#53472](https://github.com/okou-ai/okou/issues/53472)) ([7b0ca02](https://github.com/okou-ai/okou/commit/7b0ca02b3250ed2ade783d6510860a6968aad16b))
+* **android:** restore in-memory follow-up caching ([#53628](https://github.com/okou-ai/okou/issues/53628)) ([cdd6c05](https://github.com/okou-ai/okou/commit/cdd6c05bfd5faadd6aee96ce0dc626701fa38ffe))
+* **android:** restore the opening artifact in conversation resources ([#53470](https://github.com/okou-ai/okou/issues/53470)) ([7aa0d32](https://github.com/okou-ai/okou/commit/7aa0d329301e9d090946c231c3e3f7314eb116bb))
+
 ## [0.86.0](https://github.com/okou-ai/okou/compare/android-v0.85.1...android-v0.86.0) (2026-12-03)
 
 

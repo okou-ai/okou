@@ -10,10 +10,12 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { orgInviteRoutes } from "../org-invite";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { marketingRewardConsumer } from "./helpers/marketing-reward-consumer";
 
 const context = testContext();
 const api = createAuthOrgBddApi(context);
+const runs = createRunsApi(context);
 const invitedAt = Date.parse("2026-10-05T09:30:00.000Z");
 const expiresAt = invitedAt + 24 * 60 * 60 * 1000;
 
@@ -29,6 +31,7 @@ async function inviteWithClerkAuthority(authority: ClerkInvitationAuthority) {
   api.acceptStorageWrites();
   api.mockClerkOrg(member);
   await api.bootstrapLimitedFreeOnboarding(member);
+  await runs.grantProEntitlement(member);
   const orgId = member.orgId;
   if (!orgId) {
     throw new Error("expected a workspace member");

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "ably-subscriber"
-version = "2.0.28"
+version = "2.0.29"
 dependencies = [
  "base64 0.23.1",
  "cli-test-support",
@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.116.16"
+version = "0.116.17"
 dependencies = [
  "aho-corasick",
  "api-contracts",
@@ -2084,7 +2084,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.5.35"
+version = "0.5.36"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -2153,7 +2153,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-server"
-version = "0.25.10"
+version = "0.25.11"
 dependencies = [
  "bytes",
  "chrono",
@@ -2174,7 +2174,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-tests"
-version = "0.12.270"
+version = "0.12.271"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2204,7 +2204,7 @@ dependencies = [
 
 [[package]]
 name = "guest-init"
-version = "0.20.172"
+version = "0.20.173"
 dependencies = [
  "guest-contracts",
  "guest-control-server",
@@ -4163,7 +4163,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.255.23"
+version = "0.255.24"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4237,7 +4237,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.28.19"
+version = "0.28.20"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4285,7 +4285,7 @@ dependencies = [
 
 [[package]]
 name = "runner-host"
-version = "0.12.50"
+version = "0.12.51"
 dependencies = [
  "chrono",
  "cli-test-support",
@@ -4310,7 +4310,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.19.12"
+version = "0.19.13"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4342,7 +4342,7 @@ dependencies = [
 
 [[package]]
 name = "runner-network"
-version = "0.7.21"
+version = "0.7.22"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4374,7 +4374,7 @@ dependencies = [
 
 [[package]]
 name = "runner-provider"
-version = "0.24.15"
+version = "0.24.16"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4419,7 +4419,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.33.43"
+version = "0.33.44"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4519,7 +4519,7 @@ dependencies = [
 
 [[package]]
 name = "runner-storage"
-version = "0.12.69"
+version = "0.12.70"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4564,7 +4564,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.31.19"
+version = "0.31.20"
 dependencies = [
  "api-contracts",
  "async-trait",

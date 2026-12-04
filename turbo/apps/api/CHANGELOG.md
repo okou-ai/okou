@@ -11,6 +11,37 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.171.0](https://github.com/okou-ai/okou/compare/api-v2.170.0...api-v2.171.0) (2026-12-04)
+
+
+### Features
+
+* enforce the free presentation slide limit in chat ([#53384](https://github.com/okou-ai/okou/issues/53384)) ([4b89df8](https://github.com/okou-ai/okou/commit/4b89df8a91d45356d61887fa2f0a82d7b9ea0908))
+* **image:** add opt-in paywall and default to gpt image 2 ([#53467](https://github.com/okou-ai/okou/issues/53467)) ([1d49156](https://github.com/okou-ai/okou/commit/1d491568147e99b10cbc47b5f1849e50c4d1e8c8))
+* **ios:** follow tasks sent from ios in a live activity ([#53158](https://github.com/okou-ai/okou/issues/53158)) ([a1fa546](https://github.com/okou-ai/okou/commit/a1fa546a078afaad9263dbbe4892577680594e28))
+* limit free-plan built-in image generation behind a switch ([#53475](https://github.com/okou-ai/okou/issues/53475)) ([db464b7](https://github.com/okou-ai/okou/commit/db464b7b8c36a0c3772de8af3acac385033eb696))
+
+
+### Bug Fixes
+
+* **api:** isolate Feed artifact transforms from draft contracts ([#53619](https://github.com/okou-ai/okou/issues/53619)) ([f6576dc](https://github.com/okou-ai/okou/commit/f6576dcb52a084d3f503ae5bed2cd31f8c873faa))
+
+
+### Performance Improvements
+
+* **api:** replace artifact editor joins and subqueries with indexed lookups ([#53496](https://github.com/okou-ai/okou/issues/53496)) ([b4a2cfd](https://github.com/okou-ai/okou/commit/b4a2cfdfde7ab9c42327c94a36016f404a936cf5))
+* **api:** split background job crons and run handlers serially ([#53492](https://github.com/okou-ai/okou/issues/53492)) ([16ee4b0](https://github.com/okou-ai/okou/commit/16ee4b0c7b24f0de206793343c5843ea3959fc96))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.164.0
+    * @okouai/core bumped to 8.909.0
+    * @okouai/db bumped to 2.82.0
+    * @okouai/pi-agent-runtime bumped to 1.52.155
+
 ## [2.170.0](https://github.com/okou-ai/okou/compare/api-v2.169.0...api-v2.170.0) (2026-12-03)
 
 

@@ -96,6 +96,7 @@ async function prepareAcceptedInviteSettlement() {
   api.acceptStorageWrites();
   api.mockClerkOrg(inviter);
   await api.bootstrapLimitedFreeOnboarding(inviter);
+  await createRunsApi(context).grantProEntitlement(inviter);
   const orgId = inviter.orgId;
   if (!orgId) {
     throw new Error("Expected a workspace member");

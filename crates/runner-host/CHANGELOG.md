@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.51](https://github.com/okou-ai/okou/compare/runner-host-v0.12.50...runner-host-v0.12.51) (2026-12-04)
+
+
+### Refactoring
+
+* **runner-host:** share systemctl property lookup ([#53741](https://github.com/okou-ai/okou/issues/53741)) ([c40cf6f](https://github.com/okou-ai/okou/commit/c40cf6f4d754bd6d6a93e8eaf4ec4742ffcdbfae))
+
 ## [0.12.50](https://github.com/okou-ai/okou/compare/runner-host-v0.12.49...runner-host-v0.12.50) (2026-12-03)
 
 ## [0.12.49](https://github.com/okou-ai/okou/compare/runner-host-v0.12.48...runner-host-v0.12.49) (2026-12-03)

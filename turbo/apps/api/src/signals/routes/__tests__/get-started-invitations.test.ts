@@ -8,16 +8,19 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { orgInviteRoutes } from "../org-invite";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 
 const context = testContext();
 const api = createAuthOrgBddApi(context);
+const runs = createRunsApi(context);
 
 async function onboardedAdmin(): Promise<ApiTestUser> {
   const admin = api.user();
   api.acceptStorageWrites();
   api.mockClerkOrg(admin);
   await api.bootstrapLimitedFreeOnboarding(admin);
+  await runs.grantProEntitlement(admin);
   return admin;
 }
 

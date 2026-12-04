@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
 import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
+import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { mockEnv } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
+import { server } from "../../../mocks/server";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { getStartedRoutes } from "../get-started";
+import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -108,4 +112,73 @@ test("get-started-001 grants one check-in award across concurrent requests and w
   mockNow(new Date("2026-09-16T00:00:00Z"));
   const nextDay = await checkIn();
   expect(nextDay.id).not.toBe(award.id);
+});
+
+test("pf-368 hides the invite quest on Limited Free and restores it on a paid workspace", async () => {
+  mockEnv("ENV", "development");
+  marketingCheckinCampaign(context);
+  server.use(
+    http.post(
+      "https://marketing-consumer.example.test/api/internal/marketing/get-started/status",
+      () => {
+        return HttpResponse.json({
+          serverNow: "2026-09-15T12:00:00.000Z",
+          nextResetAt: "2026-09-16T00:00:00.000Z",
+          claimedToday: false,
+          checkinStreak: 0,
+          quests: [
+            {
+              key: "checkin",
+              rewardAmount: 100,
+              rewardTarget: "user",
+              claimedCount: 0,
+              limit: null,
+              earnedCredits: 0,
+              canEarnMore: true,
+              pendingCount: 0,
+            },
+            {
+              key: "invite",
+              rewardAmount: 500,
+              rewardTarget: "org",
+              claimedCount: 0,
+              limit: 5,
+              earnedCredits: 0,
+              canEarnMore: true,
+              pendingCount: 0,
+            },
+          ],
+          recentGrants: [],
+        });
+      },
+    ),
+  );
+
+  const authApi = createAuthOrgBddApi(context);
+  const runsApi = createRunsApi(context);
+  const owner = authApi.user();
+  authApi.acceptStorageWrites();
+  authApi.mockClerkOrg(owner);
+  await authApi.bootstrapLimitedFreeOnboarding(owner);
+
+  const freeStatus = await accept(
+    app(getStartedContract).status({ headers: authApi.authenticate(owner) }),
+    [200],
+  );
+  expect(
+    freeStatus.body.quests.map((quest) => {
+      return quest.key;
+    }),
+  ).toStrictEqual(["checkin"]);
+
+  await runsApi.grantProEntitlement(owner);
+  const paidStatus = await accept(
+    app(getStartedContract).status({ headers: authApi.authenticate(owner) }),
+    [200],
+  );
+  expect(
+    paidStatus.body.quests.map((quest) => {
+      return quest.key;
+    }),
+  ).toStrictEqual(["checkin", "invite"]);
 });

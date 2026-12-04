@@ -1,5 +1,6 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import jsQR from "jsqr";
+import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { publicStatusItem } from "./connector-page-test-helpers.ts";
 import { connectorCatalogConnectItem } from "../../../mocks/handlers/api-connectors.ts";
@@ -25,6 +26,7 @@ import userEvent from "@testing-library/user-event";
 import { test, expect, vi } from "vitest";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
+import { defaultBillingStatus } from "../../../mocks/handlers/api-billing.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
@@ -848,4 +850,19 @@ test("native check-in updates the row and streak with Marketing unavailable and 
   expect(done).toBeVisible();
   await expect(screen.findByText("5-day streak")).resolves.toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("hides the invite quest on a limited-free workspace", async () => {
+  context.mocks.api(billingStatusContract.get, ({ respond }) => {
+    return respond(200, {
+      ...defaultBillingStatus(),
+      tier: "limited-free-1",
+      restrictedBuiltInModels: true,
+    });
+  });
+  serve(rewards(["connector", "invite"]));
+  await home();
+  await open();
+  await expect(quest("connector")).resolves.toBeVisible();
+  expect(screen.queryByTestId("get-started-quest-invite")).toBeNull();
 });

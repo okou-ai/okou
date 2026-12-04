@@ -25,6 +25,7 @@ import {
   billingStatusAsync$,
   usagePackCreditsAsync$,
 } from "../../signals/okou-page/billing.ts";
+import { orgPlanCapabilities$ } from "../../signals/okou-page/org-plan-capabilities.ts";
 import { getStartedSummary$ } from "../../signals/okou-page/get-started.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
@@ -100,6 +101,67 @@ function useGrowthActions() {
   };
 }
 
+function GrowthLeadAction({
+  slackInstalled,
+  canInvite,
+  openInvite,
+}: {
+  slackInstalled: boolean;
+  canInvite: boolean;
+  openInvite: () => void;
+}) {
+  const { t } = useTranslation();
+  const assistantName = useGet(assistantName$);
+
+  if (!slackInstalled || !canInvite) {
+    return (
+      <Link
+        pathname={ROUTES.works}
+        className={cn(
+          buttonVariants({ variant: "quiet", size: "sm" }),
+          "h-full gap-[9px] rounded-l-[11px] rounded-r-none px-[11px] pr-[9px] text-foreground",
+        )}
+        data-testid="growth-entry"
+      >
+        <SlackMark size={16} />
+        <span className="text-[13px] font-medium">
+          {slackInstalled
+            ? t(
+                ($) => {
+                  return $.chat.homePage.growth.inSlack;
+                },
+                { assistantName },
+              )
+            : t(
+                ($) => {
+                  return $.chat.homePage.growth.addInSlack;
+                },
+                { assistantName },
+              )}
+        </span>
+      </Link>
+    );
+  }
+
+  return (
+    <Button
+      type="button"
+      variant="quiet"
+      size="sm"
+      className="h-full gap-[9px] rounded-l-[11px] rounded-r-none px-[11px] pr-[9px] text-foreground"
+      onClick={openInvite}
+      data-testid="growth-entry"
+    >
+      <PlusCircle className="text-brand-text" />
+      <span className="text-[13px] font-medium">
+        {t(($) => {
+          return $.chat.homePage.growth.inviteMember;
+        })}
+      </span>
+    </Button>
+  );
+}
+
 /**
  * The home page's growth entry.
  *
@@ -108,12 +170,16 @@ function useGrowthActions() {
  * finished; inviting never finishes, so it is the resting state and the entry
  * always has something to say.
  */
-function GrowthEntry({ slackInstalled }: { slackInstalled: boolean }) {
+function GrowthEntry({
+  slackInstalled,
+  canInvite,
+}: {
+  slackInstalled: boolean;
+  canInvite: boolean;
+}) {
   const { t } = useTranslation();
   const assistantName = useGet(assistantName$);
   const { openInvite, openCredits } = useGrowthActions();
-
-  const leadIsSlack = !slackInstalled;
 
   return (
     <DropdownMenu>
@@ -125,42 +191,11 @@ function GrowthEntry({ slackInstalled }: { slackInstalled: boolean }) {
         // decisions, so the two controls cannot drift apart.
         className="inline-flex h-8 items-stretch rounded-surface-compact border border-surface-border bg-card shadow-surface"
       >
-        {leadIsSlack ? (
-          <Link
-            pathname={ROUTES.works}
-            className={cn(
-              buttonVariants({ variant: "quiet", size: "sm" }),
-              "h-full gap-[9px] rounded-l-[11px] rounded-r-none px-[11px] pr-[9px] text-foreground",
-            )}
-            data-testid="growth-entry"
-          >
-            <SlackMark size={16} />
-            <span className="text-[13px] font-medium">
-              {t(
-                ($) => {
-                  return $.chat.homePage.growth.addInSlack;
-                },
-                { assistantName },
-              )}
-            </span>
-          </Link>
-        ) : (
-          <Button
-            type="button"
-            variant="quiet"
-            size="sm"
-            className="h-full gap-[9px] rounded-l-[11px] rounded-r-none px-[11px] pr-[9px] text-foreground"
-            onClick={openInvite}
-            data-testid="growth-entry"
-          >
-            <PlusCircle className="text-brand-text" />
-            <span className="text-[13px] font-medium">
-              {t(($) => {
-                return $.chat.homePage.growth.inviteMember;
-              })}
-            </span>
-          </Button>
-        )}
+        <GrowthLeadAction
+          slackInstalled={slackInstalled}
+          canInvite={canInvite}
+          openInvite={openInvite}
+        />
 
         <DropdownMenuTrigger
           render={
@@ -226,20 +261,24 @@ function GrowthEntry({ slackInstalled }: { slackInstalled: boolean }) {
           </span>
         </DropdownMenuItem>
 
-        <DropdownMenuSeparator />
+        {canInvite && (
+          <>
+            <DropdownMenuSeparator />
 
-        <DropdownMenuItem
-          className="gap-3 px-3"
-          onClick={openInvite}
-          data-testid="growth-invite"
-        >
-          <PlusCircle className="text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate">
-            {t(($) => {
-              return $.chat.homePage.growth.inviteMember;
-            })}
-          </span>
-        </DropdownMenuItem>
+            <DropdownMenuItem
+              className="gap-3 px-3"
+              onClick={openInvite}
+              data-testid="growth-invite"
+            >
+              <PlusCircle className="text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">
+                {t(($) => {
+                  return $.chat.homePage.growth.inviteMember;
+                })}
+              </span>
+            </DropdownMenuItem>
+          </>
+        )}
 
         {/* Content is unmounted while closed, so credit requests stay lazy. */}
         <GrowthCreditMenuItem openCredits={openCredits} />
@@ -250,10 +289,16 @@ function GrowthEntry({ slackInstalled }: { slackInstalled: boolean }) {
 
 function AdminGrowthEntry() {
   const slackInstalled = useSlackInstalled();
-  if (slackInstalled === null) {
+  const capabilitiesLoadable = useLastLoadable(orgPlanCapabilities$);
+  if (slackInstalled === null || capabilitiesLoadable.state !== "hasData") {
     return null;
   }
-  return <GrowthEntry slackInstalled={slackInstalled} />;
+  return (
+    <GrowthEntry
+      slackInstalled={slackInstalled}
+      canInvite={capabilitiesLoadable.data.canInviteMembers}
+    />
+  );
 }
 
 /**

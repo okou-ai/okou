@@ -24,6 +24,7 @@ import { orgInviteRoutes } from "../org-invite";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
   campaignRequest,
   marketingRewardConsumer,
@@ -34,6 +35,7 @@ import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const api = createAuthOrgBddApi(context);
+const runs = createRunsApi(context);
 const integrations = createBddIntegrationApi(context);
 const notifications = setupApp({
   context,
@@ -74,6 +76,7 @@ async function onboardedInviter(): Promise<ApiTestUser & { orgId: string }> {
   api.acceptStorageWrites();
   api.mockClerkOrg(inviter);
   await api.bootstrapLimitedFreeOnboarding(inviter);
+  await runs.grantProEntitlement(inviter);
   const orgId = inviter.orgId;
   if (!orgId) {
     throw new Error("expected a workspace inviter");
