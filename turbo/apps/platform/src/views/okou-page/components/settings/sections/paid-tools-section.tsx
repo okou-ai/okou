@@ -1,44 +1,18 @@
 import { LoadingSkeleton } from "../../../../components/loading-skeleton.tsx";
 import { cn } from "@okouai/ui";
-import type { Select as SelectPrimitive } from "@base-ui/react/select";
 import {
   useGet,
   useLastLoadable,
   useLastResolved,
   useLoadable,
-  useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@okouai/ui/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@okouai/ui/components/ui/select";
 import { Switch } from "@okouai/ui/components/ui/switch";
-import {
-  IMAGE_MODEL_PRICE_TIER,
-  isImageModelRestrictedForPlan,
-} from "@okouai/api-contracts/contracts/image-model-price-tiers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  DEFAULT_IMAGE_MODEL,
-  IMAGE_MODEL_CONFIGS,
-  PUBLIC_IMAGE_MODELS,
-  resolveImageModel,
-  type ImageModel,
-} from "@okouai/core/image-model-catalog";
+import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { dataRouterFamilyText } from "@okouai/api-contracts/contracts/data-router-tools";
 import {
   paidToolsSettings$,
@@ -49,18 +23,12 @@ import {
 } from "../../../../../signals/okou-page/settings/paid-tools.ts";
 import { currentOrgInfo$ } from "../../../../../signals/auth.ts";
 import { featureSwitches$ } from "../../../../../signals/external/feature-switch.ts";
-import { billingStatusAsync$ } from "../../../../../signals/okou-page/billing.ts";
-import {
-  openSettingsBillingPlans$,
-  settingsActionSignal$,
-} from "../../../../../signals/okou-page/settings/settings-dialog.ts";
-import { isOrgAdmin$ } from "../../../../../signals/org.ts";
+import { settingsActionSignal$ } from "../../../../../signals/okou-page/settings/settings-dialog.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { getToolCapabilityIcon } from "../../../../components/tool-capability-icons.ts";
-import { ProBadge } from "../../model-provider-picker.tsx";
+import { ImageModelPicker } from "../../image-model-picker.tsx";
 import { ConnectorEntryCard } from "../connector-entry-card.tsx";
 import { PreferenceCardRow } from "../preference-card-row.tsx";
-import { getMediaModelPriceTierLabel } from "../provider-ui-config.ts";
 import { SettingsSectionHeading } from "../settings-section-heading.tsx";
 
 /** Two-column connector-style cards; off keeps the stacked rows. */
@@ -274,97 +242,6 @@ function DataFamilyRows({
   });
 }
 
-interface ImageModelOption {
-  readonly value: ImageModel;
-  readonly label: string;
-}
-
-const IMAGE_MODEL_PICKER_ID = "image-model-picker";
-
-function imageModelOption(model: ImageModel): ImageModelOption {
-  return { value: model, label: IMAGE_MODEL_CONFIGS[model].label };
-}
-
-/** The public picker models, plus a stored model the picker no longer offers. */
-function imageModelOptions(selected: ImageModel | null): ImageModelOption[] {
-  const options: ImageModelOption[] = PUBLIC_IMAGE_MODELS.map(imageModelOption);
-  if (
-    selected &&
-    !options.some((option) => {
-      return option.value === selected;
-    })
-  ) {
-    options.push(imageModelOption(selected));
-  }
-  return options;
-}
-
-function ImageModelItems({
-  options,
-  isRestricted,
-}: {
-  readonly options: readonly ImageModelOption[];
-  readonly isRestricted: (model: ImageModel) => boolean;
-}) {
-  return options.map((option) => {
-    const tier = IMAGE_MODEL_PRICE_TIER[option.value];
-    return (
-      <SelectItem key={option.value} value={option.value}>
-        <span className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="min-w-0 flex-1 truncate">{option.label}</span>
-          <span
-            className="shrink-0 text-xs font-medium text-muted-foreground"
-            aria-description={getMediaModelPriceTierLabel(tier)}
-          >
-            {tier}
-          </span>
-          {isRestricted(option.value) && <ProBadge />}
-        </span>
-      </SelectItem>
-    );
-  });
-}
-
-function ImageModelUpgradeDialog({
-  open,
-  onOpenChange,
-}: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        maxWidth="sm"
-        finalFocus={() => {
-          return document.getElementById(IMAGE_MODEL_PICKER_ID);
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>
-            {t(
-              ($) => {
-                return $.billing.plans.upgradeTo;
-              },
-              {
-                plan: t(($) => {
-                  return $.billing.plans.pro.name;
-                }),
-              },
-            )}
-          </DialogTitle>
-          <DialogDescription>
-            {t(($) => {
-              return $.workflows.automations.webhook.upgrade.adminHint;
-            })}
-          </DialogDescription>
-        </DialogHeader>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /** Shared image model state and change handling for both layouts. */
 function useImageModelPicker(
   imageModel: ImageModelSettings,
@@ -376,11 +253,6 @@ function useImageModelPicker(
   const draft = useGet(imageModel.draft$);
   const [save, update] = useLoadableSet(imageModel.update$);
   const signal = useGet(settingsActionSignal$);
-  const billing = useLoadable(billingStatusAsync$);
-  const admin = useLoadable(isOrgAdmin$);
-  const openBillingPlans = useSet(openSettingsBillingPlans$);
-  const showUpgrade = useGet(imageModel.upgradeDialogOpen$);
-  const setShowUpgrade = useSet(imageModel.upgradeDialogOpen$);
   const label = t(($) => {
     return $.settings.paidTools.imageModel.label;
   });
@@ -389,52 +261,13 @@ function useImageModelPicker(
   // A successful save reconciles it with the stored preference.
   const preferred =
     draft ?? (selected.state === "hasData" ? selected.data : null);
-  const planKey =
-    billing.state === "hasData" ? (billing.data.planKey ?? null) : null;
-  const isRestricted = (model: ImageModel) => {
-    return isImageModelRestrictedForPlan(model, planKey);
-  };
-  const current =
-    preferred && isRestricted(preferred) ? DEFAULT_IMAGE_MODEL : preferred;
-  const options = imageModelOptions(current);
   const submit = (model: ImageModel) => {
     if (signal) {
       detach(update(model, signal), Reason.DomCallback);
     }
   };
-  const handleChange = (
-    value: string | null,
-    details: SelectPrimitive.Root.ChangeEventDetails,
-  ) => {
-    const model = value === null ? undefined : resolveImageModel(value);
-    if (!model || pending) {
-      details.cancel();
-      return;
-    }
-    if (
-      model === current &&
-      (details.reason === "none" || current !== preferred)
-    ) {
-      return;
-    }
-    if (isRestricted(model)) {
-      if (admin.state === "hasData" && admin.data) {
-        openBillingPlans("model_selection");
-      } else {
-        setShowUpgrade(true);
-      }
-      return;
-    }
-    submit(model);
-  };
   const toolOn = enabled.state === "hasData" && enabled.data;
-  const disabled =
-    current === null ||
-    billing.state !== "hasData" ||
-    !toolOn ||
-    pending ||
-    !signal ||
-    signal.aborted;
+  const disabled = !toolOn || pending || !signal || signal.aborted;
   const status = pending ? (
     <p role="status" className="text-sm text-muted-foreground">
       {t(($) => {
@@ -450,20 +283,7 @@ function useImageModelPicker(
       </p>
     </div>
   ) : null;
-  const upgradeDialog = (
-    <ImageModelUpgradeDialog open={showUpgrade} onOpenChange={setShowUpgrade} />
-  );
-  return {
-    label,
-    current,
-    options,
-    isRestricted,
-    handleChange,
-    toolOn,
-    disabled,
-    status,
-    upgradeDialog,
-  };
+  return { label, preferred, onSelect: submit, disabled, toolOn, status };
 }
 
 function ImageModelRow({
@@ -489,27 +309,13 @@ function ImageModelRow({
         {picker.status}
       </div>
       <div className="w-full shrink-0 sm:w-56">
-        <Select
-          items={picker.options}
-          value={picker.current}
+        <ImageModelPicker
+          preferred={picker.preferred}
+          label={picker.label}
           disabled={picker.disabled}
-          onValueChange={picker.handleChange}
-        >
-          <SelectTrigger
-            id={IMAGE_MODEL_PICKER_ID}
-            aria-label={picker.label}
-            variant="neutral"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className="max-h-72">
-            <ImageModelItems
-              options={picker.options}
-              isRestricted={picker.isRestricted}
-            />
-          </SelectContent>
-        </Select>
-        {picker.upgradeDialog}
+          onSelect={picker.onSelect}
+          upgrade={imageModel.upgrade}
+        />
       </div>
     </div>
   );
@@ -543,34 +349,25 @@ function ImageGenerationCard({
   // No negative margin: the description's line clamp would clip the trigger's border.
   const pill = (
     <span className="inline-block align-middle">
-      <Select
-        items={picker.options}
-        value={picker.current}
+      <ImageModelPicker
+        preferred={picker.preferred}
+        label={picker.label}
         disabled={picker.disabled}
-        onValueChange={picker.handleChange}
-      >
-        {/* Same pill as the workflow list (connectorPillClassName), made interactive. */}
-        <SelectTrigger
-          id={IMAGE_MODEL_PICKER_ID}
-          aria-label={picker.label}
-          className="inline-flex h-6 w-auto max-w-44 gap-1.5 rounded-full border-border/80 bg-white px-2 py-0 text-[11px] font-medium leading-none text-foreground/70 shadow-[0_0_2px_rgba(0,0,0,0.06)] transition-colors hover:border-border hover:bg-state-hover hover:text-foreground [&_[data-slot=select-icon]_svg]:size-3"
-        >
-          <span
-            className={cn(
-              "h-1.5 w-1.5 shrink-0 rounded-full",
-              picker.toolOn ? "bg-primary-400" : "bg-muted-foreground/40",
-            )}
-          />
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent className="max-h-72">
-          <ImageModelItems
-            options={picker.options}
-            isRestricted={picker.isRestricted}
-          />
-        </SelectContent>
-      </Select>
-      {picker.upgradeDialog}
+        onSelect={picker.onSelect}
+        upgrade={imageModel.upgrade}
+        trigger={{
+          className:
+            "inline-flex h-6 w-auto max-w-44 gap-1.5 rounded-full border-border/80 bg-white px-2 py-0 text-[11px] font-medium leading-none text-foreground/70 shadow-[0_0_2px_rgba(0,0,0,0.06)] transition-colors hover:border-border hover:bg-state-hover hover:text-foreground [&_[data-slot=select-icon]_svg]:size-3",
+          leadingIcon: (
+            <span
+              className={cn(
+                "h-1.5 w-1.5 shrink-0 rounded-full",
+                picker.toolOn ? "bg-primary-400" : "bg-muted-foreground/40",
+              )}
+            />
+          ),
+        }}
+      />
     </span>
   );
   return (

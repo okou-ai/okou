@@ -101,6 +101,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,
     FeatureSwitchKey.ChatResponseFeedback,
+    FeatureSwitchKey.ComposerImageModelPicker,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,

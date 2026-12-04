@@ -25,6 +25,10 @@ import {
   templatePaidTool,
   type AvailablePaidToolId,
 } from "./paid-tools.ts";
+import {
+  createComposerImageModelPicker,
+  pendingComposerImageModelSave$,
+} from "./composer-image-model.ts";
 import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
@@ -286,6 +290,7 @@ export interface ComposerSignals {
   readonly addMenu: ComposerUiSignalGroups["addMenu"];
   readonly googleDrivePicker: GoogleDrivePickerSignals;
   readonly taskChips: ComposerTaskChipsSignals;
+  readonly imageModelPicker: ReturnType<typeof createComposerImageModelPicker>;
   readonly threadId?: string;
   /** Present on a new chat's page composer, which can start it in a Project. */
   readonly project?: ComposerProjectSignals;
@@ -678,6 +683,7 @@ export function createComposerSignals(
     addMenu: ui.addMenu,
     googleDrivePicker,
     taskChips,
+    imageModelPicker: createComposerImageModelPicker(taskChips),
     editor: composerEditorSignals(workflowComposer, options),
     voice,
     feedback: workflowComposer.feedback,
@@ -1031,16 +1037,27 @@ function createReadComposerTaskSelection(
   });
 }
 
-function createSubmitMessageWithVisualization(
+function createSubmitComposerMessage(
   submitMessage$: CreateComposerSignalsOptions["submitMessage$"],
 ) {
   return command(
     async (
-      { set },
+      { get, set },
       action: ComposerSubmissionAction,
       submission: ComposerSubmission,
+      imageModelSaveOnInvocation: Promise<void> | undefined,
       signal: AbortSignal,
     ): Promise<boolean> => {
+      const imageModelSave =
+        imageModelSaveOnInvocation ??
+        get(pendingComposerImageModelSave$)?.promise;
+      if (imageModelSave) {
+        const [result] = await Promise.allSettled([imageModelSave]);
+        signal.throwIfAborted();
+        if (result.status === "rejected") {
+          return false;
+        }
+      }
       const visualization = submission.taskSelection.visualizationSubmission;
       if (!visualization) {
         return await set(submitMessage$, action, submission, signal);
@@ -1079,9 +1096,7 @@ function createSubmitCurrentInput({
 }) {
   const draft = options.draft.signals;
   const readTaskSelection$ = createReadComposerTaskSelection(create, taskChips);
-  const submitMessage$ = createSubmitMessageWithVisualization(
-    options.submitMessage$,
-  );
+  const submitMessage$ = createSubmitComposerMessage(options.submitMessage$);
   return command(
     async (
       { get, set },
@@ -1093,6 +1108,9 @@ function createSubmitCurrentInput({
       if (action !== "send" && action !== "queue") {
         return false;
       }
+      const pendingImageModelSave = get(
+        pendingComposerImageModelSave$,
+      )?.promise;
       const menuRevision = get(taskChips.home.menuRevision$);
       if (!(await get(draft.attachmentUploadsReady$))) {
         return false;
@@ -1132,18 +1150,15 @@ function createSubmitCurrentInput({
       signal.throwIfAborted();
       const mode = get(create.mode$);
       const taskSelection = set(readTaskSelection$);
-      const visualization =
-        taskSelection.task === "visualization"
-          ? taskSelection.visualization
-          : undefined;
-      const composerAdditionalInfo = buildComposerAdditionalInfo(
-        mode,
-        get(create.presentationSlideCount$),
-        visualization,
-      );
       const additionalInfo = joinAdditionalInfo(
         callerAdditionalInfo,
-        composerAdditionalInfo,
+        buildComposerAdditionalInfo(
+          mode,
+          taskSelection.presentationSlideCount,
+          taskSelection.task === "visualization"
+            ? taskSelection.visualization
+            : undefined,
+        ),
       );
       const editorDocument =
         additionalInfo || voiceClipIds.length > 0
@@ -1176,6 +1191,7 @@ function createSubmitCurrentInput({
         submitMessage$,
         action,
         nextSubmission,
+        pendingImageModelSave,
         signal,
       );
       if (submitted && workflowUse) {

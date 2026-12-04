@@ -10,6 +10,7 @@ export enum FeatureSwitchKey {
   IosLiveActivities = "iosLiveActivities",
   ComposerVoiceMessages = "composerVoiceMessages",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
+  ComposerImageModelPicker = "composerImageModelPicker",
   PhoneUse = "_phoneUse",
   RemoteDevices = "remoteDevices",
   MailBatchSend = "mailBatchSend",
