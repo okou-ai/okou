@@ -102,14 +102,7 @@ def _build_aggregate_flush_batches(
     flush_sequence: int,
 ) -> list[_FlushBatch]:
     batches: list[_FlushBatch] = []
-    for destination in sorted(
-        buckets,
-        key=lambda item: (
-            item.url,
-            item.sandbox_token,
-            item.proxy_log_path,
-        ),
-    ):
+    for destination in sorted(buckets, key=_destination_sort_key):
         events_by_run = _events_by_run(buffer_id, destination, buckets[destination], flush_sequence)
         for run_id in sorted(events_by_run):
             events = events_by_run[run_id]
@@ -131,14 +124,7 @@ def _build_source_event_flush_batches(
     source_events_by_destination: dict[_DestinationKey, list[_BufferedSourceEvent]],
 ) -> list[_FlushBatch]:
     batches: list[_FlushBatch] = []
-    for destination in sorted(
-        source_events_by_destination,
-        key=lambda item: (
-            item.url,
-            item.sandbox_token,
-            item.proxy_log_path,
-        ),
-    ):
+    for destination in sorted(source_events_by_destination, key=_destination_sort_key):
         for run_id, events in source_event_batches(source_events_by_destination[destination]):
             batches.append(
                 _FlushBatch(
@@ -239,11 +225,10 @@ def _source_event_payload(event: UsageEvent) -> dict:
     return dict(copy_source_event(event))
 
 
-def _flush_batch_sort_key(batch: _FlushBatch) -> tuple[object, ...]:
+def _destination_sort_key(destination: _DestinationKey | _FlushBatch) -> tuple[str, str, str]:
+    return destination.url, destination.sandbox_token, destination.proxy_log_path
+
+
+def _flush_batch_sort_key(batch: _FlushBatch) -> tuple[str, str, str, str]:
     run_id = batch.payload.get("runId")
-    return (
-        batch.url,
-        batch.sandbox_token,
-        batch.proxy_log_path,
-        run_id if isinstance(run_id, str) else "",
-    )
+    return (*_destination_sort_key(batch), run_id if isinstance(run_id, str) else "")
