@@ -2001,9 +2001,9 @@
       "placeholder": "Ask me to automate workflows, manage tasks...",
       "presentationFormat": {
         "html": "Web slides",
-        "htmlDescription": "Present in a browser and share a link.",
+        "htmlDescription": "Flexible animations and interactions for online presentations.",
         "pptx": "PowerPoint",
-        "pptxDescription": "Download a .pptx file to edit in PowerPoint.",
+        "pptxDescription": "Native slides your team can edit and reuse.",
         "saveFailed": "Could not save your default format. Try again."
       },
       "selectedModelUnavailable": "The selected model is not available. Configure it before sending.",

@@ -2031,9 +2031,9 @@
       "placeholder": "Peça para automatizar fluxos de trabalho, gerenciar tarefas...",
       "presentationFormat": {
         "html": "Slides web",
-        "htmlDescription": "Apresente no navegador e compartilhe um link.",
+        "htmlDescription": "Animações e interações flexíveis para apresentações online.",
         "pptx": "PowerPoint",
-        "pptxDescription": "Baixe um arquivo .pptx para editar no PowerPoint.",
+        "pptxDescription": "Slides nativos que sua equipe pode editar e reutilizar.",
         "saveFailed": "Não foi possível salvar o formato padrão. Tente novamente."
       },
       "selectedModelUnavailable": "O modelo selecionado não está disponível. Configure-o antes de enviar.",

@@ -2031,9 +2031,9 @@
       "placeholder": "Pídeme que automatice flujos de trabajo, gestione tareas...",
       "presentationFormat": {
         "html": "Diapositivas web",
-        "htmlDescription": "Presenta en el navegador y comparte un enlace.",
+        "htmlDescription": "Animaciones e interacciones flexibles para presentar en línea.",
         "pptx": "PowerPoint",
-        "pptxDescription": "Descarga un archivo .pptx para editarlo en PowerPoint.",
+        "pptxDescription": "Diapositivas nativas que tu equipo puede editar y reutilizar.",
         "saveFailed": "No se pudo guardar el formato predeterminado. Inténtalo de nuevo."
       },
       "selectedModelUnavailable": "El modelo seleccionado no está disponible. Configúralo antes de enviar.",

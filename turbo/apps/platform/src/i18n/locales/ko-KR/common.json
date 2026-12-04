@@ -1995,9 +1995,9 @@
       "placeholder": "워크플로 자동화, 작업 관리 등을 요청하세요...",
       "presentationFormat": {
         "html": "웹 슬라이드",
-        "htmlDescription": "브라우저에서 발표하고 링크로 공유하세요.",
+        "htmlDescription": "다양한 애니메이션과 상호작용을 활용한 온라인 발표에 적합합니다.",
         "pptx": "PowerPoint",
-        "pptxDescription": "편집하려면 .pptx 파일을 내려받아 PowerPoint에서 여세요.",
+        "pptxDescription": "팀에서 편집하고 재사용하기 쉬운 PowerPoint 슬라이드입니다.",
         "saveFailed": "기본 형식을 저장하지 못했습니다. 다시 시도하세요."
       },
       "selectedModelUnavailable": "선택한 모델을 사용할 수 없습니다. 전송 전에 구성하세요.",

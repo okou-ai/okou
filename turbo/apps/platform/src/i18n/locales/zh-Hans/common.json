@@ -1995,9 +1995,9 @@
       "placeholder": "让我自动化工作流、管理任务…",
       "presentationFormat": {
         "html": "网页演示",
-        "htmlDescription": "在浏览器中演示，分享链接即可查看。",
+        "htmlDescription": "动画与交互更灵活，适合在线演示。",
         "pptx": "PowerPoint",
-        "pptxDescription": "下载 .pptx 文件，可在 PowerPoint 中继续编辑。",
+        "pptxDescription": "原生幻灯片，方便团队改稿和复用。",
         "saveFailed": "无法保存默认格式，请重试。"
       },
       "selectedModelUnavailable": "所选模型当前不可用。配置好之后再发送。",
