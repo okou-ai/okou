@@ -15,7 +15,6 @@ import { createRouteMocks } from "./helpers/route-test";
 import { billingRedeemCodeRoutes } from "../billing-redeem-code";
 import { ClerkUserNotFoundTestError } from "./helpers/clerk-users";
 import { createBddApi } from "./helpers/api-bdd";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { postSubscriptionInvoicePaid } from "./helpers/stripe-billing-webhook";
 import { billingStatusRoutes } from "../billing-status";
 import { now } from "../../../lib/time";
@@ -83,51 +82,7 @@ describe("POST /api/billing/redeem-code", () => {
   });
 
   it.each(["pro", "team"] as const)(
-    "does not consume a code for a %s workspace when usage pack gifts are disabled",
-    async (tier) => {
-      const fixture = await setAdminSession();
-      await updateFeatureSwitchesForUser(context, fixture, {
-        usagePackGiftCodes: false,
-      });
-      await postSubscriptionInvoicePaid(context.signal, {
-        ...fixture,
-        tier,
-        customerId: apiTestStripeCustomerId(fixture.orgId),
-        subscriptionId: `sub_${randomUUID()}`,
-        currentPeriodEnd: new Date(now() + 30 * 86_400_000),
-      });
-      let calledAtom = false;
-      server.use(
-        http.post(`${ATOM_URL}/api/redeem-codes/consume`, () => {
-          calledAtom = true;
-          return HttpResponse.json({ ok: true });
-        }),
-      );
-
-      const response = await accept(
-        setupApp({ context, routes: billingRedeemCodeRoutes })(
-          billingRedeemCodeContract,
-        ).create({
-          body: { code: "PRO-CAMPAIGN" },
-          headers: { authorization: "Bearer clerk-session" },
-        }),
-        [200],
-      );
-      expect(response.body).toStrictEqual({ redeemed: false });
-      expect(calledAtom).toBeFalsy();
-      expect(context.mocks.clerk.m2m.createToken).not.toHaveBeenCalled();
-      const status = await accept(
-        setupApp({ context, routes: billingStatusRoutes })(
-          billingStatusContract,
-        ).get({ headers: { authorization: "Bearer clerk-session" } }),
-        [200],
-      );
-      expect(status.body).toMatchObject({ tier, hasSubscription: true });
-    },
-  );
-
-  it.each(["pro", "team"] as const)(
-    "redeems only a member pack for a %s workspace by default",
+    "redeems only a member pack for a %s workspace",
     async (tier) => {
       const app = setupApp({
         context,
@@ -606,27 +561,6 @@ describe("POST /api/billing/redeem-code", () => {
       [403],
     );
     expect(response.body.error.code).toBe("FORBIDDEN");
-    expect(context.mocks.clerk.m2m.createToken).not.toHaveBeenCalled();
-  });
-
-  it("does not consume a gift when the user has disabled the gift page", async () => {
-    const fixture = await setAdminSession();
-    await updateFeatureSwitchesForUser(context, fixture, {
-      giftRedemptionPage: false,
-    });
-    const client = setupApp({ context, routes: billingRedeemCodeRoutes })(
-      billingRedeemCodeContract,
-    );
-    const response = await accept(
-      client.create({
-        body: { code: "PRO-GIFT", expectedOrgId: fixture.orgId },
-        headers: { authorization: "Bearer clerk-session" },
-      }),
-      [403],
-    );
-    expect(response.body.error.message).toBe(
-      "Gift redemption page unavailable for this workspace",
-    );
     expect(context.mocks.clerk.m2m.createToken).not.toHaveBeenCalled();
   });
 

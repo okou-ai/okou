@@ -287,18 +287,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
   },
-  [FeatureSwitchKey.GiftRedemptionPage]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Redeem an Atom gift for a selected workspace on the standalone gift page.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.UsagePackGiftCodes]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Redeem a standalone member usage pack without changing the workspace plan.",
-    enabled: true,
-  },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
     description:
