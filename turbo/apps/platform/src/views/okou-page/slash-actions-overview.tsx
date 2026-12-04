@@ -2,6 +2,7 @@ import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 // The slash overview when the slash-actions switch is on: actions first,
 // then Workflows, with second-level lists opening beside the first level.
 import { useGet, useSet } from "ccstate-react";
+import { useQuickActionMatches } from "./composer-quick-action-search.ts";
 import type { ReactNode } from "react";
 import {
   Check,
@@ -1056,6 +1057,7 @@ function secondLevelPage({
 }
 
 export interface SlashActionsMenu {
+  readonly quickActions: readonly SlashAction[];
   /** The overview's model while the token is bare; null otherwise. */
   readonly overview: SlashActionsOverview | null;
   /** The actions a typed query names, listed beside its other matches. */
@@ -1094,6 +1096,15 @@ export function useSlashActionsMenu({
     };
   });
   const actions = [...capabilityActions, ...(enabled ? chatActions : [])];
+  const quickActions = useQuickActionMatches(
+    composer,
+    capabilities.some(({ id }) => {
+      return id === "quickActions";
+    })
+      ? query
+      : undefined,
+    panel.leave,
+  );
   const overview = useSlashActionsOverview({
     composer,
     actions,
@@ -1104,15 +1115,16 @@ export function useSlashActionsMenu({
     manageWorkflows: panel.manageWorkflows,
   });
   if (query === undefined) {
-    return { overview: null, searchActions: [] };
+    return { overview: null, searchActions: [], quickActions: [] };
   }
   if (query === "") {
     return enabled
-      ? { overview, searchActions: [] }
-      : { overview: null, searchActions: capabilityActions };
+      ? { overview, searchActions: [], quickActions: [] }
+      : { overview: null, searchActions: capabilityActions, quickActions: [] };
   }
   return {
     overview: null,
+    quickActions,
     searchActions: actions.filter((action) => {
       return slashActionMatches(action, query);
     }),

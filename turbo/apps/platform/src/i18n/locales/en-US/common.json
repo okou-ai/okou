@@ -1680,7 +1680,752 @@
       "explore": "Explore",
       "exploreWhatsNew": "Explore what's new",
       "quickActions": {
-        "title": "Quick actions"
+        "automate": "Automate",
+        "catalog": {
+          "actions": {
+            "ad-auto-alert": {
+              "prompt": "Check ad spend daily and alert me if campaign spend spikes or conversions drop sharply. Show me the setup for approval before enabling it.",
+              "title": "Ad spend alerts"
+            },
+            "ad-auto-weekly": {
+              "prompt": "Every Monday morning, summarize last week’s Google Ads spend, conversions, cost changes, and anomalies. Show me the setup for approval before enabling it.",
+              "title": "Weekly Google Ads report"
+            },
+            "ad-best": {
+              "prompt": "Find my best Google Ads campaigns and keywords over the last 30 days and explain what worked.",
+              "title": "Find top ads"
+            },
+            "ad-budget": {
+              "prompt": "Use 30 days of campaign cost per conversion to recommend budget changes. Explain your reasoning and wait for approval before applying them.",
+              "title": "Rebalance ad budgets"
+            },
+            "ad-copy": {
+              "prompt": "Use my top-performing ads to write five headline and description sets for [product or campaign]. Follow the Google Ads character limits.",
+              "title": "Write ad copy"
+            },
+            "ad-perf": {
+              "prompt": "Compare my Google Ads performance over the last 7 days with the previous week. Cover spend, clicks, conversions, and cost per conversion.",
+              "title": "Check ad performance"
+            },
+            "ad-terms": {
+              "prompt": "Review the search terms that triggered my ads over the last 30 days. Flag the ones that converted and the ones that were irrelevant.",
+              "title": "Review search terms"
+            },
+            "ad-waste": {
+              "prompt": "Find Google Ads keywords, search terms, and ad groups that spent heavily without converting in the last 30 days. Estimate monthly savings and suggest negative keywords and budget changes for approval.",
+              "title": "Spot wasted ad spend"
+            },
+            "an-auto": {
+              "prompt": "Every Monday, update the same dashboard link with site traffic, sources, conversions, and anomalies. Show me the setup for approval before enabling it.",
+              "title": "Weekly traffic dashboard"
+            },
+            "an-optimize": {
+              "prompt": "Find high-traffic pages with low conversion rates or high bounce rates. Give specific suggestions to improve them.",
+              "title": "Find pages to improve"
+            },
+            "an-overview": {
+              "prompt": "Compare my website’s last 7 days with the previous week. Include visits, users, bounce rate, and conversions.",
+              "title": "Review site traffic"
+            },
+            "an-pages": {
+              "prompt": "List the most visited pages over the past 30 days. Also show which pages lead on time spent and conversions.",
+              "title": "Find top pages"
+            },
+            "an-source": {
+              "prompt": "Show my main traffic sources and which channels bring in users who are most likely to convert.",
+              "title": "Find traffic sources"
+            },
+            "an-why": {
+              "prompt": "Explain what drove recent changes in site traffic. Break the change down by channel, page, and region.",
+              "title": "Explain traffic changes"
+            },
+            "ca-add": {
+              "prompt": "Add a calendar event for [what, when, and who]. Show me the event before sending invites.",
+              "title": "Add a calendar event"
+            },
+            "ca-auto-brief": {
+              "prompt": "When a new external meeting lands on my calendar, give me a brief a day ahead with attendee backgrounds, relevant emails, and questions to ask. Show me the setup for approval before enabling it.",
+              "title": "Auto-prep meeting briefs"
+            },
+            "ca-brief": {
+              "prompt": "Create a one-page brief for my [next] external meeting. Use public sources for attendee backgrounds, recap our emails, link relevant docs, and include the goal and three questions to ask.",
+              "title": "Prep a meeting brief"
+            },
+            "ca-conflict": {
+              "prompt": "Find conflicts and overloaded days on my calendar this week. Suggest changes and draft rescheduling messages. Wait for approval before editing events.",
+              "title": "Resolve conflicts"
+            },
+            "ca-focus": {
+              "prompt": "Find two hours of focus time per day this week around my existing meetings. Show me the plan before adding the blocks.",
+              "title": "Block focus time"
+            },
+            "ca-free": {
+              "prompt": "Find three 45-minute openings [next week], avoiding lunchtime. Include dates and time zones.",
+              "title": "Find time slots"
+            },
+            "ca-review": {
+              "prompt": "Review the last two weeks of my calendar. Break down time in meetings and short gaps, suggest recurring meetings to shorten or cancel, and recommend changes for next week.",
+              "title": "Review my time"
+            },
+            "ca-schedule": {
+              "prompt": "Read [email] to understand the meeting request. Check my calendar and draft a reply with three options. I’ll ask you to send the invite once they pick a time.",
+              "title": "Find a meeting time"
+            },
+            "ca-today": {
+              "prompt": "List today’s meetings in order with their attendees. Flag conflicts and meetings that need prep.",
+              "title": "See today’s schedule"
+            },
+            "ct-build": {
+              "prompt": "Find people I emailed in the last three months who aren’t in my contacts. Group them and ask before adding them.",
+              "title": "Find contacts in email"
+            },
+            "ct-dedupe": {
+              "prompt": "Find duplicate or incomplete contacts. Propose merges and wait for approval before applying them.",
+              "title": "Merge duplicate contacts"
+            },
+            "ct-fill": {
+              "prompt": "Use email signatures to fill gaps in company, title, and phone number for my contacts. Show me the proposed changes first.",
+              "title": "Fill in contact details"
+            },
+            "ct-find": {
+              "prompt": "Find contact details for [person] and summarize our recent interactions.",
+              "title": "Find a contact"
+            },
+            "ct-group": {
+              "prompt": "Group my contacts by [customers, coworkers, suppliers]. Show me the proposed groups first.",
+              "title": "Group contacts"
+            },
+            "dc-auto-weekly": {
+              "prompt": "Every Friday at 5 p.m., write a Google Docs status report from my sent emails, meetings, and edited docs that week. Show me the setup for approval before enabling it.",
+              "title": "Weekly status report"
+            },
+            "dc-diff": {
+              "prompt": "Compare [doc A] and [doc B]. List material changes to amounts, scope, dates, or responsibilities and flag anything unfavorable to us.",
+              "title": "Compare two drafts"
+            },
+            "dc-format": {
+              "prompt": "Clean up the heading levels and list styles in [doc link] and add a table of contents. Tell me what will change before editing.",
+              "title": "Format a doc"
+            },
+            "dc-polish": {
+              "prompt": "Rewrite [doc link] for clarity and brevity while preserving the meaning. Save the revision as a new doc.",
+              "title": "Polish a doc"
+            },
+            "dc-ppt": {
+              "prompt": "Make an 8–10-slide deck from [doc link]. Keep the key figures and add speaker notes to each slide.",
+              "title": "Turn a doc into slides"
+            },
+            "dc-review": {
+              "prompt": "Review [doc link] for gaps in logic, unclear passages, and missing data. Leave your feedback as comments in the doc.",
+              "title": "Review a doc"
+            },
+            "dc-sum": {
+              "prompt": "Summarize [doc link]. Lead with the takeaway in one sentence, then list key points and next steps.",
+              "title": "Summarize a doc"
+            },
+            "dc-translate": {
+              "prompt": "Translate [doc link] into [target language]. Keep the headings, lists, and table formatting, and save it as a new doc.",
+              "title": "Translate a doc"
+            },
+            "dc-write": {
+              "prompt": "Use [paste notes] to write a [proposal, explainer, or summary] in Google Docs.",
+              "title": "Write from notes"
+            },
+            "dr-ask": {
+              "prompt": "Use my Drive files to answer [your question]. Cite the files you used.",
+              "title": "Find answers in files"
+            },
+            "dr-auto-tidy": {
+              "prompt": "Every Friday, file new Drive items from that week in the right folders using the filing rules and tell me what moved. Show me the setup for approval before enabling it.",
+              "title": "File new docs weekly"
+            },
+            "dr-find": {
+              "prompt": "Find [describe the file, e.g. last quarter’s quote for a client] in Drive. List the closest matches with links and last modified dates.",
+              "title": "Find a file"
+            },
+            "dr-organize": {
+              "prompt": "Review [folder] and propose a folder structure and naming convention. Show me the plan before moving or renaming files.",
+              "title": "Organize a folder"
+            },
+            "dr-ppt": {
+              "prompt": "Make an approximately 10-slide deck from [folder or file links]. Lead with the conclusion and cite sources for key figures.",
+              "title": "Turn files into slides"
+            },
+            "dr-recent": {
+              "prompt": "List files updated in Drive or newly shared with me in the last week. Say who changed each file and summarize the changes.",
+              "title": "See recent file changes"
+            },
+            "dr-report": {
+              "prompt": "Combine [file links] into one report. Remove repetition, flag conflicting details, and end with decisions still to make.",
+              "title": "Make a report from files"
+            },
+            "dr-share": {
+              "prompt": "Find Drive files shared with anyone who has the link or with people outside my company. List them and recommend which permissions to revoke.",
+              "title": "Review file access"
+            },
+            "dr-space": {
+              "prompt": "Find large files, duplicates, and large files I rarely open. Estimate storage savings and show me the list before deleting anything.",
+              "title": "Free up Drive space"
+            },
+            "dr-sum": {
+              "prompt": "Summarize [Drive link]. Lead with the takeaway in one sentence, then give 3–5 key points.",
+              "title": "Summarize a file"
+            },
+            "fm-auto": {
+              "prompt": "When [form] gets a new response, send me a short summary and draft a reply if follow-up is needed. Show me the setup for approval before enabling it.",
+              "title": "Auto-review new responses"
+            },
+            "fm-follow": {
+              "prompt": "Draft a personalized email for each respondent to [form]. Save the drafts for review.",
+              "title": "Draft follow-up emails"
+            },
+            "fm-make": {
+              "prompt": "Create a [signup, survey, or feedback] form that collects [fields]. Give me a link to review it.",
+              "title": "Create a form"
+            },
+            "fm-sheet": {
+              "prompt": "Put responses from [form] into Google Sheets and summarize them by [question].",
+              "title": "Export to Sheets"
+            },
+            "fm-sum": {
+              "prompt": "Summarize responses to [form link]. Include the main findings, response percentages, and representative quotes.",
+              "title": "Summarize form responses"
+            },
+            "gh-auto-ci": {
+              "prompt": "When CI fails in [repo], read the logs, identify the code issue or flaky test if possible, and suggest a fix. Show me the setup for approval before enabling it.",
+              "title": "Auto-diagnose CI failures"
+            },
+            "gh-auto-review": {
+              "prompt": "Review new PRs in [repo] automatically and send me the findings. Ask before posting comments. Show me the setup for approval before enabling it.",
+              "title": "Auto-review new PRs"
+            },
+            "gh-auto-weekly": {
+              "prompt": "Every Friday, write a report on this week’s merged PRs and closed issues in [repo]. Show me the setup for approval before enabling it.",
+              "title": "Weekly engineering report"
+            },
+            "gh-ci": {
+              "prompt": "Read the latest failed CI logs for [repo or PR]. Check whether the failure came from the code or a flaky test and suggest a fix.",
+              "title": "Diagnose a CI failure"
+            },
+            "gh-issues": {
+              "prompt": "Review open issues in [repo]. Flag duplicates, stale items, and urgent issues. Suggest labels and priorities for approval.",
+              "title": "Triage issues"
+            },
+            "gh-pr-sum": {
+              "prompt": "Summarize [PR link], including what changed, why, and what risks to check.",
+              "title": "Summarize a PR"
+            },
+            "gh-release": {
+              "prompt": "Write customer-facing release notes from PRs merged in [repo] since the last release. Include features, improvements, fixes, and upgrade notes.",
+              "title": "Write release notes"
+            },
+            "gh-review": {
+              "prompt": "Review [PR link] for bugs, security issues, and missing tests. List findings by severity and ask before posting comments.",
+              "title": "Review a PR"
+            },
+            "gh-review-q": {
+              "prompt": "List PRs awaiting my review, oldest first. Summarize each change in one line.",
+              "title": "See PRs awaiting review"
+            },
+            "gh-week": {
+              "prompt": "Summarize PRs merged in [repo] this week. Group them into features, improvements, and fixes.",
+              "title": "See this week’s merges"
+            },
+            "gm-auto-alert": {
+              "prompt": "Set up an alert for emails from [senders] or containing [keywords]. Include a one-line summary in each alert. Show me the setup for approval before enabling it.",
+              "title": "Important email alerts"
+            },
+            "gm-auto-draft": {
+              "prompt": "Set up a workflow that drafts replies in my tone when a new email needs an answer. Save each reply as a draft for review. Show me the setup for approval before enabling it.",
+              "title": "Auto-draft replies"
+            },
+            "gm-auto-invoice": {
+              "prompt": "When an invoice or receipt arrives by email, save the attachment to [Drive folder] and add a row to [spreadsheet]. Show me the setup for approval before enabling it.",
+              "title": "Auto-file invoices"
+            },
+            "gm-auto-morning": {
+              "prompt": "Set up an 8:30 a.m. daily brief with today’s meetings, important emails, replies I owe, and anything due today. Show me the setup for approval before enabling it.",
+              "title": "Daily work brief"
+            },
+            "gm-batch": {
+              "prompt": "Find all emails waiting for my reply. Draft each response in my tone and group the drafts for review before sending.",
+              "title": "Draft replies in bulk"
+            },
+            "gm-client": {
+              "prompt": "Create a one-page brief on [client] using emails, meetings, and docs. Include a timeline, our commitments, open issues, and next steps. Save a follow-up email as a draft.",
+              "title": "Create a client brief"
+            },
+            "gm-find": {
+              "prompt": "Find [describe the email, e.g. last month’s Stripe invoice]. Link to it and summarize the key points.",
+              "title": "Find an email"
+            },
+            "gm-followup": {
+              "prompt": "Find emails I sent in the past two weeks that still have no reply. Pick the ones worth following up on and save polite follow-up drafts.",
+              "title": "Draft follow-ups"
+            },
+            "gm-invoice": {
+              "prompt": "Find invoices and receipts in my email from the past month. Log the date, vendor, amount, and currency in Google Sheets. Save the attachments to [Drive folder].",
+              "title": "Log invoices & receipts"
+            },
+            "gm-promo": {
+              "prompt": "Find my top senders of promotional emails and notifications over the past 30 days. Include unsubscribe links and suggest older emails to archive. Wait for approval before archiving.",
+              "title": "Tidy promo emails"
+            },
+            "gm-reply": {
+              "prompt": "Summarize what the sender wants in [this email or someone’s latest email]. Draft a reply in my tone and save it for review.",
+              "title": "Draft a reply"
+            },
+            "gm-space": {
+              "prompt": "Find what’s using my inbox storage, including large attachments and piles of promo emails or notifications. Estimate the space I could free up. Back up important attachments to Drive and ask before deleting anything.",
+              "title": "Free up inbox space"
+            },
+            "gm-thread": {
+              "prompt": "Review my email history with [person or company]. List key events, commitments on both sides, and open issues in order.",
+              "title": "Review email history"
+            },
+            "gm-toreply": {
+              "prompt": "Find emails from the past 7 days that still need my reply. Sort them by urgency and say what each sender is waiting for.",
+              "title": "Find emails to reply to"
+            },
+            "gm-unread": {
+              "prompt": "Summarize my unread emails from the past 24 hours. Rank them by importance, use one line per email, and flag anything that needs my attention.",
+              "title": "Summarize unread mail"
+            },
+            "gm-write": {
+              "prompt": "Write a friendly, professional email to [recipient] about [key points]. Save it as a draft for review.",
+              "title": "Write an email"
+            },
+            "ma-auto": {
+              "prompt": "Every Monday, make a weekly report for my Facebook and Instagram ads. Show me the setup for approval before enabling it.",
+              "title": "Weekly Meta Ads report"
+            },
+            "ma-copy": {
+              "prompt": "Use my best-performing ads as inspiration for five new copy options for [product or campaign].",
+              "title": "Write ad copy"
+            },
+            "ma-creative": {
+              "prompt": "Find the best and worst ad creatives from the past 30 days. Explain what sets them apart.",
+              "title": "Find top ad creatives"
+            },
+            "ma-cut": {
+              "prompt": "Find high-spend ads and audiences that underperform. Estimate possible savings and suggest changes for approval.",
+              "title": "Find ads to pause"
+            },
+            "ma-perf": {
+              "prompt": "Compare the last 7 days of my Meta ads with the previous week. Include spend, reach, clicks, conversions, and cost.",
+              "title": "Check ad performance"
+            },
+            "ma-vs": {
+              "prompt": "Compare 30 days of spend and cost per conversion across my Google and Meta ads. Identify which channel delivers better value.",
+              "title": "Compare Google & Meta ads"
+            },
+            "mp-compare": {
+              "prompt": "Compare [addresses] by nearby amenities, transport, and commute time to [destination]. Recommend the best option.",
+              "title": "Compare locations"
+            },
+            "mp-day": {
+              "prompt": "Plan a day in [city] covering [places to visit]. Organize the stops and times around the most efficient route.",
+              "title": "Plan a day trip"
+            },
+            "mp-meet": {
+              "prompt": "I’m meeting [person] in [area] [tomorrow]. Suggest three good places to talk and factor travel time into the schedule.",
+              "title": "Pick a meeting spot"
+            },
+            "mp-near": {
+              "prompt": "Find [cafés, restaurants, or coworking spaces] near [location]. Sort by rating and include hours and distance.",
+              "title": "Find places nearby"
+            },
+            "mp-time": {
+              "prompt": "Compare driving, transit, and walking times from [start] to [destination]. Check traffic for [departure time].",
+              "title": "Check travel times"
+            },
+            "mt-auto": {
+              "prompt": "When a meeting transcript is ready, summarize the notes and action items and send them to me. Show me the setup for approval before enabling it.",
+              "title": "Auto-send meeting notes"
+            },
+            "mt-common": {
+              "prompt": "Review [recent customer meetings]. Rank recurring needs and concerns by frequency and include representative quotes.",
+              "title": "Find common themes"
+            },
+            "mt-pack": {
+              "prompt": "Use [meeting transcript] to make a Google Doc with notes, decisions, and action items. Save a follow-up email as a draft.",
+              "title": "Prep meeting follow-up"
+            },
+            "mt-quote": {
+              "prompt": "Search recent transcripts for what [person] said about [topic]. Include the exact quote.",
+              "title": "Find a meeting quote"
+            },
+            "mt-sum": {
+              "prompt": "Summarize [meeting name or time], including takeaways, decisions, and what’s still open.",
+              "title": "Summarize a meeting"
+            },
+            "mt-todo": {
+              "prompt": "Pull action items from [meeting transcript]. Include owners and due dates and flag anything that needs confirmation.",
+              "title": "List meeting action items"
+            },
+            "no-ask": {
+              "prompt": "Search my Notion for [your question]. Include links to the pages you used.",
+              "title": "Find answers in Notion"
+            },
+            "no-auto-enrich": {
+              "prompt": "When a new entry such as a company or candidate is added to [Notion database], use public information to fill in the missing fields. Show me the setup for approval before enabling it.",
+              "title": "Auto-fill new entries"
+            },
+            "no-auto-meet": {
+              "prompt": "When a meeting transcript is ready, summarize it and save the notes under [Notion page]. Show me the setup for approval before enabling it.",
+              "title": "Auto-file meeting notes"
+            },
+            "no-db": {
+              "prompt": "Turn [materials] into a Notion database. Choose useful fields and populate them from the source.",
+              "title": "Build a Notion database"
+            },
+            "no-notes": {
+              "prompt": "Organize [paste notes] into a Notion page under [parent page] with a summary, key points, and action items.",
+              "title": "Turn notes into a page"
+            },
+            "no-stale": {
+              "prompt": "Review the content under [space or page]. Flag outdated, duplicate, or conflicting pages and suggest updates or merges.",
+              "title": "Find outdated pages"
+            },
+            "no-sum": {
+              "prompt": "Summarize [Notion page link], including key points and action items.",
+              "title": "Summarize a page"
+            },
+            "oc-brief": {
+              "prompt": "Make a one-page brief for my [next] external meeting with attendee backgrounds, a recap of prior emails, the goal, and three questions to ask.",
+              "title": "Prep a meeting brief"
+            },
+            "oc-focus": {
+              "prompt": "Find two hours of focus time per day around my Outlook meetings this week. Show me the plan before adding the blocks.",
+              "title": "Block focus time"
+            },
+            "oc-free": {
+              "prompt": "Find three 45-minute openings in my Outlook calendar [next week]. Include dates and time zones.",
+              "title": "Find time slots"
+            },
+            "oc-today": {
+              "prompt": "Review today’s Outlook calendar and flag conflicts and meetings that need prep.",
+              "title": "See today’s schedule"
+            },
+            "ol-auto": {
+              "prompt": "Set up an 8:30 a.m. daily brief with today’s meetings, important Outlook emails, and replies I owe. Show me the setup for approval before enabling it.",
+              "title": "Daily work brief"
+            },
+            "ol-batch": {
+              "prompt": "Find all Outlook emails waiting for my reply. Draft a response to each and group the drafts for review before sending.",
+              "title": "Draft replies in bulk"
+            },
+            "ol-followup": {
+              "prompt": "Find Outlook emails I sent in the past two weeks that still have no reply. Save polite follow-up drafts.",
+              "title": "Draft follow-ups"
+            },
+            "ol-reply": {
+              "prompt": "Summarize what the sender wants in [Outlook email]. Draft a reply in my tone and save it for review.",
+              "title": "Draft a reply"
+            },
+            "ol-toreply": {
+              "prompt": "Find Outlook emails from the past 7 days that still need my reply. Sort them by urgency and say what each sender is waiting for.",
+              "title": "Find emails to reply to"
+            },
+            "ol-unread": {
+              "prompt": "Summarize my unread Outlook emails from the past 24 hours. Rank them by importance, use one line per email, and flag what needs my attention.",
+              "title": "Summarize unread mail"
+            },
+            "sc-auto": {
+              "prompt": "Every Monday, summarize changes in my site’s search performance and flag new issues. Show me the setup for approval before enabling it.",
+              "title": "Weekly SEO report"
+            },
+            "sc-grow": {
+              "prompt": "Find pages ranking 5–20 with high impressions and low clicks. Suggest title, description, and content changes for each page.",
+              "title": "Find SEO opportunities"
+            },
+            "sc-index": {
+              "prompt": "Find pages Google hasn’t indexed or that have indexing errors. Explain what happened and how to fix it.",
+              "title": "Check indexing issues"
+            },
+            "sc-perf": {
+              "prompt": "Review my site’s Google Search performance over the past 28 days. Compare impressions, clicks, click-through rate, and average position with the previous period.",
+              "title": "Review search performance"
+            },
+            "sc-queries": {
+              "prompt": "List the queries that drove the most clicks and those with high impressions but few clicks.",
+              "title": "Find top search queries"
+            },
+            "sh-auto-enrich": {
+              "prompt": "Check [sheet link] daily for new rows and use public information to fill in missing fields. Show me the setup for approval before enabling it.",
+              "title": "Auto-fill new rows"
+            },
+            "sh-auto-report": {
+              "prompt": "Every Monday morning, use the latest data from [sheet link] to make a weekly report. Compare it with the previous week and send it to me. Show me the setup for approval before enabling it.",
+              "title": "Weekly sheet report"
+            },
+            "sh-chart": {
+              "prompt": "Choose a chart that best explains the data in [sheet link]. Add a one-line takeaway.",
+              "title": "Create a chart"
+            },
+            "sh-clean": {
+              "prompt": "Find duplicate rows, missing values, and inconsistent dates or currency formats in [sheet link]. List the changes for approval before editing.",
+              "title": "Clean up a sheet"
+            },
+            "sh-dash": {
+              "prompt": "Turn [sheet link] into a shareable web dashboard with 4–6 charts, three takeaways, and flags for anomalies.",
+              "title": "Build a dashboard"
+            },
+            "sh-enrich": {
+              "prompt": "Use public sources to fill in the website, industry, size, and recent news for [company or name column] in [sheet link]. Start with the first 20 rows for review.",
+              "title": "Fill in missing data"
+            },
+            "sh-formula": {
+              "prompt": "Write a formula in [sheet link] to calculate [what to calculate]. Explain how to use it.",
+              "title": "Write a formula"
+            },
+            "sh-insight": {
+              "prompt": "Analyze [sheet link]. Give me the three main findings, any outliers, and what data is missing.",
+              "title": "Find insights in a sheet"
+            },
+            "sh-mailmerge": {
+              "prompt": "Use the names and details in [sheet link] to personalize one email per person. Save all emails as drafts for review before sending.",
+              "title": "Draft emails from a sheet"
+            },
+            "sh-reconcile": {
+              "prompt": "Reconcile [sheet A] with [sheet B], such as orders and payments. List missing records, duplicates, and amount mismatches. Highlight them in the source sheets.",
+              "title": "Reconcile two sheets"
+            },
+            "sh-sum": {
+              "prompt": "In [sheet link], group [values] by [column]. Make a summary table with totals, averages, and shares of the total.",
+              "title": "Summarize by group"
+            },
+            "sl-announce": {
+              "prompt": "Write a short, friendly Slack announcement for [channel] about [key points]. Show it to me before posting.",
+              "title": "Draft an announcement"
+            },
+            "sl-auto-mail": {
+              "prompt": "Send me a Slack DM with a one-line summary when an email arrives from [senders] or contains [keywords]. Show me the setup for approval before enabling it.",
+              "title": "Email alerts in Slack"
+            },
+            "sl-auto-weekly": {
+              "prompt": "Every Friday afternoon, summarize the week’s progress from emails, meetings, and docs and post the update in [Slack channel]. Show me the setup for approval before enabling it.",
+              "title": "Weekly Slack update"
+            },
+            "sl-dm": {
+              "prompt": "Write a Slack DM to [teammate] about [key points]. Show it to me before sending.",
+              "title": "Draft a Slack message"
+            },
+            "sl-later": {
+              "prompt": "Schedule [message] for [channel or teammate] at [time]. Show me the details before scheduling it.",
+              "title": "Schedule a message"
+            },
+            "sl-share": {
+              "prompt": "Format [summary or results] for Slack and show me the draft before posting to [channel].",
+              "title": "Share results in Slack"
+            },
+            "tt-auto": {
+              "prompt": "Every Monday, summarize last week’s TikTok metrics and top videos. Show me the setup for approval before enabling it.",
+              "title": "Weekly TikTok report"
+            },
+            "tt-next": {
+              "prompt": "Use my recent performance to suggest five TikTok ideas for next week. Include a script for the first three seconds of each.",
+              "title": "Brainstorm video ideas"
+            },
+            "tt-perf": {
+              "prompt": "Review views, likes, comments, and shares on my 20 latest TikTok videos. Identify the top performers.",
+              "title": "Review video performance"
+            },
+            "tt-why": {
+              "prompt": "Compare my top TikTok videos for common topics, hooks, lengths, and posting times.",
+              "title": "Analyze top videos"
+            },
+            "x-auto": {
+              "prompt": "Check X every day for posts mentioning [brand] and alert me to any that need a response. Show me the setup for approval before enabling it.",
+              "title": "Daily mention roundup"
+            },
+            "x-buzz": {
+              "prompt": "Review what people on X said about [brand or product] over the past week. Summarize sentiment and flag posts worth responding to.",
+              "title": "Track brand mentions"
+            },
+            "x-perf": {
+              "prompt": "Review views, likes, and reposts on my 20 latest X posts. Explain which did best and why.",
+              "title": "Review post performance"
+            },
+            "x-thread": {
+              "prompt": "Turn [article link] into a thread of 5–8 posts. Show me the draft before posting.",
+              "title": "Draft a thread"
+            },
+            "x-write": {
+              "prompt": "Write three X posts based on [topic or link] in a [casual or professional] tone. Show me the drafts before posting.",
+              "title": "Draft X posts"
+            },
+            "yt-auto": {
+              "prompt": "Summarize new channel comments every day, flag ones that need a reply, and draft responses. Show me the setup for approval before enabling it.",
+              "title": "Daily comment roundup"
+            },
+            "yt-comments": {
+              "prompt": "Summarize comments on [video link or my latest video]. Include what viewers liked, questions they asked, and common critiques.",
+              "title": "Summarize video comments"
+            },
+            "yt-next": {
+              "prompt": "Use my channel metrics and questions from comments to suggest five topics for my next video.",
+              "title": "Brainstorm video ideas"
+            },
+            "yt-perf": {
+              "prompt": "Review my YouTube views, subscriber changes, and top videos over the past 30 days.",
+              "title": "Review channel stats"
+            },
+            "yt-reply": {
+              "prompt": "Draft replies to unanswered comments on [video]. Show me the drafts before posting.",
+              "title": "Draft comment replies"
+            },
+            "yt-title": {
+              "prompt": "Use my best-performing videos to write three title and description options for [video]. Suggest tags too.",
+              "title": "Edit title & description"
+            }
+          },
+          "aliases": {
+            "github": "pr, code, repo",
+            "gmail": "google mail, email, mail, inbox",
+            "google-ads": "adwords, ads, advertising",
+            "google-analytics": "google analytics, ga4, traffic",
+            "google-calendar": "google calendar, schedule, agenda",
+            "google-contacts": "google contacts, address book",
+            "google-docs": "google docs, document, doc",
+            "google-drive": "google drive, cloud storage, files, folders",
+            "google-forms": "google forms, survey, questionnaire",
+            "google-maps": "google maps, maps, route",
+            "google-meet": "google meet, meeting, transcript",
+            "google-search-console": "seo, indexing",
+            "google-sheets": "google sheets, spreadsheet, excel",
+            "meta-ads": "facebook, instagram, ads, advertising",
+            "notion": "notes, wiki",
+            "outlook-calendar": "calendar, schedule, agenda",
+            "outlook-mail": "email, mail, inbox",
+            "x": "twitter"
+          },
+          "tools": {
+            "github": {
+              "intro": "Review PRs, triage issues, and debug CI. Approve comments before posting.",
+              "name": "GitHub",
+              "pitch": "Connect GitHub to review PRs, debug CI, and write release notes."
+            },
+            "gmail": {
+              "intro": "Read, draft, and organize email. You approve every send.",
+              "name": "Gmail",
+              "pitch": "Connect Gmail to catch up on email and draft replies."
+            },
+            "google-ads": {
+              "intro": "See what works and spot wasted spend. You approve budget and bid changes.",
+              "name": "Google Ads",
+              "pitch": "Connect Google Ads to review performance and spot wasted spend."
+            },
+            "google-analytics": {
+              "intro": "See what drives changes in traffic and conversions.",
+              "name": "Analytics",
+              "pitch": "Connect Analytics to review traffic, channels, and conversions."
+            },
+            "google-calendar": {
+              "intro": "Check your schedule and prep for meetings. You approve calendar changes.",
+              "name": "Calendar",
+              "pitch": "Connect Calendar to find time and prep for meetings."
+            },
+            "google-contacts": {
+              "intro": "Organize contacts and fill in missing details. You review changes first.",
+              "name": "Contacts",
+              "pitch": "Connect Contacts to organize and update your contacts."
+            },
+            "google-docs": {
+              "intro": "Read, write, and edit docs. Review changes before editing the original.",
+              "name": "Docs",
+              "pitch": "Connect Docs to summarize, rewrite, or translate documents."
+            },
+            "google-drive": {
+              "intro": "Find and organize files, or turn them into reports and slides.",
+              "name": "Drive",
+              "pitch": "Connect Drive to find files and turn them into reports or slides."
+            },
+            "google-forms": {
+              "intro": "Create forms, review responses, and draft follow-ups.",
+              "name": "Forms",
+              "pitch": "Connect Forms to create forms and summarize responses."
+            },
+            "google-maps": {
+              "intro": "Find places, compare travel times, and plan routes.",
+              "name": "Maps",
+              "pitch": "Connect Maps to find places and plan trips."
+            },
+            "google-meet": {
+              "intro": "Turn meeting transcripts into notes and action items.",
+              "name": "Meet",
+              "pitch": "Connect Meet to summarize meetings with transcripts."
+            },
+            "google-search-console": {
+              "intro": "Track search performance and spot indexing issues.",
+              "name": "Search Console",
+              "pitch": "Connect Search Console to find ways to grow search traffic."
+            },
+            "google-sheets": {
+              "intro": "Analyze data and build charts or shareable dashboards.",
+              "name": "Sheets",
+              "pitch": "Connect Sheets to clean up and visualize your data."
+            },
+            "meta-ads": {
+              "intro": "Review Facebook and Instagram ad results. You approve changes.",
+              "name": "Meta Ads",
+              "pitch": "Connect Meta Ads to compare Facebook and Instagram ad performance."
+            },
+            "notion": {
+              "intro": "Find answers, write pages, and keep databases up to date.",
+              "name": "Notion",
+              "pitch": "Connect Notion to find answers, write pages, and manage databases."
+            },
+            "outlook-calendar": {
+              "intro": "Review your schedule, find time, and prep for meetings.",
+              "name": "Outlook Calendar",
+              "pitch": "Connect Outlook Calendar to check your schedule and find time."
+            },
+            "outlook-mail": {
+              "intro": "Read email and draft replies. You approve every send.",
+              "name": "Outlook",
+              "pitch": "Connect Outlook to catch up on email and draft replies."
+            },
+            "slack": {
+              "intro": "Share updates in channels or DMs. Review messages before sending.",
+              "name": "Slack",
+              "pitch": "Connect Slack to share your work in channels or DMs."
+            },
+            "tiktok": {
+              "intro": "See which videos perform best and what they have in common.",
+              "name": "TikTok",
+              "pitch": "Connect TikTok to review videos and get ideas for your next post."
+            },
+            "x": {
+              "intro": "Track performance and draft posts. Review drafts before posting.",
+              "name": "X",
+              "pitch": "Connect X to review post performance and draft new posts."
+            },
+            "youtube": {
+              "intro": "Review your channel and draft replies. You approve every reply.",
+              "name": "YouTube",
+              "pitch": "Connect YouTube to review channel performance and comments."
+            }
+          },
+          "topics": {
+            "billing": "billing",
+            "budget": "budget",
+            "expense": "expense",
+            "minutes": "minutes",
+            "morning": "morning",
+            "report": "report",
+            "retrospective": "retrospective",
+            "topics": "topics"
+          }
+        },
+        "connect": "Connect",
+        "do": "Get it done",
+        "explore": "Explore",
+        "scrollLeft": "Scroll tools left",
+        "scrollRight": "Scroll tools right",
+        "title": "Quick actions",
+        "tools": "Tools",
+        "viewActions": "View actions"
       },
       "research": {
         "description": "Traffic, ads, products, topics",

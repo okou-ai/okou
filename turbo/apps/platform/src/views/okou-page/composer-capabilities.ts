@@ -33,6 +33,9 @@ export function useComposerCapabilities(signals: ComposerSignals) {
   const { t } = useTranslation();
   const open = useSet(signals.taskChips.home.openCapability$);
   const focusEditor = useSet(signals.editor.focus$);
+  const selectQuickActionTool = useSet(
+    signals.connectorCompletion.quickActions.selectTool$,
+  );
   const pageSignal = useGet(pageSignal$);
   const quickActionsEnabled =
     useLastResolved(featureSwitches$)?.[
@@ -56,6 +59,9 @@ export function useComposerCapabilities(signals: ComposerSignals) {
     return $.chat.taskChips.tasks.workflow;
   });
   const activate = async (capability: HomeCapability) => {
+    if (capability === "quickActions") {
+      selectQuickActionTool(null);
+    }
     await open(capability, pageSignal);
     focusEditor();
   };

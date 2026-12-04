@@ -449,6 +449,7 @@ interface ComposerSuggestionMenuState {
   readonly cascade: boolean;
   /** The chat actions a typed slash query names. */
   readonly searchActions: readonly SlashAction[];
+  readonly quickActions: readonly SlashAction[];
   readonly showWorkflows: boolean;
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
   readonly showMentions: boolean;
@@ -548,6 +549,7 @@ interface SuggestionRows {
   readonly showWorkflows: boolean;
   /** The typed query's actions, indexed before the workflows. */
   readonly actions: readonly SlashAction[];
+  readonly quickActions: readonly SlashAction[];
   /** How many rows sit above the workflow suggestions. */
   readonly headCount: number;
   readonly expandIndex: number | null;
@@ -585,7 +587,10 @@ function suggestionRowCount(rows: SuggestionRows): number {
     return rows.chatThreads.length;
   }
   return rows.expandIndex === null
-    ? rows.headCount + rows.workflows.length + (rows.workflowActions ? 2 : 0)
+    ? rows.headCount +
+        rows.workflows.length +
+        rows.quickActions.length +
+        (rows.workflowActions ? 2 : 0)
     : rows.expandIndex + 1;
 }
 
@@ -606,7 +611,10 @@ function suggestionActionRow(
   index: number,
   rows: SuggestionRows,
 ): SlashAction | undefined {
-  return rows.actions[index];
+  return (
+    rows.actions[index] ??
+    rows.quickActions[index - rows.headCount - rows.workflows.length]
+  );
 }
 
 function selectSlashSuggestionRow(
@@ -761,6 +769,7 @@ function useComposerSuggestionMenu({
   const rows = buildSuggestionRows({
     showWorkflows,
     actions: slashActions.searchActions,
+    quickActions: slashActions.quickActions,
     collapseWorkflows,
     workflows: workflowSuggestions,
     workflowActions: workflowOverview && workflowsExpanded,
@@ -820,6 +829,7 @@ function useComposerSuggestionMenu({
     actionsOverview,
     cascade: actionsOverview !== null && isDesktop,
     searchActions: slashActions.searchActions,
+    quickActions: slashActions.quickActions,
     showWorkflows,
     chatThreads,
     showMentions,
@@ -940,6 +950,7 @@ function ComposerSuggestionSession({
             ) : (
               <SlashTemplatePanel
                 actions={suggestionMenu.searchActions}
+                quickActions={suggestionMenu.quickActions}
                 reversed={suggestionMenu.reversed}
                 reverseWorkflows={suggestionMenu.reverseWorkflows}
                 workflows={suggestionMenu.workflows}
