@@ -15,15 +15,15 @@ type RealtimeTokenClient = InitClientReturn<
 type AuthCallback = NonNullable<AuthOptions["authCallback"]>;
 
 /**
- * Build an Ably `authCallback` that fetches a fresh token from the platform
- * token endpoint on every invocation.
+ * Build an Ably `authCallback` that fetches a signed Ably JWT from
+ * `GET /api/realtime/token` on every invocation.
  *
  * Ably invokes `authCallback` on the initial connect and again each time it
- * needs to renew the token (our endpoint issues tokens with a 1 h ttl).
- * The endpoint returns a signed, single-use `TokenRequest`, which the Ably
- * SDK exchanges for a token. Fetch a fresh request on every call; caching it
- * causes renewal to fail with "Client configured authentication provider
- * request failed".
+ * needs to renew the token (our endpoint issues JWTs with a 1 h ttl). Returning
+ * a bare JWT string lets the Ably SDK open the WebSocket directly without a
+ * separate `requestToken` exchange. On initial page load, the shared API client
+ * consumes any one-shot response prefetched by `app-worker`, and subsequent
+ * renewals hit `GET /api/realtime/token` over the network.
  *
  * The factory lives outside `signals/` so it can use `detach()` to track
  * the promise (Ably's API is node-style callback, not awaitable) and
@@ -44,12 +44,12 @@ export function createAblyAuthCallback(
           rootSignal.throwIfAborted();
           const client = createClient();
           const res = await accept(
-            client.create({ body: {}, fetchOptions: { signal: rootSignal } }),
+            client.get({ fetchOptions: { signal: rootSignal } }),
             [200],
             rootSignal,
           );
           rootSignal.throwIfAborted();
-          callback(null, res.body);
+          callback(null, res.body.token);
         } catch (error) {
           throwIfAbort(error);
           rootSignal.throwIfAborted();

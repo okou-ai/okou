@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { within, screen, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { click, setupPage, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -143,6 +143,12 @@ test.each([
     expect(fixture.sentMessages).toStrictEqual([]);
     await fill(await findComposerEditor(), second);
     await clickComposerAddMenuItem("Create");
+    if (path === "/") {
+      const types = await screen.findByRole("radiogroup", { name: "Create" });
+      click(within(types).getByText("Chart"));
+      await option("Spreadsheet");
+      await option("Bar chart");
+    }
     const panel = await visualizationOptions();
     await press("Spreadsheet", panel);
     await press("Website", panel);

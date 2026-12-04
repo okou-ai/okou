@@ -21,7 +21,6 @@ import {
 } from "zod";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import {
-  atomWorkflowCompletedEventInsert,
   copyWorkflowTaskFact,
   workflowRewardCompletedEventInsert,
 } from "./workflow-reward-source-publication";
@@ -35,7 +34,6 @@ interface CompletionPublicationInput {
   readonly expectedChatThreadId: string | null;
   readonly at: Date;
   readonly environment: MarketingRewardSourceEvent["environment"];
-  readonly publishAtomWorkflowEvents: boolean;
 }
 
 const completionRunColumns = Object.freeze({
@@ -321,13 +319,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
       qb
         .$with("completion_task_fact", {})
         .as(copyWorkflowTaskFact("completion_workflow_source")),
-      ...(input.publishAtomWorkflowEvents && terminalStatus === "completed"
-        ? [
-            qb
-              .$with("completion_atom_workflow_event", {})
-              .as(atomWorkflowCompletedEventInsert(input.body.runId)),
-          ]
-        : []),
       qb
         .$with("completion_terminal_runs", {})
         .as(

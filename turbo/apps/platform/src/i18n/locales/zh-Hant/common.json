@@ -824,210 +824,7 @@
       "visibility": {
         "changeLabel": "修改模板可見範圍"
       },
-      "website": "網站",
-      "workflowCatalog": {
-        "auto-inbox-label": {
-          "description": "建立一個工作流：當郵件被打上指定的 Gmail 標籤時自動執行，並處理這封郵件。",
-          "shortDescription": "打上 Gmail 標籤就自動執行工作流。",
-          "title": "郵件標籤自動處理"
-        },
-        "auto-merge-github-prs": {
-          "description": "審查標記為 ready-to-merge 的 PR，等 CI 透過後合併，併發到 Slack。",
-          "shortDescription": "CI 透過後自動合併待合併的 PR。",
-          "title": "自動合併 GitHub PR"
-        },
-        "catch-calendar-conflicts": {
-          "description": "掃描日曆中重複預約的時段，提前提醒你。",
-          "shortDescription": "提前發現日曆裡的時間衝突。",
-          "title": "發現 Google Calendar 日程衝突"
-        },
-        "catch-leads-gmail": {
-          "description": "從新郵件中識別購買意向，並記錄下合格的銷售線索。",
-          "shortDescription": "識別購買意向並記錄合格線索。",
-          "title": "從 Gmail 中捕捉銷售線索"
-        },
-        "chase-overdue-asana-tasks": {
-          "description": "找出逾期的 Asana 任務，並在 Slack 上提醒負責人。",
-          "shortDescription": "提醒逾期 Asana 任務的負責人。",
-          "title": "催辦逾期的 Asana 任務"
-        },
-        "check-posthog-signup-funnel": {
-          "description": "跟蹤註冊漏斗，把流失最嚴重的環節發到 Slack。",
-          "shortDescription": "播報註冊漏斗中流失最嚴重的環節。",
-          "title": "檢查 PostHog 註冊漏斗"
-        },
-        "compare-google-ads-last-month": {
-          "description": "對比廣告花費和 ROAS 與上月的差異，並在 Slack 中標出異常。",
-          "shortDescription": "對比廣告花費和 ROAS 與上月的差異。",
-          "title": "Google Ads 與上月對比"
-        },
-        "creator-shortlist-to-sheets": {
-          "description": "按覆蓋量和互動率給候選創作者打分，並在一張表裡排好序。",
-          "shortDescription": "在表格裡按覆蓋量和互動率給創作者排序。",
-          "title": "在 Google Sheets 中整理創作者候選名單"
-        },
-        "daily-standup-report": {
-          "description": "每天早上彙總產品和研發動態，生成一份簡報併發到 Slack。",
-          "shortDescription": "每天早上播報產品與研發簡報。",
-          "title": "每日站會簡報"
-        },
-        "draft-github-release-notes-notion": {
-          "description": "把上次發版以來合併的 PR 整理成一份乾淨的 Notion 發版說明。",
-          "shortDescription": "把已合併的 PR 整理成 Notion 發版說明。",
-          "title": "在 Notion 中起草 GitHub 發版說明"
-        },
-        "draft-newsletter-mailchimp": {
-          "description": "把近期動態彙總成 Mailchimp 裡的郵件通訊草稿。",
-          "shortDescription": "把近期動態彙總成一封郵件通訊。",
-          "title": "在 Mailchimp 中起草郵件通訊"
-        },
-        "feedback-router": {
-          "description": "監聽 Slack 頻道，把產品反饋分派到 Notion，並帶上標籤和負責人。",
-          "shortDescription": "把 Slack 裡的產品反饋分派到 Notion。",
-          "title": "反饋分派"
-        },
-        "file-gmail-invoices-drive": {
-          "description": "把發票郵件歸檔到 Drive，並逐條記錄到表格裡。",
-          "shortDescription": "把發票郵件歸檔到 Drive 並逐條記錄。",
-          "title": "把 Gmail 發票歸檔到 Google Drive"
-        },
-        "file-sentry-crashes-github": {
-          "description": "按使用者影響給新增的 Sentry 錯誤排序，並把最嚴重的提成 GitHub issue。",
-          "shortDescription": "把最嚴重的 Sentry 報錯提交為 GitHub issue。",
-          "title": "把 Sentry 崩潰提交為 GitHub issue"
-        },
-        "flagged-gmail-todoist-tasks": {
-          "description": "自動把你標記的郵件變成 Todoist 任務。",
-          "shortDescription": "把標記的郵件變成 Todoist 任務。",
-          "title": "把標記的 Gmail 郵件變成 Todoist 任務"
-        },
-        "github-idea-to-notion-spec": {
-          "description": "把帶標籤的 GitHub issue 擴充成結構化的 Notion 產品需求文件。",
-          "shortDescription": "把 GitHub issue 擴充成 Notion 需求文件。",
-          "title": "把 GitHub 上的想法變成 Notion 需求文件"
-        },
-        "github-pr-summarizer": {
-          "description": "彙總已合併的 pull request，在 Notion 裡儲存結構化報告，也可以發到 Slack。",
-          "shortDescription": "把已合併的 pull request 彙總成報告。",
-          "title": "GitHub PR 彙總"
-        },
-        "gmail-reconnect-reminders": {
-          "description": "找出你很久沒發郵件聯絡的重要聯絡人。",
-          "shortDescription": "找出你最近沒發過郵件的聯絡人。",
-          "title": "獲取 Gmail 重新聯絡提醒"
-        },
-        "highlight-key-emails-gmail": {
-          "description": "找出真正需要你處理的那幾封郵件。",
-          "shortDescription": "找出需要你處理的郵件。",
-          "title": "在 Gmail 中標出重點郵件"
-        },
-        "keyword-ranks-to-sheets": {
-          "description": "檢視你關注的關鍵詞下頁面排在第幾，並記錄排名變化。",
-          "shortDescription": "每週把關鍵詞排名變化記到表格。",
-          "title": "用 Google Sheets 跟蹤關鍵詞排名"
-        },
-        "morning-brief": {
-          "description": "把 Gmail、日曆和 Notion 的更新匯成一份簡短的每日計劃，發到 Slack。",
-          "shortDescription": "把郵件和會議匯成一份簡短的每日計劃。",
-          "title": "晨間簡報"
-        },
-        "new-gmail-contacts-hubspot": {
-          "description": "把陌生的郵件發件人新增為 HubSpot 聯絡人並補全資訊。",
-          "shortDescription": "把陌生的郵件發件人加到 HubSpot。",
-          "title": "把新的 Gmail 聯絡人加到 HubSpot"
-        },
-        "personal-weekly-digest": {
-          "description": "把 GitHub、Gmail 和日曆上的動態匯成一條每週 Slack 更新。",
-          "shortDescription": "彙總你這周在 GitHub 和 Gmail 上的動態。",
-          "title": "個人週報"
-        },
-        "post-release-notes-slack": {
-          "description": "根據最近上線的內容起草更新日誌，併發到 Slack。",
-          "shortDescription": "起草更新日誌併發到 Slack。",
-          "title": "把發布說明發到 Slack"
-        },
-        "prep-google-calendar-meetings": {
-          "description": "會前調研外部參會人，併傳送一份準備簡報。",
-          "shortDescription": "在外部會議前傳送準備簡報。",
-          "title": "為 Google 日曆會議做準備"
-        },
-        "research-calendar-meetings": {
-          "description": "在每個日程開始前調研你要見的人。",
-          "shortDescription": "在每個日程前調研你要見的人。",
-          "title": "調研你的日曆會議"
-        },
-        "send-bugs-github-slack": {
-          "description": "把標記為 bug 的反饋提交為 GitHub issue，並在 Slack 上通知團隊。",
-          "shortDescription": "把 bug 反饋提交為 GitHub issue。",
-          "title": "把 bug 發到 GitHub 和 Slack"
-        },
-        "sentry-issue-digest": {
-          "description": "每天把嚴重和高危的 Sentry 問題彙總發到 Slack。",
-          "shortDescription": "每天彙總嚴重的 Sentry 問題。",
-          "title": "Sentry 問題摘要"
-        },
-        "social-posts-to-sheets": {
-          "description": "把你關注的帳號的公開貼文和互動資料彙集到一張表裡。",
-          "shortDescription": "把公開的社交貼文彙集到一張表。",
-          "title": "把社交貼文收集到 Google Sheets"
-        },
-        "sort-gmail-draft-replies": {
-          "description": "整理收件箱，併為需要回復的郵件起草回覆。",
-          "shortDescription": "整理收件箱並起草需要的回覆。",
-          "title": "整理 Gmail 並起草回覆"
-        },
-        "summarize-gmail-newsletters": {
-          "description": "把收件箱裡的訂閱郵件匯成一份簡短摘要。",
-          "shortDescription": "把訂閱郵件匯成一份摘要。",
-          "title": "彙總 Gmail 訂閱郵件"
-        },
-        "support-ticket-router": {
-          "description": "對支援郵件分類、在 Notion 中建立記錄，並在 Slack 提醒緊急工單。",
-          "shortDescription": "對支援郵件分類並標出緊急工單。",
-          "title": "支援工單分派"
-        },
-        "sync-asana-projects-notion": {
-          "description": "把 Asana 的專案狀態彙總到 Notion 的一個看板裡。",
-          "shortDescription": "把 Asana 專案狀態彙總到 Notion。",
-          "title": "把 Asana 專案同步到 Notion"
-        },
-        "sync-linear-roadmap-notion": {
-          "description": "讓 Notion 裡的路線圖和 Linear 的問題狀態保持同步。",
-          "shortDescription": "讓 Notion 路線圖和 Linear 保持同步。",
-          "title": "把 Linear 路線圖同步到 Notion"
-        },
-        "track-feature-usage-posthog": {
-          "description": "從 PostHog 中找出功能使用量每週變化最大的部分。",
-          "shortDescription": "找出本週變化最大的使用情況。",
-          "title": "用 PostHog 跟蹤功能使用情況"
-        },
-        "vercel-deploy-digest": {
-          "description": "監控 Vercel 部署、關聯 GitHub 提交，並在失敗時提醒 Slack。",
-          "shortDescription": "Vercel 部署失敗時提醒 Slack。",
-          "title": "Vercel 部署摘要"
-        },
-        "web-data-to-sheets": {
-          "description": "按計劃從一批網頁中抓取同樣的欄位，並把歷史記錄儲存在一張表裡。",
-          "shortDescription": "從一批網頁抓取欄位匯成一張表。",
-          "title": "把網頁資料收集到表格"
-        },
-        "x-brand-monitor": {
-          "description": "跟蹤 X 上的品牌提及，把相關貼文存到 Notion，並在出現重要提及時提醒 Slack。",
-          "shortDescription": "X 上出現重要品牌提及時提醒 Slack。",
-          "title": "X 品牌監控"
-        }
-      },
-      "workflowCategories": {
-        "CEO": "CEO",
-        "Data": "資料",
-        "Engineering": "研發",
-        "Everyone": "所有人",
-        "Marketing": "市場",
-        "Operations": "運營",
-        "Product": "產品",
-        "Sales": "銷售",
-        "Support": "客戶支援"
-      }
+      "website": "網站"
     },
     "title": "成果",
     "toasts": {
@@ -1991,14 +1788,11 @@
       "message": "訊息",
       "modelForThisChat": "本次對話使用的模型",
       "placeholder": "讓我自動化工作流、管理任務…",
-      "presentationFormatSetup": {
-        "htmlLabel": "網頁簡報",
-        "openSettings": "開啟設定",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "已儲存預設簡報格式。",
-        "saveFailed": "無法儲存預設格式，請重試。",
-        "saving": "正在儲存…",
-        "title": "選擇你的預設簡報格式"
+      "presentationFormat": {
+        "html": "網頁簡報",
+        "htmlDescription": "快速靈活地製作網頁投影片。",
+        "pptx": "PowerPoint",
+        "pptxDescription": "原生投影片，方便團隊修改與重複使用。"
       },
       "selectedModelUnavailable": "所選模型當前不可用。配置好之後再傳送。",
       "selectedModelUnavailableToast": "所選模型當前不可用",
@@ -2283,14 +2077,6 @@
           "description": "把重複的任務變成可複用的技能",
           "name": "搭一個工作流"
         }
-      },
-      "growth": {
-        "addInSlack": "在 Slack 裡新增 {{assistantName}}",
-        "connect": "連線",
-        "credits": "積分",
-        "inSlack": "{{assistantName}} 已在 Slack 裡",
-        "inviteMember": "邀請真人 🤝",
-        "otherChannels": "Telegram 和電話"
       },
       "taglines": {
         "anonymous": {
@@ -2865,16 +2651,19 @@
           "inbox": {
             "description": "給收到的郵件分類，並準備好回覆草稿供你確認。",
             "prompt": "幫我按緊急程度整理 Gmail 裡收到的郵件，併為需要回復的郵件準備草稿。回覆由我自己確認後傳送。開啟之前，幫我確定收件箱範圍和分類規則。",
+            "templateTitle": "整理 Gmail 並起草回覆",
             "title": "讓重要郵件不卡住"
           },
           "invoices": {
             "description": "把打了標籤的發票郵件歸檔到 Drive，並留下清晰記錄。",
             "prompt": "當我給 Gmail 郵件打上發票標籤時，幫我把發票歸檔到 Google Drive，並可選在 Google Sheets 裡記錄。開啟之前，幫我確定標籤、目標資料夾和檔案命名規則。",
+            "templateTitle": "把 Gmail 發票歸檔到 Google Drive",
             "title": "讓發票井井有條"
           },
           "meetings": {
             "description": "提前瞭解你要見的人、他們的背景，以及該問什麼。",
             "prompt": "幫我為接下來的外部會議做準備。調研我要見的人和公司，附上來源連結，並給出有價值的交流話題。幫我選擇要包含的日曆和會議，以及每份簡報的傳送時間。",
+            "templateTitle": "調研你的日曆會議",
             "title": "帶著準備走進會議"
           },
           "metrics": {
@@ -2885,6 +2674,7 @@
           "morning": {
             "description": "重要郵件、會議和優先事項，匯成一份早間簡報。",
             "prompt": "幫我建立一份早間簡報，包含重要郵件、今天的會議、優先事項和待跟進的事。我希望在 Slack 收到一份簡短的當日計劃。開啟之前，幫我確定資料來源和早上的傳送時間。",
+            "templateTitle": "晨間簡報",
             "title": "用清晰的計劃開始一天"
           },
           "recap": {
@@ -2900,6 +2690,7 @@
           "weekly": {
             "description": "已完成的工作、待定的決定，以及下週的優先事項。",
             "prompt": "幫我生成每週工作小結，包含完成的成果、待定的決定、跟進事項和接下來的承諾。使用我選擇的工作資料來源，整理成簡潔的 Slack 更新。幫我選擇資料來源、每週傳送時間和接收位置。",
+            "templateTitle": "個人週報",
             "title": "清清爽爽收尾一週"
           }
         }
@@ -2959,7 +2750,6 @@
       "unmuted": "已取消靜音"
     },
     "voice": {
-      "checkingLimit": "正在檢查語音輸入額度",
       "cleanupFailed": "文字已新增，但儲存的錄音沒能刪除。",
       "confirmRecording": "完成",
       "createRecordingFailed": "無法建立語音草稿。",
@@ -3647,14 +3437,14 @@
       "errors": {
         "githubAuthorizationWindow": "無法開啟授權視窗"
       },
-      "feishu": {
+      "feishuLark": {
         "addBot": "新增機器人",
-        "addDialogDescription": "建立一個 Agent 型別的企業自建應用，然後在飛書開發者後臺完成以下步驟。",
-        "addDialogTitle": "新增飛書機器人",
+        "addDialogDescription": "建立一個 Agent 型別的企業自建應用，然後在{{provider}}開發者後臺完成以下步驟。",
+        "addDialogTitle": "新增{{provider}}機器人",
         "backToIntegrations": "返回整合",
-        "botFallback": "飛書機器人",
+        "botFallback": "{{provider}}機器人",
         "botIconAlt": "{{bot}}機器人圖示",
-        "bots": "飛書機器人",
+        "bots": "{{provider}}機器人",
         "callbackStatusVerified": "回呼已驗證",
         "callbackStatusWaiting": "等待回呼",
         "configured": "已配置",
@@ -3667,7 +3457,7 @@
           "iconAlt": "可選的 {{brandName}} 應用圖示",
           "iconHint": "，也可以使用你喜歡的任意圖示。",
           "iconTitle": "可選的 {{brandName}} 應用圖示",
-          "imageAlt": "飛書建立應用表單，高亮顯示應用名稱、圖示和「建立」按鈕",
+          "imageAlt": "{{provider}}建立應用表單，高亮顯示應用名稱、圖示和「建立」按鈕",
           "title": "建立 Agent 應用"
         },
         "credentials": {
@@ -3677,15 +3467,14 @@
           "imageAlt": "飛書應用建立結果頁，顯示 App ID 和 App Secret 的位置",
           "title": "填寫應用憑證"
         },
-        "developerConsole": "飛書開發者後臺",
-        "dialogAdminRequired": "該應用需要由組織管理員配置。配置完成後，你可以在飛書機器人列表中連線自己的帳號。",
-        "documentTitle": "飛書",
-        "emptyMember": "請組織管理員新增飛書機器人。",
-        "emptyTitle": "還沒有飛書機器人",
+        "developerConsole": "{{provider}}開發者後臺",
+        "dialogAdminRequired": "該應用需要由組織管理員配置。配置完成後，你可以在{{provider}}機器人列表中連線自己的帳號。",
+        "emptyMember": "請組織管理員新增{{provider}}機器人。",
+        "emptyTitle": "還沒有{{provider}}機器人",
         "events": {
           "callbackLabel": "回呼 URL",
-          "continue": "等飛書驗證回呼 URL 並訂閱訊息事件後再繼續。",
-          "description": "開啟「事件配置」，在訂閱方式中選擇「將事件傳送至開發者伺服器」。然後開啟「回呼配置」並貼上回呼 URL。飛書驗證透過後，新增「接收訊息 v1」事件。",
+          "continue": "等{{provider}}驗證回呼 URL 並訂閱訊息事件後再繼續。",
+          "description": "開啟「事件配置」，在訂閱方式中選擇「將事件傳送至開發者伺服器」。然後開啟「回呼配置」並貼上回呼 URL。{{provider}}驗證透過後，新增「接收訊息 v1」事件。",
           "requestAlt": "飛書事件配置頁面，高亮顯示請求 URL 輸入框",
           "requestLabel": "填寫回呼請求 URL",
           "subscriptionAlt": "飛書事件配置頁面，高亮顯示訂閱方式的編輯入口",
@@ -3693,23 +3482,23 @@
           "title": "配置事件推送"
         },
         "faq": {
-          "approvalAnswer": "如果可用範圍設為「全體成員」，發布需要飛書管理員審批。飛書會以私聊方式把審批請求發給管理員，在管理員完成稽核前，應用會一直處於待審批狀態。",
+          "approvalAnswer": "如果可用範圍設為「全體成員」，發布需要{{provider}}管理員審批。{{provider}}會以私聊方式把審批請求發給管理員，在管理員完成稽核前，應用會一直處於待審批狀態。",
           "approvalQuestion": "為什麼應用發布一直在等待審批？",
-          "botFeatureAnswer": "在飛書開發者後臺開啟「應用能力 → 新增應用能力」，在按能力新增中加入機器人能力，然後繼續本指南並發布應用。Agent 應用預設已包含機器人能力。",
+          "botFeatureAnswer": "在{{provider}}開發者後臺開啟「應用能力 → 新增應用能力」，在按能力新增中加入機器人能力，然後繼續本指南並發布應用。Agent 應用預設已包含機器人能力。",
           "botFeatureImageAlt": "Lark 開發者後臺，顯示「新增應用能力」下的機器人能力",
           "botFeatureQuestion": "如果我選的是自定義應用而不是 Agent，該怎麼辦？",
           "challengeAnswer": "這通常說明在「令牌」步驟儲存的 Encrypt Key 或 Verification Token 不正確。返回「令牌」步驟，重新從「事件配置 → 加密策略」中填入這兩個值並儲存，然後再試一次請求 URL。",
-          "challengeQuestion": "為什麼飛書提示「Challenge code didn't get a response」？",
+          "challengeQuestion": "為什麼{{provider}}提示「Challenge code didn't get a response」？",
           "title": "配置常見問題"
         },
-        "loadError": "無法載入飛書設定。",
+        "loadError": "無法載入{{provider}}設定。",
         "manage": "管理",
-        "manageDialogTitle": "管理飛書機器人",
+        "manageDialogTitle": "管理{{provider}}機器人",
         "moreOptions": "{{bot}}的更多選項",
         "pageDescription": "管理此工作區的機器人路由",
         "permissions": {
-          "description": "在飛書開發者後臺開啟「權限管理」，選擇「批次匯入/匯出 > 匯入」，貼上下方的 JSON。其中包含機器人的應用身份權限，以及你所連線帳號的使用者身份權限。",
-          "hint": "保留兩種身份下匯入的全部權限，然後建立並發布新的應用版本。可能需要飛書管理員審批。",
+          "description": "在{{provider}}開發者後臺開啟「權限管理」，選擇「批次匯入/匯出 > 匯入」，貼上下方的 JSON。其中包含機器人的應用身份權限，以及你所連線帳號的使用者身份權限。",
+          "hint": "保留兩種身份下匯入的全部權限，然後建立並發布新的應用版本。可能需要{{provider}}管理員審批。",
           "label": "應用與使用者權限範圍 JSON",
           "menuAlt": "飛書權限管理頁面，高亮顯示批次匯入/匯出權限選單",
           "menuLabel": "開啟批次匯入/匯出權限",
@@ -3728,15 +3517,15 @@
           "title": "發布應用"
         },
         "redirect": {
-          "descriptionAfter": "，開啟「開發配置 → 安全設定」。在重定向 URL 中新增下方地址，讓工作區成員可以把飛書帳號連線到 {{brandName}}。",
+          "descriptionAfter": "，開啟「開發配置 → 安全設定」。在重定向 URL 中新增下方地址，讓工作區成員可以把{{provider}}帳號連線到 {{brandName}}。",
           "descriptionBefore": "在 ",
           "imageAlt": "飛書安全設定頁面，顯示新增 OAuth 重定向 URL 的位置",
           "label": "OAuth 重定向 URL",
           "title": "配置 OAuth 重定向 URL"
         },
         "reviewGuide": "檢視指南",
-        "reviewGuideDescription": "檢視此飛書機器人已完成的配置步驟。",
-        "reviewGuideTitle": "飛書配置指南",
+        "reviewGuideDescription": "檢視此{{provider}}機器人已完成的配置步驟。",
+        "reviewGuideTitle": "{{provider}}配置指南",
         "setupIncomplete": "配置未完成",
         "steps": {
           "back": "上一步",
@@ -3756,10 +3545,10 @@
           "waiting": "等待回呼"
         },
         "toasts": {
-          "botInstalled": "飛書機器人安裝成功",
-          "botUninstalled": "已解除安裝飛書機器人",
-          "connected": "飛書連線成功",
-          "disconnected": "已斷開飛書連線"
+          "botInstalled": "{{provider}}機器人安裝成功",
+          "botUninstalled": "已解除安裝{{provider}}機器人",
+          "connected": "{{provider}}連線成功",
+          "disconnected": "已斷開{{provider}}連線"
         },
         "tokens": {
           "descriptionAfter": "，選擇剛剛建立的應用並進入配置頁面。開啟「事件配置 → 加密策略」，複製 Encrypt Key 和 Verification Token。",
@@ -3771,138 +3560,14 @@
         },
         "uninstallDescription": "此操作會從工作區解除安裝{{bot}}，並斷開所有使用它的 {{brandName}} 帳號。操作無法撤銷。",
         "uninstallTargetFallback": "此機器人",
-        "uninstallTitle": "解除安裝飛書機器人？"
+        "uninstallTitle": "解除安裝{{provider}}機器人？"
       },
       "lark": {
-        "addBot": "新增機器人",
-        "addDialogDescription": "建立一個 Agent 型別的企業自建應用，然後在 Lark 開發者後臺完成以下步驟。",
-        "addDialogTitle": "新增 Lark 機器人",
-        "backToIntegrations": "返回整合",
-        "botFallback": "Lark 機器人",
-        "botIconAlt": "{{bot}}機器人圖示",
-        "bots": "Lark 機器人",
-        "callbackStatusVerified": "回呼已驗證",
-        "callbackStatusWaiting": "等待回呼",
-        "configured": "已配置",
-        "copied": "已複製{{label}}",
-        "copy": "複製",
-        "create": {
-          "descriptionAfter": "，建立企業自建應用並選擇 Agent 型別。名稱和圖示可以自行決定；Agent 模板已包含機器人能力。",
-          "descriptionBefore": "在 ",
-          "downloadIcon": "下載可選的 {{brandName}} 圖示",
-          "iconAlt": "可選的 {{brandName}} 應用圖示",
-          "iconHint": "，也可以使用你喜歡的任意圖示。",
-          "iconTitle": "可選的 {{brandName}} 應用圖示",
-          "imageAlt": "Lark 建立應用表單，高亮顯示應用名稱、圖示和「建立」按鈕",
-          "title": "建立 Agent 應用"
-        },
-        "credentials": {
-          "appId": "App ID",
-          "appSecret": "App Secret",
-          "description": "從「憑證與基礎資訊」中複製 App ID 和 App Secret。",
-          "imageAlt": "飛書應用建立結果頁，顯示 App ID 和 App Secret 的位置",
-          "title": "填寫應用憑證"
-        },
-        "developerConsole": "Lark 開發者後臺",
-        "dialogAdminRequired": "該應用需要由組織管理員配置。配置完成後，你可以在 Lark 機器人列表中連線自己的帳號。",
-        "documentTitle": "Lark",
-        "emptyMember": "請組織管理員新增 Lark 機器人。",
-        "emptyTitle": "還沒有 Lark 機器人",
-        "events": {
-          "callbackLabel": "回呼 URL",
-          "continue": "等 Lark 驗證回呼 URL 並訂閱訊息事件後再繼續。",
-          "description": "開啟「事件配置」，在訂閱方式中選擇「將事件傳送至開發者伺服器」。然後開啟「回呼配置」並貼上回呼 URL。Lark 驗證透過後，新增「接收訊息 v1」事件。",
-          "requestAlt": "飛書事件配置頁面，高亮顯示請求 URL 輸入框",
-          "requestLabel": "填寫回呼請求 URL",
-          "subscriptionAlt": "飛書事件配置頁面，高亮顯示訂閱方式的編輯入口",
-          "subscriptionLabel": "選擇事件訂閱方式",
-          "title": "配置事件推送"
-        },
-        "faq": {
-          "approvalAnswer": "如果可用範圍設為「全體成員」，發布需要 Lark 管理員審批。Lark 會以私聊方式把審批請求發給管理員，在管理員完成稽核前，應用會一直處於待審批狀態。",
-          "approvalQuestion": "為什麼應用發布一直在等待審批？",
-          "botFeatureAnswer": "在 Lark 開發者後臺開啟「應用能力 → 新增應用能力」，在按能力新增中加入機器人能力，然後繼續本指南並發布應用。Agent 應用預設已包含機器人能力。",
-          "botFeatureImageAlt": "Lark 開發者後臺，顯示「新增應用能力」下的機器人能力",
-          "botFeatureQuestion": "如果我選的是自定義應用而不是 Agent，該怎麼辦？",
-          "challengeAnswer": "這通常說明在「令牌」步驟儲存的 Encrypt Key 或 Verification Token 不正確。返回「令牌」步驟，重新從「事件配置 → 加密策略」中填入這兩個值並儲存，然後再試一次請求 URL。",
-          "challengeQuestion": "為什麼 Lark 提示「Challenge code didn't get a response」？",
-          "title": "配置常見問題"
-        },
         "guideReference": "截圖以飛書後臺為參考。請在 Lark 開發者後臺按這些步驟操作。",
-        "loadError": "無法載入 Lark 設定。",
-        "manage": "管理",
-        "manageDialogTitle": "管理 Lark 機器人",
-        "moreOptions": "{{bot}}的更多選項",
         "official": {
           "name": "Okou",
           "popupBlocked": "請允許彈出視窗以連接 Lark 帳號。"
-        },
-        "pageDescription": "管理此工作區的機器人路由",
-        "permissions": {
-          "description": "在 Lark 開發者後臺開啟「權限管理」，選擇「批次匯入/匯出 > 匯入」，貼上下方的 JSON。其中包含機器人的應用身份權限，以及你所連線帳號的使用者身份權限。",
-          "hint": "保留兩種身份下匯入的全部權限，然後建立並發布新的應用版本。可能需要 Lark 管理員審批。",
-          "label": "應用與使用者權限範圍 JSON",
-          "menuAlt": "飛書權限管理頁面，高亮顯示批次匯入/匯出權限選單",
-          "menuLabel": "開啟批次匯入/匯出權限",
-          "reviewAlt": "飛書批次匯入/匯出權限彈窗，高亮顯示匯入的 JSON 和確認按鈕",
-          "reviewLabel": "貼上 JSON 並確認新增權限",
-          "title": "匯入應用與使用者權限"
-        },
-        "publish": {
-          "allMembersAlt": "飛書可用範圍設定，已選擇全體成員",
-          "allMembersLabel": "把應用開放給全體成員",
-          "createVersionAlt": "飛書版本管理頁面，高亮顯示「建立版本」按鈕",
-          "createVersionLabel": "建立應用版本",
-          "description": "建立並發布應用版本，然後編輯可用範圍並選擇全體成員。只有在你授權之後，組織中的其他成員才能使用該應用。",
-          "editAvailabilityAlt": "飛書版本詳情頁，高亮顯示可用範圍的編輯操作",
-          "editAvailabilityLabel": "編輯可用範圍",
-          "title": "發布應用"
-        },
-        "redirect": {
-          "descriptionAfter": "，開啟「開發配置 → 安全設定」。在重定向 URL 中新增下方地址，讓工作區成員可以把 Lark 帳號連線到 {{brandName}}。",
-          "descriptionBefore": "在 ",
-          "imageAlt": "飛書安全設定頁面，顯示新增 OAuth 重定向 URL 的位置",
-          "label": "OAuth 重定向 URL",
-          "title": "配置 OAuth 重定向 URL"
-        },
-        "reviewGuide": "檢視指南",
-        "reviewGuideDescription": "檢視此 Lark 機器人已完成的配置步驟。",
-        "reviewGuideTitle": "Lark 配置指南",
-        "setupIncomplete": "配置未完成",
-        "steps": {
-          "back": "上一步",
-          "checking": "檢查中…",
-          "close": "關閉",
-          "create": "建立應用",
-          "credentials": "應用憑證",
-          "done": "完成",
-          "events": "事件推送",
-          "next": "下一步",
-          "permissions": "應用權限",
-          "publish": "發佈應用",
-          "redirect": "重新導向位址",
-          "tokens": "驗證權杖",
-          "verify": "驗證並繼續",
-          "verifying": "驗證中…",
-          "waiting": "等待回呼"
-        },
-        "toasts": {
-          "botInstalled": "Lark 機器人安裝成功",
-          "botUninstalled": "已解除安裝 Lark 機器人",
-          "connected": "Lark 連線成功",
-          "disconnected": "已斷開 Lark 連線"
-        },
-        "tokens": {
-          "descriptionAfter": "，選擇剛剛建立的應用並進入配置頁面。開啟「事件配置 → 加密策略」，複製 Encrypt Key 和 Verification Token。",
-          "descriptionBefore": "開啟 ",
-          "encryptKey": "Encrypt Key",
-          "imageAlt": "飛書加密策略頁面，顯示 Encrypt Key 和 Verification Token",
-          "title": "填寫事件驗證令牌",
-          "verificationToken": "Verification Token"
-        },
-        "uninstallDescription": "此操作會從工作區解除安裝{{bot}}，並斷開所有使用它的 {{brandName}} 帳號。操作無法撤銷。",
-        "uninstallTargetFallback": "此機器人",
-        "uninstallTitle": "解除安裝 Lark 機器人？"
+        }
       },
       "telegram": {
         "loadError": "無法載入 Telegram 設定。",
@@ -3961,10 +3626,7 @@
     "allowedTitle": "Shell 存取已允許",
     "approved": "已授權",
     "blocked": {
-      "chatBusy": "目前聊天正在執行，結束後即可核准。",
-      "computerChanged": "已切換電腦，請選回 {{computer}} 後再核准。",
-      "runActive": "發起申請的執行尚未結束，結束後即可核准。",
-      "runUnavailable": "發起申請的執行已無法使用，請在聊天中重新申請。"
+      "computerChanged": "已切換電腦，請選回 {{computer}} 後再核准。"
     },
     "checkFailed": "無法檢查存取狀態，請稍後再試。",
     "denied": "已拒絕申請",
@@ -4100,6 +3762,36 @@
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "請求失敗"
     }
+  },
+  "hostAuthorization": {
+    "allow": "允許目前聊天存取",
+    "blocked": {
+      "chat_busy": "目前聊天正在執行，結束後即可核准。",
+      "host_changed": "主機設定已變更，請重新申請。",
+      "permissions_required": "請先核准配套的連接器權限。",
+      "run_active": "發起申請的執行尚未結束，結束後即可核准。",
+      "run_unavailable": "發起申請的執行已無法使用，請在聊天中重新申請。",
+      "ssh_access_required": "請先批准所需的 SSH 主機。"
+    },
+    "continue": "繼續任務",
+    "dependencies": "依賴的 SSH 主機（需單獨批准）",
+    "details": "存取詳細資訊",
+    "effect": {
+      "ssh": "允許以此遠端使用者執行命令和傳輸檔案，直到關閉存取。",
+      "vnc": "允許檢視和控制此桌面，直到存取權限被關閉。依賴的 SSH 主機需單獨批准。"
+    },
+    "failed": "操作未完成，請重試以檢查權限並繼續。",
+    "retry": "重試",
+    "scope": "僅此主機 · 僅目前聊天",
+    "status": {
+      "approved": "已允許 {{protocol}} 存取",
+      "denied": "已拒絕 {{protocol}} 存取",
+      "expired": "{{protocol}} 申請已過期",
+      "pending": "{{protocol}} 存取",
+      "revoked": "已撤銷 {{protocol}} 存取",
+      "stale": "{{protocol}} 申請已變更"
+    },
+    "unavailable": "此申請無法使用，請重新申請。"
   },
   "ideation": {
     "all": "全部",
@@ -5418,32 +5110,7 @@
     "searchCredentials": "搜尋憑證"
   },
   "remoteAccessGuide": {
-    "accessHelp": "存取設定適用於裝置的所有連線。選擇「{{always}}」可持續允許存取。設為「{{off}}」時，你可以在聊天中核准一小時的存取要求。",
-    "addDevice": "新增裝置",
-    "addDeviceHelp": "在「{{devices}}」中選擇「{{add}}」，為裝置取一個在聊天時容易辨識的名稱。",
-    "askInChat": "在聊天中向 Okou 提出要求",
-    "bannerTitle": "如何使用遠端存取",
-    "chatHelp": "設定裝置的存取權限，然後在要求中提到裝置名稱。如果 Okou 要求存取，請選擇「{{allow}}」。",
-    "chooseConnection": "選擇連線方式",
-    "connectionHelp": "開啟裝置並選擇「{{add}}」。使用 SSH 執行指令，或使用 VNC 控制螢幕。",
-    "connectionTypes": "連線類型",
-    "credentialHelp": "在設定表單中填寫 SSH 或 VNC 登入資訊。新增相容連線時即可重複使用。編輯已儲存的登入資訊會影響所有使用該資訊的連線。",
-    "deviceAccess": "裝置存取權限",
-    "done": "完成",
-    "draftSaveFailed": "草稿已開啟，但無法儲存。",
-    "example": "檢查{{device}}的可用磁碟空間。",
-    "exampleDevice": "我的電腦",
-    "exampleLabel": "試著這樣問",
-    "intro": "告訴 Okou 你想連接什麼。它可以協助你設定裝置和連線，以及所需的私人網路和憑證。",
-    "networkHelp": "如果裝置透過 Tailscale 或 Cloudflare Access 連線，請在「{{networks}}」中選擇「{{add}}」，然後在連線設定中選擇已儲存的網路。若可直接存取主機，請選擇「{{direct}}」。",
-    "openChatFailed": "無法開啟新聊天，請再試一次。",
-    "openInNewChat": "在新聊天中開啟",
-    "quickStart": "快速入門",
-    "reference": "參考",
-    "seeConnections": "查看所有連線類型",
-    "setupPrompt": "請幫我透過 SSH 連接辦公室的電腦，它位於私人網路中。",
-    "setupPromptLabel": "請 Okou 協助設定",
-    "title": "遠端存取指南"
+    "bannerTitle": "如何使用遠端存取"
   },
   "remoteComputerSetup": {
     "addNetwork": "設定 Tailscale",
@@ -6192,16 +5859,6 @@
           "title": "預設模型"
         },
         "description": "設定新聊天的預設項和訊息傳送方式。",
-        "presentationFormat": {
-          "html": "網頁簡報",
-          "htmlDescription": "除非你要求其他格式，否則使用網頁簡報。",
-          "pptx": "PowerPoint",
-          "pptxDescription": "除非你要求其他格式，否則使用 PowerPoint。",
-          "saveFailed": "無法儲存預設格式，請重試。",
-          "title": "預設簡報格式",
-          "unavailable": "暫時無法讀取你的簡報格式偏好。",
-          "unsetDescription": "選擇你在此工作區的預設簡報格式。"
-        },
         "sectionTitle": "聊天"
       },
       "debug": {
@@ -6674,33 +6331,6 @@
     "unavailable": "該帳號無法使用 SSH 訪問。",
     "username": "SSH 使用者名稱"
   },
-  "sshAuthorization": {
-    "allow": "允許目前聊天存取",
-    "blocked": {
-      "chat_busy": "目前聊天正在執行，結束後即可核准。",
-      "host_changed": "主機設定已變更，請重新申請。",
-      "permissions_required": "請先核准配套的連接器權限。",
-      "run_active": "發起申請的執行尚未結束，結束後即可核准。",
-      "run_unavailable": "發起申請的執行已無法使用，請在聊天中重新申請。",
-      "ssh_access_required": "請先批准所需的 SSH 主機。"
-    },
-    "continue": "繼續任務",
-    "details": "存取詳細資訊",
-    "effect": "允許以此遠端使用者執行命令和傳輸檔案，直到關閉存取。",
-    "failed": "操作未完成，請重試以檢查權限並繼續。",
-    "retry": "重試",
-    "scope": "僅此主機 · 僅目前聊天",
-    "status": {
-      "approved": "已允許 SSH 存取",
-      "denied": "已拒絕 SSH 存取",
-      "expired": "SSH 申請已過期",
-      "pending": "SSH 存取",
-      "revoked": "已撤銷 SSH 存取",
-      "stale": "SSH 申請已變更"
-    },
-    "title": "SSH 存取",
-    "unavailable": "此申請無法使用，請重新申請。"
-  },
   "status": {
     "unread": "未讀"
   },
@@ -6984,34 +6614,6 @@
       "via": "SSH 主機："
     },
     "unavailable": "當前工作區不支援 VNC。"
-  },
-  "vncAuthorization": {
-    "allow": "允許目前聊天存取",
-    "blocked": {
-      "chat_busy": "目前聊天正在執行，結束後即可核准。",
-      "host_changed": "主機設定已變更，請重新申請。",
-      "permissions_required": "請先核准配套的連接器權限。",
-      "run_active": "發起申請的執行尚未結束，結束後即可核准。",
-      "run_unavailable": "發起申請的執行已無法使用，請在聊天中重新申請。",
-      "ssh_access_required": "請先批准所需的 SSH 主機。"
-    },
-    "continue": "繼續任務",
-    "dependencies": "依賴的 SSH 主機（需單獨批准）",
-    "details": "存取詳細資訊",
-    "effect": "允許檢視和控制此桌面，直到存取權限被關閉。依賴的 SSH 主機需單獨批准。",
-    "failed": "操作未完成，請重試以檢查權限並繼續。",
-    "retry": "重試",
-    "scope": "僅此主機 · 僅目前聊天",
-    "status": {
-      "approved": "已允許 VNC 存取",
-      "denied": "已拒絕 VNC 存取",
-      "expired": "VNC 申請已過期",
-      "pending": "VNC 存取",
-      "revoked": "已撤銷 VNC 存取",
-      "stale": "VNC 申請已變更"
-    },
-    "title": "VNC 存取",
-    "unavailable": "此申請無法使用，請重新申請。"
   },
   "workflows": {
     "automations": {

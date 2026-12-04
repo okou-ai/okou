@@ -1,5 +1,4 @@
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
-import { deliverAtomWorkflowEvents$ } from "../services/atom-workflow-event-delivery.service";
 import { workflowRewardSourceEventId } from "../services/workflow-reward-source-publication";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
@@ -34,9 +33,6 @@ const scheduleWorkflowProgress$ = command(
     signal: AbortSignal,
   ) => {
     if (completedId) {
-      waitUntil(
-        set(deliverAtomWorkflowEvents$, { sourceEventId: completedId }, signal),
-      );
       waitUntil(set(refreshGetStartedTask$, completedId, signal));
     } else if (
       transition?.kind === "terminal" &&
