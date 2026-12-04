@@ -1,4 +1,4 @@
-import { Command, InvalidArgumentError } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
 import chalk from "chalk";
 import { generateWebImage, submitWebImage } from "../../lib/api/domains/web";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
@@ -310,10 +310,7 @@ export function createImageGenerateCommand(): Command {
       "--mask-image-url <url>",
       "Mask image URL for supported edit models",
     )
-    .option(
-      "--input-fidelity <low|high>",
-      "Source-image fidelity for GPT edit models",
-    )
+    .addOption(new Option("--input-fidelity <low|high>").hideHelp())
     .option(
       "--image-prompt-strength <0-1>",
       "Reference strength override for Flux Redux",
@@ -379,7 +376,7 @@ Models:
   - OpenAI: gpt-image-2.5-flare and gpt-image-2.5-sunburst.
     GPT Image 2.5 generations bill the returned text input, image input,
     and image output tokens using configured model pricing.
-  - fal.ai: gpt-image-1, gpt-image-2, flux-2-pro, ideogram-4,
+  - fal.ai: gpt-image-2, flux-2-pro, ideogram-4,
     flux-pro-1.1, flux-pro-1.1-ultra, qwen-image-3, seedream4, nano-banana-2,
     nano-banana-2-lite.
     GPT Image models bill by fal output image quality and size.
@@ -404,8 +401,7 @@ Options:
     1536x1024, 1024x1536, 2048x2048, 2048x1152, 3840x2160,
     and 2160x3840. Custom sizes must have edges <= 3840px, both
     edges divisible by 16, long:short ratio <= 3:1, and total pixels
-    between 655,360 and 8,294,400. gpt-image-1 uses auto, 1024x1024,
-    1536x1024, or 1024x1536.
+    between 655,360 and 8,294,400.
     qwen-image-3 and flux-2-pro accept at most 4,194,304 total pixels.
   - Quality: low, medium, high, or auto. Low is fastest for drafts.
     GPT Image 2.5 also accepts xhigh and max for more detailed output.
@@ -423,8 +419,7 @@ Options:
     Nano Banana 2 models accept up to 14 source images;
     flux-2-pro accepts up to 9;
     qwen-image-3 accepts up to 3. Flux Redux accepts --image-prompt-strength
-    to override the provider default; GPT edit models accept --input-fidelity
-    and supported models accept --mask-image-url.
+    to override the provider default. Supported models accept --mask-image-url.
 
 Image Styles:
 ${formatRegistryListing(styles, "image styles")}`;
