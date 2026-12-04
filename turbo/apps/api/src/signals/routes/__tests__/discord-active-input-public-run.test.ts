@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { integrationsDiscordRoutes } from "../integrations-discord";
@@ -19,6 +20,7 @@ import {
   uniqueDiscordSnowflake,
 } from "./helpers/discord";
 import {
+  discordChatThreads,
   discordMessageForTest,
   mockDiscordProvider,
   postDiscordMessage,
@@ -485,5 +487,102 @@ test(
         }),
       ),
     ).toStrictEqual(new Set([scene.running.runId]));
+  },
+);
+
+test(
+  "discord-ingress-055 replies to the original message while queued without creating an empty thread",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
+    const linked = await setupConnectedDiscordActor(context);
+    const provider = mockDiscordProvider(linked);
+    mockDiscordApplication(1 << 18);
+    const createPublicThreads = 1n << 35n;
+    provider.state.everyonePermissions = String(
+      viewAndSend | readHistory | createPublicThreads,
+    );
+    const owner = publicRunOwner(context, linked.actor, {
+      restoreEnvironment: captureConnectorExternalState(context, [
+        "DISCORD_APPLICATION_ID",
+        "DISCORD_BOT_TOKEN",
+        "DISCORD_GATEWAY_SECRET",
+        "DISCORD_PUBLIC_KEY",
+      ]),
+    });
+
+    const channelId = provider.guildChannelId;
+    const firstMention = discordMessageForTest(linked, {
+      channelId,
+      content: `<@${linked.botUserId}> Occupy the single workspace slot`,
+    });
+    const firstReceipt = await postDiscordMessage(context, firstMention);
+    expect(firstReceipt.body.outcome).toBe("accepted");
+    const running = await runs.nextReceivedExecution(linked.runnerGroup);
+    owner.rememberExecution(running.runId, running.sandboxToken);
+    const firstThreadId = executionEnvironment(running).OKOU_CHAT_THREAD_ID;
+    if (!firstThreadId) {
+      throw new Error("Expected the first Discord Run to identify its Chat");
+    }
+
+    const queuedPrompt = "Queue this second guild mention while org is full";
+    const secondMention = discordMessageForTest(linked, {
+      channelId,
+      content: `<@${linked.botUserId}> ${queuedPrompt}`,
+    });
+    const queuedReceipt = await postDiscordMessage(context, secondMention);
+    expect(queuedReceipt.body.outcome).toBe("accepted");
+    await flushWaitUntilForTest();
+
+    expect(provider.channels.has(secondMention.id)).toBeFalsy();
+    expect(provider.sentMessages).toContainEqual(
+      expect.objectContaining({
+        channel_id: channelId,
+        content:
+          "The workspace has reached its concurrent run limit; this will start automatically when a slot frees up.",
+        message_reference: expect.objectContaining({
+          message_id: secondMention.id,
+        }),
+      }),
+    );
+
+    const chat = createChatFilesBddApi(context);
+    const threads = await discordChatThreads(context, linked);
+    const queuedThread = threads.find((thread) => {
+      return thread.id !== firstThreadId;
+    });
+    if (!queuedThread) {
+      throw new Error(
+        "Expected a separate Okou chat thread for the queued guild mention",
+      );
+    }
+    const { events } = await chat.listThreadEvents(
+      linked.actor,
+      queuedThread.id,
+    );
+    const queuedInput = events.find((event) => {
+      return event.eventType === "input.prompt" && event.runId === undefined;
+    });
+    expect(
+      queuedInput?.eventType === "input.prompt" &&
+        queuedInput.userMessage.parts.some((part) => {
+          return part.type === "text" && part.text.includes(queuedPrompt);
+        }),
+    ).toBeTruthy();
+
+    await chat.deleteThread(linked.actor, queuedThread.id);
+    await callbacks.requestAgentComplete(
+      {
+        runId: running.runId,
+        exitCode: 0,
+        completion: {
+          cliAgentType: "claude-code",
+          cliAgentSessionId: firstThreadId,
+          cliAgentSessionHistoryDisposition: "native_only",
+        },
+      },
+      { authorization: `Bearer ${running.sandboxToken}` },
+      [200],
+    );
   },
 );

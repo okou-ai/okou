@@ -80,23 +80,20 @@ export async function setupConnectedDiscordActor(
   const authOrgApi = createAuthOrgBddApi(context);
   const runsApi = createRunsApi(context);
   const actor = authOrgApi.user({ userId, orgId, orgRole: "org:admin" });
-  const runnerGroup = await runsApi.configureRunnerGroup();
   context.mocks.ably.publish.mockResolvedValue(undefined);
   authOrgApi.acceptStorageWrites();
   runsApi.acceptStorageDownloads();
-  if (!options.reuseOrganization) {
-    await runsApi.grantProEntitlement(actor);
-  }
-  await authOrgApi.provisionWorkspace(actor);
-  if (options.reuseOrganization) {
-    await authOrgApi.completeOnboarding(actor);
-  }
-  if (!options.reuseOrganization) {
-    // These lifecycle fixtures exercise the native Runner execution protocol.
-    await runsApi.ensurePersonalSubscriptionModel(actor, {
-      model: "claude-fable-5-1",
-    });
-  }
+  const [runnerGroup] = await Promise.all([
+    runsApi.configureRunnerGroup(),
+    ...(options.reuseOrganization
+      ? [authOrgApi.completeOnboarding(actor)]
+      : [
+          runsApi.grantProEntitlement(actor),
+          runsApi.ensurePersonalSubscriptionModel(actor, {
+            model: "claude-fable-5-1",
+          }),
+        ]),
+  ]);
   mockDiscordMemberships(context, [{ userId, orgId, orgRole: "org:admin" }]);
   const fixture = await createPublicDiscordBinding(context, {
     flow: options.reuseOrganization ? "connect" : "install",
