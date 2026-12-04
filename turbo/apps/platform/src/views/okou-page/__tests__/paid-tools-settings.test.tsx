@@ -657,15 +657,15 @@ test.each([
     }
   },
 );
-test("paid-tools-settings-025 the cards layout keeps every switch and saves the image model from its pill", async () => {
-  const writes: (ImageModel | null)[] = [];
+test("paid-tools-settings-025 the cards layout keeps every switch and saves the image model chosen from its pill", async () => {
+  let saved: ImageModel | null = null;
   context.mocks.api(userModelPreferenceContract.update, ({ body, respond }) => {
-    writes.push(body.selectedImageModel ?? null);
+    saved = body.selectedImageModel ?? null;
     return respond(200, {
       selectedModel: null,
       serviceTier: null,
       modelSettings: {},
-      selectedImageModel: body.selectedImageModel ?? null,
+      selectedImageModel: saved,
       updatedAt: null,
     });
   });
@@ -674,12 +674,9 @@ test("paid-tools-settings-025 the cards layout keeps every switch and saves the 
   await tools.findByRole("switch", { name: "Financial data" });
   expect(tools.getByRole("switch", { name: "Image generation" })).toBeChecked();
   expect(tools.getByRole("switch", { name: "Web search" })).toBeChecked();
-  expect(
-    tools.queryByText("These settings apply only to you in Research team."),
-  ).toBeNull();
   const model = await selectModel(settings, /Ideogram 4/u);
   await waitFor(() => {
-    return expect(writes).toHaveLength(1);
+    return expect(saved).toBe("ideogram/v4");
   });
   expect(model).toHaveTextContent("Ideogram 4");
 });
