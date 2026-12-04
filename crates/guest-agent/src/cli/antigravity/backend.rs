@@ -211,14 +211,19 @@ async fn run_antigravity_acp(
             return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
         }
 
-        let (session_response, resumed) =
-            match start_or_resume_session(&mut client, runtime, heartbeat_monitor).await? {
-                Ok(outcome) => outcome,
-                Err(error) => {
-                    return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink)
-                        .await;
-                }
-            };
+        let (session_response, resumed) = match start_or_resume_session(
+            &mut client,
+            &launch,
+            runtime,
+            heartbeat_monitor,
+        )
+        .await?
+        {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
+            }
+        };
 
         let session_id = session_id_from_response(
             &session_response,
@@ -640,13 +645,14 @@ fn build_acp_config(
 
 async fn start_or_resume_session(
     client: &mut AntigravityAcpClient,
+    launch: &Launch,
     runtime: &CliRuntimeConfig<'_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
 ) -> Result<Result<(Value, bool), AntigravityAcpError>, NativeRunError> {
     let resume_session_id = runtime.resume_session_id.as_ref();
     if resume_session_id.is_empty() {
         return Ok(race_with_heartbeat(
-            client.request_value("session/new", build_session_new_params(runtime)),
+            client.request_value("session/new", build_session_new_params()),
             heartbeat_monitor,
         )
         .await?
@@ -655,7 +661,7 @@ async fn start_or_resume_session(
     let resumed = race_with_heartbeat(
         client.request_value(
             "session/resume",
-            build_session_resume_params(runtime, resume_session_id),
+            build_session_resume_params(resume_session_id),
         ),
         heartbeat_monitor,
     )
@@ -673,8 +679,11 @@ async fn start_or_resume_session(
             );
             let mut fresh = runtime.clone();
             fresh.enable_native_recovery();
+            launch
+                .sync_system_prompt_rules(fresh.append_system_prompt.as_ref())
+                .map_err(NativeRunError::Execution)?;
             Ok(race_with_heartbeat(
-                client.request_value("session/new", build_session_new_params(&fresh)),
+                client.request_value("session/new", build_session_new_params()),
                 heartbeat_monitor,
             )
             .await?
@@ -723,48 +732,19 @@ fn is_missing_or_unreadable_session_error(error: &JsonRpcError) -> bool {
         || (error.code == -32002 && error.message.starts_with("Session not found"))
 }
 
-fn build_session_new_params(runtime: &CliRuntimeConfig<'_>) -> Value {
-    if runtime.append_system_prompt.is_empty() {
-        json!({
-            "cwd": paths::CANONICAL_WORKING_DIR,
-            "mcpServers": [],
-        })
-    } else {
-        json!({
-            "cwd": paths::CANONICAL_WORKING_DIR,
-            "mcpServers": [],
-            "_meta": {
-                "antigravity": {
-                    "systemPrompt": {
-                        "append": runtime.append_system_prompt.as_ref(),
-                    }
-                }
-            }
-        })
-    }
+fn build_session_new_params() -> Value {
+    json!({
+        "cwd": paths::CANONICAL_WORKING_DIR,
+        "mcpServers": [],
+    })
 }
 
-fn build_session_resume_params(runtime: &CliRuntimeConfig<'_>, session_id: &str) -> Value {
-    if runtime.append_system_prompt.is_empty() {
-        json!({
-            "sessionId": session_id,
-            "cwd": paths::CANONICAL_WORKING_DIR,
-            "mcpServers": [],
-        })
-    } else {
-        json!({
-            "sessionId": session_id,
-            "cwd": paths::CANONICAL_WORKING_DIR,
-            "mcpServers": [],
-            "_meta": {
-                "antigravity": {
-                    "systemPrompt": {
-                        "append": runtime.append_system_prompt.as_ref(),
-                    }
-                }
-            }
-        })
-    }
+fn build_session_resume_params(session_id: &str) -> Value {
+    json!({
+        "sessionId": session_id,
+        "cwd": paths::CANONICAL_WORKING_DIR,
+        "mcpServers": [],
+    })
 }
 
 fn prompt_params(session_id: &str, text: &str) -> Value {

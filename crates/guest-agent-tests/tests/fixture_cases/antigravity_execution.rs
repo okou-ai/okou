@@ -284,7 +284,9 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         let log = fs::read_to_string(runtime.paths.agent_log_file())?;
         assert!(!log.contains("provider-private-marker"));
         assert!(!log.contains("configured-secret"));
-        assert!(!Path::new(&fs::read_to_string(dir.join("rules-dir"))?).exists());
+        let rules_dir = Path::new(&fs::read_to_string(dir.join("rules-dir"))?).to_path_buf();
+        assert!(rules_dir.exists());
+        assert!(!rules_dir.join(".agents").exists());
     }
     Ok(())
 }
