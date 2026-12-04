@@ -106,19 +106,25 @@ const backfillConnection$ = command(
       ) {
         throw error;
       }
-      const needsReconnect = await vercelLegacyTokenNeedsReconnect(
-        legacyAccessToken,
-        providerSignal,
-      );
+      const tokenInvalid =
+        error.status === 401 &&
+        (await vercelLegacyTokenNeedsReconnect(
+          legacyAccessToken,
+          providerSignal,
+        ));
       signal.throwIfAborted();
-      if (!needsReconnect) {
+      // A Vercel permission denial requires reauthorization to move this
+      // connection to v2, even when its legacy token can still authenticate.
+      if (error.status !== 403 && !tokenInvalid) {
         throw error;
       }
       const [marked] = await set(writeDb$)
         .update(connectors)
         .set({
           needsReconnect: true,
-          reconnectReason: "authorization_expired_or_revoked",
+          reconnectReason: tokenInvalid
+            ? "authorization_expired_or_revoked"
+            : null,
           updatedAt: sql`clock_timestamp()`,
         })
         .where(unchangedConnection)
