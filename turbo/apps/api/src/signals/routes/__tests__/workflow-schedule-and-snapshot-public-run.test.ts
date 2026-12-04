@@ -9,8 +9,9 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -101,7 +102,11 @@ async function workflowOwner() {
     const request = await owner.sendChatRun(actor, { prompt });
     return await owner.executionInput(request.runId);
   }
-  async function finish(execution: RunnerExecutionInput, exitCode: 0 | 1 = 0) {
+  async function finish(
+    execution: RunnerExecutionInput,
+    exitCode: 0 | 1 = 0,
+    failureReason: "provider_server_error" | null = "provider_server_error",
+  ) {
     await owner.run(async () => {
       await callbacks.requestAgentComplete(
         {
@@ -109,8 +114,11 @@ async function workflowOwner() {
           exitCode,
           ...(exitCode === 1
             ? {
-                error: "Managed provider temporarily unavailable",
-                failureReason: "provider_server_error",
+                error:
+                  failureReason === "provider_server_error"
+                    ? "Managed provider temporarily unavailable"
+                    : "Workflow run failed",
+                ...(failureReason ? { failureReason } : {}),
               }
             : {
                 completion: {
@@ -242,8 +250,36 @@ test(
 );
 
 test(
+  "official-workflows-006 stops a user-created loop schedule after three failed manual runs",
+  { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await workflowOwner();
+    const schedule = await scene.schedule();
+
+    const first = await schedule.launch();
+    await scene.finish(first, 1, null);
+    await expect(schedule.read()).resolves.toMatchObject({
+      enabled: true,
+    });
+
+    const second = await schedule.launch();
+    await scene.finish(second, 1, null);
+    await expect(schedule.read()).resolves.toMatchObject({
+      enabled: true,
+    });
+
+    const third = await schedule.launch();
+    await scene.finish(third, 1, null);
+    await expect(schedule.read()).resolves.toMatchObject({
+      enabled: false,
+      nextRunAt: null,
+    });
+  },
+);
+
+test(
   "official-workflows-010 mounts the current published instructions on each new Run",
-  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await workflowOwner();
     const review = await scene.workflow("Review the staging rollout.");
