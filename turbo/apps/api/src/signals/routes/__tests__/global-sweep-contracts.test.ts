@@ -4,18 +4,24 @@ import {
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { randomUUID } from "node:crypto";
-import { cronCompactChatThreadSnapshotsContract } from "@okouai/api-contracts/contracts/cron";
+import { createStore } from "ccstate";
+import {
+  cronCompactChatThreadSnapshotsContract,
+  vercelInstallationMigrationContract,
+} from "@okouai/api-contracts/contracts/cron";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
+import { createApp } from "../../../app-factory";
 import { server } from "../../../mocks/server";
 import { chatThreadRoutes } from "../chat-threads";
 import { cronComputerUseScreenshotCleanupRoutes } from "../cron-computer-use-screenshot-cleanup";
 import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { cronCleanupXResourceReadsRoutes } from "../cron-cleanup-x-resource-reads";
 import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-thread-snapshots";
+import { cronVercelInstallationBackfillRoutes } from "../cron-vercel-installation-backfill";
 import { cronConnectorOauthStateCleanupRoutes } from "../cron-connector-oauth-state-cleanup";
 import { cronDrainEmailOutboxRoutes } from "../cron-drain-email-outbox";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
@@ -29,6 +35,7 @@ import {
   expectGlobalSweepWrongAuth,
 } from "./helpers/global-sweep-contract";
 import { createRouteMocks } from "./helpers/route-test";
+import { seedOrgMembership$ } from "./helpers/org-membership";
 
 const context = testContext();
 const CRON_SECRET = "test-cron-secret";
@@ -215,6 +222,63 @@ describe("production-global sweep route contracts", () => {
       cronConnectorOauthStateCleanupRoutes,
       "/api/cron/connector-oauth-state-cleanup",
     );
+  });
+
+  it("protects the Vercel installation backfill and waits for the v2 catalog", async () => {
+    const path = "/api/cron/vercel-installation-backfill";
+    await expectGlobalSweepMissingAuth(
+      context,
+      cronVercelInstallationBackfillRoutes,
+      path,
+    );
+    const response = await createApp({
+      signal: context.signal,
+      routes: cronVercelInstallationBackfillRoutes,
+    }).request(path, {
+      headers: { authorization: `Bearer ${CRON_SECRET}` },
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      status: "catalog-not-ready",
+      migrated: 0,
+    });
+  });
+
+  it("returns aggregate Vercel migration progress only to staff sessions", async () => {
+    const app = createApp({
+      signal: context.signal,
+      routes: cronVercelInstallationBackfillRoutes,
+    });
+    const path = "/api/staff/vercel-installation-backfill/progress";
+    expect((await app.request(path)).status).toBe(401);
+
+    const mocks = createRouteMocks(context);
+    const orgIds = [`org_${randomUUID()}`, "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"];
+    const store = createStore();
+    for (const orgId of orgIds) {
+      const userId = `user_${randomUUID()}`;
+      await store.set(
+        seedOrgMembership$,
+        { orgId, userId, role: "admin" },
+        context.signal,
+      );
+      mocks.clerk.session(userId, orgId);
+      const response = await app.request(path, {
+        headers: { authorization: "Bearer clerk-session" },
+      });
+      if (orgId === orgIds[0]) {
+        expect(response.status).toBe(403);
+      } else {
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+        const progress =
+          vercelInstallationMigrationContract.progress.responses[200].parse(
+            await response.json(),
+          );
+        expect(progress.remaining).toBe(progress.total - progress.migrated);
+        expect(progress.needsReconnect).toBeLessThanOrEqual(progress.remaining);
+      }
+    }
   });
 
   it("rejects billing reconciliation requests without authorization", async () => {

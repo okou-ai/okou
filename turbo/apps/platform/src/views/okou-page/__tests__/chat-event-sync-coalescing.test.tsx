@@ -298,3 +298,79 @@ test("chat-event-sync-003 skips HTTP when delayed watermark is already cached in
     expect(sinceSeqIds).toStrictEqual([2]);
   });
 });
+
+test("chat-event-sync-004 preserves the highest pending watermark when in-flight notifications arrive out of order", async () => {
+  const initialEvents = [
+    assistantEvent({
+      id: "00000000-0000-4000-8000-000000000731",
+      runId: RUN_ID,
+      seqId: 1,
+      text: "Order baseline",
+    }),
+  ];
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    chatEvents: initialEvents,
+    activeRunIds: [RUN_ID],
+  });
+  installEmptyCatchUpMock();
+
+  await setupPage({ context, path: RUN_PATH });
+  await expect(screen.findByText("Order baseline")).resolves.toBeVisible();
+
+  const firstBatch = rowsForThread([
+    assistantEvent({
+      id: "00000000-0000-4000-8000-000000000732",
+      runId: RUN_ID,
+      seqId: 2,
+      text: "Out-of-order first batch",
+    }),
+  ]);
+  const trailingBatch = rowsForThread([
+    assistantEvent({
+      id: "00000000-0000-4000-8000-000000000733",
+      runId: RUN_ID,
+      seqId: 3,
+      text: "Out-of-order high watermark",
+    }),
+  ]);
+
+  const firstFetchStarted = context.mocks.deferred<void>();
+  const releaseFirstFetch = context.mocks.deferred<void>();
+  const sinceSeqIds: number[] = [];
+
+  context.mocks.api(
+    chatThreadEventsContract.rows,
+    async ({ query, respond }) => {
+      const sinceSeqId = query.sinceSeqId ?? 0;
+      sinceSeqIds.push(sinceSeqId);
+      if (sinceSeqId === 1) {
+        if (!firstFetchStarted.settled()) {
+          firstFetchStarted.resolve();
+        }
+        await releaseFirstFetch.promise;
+        return respond(200, chatEventRowsResponse(firstBatch, query));
+      }
+      if (sinceSeqId === 2) {
+        return respond(200, chatEventRowsResponse(trailingBatch, query));
+      }
+      return respond(200, chatEventRowsResponse([], query));
+    },
+  );
+
+  createChatEvent(RUN_THREAD_ID, { syncThroughSeqId: 2 });
+  await firstFetchStarted.promise;
+
+  // Higher watermark arrives before a lower out-of-order watermark while round 1 is in flight.
+  createChatEvent(RUN_THREAD_ID, { syncThroughSeqId: 3 });
+  createChatEvent(RUN_THREAD_ID, { syncThroughSeqId: 2 });
+  await flushChatDatabaseRealtimeQueue();
+
+  expect(sinceSeqIds).toStrictEqual([1]);
+
+  releaseFirstFetch.resolve();
+  await expect(
+    screen.findByText("Out-of-order high watermark"),
+  ).resolves.toBeVisible();
+  expect(sinceSeqIds).toStrictEqual([1, 2]);
+});

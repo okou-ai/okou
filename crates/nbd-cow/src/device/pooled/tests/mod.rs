@@ -51,8 +51,8 @@ impl PooledDestroyHarness {
         )
         .expect("create cow layer");
         let setup_result = setup(&mut cow);
-        let device = PooledNbdCowDevice {
-            device: NbdCowDevice {
+        let device = PooledNbdCowDevice::new(
+            NbdCowDevice {
                 device_index: TEST_DEVICE_INDEX,
                 device_path: PathBuf::from(format!("/dev/nbd{TEST_DEVICE_INDEX}")),
                 cow_file: cow_file.clone(),
@@ -61,12 +61,9 @@ impl PooledDestroyHarness {
                 disconnected: true,
                 connection_id: uuid::Uuid::nil(),
             },
-            lease: LeaseGuard::new(
-                pool::DeviceLease::new_for_test(TEST_DEVICE_INDEX, &lock_dir),
-                pool.clone(),
-            ),
-            pool: pool.clone(),
-        };
+            pool::DeviceLease::new_for_test(TEST_DEVICE_INDEX, &lock_dir),
+            &pool,
+        );
 
         (
             Self {

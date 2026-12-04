@@ -26,7 +26,7 @@ function client() {
 }
 
 describe("/api/feature-switches", () => {
-  it("makes gift redemption and usage pack codes available in a new workspace", async () => {
+  it("advertises workspace-bound redemption to already-open gift pages", async () => {
     createRouteMocks(context).clerk.session(
       `user_${randomUUID()}`,
       `org_${randomUUID()}`,
@@ -38,7 +38,6 @@ describe("/api/feature-switches", () => {
     );
     expect(response.body.effectiveSwitches).toMatchObject({
       giftRedemptionPage: true,
-      usagePackGiftCodes: true,
     });
   });
 
@@ -145,7 +144,7 @@ describe("/api/feature-switches", () => {
     expect(reset.body.effectiveSwitches).toMatchObject({ [key]: true });
   });
 
-  it("rejects a customer's direct batch-mail opt-in without storing any overrides", async () => {
+  it("allows a customer to opt into batch mail and persists the override", async () => {
     const api = client();
     const clerk = createRouteMocks(context).clerk;
     const headers = { authorization: "Bearer clerk-session" };
@@ -153,17 +152,14 @@ describe("/api/feature-switches", () => {
     clerk.session(`user_${randomUUID()}`, `org_${randomUUID()}`, "org:admin");
     const initial = await accept(api.get({ headers }), [200]);
     expect(initial.body.effectiveSwitches).toMatchObject({ [key]: false });
-    await accept(
-      api.update({
-        headers,
-        body: { switches: { [key]: true, [FeatureSwitchKey.Dummy]: false } },
-      }),
-      [403],
+    const enabled = await accept(
+      api.update({ headers, body: { switches: { [key]: true } } }),
+      [200],
     );
+    expect(enabled.body.effectiveSwitches).toMatchObject({ [key]: true });
     const current = await accept(api.get({ headers }), [200]);
-    expect(current.body.switches).not.toHaveProperty(key);
-    expect(current.body.switches).not.toHaveProperty(FeatureSwitchKey.Dummy);
-    expect(current.body.effectiveSwitches).toMatchObject({ [key]: false });
+    expect(current.body.switches).toMatchObject({ [key]: true });
+    expect(current.body.effectiveSwitches).toMatchObject({ [key]: true });
   });
 
   it("keeps three-point timing overrides scoped to one user and workspace", async () => {
@@ -402,6 +398,7 @@ describe("/api/feature-switches", () => {
       expect(Object.keys(updated.body.effectiveSwitches).sort()).toStrictEqual(
         [
           ...Object.values(FeatureSwitchKey),
+          "giftRedemptionPage",
           "hostedSiteCustomDomains",
           "batchConnectorPermissions",
           "memberConnectorAccountAccess",

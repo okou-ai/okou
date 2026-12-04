@@ -109,6 +109,7 @@ export function connectorAccountSetup(
               authMethodId: account.authMethod,
               connectorId: account.id,
               connectorSlug: slug.data,
+              storageVersion: account.storageVersion,
             },
           })
         : undefined;

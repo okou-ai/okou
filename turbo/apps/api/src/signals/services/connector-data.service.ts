@@ -414,6 +414,7 @@ function storedBuiltinConnectorRowWithRuntimeMethod(args: {
       connectorId: args.row.id,
       connectorSlug: args.connectorSlug,
       authMethodId: args.row.authMethod,
+      storageVersion: args.row.storageVersion,
     },
   });
   if (runtimeMethod === undefined) {

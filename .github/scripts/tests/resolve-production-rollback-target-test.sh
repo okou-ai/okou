@@ -84,6 +84,8 @@ case "${1:-}" in
       fi
     elif [ "${3:-}" = "7373737373737373737373737373737373737373" ]; then
       [ "${MOCK_SEED_SKILL_BUNDLE_ONLY_API_VALID:-1}" = "1" ]
+    elif [ "${3:-}" = "7676767676767676767676767676767676767676" ]; then
+      [ "${MOCK_VERCEL_OAUTH_V2_API_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "$MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_FLOOR" ]; then
       if [ "${4:-}" = "origin/main" ]; then
         [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_ON_MAIN:-1}" = "1" ]
@@ -480,6 +482,10 @@ case "${1:-}" in
     fi
     if [[ "$*" == *rollback-floors/seed-skill-bundle-only-api* ]]; then
       printf '%s\n' "${MOCK_SEED_SKILL_BUNDLE_ONLY_API_COMMIT-7373737373737373737373737373737373737373}"
+      exit 0
+    fi
+    if [[ "$*" == *rollback-floors/vercel-oauth-v2-api* ]]; then
+      printf '%s\n' "${MOCK_VERCEL_OAUTH_V2_API_COMMIT-7676767676767676767676767676767676767676}"
       exit 0
     fi
     if [[ "$*" == *1538_retire_workflow_publication_bridge.sql* ]]; then
@@ -2587,6 +2593,19 @@ for expectation in \
   [ ! -s "${tmp_dir}/content-bundle-reference-api.output" ] || fail "incompatible API must not publish rollback outputs"
   if grep -Eq '^(curl|ssh|git rev-list) ' "${tmp_dir}/boundaries.log"; then
     fail "reference-only API floor must fail before artifact or host access"
+  fi
+done
+
+for expectation in \
+  "MOCK_VERCEL_OAUTH_V2_API_COMMIT=|Cannot resolve the merged Vercel OAuth v2 API rollback floor on main" \
+  "MOCK_VERCEL_OAUTH_V2_API_VALID=0|Rollback target predates Vercel OAuth v2 support"; do
+  : >"${tmp_dir}/boundaries.log"
+  setting=${expectation%%|*}
+  message=${expectation#*|}
+  assert_failure "$message" run_resolver "${tmp_dir}/vercel-oauth-v2-api.output" "$setting"
+  [ ! -s "${tmp_dir}/vercel-oauth-v2-api.output" ] || fail "incompatible Vercel OAuth reader must not publish rollback outputs"
+  if grep -Eq '^(curl|ssh|git rev-list) ' "${tmp_dir}/boundaries.log"; then
+    fail "Vercel OAuth floor must fail before artifact or host access"
   fi
 done
 

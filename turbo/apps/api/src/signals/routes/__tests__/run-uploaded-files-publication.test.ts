@@ -259,9 +259,9 @@ test.each([
     enabled: false,
   },
   {
-    audience: "external with an override",
+    audience: "external opted in",
     switchOverride: true,
-    enabled: false,
+    enabled: true,
   },
 ])(
   "publishes the PowerPoint and gates its receipt and upload guidance for $audience",

@@ -45,26 +45,6 @@ async fn dropping_last_handle_closes_actor_command_channel_after_lease_drops() {
 }
 
 #[tokio::test]
-async fn detached_retire_returns_in_flight_lease_to_cooldown() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let handle = DevicePoolHandle::from_pool(test_pool_with_in_flight(3, dir.path()));
-
-    handle.retire_uncertain_detached(lease(3, dir.path()));
-
-    tokio::time::timeout(Duration::from_secs(1), async {
-        loop {
-            if handle.snapshot().await.cooldown == vec![3] {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("detached retire did not reach actor");
-    handle.cleanup().await;
-}
-
-#[tokio::test]
 async fn discard_releases_in_flight_lease_without_cooldown() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut pool = test_pool_for_pending_scan(dir.path());

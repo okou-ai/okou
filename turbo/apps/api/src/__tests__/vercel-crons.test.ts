@@ -8,6 +8,7 @@ import {
   cronCleanupSandboxesContract,
   cronCleanupXResourceReadsContract,
   cronConnectorCatalogContract,
+  cronVercelInstallationBackfillContract,
   cronConnectorOauthStateCleanupContract,
   cronCleanupSuggestionsContract,
   cronComputerUseScreenshotCleanupContract,
@@ -130,6 +131,10 @@ const expectedVercelCrons = [
   {
     path: cronTelegramCleanupContract.cleanup.path,
     schedule: "0 1 * * *",
+  },
+  {
+    path: cronVercelInstallationBackfillContract.backfill.path,
+    schedule: "*/10 * * * *",
   },
   {
     path: cronConnectorOauthStateCleanupContract.cleanup.path,

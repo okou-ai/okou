@@ -671,6 +671,8 @@ export const clientContractImportManifest = [
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
+      "cronVercelInstallationBackfillContract",
+      "vercelInstallationMigrationContract",
     ],
     bindings: [],
   },

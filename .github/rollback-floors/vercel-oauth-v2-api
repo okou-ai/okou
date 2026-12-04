@@ -1,0 +1,4 @@
+The first-parent main commit adding this marker is the minimum API rollback
+version for Vercel OAuth storage v2. New grants and the scheduled migration
+store installation IDs and short-lived access tokens once the v2 catalog is
+active. Earlier APIs cannot execute those stored credentials.

@@ -181,7 +181,6 @@ impl Harness {
             Vec::new(),
             4096,
             4096,
-            self.pool.clone(),
             lease,
             self.kernel.clone(),
         ));
@@ -255,7 +254,6 @@ fn cancelled_connect(result: ConnectResult, ownership: Ownership, cancel_at: Can
 
     let (cancel, cancelled) = oneshot::channel();
     let (polled, poll_observed) = mpsc::channel();
-    let pool = harness.pool.clone();
     let lease = harness.lease.take().unwrap();
     let kernel = harness.kernel.clone();
     let mut create = Some(harness.runtime.spawn(async move {
@@ -264,7 +262,6 @@ fn cancelled_connect(result: ConnectResult, ownership: Ownership, cancel_at: Can
             Vec::new(),
             4096,
             4096,
-            pool,
             lease,
             kernel,
         ));
@@ -409,7 +406,7 @@ fn outcome_dropped_after_originating_runtime_shutdown_retires_without_kernel_io(
     let outcome = origin.block_on(async {
         ConnectDeviceOutcome::with_kernel(
             TEST_DEVICE_INDEX,
-            DeferredLease::new(harness.pool.clone(), harness.lease.take().unwrap()),
+            harness.lease.take().unwrap(),
             Ok(netlink::ConnectDeviceSuccess {
                 connection_id: test_connection_id(),
             }),
