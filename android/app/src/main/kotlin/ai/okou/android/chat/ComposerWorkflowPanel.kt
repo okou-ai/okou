@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,7 +55,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -156,8 +157,8 @@ internal fun ComposerWorkflowPicker(
     dismiss: () -> Unit,
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
-    var input by remember { mutableStateOf(TextFieldValue()) }
-    val query = retainSearchResultsWhileComposing(input.text, input.composition != null)
+    val input = remember { TextFieldState() }
+    val query = retainSearchResultsWhileComposing(input.text.toString(), input.composition != null)
     val searchFocus = remember { FocusRequester() }
     val state by catalog.state.collectAsStateWithLifecycle()
     val candidates =
@@ -175,10 +176,9 @@ internal fun ComposerWorkflowPicker(
         back = dismiss,
     ) {
         WorkspaceSearchInput(
-            value = input,
-            onValueChange = { input = it },
+            state = input,
             label = stringResource(R.string.composer_workflow_search),
-            onClear = searchClearAction(searchFocus) { input = TextFieldValue() },
+            onClear = searchClearAction(searchFocus) { input.clearText() },
             modifier =
                 Modifier.fillMaxWidth()
                     .focusRequester(searchFocus)

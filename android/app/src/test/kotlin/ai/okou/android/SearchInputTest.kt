@@ -1,7 +1,11 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactsRoute
+import ai.okou.android.chat.ComposerWorkflowCatalog
+import ai.okou.android.chat.ComposerWorkflowPicker
+import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.HistoryCheckpoint
@@ -26,6 +30,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -37,10 +42,17 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -104,6 +116,7 @@ class SearchInputTest {
         query.performTextReplacement("draft Launch")
         compose.waitUntilExactlyOneExists(hasText("No matching messages"), 5_000)
         compose.onNodeWithText("Only searches loaded messages").assertIsDisplayed()
+        compose.runOnIdle { assertFalse(visit.position.canScrollForward) }
         query.performTextReplacement("  LAUNCH  ")
         compose.waitUntilExactlyOneExists(hasText("2 matching messages"), 5_000)
         val matches = compose.onAllNodes(hasText("Launch Checklist.txt"))
@@ -247,6 +260,65 @@ class SearchInputTest {
                 finishSearch.countDown()
                 compose.runOnIdle { store.clear() }
             }
+        }
+    }
+
+    @Test
+    fun composerWorkflowPickerKeepsCandidatesWhileComposingAndRestoresFocusOnClear() {
+        val dir = Files.createTempDirectory("workflow-picker-test").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val workflows =
+            listOf(
+                ComposerWorkflowsItem("release", "release-check", null, null),
+                ComposerWorkflowsItem("daily", "daily-digest", null, null),
+            )
+        val service =
+            object : ComposerWorkflowService {
+                override suspend fun composerWorkflows() = workflows
+
+                override suspend fun recentComposerWorkflows() = emptyList<String>()
+
+                override suspend fun recordComposerWorkflowUse(ids: List<String>) = ids
+            }
+        val catalog =
+            ComposerWorkflowCatalog(service, File(dir, "workflows.json"), scope, { true }) {
+                throw AssertionError(it)
+            }
+        val ime = SearchTestIme()
+        try {
+            compose.setContent {
+                OkouTheme(false) {
+                    InterceptPlatformTextInput(ime.interceptor) {
+                        ComposerWorkflowPicker(catalog, dismiss = {}) {}
+                    }
+                }
+            }
+            compose.waitUntilExactlyOneExists(hasText("/release-check"), 5_000)
+            val query = compose.onNodeWithTag("composer-workflow-search")
+            query.performClick().assertIsFocused()
+            compose.waitUntil(5_000) { ime.connection != null }
+            compose.runOnIdle {
+                assertTrue(checkNotNull(ime.connection).setComposingText("daily", 1))
+            }
+            query.assertTextContains("daily").assertIsFocused()
+            compose.onNodeWithText("/release-check").assertIsDisplayed()
+
+            compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("daily", 1)) }
+            compose.waitUntilExactlyOneExists(hasText("/daily-digest"), 5_000)
+            compose.onNodeWithText("/release-check").assertDoesNotExist()
+
+            compose
+                .onNodeWithContentDescription("Clear search")
+                .assertWidthIsEqualTo(40.dp)
+                .assertHeightIsEqualTo(40.dp)
+                .assertTouchWidthIsEqualTo(48.dp)
+                .assertTouchHeightIsEqualTo(48.dp)
+                .performClick()
+            query.assertIsFocused()
+            compose.waitUntilExactlyOneExists(hasText("/release-check"), 5_000)
+        } finally {
+            scope.cancel()
+            dir.deleteRecursively()
         }
     }
 }

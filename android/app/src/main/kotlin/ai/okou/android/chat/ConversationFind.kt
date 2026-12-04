@@ -543,7 +543,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
             BoxWithConstraints(
                 Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f),
             ) {
-                val viewport = maxHeight
+                val viewport = (maxHeight - 24.dp).coerceAtLeast(0.dp)
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     state = visit.position,
