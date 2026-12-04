@@ -2078,14 +2078,6 @@
           "name": "搭一个工作流"
         }
       },
-      "growth": {
-        "addInSlack": "在 Slack 里添加 {{assistantName}}",
-        "connect": "连接",
-        "credits": "积分",
-        "inSlack": "{{assistantName}} 已在 Slack 里",
-        "inviteMember": "邀请真人 🤝",
-        "otherChannels": "Telegram 和电话"
-      },
       "taglines": {
         "anonymous": {
           "buildSomething": "想做点什么？",

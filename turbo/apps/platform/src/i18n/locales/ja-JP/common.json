@@ -2078,14 +2078,6 @@
           "name": "ワークフローを作る"
         }
       },
-      "growth": {
-        "addInSlack": "Slack に {{assistantName}} を追加",
-        "connect": "接続",
-        "credits": "クレジット",
-        "inSlack": "{{assistantName}} は Slack にいます",
-        "inviteMember": "人間を招待 🤝",
-        "otherChannels": "Telegram、電話"
-      },
       "taglines": {
         "anonymous": {
           "buildSomething": "何かを構築する準備はできていますか?",

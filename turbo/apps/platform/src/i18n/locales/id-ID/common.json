@@ -2078,14 +2078,6 @@
           "name": "Buat workflow"
         }
       },
-      "growth": {
-        "addInSlack": "Tambahkan {{assistantName}} di Slack",
-        "connect": "Hubungkan",
-        "credits": "Kredit",
-        "inSlack": "{{assistantName}} ada di Slack",
-        "inviteMember": "Undang manusia 🤝",
-        "otherChannels": "Telegram dan telepon"
-      },
       "taglines": {
         "anonymous": {
           "buildSomething": "Siap membangun sesuatu?",

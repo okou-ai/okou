@@ -2078,14 +2078,6 @@
           "name": "워크플로 만들기"
         }
       },
-      "growth": {
-        "addInSlack": "Slack에 {{assistantName}} 추가",
-        "connect": "연결",
-        "credits": "크레딧",
-        "inSlack": "{{assistantName}}이(가) Slack에 있습니다",
-        "inviteMember": "사람 초대 🤝",
-        "otherChannels": "Telegram, 전화"
-      },
       "taglines": {
         "anonymous": {
           "buildSomething": "무언가 만들 준비가 되셨나요?",

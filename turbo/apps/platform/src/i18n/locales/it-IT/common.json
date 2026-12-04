@@ -2123,14 +2123,6 @@
           "name": "Crea un workflow"
         }
       },
-      "growth": {
-        "addInSlack": "Aggiungi {{assistantName}} su Slack",
-        "connect": "Connetti",
-        "credits": "Crediti",
-        "inSlack": "{{assistantName}} è su Slack",
-        "inviteMember": "Invita umani 🤝",
-        "otherChannels": "Telegram e telefono"
-      },
       "taglines": {
         "anonymous": {
           "buildSomething": "Pronto a costruire qualcosa?",
