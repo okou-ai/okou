@@ -1223,6 +1223,9 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         realtime.invalidate()
         val failure = "Temporarily unable to load related chats"
         awaitText(failure)
+        compose
+            .onNode(hasText(failure) and hasAnyAncestor(hasTestTag("artifact_refresh_feedback")))
+            .assertIsDisplayed()
         compose.onNodeWithText("Handoff conversation").assertIsDisplayed()
 
         communicationStatus.set(403)
@@ -1378,6 +1381,96 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithText("Slack").assertIsDisplayed()
         } finally {
             releaseFirstRead.countDown()
+        }
+    }
+
+    @Test
+    @Config(application = ArtifactWorkflowResourcesApplication::class)
+    fun resourcesQueuesRefreshFailuresAndRetiresDisplayedFeedbackOnPreview() {
+        val releaseArtifacts = CountDownLatch(1)
+        val releaseRelated = CountDownLatch(1)
+        try {
+            val artifacts = ArtifactApiFixture(app.fixture)
+            artifacts.install()
+            val workflows = WorkflowApiFixture(chats = app.fixture)
+            workflows.releaseTitle = "Weekly release workflow"
+            val failing = AtomicBoolean(false)
+            val respond = app.fixture.commandResponse
+            app.fixture.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/api/artifacts/catalog" ->
+                        if (failing.get()) {
+                            check(releaseArtifacts.await(10, TimeUnit.SECONDS))
+                            MockResponse().setResponseCode(400)
+                        } else respond(request)
+                    "/api/workflows" ->
+                        if (failing.get()) MockResponse().setResponseCode(400) else respond(request)
+                    "/api/chat-threads/$CHAT_PERSONAL/relations/children" ->
+                        jsonResponse("""{"items":[]}""")
+                    "/api/chat-threads/$CHAT_PERSONAL/relations/communications" ->
+                        if (failing.get()) {
+                            check(releaseRelated.await(10, TimeUnit.SECONDS))
+                            MockResponse().setResponseCode(400)
+                        } else jsonResponse("""{"items":[]}""")
+                    else -> respond(request)
+                }
+            }
+            installAutomationHistory()
+            app.responseGate.countDown()
+            openChatResources(artifacts.sourceTitle)
+            awaitText(artifacts.summary.title)
+            val model = ready.chatArtifacts
+            compose.waitUntil(8_000) {
+                compose.runOnIdle {
+                    val state = model.state.value
+                    state.workflows.confirmedIds == setOf(WORKFLOW_RELEASE) &&
+                        state.relatedChats.confirmed?.communicating != null &&
+                        state.reading == null
+                }
+            }
+
+            val host = hasAnyAncestor(hasTestTag("artifact_refresh_feedback"))
+            val artifactFailure = "Temporarily unable to update. Showing loaded artifacts."
+            val workflowFailure = "Temporarily unable to load related workflows"
+            val relatedFailure = "Temporarily unable to load related chats"
+            val realtime = app.realtimeService as TestRealtimeService
+            failing.set(true)
+            realtime.invalidate()
+            compose.waitUntilExactlyOneExists(hasText(workflowFailure) and host, 8_000)
+            releaseArtifacts.countDown()
+            compose.waitUntil(8_000) {
+                compose.runOnIdle { model.state.value.refreshFailure != null }
+            }
+            compose.onNodeWithText(workflowFailure).assertIsDisplayed()
+            compose.onNodeWithText(artifactFailure).assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(5_500)
+            compose.waitUntilExactlyOneExists(hasText(artifactFailure) and host, 8_000)
+            compose
+                .onNodeWithTag("chat_resources_list")
+                .performScrollToNode(hasText(workflows.releaseTitle))
+            compose.onNodeWithText(workflows.releaseTitle).assertIsDisplayed()
+            compose
+                .onNodeWithTag("chat_resources_list")
+                .performScrollToNode(hasText(artifacts.summary.title))
+            compose.onNodeWithText(artifacts.summary.title).performClick()
+            val back = compose.onNodeWithContentDescription("Back to chat resources")
+            back.assertIsDisplayed()
+            releaseRelated.countDown()
+            compose.waitUntil(8_000) {
+                compose.runOnIdle { model.state.value.relatedChats.refreshFailure != null }
+            }
+            back.performClick()
+            compose.waitUntilExactlyOneExists(hasText(relatedFailure) and host, 8_000)
+            compose.onNodeWithText(workflowFailure).assertDoesNotExist()
+            compose.onNodeWithText(artifactFailure).assertDoesNotExist()
+
+            failing.set(false)
+            realtime.invalidate()
+            compose.waitUntilDoesNotExist(hasText(relatedFailure), 8_000)
+            compose.onNodeWithText("Related chats").assertDoesNotExist()
+        } finally {
+            releaseArtifacts.countDown()
+            releaseRelated.countDown()
         }
     }
 
