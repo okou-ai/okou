@@ -2,6 +2,7 @@ import { kotlinRouteBindings } from "../kotlin-bindings/bindings";
 import { androidUpgradeRequiredSchema } from "../contracts/android-client-compatibility";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { modelCatalogContract } from "../contracts/model-catalog";
+import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { runModelsMainContract } from "../contracts/run-models";
 import { userModelPreferenceContract } from "../contracts/user-model-preference";
 import type { RuntimeApiRouteBinding } from "./routes";
@@ -30,6 +31,14 @@ const retiredConnectorBindings = [
   },
 ] as const;
 
+// Installed Android builds retain POST /api/realtime/token until they move to GET /api/realtime/token.
+const retiredRealtimeBindings = [
+  {
+    name: "realtimeToken",
+    route: platformRealtimeTokenContract.create,
+  },
+] as const;
+
 // Installed Android builds retain these model contracts until they move to GET /api/v2/models.
 const retiredModelBindings = [
   {
@@ -49,6 +58,7 @@ const retiredModelBindings = [
 export const androidRouteBindings: readonly RuntimeApiRouteBinding[] = [
   ...kotlinRouteBindings,
   ...retiredConnectorBindings,
+  ...retiredRealtimeBindings,
   ...retiredModelBindings,
 ].map(({ name, route, ...rest }) => {
   const authenticated = "authenticated" in rest ? rest.authenticated : true;

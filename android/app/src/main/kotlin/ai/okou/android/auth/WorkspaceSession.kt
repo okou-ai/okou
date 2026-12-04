@@ -93,7 +93,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -288,7 +287,7 @@ class CanonicalWorkspaceSession(
                     identity.workspaceId,
                     currentCoroutineContext(),
                 ) {
-                    archiveJson.encodeToString(api.realtimeToken())
+                    api.realtimeToken()
                 }
                 .use { connection ->
                     coroutineScope {

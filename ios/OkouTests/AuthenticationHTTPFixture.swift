@@ -46,7 +46,7 @@ final class AuthenticationHTTPFixture: Sendable {
       return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
     case ("GET", "/api/v2/models"):
       return userModelsResponse()
-    case ("POST", "/api/realtime/token"):
+    case ("GET", "/api/realtime/token"):
       // Exercise startup without authorizing a connection to the external realtime service.
       return ChatHTTPResponse(
         status: 403, body: "{\"error\":{\"message\":\"No live updates in this fixture\"}}")

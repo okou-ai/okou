@@ -525,8 +525,8 @@ public actor HostRuntime {
         subscription: subscription,
         tokenProvider: {
           let response = try await api.authenticatedRequest(
-            connection.usesPresence ? connection.realtimeToken : ApiRoutes.platformRealtimeToken,
-            body: connection.usesPresence ? connection.body(.object([:])) : .object([:]), timeout: 10,
+            connection.usesPresence ? connection.realtimeToken : ApiRoutes.platformRealtimeJwt,
+            body: connection.usesPresence ? connection.body(.object([:])) : nil, timeout: 10,
             tokenProvider: { forceRefresh in
               let token = try await provider(forceRefresh)
               try await self.checkGeneration(current)

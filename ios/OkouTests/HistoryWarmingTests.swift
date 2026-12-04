@@ -193,15 +193,10 @@ private final class HistoryWarmingFixture {
   ) throws {
     self.sleep = sleep
     let state = state
-    let token = try JSONSerialization.data(withJSONObject: [
-      "keyName": "fixture.key", "timestamp": Int64(Date().timeIntervalSince1970 * 1000),
-      "ttl": 3_600_000, "nonce": "fixture-nonce", "mac": "ZmFrZQ==",
-      "clientId": userID, "capability": "{\"*\":[\"subscribe\"]}"
-    ])
     http = ChatHTTPFixture { request in
       switch (request.httpMethod, request.url?.path) {
-      case ("POST", "/api/realtime/token"):
-        return ChatHTTPResponse(body: String(data: token, encoding: .utf8)!)
+      case ("GET", "/api/realtime/token"):
+        return ChatHTTPResponse(body: #"{"token":"fixture.jwt.token"}"#)
       case ("GET", "/api/chat-threads/snapshot"):
         let title = state.title.withLock { $0 }
         let sequence = title == "Original chat" ? 1 : 2

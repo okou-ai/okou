@@ -41,6 +41,8 @@ final class GeneratedBindingsTests: XCTestCase {
         arch: "arm64"
       ).path, "/api/desktop/updates/ai-okou-desktop/stable/darwin/arm64/dmg")
     XCTAssertEqual(ApiRoutes.platformRealtimeToken.path, "/api/realtime/token")
+    XCTAssertEqual(ApiRoutes.platformRealtimeJwt.method, "GET")
+    XCTAssertEqual(ApiRoutes.platformRealtimeJwt.path, "/api/realtime/token")
     XCTAssertEqual(ApiRoutes.authMe.path, "/api/auth/me")
     XCTAssertEqual(ApiRoutes.org.path, "/api/org")
     XCTAssertEqual(ApiRoutes.featureSwitches.path, "/api/feature-switches")

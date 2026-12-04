@@ -633,10 +633,9 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   { name: "organization", response: "Organization", route: orgContract.get },
   {
-    name: "realtimeToken",
-    response: "RealtimeToken",
-    request: "RealtimeTokenRequest",
-    route: platformRealtimeTokenContract.create,
+    name: "realtimeJwt",
+    response: "RealtimeJwt",
+    route: platformRealtimeTokenContract.get,
   },
   {
     name: "preferences",
@@ -1359,13 +1358,8 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
-    name: "RealtimeTokenRequest",
-    schema: platformRealtimeTokenContract.create.body,
-    direction: "input",
-  },
-  {
-    name: "RealtimeToken",
-    schema: platformRealtimeTokenContract.create.responses[200],
+    name: "RealtimeJwt",
+    schema: platformRealtimeTokenContract.get.responses[200],
     direction: "output",
   },
   {

@@ -14,7 +14,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,7 +33,7 @@ class AblyRealtimeConnectionTest {
                         "org-a",
                         coroutineContext,
                         clientFactory = remote::client,
-                        token = remote::signedRequest,
+                        token = remote::jwt,
                     )
                     .use { sdk ->
                         repeat(2) { remote.attach(remote.attachments.receive()) }
@@ -102,7 +101,7 @@ class AblyRealtimeConnectionTest {
                         "org-a",
                         coroutineContext,
                         clientFactory = remote::client,
-                        token = remote::signedRequest,
+                        token = remote::jwt,
                     )
                     .use { sdk ->
                         repeat(2) { remote.attach(remote.attachments.receive()) }
@@ -148,7 +147,7 @@ class AblyRealtimeConnectionTest {
                         job.cancelAndJoin()
                         assertEquals(name, remote.detachments.receive())
                         assertEquals(RealtimePhase.Connected, sdk.state.value.phase)
-                        assertEquals(1, remote.nonces.size)
+                        assertEquals(listOf("fixture-jwt-1"), remote.accessTokens)
                         assertTrue(values.tryReceive().isFailure)
                         values.close()
                     }
@@ -191,7 +190,7 @@ class AblyRealtimeConnectionTest {
                         "org-a",
                         coroutineContext,
                         clientFactory = remote::client,
-                        token = remote::signedRequest,
+                        token = remote::jwt,
                     )
                     .use { sdk ->
                         val channels =
@@ -223,9 +222,8 @@ class AblyRealtimeConnectionTest {
                         assertEquals(RealtimePhase.Connected, gap.phase)
                         assertEquals(ChatChanges(resync = true), sdk.takeObservation().changes)
                         remote.renew()
-                        assertEquals("sdk-token-2", remote.authorizations.receive())
-                        assertEquals(2, remote.nonces.size)
-                        assertNotEquals(remote.nonces[0], remote.nonces[1])
+                        assertEquals("fixture-jwt-2", remote.authorizations.receive())
+                        assertEquals(listOf("fixture-jwt-1"), remote.accessTokens)
                         remote.fail("user-org:user-a:org-a")
                         assertEquals(
                             RealtimePhase.Unavailable,
@@ -246,7 +244,7 @@ class AblyRealtimeConnectionTest {
                         "org-a",
                         coroutineContext,
                         clientFactory = remote::client,
-                        token = remote::signedRequest,
+                        token = remote::jwt,
                     )
                     .use { sdk ->
                         repeat(2) { remote.attach(remote.attachments.receive()) }

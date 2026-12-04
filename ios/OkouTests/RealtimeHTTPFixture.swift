@@ -3,7 +3,7 @@ import Foundation
 import Network
 import Synchronization
 
-/// Owns the SDK's HTTP token exchange and RFC 6455 connection on loopback only.
+/// Owns the SDK's RFC 6455 connection on loopback only.
 final class RealtimeHTTPFixture: Sendable {
   private let listener: NWListener
   private let clientID: String
@@ -202,42 +202,18 @@ final class RealtimeHTTPFixture: Sendable {
             receive(connection, buffer: Data(bytes[end.upperBound...]), websocket: true)
             return
           }
-          guard header.hasPrefix("POST /keys/") && header.contains("/requestToken") else {
-            let lines = header.components(separatedBy: "\r\n")
-            let parts = lines[0].split(separator: " ")
-            let method = parts.prefix(1).joined(separator: "")
-            let target = parts.dropFirst().prefix(1).joined(separator: "")
-            let hostHeaders = lines.filter { $0.lowercased().hasPrefix("host:") }
-            let hosts = hostHeaders.map { $0.dropFirst(5).trimmingCharacters(in: .whitespaces) }
-            let url = "http://\(hosts.joined(separator: ","))\(target)"
-            throw URLError(
-              .unsupportedURL,
-              userInfo: [
-                NSLocalizedDescriptionKey: "Unhandled realtime HTTP request: \(method) \(url)"
-              ])
-          }
-          let bodyLength =
-            header.components(separatedBy: "\r\n").first {
-              $0.lowercased().hasPrefix("content-length:")
-            }?.split(separator: ":").last.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-            ?? 0
-          if bytes.count < end.upperBound + bodyLength {
-            receive(connection, buffer: bytes, websocket: false)
-            return
-          }
-          let now = Int64(Date().timeIntervalSince1970 * 1000)
-          let body = try JSONSerialization.data(withJSONObject: [
-            "token": "fixture-token", "issued": now, "expires": now + 3_600_000,
-            "clientId": clientID, "capability": "{\"*\":[\"subscribe\"]}"
-          ])
-          let response =
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
-          connection.send(
-            content: Data(response.utf8) + body,
-            completion: .contentProcessed { _ in
-              connection.cancel()
-            })
-          return
+          let lines = header.components(separatedBy: "\r\n")
+          let parts = lines[0].split(separator: " ")
+          let method = parts.prefix(1).joined(separator: "")
+          let target = parts.dropFirst().prefix(1).joined(separator: "")
+          let hostHeaders = lines.filter { $0.lowercased().hasPrefix("host:") }
+          let hosts = hostHeaders.map { $0.dropFirst(5).trimmingCharacters(in: .whitespaces) }
+          let url = "http://\(hosts.joined(separator: ","))\(target)"
+          throw URLError(
+            .unsupportedURL,
+            userInfo: [
+              NSLocalizedDescriptionKey: "Unhandled realtime HTTP request: \(method) \(url)"
+            ])
         }
         if complete || error != nil {
           connection.cancel()
