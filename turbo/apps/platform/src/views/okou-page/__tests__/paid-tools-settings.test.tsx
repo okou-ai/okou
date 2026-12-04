@@ -2,6 +2,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import userEvent from "@testing-library/user-event";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
+import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -395,7 +396,8 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
     userModelPreferenceContract.update,
     ({ body, request, respond }) => {
       modelWrites.push(request.headers.get("authorization") ?? "");
-      model = body.selectedImageModel ?? null;
+      const selectedImageModel = body.selectedImageModel;
+      model = isImageModelId(selectedImageModel) ? selectedImageModel : null;
       return respond(200, {
         selectedModel: null,
         serviceTier: null,
@@ -562,7 +564,10 @@ async function pendingImageWrite() {
   context.mocks.api(
     userModelPreferenceContract.update,
     ({ request, body, respond }) => {
-      const value = body.selectedImageModel ?? null;
+      const selectedImageModel = body.selectedImageModel;
+      const value = isImageModelId(selectedImageModel)
+        ? selectedImageModel
+        : null;
       savedModels.set(request.headers.get("Authorization") ?? "", value);
       saved.resolve(value);
       return respond(200, projection(value));

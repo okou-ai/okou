@@ -88,7 +88,7 @@ async function createRunningImageGeneration(
     }),
   );
 
-  await billingApi.selectImageModel(actor, "gpt-image-1");
+  await billingApi.selectImageModel(actor, "gpt-image-2");
   const queued = await billingApi.requestImageIoGenerate(
     actor,
     { prompt: "a generated status thumbnail" },

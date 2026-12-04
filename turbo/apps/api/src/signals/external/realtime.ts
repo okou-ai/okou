@@ -735,7 +735,7 @@ const rewardProjectionClient = singleton(() => {
 });
 
 /** Await provider acceptance so the durable projection job owns retry, not waitUntil. */
-export async function publishMarketingRewardProjection(
+export async function publishGetStartedProgressChanged(
   target: {
     readonly actorUserId: string;
     readonly beneficiaryUserId: string | null;

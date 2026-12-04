@@ -175,7 +175,9 @@ test("get-started-entry-003 a denied invitation link can be retried in the open 
   ).resolves.toBeEnabled();
 });
 test("get-started-entry-005 completed Slack and partially earned connector rewards remain distinguishable", async () => {
-  serve(rewards());
+  const data = rewards();
+  record(data, "connector").completedCount = 4;
+  serve(data);
   await home();
   const entry = await open();
   expect(entry).toHaveTextContent("3/5");
@@ -187,10 +189,10 @@ test("get-started-entry-005 completed Slack and partially earned connector rewar
   expect(within(slack).queryByText("Add", { exact: true })).toBeNull();
   const connector = await quest("connector");
   expect(connector).toHaveAttribute("role", "menuitem");
-  expect(connector).toHaveTextContent("3/10");
+  expect(connector).toHaveTextContent("4/10");
   expect(connector).toHaveTextContent("100");
 });
-test("get-started-entry-009 a granted workflow refreshes the open rewards panel", async () => {
+test("get-started-entry-009 workflow completion appears before payment and the paid invoice refreshes the panel", async () => {
   const data = rewards();
   const flow = record(data, "workflow");
   flow.pendingCount = 1;
@@ -201,15 +203,21 @@ test("get-started-entry-009 a granted workflow refreshes the open rewards panel"
   await expect(quest("workflow")).resolves.toHaveTextContent("In review");
   Object.assign(flow, {
     pendingCount: 0,
-    claimedCount: 1,
+    completedCount: 1,
     canEarnMore: false,
-    earnedCredits: 1000,
   });
   context.mocks.ably.trigger(GET_STARTED_REWARDS_CHANGED_EVENT, {});
   await waitFor(() => {
     expect(entry).toHaveTextContent("4/5");
   });
-  await expect(quest("workflow")).resolves.toBeVisible();
+  const row = await quest("workflow");
+  expect(row).toHaveTextContent("Done");
+  expect(row).not.toHaveTextContent("+1,000");
+  Object.assign(flow, { claimedCount: 1, earnedCredits: 1000 });
+  context.mocks.ably.trigger("billing:changed", {});
+  await waitFor(() => {
+    expect(row).toHaveTextContent("+1,000");
+  });
   await expect(quest("workflow")).resolves.not.toHaveTextContent("In review");
 });
 function slackStatus(state: {

@@ -12,7 +12,6 @@ import type { ModelPriceTier } from "./model-price-tiers";
 export const IMAGE_MODEL_PRICE_TIER = Object.freeze<
   Record<ImageModelId, ModelPriceTier>
 >({
-  "gpt-image-1": "$$",
   "gpt-image-2": "$$$",
   "gpt-image-2.5-flare": "$$$",
   "gpt-image-2.5-sunburst": "$$$",

@@ -1,9 +1,9 @@
-import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
+import { postTaskInvoicePaid } from "./helpers/stripe-billing-webhook";
+
 import { randomUUID } from "node:crypto";
 
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
-import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
-import { getStartedRoutes } from "../get-started";
+
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -42,14 +42,8 @@ function creditsClient() {
 }
 
 async function checkIn(actor: UsagePackCreditsFixture): Promise<void> {
-  marketingCheckinCampaign(context);
   authenticate(actor);
-  await accept(
-    setupApp({ context, routes: getStartedRoutes })(getStartedContract).checkin(
-      { headers: { authorization: "Bearer clerk-session" } },
-    ),
-    [200],
-  );
+  await postTaskInvoicePaid(context.signal, actor);
 }
 
 describe("GET /api/billing/usage-pack-credits", () => {
@@ -137,10 +131,15 @@ describe("GET /api/billing/usage-pack-credits", () => {
     mockNow(new Date("2026-08-02T00:00:00.000Z"));
     await checkIn(actor);
     mockNow(new Date("2026-08-10T00:00:00.000Z"));
-    await purchaseUsagePacks(context, actor, [
-      { userId: actor.userId, usd: 20 },
-      { userId: `user_${randomUUID()}`, usd: 50 },
-    ]);
+    await purchaseUsagePacks(
+      context,
+      actor,
+      [
+        { userId: actor.userId, usd: 20 },
+        { userId: `user_${randomUUID()}`, usd: 50 },
+      ],
+      { customerId: `cus_task_${actor.orgId}` },
+    );
     authenticate(actor);
 
     const response = await accept(

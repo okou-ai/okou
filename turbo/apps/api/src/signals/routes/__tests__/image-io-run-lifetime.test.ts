@@ -18,9 +18,8 @@ import {
 
 const context = testContext();
 const API_ORIGIN = "https://api.okou.test";
-const FAL_GPT_IMAGE_1_URL =
-  "https://queue.fal.run/fal-ai/gpt-image-1/text-to-image";
-const FAL_GPT_MEDIA_URL = "https://fal.media/files/test/gpt-image-1.webp";
+const FAL_GPT_IMAGE_2_URL = "https://queue.fal.run/openai/gpt-image-2";
+const FAL_GPT_MEDIA_URL = "https://fal.media/files/test/gpt-image-2.webp";
 const IMAGE_BYTES = Buffer.from("fake image bytes");
 
 function falQueueHandle(requestId: string): Record<string, string> {
@@ -37,14 +36,14 @@ test.each(["completed", "failed"] as const)(
     mockEnv("OKOU_API_BACKEND_URL", API_ORIGIN);
     context.mocks.ably.createTokenRequest.mockResolvedValue(tokenRequest);
     context.mocks.ably.publish.mockResolvedValue(undefined);
-    const fixture = await createImageRun(context, "gpt-image-1", 0);
+    const fixture = await createImageRun(context, "gpt-image-2", 0);
     context.mocks.s3.send.mockReset();
     context.mocks.s3.send.mockResolvedValue({});
     await fixture.run(async () => {
       const requestUrls: string[] = [];
       const requestUrlsByGenerationId = new Map<string, string>();
       server.use(
-        http.post(FAL_GPT_IMAGE_1_URL, ({ request }) => {
+        http.post(FAL_GPT_IMAGE_2_URL, ({ request }) => {
           requestUrls.push(request.url);
           const callback = new URL(readWebhookUrl(request.url));
           const generationId = callback.pathname.split("/").at(-1);
@@ -138,7 +137,7 @@ test.each(["completed", "failed"] as const)(
         }
       }
       const finalId = await settleGeneration(outcome);
-      const chargedCredits = outcome === "completed" ? 42 : 0;
+      const chargedCredits = outcome === "completed" ? 53 : 0;
       await flushWaitUntilForTest();
       // Clients receive these same public result snapshots through realtime.
       // Validate all fifty terminal outcomes and their charge behavior.
@@ -164,7 +163,7 @@ test.each(["completed", "failed"] as const)(
         });
         if (expectedStatus === "completed") {
           expect(readGenerationResult(completed)).toMatchObject({
-            creditsCharged: 42,
+            creditsCharged: 53,
           });
         } else {
           expect(completed.error).toMatchObject({
@@ -189,7 +188,7 @@ test.each(["completed", "failed"] as const)(
       });
       if (outcome === "completed") {
         expect(readGenerationResult(finalResult)).toMatchObject({
-          creditsCharged: 42,
+          creditsCharged: 53,
         });
       } else {
         expect(finalResult.error).toMatchObject({

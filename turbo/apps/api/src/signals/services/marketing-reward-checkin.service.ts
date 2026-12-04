@@ -26,7 +26,6 @@ export const recordDailyCheckin$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly requestedAt: Date;
-      readonly useApp: boolean;
     },
     signal: AbortSignal,
   ) => {
@@ -54,7 +53,7 @@ export const recordDailyCheckin$ = command(
           eq(getStartedClaims.sourceKey, day),
         ),
       );
-    const native = args.useApp ? sql`NOT EXISTS (${legacyClaim})` : sql`false`;
+    const native = sql`NOT EXISTS (${legacyClaim})`;
     // Reserve the original request UUID even for a native check-in. A previous API
     // binary retrying in another workspace will recover this exact identity and org.
     // Native rows are terminal at creation, so the legacy delivery worker skips them.
