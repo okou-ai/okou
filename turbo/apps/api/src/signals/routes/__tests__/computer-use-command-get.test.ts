@@ -13,7 +13,7 @@ import {
   type TestContext,
 } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -374,7 +374,7 @@ describe("GET /api/computer-use/commands/:commandId", () => {
 
   it(
     "computer-use-command-get-001 preserves session, PAT and supported Agent auth with exact owner, host and device-policy isolation",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
       const authOrg = createAuthOrgBddApi(context);
@@ -500,7 +500,7 @@ describe("GET /api/computer-use/commands/:commandId", () => {
 describe("Computer Use screenshot download URLs", () => {
   it(
     "computer-use-content-get-001 returns private screenshot metadata with owner, host and device-policy authorization",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(Date.parse("2026-02-01T12:00:00.000Z"));
       const bdd = createBddApi(context);

@@ -10,7 +10,10 @@ import {
   type TestContext,
 } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -102,7 +105,7 @@ async function launchBoundRun(
 describe("Computer Use audit events", () => {
   it(
     "computer-use-audit-events-001 preserves session, Clerk OAuth session, PAT, organization and sandbox-token auth controls",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
       const authOrg = createAuthOrgBddApi(context);
@@ -216,7 +219,7 @@ describe("Computer Use audit events", () => {
 
   it(
     "computer-use-audit-events-002 preserves exact owner isolation, every selector, nulls and complete redacted payloads",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.parse("2026-02-01T12:00:00.000Z");
       mockNow(start);

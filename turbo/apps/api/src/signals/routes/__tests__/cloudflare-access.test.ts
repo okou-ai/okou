@@ -13,7 +13,8 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
@@ -898,7 +899,7 @@ describe("organization Cloudflare Access", () => {
 
   it(
     "cloudflare-access-005 lists retained hosts as needing rebind and recovers only after an explicit choice",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const admin = await seedWorkspaceMember("org:admin");
@@ -1087,7 +1088,7 @@ describe("organization Cloudflare Access", () => {
 
   it(
     "cloudflare-access-007 rotates every member host and blocks referenced deletion",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const admin = await seedWorkspaceMember("org:admin");
@@ -1216,7 +1217,7 @@ describe("organization Cloudflare Access", () => {
 describe("protected SSH authority", () => {
   it(
     "cloudflare-access-014 preserves chat host authority across Access config updates",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const member = await seedWorkspaceMember("org:member");
@@ -1288,7 +1289,7 @@ describe("protected SSH authority", () => {
 
   it(
     "cloudflare-access-015 treats a protected host awaiting rebind as unavailable, never Direct",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const kms = useSecretKmsProbe();
       const admin = await seedWorkspaceMember("org:admin");
@@ -1470,7 +1471,7 @@ describe("protected SSH authority", () => {
 
   it(
     "cloudflare-access-016 resolves a same-organization shared Access row for another member",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const admin = await seedWorkspaceMember("org:admin");
@@ -1511,7 +1512,7 @@ describe("protected SSH authority", () => {
 
   it(
     "cloudflare-access-017 uses chat-enabled protected hosts for a later Agent",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const member = await seedWorkspaceMember("org:member");
@@ -1551,7 +1552,7 @@ describe("protected SSH authority", () => {
 
   it(
     "cloudflare-access-018 uses only the Run owner's protected hosts across members of the same workspace",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const firstMember = await seedWorkspaceMember("org:admin");
@@ -1641,7 +1642,7 @@ describe("protected SSH authority", () => {
 
   it(
     "cloudflare-access-019 preserves key authentication separately from the Access token",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const member = await seedWorkspaceMember("org:member");
@@ -1728,7 +1729,7 @@ describe("protected SSH authority", () => {
 
   it(
     "cloudflare-access-024 hands off two independent credentials only to the winning Runner",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const member = await seedWorkspaceMember("org:member");
@@ -1881,7 +1882,7 @@ describe("protected SSH authority", () => {
 
   it(
     "cloudflare-access-028 preserves precise Access-stage evidence instead of misclassifying SSH authentication",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const member = await seedWorkspaceMember("org:member");

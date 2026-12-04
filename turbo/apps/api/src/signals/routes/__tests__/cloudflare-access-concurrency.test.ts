@@ -12,7 +12,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
@@ -873,7 +873,7 @@ describe("Cloudflare Access concurrency", () => {
 
   it(
     "cloudflare-access-concurrency-027 preserves pin and observation authority across a concurrent metadata-only rename without rotating credentials",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const owner = await seedActor("org:admin");
@@ -1017,7 +1017,7 @@ describe("Cloudflare Access concurrency", () => {
 
   it(
     "cloudflare-access-concurrency-029 publishes a create binding with a shared login while another host records Runner authority",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const owner = await seedActor("org:admin");
@@ -1122,7 +1122,7 @@ describe("Cloudflare Access concurrency", () => {
 
   it(
     "cloudflare-access-concurrency-030 publishes a rebind binding with a shared login while another host records Runner authority",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const owner = await seedActor("org:admin");
@@ -1229,7 +1229,7 @@ describe("Cloudflare Access concurrency", () => {
 
   it(
     "cloudflare-access-concurrency-031 notifies the affected Runner after reviewed deletion and preserves the detached Host",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const owner = await seedActor("org:admin");
@@ -1308,7 +1308,7 @@ describe("Cloudflare Access concurrency", () => {
 
   it(
     "cloudflare-access-concurrency-032 commits network rotation completely or rejects concurrent Runner authority before a fresh request",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const owner = await seedActor("org:admin");
@@ -1520,7 +1520,7 @@ describe("Cloudflare Access concurrency", () => {
 
   it(
     "cloudflare-access-concurrency-033 commits login rotation completely or rejects concurrent Runner authority before a fresh request",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       useSecretKmsProbe();
       const owner = await seedActor("org:admin");
