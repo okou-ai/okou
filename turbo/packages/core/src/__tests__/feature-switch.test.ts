@@ -18,6 +18,7 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
     expect(FeatureSwitchKey.CodexExecution).toBe("_codexExecution");
+    expect(FeatureSwitchKey.FreeImageQuota).toBe("freeImageQuota");
   });
 });
 
@@ -102,6 +103,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ArtifactLibrary,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.FollowupPlaceholder,
+    FeatureSwitchKey.FreeImageQuota,
     FeatureSwitchKey.ImageModelPaywall,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.PresentationDeliveryActions,
