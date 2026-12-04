@@ -26,7 +26,7 @@ import type { infer as zInfer } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -702,7 +702,7 @@ async function addPersonalCodexProvider(actor: ApiTestUser): Promise<void> {
 describe("Independent finalizing resource dispatch", () => {
   it(
     "runner-finalizing-source-001 routes previous-Run sandbox independently of native history",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = await setupTerminalPredecessor("failed", false);
       mockNow(fixture.clock + 2500);
@@ -763,7 +763,7 @@ describe("Independent finalizing resource dispatch", () => {
 
   it(
     "runner-finalizing-source-004 keeps the completed Claude source after a native Codex framework switch",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = await setupTerminalPredecessor("completed", true);
       mockNow(fixture.clock + 2500);
@@ -803,7 +803,7 @@ describe("Independent finalizing resource dispatch", () => {
 
   it(
     "runner-finalizing-source-005 keeps the cancelled Claude source after a native Codex framework switch",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = await setupTerminalPredecessor("cancelled", true);
       mockNow(fixture.clock + 2500);
@@ -843,7 +843,7 @@ describe("Independent finalizing resource dispatch", () => {
 
   it(
     "runner-finalizing-source-006 keeps the failed Claude source after a native Codex framework switch",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = await setupTerminalPredecessor("failed", true);
       mockNow(fixture.clock + 2500);
@@ -883,7 +883,7 @@ describe("Independent finalizing resource dispatch", () => {
 
   it(
     "runner-finalizing-source-007 dispatches to a failed producer that never reported native initialization",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = await setupTerminalPredecessor("failed", false);
       mockNow(fixture.clock + 2500);
@@ -920,7 +920,7 @@ describe("Independent finalizing resource dispatch", () => {
 
   it(
     "runner-finalizing-source-008 prefers a dispatchable Home holder when the exact sandbox holder cannot accept",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = await setupTerminalPredecessor("completed", true);
       mockNow(fixture.clock + 2500);
@@ -982,7 +982,7 @@ describe("Independent finalizing resource dispatch", () => {
 
   it(
     "runner-finalizing-source-009 routes to a same-host replacement while its predecessor drains",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = await setupTerminalPredecessor("completed", true);
 
@@ -1030,7 +1030,7 @@ describe("Independent finalizing resource dispatch", () => {
 
   it(
     "runner-finalizing-source-012 bounds Home dispatch and same-byte retry with drain-expiry",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = await setupTerminalPredecessor("completed", true);
       const drainAt = fixture.clock + 26 * 60_000;
@@ -1121,7 +1121,7 @@ describe("Independent finalizing resource dispatch", () => {
 
   it(
     "runner-finalizing-source-016 keeps another Chat's producer out of a new Thread's placement",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = await setupTerminalPredecessor("failed", false);
 

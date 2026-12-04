@@ -1,29 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/routes/__tests__/run-phase-timing.test.ts	run-phase-timing-003	400
-src/signals/routes/__tests__/run-phase-timing.test.ts	run-phase-timing-004	400
-src/signals/routes/__tests__/run-phase-timing.test.ts	pf-116	400
-src/signals/routes/__tests__/run-phase-timing.test.ts	run-phase-timing-007	400
-src/signals/routes/__tests__/run-phase-timing.test.ts	run-phase-timing-008	400
-src/signals/routes/__tests__/run-phase-timing.test.ts	run-phase-timing-001	400
-src/signals/routes/__tests__/run-phase-timing.test.ts	run-phase-timing-002	400
-src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-027	800
-src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-005 (1/2)	800
-src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-003	600
-src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-005 (2/2)	800
-src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-012	800
-src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-025	800
-src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-026	800
-src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-028 (1/2)	400
-src/signals/routes/__tests__/run-reads.bdd.test.ts	run-reads.bdd-028 (2/2)	400
-src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-001	600
-src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-004	600
-src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-005	600
-src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-006	600
-src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-007	600
-src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-008	600
-src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-009	600
-src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-012	600
-src/signals/routes/__tests__/runner-finalizing-source.test.ts	runner-finalizing-source-016	600
 src/signals/routes/__tests__/runner-ssh.test.ts	runner-ssh-001 (1/2)	800
 src/signals/routes/__tests__/runner-ssh.test.ts	runner-ssh-001 (2/2)	600
 src/signals/routes/__tests__/runner-ssh.test.ts	runner-ssh-017 (1/2)	600

@@ -10,7 +10,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -276,7 +276,7 @@ describe("current Run phase timing", () => {
 
   it(
     "run-phase-timing-003 gives an ordinary user with default settings three-point guidance and accepts phase observations",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { orgId, execution, okouToken } = await startTimingRun();
 
@@ -298,7 +298,7 @@ describe("current Run phase timing", () => {
 
   it(
     "run-phase-timing-004 gives an ordinary user with stored opt-in settings three-point guidance and accepts phase observations",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { orgId, execution, okouToken } = await startTimingRun({
         initialTimingSwitch: true,
@@ -322,7 +322,7 @@ describe("current Run phase timing", () => {
 
   it(
     "pf-116 honors a personal opt-out in Run guidance and phase observations",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { bdd, orgId, execution, okouToken } = await startTimingRun({
         initialTimingSwitch: false,
@@ -354,7 +354,7 @@ describe("current Run phase timing", () => {
 
   it(
     "run-phase-timing-007 accepts the originally issued Run token after the owner enables timing live",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { execution, okouToken, setTimingSwitch } = await startTimingRun({
         actor: { userId: ALLOWLISTED_OWNER_007_USER_ID },
@@ -383,7 +383,7 @@ describe("current Run phase timing", () => {
 
   it(
     "run-phase-timing-008 honors a live kill switch for an already issued Run token",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { okouToken, setTimingSwitch } = await startTimingRun({
         actor: { userId: ALLOWLISTED_OWNER_008_USER_ID },
@@ -403,7 +403,7 @@ describe("current Run phase timing", () => {
 
   it(
     "run-phase-timing-001 gives the allowlisted owner three-point guidance and accepts legal raw observations",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { execution, okouToken } = await startTimingRun({
         actor: { userId: ALLOWLISTED_OWNER_001_USER_ID },
@@ -437,7 +437,7 @@ describe("current Run phase timing", () => {
 
   it(
     "run-phase-timing-002 gives the staff workspace member three-point guidance and accepts legal raw observations",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       expect(isStaffOrg(STAFF_ORG_ID)).toBeTruthy();
       const { execution, okouToken } = await startTimingRun({

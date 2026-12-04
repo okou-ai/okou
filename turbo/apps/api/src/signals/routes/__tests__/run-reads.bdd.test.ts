@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import {
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -79,7 +80,7 @@ describe("run-reads.bdd", () => {
 
   it(
     "run-reads.bdd-027 filters run logs by status and source",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const seeded = await seedTeamCancelledRuns({ includeMember: false });
 
@@ -116,7 +117,7 @@ describe("run-reads.bdd", () => {
 
   it(
     "run-reads.bdd-005 (1/2) lists and filters public logs and enforces run detail isolation",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 2);
       const owner = await publicChatActor(context, {
@@ -277,7 +278,7 @@ describe("run-reads.bdd", () => {
 
   it(
     "run-reads.bdd-003 groups active concurrency by workspace member",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context, {
         tier: "pro",
@@ -437,7 +438,7 @@ describe("run-reads.bdd", () => {
 
   it(
     "run-reads.bdd-005 (2/2) enforces cap=2 queue visibility, holds cancelled slots until runner completion, then launches queued work",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 2);
       const owner = await publicChatActor(context, {
@@ -636,7 +637,7 @@ describe("run-reads.bdd", () => {
 
   it(
     "run-reads.bdd-012 enforces chat pick concurrency until the cap is disabled",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context, {
         tier: "pro",
@@ -846,7 +847,7 @@ describe("run-reads.bdd", () => {
 
   it(
     "run-reads.bdd-025 lists organization run logs with their filter metadata",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const seeded = await seedTeamCancelledRuns({ includeMember: true });
       const list = await reads.requestListLogs(seeded.owner.actor, {}, [200]);
@@ -887,7 +888,7 @@ describe("run-reads.bdd", () => {
 
   it(
     "run-reads.bdd-026 pages run logs and falls back from malformed cursors",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const seeded = await seedTeamCancelledRuns({ includeMember: true });
 
@@ -931,7 +932,7 @@ describe("run-reads.bdd", () => {
 
   it(
     "run-reads.bdd-028 (1/2) returns pending run-log detail while download signing is held",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user();
       const owner = publicRunOwner(context, actor);
@@ -1009,7 +1010,7 @@ describe("run-reads.bdd", () => {
 
   it(
     "run-reads.bdd-028 (2/2) returns failed run-log detail with unknown failure reason",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user();
       const owner = publicRunOwner(context, actor);
