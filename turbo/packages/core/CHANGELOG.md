@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.911.0](https://github.com/okou-ai/okou/compare/core-v8.910.1...core-v8.911.0) (2026-12-04)
+
+
+### Features
+
+* enable private marketing prefill review for all browser users ([#54151](https://github.com/okou-ai/okou/issues/54151)) ([36078a7](https://github.com/okou-ai/okou/commit/36078a7df0088bf9dc8521685038a4c1437a76fe))
+* expose the free image quota switch in lab beta ([#54145](https://github.com/okou-ai/okou/issues/54145)) ([ae29220](https://github.com/okou-ai/okou/commit/ae29220c2e70f5f6a075914b097c4a07f61ef561))
+
 ## [8.910.1](https://github.com/okou-ai/okou/compare/core-v8.910.0...core-v8.910.1) (2026-12-04)
 
 
