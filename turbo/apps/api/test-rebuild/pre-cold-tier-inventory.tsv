@@ -1,14 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/auth/__tests__/tokens.test.ts	tokens-030	600
-src/signals/auth/__tests__/tokens.test.ts	tokens-012	600
-src/signals/auth/__tests__/tokens.test.ts	tokens-029	600
-src/signals/auth/__tests__/tokens.test.ts	tokens-001	400
-src/signals/auth/__tests__/tokens.test.ts	tokens-004	400
-src/signals/external/__tests__/axiom.test.ts	axiom-001	400
-src/signals/external/__tests__/axiom.test.ts	axiom-008	400
-src/signals/external/__tests__/axiom.test.ts	axiom-014	400
-src/signals/external/__tests__/axiom.test.ts	axiom-023	400
-src/signals/external/__tests__/axiom.test.ts	log-axiom-transport-026	400
 src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-031	600
 src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-048	400
 src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-058	400

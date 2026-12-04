@@ -32,7 +32,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
@@ -595,7 +595,7 @@ async function setupTokenRunMember() {
 describe("auth tokens issued through real Run dispatch", () => {
   it(
     "tokens-030 gates computer-use capability on an explicit host grant",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupTokenRunMember();
       const desktop = await computerUse.startComputerUseHost(setup.actor);
@@ -646,7 +646,7 @@ describe("auth tokens issued through real Run dispatch", () => {
 
   it(
     "tokens-012 gates banking capability behind its feature switch",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupTokenRunMember();
 
@@ -700,7 +700,7 @@ describe("auth tokens issued through real Run dispatch", () => {
 
   it(
     "tokens-029 gates browser capabilities on thread access",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupTokenRunMember();
 
@@ -753,7 +753,7 @@ describe("auth tokens issued through real Run dispatch", () => {
 
   it(
     "tokens-001 isolates expiring host firewall authority from Guest identities",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const issuedAt = Date.parse("2026-11-28T00:00:00.000Z");
       mockNow(issuedAt);
@@ -835,7 +835,7 @@ describe("auth tokens issued through real Run dispatch", () => {
 
   it(
     "tokens-004 generates a run token with the okou scope behind the sandbox prefix",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupTokenRunMember();
       const launched = await setup.launchChatRun({

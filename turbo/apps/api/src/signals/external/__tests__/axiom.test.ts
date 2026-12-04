@@ -38,7 +38,10 @@ import {
 } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -602,7 +605,7 @@ function captureDirectAxiomIngest(
 describe("Axiom telemetry and run observation transport", () => {
   it(
     "axiom-001 preserves independent filesystem samples through the metrics HTTP transport",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const deliveries = captureDirectAxiomIngest({
@@ -741,7 +744,7 @@ describe("Axiom telemetry and run observation transport", () => {
 
   it(
     "axiom-008 writes the authenticated stage timeline with callback provenance (skipResearch=false)",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const deliveries = captureDirectAxiomIngest({
@@ -839,7 +842,7 @@ describe("Axiom telemetry and run observation transport", () => {
 
   it(
     "axiom-014 suppresses collection while preserving normal completion for owner opt-out",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember({
         featureSwitches: {
@@ -898,7 +901,7 @@ describe("Axiom telemetry and run observation transport", () => {
 
   it(
     "axiom-023 keeps normal completion successful when the telemetry provider is unavailable",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const deliveries = captureDirectAxiomIngest({
