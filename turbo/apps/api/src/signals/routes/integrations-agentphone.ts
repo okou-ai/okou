@@ -1,4 +1,4 @@
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/marketing-reward-event-delivery.service";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   linkAgentPhoneIdentity$,
@@ -725,11 +725,7 @@ const connectAgentPhone$ = command(
 
     if (result.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: result.marketingRewardEventId, handlerVersion: 2 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
       );
     }
     await publishAgentPhoneUserLinked(auth.userId);
@@ -1471,11 +1467,7 @@ const handleAgentPhoneConnectionCode$ = command(
     if (result.kind === "linked") {
       if (result.marketingRewardEventId) {
         waitUntil(
-          set(
-            deliverMarketingRewardEvents$,
-            { jobId: result.marketingRewardEventId, handlerVersion: 2 },
-            signal,
-          ),
+          set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
         );
       }
       await publishAgentPhoneUserLinked(result.userId);

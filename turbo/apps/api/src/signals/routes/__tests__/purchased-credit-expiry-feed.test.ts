@@ -1,8 +1,7 @@
+import { postTaskInvoicePaid } from "./helpers/stripe-billing-webhook";
 import { randomUUID } from "node:crypto";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
-import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
-import { getStartedRoutes } from "../get-started";
-import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
+
 import { cronCleanupSuggestionsContract } from "@okouai/api-contracts/contracts/cron";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { expect, test } from "vitest";
@@ -213,13 +212,7 @@ test("skips a member whose only expiring balance is a check-in bonus", async () 
     orgId: `org_${randomUUID()}`,
     userId: `user_${randomUUID()}`,
   };
-  marketingCheckinCampaign(context);
-  await accept(
-    setupApp({ context, routes: getStartedRoutes })(getStartedContract).checkin(
-      { headers: headers(owner) },
-    ),
-    [200],
-  );
+  await postTaskInvoicePaid(context.signal, owner);
   for (const at of [purchaseTime, purchaseTime + 6 * day]) {
     mockNow(at);
     const balance = (

@@ -1,4 +1,4 @@
-import { deliverMarketingRewardEvents$ } from "./marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "./marketing-reward-event-delivery.service";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { connectSlackWorkspace$ } from "./slack-workspace-write.service";
 import { randomBytes } from "node:crypto";
@@ -692,13 +692,7 @@ const finishSlackConnectorOAuth$ = command(
         signal,
       );
       if (marketingRewardEventId) {
-        waitUntil(
-          set(
-            deliverMarketingRewardEvents$,
-            { jobId: marketingRewardEventId, handlerVersion: 2 },
-            signal,
-          ),
-        );
+        waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
       }
     }
     const connector = await set(
@@ -728,11 +722,7 @@ const finishSlackConnectorOAuth$ = command(
     }
     if (connector.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: connector.marketingRewardEventId, handlerVersion: 1 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, connector.marketingRewardEventId, signal),
       );
     }
     if (context.accountConnection) {

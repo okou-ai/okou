@@ -1,3 +1,5 @@
+import { object } from "zod";
+import { parseRawRows } from "../../lib/db-raw-rows";
 import { command } from "ccstate";
 import { env } from "../../lib/env";
 import {
@@ -7,20 +9,22 @@ import {
   type MarketingRewardSourceEvent,
 } from "../../lib/marketing-reward-events";
 import { nowDate } from "../../lib/time";
-import { captureMarketingInvitationAuthority$ } from "./marketing-invitation-observation.service";
+import { backgroundJobs } from "@okouai/db/schema/background-job";
+import {
+  getStartedTaskFacts,
+  getStartedTaskArchive,
+} from "@okouai/db/schema/get-started-task";
+import { sql } from "drizzle-orm";
+import { writeDb$ } from "../external/db";
+import { publishMarketingRewardProjection } from "../external/realtime";
 import { settle } from "../utils";
 import {
   claimBackgroundJob$,
   transitionBackgroundJob$,
 } from "./background-job-command.service";
 import {
-  MARKETING_REWARD_EVENT_HANDLER_VERSION,
   MARKETING_REWARD_EVENT_JOB_KIND,
-  MARKETING_REWARD_LINK_EVENT_HANDLER_VERSION,
-  MARKETING_REWARD_INVITATION_EVENT_HANDLER_VERSION,
   MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION,
-  MARKETING_REWARD_CHECKIN_EVENT_HANDLER_VERSION,
-  MARKETING_REWARD_INVITATION_AUTHORITY_HANDLER_VERSION,
 } from "./marketing-reward-event-publication";
 
 import {
@@ -29,9 +33,7 @@ import {
 } from "./workflow-reward-source-publication";
 
 interface EventDestination {
-  readonly kind:
-    | typeof MARKETING_REWARD_EVENT_JOB_KIND
-    | typeof ATOM_WORKFLOW_EVENT_JOB_KIND;
+  readonly kind: typeof ATOM_WORKFLOW_EVENT_JOB_KIND;
   readonly url: URL;
   readonly secret: string;
 }
@@ -116,10 +118,8 @@ const deliverEventVersion$ = command(
       }
       const event = marketingRewardSourceEventSchema.parse(job.input);
       const matchesSource =
-        args.destination.kind === ATOM_WORKFLOW_EVENT_JOB_KIND
-          ? event.type === "workflow.run-completed" &&
-            atomWorkflowEventJobId(event.id) === job.id
-          : event.id === job.id;
+        event.type === "workflow.run-completed" &&
+        atomWorkflowEventJobId(event.id) === job.id;
       if (
         event.version !== job.handlerVersion ||
         !matchesSource ||
@@ -170,102 +170,94 @@ const deliverEventVersion$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (args.jobId && event.type === "invitation.attributed") {
-        await set(
-          captureAndDeliverInvitation$,
-          { claimId: event.claimId, destination: args.destination },
-          signal,
-        );
-      }
     }
     return { processed };
   },
 );
 
-const captureAndDeliverInvitation$ = command(
-  async (
-    { set },
-    args: {
-      readonly claimId: string;
-      readonly destination: EventDestination;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const observed = await set(
-      captureMarketingInvitationAuthority$,
-      { claimId: args.claimId },
-      signal,
+/** The page limit applies to the original primary-key scan, including unrelated jobs.
+ * Previously acknowledged events are for display only and never enter the financial feed.
+ */
+const backfillTaskHistory$ = command(async ({ set }, signal: AbortSignal) => {
+  const db = set(writeDb$);
+  await db
+    .insert(getStartedTaskArchive)
+    .values({ singleton: true })
+    .onConflictDoNothing();
+  signal.throwIfAborted();
+  await db.execute(sql`WITH cursor AS MATERIALIZED (
+    SELECT after_id FROM ${getStartedTaskArchive} WHERE singleton AND available_at<=now() FOR UPDATE SKIP LOCKED
+  ), page AS MATERIALIZED (
+    SELECT b.id,b.kind,b.status,b.checkpoint,b.org_id,b.user_id,b.input FROM cursor
+    CROSS JOIN LATERAL (SELECT * FROM ${backgroundJobs} WHERE id>COALESCE(cursor.after_id,'00000000-0000-0000-0000-000000000000'::uuid)
+      ORDER BY id LIMIT 500) b
+  ), retained AS (
+    INSERT INTO ${getStartedTaskFacts}(id,org_id,user_id,input,source)
+    SELECT id,org_id,COALESCE(input->>'creatorUserId',user_id),input,'history' FROM page
+      WHERE kind=${MARKETING_REWARD_EVENT_JOB_KIND} AND status='completed' AND checkpoint ? 'receipt'
+        AND input->>'version' IN ('1','2','3','4','6') AND input->>'id'=id::text
+      ON CONFLICT (id) DO NOTHING
+  ), tail AS (SELECT (SELECT id FROM page ORDER BY id DESC LIMIT 1) AS last_id, (SELECT count(*) FROM page)<500 AS done)
+  UPDATE ${getStartedTaskArchive} SET after_id=CASE WHEN done THEN NULL ELSE last_id END,
+    available_at=CASE WHEN done THEN now()+interval '1 day' ELSE now() END
+    FROM cursor,tail WHERE singleton`);
+  signal.throwIfAborted();
+});
+/** Outgoing versions can leave queued facts behind. Keep each original issuer and event ID. */
+export const archiveLegacyRewardEvents$ = command(
+  async ({ set }, args: { readonly maxJobs?: number }, signal: AbortSignal) => {
+    await set(backfillTaskHistory$, signal);
+    const db = set(writeDb$);
+    const limit = args.maxJobs ?? 25;
+    const { rowCount } = await db.execute(sql`WITH candidates AS MATERIALIZED (
+    SELECT id, org_id, user_id, input FROM ${backgroundJobs}
+    WHERE kind=${MARKETING_REWARD_EVENT_JOB_KIND} AND handler_version BETWEEN 1 AND 6
+      AND (status IN ('pending','failed') OR (status='running' AND lease_expires_at<=now()))
+    ORDER BY available_at,id LIMIT ${limit} FOR UPDATE SKIP LOCKED
+  ), saved AS (
+    INSERT INTO ${getStartedTaskFacts} (id,org_id,user_id,input,source)
+    SELECT id,org_id,COALESCE(input->>'creatorUserId',user_id),input,'legacy'
+    FROM candidates ON CONFLICT(id) DO NOTHING
+  ) UPDATE ${backgroundJobs} b SET status='completed',completed_at=now(),updated_at=now(),
+      lease_id=NULL,lease_expires_at=NULL,checkpoint=jsonb_build_object('archivedTask',true)
+    FROM candidates WHERE b.id=candidates.id`);
+    signal.throwIfAborted();
+    return { processed: rowCount ?? 0 };
+  },
+);
+
+/** Product commits are already durable. Refresh the owning App clients directly. */
+export const refreshGetStartedTask$ = command(
+  async ({ set }, eventId: string, signal: AbortSignal) => {
+    const [row] = parseRawRows(
+      object({ input: marketingRewardSourceEventSchema }),
+      await set(writeDb$).execute(sql`
+        SELECT input FROM ${getStartedTaskFacts} WHERE id=${eventId}::uuid
+        UNION ALL SELECT input FROM ${backgroundJobs} WHERE id=${eventId}::uuid AND kind=${MARKETING_REWARD_EVENT_JOB_KIND}
+        LIMIT 1`),
     );
-    for (const jobId of observed.eventIds) {
-      await set(
-        deliverEventVersion$,
+    signal.throwIfAborted();
+    if (!row) {
+      return;
+    }
+    const event = row.input;
+    const orgReward = event.type === "slack.oauth-authorized";
+    await settle(
+      publishMarketingRewardProjection(
         {
-          destination: args.destination,
-          handlerVersion: MARKETING_REWARD_INVITATION_AUTHORITY_HANDLER_VERSION,
-          jobId,
+          orgId: event.orgId,
+          actorUserId: event.userId,
+          rewardTarget: orgReward ? "org" : "user",
+          beneficiaryUserId: orgReward
+            ? null
+            : "creatorUserId" in event
+              ? event.creatorUserId
+              : event.userId,
         },
         signal,
-      );
-    }
-  },
-);
-
-/** Independent version queues retain bounded progress during a mixed rollout. */
-export const deliverMarketingRewardEvents$ = command(
-  async (
-    { set },
-    args: {
-      readonly jobId?: string;
-      readonly handlerVersion?: 1 | 2 | 3 | 4 | 5 | 6;
-      readonly maxJobs?: number;
-    },
-    signal: AbortSignal,
-  ): Promise<{ readonly processed: number }> => {
-    const origin = env("MARKETING_REWARDS_EVENTS_ORIGIN");
-    const secret = env("MARKETING_REWARDS_EVENTS_SECRET");
-    if (!origin && !secret) {
-      return { processed: 0 };
-    }
-    if (!origin || !secret) {
-      throw new Error(
-        "Marketing reward event delivery is partially configured",
-      );
-    }
-    const destination: EventDestination = {
-      kind: MARKETING_REWARD_EVENT_JOB_KIND,
-      url: new URL("/api/internal/marketing/get-started/events", origin),
-      secret,
-    };
-    const maxJobs = args.maxJobs ?? 10;
-    if (!Number.isInteger(maxJobs) || maxJobs < 1 || maxJobs > 100) {
-      throw new Error("Reward delivery batch must be between 1 and 100");
-    }
-    const versions = (
-      [
-        MARKETING_REWARD_EVENT_HANDLER_VERSION,
-        MARKETING_REWARD_LINK_EVENT_HANDLER_VERSION,
-        MARKETING_REWARD_INVITATION_EVENT_HANDLER_VERSION,
-        MARKETING_REWARD_WORKFLOW_EVENT_HANDLER_VERSION,
-        MARKETING_REWARD_CHECKIN_EVENT_HANDLER_VERSION,
-        MARKETING_REWARD_INVITATION_AUTHORITY_HANDLER_VERSION,
-      ] as const
-    ).filter((handlerVersion) => {
-      return (
-        args.handlerVersion === undefined ||
-        args.handlerVersion === handlerVersion
-      );
-    });
-    let processed = 0;
-    for (const handlerVersion of versions) {
-      const result = await set(
-        deliverEventVersion$,
-        { destination, handlerVersion, jobId: args.jobId, maxJobs },
-        signal,
-      );
-      signal.throwIfAborted();
-      processed += result.processed;
-    }
-    return { processed };
+      ),
+      signal,
+    );
   },
 );
 

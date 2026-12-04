@@ -1,6 +1,7 @@
+import { postTaskInvoicePaid } from "./helpers/stripe-billing-webhook";
 import { randomUUID } from "node:crypto";
 import { cronExecuteWorkflowAutomationsContract } from "@okouai/api-contracts/contracts/cron";
-import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
+
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -14,8 +15,6 @@ import { workflowAutomationsRoutes } from "../workflow-automations";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
-import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
-import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 
@@ -100,13 +99,11 @@ test.each(["organization renewal", "member bonus"] as const)(
     if (funding === "organization renewal") {
       await runs.grantProEntitlement(actor, { customerId, subscriptionId });
     } else {
-      marketingCheckinCampaign(context);
-      createRouteMocks(context).clerk.session(
-        actor.userId,
-        actor.orgId,
-        actor.orgRole,
-      );
-      await accept(app(getStartedContract).checkin({ headers }), [200]);
+      await postTaskInvoicePaid(context.signal, {
+        orgId: actor.orgId ?? "",
+        userId: actor.userId,
+        customerId,
+      });
     }
     await runs.registerDirectRunner(group);
     const [first, second] = await Promise.all([tick(), tick()]);

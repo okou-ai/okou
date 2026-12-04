@@ -1,4 +1,4 @@
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/marketing-reward-event-delivery.service";
 import { acceptGetStartedInvitation$ } from "../services/get-started-invitation-acceptance.service";
 import type { AcceptedGetStartedInvitation } from "../services/get-started-invitation-acceptance";
 import { initializeMemberMemory$ } from "../services/member-memory-initialization.service";
@@ -238,8 +238,8 @@ const enqueueUsagePackInvitationAcceptance$ = command(
           );
           if (accepted.marketingRewardEventId) {
             await set(
-              deliverMarketingRewardEvents$,
-              { jobId: accepted.marketingRewardEventId, handlerVersion: 3 },
+              refreshGetStartedTask$,
+              accepted.marketingRewardEventId,
               signal,
             );
           }
@@ -457,13 +457,7 @@ const acceptInvitationReward$ = command(
     signal.throwIfAborted();
     if (outcome.ok) {
       if (outcome.value) {
-        waitUntil(
-          set(
-            deliverMarketingRewardEvents$,
-            { jobId: outcome.value, handlerVersion: 3 },
-            signal,
-          ),
-        );
+        waitUntil(set(refreshGetStartedTask$, outcome.value, signal));
       }
       return null;
     }

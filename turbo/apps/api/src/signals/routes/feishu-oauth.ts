@@ -1,5 +1,5 @@
 import { bindOfficialLarkTenant$ } from "../services/lark-official-tenant.service";
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/marketing-reward-event-delivery.service";
 import { randomUUID } from "node:crypto";
 import {
   feishuOAuthPublicationRow,
@@ -887,11 +887,7 @@ const completeLegacyFeishuOAuth$ = command(
     );
     if (completed.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: completed.marketingRewardEventId, handlerVersion: 1 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, completed.marketingRewardEventId, signal),
       );
     }
     return feishuConnectionCompletionResponse(
@@ -1022,11 +1018,7 @@ const completeClaimedCustomFeishuOAuth$ = command(
     );
     if (completed.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: completed.marketingRewardEventId, handlerVersion: 1 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, completed.marketingRewardEventId, signal),
       );
     }
     return feishuConnectionCompletionResponse(

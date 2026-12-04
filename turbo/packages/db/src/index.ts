@@ -15,6 +15,7 @@ import * as dataRouterRequestSchema from "./schema/data-router-request";
 import * as wechatSchema from "./schema/wechat";
 import * as whatsappSchema from "./schema/whatsapp";
 import * as dailyCheckInSchema from "./schema/daily-check-in";
+import * as getStartedTaskSchema from "./schema/get-started-task";
 import * as getStartedClaimSchema from "./schema/get-started-claim";
 import * as friendReferralSchema from "./schema/friend-referral";
 import * as userNotificationSchema from "./schema/user-notification";
@@ -199,6 +200,7 @@ export const schema = {
   ...whatsappSchema,
   ...dailyCheckInSchema,
   ...getStartedClaimSchema,
+  ...getStartedTaskSchema,
   ...friendReferralSchema,
   ...userNotificationSchema,
   ...activeAgentRunSchema,

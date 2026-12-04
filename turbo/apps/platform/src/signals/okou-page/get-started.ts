@@ -29,6 +29,7 @@ export interface GetStartedQuest {
   readonly status: GetStartedQuestStatus;
   readonly earnedCredits: number;
   readonly claimedCount: number;
+  readonly completedCount?: number;
   readonly pendingCount: number;
   readonly limit: number | null;
   readonly canEarnMore: boolean;
@@ -182,7 +183,9 @@ export const getStartedQuests$ = computed(
     }
     const mappedQuests = data.quests.map((quest): GetStartedQuest => {
       let status: GetStartedQuestStatus = (
-        quest.key === "checkin" ? data.claimedToday : quest.claimedCount > 0
+        quest.key === "checkin"
+          ? data.claimedToday
+          : (quest.completedCount ?? quest.claimedCount) > 0
       )
         ? "done"
         : "todo";
@@ -296,8 +299,9 @@ export function withDailyCheckin(
     canEarnMore: !receipt.checkedInToday,
     rewardAmount: receipt.checkedInToday ? 0 : (advertised?.rewardAmount ?? 0),
     rewardTarget: "user",
-    claimedCount: receipt.checkedInToday ? 1 : 0,
-    earnedCredits: 0,
+    completedCount: Number(receipt.checkedInToday),
+    claimedCount: advertised?.claimedCount ?? 0,
+    earnedCredits: advertised?.earnedCredits ?? 0,
     pendingCount: 0,
     limit: null,
   };
@@ -458,6 +462,11 @@ export const setupGetStartedRewards$ = command(
         topic: GET_STARTED_REWARDS_CHANGED_EVENT,
         loopCommand$: refreshGetStartedFromRealtime$,
       },
+      signal,
+    );
+    set(
+      setAblyLoop$,
+      { topic: "billing:changed", loopCommand$: reloadGetStarted$ },
       signal,
     );
     set(

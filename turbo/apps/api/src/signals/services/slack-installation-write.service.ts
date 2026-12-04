@@ -7,7 +7,7 @@ import { nowDate } from "../../lib/time";
 import { env } from "../../lib/env";
 import { writeDb$ } from "../external/db";
 import { pendingSlackRewardSql } from "./slack-installation-reward";
-import { ensureGetStartedRewardWallet$ } from "./get-started-wallet.service";
+
 import { marketingRewardLinkEventInsert } from "./marketing-reward-event-publication";
 
 type SlackInstallation = typeof slackOrgInstallations.$inferSelect;
@@ -167,7 +167,6 @@ export const persistSlackInstallation$ = command(
     if (args.orgId === null) {
       return await set(commitAnonymousSlackInstallation$, args, signal);
     }
-    await set(ensureGetStartedRewardWallet$, args.orgId, signal);
     const installed = await set(commitSlackInstallation$, args, signal);
     return installed;
   },

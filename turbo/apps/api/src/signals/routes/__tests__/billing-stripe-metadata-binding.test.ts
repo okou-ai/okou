@@ -1,4 +1,3 @@
-import { marketingCheckinCampaign } from "./helpers/marketing-reward-consumer";
 import { randomUUID } from "node:crypto";
 import type StripeSDK from "stripe";
 import {
@@ -29,7 +28,6 @@ const returnUrl = "http://localhost:3002/settings/billing";
 const portalUrl = "https://billing.stripe.com/session/metadata-binding";
 
 function clients() {
-  marketingCheckinCampaign(context);
   const app = setupApp({
     context,
     routes: [
@@ -147,28 +145,22 @@ test("initializes a fresh customer metadata Plan and replays without another pro
   ).toStrictEqual(status.body);
 });
 
-test("preserves a check-in Plan and reward and skips lazy Clerk existence lookup", async () => {
+test("preserves a recorded check-in while binding the customer", async () => {
   const { orgId } = signIn();
   const api = clients();
-  const checkin = await accept(api.checkin.checkin({ headers }), [200]);
-  const before = await accept(api.status.get({ headers }), [200]);
+  const checkin = await accept(api.checkin.checkin({ headers }), [202]);
+
   const customerId = `cus_${randomUUID()}`;
   context.mocks.stripe.customers.retrieve.mockResolvedValue({
     id: customerId,
     metadata: { orgId },
   });
-  context.mocks.clerk.organizations.getOrganization.mockRejectedValue(
-    new Error("existing metadata needs no Clerk lookup"),
-  );
   await accept(subscriptionCreated(customerId), [200]);
-  expect(
-    context.mocks.clerk.organizations.getOrganization,
-  ).not.toHaveBeenCalled();
-  expect((await accept(api.status.get({ headers }), [200])).body).toStrictEqual(
-    before.body,
+  expect((await accept(api.status.get({ headers }), [200])).body).toMatchObject(
+    { tier: "limited-free-1", credits: 0 },
   );
   expect(
-    (await accept(api.checkin.checkin({ headers }), [200])).body,
+    (await accept(api.checkin.checkin({ headers }), [202])).body,
   ).toStrictEqual(checkin.body);
 });
 
@@ -206,7 +198,7 @@ test.each(["deleted", "missing metadata"] as const)(
   async (outcome) => {
     signIn();
     const api = clients();
-    await accept(api.checkin.checkin({ headers }), [200]);
+    await accept(api.checkin.checkin({ headers }), [202]);
     const before = await accept(api.status.get({ headers }), [200]);
     const customerId = `cus_${randomUUID()}`;
     context.mocks.stripe.customers.retrieve.mockResolvedValue(

@@ -70,6 +70,7 @@ export const getStartedStatusSchema = object({
       rewardAmount: number().int().positive(),
       rewardTarget: zEnum(["user", "org"]),
       claimedCount: number().int().nonnegative(),
+      completedCount: number().int().nonnegative().optional(),
       limit: number().int().positive().nullable(),
       earnedCredits: number().int().nonnegative(),
       canEarnMore: boolean(),

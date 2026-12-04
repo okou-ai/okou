@@ -5,20 +5,6 @@ import { command } from "ccstate";
 import { and, desc, eq, lte, sql } from "drizzle-orm";
 import { db$ } from "../external/db";
 
-export const hasAppCheckins$ = command(
-  async ({ get }, userId: string, signal: AbortSignal) => {
-    const [fact] = await get(db$)
-      .select({ source: dailyCheckIns.source })
-      .from(dailyCheckIns)
-      .where(
-        and(eq(dailyCheckIns.userId, userId), eq(dailyCheckIns.source, "app")),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return Boolean(fact);
-  },
-);
-
 export const dailyCheckinStatus$ = command(
   async (
     { get },
@@ -37,11 +23,7 @@ export const dailyCheckinStatus$ = command(
       })
       .from(dailyCheckIns)
       .where(
-        and(
-          eq(dailyCheckIns.userId, userId),
-          eq(dailyCheckIns.source, "app"),
-          lte(dailyCheckIns.utcDay, day),
-        ),
+        and(eq(dailyCheckIns.userId, userId), lte(dailyCheckIns.utcDay, day)),
       )
       .union(
         db
