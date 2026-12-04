@@ -236,6 +236,12 @@ export const downloadAttachment$ = command(
       signal,
     );
     if (source.kind === "unavailable") {
+      signal.throwIfAborted();
+      toast.info(
+        i18n.t(($) => {
+          return $.artifacts.toasts.attachmentUnavailable;
+        }),
+      );
       return;
     }
     if (source.kind === "paywalled") {

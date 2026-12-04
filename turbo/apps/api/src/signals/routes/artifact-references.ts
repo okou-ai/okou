@@ -385,9 +385,11 @@ const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
 const resolvePublicReference$ = command(
   async (
     { get, set },
-    reference: string,
+    {
+      reference,
+      downloadFallbackFrom,
+    }: { reference: string; downloadFallbackFrom?: DownloadFallbackFrom },
     signal: AbortSignal,
-    downloadFallbackFrom?: DownloadFallbackFrom,
   ) => {
     // Keep the authority decision private; only a terminal download miss is diagnostic.
     function unavailable(
@@ -472,7 +474,7 @@ const read$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   // Public content remains readable outside its originating organization,
   // just as it is in the artifact viewer.
-  const published = await set(resolvePublicReference$, reference, signal);
+  const published = await set(resolvePublicReference$, { reference }, signal);
   return published.status === 200
     ? {
         status: 200 as const,
@@ -573,9 +575,8 @@ export const artifactReferenceRoutes: readonly RouteEntry[] = [
       );
       return await set(
         resolvePublicReference$,
-        reference,
+        { reference, downloadFallbackFrom },
         signal,
-        downloadFallbackFrom,
       );
     }),
   },

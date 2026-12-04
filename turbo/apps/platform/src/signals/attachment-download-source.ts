@@ -3,9 +3,10 @@ import { artifactReferencesContract } from "@okouai/api-contracts/client/artifac
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import { webFilesContract } from "@okouai/api-contracts/client/web-files";
 import type { DownloadFallbackFrom } from "@okouai/api-contracts/contracts/artifact-references";
-import type { ClientInferResponses } from "@okouai/api-contracts/client/types";
-import { toast } from "@okouai/ui/components/ui/sonner";
-import { i18n } from "../i18n/index.ts";
+import type {
+  ClientInferRequest,
+  ClientInferResponses,
+} from "@okouai/api-contracts/client/types";
 import { accept } from "../lib/accept.ts";
 import { publicAttachmentUrl } from "../views/okou-page/attachment-url.ts";
 import { apiClient$, type ApiClientFactory } from "./api-client.ts";
@@ -119,10 +120,9 @@ const lookupAttachmentSource$ = command(
 // Resolve published references without the current workspace's credentials.
 function publicAttachmentUrlResult<S extends 200 | 404>(
   client: ApiClientFactory,
-  reference: PublicReference,
+  request: Pick<ClientInferRequest<PublicUrl>, "params" | "query">,
   accepted: S[],
   signal: AbortSignal,
-  downloadFallbackFrom?: DownloadFallbackFrom,
 ) {
   return accept(
     client(artifactReferencesContract, {
@@ -130,8 +130,7 @@ function publicAttachmentUrlResult<S extends 200 | 404>(
         return Promise.resolve(null);
       },
     }).publicUrl({
-      params: reference.params,
-      query: { downloadFallbackFrom },
+      ...request,
       fetchOptions: { signal, cache: "no-store" },
     }),
     accepted,
@@ -163,7 +162,7 @@ export const requiredAttachmentSource$ = command(
     }
     const result = await publicAttachmentUrlResult(
       get(apiClient$),
-      source,
+      { params: source.params },
       [200],
       signal,
     );
@@ -184,21 +183,18 @@ export const attachmentDownloadSource$ = command(
     }
     const result = await publicAttachmentUrlResult(
       get(apiClient$),
-      source,
+      {
+        params: source.params,
+        query: { downloadFallbackFrom: source.managedLookup },
+      },
       [200, 404],
       signal,
-      source.managedLookup,
     );
     signal.throwIfAborted();
     if (result.status === 404) {
       if (result.body?.error?.code !== "NOT_FOUND") {
         return await accept(Promise.resolve(result), [200], signal);
       }
-      toast.info(
-        i18n.t(($) => {
-          return $.artifacts.toasts.attachmentUnavailable;
-        }),
-      );
       return { kind: "unavailable" } as const;
     }
     return publicSource(result.body);
