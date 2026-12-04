@@ -644,6 +644,7 @@
     },
     "library": {
       "addToChat": "Add to chat",
+      "allArtifacts": "All artifacts",
       "categories": {
         "all": "All",
         "audio": "Audio",
@@ -659,12 +660,15 @@
       "clearSearch": "Clear search",
       "created": "Created",
       "emptyDescription": "Try another name or type.",
+      "emptyProjectTitle": "No artifacts in this project yet",
+      "emptyProjectDescription": "Artifacts from this project’s chats appear here.",
       "emptyTitle": "No artifacts found",
       "gridView": "Grid view",
       "listView": "List view",
       "loadMore": "Load more",
       "name": "Name",
       "openSourceChat": "Open source",
+      "projectFilter": "Project",
       "retry": "Try again",
       "search": "Search artifacts",
       "sortAscending": "Sort ascending",

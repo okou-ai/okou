@@ -1,3 +1,7 @@
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
+import { projectRoutes } from "../projects";
 import { createProactiveCronApi } from "./helpers/proactive-cron";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { artifactReferenceRoutes } from "../artifact-references";
@@ -29,7 +33,8 @@ import { uploadsMultipartRoutes } from "../uploads-multipart";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockOptionalEnv } from "../../../lib/env";
-import { mockNow } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
+import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import type { RouteEntry } from "../../route-entry";
 import { artifactCatalogRoutes } from "../artifact-catalog";
@@ -534,6 +539,163 @@ describe("GET /api/artifacts/by-url", () => {
 });
 
 describe("GET /api/artifacts/catalog", () => {
+  it("filters catalog and favorites before paginating and follows a moved source chat", async () => {
+    const owner = await catalogActor("Project artifact catalog owner");
+    const inside = await publishHostedSite({
+      owner,
+      site: `project-inside-${randomUUID().slice(0, 8)}`,
+    });
+    await publishHostedSite({
+      owner,
+      site: `project-other-inside-${randomUUID().slice(0, 8)}`,
+      threadId: inside.threadId,
+    });
+    await publishHostedSite({
+      owner,
+      site: `project-outside-${randomUUID().slice(0, 8)}`,
+    });
+
+    const headers = authenticateSharedThread(owner.actor);
+    const app = setupApp({
+      context,
+      routes: [
+        ...artifactCatalogRoutes,
+        ...artifactFavoritesRoutes,
+        ...projectRoutes,
+      ],
+    });
+    const projects = app(projectsContract);
+    const catalog = app(artifactCatalogContract);
+    const favorites = app(artifactFavoritesContract);
+    async function createProject(name: string, fromThreadId?: string) {
+      const id = createProjectOperationId(now(), randomUUID());
+      const { body } = await accept(
+        projects.create({
+          headers,
+          body: { id, eventId: id, name, fromThreadId },
+        }),
+        [201],
+      );
+      return body;
+    }
+    const source = await createProject("Source", inside.threadId);
+    const destination = await createProject("Destination");
+
+    await accept(
+      catalog.list({ headers, query: { projectId: source.id } }),
+      [403],
+    );
+    await enableArtifactLibrary(owner.actor);
+    const all = await accept(catalog.list({ headers, query: {} }), [200]);
+    expect(all.body.artifacts).toHaveLength(3);
+    const thread = await accept(
+      catalog.list({ headers, query: { chatThreadId: inside.threadId } }),
+      [200],
+    );
+    const insideIds = thread.body.artifacts.map(({ id }) => {
+      return id;
+    });
+    expect(insideIds).toHaveLength(2);
+    // The outside favorite is added last so it would otherwise fill the first page.
+    const ordered = [...all.body.artifacts].sort((a, b) => {
+      return (
+        Number(insideIds.includes(b.id)) - Number(insideIds.includes(a.id))
+      );
+    });
+    for (const artifact of ordered) {
+      await accept(
+        favorites.create({ headers, body: { artifactId: artifact.id } }),
+        [200],
+      );
+    }
+    const query = { projectId: source.id, limit: 1 };
+    const listed = await accept(catalog.list({ headers, query }), [200]);
+    const starred = await accept(favorites.list({ headers, query }), [200]);
+    expect(listed.body.projectId).toBe(source.id);
+    expect(starred.body.projectId).toBe(source.id);
+    expect(listed.body.nextCursor).toBeTruthy();
+    expect(starred.body.nextCursor).toBeTruthy();
+    const listNext = await accept(
+      catalog.list({
+        headers,
+        query: { ...query, cursor: listed.body.nextCursor! },
+      }),
+      [200],
+    );
+    const starsNext = await accept(
+      favorites.list({
+        headers,
+        query: { ...query, cursor: starred.body.nextCursor! },
+      }),
+      [200],
+    );
+    expect(
+      [...listed.body.artifacts, ...listNext.body.artifacts]
+        .map(({ id }) => {
+          return id;
+        })
+        .sort(),
+    ).toEqual(insideIds.sort());
+    expect(
+      [...starred.body.favorites, ...starsNext.body.favorites]
+        .map(({ artifactId }) => {
+          return artifactId;
+        })
+        .sort(),
+    ).toEqual(insideIds);
+
+    await accept(
+      catalog.list({
+        headers,
+        query: {
+          ...query,
+          projectId: destination.id,
+          cursor: listed.body.nextCursor!,
+        },
+      }),
+      [403],
+    );
+    await accept(
+      favorites.list({
+        headers,
+        query: {
+          ...query,
+          projectId: destination.id,
+          cursor: starred.body.nextCursor!,
+        },
+      }),
+      [400],
+    );
+    await accept(
+      projects.membership({
+        headers,
+        params: { id: inside.threadId },
+        body: {
+          projectId: destination.id,
+          eventId: createProjectOperationId(now(), randomUUID()),
+        },
+      }),
+      [200],
+    );
+
+    const movedFrom = await accept(catalog.list({ headers, query }), [200]);
+    expect(movedFrom.body.artifacts).toEqual([]);
+    const movedTo = await accept(
+      favorites.list({
+        headers,
+        query: { projectId: destination.id },
+      }),
+      [200],
+    );
+    expect(
+      movedTo.body.favorites
+        .map(({ artifactId }) => {
+          return artifactId;
+        })
+        .sort(),
+    ).toEqual(insideIds);
+  });
+
   it("publishes a readable private video catalog and preserves its original chat on reuse", async () => {
     const owner = await catalogActor("Private video catalog owner");
     const first = await sendChatRun(owner.actor, {

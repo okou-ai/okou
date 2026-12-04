@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { command, computed, type Computed } from "ccstate";
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { iso, object, string, uuid } from "zod";
 import type {
   ArtifactFavorite,
@@ -11,11 +12,14 @@ import type {
   ArtifactCatalogCategory,
   ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifacts } from "@okouai/db/schema/artifact";
+import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { artifactFavorites } from "@okouai/db/schema/artifact-favorite";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { safeJsonParse } from "../utils";
+import { artifactProjectThreadFilter } from "./artifact-catalog.service";
 import { readFavoriteArtifact$ } from "./artifact-favorite-access.service";
 import { readArtifactChatReferences$ } from "./artifact-mention.service";
 
@@ -157,6 +161,7 @@ export const listArtifactFavorites$ = command(
           args.userId,
           args.category ?? null,
           args.keyword ?? null,
+          ...(args.projectId ? [args.projectId] : []),
         ]),
       )
       .digest("hex");
@@ -183,6 +188,35 @@ export const listArtifactFavorites$ = command(
         and(
           eq(artifactFavorites.orgId, args.orgId),
           eq(artifactFavorites.userId, args.userId),
+          args.projectId
+            ? exists(
+                new QueryBuilder()
+                  .select({ id: artifacts.id })
+                  .from(artifacts)
+                  .innerJoin(
+                    chatThreads,
+                    eq(chatThreads.id, artifacts.chatThreadId),
+                  )
+                  .where(
+                    and(
+                      eq(artifacts.id, artifactFavorites.artifactId),
+                      eq(artifacts.orgId, args.orgId),
+                      isNull(artifacts.deletedAt),
+                      args.category === "other"
+                        ? or(
+                            eq(artifacts.category, "other"),
+                            isNull(artifacts.category),
+                          )
+                        : args.category &&
+                            eq(artifacts.category, args.category),
+                      artifactProjectThreadFilter({
+                        ...args,
+                        projectId: args.projectId,
+                      }),
+                    ),
+                  ),
+              )
+            : undefined,
           cursor
             ? lt(
                 sql`(${artifactFavorites.createdAt}, ${artifactFavorites.artifactId})`,
@@ -221,7 +255,10 @@ export const listArtifactFavorites$ = command(
       : undefined;
     const favorites: ArtifactFavorite[] = [];
     for (const { row, current } of hydrated) {
-      if (!matchesFavoriteFilters(args, current)) {
+      if (
+        (args.projectId && !current) ||
+        !matchesFavoriteFilters(args, current)
+      ) {
         continue;
       }
       const chatReference = references?.get(row.artifactId);

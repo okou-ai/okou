@@ -643,6 +643,7 @@
     },
     "library": {
       "addToChat": "添加到对话",
+      "allArtifacts": "全部成果",
       "categories": {
         "all": "全部",
         "audio": "音频",
@@ -658,12 +659,15 @@
       "clearSearch": "清除搜索",
       "created": "创建时间",
       "emptyDescription": "尝试其他名称或类型。",
+      "emptyProjectTitle": "这个项目还没有成果",
+      "emptyProjectDescription": "此项目对话产出的成果会显示在这里。",
       "emptyTitle": "没有找到成果",
       "gridView": "网格视图",
       "listView": "列表视图",
       "loadMore": "加载更多",
       "name": "名称",
       "openSourceChat": "打开来源",
+      "projectFilter": "项目",
       "retry": "重试",
       "search": "搜索成果",
       "sortAscending": "升序排列",
