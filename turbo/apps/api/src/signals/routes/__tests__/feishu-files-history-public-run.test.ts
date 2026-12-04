@@ -103,30 +103,49 @@ test(
   },
 );
 
-async function richPost() {
-  const inbox = await createFeishuPublicInbox(context);
+async function richPost(options: { readonly group?: boolean } = {}) {
+  const isGroup = options.group === true;
+  const inbox = await createFeishuPublicInbox(context, "feishu", {
+    skipPersonalModel: isGroup,
+  });
   const png = Buffer.from(pngBase64, "base64");
   const uploads = captureIntegrationInputUploads(context);
   let nativeAvailable = false;
+  const resourceRequests: {
+    readonly key: string;
+    readonly type: string | null;
+  }[] = [];
   server.use(
-    http.get(`${inbox.url}/messages/:id/resources/:key`, ({ params }) => {
-      if (params.key !== "img_post_first" && !nativeAvailable) {
-        return HttpResponse.json(
-          { code: 900, msg: "Image provider unavailable" },
-          { status: 503 },
-        );
-      }
-      return new HttpResponse(new Uint8Array(png), {
-        headers: { "content-type": "image/png" },
-      });
-    }),
+    http.get(
+      `${inbox.url}/messages/:id/resources/:key`,
+      ({ params, request }) => {
+        const key = String(params.key);
+        if (key !== "img_post_first" && !nativeAvailable) {
+          return HttpResponse.json(
+            { code: 900, msg: "Image provider unavailable" },
+            { status: 503 },
+          );
+        }
+        resourceRequests.push({
+          key,
+          type: new URL(request.url).searchParams.get("type"),
+        });
+        return new HttpResponse(new Uint8Array(png), {
+          headers: { "content-type": "image/png" },
+        });
+      },
+    ),
   );
   const incoming = inbox.message("", {
     type: "post",
+    ...(isGroup ? { group: true, mention: true } : {}),
     body: {
       title: "Image comparison",
       content: [
         [
+          ...(isGroup
+            ? [{ tag: "at", user_id: "@_user_1", user_name: "Nova" }]
+            : []),
           {
             tag: "text",
             text: "Compare these images with ",
@@ -145,40 +164,53 @@ async function richPost() {
     },
   });
   const execution = await inbox.receive(incoming);
-  await incoming.deliver();
-  expect(runs.unobservedDispatches(inbox.owner.runnerGroup)).toStrictEqual([]);
+  if (!isGroup) {
+    await incoming.deliver();
+    expect(runs.unobservedDispatches(inbox.owner.runnerGroup)).toStrictEqual(
+      [],
+    );
+  }
   expect(execution.prompt).toContain("Image comparison");
   expect(execution.prompt).toContain(
     "Compare these images with [the brief](https://example.com/brief)",
   );
+  if (isGroup) {
+    expect(execution.prompt).toContain("@Nova");
+  }
   expect(execution.prompt).not.toContain("img_post_second");
   const fileId = /\[ID\]\s+([\da-f-]{36})/u.exec(execution.prompt)?.[1];
   if (!fileId) {
     throw new Error("Expected the imported Feishu image's canonical file ID");
   }
   expect(uploads).toHaveLength(1);
-  await expectIntegrationInputPreview(context, {
-    actor: inbox.admin,
-    fileId,
-    contentType: "image/png",
-    bytes: png,
-    uploads,
-    okouToken: okouTokenFromExecution(execution),
-  });
   nativeAvailable = true;
-  const fallback = await accept(
-    inbox.download(
-      execution,
-      feishuFileKey(execution.prompt),
-      incoming.messageId,
-      "image",
+  const [, fallback] = await Promise.all([
+    expectIntegrationInputPreview(context, {
+      actor: inbox.admin,
+      fileId,
+      contentType: "image/png",
+      bytes: png,
+      uploads,
+      okouToken: okouTokenFromExecution(execution),
+    }),
+    accept(
+      inbox.download(
+        execution,
+        feishuFileKey(execution.prompt),
+        incoming.messageId,
+        "image",
+      ),
+      [200],
     ),
-    [200],
-  );
+  ]);
   if (!(fallback.body instanceof Blob)) {
     throw new Error("Expected bytes for the native Feishu image");
   }
   expect(Buffer.from(await fallback.body.arrayBuffer())).toStrictEqual(png);
+  expect(resourceRequests).toContainEqual({
+    key: "img_post_second",
+    type: "image",
+  });
   const answer = "Here is the requested image comparison.";
   await inbox.finish(execution, answer);
   expect(inbox.installation.replies(incoming.messageId)).toContainEqual(
@@ -194,6 +226,14 @@ test(
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     await expect(richPost()).resolves.toBeUndefined();
+  },
+);
+
+test(
+  "feishu-files-history-003 imports one Feishu group post image, falls back the 503 image to a downloadable key, and replies in thread",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(richPost({ group: true })).resolves.toBeUndefined();
   },
 );
 
@@ -406,5 +446,107 @@ test(
       expect(href.searchParams.get("openChatId")).toBe(inbox.chatId);
     }
     await inbox.finish(execution);
+  },
+);
+
+async function importPrivateInput(
+  platform: FeishuPlatform,
+  kind: "image" | "file",
+) {
+  const inbox = await createFeishuPublicInbox(context, platform, {
+    skipPersonalModel: true,
+  });
+  const bytes =
+    kind === "image"
+      ? Buffer.from(pngBase64, "base64")
+      : Buffer.from(pdfFixture, "utf8");
+  const contentType = kind === "image" ? "image/png" : "application/pdf";
+  const rawKey =
+    kind === "image" ? `img_private_${platform}` : `file_private_${platform}`;
+  const uploads = captureIntegrationInputUploads(context);
+  const downloads: {
+    readonly key: string;
+    readonly type: string | null;
+    readonly authorization: string | null;
+  }[] = [];
+  server.use(
+    http.get(
+      `${inbox.url}/messages/:id/resources/:key`,
+      ({ params, request }) => {
+        downloads.push({
+          key: String(params.key),
+          type: new URL(request.url).searchParams.get("type"),
+          authorization: request.headers.get("authorization"),
+        });
+        return new HttpResponse(new Uint8Array(bytes), {
+          headers: {
+            "content-type": contentType,
+            ...(kind === "file"
+              ? {
+                  "content-disposition":
+                    'attachment; filename="quarterly-report.pdf"',
+                }
+              : {}),
+          },
+        });
+      },
+    ),
+  );
+  const incoming = inbox.message("", {
+    type: kind,
+    body:
+      kind === "image"
+        ? { image_key: rawKey }
+        : { file_key: rawKey, file_name: "quarterly-report.pdf" },
+  });
+  const execution = await inbox.receive(incoming);
+  expect(downloads).toStrictEqual([
+    {
+      key: rawKey,
+      type: kind,
+      authorization: "Bearer annotation-tenant-token",
+    },
+  ]);
+  expect(uploads).toHaveLength(1);
+  expect(execution.prompt).toContain("[Web file]");
+  expect(execution.prompt).not.toContain(rawKey);
+  const fileId = /\[ID\]\s+([\da-f-]{36})/u.exec(execution.prompt)?.[1];
+  if (!fileId) {
+    throw new Error("Expected the imported canonical Web file ID");
+  }
+  await expectIntegrationInputPreview(context, {
+    actor: inbox.admin,
+    fileId,
+    contentType,
+    bytes,
+    uploads,
+    okouToken: okouTokenFromExecution(execution),
+  });
+  await inbox.finish(execution);
+}
+
+test(
+  "feishu-message-delivery-004 imports a private Feishu image before dispatch and exposes its preview",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(
+      importPrivateInput("feishu", "image"),
+    ).resolves.toBeUndefined();
+  },
+);
+
+test(
+  "feishu-message-delivery-005 imports a private Feishu PDF before dispatch and exposes its preview",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(importPrivateInput("feishu", "file")).resolves.toBeUndefined();
+  },
+);
+
+test(
+  "feishu-message-delivery-012 imports a private Lark image before dispatch and exposes its preview",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    await expect(importPrivateInput("lark", "image")).resolves.toBeUndefined();
   },
 );
