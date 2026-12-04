@@ -224,21 +224,41 @@ fn run_storage_files_in_context(
         record_payload_size(None);
         invalid_binary_input(error)
     })?;
+    let reserve_for_large_mount = ordered.is_none();
+    let apply = |json, payload| {
+        run_framed_storage_batch(json, payload, runtime_dir, reserve_for_large_mount)
+    };
     if let Some(ordered) = ordered {
-        run_framed_storage_batch(json, ordered.archives, runtime_dir)?;
-        return run_framed_storage_batch(
-            ordered.decoded_manifest,
-            ordered.decoded_files,
-            runtime_dir,
-        );
+        // Reserving between batches can still incur an RCU wait after the
+        // archive workers have joined. Reserve before the first worker starts.
+        reserve_worker_fd_table();
+        apply(json, ordered.archives)?;
+        return apply(ordered.decoded_manifest, ordered.decoded_files);
     }
-    run_framed_storage_batch(json, payload, runtime_dir)
+    apply(json, payload)
+}
+
+// Linux starts with 64 fd slots on the Guest architectures. Cached directory
+// handles can fill them, and growing a shared table in openat can wait for RCU.
+const INITIAL_FD_SLOTS: usize = 64;
+
+fn reserve_worker_fd_table() {
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::event::{EventfdFlags, eventfd};
+        // A private source preserves POSIX locks on caller-owned files.
+        // Both fds can close immediately. The table retains its capacity.
+        if let Ok(fd) = eventfd(0, EventfdFlags::CLOEXEC) {
+            let _ = rustix::io::fcntl_dupfd_cloexec(fd, INITIAL_FD_SLOTS as i32);
+        }
+    }
 }
 
 fn run_framed_storage_batch(
     json: &[u8],
     payload: &[u8],
     runtime_dir: Option<&Path>,
+    reserve_for_large_mount: bool,
 ) -> Result<(), ApplyFailure> {
     use guest_contracts::storage_files::inline_archives;
     use input_telemetry::{InputPhase, measure_phase, record_payload_size};
@@ -279,6 +299,14 @@ fn run_framed_storage_batch(
         Ok::<_, std::io::Error>((manifest, files, archives))
     })();
     let (manifest, files, archives) = parsed.map_err(invalid_binary_input)?;
+    if cfg!(target_os = "linux")
+        && reserve_for_large_mount
+        && files
+            .iter()
+            .any(|group| group.files.len() >= INITIAL_FD_SLOTS)
+    {
+        reserve_worker_fd_table();
+    }
     if archives.is_none() && packed_files::is_packed(&manifest) {
         packed_files::apply(manifest, files, runtime_dir)
     } else {
