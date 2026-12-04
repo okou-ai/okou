@@ -22,9 +22,12 @@ import type { ReactNode } from "react";
  * rounded corner.
  *
  * Base UI makes the viewport focusable only while it overflows, so keyboard
- * scrolling keeps working; the ring is inset so the block's rounded clip
- * cannot hide it. Overscroll is contained only while there is something to
- * scroll, so a swipe across a block that fits still reaches the page.
+ * scrolling keeps working; the focus indicator follows Base UI's inset
+ * `outline` pattern rather than `ring-inset` (an inset box-shadow), so it
+ * paints above opaque and tinted child backgrounds (such as table headers and
+ * zebra rows) while staying inside the root's rounded clip. Overscroll is
+ * contained only while there is something to scroll, so a swipe across a block
+ * that fits still reaches the page.
  */
 export function MarkdownHorizontalScroll({
   className,
@@ -49,7 +52,7 @@ export function MarkdownHorizontalScroll({
         data-slot="scroll-area-viewport"
         className={cn(
           display,
-          "rounded-[inherit] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-has-overflow-x:overscroll-x-contain",
+          "rounded-[inherit] outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-has-overflow-x:overscroll-x-contain",
         )}
       >
         <ScrollArea.Content
