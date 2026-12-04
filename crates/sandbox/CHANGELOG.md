@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.13](https://github.com/okou-ai/okou/compare/sandbox-v0.29.12...sandbox-v0.29.13) (2026-12-04)
+
+
+### Refactoring
+
+* **sandbox:** share the final exec parked outcome check ([#54352](https://github.com/okou-ai/okou/issues/54352)) ([40599eb](https://github.com/okou-ai/okou/commit/40599ebf291d2bf3dbdbcb0cf66af26df75c2403))
+
 ## [0.29.12](https://github.com/okou-ai/okou/compare/sandbox-v0.29.11...sandbox-v0.29.12) (2026-12-04)
 
 ## [0.29.11](https://github.com/okou-ai/okou/compare/sandbox-v0.29.10...sandbox-v0.29.11) (2026-12-04)
