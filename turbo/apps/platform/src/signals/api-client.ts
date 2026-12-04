@@ -11,7 +11,7 @@ import type {
   InitClientReturn,
 } from "@okouai/api-contracts/client/types";
 import { getCapturedPreviewBypassForTarget } from "../lib/preview-bypass-cookie.ts";
-import { resolveApiBaseForTarget, resolveOAuthApiBase } from "./api-base.ts";
+import { resolveApiBaseForTarget } from "./api-base.ts";
 import {
   createAuthedContractClient,
   type AuthTokenProvider,
@@ -29,34 +29,12 @@ export type ApiClientFactory = <T extends ClientRouter>(
   options?: ApiClientOptions,
 ) => InitClientReturn<T, InitClientArgs>;
 
-declare const oauthApiBaseBrand: unique symbol;
-
-type OAuthApiBase = "oauth" & {
-  readonly [oauthApiBaseBrand]: true;
-};
-
-/**
- * Environment-aware API base reserved for OAuth and origin handoff flows.
- * Normal platform API calls should use the default API backend or `apiBase: "api"`.
- */
-export const OAUTH_API_BASE = "oauth" as OAuthApiBase;
-
 export interface ApiClientOptions {
-  readonly apiBase?: "auto" | "api" | OAuthApiBase;
+  readonly apiBase?: "api";
   /** Pin an exchange to its freshly activated session, or make it unauthenticated. */
   readonly getToken?: AuthTokenProvider;
   /** Capture request auth state before a token read and validate it afterwards. */
   readonly getTokenGuard?: () => () => void;
-}
-
-function rebaseApiPath(
-  path: string,
-  apiBase: string,
-  defaultApiBase: string,
-): string {
-  const url = new URL(path, defaultApiBase);
-  const base = apiBase.endsWith("/") ? apiBase.slice(0, -1) : apiBase;
-  return `${base}${url.pathname}${url.search}${url.hash}`;
 }
 
 function createClerkTokenProvider(
@@ -87,20 +65,17 @@ function createClerkTokenProvider(
  * ```
  */
 export const apiClient$ = computed((get) => {
-  const apiBaseUrl = resolveApiBaseForTarget("api");
-  const oauthApiBaseUrl = resolveOAuthApiBase();
   const getToken = createClerkTokenProvider(get(clerk$));
   return <T extends ClientRouter>(contract: T, options?: ApiClientOptions) => {
+    const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
     return createAuthedContractClient(contract, {
       getToken: options?.getToken ?? getToken,
       getTokenGuard: options?.getTokenGuard,
       baseUrl: apiBaseUrl,
       clientVersion: __OKOU_APP_VERSION__,
       resolvePath: (path) => {
-        if (options?.apiBase === OAUTH_API_BASE) {
-          return rebaseApiPath(path, oauthApiBaseUrl, apiBaseUrl);
-        }
-        return rebaseApiPath(path, apiBaseUrl, apiBaseUrl);
+        const url = new URL(path, apiBaseUrl);
+        return `${apiBaseUrl}${url.pathname}${url.search}${url.hash}`;
       },
       getVercelProtectionBypass: () => {
         return getCapturedPreviewBypassForTarget(apiBaseUrl) ?? undefined;
