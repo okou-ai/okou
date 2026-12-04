@@ -75,10 +75,10 @@ and list sync see [reads and local state](#reads-and-local-state).
 
 Place the first Project or chat row directly below For You when adjacent.
 In a short viewport, the inline New chat action keeps its own spacing
-when it follows For You. Leave 8dp between the last Project section and
-the first chat outside Projects. Keep each
-Project header and its indented children together. The first-load skeleton
-uses ordinary row slots until the list can identify the group boundaries.
+when it follows For You. Place the first chat outside Projects directly
+below the last Project section, with a 0dp gap in both expanded and
+collapsed states. Keep each Project header and its indented children
+together.
 
 Use the [shared ListItem](../shared/components.md#list-rows) padding, resting
 and hover shape. Override selected, pressed and focused shape with a full
@@ -335,8 +335,9 @@ position and focus.
   search baselines, tool orientation, and both New Chat placements. At a
   fixed wide single-pane width, resize across the inline threshold and
   check that the action stays aligned with the rows' logical end.
-- Verify that adjacent For You and Project rows meet. Check the 8dp gap
-  before chats outside Projects with the last Project expanded and collapsed.
+- Verify that adjacent For You and Project rows meet. Check that the first
+  chat outside Projects directly follows the last Project section with the
+  last Project expanded and collapsed.
 - Verify 1:1 tracking on a short swipe and commit on release just past 72dp.
   Hold a long swipe through 152dp and check that the row eases into a 112dp
   reveal. Drag back along the same curve and release inside 72dp to cancel.
