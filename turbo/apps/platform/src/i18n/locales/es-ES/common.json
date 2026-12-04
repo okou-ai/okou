@@ -2834,7 +2834,6 @@
       "unmuted": "Chat ya no silenciado"
     },
     "voice": {
-      "checkingLimit": "Comprobando el límite de entrada de voz",
       "cleanupFailed": "Se añadió el texto, pero no se pudo eliminar la grabación guardada.",
       "confirmRecording": "Completado",
       "createRecordingFailed": "No se pudo crear el borrador de voz.",

@@ -2780,7 +2780,6 @@
       "unmuted": "Chat unmuted"
     },
     "voice": {
-      "checkingLimit": "Checking voice input limit",
       "cleanupFailed": "Text was added, but the saved recording could not be removed.",
       "confirmRecording": "Done",
       "createRecordingFailed": "Could not create the voice draft.",

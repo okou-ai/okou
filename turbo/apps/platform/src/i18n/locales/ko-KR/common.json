@@ -2761,7 +2761,6 @@
       "unmuted": "채팅 알림을 켰습니다"
     },
     "voice": {
-      "checkingLimit": "음성 입력 제한 확인 중",
       "cleanupFailed": "텍스트가 추가되었지만 저장된 녹음을 삭제하지 못했습니다.",
       "confirmRecording": "완료",
       "createRecordingFailed": "음성 초안을 만들 수 없습니다.",

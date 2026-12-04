@@ -2761,7 +2761,6 @@
       "unmuted": "已取消靜音"
     },
     "voice": {
-      "checkingLimit": "正在檢查語音輸入額度",
       "cleanupFailed": "文字已新增，但儲存的錄音沒能刪除。",
       "confirmRecording": "完成",
       "createRecordingFailed": "無法建立語音草稿。",
