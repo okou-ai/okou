@@ -168,6 +168,7 @@ fun interface WorkspaceSessionFactory {
 class CanonicalWorkspaceSession(
     private val identity: WorkspaceIdentity,
     tokens: WorkspaceTokenProvider,
+    imageContext: () -> android.content.Context,
     private val locale: InitializePreferencesRequestLocale = initialLocale(Locale.getDefault()),
     private val timezone: String? = initialTimezone(),
     onUpdateRequired: (RequiredUpdate) -> Unit = {},
@@ -202,7 +203,7 @@ class CanonicalWorkspaceSession(
 
     override val connectors = ConnectorService(api)
     private val transfers = SignedTransferClient()
-    override val artifacts = ArtifactService(api, transfers, identity.apiOrigin)
+    override val artifacts = ArtifactService(api, transfers, identity.apiOrigin, imageContext)
     private val archiveJson = Json {
         ignoreUnknownKeys = true
         explicitNulls = true
@@ -614,6 +615,7 @@ class CanonicalWorkspaceSession(
         }
 
     override fun close() {
+        artifacts.images.close()
         try {
             api.close()
         } finally {

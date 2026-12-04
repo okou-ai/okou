@@ -27,6 +27,7 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
     val originals = CopyOnWriteArrayList<String>()
     val previewUrls = CopyOnWriteArrayList<String>()
     private val signatures = AtomicInteger()
+    @Volatile var revisedImage: String? = null
     var rotatePreviewUrls = false
     var missingThumbnail = false
     @Volatile var readyReferenceDenied = false
@@ -62,10 +63,12 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
                     else {
                         val file = if (name == readyReference) filename else "staging-baseline.png"
                         val signature =
-                            if (rotatePreviewUrls) "?signature=${signatures.incrementAndGet()}"
+                            if (rotatePreviewUrls)
+                                "?X-Amz-Signature=${signatures.incrementAndGet()}"
                             else ""
-                        val original = api.server.url("/inline-original/$name$signature")
-                        val thumbnail = api.server.url("/inline-thumbnail/$name$signature")
+                        val objectName = if (name == readyReference) revisedImage ?: name else name
+                        val original = api.server.url("/inline-original/$objectName$signature")
+                        val thumbnail = api.server.url("/inline-thumbnail/$objectName$signature")
                         if (name == readyReference) previewUrls.add(thumbnail.toString())
                         val poster =
                             if (missingThumbnail) "" else ""","previewImageUrl":"$thumbnail""""

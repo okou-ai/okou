@@ -50,13 +50,13 @@ internal class ChatThumbnailStore(
                 val file = entry(request)
                 val thumbnail =
                     DataInputStream(BufferedInputStream(file.openRead())).use { input ->
-                        val fileId = input.readUTF()
+                        val version = input.readUTF()
                         val filename = input.readUTF()
                         val bitmap = BitmapFactory.decodeStream(input)
-                        if (fileId.isBlank() || bitmap == null) null
+                        if (version.isBlank() || bitmap == null) null
                         else
                             CachedInlineThumbnail(
-                                InlineImageGrant(request.source, filename, fileId),
+                                InlineImageGrant(request.source, filename, version),
                                 bitmap,
                             )
                     }
@@ -67,14 +67,14 @@ internal class ChatThumbnailStore(
             }
 
         suspend fun save(request: InlineImageRequest, grant: InlineImageGrant, bitmap: Bitmap) {
-            val fileId = grant.fileId ?: return
+            val version = grant.version ?: return
             disk(Unit) {
                 checkCurrent()
                 val file = entry(request)
                 val stream = file.startWrite()
                 try {
                     val output = DataOutputStream(BufferedOutputStream(stream))
-                    output.writeUTF(fileId)
+                    output.writeUTF(version)
                     output.writeUTF(grant.filename)
                     if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
                         throw IOException("Could not encode chat thumbnail")

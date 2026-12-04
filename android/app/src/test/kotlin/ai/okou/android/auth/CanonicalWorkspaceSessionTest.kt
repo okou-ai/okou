@@ -6,6 +6,7 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.InitializePreferencesRequestLocale
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequestLocale
+import ai.okou.android.testImageContext
 import java.util.Locale
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -26,6 +27,7 @@ class CanonicalWorkspaceSessionTest {
         CanonicalWorkspaceSession(
             WorkspaceIdentity(server.url("/").toString(), "user-a", "session-a", "org-a"),
             WorkspaceTokenProvider { "token" },
+            ::testImageContext,
             InitializePreferencesRequestLocale.ZH_HANT,
             timezone,
         )

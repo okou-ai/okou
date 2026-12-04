@@ -1,0 +1,163 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.testImageContext
+import coil3.imageLoader
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ArtifactImageFilesTest {
+    @Test
+    fun signaturesRotateIndependentlyOfContentAndTransformParameters() {
+        val first =
+            "https://storage.test/file?versionId=one&width=120&X-Amz-Date=first&X-Amz-Signature=first"
+                .toHttpUrl()
+        val renewed =
+            first
+                .newBuilder()
+                .setQueryParameter("X-Amz-Signature", "renewed")
+                .setQueryParameter("X-Amz-Date", "later")
+                .build()
+        val version = imageVersion("file", first)
+        assertEquals(version, imageVersion("file", renewed))
+        assertNotEquals(
+            version,
+            imageVersion(
+                "file",
+                renewed.newBuilder().setQueryParameter("versionId", "two").build(),
+            ),
+        )
+        assertNotEquals(
+            version,
+            imageVersion("file", renewed.newBuilder().setQueryParameter("width", "480").build()),
+        )
+        assertNotEquals(version, imageVersion("other-file", first))
+    }
+
+    @Test
+    fun aCancelledLastReaderAndAnotherWorkspaceBothRequireAFreshTransfer() = runBlocking {
+        MockWebServer().use { server ->
+            val url = server.url("/image")
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            server.enqueue(MockResponse().setBody("first workspace"))
+            server.enqueue(MockResponse().setBody("second workspace"))
+            SignedTransferClient().use { transfers ->
+                ArtifactImageFiles(::testImageContext, transfers).use { files ->
+                    val abandoned =
+                        async(start = CoroutineStart.UNDISPATCHED) {
+                            files.withFile(url, "v1") { fail("Cancelled file published") }
+                        }
+                    assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                    abandoned.cancelAndJoin()
+                    assertEquals(
+                        "first workspace",
+                        files.withFile(url, "v1") { it.file.readText() },
+                    )
+                    ArtifactImageFiles(::testImageContext, transfers).use { other ->
+                        assertNull(other.withFile(url, "v1", cachedOnly = true) { it.file })
+                        assertEquals(
+                            "second workspace",
+                            other.withFile(url, "v1") { it.file.readText() },
+                        )
+                    }
+                    assertEquals(
+                        "first workspace",
+                        files.withFile(url, "v1", cachedOnly = true) { it.file.readText() },
+                    )
+                }
+                assertEquals(3, server.requestCount)
+            }
+        }
+    }
+
+    @Test
+    fun concurrentConsumersShareTheTransferWhenOneLeaves() = runBlocking {
+        MockWebServer().use { server ->
+            val release = CountDownLatch(1)
+            server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        check(release.await(10, TimeUnit.SECONDS))
+                        return MockResponse().setBody("original")
+                    }
+                }
+            SignedTransferClient().use { transfers ->
+                ArtifactImageFiles(::testImageContext, transfers).use { files ->
+                    val url = server.url("/image")
+                    try {
+                        val first =
+                            async(start = CoroutineStart.UNDISPATCHED) {
+                                files.withFile(url, "v1") { it.file.readText() }
+                            }
+                        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                        val second =
+                            async(start = CoroutineStart.UNDISPATCHED) {
+                                files.withFile(url, "v1") { it.file.readText() }
+                            }
+                        first.cancelAndJoin()
+                        release.countDown()
+                        assertEquals("original", second.await())
+                        assertEquals(1, server.requestCount)
+                    } finally {
+                        release.countDown()
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun partialTransfersAreDiscardedAndEvictedOrRevokedFilesAreReadAgain() = runBlocking {
+        MockWebServer().use { server ->
+            val url = server.url("/image")
+            server.enqueue(
+                MockResponse()
+                    .setBody("incomplete")
+                    .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+            )
+            for (body in listOf("complete", "after eviction", "after denial")) server.enqueue(
+                MockResponse().setBody(body),
+            )
+            SignedTransferClient().use { transfers ->
+                ArtifactImageFiles(::testImageContext, transfers).use { files ->
+                    try {
+                        files.withFile(url, "v1") { fail("Partial file published") }
+                        fail("Interrupted transfer succeeded")
+                    } catch (_: IOException) {}
+                    assertNull(files.withFile(url, "v1", cachedOnly = true) { it.file })
+                    assertEquals("complete", files.withFile(url, "v1") { it.file.readText() })
+                    files.withFile(url, "v1", cachedOnly = true) {
+                        assertTrue(
+                            checkNotNull(testImageContext().imageLoader.diskCache)
+                                .remove(it.cacheKey),
+                        )
+                        assertEquals("complete", it.file.readText())
+                    }
+                    assertEquals("after eviction", files.withFile(url, "v1") { it.file.readText() })
+                    files.invalidate("v1")
+                    assertNull(files.withFile(url, "v1", cachedOnly = true) { it.file })
+                    assertEquals("after denial", files.withFile(url, "v1") { it.file.readText() })
+                    assertEquals(4, server.requestCount)
+                }
+            }
+        }
+    }
+}

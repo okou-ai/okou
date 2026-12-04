@@ -25,7 +25,16 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.height
+import coil3.EventListener
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import coil3.decode.Decoder
+import coil3.request.ImageRequest
+import coil3.request.Options
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -48,6 +57,108 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h850dp", application = ChatListApplication::class)
 internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
+    @OptIn(DelicateCoilApi::class)
+    @Test
+    fun listSwipeReturnAndForegroundShareTheOriginalAndFittedDecode() {
+        val fittedDecodes = CopyOnWriteArrayList<String>()
+        val loader = SingletonImageLoader.get(app)
+        SingletonImageLoader.setUnsafe(
+            loader
+                .newBuilder()
+                .eventListener(
+                    object : EventListener() {
+                        override fun decodeStart(
+                            request: ImageRequest,
+                            decoder: Decoder,
+                            options: Options,
+                        ) {
+                            if (request.data is File && "viewport" in request.memoryCacheKeyExtras)
+                                request.memoryCacheKey?.let(fittedDecodes::add)
+                        }
+                    },
+                )
+                .build(),
+        )
+        try {
+            val fixture =
+                ArtifactApiFixture(
+                    app.fixture,
+                    imageDownloadAllowed = true,
+                    includeGalleryImages = true,
+                    extraGalleryImages = 2,
+                )
+            fixture.imageThumbnailUrl = null
+            val grants = AtomicInteger()
+            val transfers = AtomicInteger()
+            fixture.imageGrantUrl = { "$it?X-Amz-Signature=${grants.incrementAndGet()}" }
+            val response = fixture.imageResponse
+            fixture.imageResponse = {
+                transfers.incrementAndGet()
+                response()
+            }
+            fixture.install()
+            app.responseGate.countDown()
+            awaitText(fixture.sourceTitle)
+            compose.onNodeWithContentDescription("Artifacts").performClick()
+            compose.waitUntil(8_000) {
+                compose.runOnIdle { artifactModel.state.value.page != null }
+            }
+            fixture.imageThumbnailUrl = "/artifacts/thumbnail1.png"
+            compose.onNodeWithText("Images").performClick()
+            awaitText(fixture.image.title)
+            compose.waitUntil(8_000) {
+                compose.runOnIdle {
+                    val item =
+                        artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
+                    item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) } != null
+                }
+            }
+            assertEquals(1, transfers.get())
+            compose.onNodeWithText(fixture.image.title).performClick()
+            fun settled(item: ArtifactApiFixture.Item): String {
+                awaitImage(item.title)
+                compose.waitUntil(8_000) {
+                    compose.runOnIdle {
+                        val preview = artifactModel.state.value.preview
+                        preview?.id == item.id &&
+                            (preview.content as? ArtifactContent.OriginalImage)?.fallback != null
+                    }
+                }
+                return (artifactModel.state.value.preview!!.content
+                        as ArtifactContent.OriginalImage)
+                    .source
+                    .cacheKey
+            }
+            val original = settled(fixture.image)
+            val pager = compose.onNodeWithTag("image_viewer_pager")
+            val route = listOf(fixture.image) + fixture.galleryImages.drop(1)
+            for (item in route.drop(1)) {
+                pager.performTouchInput { swipeLeft() }
+                settled(item)
+            }
+            for (item in route.dropLast(1).asReversed()) {
+                pager.performTouchInput { swipeRight() }
+                settled(item)
+            }
+            val previousGrant = grants.get()
+            resumeArtifactRoute()
+            compose.waitUntil(8_000) {
+                compose.runOnIdle {
+                    (artifactModel.state.value.preview
+                        ?.access
+                        ?.url
+                        ?.queryParameter("X-Amz-Signature")
+                        ?.toInt() ?: 0) > previousGrant
+                }
+            }
+            assertEquals(original, settled(fixture.image))
+            assertEquals(1, transfers.get())
+            assertEquals(1, fittedDecodes.count { it == original })
+        } finally {
+            SingletonImageLoader.setUnsafe(loader)
+        }
+    }
+
     @Test
     fun returningBeyondTheAdjacentRangeReusesTheDecodedImageAndOriginal() =
         verifyReturningToImage(replaced = false)
@@ -98,7 +209,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         awaitImage(opening.title)
         val model = artifactModel
         val original = compose.runOnIdle {
-            (model.state.value.preview?.content as ArtifactContent.EncodedImage).bytes
+            (model.state.value.preview?.content as ArtifactContent.OriginalImage).source.cacheKey
         }
 
         pageRight()
@@ -121,7 +232,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                     grant != null &&
                         grant > lastGrant &&
                         (prepared.content is ArtifactContent.PreparedImage ||
-                            prepared.content is ArtifactContent.EncodedImage)
+                            prepared.content is ArtifactContent.OriginalImage)
                 }
             }
         } catch (error: ComposeTimeoutException) {
@@ -143,12 +254,12 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(1, originalReads.get())
         pager.performKeyInput { pressKey(Key.DirectionLeft) }
         awaitImage(opening.title)
-        val returned = model.state.value.preview?.content as ArtifactContent.EncodedImage
+        val returned = model.state.value.preview?.content as ArtifactContent.OriginalImage
         if (replaced) {
-            assertTrue(original !== returned.bytes)
+            assertTrue(original != returned.source.cacheKey)
             assertEquals(2, originalReads.get())
         } else {
-            assertSame(original, returned.bytes)
+            assertEquals(original, returned.source.cacheKey)
             assertEquals(1, originalReads.get())
         }
     }

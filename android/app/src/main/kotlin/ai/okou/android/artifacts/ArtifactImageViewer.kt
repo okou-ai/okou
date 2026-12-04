@@ -51,6 +51,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -80,9 +81,7 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.BitmapImage
 import coil3.compose.AsyncImagePainter
-import coil3.compose.ConstraintsSizeResolver
 import coil3.compose.rememberAsyncImagePainter
-import coil3.compose.rememberConstraintsSizeResolver
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.github.panpf.zoomimage.ZoomImage
@@ -91,10 +90,8 @@ import com.github.panpf.zoomimage.compose.rememberZoomState
 import com.github.panpf.zoomimage.compose.zoom.ZoomableState
 import com.github.panpf.zoomimage.compose.zoom.keyZoom
 import com.github.panpf.zoomimage.subsampling.ImageSource
-import com.github.panpf.zoomimage.subsampling.fromByteArray
 import com.github.panpf.zoomimage.subsampling.fromFile
 import com.github.panpf.zoomimage.zoom.GestureType
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.text.NumberFormat
@@ -271,7 +268,7 @@ internal fun ImageViewerPage(
     sharing: Boolean = false,
     startupLoading: Boolean? = null,
 ) {
-    val imageSize = rememberConstraintsSizeResolver()
+    var imageSize by remember { mutableStateOf(IntSize.Zero) }
     val adjacent = zoom == null
     // Keep a return target reserved on mount, and check for focus changes during the image read.
     val focusOnEntry: (() -> Boolean)? =
@@ -279,12 +276,24 @@ internal fun ImageViewerPage(
     val showEarlySkeleton = remember { adjacent }
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable
-    val source = (preview?.content as? ArtifactContent.EncodedImage).takeUnless { unavailable }
+    val source = (preview?.content as? ArtifactContent.OriginalImage).takeUnless { unavailable }
     val bitmap = preview?.content?.previewBitmap
     val useOpeningThumbnail = preview == null || model?.canUseOpeningThumbnail(preview.id) != false
-    val data = (source?.bytes ?: localFile).takeUnless { unavailable || originalUnavailable }
-    val decoded = data?.let { rememberDecodedViewerImage(it, imageSize) }
+    val sourceFile = source?.source
+    DisposableEffect(sourceFile) {
+        val pin = sourceFile?.pin?.invoke()
+        onDispose { pin?.close() }
+    }
+    val data = (sourceFile?.file ?: localFile).takeUnless { unavailable || originalUnavailable }
+    val decoded =
+        data
+            ?.takeIf { imageSize.width > 0 && imageSize.height > 0 }
+            ?.let {
+                rememberDecodedViewerImage(it, imageSize, sourceFile?.cacheKey)
+            }
     val original = decoded as? AsyncImagePainter.State.Success
+    if (decoded is AsyncImagePainter.State.Error && sourceFile != null && preview != null)
+        LaunchedEffect(sourceFile) { model?.discardUnreadableImage(preview.id, sourceFile) }
     val independentThumbnail =
         preview?.info?.independentThumbnailUrl(preview.access?.url?.toString())
     val thumbnailUrl =
@@ -294,46 +303,50 @@ internal fun ImageViewerPage(
                 original == null &&
                 !adjacent &&
                 !unavailable &&
-                !originalUnavailable &&
-                useOpeningThumbnail
+                !originalUnavailable
         ) {
-            independentThumbnail ?: preview?.info?.thumbnailUrl?.takeIf { preview.access != null }
+            independentThumbnail
+                ?: preview?.info?.thumbnailUrl?.takeIf {
+                    useOpeningThumbnail && preview.access != null
+                }
         } else null
     val readThumbnail =
         thumbnailUrl
             ?.takeIf { model != null }
             ?.let { url ->
-                key(model, url) {
+                key(
+                    model,
+                    url,
+                    model?.thumbnailRevision,
+                    preview?.access?.version,
+                    preview?.info?.item?.catalogImageIdentity,
+                ) {
                     val cacheOnly = independentThumbnail == null
                     val result by
                         produceState<Bitmap?>(null, cacheOnly) {
-                            value = model?.thumbnail(url, cacheOnly)
+                            value = model?.thumbnail(url, cacheOnly, preview?.info?.item)
                         }
                     result
                 }
             }
     val fallback =
-        (bitmap
-                ?: (thumbnail ?: readThumbnail).takeIf {
-                    !originalUnavailable && useOpeningThumbnail
-                })
-            .takeUnless { unavailable }
+        (bitmap ?: thumbnail.takeIf { useOpeningThumbnail } ?: readThumbnail).takeUnless {
+            unavailable || originalUnavailable && bitmap == null
+        }
     val fallbackPainter = remember(fallback) { fallback?.let { BitmapPainter(it.asImageBitmap()) } }
     val image = original?.painter ?: fallbackPainter
-    val tileSource =
-        remember(data) {
-            when (data) {
-                is ByteArray -> ImageSource.fromByteArray(data)
-                is File -> ImageSource.fromFile(data)
-                else -> null
-            }
-        }
+    val tileSource = remember(data) { data?.let { ImageSource.fromFile(it) } }
     if (zoom != null)
         LaunchedEffect(zoom, data, original) {
             zoom.setSubsamplingImage(tileSource.takeIf { original != null })
             val decodedBitmap = (original?.result?.image as? BitmapImage)?.bitmap
             if (preview != null && source != null && decodedBitmap != null)
-                model?.retainDecodedImage(preview.id, source, decodedBitmap)
+                model?.retainDecodedImage(
+                    preview.id,
+                    source,
+                    decodedBitmap,
+                    original.result.memoryCacheKey,
+                )
         }
     val problem =
         when {
@@ -395,7 +408,7 @@ internal fun ImageViewerPage(
         modifier = modifier.then(emptyPageFocus),
     ) {
         val viewport = IntSize(constraints.maxWidth, constraints.maxHeight)
-        Box(Modifier.fillMaxSize().then(imageSize)) {
+        Box(Modifier.fillMaxSize().onSizeChanged { imageSize = it }) {
             if (image != null && zoom != null && viewer != null) {
                 ZoomableArtifactImage(
                     image,
@@ -420,22 +433,17 @@ private fun FittedViewerImage(image: Painter, modifier: Modifier) {
     Image(image, null, modifier, contentScale = ContentScale.Fit)
 }
 
-private suspend fun viewerImageRatio(data: Any): Float? =
+private suspend fun viewerImageRatio(data: File): Float? =
     withContext(Dispatchers.IO) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         val orientation =
             try {
-                when (data) {
-                    is ByteArray -> {
-                        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
-                        ExifInterface(ByteArrayInputStream(data))
-                    }
-                    is File -> {
-                        BitmapFactory.decodeFile(data.path, bounds)
-                        ExifInterface(data.path)
-                    }
-                    else -> null
-                }?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                BitmapFactory.decodeFile(data.path, bounds)
+                ExifInterface(data.path)
+                    .getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL,
+                    )
             } catch (_: IOException) {
                 null
             }
@@ -601,16 +609,23 @@ private fun ImageViewerButton(
 
 @Composable
 private fun rememberDecodedViewerImage(
-    data: Any,
-    size: ConstraintsSizeResolver,
+    data: File,
+    size: IntSize,
+    cacheKey: String?,
 ): AsyncImagePainter.State? {
     val context = LocalContext.current
     val request =
-        remember(context, data, size) {
+        remember(context, data, size, cacheKey) {
             ImageRequest.Builder(context)
                 .data(data)
-                .size(size)
-                .memoryCachePolicy(CachePolicy.DISABLED)
+                .size(size.width, size.height)
+                .apply {
+                    if (cacheKey == null) memoryCachePolicy(CachePolicy.DISABLED)
+                    else {
+                        memoryCacheKey(cacheKey)
+                        memoryCacheKeyExtra("viewport", "${size.width}x${size.height}")
+                    }
+                }
                 .diskCachePolicy(CachePolicy.DISABLED)
                 .build()
         }

@@ -306,7 +306,7 @@ internal fun ArtifactCatalogList(
                                     showDay = day == ArtifactDay.Search,
                                 ),
                             selected = item.id == selectedId,
-                            thumbnail = { model?.thumbnail(it) },
+                            model = model,
                             modifier = focusModifier,
                         ) {
                             val visit =
@@ -435,7 +435,7 @@ private fun ArtifactRow(
     item: ArtifactItem,
     date: String,
     selected: Boolean,
-    thumbnail: suspend (String) -> android.graphics.Bitmap?,
+    model: ArtifactCatalogModel?,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
@@ -444,7 +444,7 @@ private fun ArtifactRow(
         selected = selected,
         onClick = onClick,
         modifier = modifier.focusProperties { canFocus = true }.testTag("artifact_row"),
-        leading = { ArtifactThumbnail(item, thumbnail) },
+        leading = { ArtifactThumbnail(item, model) },
     ) {
         Text(stringResource(R.string.artifact_metadata, stringResource(item.kind.label()), date))
     }
@@ -453,13 +453,15 @@ private fun ArtifactRow(
 @Composable
 private fun ArtifactThumbnail(
     item: ArtifactItem,
-    thumbnail: suspend (String) -> android.graphics.Bitmap?,
+    model: ArtifactCatalogModel?,
 ) {
     val image =
         item.thumbnail?.let { url ->
-            key(url) {
+            key(model, url, item.catalogImageIdentity, model?.thumbnailRevision) {
                 val bitmap by
-                    produceState<android.graphics.Bitmap?>(null) { value = thumbnail(url) }
+                    produceState(model?.cachedThumbnail(url, item)) {
+                        value = model?.thumbnail(url, item = item)
+                    }
                 bitmap
             }
         }

@@ -872,6 +872,7 @@ class SessionModel(
             ArtifactCatalogModel(
                 owner.artifacts,
                 onCatalogDenied = chatArtifacts::evictDeniedCatalogs,
+                sharedInlineImages = chatArtifacts.inlineImages,
             ) {
                 workspaceFailure(ticket, snapshot, it)
             }

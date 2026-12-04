@@ -23,7 +23,7 @@ internal data class InlineImageRequest(val threadId: String, val source: String,
 internal data class InlineImageGrant(
     val previewId: String,
     val filename: String,
-    val fileId: String? = null,
+    val version: String? = null,
 )
 
 internal enum class InlineImageStatus {
@@ -130,9 +130,9 @@ internal class InlineArtifactImages(
                             ->
                             job?.ensureActive()
                             grant = authorized
-                            if (authorized.fileId != null)
+                            if (authorized.version != null)
                                 applyGrant(request.source, authorized, reading = request)
-                            if (cached == null || cached.grant.fileId != authorized.fileId)
+                            if (cached == null || cached.grant.version != authorized.version)
                                 put(
                                     request,
                                     InlineImageState(InlineImageStatus.Loading, authorized),
@@ -152,7 +152,7 @@ internal class InlineArtifactImages(
                     val confirmed = grant
                     if (
                         bitmap != null &&
-                            confirmed?.fileId != null &&
+                            confirmed?.version != null &&
                             (cached == null ||
                                 cached.bitmap !== bitmap ||
                                 cached.grant != confirmed)
@@ -196,16 +196,25 @@ internal class InlineArtifactImages(
         disk?.removeSource(source)
         accessChecks.remove(source)?.cancel()
         val current = entries.value
-        val matching = current.keys.filter { it.source == source }
+        val matching = (current.keys + visibleCounts.keys).filter { it.source == source }
+        matching
+            .mapNotNull { current[it]?.grant?.version?.substringBefore('/') }
+            .distinct()
+            .forEach(service.images::invalidate)
         if (matching.isEmpty()) return
         for (request in matching) reads.remove(request)?.cancel()
         val unavailable = InlineImageState(InlineImageStatus.Unavailable)
         entries.value = current + matching.associateWith { unavailable }
     }
 
-    fun invalidate(threadIds: Set<String>? = null) {
+    fun invalidate(threadIds: Set<String>? = null, accessLost: Boolean = false) {
         disk?.removeThreads(threadIds)
         val removed = entries.value.keys.filter { threadIds == null || it.threadId in threadIds }
+        if (accessLost)
+            removed
+                .mapNotNull { entries.value[it]?.grant?.version?.substringBefore('/') }
+                .distinct()
+                .forEach(service.images::invalidate)
         if (removed.isEmpty()) return
         remove(removed)
     }
@@ -213,7 +222,7 @@ internal class InlineArtifactImages(
     fun revalidate() {
         for ((request, state) in entries.value) {
             // The original can be accessible even when its thumbnail is missing.
-            if (state.grant?.fileId != null) accessChecks.putIfAbsent(request.source, null)
+            if (state.grant?.version != null) accessChecks.putIfAbsent(request.source, null)
         }
         for (request in visibleCounts.keys.toList()) revalidateVisible(request)
     }
@@ -221,7 +230,7 @@ internal class InlineArtifactImages(
     private fun revalidateVisible(request: InlineImageRequest) {
         val source = request.source
         if (source !in accessChecks || accessChecks[source] != null) return
-        if (entries.value[request]?.grant?.fileId == null) return
+        if (entries.value[request]?.grant?.version == null) return
         val check =
             scope.launch(start = CoroutineStart.LAZY) {
                 val job = currentCoroutineContext()[Job]
@@ -250,7 +259,18 @@ internal class InlineArtifactImages(
     ) {
         val current = entries.value
         val matching = current.filterKeys { it.source == source }
-        if (matching.values.any { it.grant != null && it.grant.fileId != grant.fileId }) {
+        val replaced =
+            matching.values
+                .mapNotNull { it.grant?.version }
+                .filter { it != grant.version }
+                .distinct()
+        if (replaced.isNotEmpty()) {
+            for (old in replaced) {
+                val original = old.substringBefore('/')
+                service.images.invalidate(
+                    if (original == grant.version?.substringBefore('/')) old else original,
+                )
+            }
             disk?.removeSource(source)
             remove(matching.keys.filter { it != reading })
             return
@@ -260,6 +280,13 @@ internal class InlineArtifactImages(
                 matching
                     .filterValues { it.grant != null }
                     .mapValues { it.value.copy(grant = grant) }
+    }
+
+    fun forgetVersion(version: String) {
+        val removed =
+            entries.value.filterValues { it.grant?.version?.substringBefore('/') == version }.keys
+        removed.map { it.source }.distinct().forEach { disk?.removeSource(it) }
+        if (removed.isNotEmpty()) remove(removed)
     }
 
     private fun remove(requests: Collection<InlineImageRequest>) {
@@ -273,7 +300,7 @@ internal class InlineArtifactImages(
         if (accessChecks.isEmpty()) return
         val grantedSources =
             images
-                .filterValues { it.grant?.fileId != null }
+                .filterValues { it.grant?.version != null }
                 .keys
                 .mapTo(mutableSetOf()) { it.source }
         for (source in accessChecks.keys - grantedSources) accessChecks.remove(source)?.cancel()

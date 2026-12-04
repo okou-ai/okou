@@ -100,6 +100,7 @@ open class OkouApplication : Application() {
         CanonicalWorkspaceSession(
             identity,
             tokens,
+            imageContext = { this },
             // Locale.getDefault() may be the previous member's app language, not the device
             // language.
             locale = initialLocale(checkNotNull(LocaleManagerCompat.getSystemLocales(this)[0])),

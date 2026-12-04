@@ -68,7 +68,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
                 preview?.item?.title == fixture.first &&
                     preview.access != null &&
                     preview.problem == null &&
-                    (preview.content is ArtifactContent.EncodedImage ||
+                    (preview.content is ArtifactContent.OriginalImage ||
                         preview.content is ArtifactContent.Image)
             }
         } catch (failure: Exception) {

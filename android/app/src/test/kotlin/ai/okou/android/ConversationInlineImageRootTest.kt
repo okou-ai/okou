@@ -329,6 +329,28 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
     }
 
     @Test
+    fun aNewDeliveryVersionReplacesTheInlineThumbnailWithTheSameFileId() {
+        val fixture = InlineImageFixture(app.fixture)
+        val source = "/artifacts/${fixture.readyReference}"
+        fixture.install(latest = "![]($source)", earlier = false)
+        openConversation()
+        val images = ready.chatArtifacts.inlineImages
+        compose.waitUntil(8_000) {
+            compose.runOnIdle { images.thumbnail(CHAT_PERSONAL, source) != null }
+        }
+        val first = images.thumbnail(CHAT_PERSONAL, source)
+        fixture.revisedImage = "edited.png"
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) {
+            compose.runOnIdle {
+                images.thumbnail(CHAT_PERSONAL, source)?.let { it !== first } == true
+            }
+        }
+        assertEquals(listOf(fixture.readyReference, "edited.png"), fixture.thumbnails.toList())
+        assertTrue(fixture.originals.isEmpty())
+    }
+
+    @Test
     fun rechecksOriginalAccessOnForegroundWhenTheThumbnailIsMissing() {
         val fixture = InlineImageFixture(app.fixture)
         fixture.missingThumbnail = true
