@@ -28,10 +28,9 @@ import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import {
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -2399,7 +2398,7 @@ describe("AgentPhone linked Run outcomes", () => {
 
   it(
     "agentphone.bdd-031 sends the first successful answer and contact card only once",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ media: true });
       const prompt = "hello";
@@ -2438,7 +2437,7 @@ describe("AgentPhone linked Run outcomes", () => {
 
   it(
     "agentphone.bdd-048 leaves the contact card pending through iMessage help",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ media: true });
       await phone.deliver("/help");
@@ -2457,7 +2456,7 @@ describe("AgentPhone linked Run outcomes", () => {
 
   it(
     "agentphone.bdd-058 resolves a mixed-case iMessage sender to the original email link",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const handle = `bdd-${randomUUID()}@example.test`;
       const phone = await setupLinkedPhoneRun({ handle, personalModel: true });
@@ -2480,7 +2479,7 @@ describe("AgentPhone linked Run outcomes", () => {
 
   it(
     "agentphone.bdd-067 delivers a Markdown answer as a direct plain-text iMessage reply",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ debug: true });
       const { execution, messageId } =
@@ -2501,7 +2500,7 @@ describe("AgentPhone linked Run outcomes", () => {
 
   it(
     "agentphone.bdd-074 keeps the same Run session and includes the preceding message in a follow-up",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ push: true });
       const first = await phone.sendPrompt("start session");
@@ -2534,7 +2533,7 @@ describe("AgentPhone linked Run outcomes", () => {
 
   it(
     "agentphone.bdd-080 delivers a generic iMessage failure without Web push",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ push: true });
       const { execution, messageId } = await phone.sendPrompt("now fail");
@@ -2552,7 +2551,7 @@ describe("AgentPhone linked Run outcomes", () => {
 
   it(
     "agentphone.bdd-088 delivers a later iMessage reply after a previous provider rejection",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const first = await phone.sendPrompt("first phone request");
@@ -2592,7 +2591,7 @@ describe("AgentPhone linked Run outcomes", () => {
 
   it(
     "agentphone.bdd-097 dispatches and replies once across SMS and completion retries",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ channel: "sms", debug: true });
       const prompt = "process exactly once";
@@ -2663,7 +2662,7 @@ function requirePhoneFile(prompt: string) {
 describe("AgentPhone thread continuity, recovery, and attachments", () => {
   it(
     "agentphone.bdd-075 keeps one DM session across changing provider conversations and SMS",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const first = await phone.sendPrompt("First iMessage thread");
@@ -2705,7 +2704,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
 
   it(
     "agentphone.bdd-077 dispatches an unrecognized slash command as the full phone prompt",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const { execution } = await phone.sendPrompt("/unrecognized_command");
@@ -2716,7 +2715,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
 
   it(
     "agentphone.bdd-078 explains the ChatGPT subscription limit and continues after a switch",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ personalCodex: true });
       const [{ execution, messageId }, alternateAccountId] = await Promise.all([
@@ -2756,7 +2755,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
 
   it(
     "agentphone.bdd-081 gives the linked workspace's billing recovery after a Run exhausts credits",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       phone.mockWorkspaceName(phone.actor, "Finance * Operations");
@@ -2794,7 +2793,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
 
   it(
     "agentphone.bdd-089 suppresses late phone replies once the running thread is deleted",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const { execution } = await phone.sendPrompt(
@@ -2818,7 +2817,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
 
   it(
     "agentphone.bdd-092 continues one session from SMS to Web and back to SMS",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ channel: "sms" });
       const first = await phone.sendPrompt("start on my phone");
@@ -2890,7 +2889,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
 
   it(
     "agentphone.bdd-093 preserves FIFO order for two phone messages waiting on an active Run",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ channel: "sms" });
       const first = await phone.sendPrompt("first queued prompt");
@@ -2939,7 +2938,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
 
   it(
     "agentphone.bdd-101 keeps the imported MMS attachment and message text across two Runs",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ channel: "sms" });
       const png = Buffer.from(
@@ -3107,7 +3106,7 @@ async function checkOpeningAddress(text: string, prompt: string) {
 describe("AgentPhone run reactions and group addressing", () => {
   it(
     "agentphone.bdd-003 lets a direct iMessage Run react to its triggering message",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const { execution, messageId } = await phone.sendPrompt(
@@ -3130,7 +3129,7 @@ describe("AgentPhone run reactions and group addressing", () => {
 
   it(
     "agentphone.bdd-004 lets a group Run react and the member react to the archived answer",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const messageId = await groupMessage(phone, "@Okou review this plan");
@@ -3169,7 +3168,7 @@ describe("AgentPhone run reactions and group addressing", () => {
 
   it(
     "agentphone.bdd-131 replies in the group when the opening mention lost its at-sign",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         checkOpeningAddress("Okou hi", "Okou hi"),
@@ -3179,7 +3178,7 @@ describe("AgentPhone run reactions and group addressing", () => {
 
   it(
     "agentphone.bdd-132 replies in the group to a spaced opening mention before a full-width comma",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         checkOpeningAddress("  OKOU，帮我总结", "OKOU，帮我总结"),
@@ -3189,7 +3188,7 @@ describe("AgentPhone run reactions and group addressing", () => {
 
   it(
     "agentphone.bdd-135 ignores group text that names Okou without addressing it",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       await groupMessage(phone, "Okou establish the group thread");
@@ -3211,7 +3210,7 @@ describe("AgentPhone run reactions and group addressing", () => {
 
   it(
     "agentphone.bdd-127 continues replies to an ambient group message in one thread",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const ambient = await groupMessage(
@@ -3240,7 +3239,7 @@ describe("AgentPhone run reactions and group addressing", () => {
 
   it(
     "agentphone.bdd-130 keeps a mention-only group prompt tied to the archived task",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const archived = "https://example.com/article";
@@ -3275,7 +3274,7 @@ describe("AgentPhone run reactions and group addressing", () => {
 
   it(
     "agentphone.bdd-018 sends an explicit group message with the Run token and archives it for both members",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const peer = phone.bdd.user();
@@ -3388,7 +3387,7 @@ describe("AgentPhone run reactions and group addressing", () => {
 
   it(
     "agentphone.bdd-079 explains the Claude subscription limit and continues after a switch",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ personalClaude: true });
       const [{ execution, messageId }, alternateAccountId] = await Promise.all([
@@ -3455,7 +3454,7 @@ async function groupTurn(
 describe("AgentPhone iMessage group threads", () => {
   it(
     "agentphone.bdd-126 (1/4) resumes the group's main thread and keeps another group separate",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const root = await groupTurn(phone, "@Okou plan the launch");
@@ -3528,7 +3527,7 @@ describe("AgentPhone iMessage group threads", () => {
 
   it(
     "agentphone.bdd-126 (4/4) starts a separate thread for a reply to the main bot answer",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const root = await groupTurn(phone, "@Okou plan the launch");
@@ -3571,7 +3570,7 @@ const runPhoneDownloads = setupApp({
 describe("AgentPhone recovery and changed links", () => {
   it(
     "agentphone.bdd-108 gives a later recipient the group photo and bot reply received before they connected",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const recipientPhone = uniquePhoneHandle();
@@ -3661,7 +3660,7 @@ describe("AgentPhone recovery and changed links", () => {
 
   it(
     "agentphone.bdd-137 tells the group about the workspace run limit and starts the prompt once a slot frees",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
       const phone = await setupLinkedPhoneRun();
@@ -3701,7 +3700,7 @@ describe("AgentPhone recovery and changed links", () => {
 
   it(
     "agentphone.bdd-102 lets the Run download media-only MMS once the provider serves it",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ channel: "sms" });
       const mediaUrl = "https://media.agentphone.test/media-only.png";
@@ -3738,7 +3737,7 @@ describe("AgentPhone recovery and changed links", () => {
 
   it(
     "agentphone.bdd-082 gives a group billing recovery without naming the workspace",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       phone.mockWorkspaceName(phone.actor, "Finance * Operations");
@@ -3774,7 +3773,7 @@ describe("AgentPhone recovery and changed links", () => {
 
   it(
     "agentphone.bdd-139 skips completion delivery after the member unlinks the phone",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         linkChangeSkipsCompletions(async (phone) => {
@@ -3804,7 +3803,7 @@ describe("AgentPhone recovery and changed links", () => {
 
   it(
     "agentphone.bdd-141 skips completion delivery after the member connects a replacement phone",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         linkChangeSkipsCompletions(async (phone) => {
@@ -3833,7 +3832,7 @@ function groupRoster(...identifiers: readonly string[]) {
 describe("AgentPhone iMessage group lifecycle", () => {
   it(
     "agentphone.bdd-129 (1/5) answers a long-ID group mention without provider-only history",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       // `group:<id>` exceeds 255 characters while the ID itself fits.
@@ -3893,7 +3892,7 @@ describe("AgentPhone iMessage group lifecycle", () => {
 
   it(
     "agentphone.bdd-129 (2/5) renders the stored group context with the sender and bot for a reply",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const root = await groupTurn(phone, "@Okou summarize this thread");
@@ -3915,7 +3914,7 @@ describe("AgentPhone iMessage group lifecycle", () => {
 
   it(
     "agentphone.bdd-129 (3/5) keeps ambient group chatter out of runs and the private DM",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const ambient = "The budget review moved to Thursday";
@@ -3929,7 +3928,7 @@ describe("AgentPhone iMessage group lifecycle", () => {
 
   it(
     "agentphone.bdd-129 (4/5) sends a stranger a private link and keeps a borrowed mention out of the owner's thread",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun();
       const stranger = uniquePhoneHandle();

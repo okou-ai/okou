@@ -1,43 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-031	600
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-048	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-058	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-067	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-074	600
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-080	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-088	600
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-097	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-075	800
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-077	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-078	600
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-081	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-089	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-092	800
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-093	800
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-101	600
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-003	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-004	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-131	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-132	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-135	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-127	600
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-130	600
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-018	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-079	600
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-126 (1/4)	800
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-126 (2/4)	1000
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-126 (3/4)	1000
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-126 (4/4)	800
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-108	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-137	600
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-102	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-082	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-139	600
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-141	600
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-129 (1/5)	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-129 (2/5)	600
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-129 (3/5)	400
-src/signals/routes/__tests__/agentphone.bdd.test.ts	agentphone.bdd-129 (4/5)	400
 src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-003	600
 src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-005	400
 src/signals/routes/__tests__/artifact-catalog.bdd.test.ts	artifact-catalog.bdd-007	400
