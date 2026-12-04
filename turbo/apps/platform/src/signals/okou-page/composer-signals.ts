@@ -1077,9 +1077,7 @@ function createSubmitCurrentInput({
       const mode = get(create.mode$);
       const selection = get(taskChips.selection$);
       const imageModel =
-        selection.task === "image"
-          ? await get(composerImageModelForRun$)
-          : undefined;
+        mode === "image" ? await get(composerImageModelForRun$) : undefined;
       signal.throwIfAborted();
       const visualization =
         selection.task === "visualization"
@@ -1098,7 +1096,7 @@ function createSubmitCurrentInput({
           : undefined,
       );
       const editorDocument =
-        additionalInfo || imageModel || voiceClipIds.length > 0
+        additionalInfo || voiceClipIds.length > 0
           ? createEditorDocumentSnapshot(
               workflowComposer.editor.schema.nodeFromJSON(
                 submission.editorDocument.toEditorDocument(),
