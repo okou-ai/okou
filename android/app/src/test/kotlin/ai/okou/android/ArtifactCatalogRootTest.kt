@@ -2814,6 +2814,13 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Artifacts").performClick()
         awaitText(fixture.image.title)
         compose.onNodeWithText(fixture.image.title).performClick()
+        // Exercise the wide-layout controls after the original has replaced the list thumbnail.
+        compose.waitUntil(8_000) {
+            compose.runOnIdle {
+                (artifactModel.state.value.preview?.content as? ArtifactContent.OriginalImage)
+                    ?.fallback != null
+            }
+        }
         val image = awaitZoomableImage(fixture.image.title)
 
         val viewport = compose.onNodeWithTag("artifact_preview_surface")
