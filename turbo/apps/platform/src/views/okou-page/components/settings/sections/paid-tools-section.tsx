@@ -75,7 +75,7 @@ function ToolToggleRow({
   readonly description: string;
   readonly accessory?: ReactNode;
   readonly extraStatus?: ReactNode;
-  /** The lead card: larger title and a stronger border, spanning the grid. */
+  /** The lead tool sits in its own card above the shared list. */
   readonly featured?: boolean;
 }) {
   const { t } = useTranslation();
@@ -93,68 +93,54 @@ function ToolToggleRow({
   return (
     <div
       className={cn(
-        "flex flex-col gap-1 rounded-xl border p-4",
+        "flex items-center gap-3 bg-card",
         featured
-          ? "border-surface-border bg-card p-5 lg:col-span-2"
-          : off
-            ? "border-gray-200 bg-gray-50"
-            : "border-gray-300 bg-card",
+          ? "rounded-xl border border-surface-border p-4"
+          : "border-b border-gray-200 px-4 py-3 lg:odd:border-r",
       )}
     >
-      <div className="flex items-center gap-2.5">
-        <Icon
-          size={featured ? 20 : 18}
-          className={cn(
-            "shrink-0",
-            off ? "text-gray-500" : "text-foreground",
-          )}
-        />
+      <Icon
+        size={18}
+        className={cn(
+          "shrink-0",
+          off ? "text-gray-500" : "text-muted-foreground",
+        )}
+      />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div
           className={cn(
-            "min-w-0 flex-1",
-            featured ? "text-base font-semibold" : "text-sm font-medium",
+            "text-sm font-medium",
             off ? "text-muted-foreground" : "text-foreground",
           )}
         >
           {title}
         </div>
-        {accessory}
-        <Switch
-          size={featured ? "default" : "compact"}
-          aria-label={title}
-          checked={current}
-          disabled={
-            enabled.state !== "hasData" || pending || !signal || signal.aborted
-          }
-          onCheckedChange={toggle}
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <p
-          className={cn(
-            featured ? "text-sm" : "text-xs",
-            off ? "text-gray-700" : "text-muted-foreground",
-          )}
-        >
-          {description}
-        </p>
+        <p className="text-xs text-muted-foreground">{description}</p>
         {pending ? (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="text-xs text-muted-foreground">
             {t(($) => {
               return $.settings.paidTools.saving;
             })}
           </p>
         ) : save.state === "hasError" ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p role="alert" className="text-sm text-destructive">
-              {t(($) => {
-                return $.settings.paidTools.saveError;
-              })}
-            </p>
-          </div>
+          <p role="alert" className="text-xs text-destructive">
+            {t(($) => {
+              return $.settings.paidTools.saveError;
+            })}
+          </p>
         ) : null}
         {extraStatus}
       </div>
+      {accessory}
+      <Switch
+        size="compact"
+        aria-label={title}
+        checked={current}
+        disabled={
+          enabled.state !== "hasData" || pending || !signal || signal.aborted
+        }
+        onCheckedChange={toggle}
+      />
     </div>
   );
 }
@@ -201,7 +187,7 @@ function DataFamilyRows({
   const families = useLoadable(settings.dataFamilies$);
   if (families.state !== "hasData") {
     return (
-      <div className="lg:col-span-2">
+      <div className="border-b border-gray-200 px-4 py-3 lg:col-span-2">
         <PaidToolsLoadStatus failed={families.state === "hasError"} />
       </div>
     );
@@ -483,13 +469,16 @@ function PaidToolsContent({
         <PaidToolsLoadStatus failed={loadable.state === "hasError"} />
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <ImageGenerationRow
-              tool={settings.imageGeneration}
-              imageModel={settings.imageModel}
-            />
-            <PaidToolRow tool={settings.webSearch} />
-            <DataFamilyRows settings={settings} />
+          <ImageGenerationRow
+            tool={settings.imageGeneration}
+            imageModel={settings.imageModel}
+          />
+          {/* The last row's divider tucks under the container border. */}
+          <div className="overflow-hidden rounded-xl border border-surface-border bg-card">
+            <div className="-mb-px grid grid-cols-1 lg:grid-cols-2">
+              <PaidToolRow tool={settings.webSearch} />
+              <DataFamilyRows settings={settings} />
+            </div>
           </div>
           <p className="text-xs text-muted-foreground">
             {workspace.state === "hasData" && workspace.data && (
