@@ -248,7 +248,9 @@ async function clickRestrictedImageModel(role: "admin" | "member") {
 
 test("A free admin can open Billing Plans directly from the composer", async () => {
   await clickRestrictedImageModel("admin");
-  await screen.findByRole("dialog", { name: "Choose a plan" });
+  await expect(
+    screen.findByRole("dialog", { name: "Choose a plan" }),
+  ).resolves.toBeVisible();
 });
 
 test("A free member can open the existing upgrade dialog from an image model without selecting it", async () => {
