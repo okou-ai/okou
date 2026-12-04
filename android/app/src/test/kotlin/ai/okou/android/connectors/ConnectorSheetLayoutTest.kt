@@ -110,7 +110,14 @@ class ConnectorSheetLayoutTest {
                         }
                         val layout = layouts.single()
                         assertEquals(1, layout.lineCount)
-                        assertFalse("$label overflows its chip", layout.hasVisualOverflow)
+                        assertEquals(label.length, layout.getLineEnd(0, visibleEnd = true))
+                        assertFalse(layout.isLineEllipsized(0) || layout.didOverflowHeight)
+                        // The scroll strip can give the semantics paragraph extra layout width.
+                        assertTrue(
+                            "$label extends beyond its text bounds",
+                            layout.getLineLeft(0) >= -1f &&
+                                layout.getLineRight(0) <= layout.size.width + 1f,
+                        )
                         assertEquals(
                             "$label is clipped by the scrollable filter strip",
                             layout.size.width.toFloat(),
