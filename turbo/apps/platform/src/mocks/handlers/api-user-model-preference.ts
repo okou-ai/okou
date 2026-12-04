@@ -57,4 +57,14 @@ export const apiUserModelPreferenceHandlers = [
     };
     return respond(200, mockUserModelPreference);
   }),
+  mockApi(userModelPreferenceContract.updateImageModel, ({ body, respond }) => {
+    mockUserModelPreference = {
+      ...mockUserModelPreference,
+      selectedImageModel: isImageModelId(body.selectedImageModel)
+        ? body.selectedImageModel
+        : null,
+      updatedAt: nowDate().toISOString(),
+    };
+    return respond(200, mockUserModelPreference);
+  }),
 ];

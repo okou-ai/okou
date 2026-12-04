@@ -3,7 +3,7 @@ import { PRESENTATION_PAYWALL_RUN_PARAM } from "@okouai/core/presentation-genera
 import { pathname$, searchParams$ } from "../route.ts";
 import { SIDEBAR_PARAM } from "./chat-thread-pane-navigation.ts";
 import { pageSignal$ } from "../page-signal.ts";
-import { presentationSlideCountPaywallLocked$ } from "../okou-page/composer-create.ts";
+import { isFreeBillingPlan$ } from "../okou-page/billing.ts";
 import {
   openSettingsBillingPlansDialog$,
   settingsDialogOpen$,
@@ -78,7 +78,7 @@ export function createPresentationPaywallNotification(
 
       if (
         !hasPresentationLimitRefusal(get(events$), threadId, runId) ||
-        !(await get(presentationSlideCountPaywallLocked$))
+        !(await get(isFreeBillingPlan$))
       ) {
         return;
       }

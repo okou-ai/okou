@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.256.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.29...runner-rs-v0.256.0) (2026-12-04)
+
+
+### Features
+
+* **runner:** preinstall the official Google Workspace CLI ([#53402](https://github.com/okou-ai/okou/issues/53402)) ([ff81b4c](https://github.com/okou-ai/okou/commit/ff81b4cbceddd9953f2289be7df710bedcf7b733))
+
+
+### Refactoring
+
+* **python:** unify static mapping key projection ([#54197](https://github.com/okou-ai/okou/issues/54197)) ([e837163](https://github.com/okou-ai/okou/commit/e837163747b8cf4a5399fe9398d87710f61574f9))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.29](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.28...runner-rs-v0.255.29) (2026-12-04)
 
 ### Release Dependencies

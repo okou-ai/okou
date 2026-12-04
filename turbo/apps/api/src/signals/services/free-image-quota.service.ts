@@ -1,6 +1,4 @@
 import { command } from "ccstate";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { builtInGenerationJobs } from "@okouai/db/schema/built-in-generation-job";
 import { freeImageQuotas } from "@okouai/db/schema/free-image-quota";
 import { and, eq, ne } from "drizzle-orm";
@@ -10,7 +8,6 @@ import { clerk$ } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
 import { writeDb$ } from "../external/db";
 import { organizationTier } from "./agent-runs.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 
 const FREE_TIER = "limited-free-1";
 const FREE_IMAGE_RUN_LIMIT = 4;
@@ -111,16 +108,6 @@ const currentFreeImageUsage$ = command(
  */
 export const checkFreeImageQuota$ = command(
   async ({ get, set }, args: FreeImageQuotaIdentity, signal: AbortSignal) => {
-    const features = await set(
-      loadUserFeatureSwitchContext$,
-      args.orgId,
-      args.userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!isFeatureEnabled(FeatureSwitchKey.FreeImageQuota, features)) {
-      return null;
-    }
     const tier = await get(organizationTier(args.orgId));
     signal.throwIfAborted();
     const db = set(writeDb$);

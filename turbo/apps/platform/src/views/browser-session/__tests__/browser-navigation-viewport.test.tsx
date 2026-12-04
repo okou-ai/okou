@@ -72,9 +72,11 @@ test("browser-navigation-regression-02 delivers text to the active page before i
 });
 
 function openAddress(destination: string) {
-  const field = screen.getByRole("textbox", { name: "Address" });
+  const field = screen.getByRole<HTMLInputElement>("textbox", {
+    name: "Address",
+  });
   fireEvent.change(field, { target: { value: destination } });
-  click(screen.getByLabelText("Open address"));
+  fireEvent.submit(field.form!);
   return field;
 }
 

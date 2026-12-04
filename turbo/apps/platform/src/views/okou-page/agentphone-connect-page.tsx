@@ -192,7 +192,6 @@ function AgentPhoneOverview() {
       )}
       <SettingsBackLink />
       <AgentPhoneConnectDialog
-        phoneNumber={number}
         connectionCode={
           codeLoadable.state === "hasData" ? codeLoadable.data : null
         }

@@ -22,10 +22,11 @@ function observeDiagnostics() {
   return destination;
 }
 function submit(url: string) {
-  fireEvent.change(screen.getByLabelText("Address"), {
+  const field = screen.getByLabelText<HTMLInputElement>("Address");
+  fireEvent.change(field, {
     target: { value: url },
   });
-  click(screen.getByLabelText("Open address"));
+  fireEvent.submit(field.form!);
 }
 
 // Include the normally non-enumerable Error details when checking the external report.

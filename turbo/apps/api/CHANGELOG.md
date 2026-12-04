@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.173.2](https://github.com/okou-ai/okou/compare/api-v2.173.1...api-v2.173.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **connectors:** mark blocked vercel backfills for reconnect ([#54196](https://github.com/okou-ai/okou/issues/54196)) ([58c6d3d](https://github.com/okou-ai/okou/commit/58c6d3d84cb2d2dd7f81c92d9ecb7eac9734d373))
+* **org-invite:** limit free workspaces to three people ([#54175](https://github.com/okou-ai/okou/issues/54175)) ([5a05e2c](https://github.com/okou-ai/okou/commit/5a05e2c84fe8b78e371e50ba0da08a275d95cd3f))
+
+
+### Refactoring
+
+* **api:** switch resend email delivery to fire-and-forget and retire email_outbox ([#54190](https://github.com/okou-ai/okou/issues/54190)) ([95b79a4](https://github.com/okou-ai/okou/commit/95b79a4b77c1c29ac0b909795d038602bba17aed))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.3
+    * @okouai/connectors bumped to 3.30.1
+    * @okouai/core bumped to 8.913.0
+    * @okouai/db bumped to 2.82.6
+    * @okouai/pi-agent-runtime bumped to 1.52.161
+
 ## [2.173.1](https://github.com/okou-ai/okou/compare/api-v2.173.0...api-v2.173.1) (2026-12-04)
 
 

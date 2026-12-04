@@ -49,10 +49,10 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.ImageModelPaywall]: {
+  [FeatureSwitchKey.ComposerImageModelPicker]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Require a paid plan for image models in the highest price tier, except the default.",
+      "Choose the default image generation model from the chat composer.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -117,13 +117,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Show follow-up actions on delivered PowerPoint presentations.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.PresentationSlideCountPaywall]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Require an upgrade for free workspaces to generate presentations longer than 12 slides.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -205,6 +198,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     restrictOverridesToAudience: true,
   },
+  [FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Download unsupported chat files and ZIP archives directly on click instead of opening the sidebar.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ProjectArtifactMentions]: {
     maintainer: "bingjie@okou.ai",
     description: "Mention artifacts from the current Project in chat.",
@@ -243,14 +243,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Add Quick actions to the composer's add menu, slash menu and capability tray, for ready-made actions from connected tools.",
     enabled: false,
-    enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
-  },
-  [FeatureSwitchKey.FreeImageQuota]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Limit free-plan workspaces to 4 built-in images per Run and 10 every 30 days.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
   },
   [FeatureSwitchKey.ToolsSettingsCards]: {

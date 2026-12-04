@@ -15,11 +15,9 @@ struct OkouTaskActivityWidget: Widget {
         state: context.state, isStale: context.isStale,
         workspaceID: context.attributes.workspaceID
       )
+      // The card keeps the system's own Live Activity background, so it sits with the other
+      // activities and notifications, and its system colours follow that background.
       .widgetURL(OkouTaskActivityLink.lead(context))
-      // The Lock Screen draws Live Activities dark; Okou's card keeps its warm light ground.
-      .environment(\.colorScheme, .light)
-      .activityBackgroundTint(OkouColor.brandOffWhite)
-      .activitySystemActionForegroundColor(OkouColor.brandCharcoal)
     } dynamicIsland: { context in
       let state = context.state
       let lead = state.lead
@@ -61,7 +59,7 @@ struct OkouTaskActivityWidget: Widget {
           .okouTaskCountBadge(state, isStale: isStale, avatar: 22)
       }
       .widgetURL(OkouTaskActivityLink.lead(context))
-      .keylineTint(isStale ? OkouColor.mutedForeground : OkouTaskTone.color(lead?.state))
+      .keylineTint(isStale ? Color.secondary : OkouTaskTone.color(lead?.state))
     }
   }
 }
@@ -70,24 +68,28 @@ struct OkouTaskActivityWidget: Widget {
 
 typealias OkouTaskState = OkouTaskActivityAttributes.Item.State
 
+/// The activity draws on the system's backgrounds (the Lock Screen's material, the Island's
+/// black), so its colours are the system's own and adapt to them.
 enum OkouTaskTone {
-  /// A state's colour for marks, fills and the Island's keyline. A task waiting on the user
-  /// takes Okou's brand orange.
+  /// A state's colour for marks, fills and the Island's keyline.
   static func color(_ state: OkouTaskState?) -> Color {
     switch state {
-    case .needsYou: OkouColor.primary
-    case .working, nil: OkouStatusColor.running
+    case .needsYou: Color.orange
+    case .working, nil: Color.blue
     case .finished: OkouStatusColor.success
-    case .failed: OkouColor.destructive
-    case .queued, .stopped: OkouColor.mutedForeground
+    case .failed: Color.red
+    case .queued, .stopped: Color.secondary
     }
   }
 
-  /// A state's colour for text. The brand orange is too light to read as text on the Lock
-  /// Screen's warm white, so waiting text takes the brand's text orange, which is the brand
-  /// orange itself on the Island's black.
+  /// A state's colour for text. Only the running clock and the states that ask for attention
+  /// colour their words; a finished, queued or stopped task reads in the primary text colour
+  /// and leaves the state to its mark, since a green line does not read on the Lock Screen.
   static func text(_ state: OkouTaskState?) -> Color {
-    state == .needsYou ? OkouColor.brandText : color(state)
+    switch state {
+    case .needsYou, .working, .failed, nil: color(state)
+    case .finished, .queued, .stopped: Color.primary
+    }
   }
 
   /// The avatar's mood for each state, chosen from the rig's upright frames so the face reads
@@ -169,14 +171,14 @@ struct OkouTaskCountBadge: View {
         .font(.okouWidget(diameter * 0.62, weight: .bold, mono: true))
         .monospacedDigit()
         .minimumScaleFactor(0.6)
-        .foregroundStyle(OkouColor.brandOffWhite)
+        .foregroundStyle(Color.white)
         .frame(minWidth: diameter, minHeight: diameter)
         .padding(.horizontal, state.total > 9 ? diameter * 0.15 : 0)
         .background(
-          isStale ? OkouColor.mutedForeground : OkouTaskTone.color(state.lead?.state),
+          isStale ? Color.secondary : OkouTaskTone.color(state.lead?.state),
           in: Capsule()
         )
-        .overlay(Capsule().strokeBorder(OkouColor.brandOffWhite, lineWidth: stroke))
+        .overlay(Capsule().strokeBorder(Color.white, lineWidth: stroke))
         .fixedSize()
         .position(x: rim, y: avatar - rim)
         .accessibilityHidden(true)
@@ -191,7 +193,7 @@ struct OkouTaskTitle: View {
   var body: some View {
     Text(item.emoji.map { "\($0) \(item.title)" } ?? item.title)
       .font(.okouWidget(size, weight: .semibold, relativeTo: .headline))
-      .foregroundStyle(OkouColor.foreground)
+      .foregroundStyle(Color.primary)
       .lineLimit(1)
       .minimumScaleFactor(0.88)
   }
@@ -250,7 +252,7 @@ struct OkouTaskStatusLine: View {
   }
 
   private var text: Text {
-    let muted = OkouColor.mutedForeground
+    let muted = Color.secondary
     if isStale {
       return Text(String(localized: "May be out of date", table: "LiveActivity"))
         .foregroundStyle(muted)
@@ -263,15 +265,15 @@ struct OkouTaskStatusLine: View {
       guard showsClock else {
         return Text(item.detail ?? OkouTaskTone.label(.working)).foregroundStyle(muted)
       }
-      return OkouTaskTime.clock(item.startedAt).foregroundStyle(OkouStatusColor.running)
+      return OkouTaskTime.clock(item.startedAt).foregroundStyle(OkouTaskTone.color(.working))
         + detail
     case .needsYou:
       return Text(item.detail ?? OkouTaskTone.label(.needsYou))
         .foregroundStyle(OkouTaskTone.text(.needsYou))
     case .finished:
-      return Text(OkouTaskTime.done(item)).foregroundStyle(OkouStatusColor.success) + detail
+      return Text(OkouTaskTime.done(item)).foregroundStyle(OkouTaskTone.text(.finished)) + detail
     case .queued, .failed, .stopped:
-      return Text(OkouTaskTone.label(item.state)).foregroundStyle(OkouTaskTone.color(item.state))
+      return Text(OkouTaskTone.label(item.state)).foregroundStyle(OkouTaskTone.text(item.state))
         + detail
     }
   }
@@ -368,12 +370,12 @@ struct OkouTaskCompactStatus: View {
   var body: some View {
     if isStale {
       OkouGlyph(name: "hourglass", size: 16)
-        .foregroundStyle(OkouColor.mutedForeground)
+        .foregroundStyle(Color.secondary)
     } else if let lead = state.lead {
       switch lead.state {
       case .working:
         OkouTaskClock(since: lead.startedAt, size: 14)
-          .foregroundStyle(OkouStatusColor.running)
+          .foregroundStyle(OkouTaskTone.color(.working))
           .multilineTextAlignment(.trailing)
           .frame(maxWidth: 52, alignment: .trailing)
       case .needsYou:
@@ -390,7 +392,7 @@ struct OkouTaskCompactStatus: View {
       case .stopped:
         Text(OkouTaskTone.label(.stopped))
           .font(.okouWidget(13, weight: .semibold))
-          .foregroundStyle(OkouColor.mutedForeground)
+          .foregroundStyle(Color.secondary)
           .lineLimit(1)
           .fixedSize()
       }
@@ -421,7 +423,7 @@ struct OkouTaskIslandLead: View {
             .minimumScaleFactor(0.75)
           Text(label)
             .font(.okouWidget(13))
-            .foregroundStyle(OkouColor.mutedForeground)
+            .foregroundStyle(Color.secondary)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
         }
@@ -431,14 +433,14 @@ struct OkouTaskIslandLead: View {
 
   private var value: Text? {
     if isStale {
-      return Text(state.updatedAt, style: .time).foregroundStyle(OkouColor.mutedForeground)
+      return Text(state.updatedAt, style: .time).foregroundStyle(Color.secondary)
     }
     switch item.state {
     case .working:
-      return OkouTaskTime.clock(item.startedAt).foregroundStyle(OkouStatusColor.running)
+      return OkouTaskTime.clock(item.startedAt).foregroundStyle(OkouTaskTone.color(.working))
     case .finished, .failed, .stopped:
       return OkouTaskTime.elapsed(item).map {
-        Text($0).foregroundStyle(OkouTaskTone.color(item.state))
+        Text($0).foregroundStyle(OkouTaskTone.text(item.state))
       }
     case .needsYou, .queued:
       return nil
@@ -471,11 +473,11 @@ struct OkouTaskIslandDetail: View {
   }
 
   private var color: Color {
-    guard !isStale else { return OkouColor.mutedForeground }
+    guard !isStale else { return Color.secondary }
     switch item.state {
     case .needsYou: return OkouTaskTone.text(.needsYou)
-    case .failed: return OkouColor.destructive
-    case .working, .queued, .finished, .stopped: return OkouColor.mutedForeground
+    case .failed: return Color.red
+    case .working, .queued, .finished, .stopped: return Color.secondary
     }
   }
 }
@@ -493,7 +495,7 @@ struct OkouTaskActions: View {
     let link = OkouWidgetLink.chat(id: item.id, workspaceID: workspaceID)
     HStack(spacing: 10) {
       if isStale {
-        mark("hourglass", OkouColor.mutedForeground)
+        mark("hourglass", Color.secondary)
       } else {
         switch item.state {
         case .working:
@@ -509,7 +511,7 @@ struct OkouTaskActions: View {
           button(
             "refresh-cw", label: String(localized: "Retry", table: "LiveActivity"), link: link)
         case .finished:
-          mark("check", OkouStatusColor.success)
+          mark("check", OkouTaskTone.color(.finished))
         case .stopped:
           EmptyView()
         }
@@ -522,11 +524,11 @@ struct OkouTaskActions: View {
   ) -> some View {
     Link(destination: link) {
       OkouGlyph(name: glyph, size: 20)
-        .foregroundStyle(primary ? OkouColor.brandCharcoal : OkouColor.foreground)
+        .foregroundStyle(primary ? Color.white : Color.primary)
         .frame(width: 46, height: 46)
         .background(
-          primary ? OkouTaskTone.color(.needsYou) : OkouColor.foreground.opacity(0.18), in: Circle()
-        )
+          primary ? AnyShapeStyle(OkouTaskTone.color(.needsYou)) : AnyShapeStyle(.fill.secondary),
+          in: Circle())
     }
     .accessibilityLabel(label)
   }
@@ -554,13 +556,13 @@ struct OkouTaskDecision: View {
       Link(destination: link) {
         Text("View", tableName: "LiveActivity")
           .frame(maxWidth: .infinity, minHeight: 36)
-          .foregroundStyle(OkouColor.foreground)
-          .background(OkouColor.foreground.opacity(0.08), in: Capsule())
+          .foregroundStyle(Color.primary)
+          .background(.fill.tertiary, in: Capsule())
       }
       Link(destination: link) {
         Text("Allow", tableName: "LiveActivity")
           .frame(maxWidth: .infinity, minHeight: 36)
-          .foregroundStyle(OkouColor.brandCharcoal)
+          .foregroundStyle(Color.white)
           .background(OkouTaskTone.color(.needsYou), in: Capsule())
       }
     }
@@ -576,17 +578,17 @@ struct OkouTaskLockStatus: View {
 
   var body: some View {
     if isStale {
-      disc("hourglass", OkouColor.mutedForeground)
+      disc("hourglass", Color.secondary)
     } else {
       switch item.state {
       case .working:
         OkouTaskClock(since: item.startedAt, size: 20)
-          .foregroundStyle(OkouStatusColor.running)
+          .foregroundStyle(OkouTaskTone.color(.working))
           .multilineTextAlignment(.trailing)
           .frame(maxWidth: 84, alignment: .trailing)
-      case .queued: disc("clock", OkouColor.mutedForeground)
-      case .finished: disc("check", OkouStatusColor.success)
-      case .failed: disc("circle-alert", OkouColor.destructive)
+      case .queued: disc("clock", Color.secondary)
+      case .finished: disc("check", OkouTaskTone.color(.finished))
+      case .failed: disc("circle-alert", Color.red)
       case .needsYou, .stopped: EmptyView()
       }
     }
@@ -615,7 +617,7 @@ struct OkouTaskRow: View {
           .frame(maxWidth: .infinity, alignment: .leading)
         if item.state == .working {
           OkouTaskClock(since: item.startedAt, size: 14)
-            .foregroundStyle(OkouStatusColor.running)
+            .foregroundStyle(OkouTaskTone.color(.working))
             .multilineTextAlignment(.trailing)
             .frame(maxWidth: 64, alignment: .trailing)
         } else {
@@ -629,7 +631,7 @@ struct OkouTaskRow: View {
   }
 }
 
-/// On Okou's warm background: the most urgent task with its avatar, status line and
+/// On the system's Live Activity background: the most urgent task with its avatar, status line and
 /// clock or mark; the decision when it waits; then the other tasks and a count. The card has
 /// 160 pt, so a decision takes the room the other tasks' rows would, and they fold into the
 /// count.
@@ -665,7 +667,7 @@ struct OkouTaskLockScreen: View {
             Text(OkouTaskSummary.text(state))
           }
           .font(.okouWidget(12))
-          .foregroundStyle(OkouColor.mutedForeground)
+          .foregroundStyle(Color.secondary)
         }
       }
     }

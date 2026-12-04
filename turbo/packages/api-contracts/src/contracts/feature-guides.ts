@@ -168,7 +168,7 @@ export const featureGuideAudienceSchema = object({
     return Boolean(audience.orgIds?.length || audience.users?.length);
   }, "A targeted audience must include an organization or an organization member");
 
-export const featureGuideEditionSchema = object({
+const featureGuideEditionSchema = object({
   id: editionIdSchema,
   revisionId: uuid(),
   content: featureGuideContentSchema,
@@ -204,14 +204,9 @@ export const featureGuidesContract = c.router({
     method: "GET",
     path: "/api/feature-guides/current",
     headers: authHeadersSchema,
-    query: object({
-      preview: literal("1").optional(),
-      edition: editionIdSchema.optional(),
-    }).optional(),
     responses: {
       200: object({
         edition: featureGuideEditionSchema.nullable(),
-        preview: boolean().optional(),
       }),
       ...errors,
     },

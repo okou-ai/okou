@@ -27,7 +27,6 @@ import {
 import {
   catchUpChatEventsInDatabase$,
   queryChatThreadEventDatabase$,
-  setProjectRealtimeReady$,
 } from "./signals.ts";
 
 const L = logger("ChatDatabaseRealtime");
@@ -285,7 +284,7 @@ const setupForegroundPresence$ = command(
   },
 );
 
-const acquireChatDatabaseRealtime$ = command(
+export const setupChatDatabaseRealtime$ = command(
   async (
     { set },
     initialization: Promise<boolean>,
@@ -297,10 +296,6 @@ const acquireChatDatabaseRealtime$ = command(
       return;
     }
 
-    const projectRealtimeReady = createDeferredPromise<void>(
-      { rejection: "owner" },
-      signal,
-    );
     set(setupForegroundPresence$, signal);
     const onError = (error: unknown) => {
       L.warn("chat database realtime subscriptions failed", error);
@@ -313,19 +308,7 @@ const acquireChatDatabaseRealtime$ = command(
         topic: null,
         loopCommand$: handleChatDatabaseRealtimeMessage$,
         includeMessage: true,
-        options: {
-          onSubscribed: () => {
-            if (!projectRealtimeReady.settled()) {
-              projectRealtimeReady.resolve();
-            }
-          },
-          onError: (error: unknown) => {
-            if (!projectRealtimeReady.settled()) {
-              projectRealtimeReady.reject(error);
-            }
-            onError(error);
-          },
-        },
+        options: { onError },
       },
       signal,
     );
@@ -370,20 +353,5 @@ const acquireChatDatabaseRealtime$ = command(
       },
       signal,
     );
-
-    await projectRealtimeReady.promise;
-    signal.throwIfAborted();
-  },
-);
-
-export const setupChatDatabaseRealtime$ = command(
-  (
-    { set },
-    initialization: Promise<boolean>,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const ready = set(acquireChatDatabaseRealtime$, initialization, signal);
-    set(setProjectRealtimeReady$, ready);
-    return ready;
   },
 );
