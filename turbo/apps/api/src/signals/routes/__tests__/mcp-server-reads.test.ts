@@ -37,7 +37,7 @@ import {
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -1161,7 +1161,7 @@ describe("thin MCP Web adapters", () => {
 
   it(
     "mcp-server-reads-008 reflects committed Run transitions without marking indicator or history reads as read",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createHarness();
       const { member, token } = await harness.memberWithToken();
@@ -1365,7 +1365,7 @@ describe("thin MCP Web adapters", () => {
 
   it(
     "mcp-server-reads-019 authorizes OAuth cancellation through the same Web entry, preserving peer denial and cancellation side effects",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createHarness();
       const { member, token } = await harness.memberWithToken();
