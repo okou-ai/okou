@@ -20,19 +20,62 @@ import ai.okou.android.updates.AndroidUpdateClient
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.LocaleManagerCompat
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.svg.SvgDecoder
+import coil3.video.VideoFrameDecoder
 import java.io.File
 import kotlin.time.AbstractLongTimeSource
 import kotlin.time.DurationUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okio.Path.Companion.toOkioPath
 
-open class OkouApplication : Application() {
+open class OkouApplication : Application(), SingletonImageLoader.Factory {
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val imageHttp by lazy { OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES).build() }
+    // First accessed from the image transfer IO scope, once per application.
+    internal val imageReadDirectory by lazy {
+        cacheDir.resolve("image_reads").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+    }
+    private val imageLoader by lazy {
+        configureImageLoader(
+                ImageLoader.Builder(this)
+                    .components {
+                        add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
+                        add(SvgDecoder.Factory())
+                        add(VideoFrameDecoder.Factory())
+                    }
+                    .diskCache {
+                        DiskCache.Builder()
+                            .directory(cacheDir.resolve("image_cache").toOkioPath())
+                            .maxSizeBytes(256L * 1024 * 1024)
+                            .build()
+                    },
+            )
+            .build()
+    }
+
+    protected open fun configureImageLoader(builder: ImageLoader.Builder): ImageLoader.Builder =
+        builder
+
+    override fun newImageLoader(context: Context): ImageLoader = imageLoader
+
     open val updates by lazy {
         val directory = File(filesDir, "updates")
         AppUpdates(
@@ -109,6 +152,10 @@ open class OkouApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        applicationScope.launch {
+            cacheDir.resolve("chat-thumbnails-v1").deleteRecursively()
+            cacheDir.resolve("artifact-image-reads").deleteRecursively()
+        }
         startCrashReporting()
         authentication.initialize()
     }

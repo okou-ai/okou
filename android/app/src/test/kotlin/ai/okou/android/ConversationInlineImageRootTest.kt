@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.chat.ChatChanges
 import android.content.ClipboardManager
 import android.os.Build
@@ -30,9 +31,12 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import androidx.lifecycle.lifecycleScope
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -341,6 +345,15 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
             compose.runOnIdle { images.thumbnail(CHAT_PERSONAL, source) != null }
         }
         val first = images.thumbnail(CHAT_PERSONAL, source)
+        val smallRequest = InlineImageRequest(CHAT_PERSONAL, source, 80)
+        val smallRead = compose.runOnIdle {
+            compose.activity.lifecycleScope.launch {
+                images.observe(smallRequest).first { it?.bitmap != null }
+            }
+        }
+        compose.waitUntil(8_000) { compose.runOnIdle { smallRead.isCompleted } }
+        val small = compose.runOnIdle { images.get(smallRequest)?.bitmap }
+        assertTrue(small != null)
         fixture.revisedImage = "edited.png"
         resumeArtifactRoute()
         compose.waitUntil(8_000) {
@@ -348,6 +361,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
                 images.thumbnail(CHAT_PERSONAL, source)?.let { it !== first } == true
             }
         }
+        assertTrue(compose.runOnIdle { images.thumbnail(CHAT_PERSONAL, source) !== small })
         assertEquals(listOf(fixture.readyReference, "edited.png"), fixture.thumbnails.toList())
         assertTrue(fixture.originals.isEmpty())
     }
@@ -427,7 +441,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
     }
 
     @Test
-    fun withdrawsAnExternalImageWhenItsUrlNoLongerAllowsReading() {
+    fun cachedExternalBytesRemainUsableWhenTheOriginLaterRejectsReads() {
         val fixture = InlineImageFixture(app.fixture)
         val filename = "external-evidence.png"
         val url = app.fixture.server.url("/inline-thumbnail/$filename")
@@ -442,31 +456,24 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
 
         fixture.deniedExternalFilename = filename
         compose.onNode(loaded).performClick()
-        awaitText("Image unavailable")
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_image_transform") and hasContentDescription(filename),
+            8_000,
+        )
         compose.onNodeWithTag("artifact_preview_title").assertDoesNotExist()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-
-        val unavailable =
-            hasContentDescription("Image") and
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "Image unavailable",
-                )
-        compose.waitUntil(8_000) {
-            compose.onAllNodes(unavailable).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNode(unavailable).assert(!hasClickAction())
-        assertEquals(frame, compose.onNode(unavailable).getUnclippedBoundsInRoot())
-        assertEquals(listOf(filename, filename), fixture.thumbnails.toList())
+        compose.waitUntilExactlyOneExists(loaded, 8_000)
+        assertEquals(frame, compose.onNode(loaded).getUnclippedBoundsInRoot())
+        assertEquals(listOf(filename), fixture.thumbnails.toList())
 
         compose.onNodeWithContentDescription("Chat actions").performClick()
         compose.onNodeWithText("Find messages").performClick()
         compose.onNodeWithTag("conversation_find_query").performTextReplacement(filename)
-        awaitText("No matching messages")
+        awaitText("1 matching message")
     }
 
     @Test
-    fun aDeniedExternalThumbnailClearsOtherSizesOfTheSameImage() {
+    fun differentExternalThumbnailSizesReuseTheSamePersistentBytes() {
         val fixture = InlineImageFixture(app.fixture)
         val filename = "shared-evidence.png"
         val url = app.fixture.server.url("/inline-thumbnail/$filename")
@@ -490,13 +497,14 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         compose.waitUntil(8_000) { compose.onAllNodes(table).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(table).performScrollTo()
         assertTrue(compose.onNode(table).getUnclippedBoundsInRoot().width < fullWidth)
-        val unavailable =
-            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Image unavailable")
+        val available =
+            hasClickAction() and
+                SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
         compose.waitUntil(8_000) {
-            compose.onAllNodes(table and unavailable).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(table and available).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNode(full).assert(unavailable and !hasClickAction())
-        assertEquals(listOf(filename, filename), fixture.thumbnails.toList())
+        compose.onNode(full).assert(available)
+        assertEquals(listOf(filename), fixture.thumbnails.toList())
     }
 
     @Test
@@ -519,7 +527,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         compose.onNode(loaded).performClick()
         val viewerImage = hasTestTag("artifact_image_transform") and hasContentDescription(filename)
         compose.waitUntilExactlyOneExists(viewerImage, 8_000)
-        compose.waitUntil(8_000) { fixture.thumbnails.size >= 2 }
+        assertEquals(listOf(filename), fixture.thumbnails.toList())
 
         compose.activityRule.scenario.recreate()
         compose.waitUntilExactlyOneExists(viewerImage, 8_000)

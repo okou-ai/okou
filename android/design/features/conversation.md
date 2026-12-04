@@ -537,10 +537,10 @@ source editable, and workflow notes remain plain text in details.
 
 Use alt text, then an authorized filename, then `Image` for the
 accessible description. Start thumbnail work on viewport entry,
-using authorized scoped cache first. Coalesce concurrent reads in
-the same scope. Use permission checks for new referenced media and
-separate authorization for preview. Remove
-restricted media and its cache on revocation. For public HTTP(S)
+using the shared persistent image cache. Coalesce concurrent source reads.
+Resolve referenced media for its current immutable file version and retain
+ordinary unavailable states on terminal denial or deletion. These outcomes
+retire the visible resource, not previously cached image bytes. For public HTTP(S)
 images use Android transport policy, size-appropriate decoding and
 credential-free media requests.
 

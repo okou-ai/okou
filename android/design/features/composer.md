@@ -273,6 +273,10 @@ picker for files. Allow multiple selections. Keep selection scoped to
 the origin draft and retain the original draft on cancel. Above text,
 show attachments in add order in a horizontally scrolling strip.
 Images show their full thumbnail and open the [image viewer](artifacts-and-sharing.md#image-viewer).
+Locally selected videos show an extracted frame in a 40dp leading thumbnail
+with 8dp corners in the existing file card. Use a video type icon if decoding
+fails or the local file is unavailable. Keep status, remove, upload progress
+and the existing explicit system playback action unchanged.
 Other cards show file type, name and size and open appropriate preview or
 system video playback.
 

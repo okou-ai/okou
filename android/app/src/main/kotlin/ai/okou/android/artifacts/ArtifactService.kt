@@ -81,7 +81,6 @@ internal data class ArtifactPage(val items: List<ArtifactItem>, val nextCursor: 
 
 internal class ArtifactThumbnailRead(
     val originalVersion: String?,
-    val version: String? = null,
     val bitmap: Bitmap? = null,
     val memoryKey: MemoryCache.Key? = null,
 )
@@ -471,7 +470,7 @@ internal constructor(
         suspend fun read(delivery: ImageDelivery): ArtifactThumbnailRead {
             var key: MemoryCache.Key? = null
             val bitmap = images.bitmap(delivery.url, delivery.version, edge) { key = it }
-            return ArtifactThumbnailRead(version, delivery.version, bitmap, key)
+            return ArtifactThumbnailRead(version, bitmap, key)
         }
         // A catalog row can already point to a separate file. Use that file's granted bytes.
         val poster =
@@ -534,28 +533,25 @@ internal constructor(
     internal suspend fun readInlineImage(
         source: String,
         width: Int,
-        cached: CachedInlineThumbnail?,
         onAuthorized: (InlineImageGrant) -> Unit,
+        onCached: (MemoryCache.Key) -> Unit,
     ): Bitmap? {
         if (source.startsWith(ExternalImagePreviewPrefix)) {
             val info = externalImageInfo(source)
             val url = checkNotNull(info.resolvedAccess?.url)
-            val bitmap = images.bitmap(url, null, width) ?: throw ApiFailure.IncompatibleResponse()
+            val bitmap =
+                images.bitmap(url, null, width, onCached) ?: throw ApiFailure.IncompatibleResponse()
             onAuthorized(InlineImageGrant(source, info.item.title))
             return bitmap
         }
         val image = authorizeInlineImage(source)
         onAuthorized(image.grant)
-        return cached?.takeIf { it.grant.version == image.grant.version }?.bitmap
-            ?: image.loadThumbnail(width)
+        return image.loadThumbnail(width, onCached)
     }
-
-    internal suspend fun revalidateInlineImage(source: String): InlineImageGrant =
-        authorizeInlineImage(source).grant
 
     private class AuthorizedInlineImage(
         val grant: InlineImageGrant,
-        val loadThumbnail: suspend (Int) -> Bitmap?,
+        val loadThumbnail: suspend (Int, (MemoryCache.Key) -> Unit) -> Bitmap?,
     )
 
     private suspend fun authorizeInlineImage(source: String): AuthorizedInlineImage {
@@ -581,7 +577,7 @@ internal constructor(
                 independentThumbnailUrl(info, original)?.let { resolveCover(it, original, version) }
             } catch (error: ApiFailure) {
                 if (error is ApiFailure.Http && error.forbiddenOrMissing)
-                    return AuthorizedInlineImage(originalGrant) { null }
+                    return AuthorizedInlineImage(originalGrant) { _, _ -> null }
                 if (error.isTransientApiFailure())
                     throw InlineCoverTemporarilyUnavailable(originalGrant, error)
                 throw error
@@ -589,11 +585,11 @@ internal constructor(
         val posterVersion = cover?.version?.substringAfterLast('/')
         val grant =
             posterVersion?.let { originalGrant.copy(version = "$version/$it") } ?: originalGrant
-        return AuthorizedInlineImage(grant) { width ->
+        return AuthorizedInlineImage(grant) { width, onCached ->
             if (cover != null) {
                 val bitmap =
                     try {
-                        images.bitmap(cover.url, cover.version, width)
+                        images.bitmap(cover.url, cover.version, width, onCached)
                     } catch (error: ApiFailure.Http) {
                         if (!error.forbiddenOrMissing) throw error
                         return@AuthorizedInlineImage null
@@ -602,8 +598,8 @@ internal constructor(
             }
             val resized = original.inlineThumbnail(width, access.type)
             when {
-                resized != null -> images.bitmap(resized, "$version/thumb/$width", width)
-                attachment != null -> images.bitmap(original, version, width)
+                resized != null -> images.bitmap(resized, "$version/thumb/$width", width, onCached)
+                attachment != null -> images.bitmap(original, version, width, onCached)
                 else -> null
             }
         }

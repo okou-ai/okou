@@ -171,18 +171,18 @@ internal constructor(
 
     private data class Thumbnail(
         val originalVersion: String?,
-        val version: String?,
         val key: MemoryCache.Key,
         val checkedAt: Long,
     )
 
+    // Reference-resolution metadata only; Coil owns the actual bitmap and byte budgets.
     private val thumbnails = LruCache<ThumbnailKey, Thumbnail>(40)
     internal var thumbnailRevision by mutableStateOf(0L)
         private set
 
     internal val inlineImages =
         sharedInlineImages
-            ?: InlineArtifactImages(service, viewModelScope, cache?.inlineThumbnails) { error ->
+            ?: InlineArtifactImages(service, viewModelScope) { error ->
                 val failure = problem(error)
                 if (error is ApiFailure.Unauthenticated) ArtifactProblem.Denied else failure
             }
@@ -224,7 +224,7 @@ internal constructor(
             unavailableChat.collect { threadId ->
                 missingThread = threadId
                 if (threadId != null) {
-                    inlineImages.invalidate(setOf(threadId), accessLost = true)
+                    inlineImages.invalidate(setOf(threadId))
                     evictChatCatalog(threadId)
                 }
             }
@@ -430,8 +430,7 @@ internal constructor(
 
     private fun initialPreview(id: String, item: ArtifactItem?): ArtifactPreviewState =
         previews[id]?.let { recent ->
-            val bitmap =
-                recent.fitted?.let { service.images.cachedBitmap(recent.state.access?.version, it) }
+            val bitmap = recent.fitted?.let { service.images.cachedBitmap(it) }
             if (bitmap == null) recent.state
             else recent.state.copy(content = ArtifactContent.Image(bitmap))
         }
@@ -522,10 +521,10 @@ internal constructor(
         }
     }
 
-    internal fun discardUnreadableImage(id: String, file: ArtifactImageFile) {
+    internal suspend fun discardUnreadableImage(id: String, file: ArtifactImageFile) {
         val preview = mutable.value.preview(id) ?: return
         if ((preview.content as? ArtifactContent.OriginalImage)?.source === file)
-            service.images.discardUnreadable(preview.access?.version, file.cacheKey)
+            service.images.discardUnreadable(file.cacheKey)
     }
 
     private fun rememberPreview(preview: ArtifactPreviewState, fitted: MemoryCache.Key? = null) {
@@ -551,7 +550,7 @@ internal constructor(
 
     internal fun cachedThumbnail(url: String, item: ArtifactItem?): Bitmap? =
         thumbnails.get(ThumbnailKey(url, item?.id, item?.catalogImageIdentity))?.let {
-            service.images.cachedBitmap(it.version, it.key)
+            service.images.cachedBitmap(it.key)
         }
 
     internal suspend fun thumbnail(
@@ -570,13 +569,11 @@ internal constructor(
                 service.thumbnail(url, item = item) { confirmedOriginalVersion = it }
             }
             if (revision != thumbnailRevision) return null
-            retireReplacedThumbnail(previous, confirmed)
             if (confirmed?.memoryKey != null) {
                 thumbnails.put(
                     key,
                     Thumbnail(
                         confirmed.originalVersion,
-                        confirmed.version,
                         confirmed.memoryKey,
                         revision,
                     ),
@@ -593,30 +590,18 @@ internal constructor(
                     confirmedOriginalVersion == previous?.originalVersion
             )
                 return cachedThumbnail(url, item)
-            if (thumbnails.get(key) === previous) retireReplacedThumbnail(thumbnails.remove(key))
+            if (thumbnails.get(key) === previous) thumbnails.remove(key)
             null
         }
-    }
-
-    private fun retireReplacedThumbnail(
-        previous: Thumbnail?,
-        confirmed: ArtifactThumbnailRead? = null,
-    ) {
-        if (previous == null) return
-        if (previous.originalVersion != confirmed?.originalVersion)
-            previous.originalVersion?.let(service.images::invalidate)
-        if (previous.version != previous.originalVersion && previous.version != confirmed?.version)
-            previous.version?.let(service.images::invalidate)
     }
 
     private fun forgetImage(previous: ArtifactPreviewState) {
         previews.remove(previous.id)
         previous.access?.version?.let { version ->
-            service.images.invalidate(version)
             inlineImages.forgetVersion(version)
         }
         for (key in thumbnails.snapshot().keys.filter { it.item == previous.id }) {
-            retireReplacedThumbnail(thumbnails.remove(key))
+            thumbnails.remove(key)
         }
         thumbnailRevision++
         replacedPreviewImages.add(previous.id)
@@ -1117,7 +1102,6 @@ internal constructor(
         previews.clear()
         thumbnails.evictAll()
         thumbnailRevision++
-        service.images.invalidate()
         inlineImages.invalidate()
         documentImages = null
         cache?.let {
@@ -1369,7 +1353,6 @@ internal constructor(
                         failedPreview.isImage &&
                         independentThumbnailUrl(failedPreview) != null
                 ) {
-                    failedPreview.access?.version?.let(service.images::invalidate)
                     updatePreview(id) {
                         previews.remove(id)
                         copy(content = content as? ArtifactContent.PreparedImage, access = null)

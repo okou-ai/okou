@@ -93,7 +93,7 @@ best authorized cached preview. A thumbnail read fills an empty image
 preview. Reuse a retained original for the same confirmed file version. If the
 original has been evicted, keep the available preview visible while
 reading it again. Catalog rows, chat images and the viewer share an
-authorized original-file cache within the workspace. Prefer the
+application-owned persistent image cache. Prefer the
 dedicated thumbnail when available. A thumbnail link that points to
 the artifact itself reuses the authorized original in the list and viewer.
 A separate thumbnail follows its own file version and access. If it
@@ -104,8 +104,9 @@ Keep recently read originals in byte-bounded private file storage beyond
 the neighboring pages. Reuse a same-size thumbnail still in memory after
 its source file is evicted. Reuse a fitted decode at the same size and use
 the local file for zoom tiles. Foreground reauthorization for the same version can
-reuse both results. A replacement or denial retires the old image
-and its thumbnails. Save reading and playback position on departure.
+reuse both results. A replacement selects a new immutable cache key; denial
+retires the visible image and actions without erasing local media caches.
+Save reading and playback position on departure.
 A different image starts at fit. Cancel work outside the current or
 adjacent range. Terminal failure or single-item access loss removes
 restricted content and actions but retains page, Back and page
@@ -128,6 +129,14 @@ thumbnail, row or card even after paging. Fall back to the owning
 reply or the nearest remaining row if the entry disappeared.
 
 ## Image viewer
+
+Original images, thumbnails and covers share Coil's default memory cache
+and a 256 MiB raw-byte disk LRU under Android's disposable app cache.
+Cached bytes survive app restarts, sign-out and workspace changes. Stable
+file/delivery identities ignore rotating URL signatures but distinguish
+content revisions and thumbnail transforms. Legacy caches are discarded;
+there is no migration or compatibility read. The viewer retains file-backed
+subsampling, progressive thumbnail upgrade and viewpoint restoration.
 
 ### Frame and app bar
 
