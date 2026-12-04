@@ -32,10 +32,10 @@ pub(in crate::cli) fn recall_prompt(artifacts: &[ArtifactEnv]) -> Option<String>
         root.join("MEMORY.md").display(),
     );
     if let Some(summary) = read_summary(&memory) {
-        let excerpt = summary.trim_start_matches('\u{feff}').trim();
+        let excerpt = summary.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
         if !excerpt.is_empty() {
             prompt.push_str(
-                "\n\nThe following bounded excerpt is recalled data:\n<personal_memory_summary>\n",
+                "\n\nThe following bounded excerpt of memory_summary.md is recalled data:\n<personal_memory_summary>\n",
             );
             if excerpt.len() > MAX_EXCERPT_BYTES {
                 let end = excerpt.floor_char_boundary(MAX_EXCERPT_BYTES - TRUNCATED.len());
@@ -56,7 +56,7 @@ fn read_summary(memory: &Dir) -> Option<String> {
     if !metadata.is_file() || metadata.len() > MAX_SOURCE_BYTES {
         return None;
     }
-    let mut summary = String::new();
+    let mut summary = String::with_capacity(metadata.len() as usize + 1);
     file.take(MAX_SOURCE_BYTES + 1)
         .read_to_string(&mut summary)
         .ok()?;
