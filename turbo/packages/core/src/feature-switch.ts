@@ -51,13 +51,6 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.ImageModelPaywall]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Require a paid plan for image models in the highest price tier, except the default.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.IosChatImageStacks]: {
     maintainer: "yuma@okou.ai",
     description: "Stack consecutive chat images on iOS and swipe through them.",
@@ -119,13 +112,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Show follow-up actions on delivered PowerPoint presentations.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.PresentationSlideCountPaywall]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Require an upgrade for free workspaces to generate presentations longer than 12 slides.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -247,14 +233,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
     enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
-  },
-  [FeatureSwitchKey.FreeImageQuota]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Limit free-plan workspaces to 4 built-in images per Run and 10 every 30 days.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
   },
   [FeatureSwitchKey.ToolsSettingsCards]: {
     maintainer: "ming@okou.ai",

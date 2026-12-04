@@ -2206,16 +2206,12 @@ export function createThreadClaimRunObjects(
   const prepareRunnerInput$ = command(
     async ({ get, set }, args: ThreadRunnerFacts, signal: AbortSignal) => {
       signal.throwIfAborted();
-      const presentationPaywallEnabled = isFeatureEnabled(
-        FeatureSwitchKey.PresentationSlideCountPaywall,
-        args.featureSwitchContext,
-      );
       const [tokenInput, packagePlan, disabledPaidTools, presentationPlan] =
         await Promise.all([
           get(okouTokenInput$),
           get(runnerPackages$),
           get(bootstrap.disabledPaidTools$),
-          presentationPaywallEnabled ? get(bootstrap.plan$) : null,
+          get(bootstrap.plan$),
         ]);
       signal.throwIfAborted();
       if (isRouteError(packagePlan)) {

@@ -7,7 +7,6 @@ import {
   type PutObjectCommandInput,
 } from "@aws-sdk/client-s3";
 
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { imageModelIdSchema } from "@okouai/api-contracts/contracts/image-models";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
@@ -24,17 +23,15 @@ import {
   OKOU_CDN_ARTIFACTS_ORIGIN,
   OKOU_SHORT_ARTIFACTS_ORIGIN,
 } from "../../../lib/file-url";
-import { clearMockNow, mockNow, now } from "../../../lib/time";
+import { clearMockNow, mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise } from "../../utils";
 import { usageRecordRoutes } from "../usage-record";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
 
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createPublicImageMember } from "./helpers/public-image-member";
 import { chargePublicDataUsage } from "./helpers/public-data-charge";
@@ -151,10 +148,12 @@ function createImageIoTestApp(owner?: {
 
 async function publicFundedImageFixture({
   credits = 10_000,
+  tier,
 }: {
   readonly credits?: number;
+  readonly tier?: "limited-free-1" | "pro";
 }) {
-  const fixture = await createPublicImageMember(context, { credits });
+  const fixture = await createPublicImageMember(context, { credits, tier });
   // Only generation requests belong to this suite's object-upload assertions.
   context.mocks.s3.send.mockReset();
   context.mocks.s3.send.mockResolvedValue({});
@@ -479,57 +478,36 @@ describe("POST /api/image-io/generate", () => {
     });
   });
 
-  it.each([
-    {
-      staff: true,
-      models: [
+  it("uses the default model for paid-only preferences on Free and keeps eligible preferences", async () => {
+    const fixture = await createPublicImageMember(context, { credits: 1000 });
+    await fixture.run(async () => {
+      const models = [
         ["gpt-image-2.5-flare", FAL_GPT_IMAGE_2_URL],
+        ["fal-ai/nano-banana-2", FAL_GPT_IMAGE_2_URL],
         ["ideogram/v4", "https://queue.fal.run/ideogram/v4"],
-      ] as const,
-    },
-    {
-      staff: false,
-      models: [["fal-ai/nano-banana-2", FAL_GPT_IMAGE_2_URL]] as const,
-    },
-  ])(
-    "applies the image model paywall on Free for staff and opted-in customers (staff: $staff)",
-    async ({ staff, models }) => {
-      const fixture = await createPublicImageMember(context, {
-        credits: 1000,
-        orgId: staff ? "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" : undefined,
-      });
-      await fixture.run(async () => {
-        // Staff workspaces also run the free-plan image limit, which anchors
-        // its cycle to the member's Clerk registration time.
-        mockClerkUsers(context, [{ id: fixture.userId, createdAt: now() }]);
-        if (!staff) {
-          await updateFeatureSwitchesForUser(context, fixture, {
-            [FeatureSwitchKey.ImageModelPaywall]: true,
-          });
-        }
-        let providerUrl: string | undefined;
-        server.use(
-          http.post("https://queue.fal.run/*", ({ request }) => {
-            const url = new URL(request.url);
-            providerUrl = url.origin + url.pathname;
-            return HttpResponse.json(falQueueHandle(randomUUID()));
-          }),
-        );
-        const app = createImageIoTestApp(fixture);
-        for (const [preferred, expected] of models) {
-          await useImageModel(fixture, preferred);
-          providerUrl = undefined;
-          const response = await app.request("/api/image-io/generate", {
-            method: "POST",
-            headers: authHeaders(),
-            body: JSON.stringify({ prompt: "A product illustration" }),
-          });
-          expect(response.status).toBe(202);
-          expect(providerUrl).toBe(expected);
-        }
-      });
-    },
-  );
+      ] as const;
+      let providerUrl: string | undefined;
+      server.use(
+        http.post("https://queue.fal.run/*", ({ request }) => {
+          const url = new URL(request.url);
+          providerUrl = url.origin + url.pathname;
+          return HttpResponse.json(falQueueHandle(randomUUID()));
+        }),
+      );
+      const app = createImageIoTestApp(fixture);
+      for (const [preferred, expected] of models) {
+        await useImageModel(fixture, preferred);
+        providerUrl = undefined;
+        const response = await app.request("/api/image-io/generate", {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify({ prompt: "A product illustration" }),
+        });
+        expect(response.status).toBe(202);
+        expect(providerUrl).toBe(expected);
+      }
+    });
+  });
 
   it("returns 402 when the org has no spendable credits", async () => {
     const fixture = await publicUnfundedImageFixture();
@@ -2268,7 +2246,10 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("generates image-to-image through fal at standard provider prices", async () => {
-    const fixture = await publicFundedImageFixture({ credits: 1000 });
+    const fixture = await publicFundedImageFixture({
+      credits: 1000,
+      tier: "pro",
+    });
     await fixture.run(async () => {
       await useImageModel(fixture, "fal-ai/flux-pro/v1.1");
       mocks.clerk.session(fixture.userId, fixture.orgId);
@@ -3199,7 +3180,10 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("generates Nano Banana 2 images through fal at standard provider prices", async () => {
-    const fixture = await publicFundedImageFixture({ credits: 1000 });
+    const fixture = await publicFundedImageFixture({
+      credits: 1000,
+      tier: "pro",
+    });
     await fixture.run(async () => {
       await useImageModel(fixture, "fal-ai/nano-banana-2");
       mocks.clerk.session(fixture.userId, fixture.orgId);
@@ -3303,7 +3287,10 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("edits images with Nano Banana 2 through fal", async () => {
-    const fixture = await publicFundedImageFixture({ credits: 1000 });
+    const fixture = await publicFundedImageFixture({
+      credits: 1000,
+      tier: "pro",
+    });
     await fixture.run(async () => {
       await useImageModel(fixture, "fal-ai/nano-banana-2");
       mocks.clerk.session(fixture.userId, fixture.orgId);

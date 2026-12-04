@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -17,7 +16,6 @@ import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { mockClerkUsers } from "./helpers/clerk-users";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createPublicImageMember } from "./helpers/public-image-member";
 import {
   createImageIoTestApp,
@@ -58,11 +56,6 @@ function completedImage(): Record<string, unknown> {
   };
 }
 
-interface Member {
-  readonly userId: string;
-  readonly orgId: string;
-}
-
 function authHeaders() {
   return { authorization: "Bearer clerk-session" };
 }
@@ -87,12 +80,6 @@ function serveFalImages(): string[] {
     }),
   );
   return requestUrls;
-}
-
-async function enableFreeImageLimit(member: Member): Promise<void> {
-  await updateFeatureSwitchesForUser(context, member, {
-    [FeatureSwitchKey.FreeImageQuota]: true,
-  });
 }
 
 async function settleImage(
@@ -155,7 +142,6 @@ describe("free-plan built-in image limits", () => {
     await fixture.run(async () => {
       await cancelPlan(fixture, fixture.subscriptionId);
       mockClerkUsers(context, [{ id: fixture.userId, createdAt: now() }]);
-      await enableFreeImageLimit(fixture);
 
       const requestUrls = serveFalImages();
       const app = createImageIoTestApp(context);
@@ -201,7 +187,6 @@ describe("free-plan built-in image limits", () => {
       mockClerkUsers(context, [
         { id: fixture.userId, createdAt: registeredAt },
       ]);
-      await enableFreeImageLimit(fixture);
       mocks.clerk.session(fixture.userId, fixture.orgId);
       await accept(
         setupApp({ context, routes: userModelPreferenceRoutes })(
@@ -252,7 +237,6 @@ describe("free-plan built-in image limits", () => {
     const fixture = await createImageRun(context, "gpt-image-2", 10_000);
     await fixture.run(async () => {
       const registeredAt = now();
-      await enableFreeImageLimit(fixture);
       const requestUrls = serveFalImages();
       const app = createImageIoTestApp(context);
       const generate = () => {

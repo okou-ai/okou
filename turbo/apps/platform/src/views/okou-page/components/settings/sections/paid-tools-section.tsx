@@ -377,9 +377,6 @@ function useImageModelPicker(
   const [save, update] = useLoadableSet(imageModel.update$);
   const signal = useGet(settingsActionSignal$);
   const billing = useLoadable(billingStatusAsync$);
-  const paywallEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ImageModelPaywall] ===
-    true;
   const admin = useLoadable(isOrgAdmin$);
   const openBillingPlans = useSet(openSettingsBillingPlans$);
   const showUpgrade = useGet(imageModel.upgradeDialogOpen$);
@@ -395,7 +392,7 @@ function useImageModelPicker(
   const planKey =
     billing.state === "hasData" ? (billing.data.planKey ?? null) : null;
   const isRestricted = (model: ImageModel) => {
-    return paywallEnabled && isImageModelRestrictedForPlan(model, planKey);
+    return isImageModelRestrictedForPlan(model, planKey);
   };
   const current =
     preferred && isRestricted(preferred) ? DEFAULT_IMAGE_MODEL : preferred;
@@ -433,7 +430,7 @@ function useImageModelPicker(
   const toolOn = enabled.state === "hasData" && enabled.data;
   const disabled =
     current === null ||
-    (paywallEnabled && billing.state !== "hasData") ||
+    billing.state !== "hasData" ||
     !toolOn ||
     pending ||
     !signal ||

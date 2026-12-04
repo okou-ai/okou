@@ -7,9 +7,9 @@ import {
 } from "@okouai/ui/components/ui/select";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { isFreeBillingPlan$ } from "../../signals/okou-page/billing.ts";
 import {
   PRESENTATION_SLIDE_COUNTS,
-  presentationSlideCountPaywallLocked$,
   presentationSlideCountRequiresPaidPlan,
 } from "../../signals/okou-page/composer-create.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -40,8 +40,8 @@ function PresentationSlideCountSelect({
   const selectSlideCount = useSet(signals.create.selectPresentationSlideCount$);
   const pageSignal = useGet(pageSignal$);
 
-  const paywall = useLoadable(presentationSlideCountPaywallLocked$);
-  const paywallLocked = paywall.state === "hasData" && paywall.data;
+  const freePlan = useLoadable(isFreeBillingPlan$);
+  const isFreePlan = freePlan.state === "hasData" && freePlan.data;
 
   const items = PRESENTATION_SLIDE_COUNTS.map((value) => {
     return {
@@ -96,7 +96,7 @@ function PresentationSlideCountSelect({
             >
               <span className="flex items-center justify-between gap-2">
                 {item.label}
-                {paywallLocked &&
+                {isFreePlan &&
                   presentationSlideCountRequiresPaidPlan(item.value) && (
                     <ProBadge />
                   )}
