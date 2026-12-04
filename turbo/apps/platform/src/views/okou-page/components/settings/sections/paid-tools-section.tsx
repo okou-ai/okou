@@ -71,7 +71,7 @@ function ToolToggleRow({
   readonly icon: LucideIcon;
   readonly title: string;
   readonly description: string;
-  /** Extra controls for this tool, shown beside its switch. */
+  /** Extra controls for this tool, shown inline after its description. */
   readonly extra?: ReactNode;
   readonly extraStatus?: ReactNode;
 }) {
@@ -111,26 +111,28 @@ function ToolToggleRow({
     <ConnectorEntryCard
       icon={<Icon size={18} className="text-muted-foreground" />}
       label={title}
-      description={description}
+      description={
+        extra ? (
+          <>
+            {description} {extra}
+          </>
+        ) : (
+          description
+        )
+      }
       showDescription
       interactive={false}
       action={null}
       indicator={
-        <div className="flex shrink-0 items-center gap-1.5">
-          {extra}
-          <Switch
-            size="compact"
-            aria-label={title}
-            checked={current}
-            disabled={
-              enabled.state !== "hasData" ||
-              pending ||
-              !signal ||
-              signal.aborted
-            }
-            onCheckedChange={toggle}
-          />
-        </div>
+        <Switch
+          size="compact"
+          aria-label={title}
+          checked={current}
+          disabled={
+            enabled.state !== "hasData" || pending || !signal || signal.aborted
+          }
+          onCheckedChange={toggle}
+        />
       }
       footer={footer}
     />
@@ -280,7 +282,7 @@ function ImageModelUpgradeDialog({
   );
 }
 
-/** The image model picker sits beside the image generation switch; its save status uses the card footer. */
+/** The image model picker follows the image generation description; its save status uses the card footer. */
 function useImageModelControl(
   imageModel: ImageModelSettings,
   toolEnabled: PaidToolSettings["enabled$"],
@@ -360,9 +362,10 @@ function useImageModelControl(
       </p>
     </div>
   ) : null;
-  // Negative margin keeps the 28px trigger from making this card taller.
+  // An inline button after the description. No negative margin: the
+  // description's line clamp would clip the trigger's border.
   const picker = (
-    <div className="-my-1 shrink-0">
+    <span className="inline-block align-middle">
       <Select
         items={options}
         value={current}
@@ -380,7 +383,8 @@ function useImageModelControl(
         <SelectTrigger
           id={IMAGE_MODEL_PICKER_ID}
           aria-label={label}
-          className="h-7 w-auto max-w-40 gap-1 border-0 bg-transparent px-2 text-xs text-muted-foreground [&:hover]:bg-state-hover-overlay"
+          variant="neutral"
+          className="inline-flex h-6 w-auto max-w-40 gap-1 rounded-md px-2 text-xs font-medium"
         >
           <SelectValue />
         </SelectTrigger>
@@ -392,7 +396,7 @@ function useImageModelControl(
         open={showUpgrade}
         onOpenChange={setShowUpgrade}
       />
-    </div>
+    </span>
   );
   return { picker, status };
 }

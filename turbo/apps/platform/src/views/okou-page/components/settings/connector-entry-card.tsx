@@ -51,7 +51,7 @@ export function ConnectorEntryCard({
 }: {
   readonly icon: ReactNode;
   readonly label: string;
-  readonly description: string;
+  readonly description: ReactNode;
   readonly showDescription: boolean;
   readonly indicator?: ReactNode;
   readonly status?: ReactNode;
