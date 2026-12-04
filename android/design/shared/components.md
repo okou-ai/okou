@@ -31,7 +31,8 @@ labels, titles, and status, including text ellipsized on screen.
 | Settings, tools, preview bars, and compact confirmation titles | 20/28sp                                    |
 | Main body, default list title, and setting choice              | `bodyLarge`, 16/24sp                       |
 | Standard supporting copy and Snackbar                          | `bodyMedium`, 14/20sp                      |
-| Compact supporting text, filter and activity label             | 13/20sp                                    |
+| Scope and type filter chips                                    | `labelLarge`, 14/20sp                      |
+| Compact supporting text and activity labels                    | 13/20sp                                    |
 | Field supporting text and compact label                        | 12/16sp                                    |
 | Conversation text, composer text, and search                   | 16/28sp, 16/26sp, and 16/24sp respectively |
 

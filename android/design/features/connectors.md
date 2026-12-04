@@ -5,7 +5,8 @@
 Show built-in connectors available in the active workspace. A catalog
 row represents a service, with accounts managed inside service detail.
 Use phone list-to-detail navigation and two-pane browsing on wide
-windows. Preserve query, tab, selection and scroll when returning.
+windows. Returning to the directory preserves its query, scope, category,
+and scroll position. Restore keyboard focus to the originating row when available.
 Use the [shared tool directory](../shared/components.md#tool-directory-and-actions)
 and [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
 
