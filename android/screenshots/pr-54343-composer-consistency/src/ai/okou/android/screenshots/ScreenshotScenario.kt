@@ -21,6 +21,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
@@ -150,9 +151,23 @@ class ScreenshotScenario {
             ScreenshotCapture.capture("workflow-suggestions.png")
             check(device.pressBack())
             description(app.getString(R.string.composer_send)).click()
-            await("For You is locked during the held send") {
-                submitted.count == 0L &&
-                    !description(app.getString(R.string.chat_options_title)).isEnabled
+            await("The send request has reached the held endpoint") { submitted.count == 0L }
+            await("The frozen direction is displayed in a disabled native editor") {
+                var frozen = false
+                checkNotNull(scenario).onActivity {
+                    val ready =
+                        checkNotNull(
+                            ViewModelProvider(it)[SessionModel::class.java].uiState.value.ready,
+                        )
+                    frozen =
+                        ready.forYou?.state?.value?.busy == true &&
+                            ready.composer.uiState.value
+                                .entry(ComposerTarget(suggestionId = FIRST_SUGGESTION))
+                                .pending != null
+                }
+                val field =
+                    device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))
+                frozen && field != null && !field.isEnabled
             }
             ScreenshotCapture.capture("locked-direction.png")
             release.countDown()
@@ -166,6 +181,15 @@ class ScreenshotScenario {
             failures += failure
             try {
                 ScreenshotCapture.capture("failure.png")
+                TestStorage().openOutputFile("window-hierarchy.xml").use {
+                    device.dumpWindowHierarchy(it)
+                }
+                TestStorage().openOutputFile("capture-state.txt").use {
+                    it.write(
+                        "submitted=${submitted.count}; sendRequests=${fixture.composer.requests.count { request -> request.requestUrl?.encodedPath == "/api/chat/events" }}"
+                            .toByteArray(),
+                    )
+                }
             } catch (diagnostic: Throwable) {
                 failure.addSuppressed(diagnostic)
             }
