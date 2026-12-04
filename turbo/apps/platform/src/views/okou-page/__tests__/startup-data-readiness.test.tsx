@@ -1,12 +1,14 @@
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import {
   chatThreadByIdContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { setupPage, startPage } from "../../../__tests__/page-helper.ts";
-import { mockNow } from "../../../lib/time.ts";
+import { mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   continuityEventRow,
@@ -338,4 +340,75 @@ test("A private chat keeps its stored message while only its own detail event re
     return expect(notice).not.toBeInTheDocument();
   });
   await expect(screen.findByText(content)).resolves.toBeVisible();
+});
+
+test("Home startup syncs Projects without waiting for realtime and loads the composer draft in parallel", async () => {
+  const workspace = fixture();
+  const realtimeTokenStarted = context.mocks.deferred<void>();
+  const realtimeTokenGate = context.mocks.deferred<void>();
+  const projectEventsStarted = context.mocks.deferred<void>();
+  const projectEventsGate = context.mocks.deferred<void>();
+  let projectEventsCalls = 0;
+
+  context.mocks.api(
+    platformRealtimeTokenContract.create,
+    async ({ respond }) => {
+      if (!realtimeTokenStarted.settled()) {
+        realtimeTokenStarted.resolve();
+      }
+      await realtimeTokenGate.promise;
+      return respond(200, {
+        keyName: "test-key",
+        clientId: workspace.pageOptions.auth.user.id,
+        timestamp: now(),
+        nonce: "nonce",
+        mac: "mac",
+        capability: "{}",
+      });
+    },
+  );
+  context.mocks.api(projectsContract.events, async ({ respond }) => {
+    projectEventsCalls += 1;
+    if (!projectEventsStarted.settled()) {
+      projectEventsStarted.resolve();
+    }
+    await projectEventsGate.promise;
+    return respond(200, { events: [], hasMore: false });
+  });
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, {
+      draftUserMessage: {
+        version: 1,
+        parts: [{ type: "text", text: "Saved home draft" }],
+      },
+      draftAttachments: null,
+    });
+  });
+
+  try {
+    const page = await startPage({
+      context,
+      ...workspace.pageOptions,
+      path: "/",
+    });
+    await Promise.all([
+      realtimeTokenStarted.promise,
+      projectEventsStarted.promise,
+    ]);
+    await expect(
+      screen.findByText("Saved home draft"),
+    ).resolves.toBeInTheDocument();
+
+    projectEventsGate.resolve();
+    await page.ready;
+    expect(screen.getByText("Launch")).toBeInTheDocument();
+    expect(projectEventsCalls).toBe(1);
+  } finally {
+    if (!projectEventsGate.settled()) {
+      projectEventsGate.resolve();
+    }
+    if (!realtimeTokenGate.settled()) {
+      realtimeTokenGate.resolve();
+    }
+  }
 });
