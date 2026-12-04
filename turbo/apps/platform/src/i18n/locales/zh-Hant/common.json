@@ -1995,7 +1995,7 @@
       "placeholder": "讓我自動化工作流、管理任務…",
       "presentationFormat": {
         "html": "網頁簡報",
-        "htmlDescription": "在瀏覽器中播放，透過連結分享。",
+        "htmlDescription": "像做網頁一樣做簡報，快速且靈活。",
         "pptx": "PowerPoint",
         "pptxDescription": "原生投影片，方便團隊修改與重複使用。",
         "saveFailed": "無法儲存預設格式，請重試。"

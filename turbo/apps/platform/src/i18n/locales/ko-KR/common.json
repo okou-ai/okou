@@ -1995,7 +1995,7 @@
       "placeholder": "워크플로 자동화, 작업 관리 등을 요청하세요...",
       "presentationFormat": {
         "html": "웹 슬라이드",
-        "htmlDescription": "브라우저에서 발표하고 링크로 공유하세요.",
+        "htmlDescription": "웹페이지를 만들듯 빠르고 유연하게 슬라이드를 만드세요.",
         "pptx": "PowerPoint",
         "pptxDescription": "팀에서 편집하고 재사용하기 쉬운 PowerPoint 슬라이드입니다.",
         "saveFailed": "기본 형식을 저장하지 못했습니다. 다시 시도하세요."

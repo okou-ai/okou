@@ -2031,7 +2031,7 @@
       "placeholder": "Chiedimi di automatizzare i flussi di lavoro, gestire le attività...",
       "presentationFormat": {
         "html": "Diapositive web",
-        "htmlDescription": "Presenta dal browser e condividi con un link.",
+        "htmlDescription": "Crea presentazioni come pagine web, con rapidità e flessibilità.",
         "pptx": "PowerPoint",
         "pptxDescription": "Diapositive native che il team può modificare e riutilizzare.",
         "saveFailed": "Impossibile salvare il formato predefinito. Riprova."
