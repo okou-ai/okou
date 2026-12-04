@@ -1,10 +1,13 @@
 import { command } from "ccstate";
-import { verifyVercelLegacyInstallation } from "@okouai/connectors/auth-providers/vercel";
+import {
+  vercelLegacyTokenNeedsReconnect,
+  verifyVercelLegacyInstallation,
+} from "@okouai/connectors/auth-providers/vercel";
 import { isProviderHttpError } from "@okouai/connectors/auth-providers/provider-error";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { variables } from "@okouai/db/schema/variable";
-import { and, asc, count, eq, gt, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, gt, sql } from "drizzle-orm";
 
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { optionalEnv } from "../../lib/env";
@@ -43,7 +46,7 @@ interface VercelBackfillResult {
 
 const backfillConnection$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly candidate: {
         readonly id: string;
@@ -63,16 +66,71 @@ const backfillConnection$ = command(
     );
     signal.throwIfAborted();
     const issuedAt = nowDate();
-    const { accessToken, installationId, expiresIn } =
-      await verifyVercelLegacyInstallation(
+    const providerSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(15_000),
+    ]);
+    const verification = await settleIncludingAbort(
+      verifyVercelLegacyInstallation(
         { clientId, clientSecret, legacyAccessToken },
-        AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-      );
+        providerSignal,
+      ),
+    );
     signal.throwIfAborted();
+    const unchangedConnection = and(
+      eq(connectors.id, candidate.id),
+      eq(connectors.connectorSlug, "vercel"),
+      eq(connectors.authMethod, "oauth"),
+      eq(connectors.storageVersion, 1),
+      eq(connectors.needsReconnect, false),
+      eq(sql`${connectors.updatedAt}::text`, candidate.revision),
+      exists(
+        get(db$)
+          .select({ id: secrets.id })
+          .from(secrets)
+          .where(
+            and(
+              eq(secrets.id, candidate.secretId),
+              eq(secrets.connectorId, candidate.id),
+              eq(secrets.encryptedValue, candidate.encryptedValue),
+            ),
+          ),
+      ),
+    );
+    if (!verification.ok) {
+      const error = verification.error;
+      if (
+        args.verifyOnly ||
+        !isProviderHttpError(error) ||
+        (error.status !== 401 && error.status !== 403)
+      ) {
+        throw error;
+      }
+      const needsReconnect = await vercelLegacyTokenNeedsReconnect(
+        legacyAccessToken,
+        providerSignal,
+      );
+      signal.throwIfAborted();
+      if (!needsReconnect) {
+        throw error;
+      }
+      const [marked] = await set(writeDb$)
+        .update(connectors)
+        .set({
+          needsReconnect: true,
+          reconnectReason: "authorization_expired_or_revoked",
+          updatedAt: sql`clock_timestamp()`,
+        })
+        .where(unchangedConnection)
+        .returning({ id: connectors.id });
+      signal.throwIfAborted();
+      return marked ? ("unresolved" as const) : ("changed" as const);
+    }
     if (args.verifyOnly) {
       return "verified" as const;
     }
 
+    const { accessToken, installationId, expiresIn } = verification.value;
     const expiresAt = new Date(issuedAt.getTime() + expiresIn * 1000);
     const encrypted = await encryptStoredSecretValue(accessToken, {}, signal);
     signal.throwIfAborted();
@@ -82,18 +140,7 @@ const backfillConnection$ = command(
         UPDATE ${connectors}
         SET storage_version = 2, token_expires_at = ${expiresAt.toISOString()}::timestamp,
             updated_at = ${nowDate().toISOString()}::timestamp
-        WHERE ${connectors.id} = ${candidate.id}
-          AND ${connectors.connectorSlug} = 'vercel'
-          AND ${connectors.authMethod} = 'oauth'
-          AND ${connectors.storageVersion} = 1
-          AND NOT ${connectors.needsReconnect}
-          AND ${connectors.updatedAt}::text = ${candidate.revision}
-          AND EXISTS (
-            SELECT 1 FROM ${secrets}
-            WHERE ${secrets.id} = ${candidate.secretId}
-              AND ${secrets.connectorId} = ${candidate.id}
-              AND ${secrets.encryptedValue} = ${candidate.encryptedValue}
-          )
+        WHERE ${unchangedConnection}
         RETURNING id, org_id, user_id
       ), token_write AS (
         UPDATE ${secrets} SET encrypted_value = ${encrypted},
