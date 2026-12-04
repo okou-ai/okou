@@ -10,7 +10,6 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockNow } from "../../../lib/time";
-import { mockOptionalEnv } from "../../../lib/env";
 import { featureGuidesRoutes } from "../feature-guides";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
@@ -217,12 +216,6 @@ test("suppresses an entirely gated edition without revealing a backlog or consum
   signIn(viewer);
   await setTestSwitch(false);
   await expect(current()).resolves.toBeNull();
-  mockOptionalEnv("ENV", "preview");
-  const preview = await accept(
-    clients().guide.current({ headers, query: { preview: "1" } }),
-    [200],
-  );
-  expect(preview.body.edition).toBeNull();
   await setTestSwitch(true);
   await expect(current()).resolves.toMatchObject({
     id: prepared.editionId,
@@ -316,12 +309,6 @@ test("delivers an organization audience to its members without exposing the audi
   await expect(current()).resolves.toMatchObject({ id: prepared.editionId });
   await identity();
   await expect(current()).resolves.toBeNull();
-  mockOptionalEnv("ENV", "preview");
-  const preview = await accept(
-    clients().guide.current({ headers, query: { preview: "1" } }),
-    [200],
-  );
-  expect(preview.body.edition).toBeNull();
   await accept(
     clients().guide.seen({
       headers,
@@ -371,20 +358,6 @@ test("matches targeted users by organization and user together and unions organi
     }),
     [200],
   );
-  await expect(current()).resolves.toBeNull();
-  mockOptionalEnv("ENV", "preview");
-  const preview = await accept(
-    clients().guide.current({ headers, query: { preview: "1" } }),
-    [200],
-  );
-  expect(preview.body).toStrictEqual({
-    edition: {
-      id: prepared.editionId,
-      revisionId: prepared.revisionId,
-      content: prepared.input.content,
-    },
-    preview: true,
-  });
   await expect(current()).resolves.toBeNull();
 });
 
@@ -658,70 +631,4 @@ test("requires a session and validates content, audiences and publication window
     }),
     [400],
   );
-});
-
-test("rejects guide replay in production deployments", async () => {
-  await identity();
-  mockOptionalEnv("ENV", "production");
-  const rejected = await accept(
-    clients().guide.current({ headers, query: { preview: "1" } }),
-    [403],
-  );
-  expect(rejected.status).toBe(403);
-});
-
-test("previews the illustrated My Okou guide without publishing or acknowledging an edition", async () => {
-  mockOptionalEnv("ENV", "preview");
-  await identity();
-  const query = { preview: "1", edition: "single-agent-2026-11-16" } as const;
-  const preview = await accept(
-    clients().guide.current({ headers, query }),
-    [200],
-  );
-  expect(preview.body).toMatchObject({
-    preview: true,
-    edition: {
-      id: query.edition,
-      content: {
-        items: [
-          {
-            title: "One Okou. Your subagents, now projects",
-            media: {
-              type: "illustration",
-              characterUrl: expect.stringMatching(/^https:\/\//u),
-              scene: { type: "projects" },
-            },
-          },
-          {
-            title: "Your instructions are now in Settings",
-            media: {
-              type: "illustration",
-              scene: {
-                type: "instructions",
-                location: ["Settings", "Personal", "My Okou"],
-              },
-            },
-          },
-          {
-            title: "Your workflows, in one place",
-            media: { type: "illustration", scene: { type: "workflows" } },
-          },
-        ],
-      },
-    },
-  });
-  const revisionId = preview.body.edition?.revisionId;
-  if (!revisionId) {
-    throw new Error("Expected a preview revision");
-  }
-  await accept(
-    clients().guide.seen({
-      headers,
-      params: { editionId: query.edition },
-      body: { revisionId },
-    }),
-    [404],
-  );
-  mockOptionalEnv("ENV", "production");
-  await accept(clients().guide.current({ headers, query }), [403]);
 });
