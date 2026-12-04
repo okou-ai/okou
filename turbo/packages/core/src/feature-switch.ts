@@ -207,6 +207,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     restrictOverridesToAudience: true,
   },
+  [FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Download unsupported chat files and ZIP archives directly on click instead of opening the sidebar.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ProjectArtifactMentions]: {
     maintainer: "bingjie@okou.ai",
     description: "Mention artifacts from the current Project in chat.",

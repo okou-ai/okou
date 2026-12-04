@@ -1,4 +1,6 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { Computed } from "ccstate";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { isTextPreviewKind } from "../../signals/text-preview.ts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
@@ -418,6 +420,13 @@ function ArtifactCardView({
     );
   };
   const display = useLastResolved(signals.descriptor$) ?? signals;
+  const directDownloadEnabled =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles
+    ] === true;
+  const resolvedPreviewSupported =
+    useLastResolved(signals.previewSupported$) ?? signals.previewSupported;
+  const previewSupported = !directDownloadEnabled || resolvedPreviewSupported;
   const previewImageLoadable = useLastLoadable(signals.previewImageUrl$);
   const previewImagePending = previewImageLoadable.state === "loading";
   const previewImageUrl =
@@ -483,6 +492,7 @@ function ArtifactCardView({
         ...(previewImageUrl ? { previewImageUrl } : {}),
       }}
       onPreviewFile={openPreview}
+      previewSupported={previewSupported}
       previewImageLoad={signals.previewImageLoad}
       text$={isTextPreviewKind(display.kind) ? signals.text$ : undefined}
     />

@@ -1542,12 +1542,14 @@ export function FileAttachmentChip({
   contentType,
   filename,
   preview,
+  previewSupported,
   shareAvailable,
   url,
 }: {
   contentType?: string;
   filename: string;
   preview?: AttachmentPreviewSignals;
+  previewSupported?: boolean;
   shareAvailable?: boolean;
   url: string;
   threadId?: string;
@@ -1556,12 +1558,12 @@ export function FileAttachmentChip({
   const downloadAttachment = useSet(downloadAttachment$);
   const openFileLightbox = useSet(openFileLightbox$);
   const pageSignal = useGet(pageSignal$);
-  const previewOfficeDocument = isOfficeFilePreview(filename);
+  const canPreview = previewSupported ?? isOfficeFilePreview(filename);
   return (
     <button
       type="button"
       onClick={() => {
-        if (previewOfficeDocument) {
+        if (canPreview) {
           openFileLightbox(
             {
               threadId,
@@ -1587,7 +1589,7 @@ export function FileAttachmentChip({
         );
       }}
       aria-label={
-        previewOfficeDocument
+        canPreview
           ? t(
               ($) => {
                 return $.chat.attachments.previewFile;
