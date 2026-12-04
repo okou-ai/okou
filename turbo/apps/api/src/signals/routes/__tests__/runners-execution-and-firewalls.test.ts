@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "@okouai/api-contracts/contracts/model-provider-firewalls";
+import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../../lib/model-provider-firewalls";
 import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import { AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@okouai/connectors/connector-catalog/artifacts/mcp-auth";
 import { connectorCredentialPlaceholder } from "@okouai/connectors/firewall-metadata/credential-placeholder";

@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.15.17](https://github.com/okou-ai/okou/compare/app-worker-v1.15.16...app-worker-v1.15.17) (2026-12-04)
+
+
+### Performance Improvements
+
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+* **realtime:** use prefetched ably jwt for web realtime auth ([#54246](https://github.com/okou-ai/okou/issues/54246)) ([952499b](https://github.com/okou-ai/okou/commit/952499b666fb0d39c96da4af00a49b0ea4af295d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.0
+    * @okouai/core bumped to 8.915.0
+
 ## [1.15.16](https://github.com/okou-ai/okou/compare/app-worker-v1.15.15...app-worker-v1.15.16) (2026-12-04)
 
 

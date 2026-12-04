@@ -1,4 +1,4 @@
-import { getSecretNameForType } from "@okouai/api-contracts/contracts/model-providers";
+import { getSecretNameForType } from "../../lib/model-provider-config";
 import {
   AUTO_RUN_PROVIDER,
   isAutoRunKeyVendor,

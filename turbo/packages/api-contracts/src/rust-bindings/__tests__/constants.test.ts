@@ -9,7 +9,7 @@ import {
   type RustConstantValue,
   rustConstantBindings,
 } from "../constants";
-import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "../../contracts/model-provider-firewalls";
+import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "../../contracts/model-provider-env-placeholders";
 import {
   ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR,
   ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,

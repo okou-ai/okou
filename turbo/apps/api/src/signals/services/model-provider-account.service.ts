@@ -1,10 +1,12 @@
 import {
   getFrameworkForType,
-  getSecretNameForType,
-  getSecretNamesForAuthMethod,
   type ModelProviderListResponse,
   type ModelProviderResponse,
 } from "@okouai/api-contracts/contracts/model-providers";
+import {
+  getSecretNameForType,
+  getSecretNamesForAuthMethod,
+} from "../../lib/model-provider-config";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";

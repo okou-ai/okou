@@ -20,7 +20,7 @@ import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { generatePresignedGetUrl } from "../external/s3";
 import { notFound } from "../../lib/error";
 import { env } from "../../lib/env";
-import { PRESIGNED_URL_TTL_SECONDS } from "@okouai/api-contracts/contracts/presigned-urls";
+import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
 import {
   chatIndicators,
   chatThreadDetail,

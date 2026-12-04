@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 
 import {
-  SKILL_IMPORT_SESSION_TTL_SECONDS,
   skillImportSessionsContract,
   skillImportSkillsContract,
 } from "@okouai/api-contracts/contracts/skill-import";
@@ -556,7 +555,8 @@ describe("POST /api/skill-import/skills", () => {
     const issuedAt = now();
     mockNow(issuedAt);
     const session = await openSession(newMember());
-    mockNow(issuedAt + (SKILL_IMPORT_SESSION_TTL_SECONDS + 60) * 1000);
+    const skillImportSessionTtlSeconds = 24 * 60 * 60;
+    mockNow(issuedAt + (skillImportSessionTtlSeconds + 60) * 1000);
 
     const response = await accept(
       skills().upload({

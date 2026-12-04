@@ -57,7 +57,7 @@ through background refresh.
 | Conversation resources and workspace search | Current artifact results, preserving order. Search stays within that result set.                                                                                                                |
 | Okou reply                                  | Visible inline images and artifact previews in that reply's body order, including earlier replies in their own groups. Ordinary links and images with outer links retain link navigation.       |
 | User message                                | Same attached previewable media and files in reading order, with the same sequence before and after acceptance.                                                                                 |
-| Draft, Markdown reader and shared snapshot  | Use readable draft image addition order, clickable images within one document, or accessible images in the snapshot message. Share review uses static thumbnails.                               |
+| Draft and Markdown reader                   | Use readable draft image addition order, or clickable images within one document.                                                                                                               |
 
 Use the viewer's 64dp small app bar with Back and appropriate end
 actions. In the center show one identifying scope label only when useful:
@@ -116,8 +116,8 @@ reply or the nearest remaining row if the entry disappeared.
 Use `Surface` through system bars and in the safe viewport. The small
 app bar has a 64dp baseline, 12dp side insets and 4dp action gaps.
 Use `arrow_back` in `OnSurface`. End actions in order are
-`fullscreen` or `fullscreen_exit`, draft `edit` for markup when
-available, and `more_vert` for image actions. Use `OnSurfaceVariant`
+`fullscreen` or `fullscreen_exit` and `more_vert` for image actions.
+Use `OnSurfaceVariant`
 and standard `IconButton` with 24dp glyph, 40dp circular state layer,
 and 48 × 48dp target. Reserve end slots in a sequence, keeping the
 scope label stable if an action loses eligibility.
@@ -170,7 +170,7 @@ rotation and system panel return, constrained to the new viewport.
 The view session owns item and image point. Source provides item
 identity, order, description, authorized thumbnail and original, and
 return position. Fit and original decode belong to the single-image
-component. Save, Share and draft Markup belong to the item. Maintain
+component. Save and Share belong to the item. Maintain
 these behaviors if the library changes. Verify long and large images,
 EXIF orientation, region decode and peak memory on a device.
 
@@ -195,9 +195,7 @@ File copies and later link access follow their own permissions.
 Changing link scope applies to future link access. Already delivered
 copies are held by their recipients. An image operation applies to
 the current page and source. A website uses its provided current or
-selected-version link. A chat attachment opened in a share snapshot
-uses that snapshot's context. Only saved, shareable content enters a
-[conversation snapshot](conversation.md#copy-quote-select-and-share).
+selected-version link.
 
 Use standard `IconButton`, `DropdownMenu` and the shared adaptive panels.
 Visibility uses whole-row Material 3 `RadioButton` choices. Current scope
@@ -236,6 +234,5 @@ cancelling system UI restores item, zoom, scroll and focus.
   Preserve allowed content and Back. Change pages during a pending
   save or share and verify it remains bound to the origin.
 - Compare a private original export, workspace link, and preview-only
-  resource. Verify the confirmed permission and selected version, lost
-  snapshot response and same-attempt recovery, and dismissal of the
-  native chooser to the same view.
+  resource. Verify the confirmed permission and selected version, and
+  dismissal of the native chooser to the same view.

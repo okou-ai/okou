@@ -46,7 +46,7 @@ import {
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
 import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
-import { pageSignal$ } from "../page-signal.ts";
+import { rootSignal$ } from "../root-signal.ts";
 import {
   debounceCommand,
   detach,
@@ -4090,7 +4090,7 @@ export function createChatPanelSignals(
   // The native input graph invokes this only after admitting page input.
   const onPageInput$ = command(({ get, set }) => {
     detach(
-      set(browserPresence.pageInput$, get(pageSignal$)),
+      set(browserPresence.pageInput$, get(rootSignal$)),
       Reason.DomCallback,
       "take over the cloud browser from page input",
     );

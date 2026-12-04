@@ -6,7 +6,7 @@ import {
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { cronSteerRunTimeBudgetContract } from "@okouai/api-contracts/contracts/cron";
-import { getModelProviderPiEndpoint } from "@okouai/api-contracts/contracts/model-providers";
+import { getModelProviderPiEndpoint } from "../../../lib/model-provider-firewalls";
 import {
   PI_MODEL_CONFIG_CURRENT_GENERATION,
   PI_MODEL_CONFIG_DIALECT_TIER_GENERATION,

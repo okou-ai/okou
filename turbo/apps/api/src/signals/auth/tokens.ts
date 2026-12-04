@@ -5,7 +5,6 @@ import {
   Capability,
 } from "@okouai/api-contracts/contracts/capabilities";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { SKILL_IMPORT_SESSION_TTL_SECONDS } from "@okouai/api-contracts/contracts/skill-import-session";
 import {
   workflowImportSourceSchema,
   type WorkflowImportSource,
@@ -36,6 +35,8 @@ import {
   SkillImportAuth,
 } from "../../types/auth";
 import { singleton } from "../../lib/singleton";
+
+const SKILL_IMPORT_SESSION_TTL_SECONDS = 24 * 60 * 60;
 
 const SANDBOX_TOKEN_PREFIX = "vm0_sandbox_";
 const FIREWALL_TOKEN_PREFIX = "vm0_firewall_";

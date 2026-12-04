@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { getStartedQuestKeySchema } from "@okouai/api-contracts/contracts/get-started";
 import {
   GET_STARTED_REWARDS,
   GET_STARTED_REWARD_TTL_MS,
-  getStartedQuestKeySchema,
-} from "@okouai/api-contracts/contracts/get-started";
+} from "../../lib/get-started-constants";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";

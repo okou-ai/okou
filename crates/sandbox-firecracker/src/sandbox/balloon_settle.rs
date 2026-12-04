@@ -704,7 +704,28 @@ pub(super) async fn wait_for_balloon_with_optional_handoff(
         match statistics {
             Ok(Ok(stats)) => {
                 let deficit_mib = summary.observe(&stats);
-                if deficit_mib == 0 {
+                let settlement = if deficit_mib == 0 {
+                    Some((
+                        SandboxFinalExecParkSubstageOutcome::TargetReached,
+                        "balloon fully inflated, proceeding to pause",
+                        None,
+                    ))
+                } else if deficit_mib <= tolerance_mib {
+                    Some((
+                        SandboxFinalExecParkSubstageOutcome::WithinTolerance,
+                        "balloon inflated within tolerance, proceeding to pause",
+                        None,
+                    ))
+                } else if summary.is_pressure_limited_partial_reclaim(deficit_mib, tolerance_mib) {
+                    Some((
+                        SandboxFinalExecParkSubstageOutcome::PressureLimited,
+                        "balloon pressure-limited partial reclaim, proceeding to pause",
+                        Some(BALLOON_PRESSURE_LIMITED_REASON),
+                    ))
+                } else {
+                    None
+                };
+                if let Some((telemetry_outcome, message, reason)) = settlement {
                     info!(
                         id = %log_id,
                         actual = stats.actual_mib,
@@ -723,66 +744,12 @@ pub(super) async fn wait_for_balloon_with_optional_handoff(
                         reported_free_mib = ?summary.reported_free_mib(),
                         reported_available_mib = ?summary.reported_available_mib(),
                         reported_total_mib = ?summary.reported_total_mib(),
-                        "balloon fully inflated, proceeding to pause"
+                        reason,
+                        "{message}"
                     );
                     return BalloonSettleWaitResult::Settled(BalloonSettleResult {
                         park_outcome: SandboxParkOutcome::Reusable,
-                        telemetry_outcome: SandboxFinalExecParkSubstageOutcome::TargetReached,
-                    });
-                }
-
-                if deficit_mib <= tolerance_mib {
-                    info!(
-                        id = %log_id,
-                        actual = stats.actual_mib,
-                        target = target_mib,
-                        deficit_mib,
-                        tolerance_mib,
-                        elapsed_ms = summary.elapsed_ms(),
-                        sample_count = summary.sample_count,
-                        requested_target_mib = summary.requested_target_mib,
-                        first_observed_target_mib = ?summary.first_observed_target_mib,
-                        observed_target_mib = ?summary.last_observed_target_mib,
-                        target_observed = summary.target_observed,
-                        first_actual_mib = ?summary.first_actual_mib,
-                        max_actual_mib = ?summary.max_actual_mib,
-                        actual_delta_mib = ?summary.actual_delta_mib(),
-                        reported_free_mib = ?summary.reported_free_mib(),
-                        reported_available_mib = ?summary.reported_available_mib(),
-                        reported_total_mib = ?summary.reported_total_mib(),
-                        "balloon inflated within tolerance, proceeding to pause"
-                    );
-                    return BalloonSettleWaitResult::Settled(BalloonSettleResult {
-                        park_outcome: SandboxParkOutcome::Reusable,
-                        telemetry_outcome: SandboxFinalExecParkSubstageOutcome::WithinTolerance,
-                    });
-                }
-
-                if summary.is_pressure_limited_partial_reclaim(deficit_mib, tolerance_mib) {
-                    info!(
-                        id = %log_id,
-                        actual = stats.actual_mib,
-                        target = target_mib,
-                        deficit_mib,
-                        tolerance_mib,
-                        elapsed_ms = summary.elapsed_ms(),
-                        sample_count = summary.sample_count,
-                        requested_target_mib = summary.requested_target_mib,
-                        first_observed_target_mib = ?summary.first_observed_target_mib,
-                        observed_target_mib = ?summary.last_observed_target_mib,
-                        target_observed = summary.target_observed,
-                        first_actual_mib = ?summary.first_actual_mib,
-                        max_actual_mib = ?summary.max_actual_mib,
-                        actual_delta_mib = ?summary.actual_delta_mib(),
-                        reported_free_mib = ?summary.reported_free_mib(),
-                        reported_available_mib = ?summary.reported_available_mib(),
-                        reported_total_mib = ?summary.reported_total_mib(),
-                        reason = BALLOON_PRESSURE_LIMITED_REASON,
-                        "balloon pressure-limited partial reclaim, proceeding to pause"
-                    );
-                    return BalloonSettleWaitResult::Settled(BalloonSettleResult {
-                        park_outcome: SandboxParkOutcome::Reusable,
-                        telemetry_outcome: SandboxFinalExecParkSubstageOutcome::PressureLimited,
+                        telemetry_outcome,
                     });
                 }
 

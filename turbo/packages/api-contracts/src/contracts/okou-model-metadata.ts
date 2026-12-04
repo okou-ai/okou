@@ -1,9 +1,14 @@
-// Codex 0.156.1 catalog snapshot for the exact GPT-6 backing models.
-import OKOU_CODEX_MODEL_MESSAGES from "./okou-codex-model-messages.json" with { type: "json" };
-
 export const OKOU_RUN_MODELS = ["okou-1.0"] as const;
 
 export type OkouRunModel = (typeof OKOU_RUN_MODELS)[number];
+
+const OKOU_RUN_MODEL_SET: ReadonlySet<string> = new Set(OKOU_RUN_MODELS);
+
+export function isOkouRunModel(
+  model: string | null | undefined,
+): model is OkouRunModel {
+  return typeof model === "string" && OKOU_RUN_MODEL_SET.has(model);
+}
 
 const OKOU_INPUT_MODALITIES = ["text", "image"] as const;
 
@@ -31,12 +36,6 @@ const OKOU_BACKING_MODELS = {
     contextLength: 1_050_000,
     maxCompletionTokens: 128_000,
   },
-  "gpt-6-sol": {
-    displayName: "GPT-6 Sol",
-    openRouterModelId: "openai/gpt-6-sol",
-    contextLength: 1_050_000,
-    maxCompletionTokens: 128_000,
-  },
 } as const satisfies Record<
   string,
   OpenRouterModelLimits & {
@@ -58,6 +57,7 @@ const OKOU_PI_CONTEXT_WINDOW = 1_000_000;
 type OkouModelMetadata = {
   readonly displayName: string;
   readonly backingModel: OkouBackingModel;
+  readonly backingModelDisplayName: string;
   readonly presetModel: string;
   readonly reasoningEffort: "low" | "high" | "max";
   readonly inputModalities: typeof OKOU_INPUT_MODALITIES;
@@ -86,6 +86,7 @@ function defineOkouModel(definition: OkouModelDefinition): OkouModelMetadata {
   return {
     displayName: definition.displayName,
     backingModel: definition.backingModel,
+    backingModelDisplayName: backingModel.displayName,
     presetModel: definition.presetModel,
     reasoningEffort: definition.reasoningEffort,
     inputModalities: OKOU_INPUT_MODALITIES,
@@ -116,69 +117,3 @@ export const OKOU_MODEL_METADATA = {
     codexPriority: 3,
   }),
 } as const satisfies Record<OkouRunModel, OkouModelMetadata>;
-
-const CODEX_REASONING_DESCRIPTIONS = {
-  low: "Fast responses with lighter reasoning",
-  high: "Greater reasoning depth for complex problems",
-  max: "Maximum reasoning depth for the hardest problems",
-} as const;
-
-const CODEX_MODEL_DEFAULTS = {
-  shell_type: "shell_command",
-  visibility: "list",
-  supported_in_api: true,
-  include_skills_usage_instructions: false,
-  include_plugin_usage_instructions: false,
-  include_apps_usage_instructions: false,
-  supports_reasoning_summary_parameter: true,
-  default_reasoning_summary: "none",
-  support_verbosity: true,
-  default_verbosity: "low",
-  apply_patch_tool_type: "freeform",
-  web_search_tool_type: "text_and_image",
-  truncation_policy: {
-    mode: "tokens",
-    limit: 10_000,
-  },
-  supports_image_detail_original: true,
-  comp_hash: "3000",
-  experimental_supported_tools: ["send_user_message_async", "clock"],
-  supports_search_tool: true,
-  supports_experimental_context: false,
-  use_responses_lite: true,
-  supports_reasoning_effort_updates: false,
-  node_repl_auto_review_required: true,
-  node_repl_disabled: false,
-  tool_mode: "code_mode_only",
-  multi_agent_version: "v2",
-} as const;
-
-/** Codex-only runtime catalog, projected from the shared Okou model facts. */
-export const OKOU_MODEL_CODEX_CATALOG = {
-  models: OKOU_RUN_MODELS.map((slug) => {
-    const metadata = OKOU_MODEL_METADATA[slug];
-    const backingModel = OKOU_BACKING_MODELS[metadata.backingModel];
-    return {
-      ...CODEX_MODEL_DEFAULTS,
-      slug,
-      display_name: metadata.displayName,
-      description: `OpenRouter preset backed by ${
-        backingModel.displayName
-      } (${backingModel.openRouterModelId}).`,
-      default_reasoning_level: metadata.reasoningEffort,
-      supported_reasoning_levels: [
-        {
-          effort: metadata.reasoningEffort,
-          description: CODEX_REASONING_DESCRIPTIONS[metadata.reasoningEffort],
-        },
-      ],
-      priority: metadata.codex.priority,
-      context_window: metadata.codex.contextWindow,
-      max_context_window: metadata.codex.maxContextWindow,
-      effective_context_window_percent:
-        metadata.codex.effectiveContextWindowPercent,
-      input_modalities: [...metadata.inputModalities],
-      model_messages: OKOU_CODEX_MODEL_MESSAGES[metadata.backingModel],
-    };
-  }),
-};

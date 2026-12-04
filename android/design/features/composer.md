@@ -51,7 +51,7 @@ attachments and Send. Messages use remaining height. When the user
 is at the end, keep following. During older reading keep its anchor.
 Stop and jump placement follow [reading and live history](conversation.md#reading-and-live-history).
 Use the compact full-screen panel with scrollable body and accessible Back
-and submit for tool, task review and share details.
+and submit for tool, task review and artifact sharing.
 
 The For You direction editor uses the shared width and mode rules with a
 [vertical layout exception](for-you.md#low-space-above-the-keyboard)
@@ -59,28 +59,30 @@ when space above the keyboard is limited.
 
 ## Draft persistence
 
-Existing chats keep individual drafts of text, attachments and references.
+Existing chats keep individual drafts of text and attachments.
 Workspace Home and Project New Chat share the workspace new-chat draft.
 Explicit entry chooses a default destination and reentry to the same edit
 restores its selected destination. Retain input, cursor or selection,
 scroll and keyboard across resize, Back and returns from other surfaces.
 
 - Update existing chat draft indicators at edit, clear and send. Only
-  meaningful text, attachment or reference counts. Pending or queued
-  messages no longer count as drafts. A new edit during send is its own
-  draft and indicator. Restore known indicators with the list before
+  meaningful text or attachments count in local edits, while confirmed
+  indicators for unsupported remote drafts remain until changed. Pending or
+  queued messages no longer count as drafts. A new edit during send is its
+  own draft and indicator. Restore known indicators with the list before
   loading history and keep them through sync failure. A stale result
   cannot override a newer local edit or clear.
 - Save locally first and silently. Retry recoverable failures up to the
   shared bounded budget. Final local failure keeps the current edit,
-  references, attachments and insertion point in the open session. A
-  subsequent edit starts another save. Cross-client synchronization is
-  silent as well. Coalesce writes and bind confirmation to the submitted
-  version. Keep unsupported remote draft content and suspend synchronization
-  for that draft while Android cannot edit it.
+  attachments and insertion point in the open session. A subsequent edit
+  starts another save. Cross-client synchronization is silent as well.
+  Coalesce writes and bind confirmation to the submitted version. Keep
+  remote drafts containing structured references, annotations, or other
+  unsupported parts untouched on the server and suspend synchronization for
+  that draft while Android cannot edit it.
 - Open the available draft immediately. Apply a supported remote draft
   only when there is no newer unsubmitted local edit. Recover compatible
-  legacy material only into a draft with no text, attachments or references.
+  legacy material only into a draft with no text or attachments.
   Send and retry use the frozen draft snapshot originally submitted.
 
 ## Project target
@@ -115,7 +117,7 @@ New Project opens the name editor, focused and using
 [Project name validation](inbox.md#project-management).
 Use `Project name` and `Use this name`. Reopen a pending name for editing.
 Name confirmation updates the draft metadata. Cancelling restores the
-previous target. Keep text, attachments, references and cursor or selection
+previous target. Keep text, attachments, and cursor or selection
 on every change. Restore focus and the previous keyboard state.
 
 Freeze the target on Send. Keep the chip and chevron visible with the default
@@ -149,26 +151,15 @@ aligned to the leading icon and 4dp above the first row.
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Photos and videos, Files | Android system selection with multi-select. See [attachments](#attachments).                                                                                                                                                                                 |
 | Workflow                 | Use the same directory as slash suggestions. Insert editable command at the captured cursor. “Use in chat” from the workflow detail can insert into a new chat. Confirm and run on explicit send.                                                            |
-| Template                 | Search by name and preview. Insert a reference chip into the draft and save template use for send.                                                                                                                                                           |
-| Chat                     | Search accessible chats by name. Insert a reference chip and open its info to reach the original chat or message. If invalid, explain `Source unavailable`.                                                                                                  |
 | Model                    | Open the [shared model panel](settings.md#model-panel), showing current choice in the supporting row. Hide the entry once the available set is only Auto and current choice is Auto. Retain the entry for a specific saved model so Auto remains selectable. |
 | Connectors               | Use the [chat connector picker](connectors.md#connectors-in-chat) with account availability and default policy.                                                                                                                                              |
 
-Capture the cursor on open. Insert after a selected range, otherwise at
-the captured caret. Move the caret after the insert. Reference pickers
-use the shared `SearchBar`, with a fixed field and separately scrolling
-results. Preserve the measured panel across filter and readback. Labels
-are specific, such as `Search chats to reference`, `Search workflows`, and `Search templates`.
-Mark an existing reference with `Already referenced` in the picker.
-
-Keep chat, message and template references as whole inline units in
-their original order, wrapping with text. Use a selected background and
-paired foreground, 8dp corners, 6dp horizontal padding, 2dp vertical
-padding, 13/20sp text and 16dp glyph with 4dp gap. Ellipsize very long
-labels and provide the full title through accessibility and detail.
-Tap a draft chip for details or removal and support Backspace just after
-a chip. Workflow commands remain editable plain text. Back from pickers
-restores cursor and configured keyboard.
+Capture the cursor on open. Insert the workflow command as editable plain
+text after a selected range, otherwise at the captured caret, and move the
+caret after the insert. The Workflow picker uses the shared `SearchBar`
+labeled `Search workflows`, with a fixed field and separately scrolling
+results. Preserve the measured panel across filter and readback. Back from
+the picker restores cursor and configured keyboard.
 
 ### Per-chat settings
 
@@ -223,11 +214,11 @@ there is a query. Bold matched command characters.
 Tap replaces the entire command at the caret, including suffix characters
 in that token. Move the caret past one existing space, leave another
 whitespace kind such as a newline intact, or insert one space when needed.
-Keep surrounding text and references. During composition IME owns Up,
+Keep surrounding text. During composition IME owns Up,
 Down and Enter and a tap can select a candidate. After commit, Up/Down
 skip group labels and scroll to highlight. Enter selects a highlight
 and otherwise follows editor behavior. Sending confirms actual workflow
-availability. Reference picker insertion still uses the prior cursor.
+availability. Workflow picker insertion still uses the prior cursor.
 
 Show suggestions while the caret remains in the eligible command during
 ongoing composition, commit and keyboard layout changes. Replace query
@@ -248,7 +239,7 @@ Follow the IME, using `Surface`, 1dp `OutlineVariant`, 12dp corners,
 4dp padding and overlay elevation. Group headings are 12/16sp supporting
 copy with 8dp side and 4dp vertical insets.
 
-Reuse candidate rows between slash and reference. Use at least 56dp high,
+Reuse candidate rows between slash and the Workflow picker. Use at least 56dp high,
 8dp corners and 8dp padding, a 20dp supporting workflow icon with 8dp gap,
 14/20sp command at weight 550 (750 for matches), and 12/16sp supporting
 name and purpose joined by “ · ”. The two text lines ellipsize
@@ -290,7 +281,7 @@ Use the reason for an invalid selection. Announce the operation, name and
 current state as one attachment action.
 
 Disable Send while any attachment is uploading or waiting to upload or
-retry. After settlement need usable text, a reference or an uploaded
+retry. After settlement need usable text or an uploaded
 attachment. Keep Send disabled when all content is failed attachments. With
 otherwise sendable content and permanently failed or unreadable files, Send
 opens the shared confirmation `Skip attachments that didn’t upload?`.
@@ -308,7 +299,7 @@ is unsupported. Return to the originating message.
 
 ## Send and queue
 
-On explicit Send freeze target, body, references and attachments and move
+On explicit Send freeze target, body, and attachments and move
 them from the draft to one pending message. Show the regular
 end-aligned user bubble immediately. On its outside start reserve 16dp
 with an 8dp gap and a centered 14dp indeterminate native
@@ -372,7 +363,7 @@ longer safe to resend, continue checking those IDs with the shared backoff
 for the lifetime of the active attempt.
 
 On definitive rejection, return to the new-chat editor and restore the
-submitted draft, attachments, references and destination. Keep edits made
+submitted draft, attachments, and destination. Keep edits made
 while sending. Show the [shared Snackbar](../shared/state-and-feedback.md#snackbar-and-undo)
 once for each rejection in the originating detail pane. Use
 `Couldn’t send. Your draft is kept.` for an ordinary rejection and
@@ -409,24 +400,6 @@ still-queued row by latest server position and show `Could not stop the task.`,
 `Could not withdraw the message.` or `Could not skip the automation.` in the originating pane/panel. If the
 item delivered or run ended, adopt that result. Keep draft and history
 position throughout.
-
-## Voice and markup
-
-Expose voice and markup only when the current capability is available.
-`+ → Voice input` opens recording. Request system microphone permission at
-use, show a timer, Cancel, and Finish recording. Keep the panel heading
-and controls in place during transcription. After 250ms show
-`Transcribing…` with 14/20sp supporting text, 20dp indeterminate `Primary`
-circular progress and 12dp gap. Insert successful text at the captured
-cursor. Retry the same recording boundedly only when safe. Explain
-timeout, no voice or missing permission in the body and offer Record
-again where needed. Cancellation leaves the prior draft intact.
-
-From the draft image viewer, Markup uses a pen, arrow, and text tools
-with top Back and Undo and bottom `Add to draft`. Confirm discarding
-unsaved work on Back. Confirmation replaces the attachment in place with
-one edited copy for upload, preserving the rest of the draft. Keep zoom
-and gesture context and return once.
 
 ## Acceptance scenarios
 

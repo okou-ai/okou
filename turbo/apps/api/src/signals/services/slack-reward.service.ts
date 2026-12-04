@@ -1,4 +1,4 @@
-import { GET_STARTED_REWARD_TTL_MS } from "@okouai/api-contracts/contracts/get-started";
+import { GET_STARTED_REWARD_TTL_MS } from "../../lib/get-started-constants";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
