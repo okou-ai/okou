@@ -2887,8 +2887,8 @@ const startNormalSendReads$ = command(
         requireVisibleThread: args.requireVisibleThread,
         presentationIds,
         userTemplateIds,
-        observeGlobalModelCatalogTiming:
-          args.enqueueTiming?.recordModelCatalogTiming,
+        observeExecutionSnapshotTiming:
+          args.enqueueTiming?.recordExecutionSnapshotTiming,
       },
     );
     const { context } = graph;
@@ -2901,7 +2901,7 @@ const startNormalSendReads$ = command(
       "chat_member_snapshot",
       existingThread ?? memberMetadata,
     );
-    // modelFacts has already started this shared model catalog read.
+    // modelFacts has already started the shared execution snapshot.
     args.enqueueTiming?.observeContextDependency(
       "model_catalog",
       get(graph.globalModelCatalog$),
