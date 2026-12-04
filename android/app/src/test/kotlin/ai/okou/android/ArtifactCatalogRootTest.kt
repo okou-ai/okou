@@ -744,6 +744,10 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             assertTrue(skeletons.fetchSemanticsNodes().isEmpty())
             compose.mainClock.advanceTimeBy(144)
             assertTrue(skeletons.fetchSemanticsNodes().isNotEmpty())
+            val search = compose.onNodeWithTag("artifact_query").getUnclippedBoundsInRoot()
+            val placeholder = skeletons[0].getUnclippedBoundsInRoot()
+            assertEquals(16.dp, search.left - placeholder.left)
+            assertEquals(16.dp, placeholder.right - search.right)
 
             compose.onNodeWithText("Presentations").performClick()
             compose.mainClock.advanceTimeByFrame()

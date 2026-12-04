@@ -542,6 +542,8 @@ class WorkspaceSearchScreenTest {
         val query = compose.onNodeWithTag("chat_search_query")
         assertTrue(artifactTab.getUnclippedBoundsInRoot().right > 264.dp)
         compose.onNodeWithText("Launch file 2").assertIsDisplayed()
+        val title = compose.onNodeWithText("Launch file 2", useUnmergedTree = true)
+        assertEquals(all.getUnclippedBoundsInRoot().left, title.getUnclippedBoundsInRoot().left)
         compose.onNodeWithText("Launch file 3").assertDoesNotExist()
         val viewAll = compose.onNodeWithContentDescription("View all Artifacts")
         val actionBounds = viewAll.getUnclippedBoundsInRoot()

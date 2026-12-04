@@ -289,7 +289,9 @@ Open and focus the shared search input. Search the current workspace,
 including chats inside Projects and archived chats. Use a full page on
 phone or the start pane alongside the current chat or draft on wide.
 Use the ordered types `All`, `Chats`, `Messages`, `Workflows`, `Artifacts`.
-Keep their strip immediately below search. Before a query, All and Chats
+Keep their strip immediately below search. Align result titles, loading
+placeholders, and group headings with the start of the filter strip.
+Before a query, All and Chats
 show up to eight recent opens in descending open time, scoped to account
 and workspace and still authorized and unarchived. Otherwise use recent
 chats. After a query, All shows up to three per type with View all.

@@ -36,6 +36,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -564,7 +565,14 @@ internal fun ChatArtifactResources(
 private fun ResourceHeading(@androidx.annotation.StringRes label: Int) {
     Text(
         stringResource(label),
-        Modifier.padding(start = 12.dp, bottom = 4.dp).semantics { heading() },
+        Modifier.padding(
+                start =
+                    ListItemDefaults.ContentPadding.calculateStartPadding(
+                        LocalLayoutDirection.current,
+                    ),
+                bottom = 4.dp,
+            )
+            .semantics { heading() },
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 20.sp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

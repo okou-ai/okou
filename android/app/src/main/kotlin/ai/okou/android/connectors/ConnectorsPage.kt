@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
+import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchGroupHeading
@@ -42,7 +43,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -56,8 +56,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -100,7 +98,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -461,18 +458,36 @@ private fun ConnectorDirectory(
         ),
     ) {
         ConnectorTopBar(stringResource(R.string.connector_title), onBack)
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) directoryContent@{
+        Column(Modifier.fillMaxSize()) directoryContent@{
             Spacer(Modifier.height(12.dp))
-            ConnectorTabs(selectedTab, tabFocus) { route.connected = it }
-            Spacer(Modifier.height(8.dp))
-            ConnectorFilters(
-                route,
-                directory.browse.data?.categories ?: catalogRead.data?.categories.orEmpty(),
-                searchFocus,
-                editQuery,
-                clearQuery,
-                setCategory,
-            )
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                WorkspaceSearchInput(
+                    value = route.query,
+                    onValueChange = editQuery,
+                    label = stringResource(R.string.connector_search),
+                    onClear = clearQuery,
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .focusRequester(searchFocus)
+                            .testTag("connector-search"),
+                    clearLabel = stringResource(R.string.connector_clear),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ConnectorScopes(selectedTab, tabFocus, Modifier.weight(1f)) {
+                        route.connected = it
+                    }
+                    ConnectorCategoryFilter(
+                        route.category,
+                        directory.browse.data?.categories ?: catalogRead.data?.categories.orEmpty(),
+                        setCategory,
+                    )
+                }
+            }
             if (entries == null && failure != null) {
                 val viewport =
                     if (failure == ConnectorReadFailure.Unavailable) Modifier
@@ -480,7 +495,7 @@ private fun ConnectorDirectory(
                 ConnectorReadFailureContent(
                     failure,
                     R.string.connector_load_failed,
-                    viewport.testTag("connector-directory"),
+                    viewport.padding(horizontal = 16.dp).testTag("connector-directory"),
                 )
                 return@directoryContent
             }
@@ -495,7 +510,7 @@ private fun ConnectorDirectory(
                         item {
                             when {
                                 entries == null && startupRecovery != null ->
-                                    Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
+                                    Box(Modifier.padding(horizontal = 32.dp)) { startupRecovery() }
                                 entries == null ->
                                     if (showSkeleton) ConnectorDirectorySkeleton(recommended)
                                 query.isNotEmpty() ->
@@ -564,88 +579,43 @@ private fun ConnectorDirectory(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConnectorTabs(selected: Int, focus: List<FocusRequester>, select: (Boolean) -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
-    val labels =
-        listOf(
-            stringResource(R.string.connector_discover),
-            stringResource(R.string.connector_connected),
-        )
-    val style = MaterialTheme.typography.labelLarge
-    val measurer = rememberTextMeasurer(cacheSize = labels.size)
-    val labelWidth = labels.maxOf {
-        measurer.measure(it, style, softWrap = false, maxLines = 1).size.width
-    }
-    val widestLabel = with(LocalDensity.current) { labelWidth.toDp() }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val tabWidth = widestLabel.coerceIn(maxWidth / labels.size, maxWidth)
-        // A label can use the Tab's 16 dp side insets before either tab needs scrolling.
-        val labelModifier =
-            if (widestLabel <= tabWidth && tabWidth - widestLabel < 32.dp)
-                Modifier.wrapContentWidth(unbounded = true)
-            else Modifier
-        PrimaryScrollableTabRow(
-            selectedTabIndex = selected,
-            edgePadding = 0.dp,
-            minTabWidth = tabWidth,
-            containerColor = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onBackground,
-            indicator = {
-                Box(
-                    Modifier.tabIndicatorOffset(selected, matchContentSize = true)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                        .background(accent),
-                )
-            },
-            divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
-        ) {
-            labels.forEachIndexed { index, label ->
-                Tab(
-                    selected = selected == index,
-                    onClick = { select(index == 1) },
-                    modifier =
-                        Modifier.width(tabWidth)
-                            .heightIn(min = 48.dp)
-                            .focusRequester(focus[index])
-                            .updateFocusOutline(
-                                RoundedCornerShape(8.dp),
-                                MaterialTheme.colorScheme.onBackground,
-                            )
-                            .onPreviewKeyEvent { event ->
-                                if (
-                                    event.type == KeyEventType.KeyDown &&
-                                        event.key in listOf(Key.DirectionLeft, Key.DirectionRight)
-                                ) {
-                                    select(index == 0)
-                                    focus[1 - index].requestFocus()
-                                    true
-                                } else false
-                            },
-                    text = {
-                        Text(
-                            label,
-                            modifier = labelModifier,
-                            style = style,
-                        )
-                    },
-                    selectedContentColor = accent,
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+private fun ConnectorScopes(
+    selected: Int,
+    focus: List<FocusRequester>,
+    modifier: Modifier,
+    select: (Boolean) -> Unit,
+) {
+    WorkspaceFilterRow(
+        listOf(0, 1),
+        selected,
+        Role.RadioButton,
+        label = {
+            stringResource(
+                if (it == 0) R.string.connector_discover else R.string.connector_connected,
+            )
+        },
+        modifier = modifier,
+        optionModifier = { index ->
+            Modifier.focusRequester(focus[index]).onPreviewKeyEvent { event ->
+                if (
+                    event.type == KeyEventType.KeyDown &&
+                        event.key in listOf(Key.DirectionLeft, Key.DirectionRight)
+                ) {
+                    select(index == 0)
+                    focus[1 - index].requestFocus()
+                    true
+                } else false
             }
-        }
-    }
+        },
+        onSelect = { select(it == 1) },
+    )
 }
 
 @Composable
-private fun ConnectorFilters(
-    route: ConnectorDirectoryState,
+private fun ConnectorCategoryFilter(
+    category: String?,
     categories: Set<String>,
-    searchFocus: FocusRequester,
-    editQuery: (TextFieldValue) -> Unit,
-    clearQuery: () -> Unit,
     setCategory: (String?) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -655,68 +625,53 @@ private fun ConnectorFilters(
     val colors = MaterialTheme.colorScheme
     val categoryShape = RoundedCornerShape(12.dp)
     val categoryLabel =
-        route.category?.let { connectorCategory(it) }
-            ?: stringResource(R.string.connector_any_category)
+        category?.let { connectorCategory(it) } ?: stringResource(R.string.connector_any_category)
 
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        WorkspaceSearchInput(
-            value = route.query,
-            onValueChange = editQuery,
-            label = stringResource(R.string.connector_search),
-            onClear = clearQuery,
-            modifier = Modifier.weight(1f).focusRequester(searchFocus).testTag("connector-search"),
-            clearLabel = stringResource(R.string.connector_clear),
-        )
-        Box {
-            IconButton(
-                onClick = {
-                    keyboard?.hide()
-                    menu = true
-                },
-                modifier =
-                    Modifier.size(48.dp)
-                        .focusRequester(categoryFocus)
-                        .updateFocusOutline(categoryShape, colors.onSurface)
-                        .clip(categoryShape)
-                        .background(
-                            if (route.category == null) colors.background
-                            else colors.secondaryContainer,
-                        )
-                        .semantics { stateDescription = categoryLabel },
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_filter_list),
-                    stringResource(R.string.connector_category_filter),
-                )
+    Box {
+        IconButton(
+            onClick = {
+                keyboard?.hide()
+                menu = true
+            },
+            modifier =
+                Modifier.size(48.dp)
+                    .focusRequester(categoryFocus)
+                    .updateFocusOutline(categoryShape, colors.onSurface)
+                    .clip(categoryShape)
+                    .background(
+                        if (category == null) colors.background else colors.secondaryContainer,
+                    )
+                    .semantics { stateDescription = categoryLabel },
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_filter_list),
+                stringResource(R.string.connector_category_filter),
+            )
+        }
+        if (menu) {
+            val entries = categories.map { it to connectorCategory(it) }.sortedBy { it.second }
+            fun close() {
+                menu = false
+                restoreFocus = true
             }
-            if (menu) {
-                val entries = categories.map { it to connectorCategory(it) }.sortedBy { it.second }
-                fun close() {
-                    menu = false
-                    restoreFocus = true
-                }
-                WorkspaceMenu(
-                    listOf(
-                        WorkspaceMenuItem(
-                            stringResource(R.string.connector_any_category),
-                            selected = route.category == null,
-                        ) {
-                            setCategory(null)
+            WorkspaceMenu(
+                listOf(
+                    WorkspaceMenuItem(
+                        stringResource(R.string.connector_any_category),
+                        selected = category == null,
+                    ) {
+                        setCategory(null)
+                        close()
+                    },
+                ) +
+                    entries.map { (value, title) ->
+                        WorkspaceMenuItem(title, selected = category == value) {
+                            setCategory(value)
                             close()
-                        },
-                    ) +
-                        entries.map { (category, title) ->
-                            WorkspaceMenuItem(title, selected = route.category == category) {
-                                setCategory(category)
-                                close()
-                            }
-                        },
-                    close = ::close,
-                )
-            }
+                        }
+                    },
+                close = ::close,
+            )
         }
     }
     LaunchedEffect(menu, restoreFocus) {
@@ -928,7 +883,12 @@ private fun ConnectorDirectoryEmpty(
                 )
             }
         }
-    ContentEmpty(title, viewportHeight, action = recovery)
+    ContentEmpty(
+        title,
+        viewportHeight,
+        modifier = Modifier.padding(horizontal = 16.dp),
+        action = recovery,
+    )
 }
 
 @Composable

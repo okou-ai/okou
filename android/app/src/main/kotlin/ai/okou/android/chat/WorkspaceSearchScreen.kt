@@ -745,7 +745,7 @@ private fun SearchResults(
             state = search.position,
             contentPadding =
                 if (showFailure && accessFailure == null) PaddingValues(horizontal = 16.dp)
-                else PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                else PaddingValues(top = 4.dp, bottom = 24.dp),
         ) {
             items(items, key = { it.key }, contentType = { it.isResult }) { row ->
                 when (row) {
@@ -851,7 +851,7 @@ private fun SearchResults(
                         }
                     }
                     if (showArtifactPageFailure) {
-                        ArtifactPageFailureNotice(Modifier.padding(horizontal = 12.dp))
+                        ArtifactPageFailureNotice(Modifier.padding(horizontal = 16.dp))
                     }
                 }
             }
@@ -1035,7 +1035,12 @@ private fun SearchEmpty(
                 }
             }
         }
-    ContentEmpty(type.emptyLabel, viewportHeight, action = recovery)
+    ContentEmpty(
+        type.emptyLabel,
+        viewportHeight,
+        modifier = Modifier.padding(horizontal = 16.dp),
+        action = recovery,
+    )
 }
 
 @get:StringRes

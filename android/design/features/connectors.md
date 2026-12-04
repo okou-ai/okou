@@ -9,11 +9,12 @@ windows. Preserve query, tab, selection and scroll when returning.
 Use the [shared tool directory](../shared/components.md#tool-directory-and-actions)
 and [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
 
-Use Material 3 `PrimaryTabRow`, in order `Discover` and `Connected`, with
-equal width and the shared primary-tab style. Leave 8dp to search and
-8dp between search and the category `IconButton`. Use 24dp icon in a
-48 × 48dp target and the shared anchored menu. Keep query and category
-across tabs. Announce active selection.
+Place the full-width search field first. Below it, use the shared catalog
+filter strip with `Discover` and `Connected` in that order. Put the category
+filter at the trailing edge of the strip, with an 8dp gap. Use a Material 3
+`IconButton` with a 24dp icon in a 48 × 48dp target and the shared anchored
+menu. Keep query and service category when switching scope. At large text
+sizes, scroll the scope options independently of the category button.
 
 - Discover starts with Web's cross-category curated `Recommended` order,
   filtering to workspace-available services. Use the 13/20sp supporting

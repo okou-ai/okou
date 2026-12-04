@@ -704,6 +704,8 @@ Background sync retains the search snapshot and focus for the visit.
 
 ## Conversation resources
 
+Align section headings with the leading icon slot of resource rows.
+
 More opens Conversation Resources in the same pane. Artifacts first
 lists permitted results newest-first, including earlier unloaded
 turns. Page at the end without moving the anchor.

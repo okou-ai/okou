@@ -253,7 +253,7 @@ internal fun ArtifactCatalogList(
                         .align(Alignment.TopCenter)
                         .testTag("artifact_list"),
                 state = position,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                contentPadding = PaddingValues(bottom = 20.dp),
             ) {
                 if (showSkeleton) items(4) { ArtifactRowPlaceholder() }
                 if (page?.items?.isEmpty() == true && page.nextCursor == null) {
@@ -555,7 +555,12 @@ private fun ArtifactEmpty(
                 }
             }
         }
-    ContentEmpty(label, viewportHeight, action = recovery)
+    ContentEmpty(
+        label,
+        viewportHeight,
+        modifier = Modifier.padding(horizontal = 16.dp),
+        action = recovery,
+    )
 }
 
 @Composable

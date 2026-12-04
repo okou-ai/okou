@@ -88,7 +88,7 @@ class ConnectorSheetLayoutTest {
 
     @Test
     @Config(qualifiers = "es-rES-w320dp-h800dp")
-    fun largeTextConnectorTabsKeepFullLabelsAndKeyboardSelection() {
+    fun largeTextConnectorScopesKeepFullLabelsAndKeyboardSelection() {
         val originalScale = RuntimeEnvironment.getFontScale()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
@@ -107,12 +107,6 @@ class ConnectorSheetLayoutTest {
                     }
                     val discover = compose.onNodeWithText("Descubrir").assertIsSelected()
                     val connected = compose.onNodeWithText("Conectados")
-                    val discoverBounds = discover.getUnclippedBoundsInRoot()
-                    val connectedBounds = connected.getUnclippedBoundsInRoot()
-                    assertEquals(
-                        discoverBounds.right - discoverBounds.left,
-                        connectedBounds.right - connectedBounds.left,
-                    )
                     discover.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
                     discover.performKeyInput { pressKey(Key.DirectionRight) }
                     connected.assertIsSelected().assertIsFocused().assertIsDisplayed()
@@ -138,17 +132,16 @@ class ConnectorSheetLayoutTest {
                 val skeletons = compose.onAllNodesWithTag("connector-directory-skeleton-row")
                 val searchBounds = search.getUnclippedBoundsInRoot()
                 val filterBounds = filter.getUnclippedBoundsInRoot()
+                val rowBounds = compose.onNode(row).getUnclippedBoundsInRoot()
+                assertEquals(16.dp, searchBounds.left - rowBounds.left)
+                assertEquals(16.dp, rowBounds.right - filterBounds.right)
                 filter.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
                 discover.assertHeightIsAtLeast(48.dp)
                 connected.assertHeightIsAtLeast(48.dp)
                 val discoverBounds = discover.getUnclippedBoundsInRoot()
-                val connectedBounds = connected.getUnclippedBoundsInRoot()
-                assertEquals(
-                    discoverBounds.right - discoverBounds.left,
-                    connectedBounds.right - connectedBounds.left,
-                )
-                assertEquals(8.dp, searchBounds.top - discoverBounds.bottom)
-                assertEquals(8.dp, filterBounds.left - searchBounds.right)
+                assertEquals(8.dp, discoverBounds.top - searchBounds.bottom)
+                assertEquals(searchBounds.left, discoverBounds.left)
+                assertEquals(searchBounds.right, filterBounds.right)
                 val fastReply = CountDownLatch(1)
                 val slowReply = CountDownLatch(1)
                 val mainLooper = shadowOf(Looper.getMainLooper())
@@ -270,7 +263,9 @@ class ConnectorSheetLayoutTest {
                     compose.waitUntilAtLeastOneExists(hasTestTag(skeletonTag), 10_000)
                     val skeleton = compose.onAllNodesWithTag(skeletonTag)[0]
                     skeleton.assertHeightIsEqualTo(72.dp)
-                    assertEquals(16.dp, skeleton.getUnclippedBoundsInRoot().left)
+                    val search =
+                        compose.onNodeWithTag("connector-search").getUnclippedBoundsInRoot()
+                    assertEquals(16.dp, search.left - skeleton.getUnclippedBoundsInRoot().left)
                     val bars =
                         compose.onAllNodes(
                             hasTestTag("workspace_tool_skeleton_text") and
@@ -289,7 +284,7 @@ class ConnectorSheetLayoutTest {
                 val discoverRow = compose.onNodeWithTag(rowTag)
                 val confirmedRow = hasTestTag(rowTag) and hasText("1 account connected")
                 compose.waitUntilAtLeastOneExists(confirmedRow, 10_000)
-                assertEquals(32.dp, recommendations.getUnclippedBoundsInRoot().left)
+                assertEquals(16.dp, recommendations.getUnclippedBoundsInRoot().left)
                 discoverRow.assertHeightIsAtLeast(88.dp)
                 compose.onNodeWithText("Connected").performClick().assertIsSelected()
                 val categories = compose.onNode(hasContentDescription("Filter by service category"))
