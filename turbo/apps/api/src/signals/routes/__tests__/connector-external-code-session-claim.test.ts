@@ -1,5 +1,6 @@
 import type { BuiltinConnectorExternalCodeSessionStartResponse } from "@okouai/api-contracts/contracts/connector-schemas";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
+import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
@@ -168,7 +169,13 @@ describe("external-code session claim ownership", () => {
         completionInput(defaultSession),
       );
     });
-    await run(expectConnectorChanged);
+    const publications = await run(expectConnectorChanged);
+    expect(publications).toContainEqual(
+      expect.objectContaining({
+        channel: `user:${actor.userId}`,
+        name: GET_STARTED_REWARDS_CHANGED_EVENT,
+      }),
+    );
     const siblingSession = await run(() => {
       return connectors.startExternalCode(actor, "aws", "cli", {
         intent: "add",
