@@ -2823,7 +2823,6 @@
       "unmuted": "Notifiche chat riattivate"
     },
     "voice": {
-      "checkingLimit": "Controllo del limite di input vocale",
       "cleanupFailed": "Il testo è stato aggiunto, ma non è stato possibile rimuovere la registrazione salvata.",
       "confirmRecording": "Fatto",
       "createRecordingFailed": "Impossibile creare la bozza vocale.",

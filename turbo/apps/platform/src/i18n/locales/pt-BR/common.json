@@ -2823,7 +2823,6 @@
       "unmuted": "Notificações da conversa reativadas"
     },
     "voice": {
-      "checkingLimit": "Verificando limite da entrada de voz",
       "cleanupFailed": "O texto foi adicionado, mas não foi possível remover a gravação salva.",
       "confirmRecording": "Concluído",
       "createRecordingFailed": "Não foi possível criar o rascunho de voz.",

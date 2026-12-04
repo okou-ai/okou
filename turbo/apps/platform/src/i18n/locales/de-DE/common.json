@@ -2769,7 +2769,6 @@
       "unmuted": "Stummschaltung aufgehoben"
     },
     "voice": {
-      "checkingLimit": "Überprüfung des Spracheingabelimits",
       "cleanupFailed": "Der Text wurde eingefügt, aber die gespeicherte Aufnahme konnte nicht entfernt werden.",
       "confirmRecording": "Erledigt",
       "createRecordingFailed": "Der Sprachentwurf konnte nicht erstellt werden.",

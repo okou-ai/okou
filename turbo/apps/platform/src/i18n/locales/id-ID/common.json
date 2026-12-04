@@ -2750,7 +2750,6 @@
       "unmuted": "Notifikasi chat diaktifkan"
     },
     "voice": {
-      "checkingLimit": "Memeriksa batas input suara",
       "cleanupFailed": "Teks ditambahkan, tetapi rekaman yang tersimpan tidak dapat dihapus.",
       "confirmRecording": "Selesai",
       "createRecordingFailed": "Draf suara tidak dapat dibuat.",

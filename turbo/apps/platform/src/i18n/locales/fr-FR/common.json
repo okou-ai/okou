@@ -2823,7 +2823,6 @@
       "unmuted": "Notifications de la discussion réactivées"
     },
     "voice": {
-      "checkingLimit": "Vérification de la limite d'entrée vocale",
       "cleanupFailed": "Le texte a été ajouté, mais l’enregistrement sauvegardé n’a pas pu être supprimé.",
       "confirmRecording": "Terminé",
       "createRecordingFailed": "Impossible de créer le brouillon vocal.",

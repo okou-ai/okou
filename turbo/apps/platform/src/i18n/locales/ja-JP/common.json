@@ -2750,7 +2750,6 @@
       "unmuted": "ミュートを解除しました"
     },
     "voice": {
-      "checkingLimit": "音声入力制限を確認する",
       "cleanupFailed": "テキストは追加されましたが、保存済みの録音を削除できませんでした。",
       "confirmRecording": "完了",
       "createRecordingFailed": "音声の下書きを作成できませんでした。",

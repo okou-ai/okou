@@ -2750,7 +2750,6 @@
       "unmuted": "已取消静音"
     },
     "voice": {
-      "checkingLimit": "正在检查语音输入额度",
       "cleanupFailed": "文字已添加，但保存的录音没能删除。",
       "confirmRecording": "完成",
       "createRecordingFailed": "无法创建语音草稿。",

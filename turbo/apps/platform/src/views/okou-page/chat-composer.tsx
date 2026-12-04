@@ -18,7 +18,6 @@ import { DocumentTemplatePreviewPage } from "./document-template-preview-page.ts
 import { ScrollArea } from "@base-ui/react/scroll-area";
 import {
   composerVoiceMessagesEnabled$,
-  composerVoiceQuota$,
   type ComposerVoiceInputStatus,
 } from "../../signals/okou-page/composer-voice-input.ts";
 import {
@@ -86,7 +85,6 @@ import {
   useLastLoadable,
   useLastResolved,
   useLoadable,
-  useLoadableState,
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -2367,20 +2365,10 @@ function ChatConnectorsPopoverBody({
 // Voice input mic button
 // ---------------------------------------------------------------------------
 
-interface MicButtonStatus {
-  readonly starting: boolean;
-  readonly quotaLoading: boolean;
-}
-
-function micButtonAriaLabel(status: MicButtonStatus): string {
-  if (status.starting) {
+function micButtonAriaLabel(starting: boolean): string {
+  if (starting) {
     return i18n.t(($) => {
       return $.chat.voice.starting;
-    });
-  }
-  if (status.quotaLoading) {
-    return i18n.t(($) => {
-      return $.chat.voice.checkingLimit;
     });
   }
   return i18n.t(($) => {
@@ -2388,15 +2376,10 @@ function micButtonAriaLabel(status: MicButtonStatus): string {
   });
 }
 
-function micButtonTooltip(status: MicButtonStatus): string {
-  if (status.starting) {
+function micButtonTooltip(starting: boolean): string {
+  if (starting) {
     return i18n.t(($) => {
       return $.chat.voice.openingMicrophone;
-    });
-  }
-  if (status.quotaLoading) {
-    return i18n.t(($) => {
-      return $.chat.voice.checkingLimit;
     });
   }
   return i18n.t(($) => {
@@ -2406,8 +2389,6 @@ function micButtonTooltip(status: MicButtonStatus): string {
 
 function MicButton({ signals }: { signals: ComposerSignals }) {
   const available = useGet(audioInputAvailable$);
-  const quotaState = useLoadableState(composerVoiceQuota$);
-  const quotaResolved = useLastResolved(composerVoiceQuota$) !== undefined;
   // The last resolved status keeps this control stable while a composer
   // target reads its stored draft; run$ awaits that read before acting.
   const voiceDraftStatus = useLastResolved(signals.voice.state$)?.status;
@@ -2416,11 +2397,6 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
 
   const signal = useGet(pageSignal$);
   const draftLoading = voiceDraftStatus === undefined;
-  const actionDisabled = starting || !quotaResolved;
-  const status = {
-    starting,
-    quotaLoading: quotaState === "loading" && !quotaResolved,
-  };
 
   if (!available) {
     return null;
@@ -2442,14 +2418,14 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
               iconSize="md"
               className={cn("relative shrink-0", {
                 // Background draft checks should not dim the mic on thread switches.
-                "disabled:opacity-100": draftLoading && !actionDisabled,
+                "disabled:opacity-100": draftLoading && !starting,
                 "bg-[#2E9E9F] text-white hover:bg-[#279394] hover:text-white":
                   starting,
               })}
               data-composer-voice-toggle
               onClick={handleClick}
-              disabled={actionDisabled || draftLoading}
-              aria-label={micButtonAriaLabel(status)}
+              disabled={starting || draftLoading}
+              aria-label={micButtonAriaLabel(starting)}
               aria-busy={starting}
               aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
             >
@@ -2469,7 +2445,7 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
           side="top"
           className="flex flex-col items-center gap-1 py-1.5"
         >
-          <span>{micButtonTooltip(status)}</span>
+          <span>{micButtonTooltip(starting)}</span>
           <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
             {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
           </kbd>
