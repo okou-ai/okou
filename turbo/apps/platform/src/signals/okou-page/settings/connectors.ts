@@ -42,11 +42,7 @@ import {
   withConnectorCompletion,
 } from "../../external/connectors.ts";
 import { replaceSearchParams$, searchParams$ } from "../../route.ts";
-import {
-  OAUTH_API_BASE,
-  apiClient$,
-  type ApiClientFactory,
-} from "../../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
 import {
   resetSignal,
   waitLoopUntil,
@@ -1369,12 +1365,7 @@ const pollConnectorOAuthDeviceAuth$ = command(
     }: PollConnectorOAuthDeviceAuthArgs,
     signal: AbortSignal,
   ): Promise<BuiltinConnectorConnectionResult | false> => {
-    const client = createClient(
-      builtinConnectorOauthDeviceAuthSessionContract,
-      {
-        apiBase: OAUTH_API_BASE,
-      },
-    );
+    const client = createClient(builtinConnectorOauthDeviceAuthSessionContract);
     const isCurrentRequest = (state: BuiltinConnectorOAuthDeviceAuthState) => {
       return isCurrentConnectorOAuthDeviceAuthRequest(
         state,
@@ -1470,9 +1461,6 @@ const connectConnectorOAuthDeviceAuth$ = command(
         const createClient = get(apiClient$);
         const client = createClient(
           builtinConnectorOauthDeviceAuthSessionContract,
-          {
-            apiBase: OAUTH_API_BASE,
-          },
         );
         const options = await set(
           resolveConnectorPostConnectOptions$,
@@ -1699,9 +1687,7 @@ const connectConnectorExternalCodeCommand$ = command(
       );
 
       const createClient = get(apiClient$);
-      const client = createClient(builtinConnectorExternalCodeSessionContract, {
-        apiBase: OAUTH_API_BASE,
-      });
+      const client = createClient(builtinConnectorExternalCodeSessionContract);
       const options = await set(
         resolveConnectorPostConnectOptions$,
         connectorSlug,
@@ -1813,9 +1799,7 @@ const completeConnectorExternalCode$ = command(
 
     const flowSignal = set(resetConnectorExternalCodeFlowSignal$, signal);
     const createClient = get(apiClient$);
-    const client = createClient(builtinConnectorExternalCodeSessionContract, {
-      apiBase: OAUTH_API_BASE,
-    });
+    const client = createClient(builtinConnectorExternalCodeSessionContract);
     const completeResult = await accept(
       client.complete({
         params: { connectorSlug, sessionId: current.sessionId },
@@ -2122,9 +2106,7 @@ const startConnectorBrowserAuthorization$ = command(
       );
     }
     return await accept(
-      get(apiClient$)(builtinConnectorOauthStartContract, {
-        apiBase: OAUTH_API_BASE,
-      }).start({
+      get(apiClient$)(builtinConnectorOauthStartContract).start({
         ...request,
         fetchOptions: { signal },
         body: {

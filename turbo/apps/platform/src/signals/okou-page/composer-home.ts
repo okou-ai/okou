@@ -6,8 +6,6 @@ import {
   type Computed,
   type State,
 } from "ccstate";
-import { localizedWorkflowTemplate } from "../../views/okou-page/workflow-template-copy.ts";
-import { builtinTemplateCatalog$ } from "../external/builtin-template-catalog.ts";
 import { restoreChatLayoutScroll$ } from "../chat-page/chat-layout.ts";
 import { resetSignal, waitForBrowserPaint } from "../utils.ts";
 import type { ComposerTask } from "./composer-task-chips.ts";
@@ -83,30 +81,24 @@ function createCapabilityLayoutSignals() {
 function createPrepareWorkflowCommand(actions: WorkflowRecommendationActions) {
   return command(
     async (
-      { get, set },
+      { set },
       draft: WorkflowRecommendationDraft,
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
-      if (draft.templateId) {
-        const catalog = await get(builtinTemplateCatalog$);
-        signal.throwIfAborted();
-        const item = catalog.findWorkflow(draft.templateId);
-        if (item) {
-          const localized = localizedWorkflowTemplate(item);
-          set(
-            actions.insertTemplate$,
-            {
-              type: "workflow",
-              selection: { workflowTemplateId: localized.id },
-            },
-            {
-              type: "workflow",
-              title: localized.title,
-              category: "workflow",
-            },
-          );
-        }
+      if (draft.template) {
+        set(
+          actions.insertTemplate$,
+          {
+            type: "workflow",
+            selection: { workflowTemplateId: draft.template.id },
+          },
+          {
+            type: "workflow",
+            title: draft.template.title,
+            category: "workflow",
+          },
+        );
       }
       set(actions.insertPrompt$, draft.prompt);
       set(actions.focusEditor$);
@@ -235,7 +227,6 @@ function createHomeDiscoverySignals(
       ? (get(internalExploreKind$) ?? get(selectedTask$))
       : null;
   });
-  // Sticky generation settings handed to another composer do not open discovery.
   const menuTask$ = computed((get) => {
     return get(internalMenuOpen$) ? get(task$) : null;
   });

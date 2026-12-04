@@ -14,7 +14,10 @@ export interface WorkflowRecommendationActions {
 }
 
 export interface WorkflowRecommendationDraft {
-  readonly templateId: WorkflowTemplateItem["id"] | null;
+  readonly template: {
+    readonly id: WorkflowTemplateItem["id"];
+    readonly title: string;
+  } | null;
   readonly prompt: string;
 }
 

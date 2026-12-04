@@ -56,7 +56,6 @@ export function mockBrowserCdp(
     readonly onVersionProbe?: (connectionId: number) => void;
   } = {},
 ) {
-  context.mocks.browser.nativeTextInsertion();
   const endpoints = new Set([cdpUrl, ...(options.endpointAliases ?? [])]);
   const connectionEndpoints = new Map<number, string>();
   const canvas = context.mocks.browser.canvasRendering();

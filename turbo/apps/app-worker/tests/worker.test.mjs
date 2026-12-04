@@ -1394,7 +1394,7 @@ const prefetchWorker = workerModule.createWorker(
       method: init?.method,
       url,
     });
-    if (observedApiRequests.length === 7) {
+    if (observedApiRequests.length === 8) {
       apiRequestsStarted.resolve();
     }
     if (url.pathname === "/api/org") {
@@ -1433,6 +1433,7 @@ assert.deepEqual(
     })
     .sort(),
   [
+    "/api/feature-guides/current",
     "/api/feature-switches",
     "/api/feed/summary?creditExpiry=1",
     "/api/onboarding/status",
@@ -1538,6 +1539,9 @@ const timedOutPrefetch = await responseSnapshot(
     }),
     (input, init) => {
       const path = new URL(input).pathname;
+      if (path === "/api/feature-guides/current") {
+        return Promise.resolve(Response.json({ edition: null }));
+      }
       if (path === "/api/feature-switches") {
         return Promise.resolve(
           Response.json({ switches: {}, effectiveSwitches: {} }),
@@ -1567,9 +1571,14 @@ const timedOutPrefetch = await responseSnapshot(
 );
 assert.match(timedOutPrefetch.body, /id="app-bootstrap-skeleton"/u);
 assert.deepEqual(prefetchedApiPaths(timedOutPrefetch.body).sort(), [
+  "/api/feature-guides/current",
   "/api/feature-switches",
   "/api/feed/summary?creditExpiry=1",
 ]);
+assert.deepEqual(
+  prefetchedApiJson(timedOutPrefetch.body, "/api/feature-guides/current"),
+  { edition: null },
+);
 assert.deepEqual(
   prefetchedApiJson(timedOutPrefetch.body, "/api/feed/summary?creditExpiry=1"),
   {
@@ -2196,7 +2205,7 @@ for (const identity of ["pr-25304", "staging"]) {
       userId: "user_public_preview",
       sessionId: "sess_public_preview",
     });
-    assert.equal(apiRequests.length, 7);
+    assert.equal(apiRequests.length, 8);
     for (const { url, headers } of apiRequests) {
       assert.equal(url.origin, `https://${identity}-api.vm6.ai`);
       assert.equal(headers.get("Origin"), publicOrigin);

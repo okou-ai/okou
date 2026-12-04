@@ -13,6 +13,7 @@ import {
   suggestionContextSchema,
   suggestionFeedbacks,
 } from "@okouai/api-contracts/contracts/suggestion-context";
+import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import type { JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type {
@@ -596,6 +597,44 @@ function editorDocToDraftDocument(
   return completedEditorDraft(parts);
 }
 
+function withTemplateFormat(
+  part: Extract<UserMessagePart, { type: "template" }>,
+  format: PresentationOutputFormat,
+) {
+  const template = part.template;
+  return template.type === "presentation"
+    ? {
+        ...part,
+        template: {
+          ...template,
+          selection: { ...template.selection, outputFormat: format },
+        },
+      }
+    : part;
+}
+
+function withPresentationFormat(
+  parts: UserMessageInputDocument["parts"],
+  format: PresentationOutputFormat,
+) {
+  return parts.map((part) => {
+    if (part.type === "template") {
+      return withTemplateFormat(part, format);
+    }
+    if (part.type === "feedback") {
+      return {
+        ...part,
+        note: part.note.map((note) => {
+          return note.type === "template"
+            ? withTemplateFormat(note, format)
+            : note;
+        }),
+      };
+    }
+    return part;
+  });
+}
+
 /**
  * Freezes the immutable ProseMirror document selected for one submission while
  * allowing external attachment ids to be supplied after upload/model filtering
@@ -605,6 +644,7 @@ export function createEditorDocumentSnapshot(
   document: ProseMirrorNode,
   additionalInfo?: string,
   defaultVoiceClipIds?: readonly string[],
+  presentationFormat?: PresentationOutputFormat | null,
 ): EditorDocumentSnapshot {
   const toDraft = (
     context: EditorDocumentContext = {},
@@ -622,7 +662,12 @@ export function createEditorDocumentSnapshot(
         ...draft.userMessage,
         parts: [
           { type: "additional_info" as const, text: additionalInfo },
-          ...draft.userMessage.parts,
+          ...(presentationFormat
+            ? withPresentationFormat(
+                draft.userMessage.parts,
+                presentationFormat,
+              )
+            : draft.userMessage.parts),
         ],
       }),
     };

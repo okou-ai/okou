@@ -1,9 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { billingStatusRoutes } from "../billing-status";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -11,12 +9,8 @@ import { createPublicFirewallFixture } from "./helpers/public-firewall-fixture";
 
 const context = testContext();
 
-test("binds the slide limit to the staff workspace's current Free entitlement", async () => {
-  // This scenario changes the entitlement of the shared staff organization.
-  await setupApp({ context, routes: billingStatusRoutes, isolatePg: true });
-  const fixture = createPublicFirewallFixture(context, {
-    orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
-  });
+test("binds the slide limit to the workspace's current Free entitlement", async () => {
+  const fixture = createPublicFirewallFixture(context);
   const { actor } = fixture;
   await fixture.run(async () => {
     createBddApi(context).acceptStorageWrites();

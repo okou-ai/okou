@@ -557,7 +557,12 @@ function HomeWorkflowSuggestions({
         cover={item.cover}
         onSelect={() => {
           prepare({
-            templateId: item.templateId,
+            template: item.templateId
+              ? {
+                  id: item.templateId,
+                  title: recommendations[item.id].templateTitle,
+                }
+              : null,
             prompt: recommendations[item.id].prompt,
           });
         }}
@@ -578,7 +583,7 @@ function HomeWorkflowSuggestions({
                   cover={cover}
                   onSelect={() => {
                     prepare({
-                      templateId: null,
+                      template: null,
                       prompt: t(
                         ($) => {
                           return $.chat.capabilityHome.workflow.scheduled
@@ -603,7 +608,7 @@ function HomeWorkflowSuggestions({
                 description={`${source}: ${steps.event} → ${steps.action} → ${steps.result}`}
                 onSelect={() => {
                   prepare({
-                    templateId: null,
+                    template: null,
                     prompt: t(
                       ($) => {
                         return mode === "monitor"

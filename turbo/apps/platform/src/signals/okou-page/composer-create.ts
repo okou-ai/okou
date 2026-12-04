@@ -1,11 +1,10 @@
+import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import { command, computed, state } from "ccstate";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { FREE_PRESENTATION_SLIDE_LIMIT } from "@okouai/core/presentation-generation-instructions";
 import { i18n } from "../../i18n/index.ts";
 import type { WorkflowComposerSignals } from "./tiptap-workflow-composer.ts";
 import type { ComposerUiSignalGroups } from "./chat-composer.ts";
 import { resetSignal } from "../utils.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { isFreeBillingPlan$ } from "./billing.ts";
 import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
 import {
@@ -25,14 +24,6 @@ export const PRESENTATION_SLIDE_COUNTS = [
 ] as const;
 
 export type PresentationSlideCount = (typeof PRESENTATION_SLIDE_COUNTS)[number];
-
-export const presentationSlideCountPaywallLocked$ = computed(async (get) => {
-  const switches = await get(featureSwitches$);
-  return (
-    switches[FeatureSwitchKey.PresentationSlideCountPaywall] &&
-    (await get(isFreeBillingPlan$))
-  );
-});
 
 export function presentationSlideCountRequiresPaidPlan(
   slideCount: PresentationSlideCount,
@@ -90,7 +81,7 @@ function createPresentationSlideCountSignals() {
         slideCount !== null &&
         presentationSlideCountRequiresPaidPlan(slideCount)
       ) {
-        const locked = await get(presentationSlideCountPaywallLocked$);
+        const locked = await get(isFreeBillingPlan$);
         signal.throwIfAborted();
         if (locked) {
           const openPlans = set(
@@ -119,6 +110,7 @@ export function createComposerCreateSignals(
 ) {
   const modes = COMPOSER_CREATE_MODES;
   const internalMode$ = state<ComposerCreateMode | null>(null);
+  const presentationFormat$ = state<PresentationOutputFormat | null>(null);
   const slideCount = createPresentationSlideCountSignals();
   const mode$ = computed((get) => {
     return get(internalMode$);
@@ -129,6 +121,7 @@ export function createComposerCreateSignals(
       set(composer.closeSuggestionMenu$);
       set(ui.model.setModelPickerOpen$, false);
       if (mode !== "presentation") {
+        set(presentationFormat$, null);
         set(slideCount.setPresentationSlideCount$, null);
       }
       if (focus) {
@@ -162,6 +155,7 @@ export function createComposerCreateSignals(
     restoreCheckout$,
     setMode$,
     selectCommand$,
+    presentationFormat$,
     ...slideCount,
   };
 }

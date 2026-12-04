@@ -12,9 +12,6 @@ import { i18n } from "../../i18n/index.ts";
 
 const internalReload$ = state(0);
 const internalConnectDialogOpen$ = state(false);
-const internalAgentPhoneStatus$ = state<AgentPhoneLinkStatusResponse | null>(
-  null,
-);
 
 export const agentPhoneConnectDialogOpen$ = computed((get) => {
   return get(internalConnectDialogOpen$);
@@ -60,63 +57,33 @@ export const reloadAgentPhoneLinkStatus$ = command(({ set }) => {
   });
 });
 
-function hasAgentPhoneStatusChanged(
-  previous: AgentPhoneLinkStatusResponse | null,
-  next: AgentPhoneLinkStatusResponse,
-): previous is AgentPhoneLinkStatusResponse {
-  return previous !== null && previous.linked !== next.linked;
-}
-
-function toastAgentPhoneStatusChange(
-  previous: AgentPhoneLinkStatusResponse,
-  next: AgentPhoneLinkStatusResponse,
-): void {
-  if (next.linked && !previous.linked) {
-    toast.success(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.toasts.agentphoneConnected;
-      }),
-    );
-    return;
-  }
-  if (!next.linked && previous.linked) {
-    toast.success(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.toasts.agentphoneDisconnected;
-      }),
-    );
-  }
-}
-
-const refreshAgentPhoneFromChange$ = command(
+const onAgentPhoneChanged$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
-    const previous = get(internalAgentPhoneStatus$);
     set(reloadAgentPhoneLinkStatus$);
+    if (!get(internalConnectDialogOpen$)) {
+      return false;
+    }
     const data = await get(agentPhoneLinkStatus$);
     signal.throwIfAborted();
-    set(internalAgentPhoneStatus$, data);
-
-    if (hasAgentPhoneStatusChanged(previous, data)) {
-      toastAgentPhoneStatusChange(previous, data);
-      if (data.linked) {
-        set(internalConnectDialogOpen$, false);
-      }
+    if (data.linked) {
+      toast.success(
+        i18n.t(($) => {
+          return $.connectors.providerSettings.toasts.agentphoneConnected;
+        }),
+      );
+      set(internalConnectDialogOpen$, false);
     }
-
     return false;
   },
 );
 
-export const watchAgentPhoneConnection$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    const current = await get(agentPhoneLinkStatus$);
-    signal.throwIfAborted();
-    set(internalAgentPhoneStatus$, current);
+export const subscribeAgentPhoneChanged$ = command(
+  ({ set }, signal: AbortSignal): void => {
     set(
       setAblyLoop$,
       {
         topic: "agentphone:changed",
-        loopCommand$: refreshAgentPhoneFromChange$,
+        loopCommand$: onAgentPhoneChanged$,
       },
       signal,
     );
@@ -137,5 +104,10 @@ export const disconnectAgentPhone$ = command(
     );
     signal.throwIfAborted();
     set(reloadAgentPhoneLinkStatus$);
+    toast.success(
+      i18n.t(($) => {
+        return $.connectors.providerSettings.toasts.agentphoneDisconnected;
+      }),
+    );
   },
 );

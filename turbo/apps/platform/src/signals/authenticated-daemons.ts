@@ -8,12 +8,14 @@ import { subscribeTailscaleChanged$ } from "./tailscale.ts";
 import { setupRunModelRealtime$ } from "./external/run-model-realtime.ts";
 import { setupUserPreferenceRealtime$ } from "./external/user-model-preference.ts";
 import { setupBillingRealtime$ } from "./okou-page/billing.ts";
+import { subscribeAgentPhoneChanged$ } from "./okou-page/agentphone.ts";
 import { subscribeCustomTemplatesChanged$ } from "./okou-page/custom-template-library.ts";
 import { subscribeForYouSources$ } from "./okou-page/for-you-sources.ts";
 import { setupGetStartedRewards$ } from "./okou-page/get-started.ts";
+import { subscribeSlackChanged$ } from "./okou-page/slack.ts";
 import { subscribePresentationTemplatesChanged$ } from "./okou-page/presentation-template-library.ts";
 import { subscribePermissionUpdate$ } from "./permission-allow/permission-allow-signals.ts";
-import { hydrateProjectCache$ } from "./projects/projects.ts";
+import { initializeProjectEventSource$ } from "./projects/projects.ts";
 import { subscribeProjectArtifactCandidates$ } from "./projects/project-artifact-realtime.ts";
 import { setupRealtime$ } from "./realtime.ts";
 import { subscribeVncObservations$ } from "./vnc.ts";
@@ -31,6 +33,8 @@ const runAppRealtimeDaemons$ = command(
       return;
     }
     set(setupGetStartedRewards$, signal);
+    set(subscribeAgentPhoneChanged$, signal);
+    set(subscribeSlackChanged$, signal);
     set(subscribePermissionUpdate$, signal);
     set(setupBillingRealtime$, signal);
     set(setupUserPreferenceRealtime$, signal);
@@ -109,8 +113,7 @@ export const setupAuthenticatedBootstrapData$ = command(
     signal.throwIfAborted();
     await Promise.all([
       set(initializeChatThreadEventSource$, signal),
-      // Restore the sidebar early; its route owns the canonical catch-up.
-      set(hydrateProjectCache$, signal),
+      set(initializeProjectEventSource$, signal),
     ]);
     signal.throwIfAborted();
   },

@@ -825,210 +825,7 @@
       "visibility": {
         "changeLabel": "Change template visibility"
       },
-      "website": "Website",
-      "workflowCatalog": {
-        "auto-inbox-label": {
-          "description": "Create a workflow that runs when a Gmail label is applied and handles the labeled inbox item.",
-          "shortDescription": "Run a workflow when you apply a Gmail label.",
-          "title": "Auto-inbox label"
-        },
-        "auto-merge-github-prs": {
-          "description": "Review PRs labeled ready-to-merge, wait for CI, then merge and post to Slack.",
-          "shortDescription": "Merge ready-to-merge PRs once CI passes.",
-          "title": "Auto-merge GitHub PRs"
-        },
-        "catch-calendar-conflicts": {
-          "description": "Scan your calendar for double-bookings and alert you early.",
-          "shortDescription": "Catch double-bookings in your calendar early.",
-          "title": "Catch Google Calendar conflicts"
-        },
-        "catch-leads-gmail": {
-          "description": "Spot buying signals in new email and log the qualified leads.",
-          "shortDescription": "Spot buying signals and log qualified leads.",
-          "title": "Catch leads from Gmail"
-        },
-        "chase-overdue-asana-tasks": {
-          "description": "Find overdue Asana tasks and nudge their owners on Slack.",
-          "shortDescription": "Nudge the owners of overdue Asana tasks.",
-          "title": "Chase overdue Asana tasks"
-        },
-        "check-posthog-signup-funnel": {
-          "description": "Track the signup funnel and post the biggest drop-off to Slack.",
-          "shortDescription": "Post the signup funnel's biggest drop-off.",
-          "title": "Check the PostHog signup funnel"
-        },
-        "compare-google-ads-last-month": {
-          "description": "Compare ad spend and ROAS to last month and flag anomalies in Slack.",
-          "shortDescription": "Compare ad spend and ROAS to last month.",
-          "title": "Compare Google Ads vs last month"
-        },
-        "creator-shortlist-to-sheets": {
-          "description": "Score the creators you are considering on reach and engagement, ranked in one sheet.",
-          "shortDescription": "Rank creators by reach and engagement in a sheet.",
-          "title": "Build a creator shortlist in Google Sheets"
-        },
-        "daily-standup-report": {
-          "description": "Pull product and engineering signals each morning, create a short report, and post it to Slack.",
-          "shortDescription": "Post a morning product and engineering brief.",
-          "title": "Daily standup report"
-        },
-        "draft-github-release-notes-notion": {
-          "description": "Turn the PRs merged since the last release into clean notes in Notion.",
-          "shortDescription": "Turn merged PRs into release notes in Notion.",
-          "title": "Draft GitHub release notes in Notion"
-        },
-        "draft-newsletter-mailchimp": {
-          "description": "Assemble recent updates into a newsletter draft in Mailchimp.",
-          "shortDescription": "Assemble recent updates into a newsletter.",
-          "title": "Draft the newsletter in Mailchimp"
-        },
-        "feedback-router": {
-          "description": "Watch a Slack channel and route product feedback into Notion with labels and owners.",
-          "shortDescription": "Route product feedback from Slack into Notion.",
-          "title": "Feedback router"
-        },
-        "file-gmail-invoices-drive": {
-          "description": "File invoice emails to Drive and log each one in a Sheet.",
-          "shortDescription": "File invoice emails to Drive and log them.",
-          "title": "File Gmail invoices to Google Drive"
-        },
-        "file-sentry-crashes-github": {
-          "description": "Rank new Sentry errors by user impact and file the worst as GitHub issues.",
-          "shortDescription": "File the worst Sentry errors as GitHub issues.",
-          "title": "File Sentry crashes as GitHub issues"
-        },
-        "flagged-gmail-todoist-tasks": {
-          "description": "Turn the emails you flag into Todoist tasks automatically.",
-          "shortDescription": "Turn flagged emails into Todoist tasks.",
-          "title": "Turn flagged Gmail into Todoist tasks"
-        },
-        "github-idea-to-notion-spec": {
-          "description": "Expand a labeled GitHub issue into a structured product spec in Notion.",
-          "shortDescription": "Expand a GitHub issue into a Notion spec.",
-          "title": "Turn a GitHub idea into a Notion spec"
-        },
-        "github-pr-summarizer": {
-          "description": "Collect merged pull requests, save a structured report in Notion, and optionally post to Slack.",
-          "shortDescription": "Collect merged pull requests into a report.",
-          "title": "GitHub PR summarizer"
-        },
-        "gmail-reconnect-reminders": {
-          "description": "Surface important contacts you haven't emailed in a while.",
-          "shortDescription": "Surface contacts you haven't emailed lately.",
-          "title": "Get Gmail reconnect reminders"
-        },
-        "highlight-key-emails-gmail": {
-          "description": "Surface the few emails that actually need your attention.",
-          "shortDescription": "Surface the emails that need your attention.",
-          "title": "Highlight key emails in Gmail"
-        },
-        "keyword-ranks-to-sheets": {
-          "description": "Check where your pages rank for the keywords you care about and log the movers.",
-          "shortDescription": "Log weekly keyword rank movement to a sheet.",
-          "title": "Track keyword rankings in Google Sheets"
-        },
-        "morning-brief": {
-          "description": "Turn Gmail, Calendar, and Notion updates into a short daily plan in Slack.",
-          "shortDescription": "Turn mail and meetings into a short daily plan.",
-          "title": "Morning brief"
-        },
-        "new-gmail-contacts-hubspot": {
-          "description": "Add and enrich unknown email senders as HubSpot contacts.",
-          "shortDescription": "Add unknown email senders to HubSpot.",
-          "title": "Add new Gmail contacts to HubSpot"
-        },
-        "personal-weekly-digest": {
-          "description": "Summarize GitHub, Gmail, and Calendar activity into one weekly Slack update.",
-          "shortDescription": "Summarize your week across GitHub and Gmail.",
-          "title": "Personal weekly digest"
-        },
-        "post-release-notes-slack": {
-          "description": "Draft a changelog from recently shipped work and post it to Slack.",
-          "shortDescription": "Draft a changelog and post it to Slack.",
-          "title": "Post release notes to Slack"
-        },
-        "prep-google-calendar-meetings": {
-          "description": "Research external attendees and send a prep brief before meetings.",
-          "shortDescription": "Send a prep brief before external meetings.",
-          "title": "Prep for Google Calendar meetings"
-        },
-        "research-calendar-meetings": {
-          "description": "Research the people you're meeting before each calendar event.",
-          "shortDescription": "Research the people you meet before each event.",
-          "title": "Research your calendar meetings"
-        },
-        "send-bugs-github-slack": {
-          "description": "File bug-tagged reports as GitHub issues and alert the team on Slack.",
-          "shortDescription": "File bug reports as GitHub issues.",
-          "title": "Send bugs to GitHub and Slack"
-        },
-        "sentry-issue-digest": {
-          "description": "Send a daily digest of critical and high-severity Sentry issues to Slack.",
-          "shortDescription": "Send a daily digest of critical Sentry issues.",
-          "title": "Sentry issue digest"
-        },
-        "social-posts-to-sheets": {
-          "description": "Gather public posts and engagement from the accounts you track into one sheet.",
-          "shortDescription": "Gather public social posts into one sheet.",
-          "title": "Collect social posts into Google Sheets"
-        },
-        "sort-gmail-draft-replies": {
-          "description": "Sort your inbox and draft replies to the emails that need them.",
-          "shortDescription": "Sort your inbox and draft the replies needed.",
-          "title": "Sort Gmail and draft replies"
-        },
-        "summarize-gmail-newsletters": {
-          "description": "Digest the newsletters in your inbox into one short summary.",
-          "shortDescription": "Digest your newsletters into one summary.",
-          "title": "Summarize Gmail newsletters"
-        },
-        "support-ticket-router": {
-          "description": "Classify support emails, create Notion records, and alert Slack for critical tickets.",
-          "shortDescription": "Classify support email and flag critical ones.",
-          "title": "Support ticket router"
-        },
-        "sync-asana-projects-notion": {
-          "description": "Roll up Asana project status into a single board in Notion.",
-          "shortDescription": "Roll up Asana project status into Notion.",
-          "title": "Sync Asana projects to Notion"
-        },
-        "sync-linear-roadmap-notion": {
-          "description": "Keep a Notion roadmap in sync with your Linear issue status.",
-          "shortDescription": "Keep a Notion roadmap in sync with Linear.",
-          "title": "Sync the Linear roadmap to Notion"
-        },
-        "track-feature-usage-posthog": {
-          "description": "Surface the biggest weekly shifts in feature usage from PostHog.",
-          "shortDescription": "Surface the week's biggest usage shifts.",
-          "title": "Track feature usage with PostHog"
-        },
-        "vercel-deploy-digest": {
-          "description": "Monitor Vercel deployments, link them to GitHub commits, and alert Slack on failures.",
-          "shortDescription": "Alert Slack when a Vercel deploy fails.",
-          "title": "Vercel deploy digest"
-        },
-        "web-data-to-sheets": {
-          "description": "Pull the same fields from a list of pages on a schedule and keep the history in one sheet.",
-          "shortDescription": "Pull fields from a page list into one sheet.",
-          "title": "Collect web page data into a spreadsheet"
-        },
-        "x-brand-monitor": {
-          "description": "Track brand mentions on X, save relevant posts in Notion, and alert Slack on high-signal mentions.",
-          "shortDescription": "Alert Slack on strong brand mentions on X.",
-          "title": "X brand monitor"
-        }
-      },
-      "workflowCategories": {
-        "CEO": "CEO",
-        "Data": "Data",
-        "Engineering": "Engineering",
-        "Everyone": "Everyone",
-        "Marketing": "Marketing",
-        "Operations": "Operations",
-        "Product": "Product",
-        "Sales": "Sales",
-        "Support": "Support"
-      }
+      "website": "Website"
     },
     "title": "Artifacts",
     "toasts": {
@@ -1474,6 +1271,7 @@
     }
   },
   "browserSession": {
+    "addressPlaceholder": "Enter a URL",
     "authorizationRequired": "Cloud browser is not enabled for this chat",
     "blankPage": {
       "description": "{{assistantName}} opens pages here as it works. Enter a URL above to browse yourself.",
@@ -1517,7 +1315,6 @@
     "address": "Address",
     "addressOpening": "A page is still opening. Try again shortly.",
     "addressPreparing": "The browser is not ready. Try again shortly.",
-    "addressSearchPlaceholder": "Enter an address or search",
     "allTabs": "All tabs",
     "automatic": "Automatic",
     "back": "Back",
@@ -1542,7 +1339,6 @@
     "liveView": "Live browser view",
     "newTab": "New tab",
     "noTabs": "No tabs open",
-    "openAddress": "Open address",
     "operationFailed": "The browser action could not be completed. Check the browser before trying again.",
     "paused": "Viewing paused",
     "quality": "Image quality",
@@ -1557,7 +1353,6 @@
     "remoteInput": "Remote browser input",
     "resolution": "Resolution",
     "retryImage": "Retry live image",
-    "searchGoogle": "Search Google",
     "settings": "Browser settings",
     "sharedTransport": "Shared connection",
     "sizeInitial": "On connection",
@@ -1999,14 +1794,11 @@
       "message": "Message",
       "modelForThisChat": "Model for this chat",
       "placeholder": "Ask me to automate workflows, manage tasks...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Web slides",
-        "openSettings": "Open settings",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Default presentation format saved.",
-        "saveFailed": "Could not save your default format. Try again.",
-        "saving": "Saving…",
-        "title": "Choose your default presentation format"
+      "presentationFormat": {
+        "html": "Web slides",
+        "htmlDescription": "Fast, flexible web slides.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "Native slides your team can edit and reuse."
       },
       "selectedModelUnavailable": "The selected model is not available. Configure it before sending.",
       "selectedModelUnavailableToast": "The selected model is not available",
@@ -2294,14 +2086,6 @@
           "description": "Turn a repeat task into a reusable skill",
           "name": "Build a workflow"
         }
-      },
-      "growth": {
-        "addInSlack": "Add {{assistantName}} in Slack",
-        "connect": "Connect",
-        "credits": "Credits",
-        "inSlack": "{{assistantName}} is in Slack",
-        "inviteMember": "Invite humans 🤝",
-        "otherChannels": "Telegram and phone"
       },
       "taglines": {
         "anonymous": {
@@ -2886,16 +2670,19 @@
           "inbox": {
             "description": "Sort incoming email and prepare replies for you to review.",
             "prompt": "Help me organize incoming Gmail by urgency and prepare reply drafts for messages that need a response. I will review and send the replies myself. Help me choose the inbox scope and sorting rules before turning it on.",
+            "templateTitle": "Sort Gmail and draft replies",
             "title": "Keep important emails moving"
           },
           "invoices": {
             "description": "File labeled invoice emails to Drive and keep a clear record.",
             "prompt": "Help me file Gmail invoices in Google Drive when I apply an invoice label, with an optional Google Sheets log. Help me choose the label, destination folder, and file naming rules before turning it on.",
+            "templateTitle": "File Gmail invoices to Google Drive",
             "title": "Keep your invoices organized"
           },
           "meetings": {
             "description": "Know who you’re meeting, their context, and what to ask.",
             "prompt": "Help me prepare for upcoming external meetings. Research the people and companies I am meeting, include source links, and suggest useful discussion points. Help me choose which calendar and meetings to include, and when to send each brief.",
+            "templateTitle": "Research your calendar meetings",
             "title": "Walk into meetings prepared"
           },
           "metrics": {
@@ -2906,6 +2693,7 @@
           "morning": {
             "description": "Important emails, meetings, and priorities in one morning brief.",
             "prompt": "Help me set up a morning brief with important emails, today’s meetings, priorities, and follow-ups. I would like a short daily plan in Slack. Help me choose the sources and morning delivery time before turning it on.",
+            "templateTitle": "Morning brief",
             "title": "Start your day with a clear plan"
           },
           "recap": {
@@ -2921,6 +2709,7 @@
           "weekly": {
             "description": "Completed work, open decisions, and next week’s priorities.",
             "prompt": "Help me create a weekly work recap with accomplishments, pending decisions, follow-ups, and upcoming commitments. Use the work sources I choose and prepare a concise Slack update. Help me choose the sources, weekly delivery time, and destination.",
+            "templateTitle": "Personal weekly digest",
             "title": "Wrap up your week clearly"
           }
         }
@@ -3669,14 +3458,14 @@
       "errors": {
         "githubAuthorizationWindow": "Failed to open authorization window"
       },
-      "feishu": {
+      "feishuLark": {
         "addBot": "Add bot",
-        "addDialogDescription": "Create an enterprise app with the Agent type, then complete these steps in the Feishu developer console.",
-        "addDialogTitle": "Add a Feishu bot",
+        "addDialogDescription": "Create an enterprise app with the Agent type, then complete these steps in the {{provider}} developer console.",
+        "addDialogTitle": "Add a {{provider}} bot",
         "backToIntegrations": "Back to integrations",
-        "botFallback": "Feishu bot",
+        "botFallback": "{{provider}} bot",
         "botIconAlt": "{{bot}} bot icon",
-        "bots": "Feishu bots",
+        "bots": "{{provider}} bots",
         "callbackStatusVerified": "Callback verified",
         "callbackStatusWaiting": "Waiting for callback",
         "configured": "Configured",
@@ -3689,7 +3478,7 @@
           "iconAlt": "Optional {{brandName}} app icon",
           "iconHint": ", or use any icon you prefer.",
           "iconTitle": "Optional {{brandName}} app icon",
-          "imageAlt": "Feishu app creation form with the app name, icon, and Create button highlighted",
+          "imageAlt": "{{provider}} app creation form with the app name, icon, and Create button highlighted",
           "title": "Create an Agent app"
         },
         "credentials": {
@@ -3699,15 +3488,14 @@
           "imageAlt": "Feishu app creation result showing where to find the App ID and App Secret",
           "title": "Add the app credentials"
         },
-        "developerConsole": "Feishu developer console",
-        "dialogAdminRequired": "An organization admin must configure the app. You can connect your own account from the Feishu bot list after setup is complete.",
-        "documentTitle": "Feishu",
-        "emptyMember": "Ask an organization admin to add a Feishu bot.",
-        "emptyTitle": "No Feishu bots yet",
+        "developerConsole": "{{provider}} developer console",
+        "dialogAdminRequired": "An organization admin must configure the app. You can connect your own account from the {{provider}} bot list after setup is complete.",
+        "emptyMember": "Ask an organization admin to add a {{provider}} bot.",
+        "emptyTitle": "No {{provider}} bots yet",
         "events": {
           "callbackLabel": "Callback URL",
-          "continue": "Continue after Feishu verifies the callback URL and the message event is subscribed.",
-          "description": "Open Event Configuration. Under Subscription mode, select “Send notifications to developer's server”. Then open Callback Configuration and paste the callback URL. After Feishu verifies it, add the “Receive message v1” event.",
+          "continue": "Continue after {{provider}} verifies the callback URL and the message event is subscribed.",
+          "description": "Open Event Configuration. Under Subscription mode, select “Send notifications to developer's server”. Then open Callback Configuration and paste the callback URL. After {{provider}} verifies it, add the “Receive message v1” event.",
           "requestAlt": "Feishu Event Configuration screen with the Request URL field highlighted",
           "requestLabel": "Add the callback request URL",
           "subscriptionAlt": "Feishu Event Configuration screen with the subscription mode edit control highlighted",
@@ -3715,23 +3503,23 @@
           "title": "Configure event delivery"
         },
         "faq": {
-          "approvalAnswer": "If availability is set to All members, a Feishu administrator must approve the release. Feishu sends the approval request to an administrator in a direct message, and the app remains pending until an administrator completes the review.",
+          "approvalAnswer": "If availability is set to All members, a {{provider}} administrator must approve the release. {{provider}} sends the approval request to an administrator in a direct message, and the app remains pending until an administrator completes the review.",
           "approvalQuestion": "Why is publishing the app waiting for approval?",
-          "botFeatureAnswer": "Open Features → Add Features in the Feishu developer console. Under By Feature, add the Bot capability, then continue this guide and publish the app. Agent apps include the Bot capability by default.",
+          "botFeatureAnswer": "Open Features → Add Features in the {{provider}} developer console. Under By Feature, add the Bot capability, then continue this guide and publish the app. Agent apps include the Bot capability by default.",
           "botFeatureImageAlt": "Lark developer console showing the Bot capability under Add Features",
           "botFeatureQuestion": "What if I chose Custom App instead of Agent?",
           "challengeAnswer": "This usually means the Encrypt Key or Verification Token saved during the Tokens step is incorrect. Return to the Tokens step, enter both values from Event Configuration → Encryption Strategy again, save them, and retry the Request URL.",
-          "challengeQuestion": "Why does Feishu show \"Challenge code didn't get a response\"?",
+          "challengeQuestion": "Why does {{provider}} show \"Challenge code didn't get a response\"?",
           "title": "Setup FAQ"
         },
-        "loadError": "Couldn't load Feishu settings.",
+        "loadError": "Couldn't load {{provider}} settings.",
         "manage": "Manage",
-        "manageDialogTitle": "Manage Feishu bot",
+        "manageDialogTitle": "Manage {{provider}} bot",
         "moreOptions": "More options for {{bot}}",
         "pageDescription": "Manage bot routing for this workspace",
         "permissions": {
-          "description": "In the Feishu developer console, open Permissions & Scopes, choose Batch Import/Export > Import, and paste the JSON below. It includes App identity permissions for the bot and User identity permissions for your connected account.",
-          "hint": "Keep all imported permissions under both identities, then create and publish a new app version. Feishu administrator approval may be required.",
+          "description": "In the {{provider}} developer console, open Permissions & Scopes, choose Batch Import/Export > Import, and paste the JSON below. It includes App identity permissions for the bot and User identity permissions for your connected account.",
+          "hint": "Keep all imported permissions under both identities, then create and publish a new app version. {{provider}} administrator approval may be required.",
           "label": "App and user scope JSON",
           "menuAlt": "Feishu Permissions & Scopes page with the Batch import/export scopes menu highlighted",
           "menuLabel": "Open Batch import/export scopes",
@@ -3750,15 +3538,15 @@
           "title": "Publish the app"
         },
         "redirect": {
-          "descriptionAfter": ", open Development Configuration → Security Settings. Add the URL below under Redirect URLs so workspace members can connect their Feishu account to {{brandName}}.",
+          "descriptionAfter": ", open Development Configuration → Security Settings. Add the URL below under Redirect URLs so workspace members can connect their {{provider}} account to {{brandName}}.",
           "descriptionBefore": "In the ",
           "imageAlt": "Feishu Security Settings page showing where to add an OAuth redirect URL",
           "label": "OAuth redirect URL",
           "title": "Configure the OAuth redirect URL"
         },
         "reviewGuide": "Review guide",
-        "reviewGuideDescription": "Review the completed setup steps for this Feishu bot.",
-        "reviewGuideTitle": "Feishu review guide",
+        "reviewGuideDescription": "Review the completed setup steps for this {{provider}} bot.",
+        "reviewGuideTitle": "{{provider}} review guide",
         "setupIncomplete": "Setup incomplete",
         "steps": {
           "back": "Back",
@@ -3778,10 +3566,10 @@
           "waiting": "Waiting for callback"
         },
         "toasts": {
-          "botInstalled": "Feishu bot installed successfully",
-          "botUninstalled": "Feishu bot uninstalled",
-          "connected": "Feishu connected successfully",
-          "disconnected": "Disconnected from Feishu"
+          "botInstalled": "{{provider}} bot installed successfully",
+          "botUninstalled": "{{provider}} bot uninstalled",
+          "connected": "{{provider}} connected successfully",
+          "disconnected": "Disconnected from {{provider}}"
         },
         "tokens": {
           "descriptionAfter": ", select the app you just created, and enter its configuration page. Open Event Configuration → Encryption Strategy, then copy the Encrypt Key and Verification Token.",
@@ -3793,138 +3581,14 @@
         },
         "uninstallDescription": "This uninstalls {{bot}} from the workspace and disconnects every {{brandName}} account using it. This action cannot be undone.",
         "uninstallTargetFallback": "this bot",
-        "uninstallTitle": "Uninstall Feishu bot?"
+        "uninstallTitle": "Uninstall {{provider}} bot?"
       },
       "lark": {
-        "addBot": "Add bot",
-        "addDialogDescription": "Create an enterprise app with the Agent type, then complete these steps in the Lark developer console.",
-        "addDialogTitle": "Add a Lark bot",
-        "backToIntegrations": "Back to integrations",
-        "botFallback": "Lark bot",
-        "botIconAlt": "{{bot}} bot icon",
-        "bots": "Lark bots",
-        "callbackStatusVerified": "Callback verified",
-        "callbackStatusWaiting": "Waiting for callback",
-        "configured": "Configured",
-        "copied": "{{label}} copied",
-        "copy": "Copy",
-        "create": {
-          "descriptionAfter": ", create an enterprise app and select the Agent type. Choose the name and icon you want; the Agent template includes the Bot capability.",
-          "descriptionBefore": "In the ",
-          "downloadIcon": "Download the optional {{brandName}} icon",
-          "iconAlt": "Optional {{brandName}} app icon",
-          "iconHint": ", or use any icon you prefer.",
-          "iconTitle": "Optional {{brandName}} app icon",
-          "imageAlt": "Lark app creation form with the app name, icon, and Create button highlighted",
-          "title": "Create an Agent app"
-        },
-        "credentials": {
-          "appId": "App ID",
-          "appSecret": "App Secret",
-          "description": "Copy the App ID and App Secret from Credentials & Basic Information.",
-          "imageAlt": "Feishu app creation result showing where to find the App ID and App Secret",
-          "title": "Add the app credentials"
-        },
-        "developerConsole": "Lark developer console",
-        "dialogAdminRequired": "An organization admin must configure the app. You can connect your own account from the Lark bot list after setup is complete.",
-        "documentTitle": "Lark",
-        "emptyMember": "Ask an organization admin to add a Lark bot.",
-        "emptyTitle": "No Lark bots yet",
-        "events": {
-          "callbackLabel": "Callback URL",
-          "continue": "Continue after Lark verifies the callback URL and the message event is subscribed.",
-          "description": "Open Event Configuration. Under Subscription mode, select “Send notifications to developer's server”. Then open Callback Configuration and paste the callback URL. After Lark verifies it, add the “Receive message v1” event.",
-          "requestAlt": "Feishu Event Configuration screen with the Request URL field highlighted",
-          "requestLabel": "Add the callback request URL",
-          "subscriptionAlt": "Feishu Event Configuration screen with the subscription mode edit control highlighted",
-          "subscriptionLabel": "Select the event subscription mode",
-          "title": "Configure event delivery"
-        },
-        "faq": {
-          "approvalAnswer": "If availability is set to All members, a Lark administrator must approve the release. Lark sends the approval request to an administrator in a direct message, and the app remains pending until an administrator completes the review.",
-          "approvalQuestion": "Why is publishing the app waiting for approval?",
-          "botFeatureAnswer": "Open Features → Add Features in the Lark developer console. Under By Feature, add the Bot capability, then continue this guide and publish the app. Agent apps include the Bot capability by default.",
-          "botFeatureImageAlt": "Lark developer console showing the Bot capability under Add Features",
-          "botFeatureQuestion": "What if I chose Custom App instead of Agent?",
-          "challengeAnswer": "This usually means the Encrypt Key or Verification Token saved during the Tokens step is incorrect. Return to the Tokens step, enter both values from Event Configuration → Encryption Strategy again, save them, and retry the Request URL.",
-          "challengeQuestion": "Why does Lark show \"Challenge code didn't get a response\"?",
-          "title": "Setup FAQ"
-        },
         "guideReference": "The screenshots use the Feishu console as a reference. Follow these steps in the Lark Developer Console.",
-        "loadError": "Couldn't load Lark settings.",
-        "manage": "Manage",
-        "manageDialogTitle": "Manage Lark bot",
-        "moreOptions": "More options for {{bot}}",
         "official": {
           "name": "Okou",
           "popupBlocked": "Allow pop-ups to connect your Lark account."
-        },
-        "pageDescription": "Manage bot routing for this workspace",
-        "permissions": {
-          "description": "In the Lark developer console, open Permissions & Scopes, choose Batch Import/Export > Import, and paste the JSON below. It includes App identity permissions for the bot and User identity permissions for your connected account.",
-          "hint": "Keep all imported permissions under both identities, then create and publish a new app version. Lark administrator approval may be required.",
-          "label": "App and user scope JSON",
-          "menuAlt": "Feishu Permissions & Scopes page with the Batch import/export scopes menu highlighted",
-          "menuLabel": "Open Batch import/export scopes",
-          "reviewAlt": "Feishu Batch import/export scopes dialog with the imported JSON and review button highlighted",
-          "reviewLabel": "Paste the JSON and review new scopes",
-          "title": "Import app and user scopes"
-        },
-        "publish": {
-          "allMembersAlt": "Feishu availability settings with All members selected",
-          "allMembersLabel": "Make the app available to all members",
-          "createVersionAlt": "Feishu Version Management page with the Create a version button highlighted",
-          "createVersionLabel": "Create an app version",
-          "description": "Create and publish an app version, then edit its availability settings and select All members. The app can only be used by other members of your organization after you grant them access.",
-          "editAvailabilityAlt": "Feishu version details page with the availability settings edit action highlighted",
-          "editAvailabilityLabel": "Edit the availability settings",
-          "title": "Publish the app"
-        },
-        "redirect": {
-          "descriptionAfter": ", open Development Configuration → Security Settings. Add the URL below under Redirect URLs so workspace members can connect their Lark account to {{brandName}}.",
-          "descriptionBefore": "In the ",
-          "imageAlt": "Feishu Security Settings page showing where to add an OAuth redirect URL",
-          "label": "OAuth redirect URL",
-          "title": "Configure the OAuth redirect URL"
-        },
-        "reviewGuide": "Review guide",
-        "reviewGuideDescription": "Review the completed setup steps for this Lark bot.",
-        "reviewGuideTitle": "Lark review guide",
-        "setupIncomplete": "Setup incomplete",
-        "steps": {
-          "back": "Back",
-          "checking": "Checking…",
-          "close": "Close",
-          "create": "Create app",
-          "credentials": "App credentials",
-          "done": "Done",
-          "events": "Events",
-          "next": "Next",
-          "permissions": "Permissions",
-          "publish": "Publish",
-          "redirect": "Redirect URL",
-          "tokens": "Event tokens",
-          "verify": "Verify and continue",
-          "verifying": "Verifying…",
-          "waiting": "Waiting for callback"
-        },
-        "toasts": {
-          "botInstalled": "Lark bot installed successfully",
-          "botUninstalled": "Lark bot uninstalled",
-          "connected": "Lark connected successfully",
-          "disconnected": "Disconnected from Lark"
-        },
-        "tokens": {
-          "descriptionAfter": ", select the app you just created, and enter its configuration page. Open Event Configuration → Encryption Strategy, then copy the Encrypt Key and Verification Token.",
-          "descriptionBefore": "Open the ",
-          "encryptKey": "Encrypt Key",
-          "imageAlt": "Feishu Encryption Strategy screen showing the Encrypt Key and Verification Token",
-          "title": "Add the event verification tokens",
-          "verificationToken": "Verification Token"
-        },
-        "uninstallDescription": "This uninstalls {{bot}} from the workspace and disconnects every {{brandName}} account using it. This action cannot be undone.",
-        "uninstallTargetFallback": "this bot",
-        "uninstallTitle": "Uninstall Lark bot?"
+        }
       },
       "telegram": {
         "loadError": "Couldn't load Telegram settings.",
@@ -3983,10 +3647,7 @@
     "allowedTitle": "Shell access allowed",
     "approved": "Allowed",
     "blocked": {
-      "chatBusy": "Wait for the current Run in this chat to finish before approving.",
-      "computerChanged": "Select {{computer}} again before approving.",
-      "runActive": "Wait for the requesting Run to finish before approving.",
-      "runUnavailable": "The requesting Run is unavailable. Ask for a new request in this chat."
+      "computerChanged": "Select {{computer}} again before approving."
     },
     "checkFailed": "Couldn’t check access. Try again later.",
     "denied": "Request denied",
@@ -4065,7 +3726,6 @@
     "navigation": "Features in this update",
     "next": "Next",
     "nextFeature": "Next feature",
-    "preview": "Preview",
     "previous": "Previous",
     "previousFeature": "Previous feature",
     "tryPrompt": "Try this task"
@@ -4123,6 +3783,36 @@
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Request failed"
     }
+  },
+  "hostAuthorization": {
+    "allow": "Allow in this chat",
+    "blocked": {
+      "chat_busy": "Wait for the current Run in this chat to finish before approving.",
+      "host_changed": "The host configuration changed. Ask for a new request.",
+      "permissions_required": "Approve the accompanying connector permissions first.",
+      "run_active": "Wait for the requesting Run to finish before approving.",
+      "run_unavailable": "The requesting Run is unavailable. Ask for a new request in this chat.",
+      "ssh_access_required": "Approve the required SSH hosts first."
+    },
+    "continue": "Continue task",
+    "dependencies": "Required SSH hosts (approved separately)",
+    "details": "Access details",
+    "effect": {
+      "ssh": "Allows commands and file transfers as this remote user until access is disabled.",
+      "vnc": "Allows viewing and controlling this desktop until access is disabled. SSH hosts require separate approval."
+    },
+    "failed": "Could not complete the action. Retry to check access and continue.",
+    "retry": "Retry",
+    "scope": "This host · This chat only",
+    "status": {
+      "approved": "{{protocol}} access allowed",
+      "denied": "{{protocol}} access denied",
+      "expired": "{{protocol}} request expired",
+      "pending": "{{protocol}} access",
+      "revoked": "{{protocol}} access revoked",
+      "stale": "{{protocol}} request changed"
+    },
+    "unavailable": "This request is unavailable. Ask for a new request."
   },
   "ideation": {
     "all": "All",
@@ -6221,16 +5911,6 @@
           "title": "Default model"
         },
         "description": "Choose defaults for new chats and how messages are sent.",
-        "presentationFormat": {
-          "html": "Web slides",
-          "htmlDescription": "Use Web slides unless you request another format.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Use PowerPoint unless you request another format.",
-          "saveFailed": "Could not save your default format. Try again.",
-          "title": "Default presentation format",
-          "unavailable": "Your presentation format preference is unavailable.",
-          "unsetDescription": "Choose a default for your presentations in this workspace."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {
@@ -6705,33 +6385,6 @@
     "unavailable": "SSH access is not available for this account.",
     "username": "SSH username"
   },
-  "sshAuthorization": {
-    "allow": "Allow in this chat",
-    "blocked": {
-      "chat_busy": "Wait for the current Run in this chat to finish before approving.",
-      "host_changed": "The host configuration changed. Ask for a new request.",
-      "permissions_required": "Approve the accompanying connector permissions first.",
-      "run_active": "Wait for the requesting Run to finish before approving.",
-      "run_unavailable": "The requesting Run is unavailable. Ask for a new request in this chat.",
-      "ssh_access_required": "Approve the required SSH hosts first."
-    },
-    "continue": "Continue task",
-    "details": "Access details",
-    "effect": "Allows commands and file transfers as this remote user until access is disabled.",
-    "failed": "Could not complete the action. Retry to check access and continue.",
-    "retry": "Retry",
-    "scope": "This host · This chat only",
-    "status": {
-      "approved": "SSH access allowed",
-      "denied": "SSH access denied",
-      "expired": "SSH request expired",
-      "pending": "SSH access",
-      "revoked": "SSH access revoked",
-      "stale": "SSH request changed"
-    },
-    "title": "SSH access",
-    "unavailable": "This request is unavailable. Ask for a new request."
-  },
   "status": {
     "unread": "Unread"
   },
@@ -7016,34 +6669,6 @@
       "via": "SSH host:"
     },
     "unavailable": "VNC is not available in this workspace."
-  },
-  "vncAuthorization": {
-    "allow": "Allow in this chat",
-    "blocked": {
-      "chat_busy": "Wait for the current Run in this chat to finish before approving.",
-      "host_changed": "The host configuration changed. Ask for a new request.",
-      "permissions_required": "Approve the accompanying connector permissions first.",
-      "run_active": "Wait for the requesting Run to finish before approving.",
-      "run_unavailable": "The requesting Run is unavailable. Ask for a new request in this chat.",
-      "ssh_access_required": "Approve the required SSH hosts first."
-    },
-    "continue": "Continue task",
-    "dependencies": "Required SSH hosts (approved separately)",
-    "details": "Access details",
-    "effect": "Allows viewing and controlling this desktop until access is disabled. SSH hosts require separate approval.",
-    "failed": "Could not complete the action. Retry to check access and continue.",
-    "retry": "Retry",
-    "scope": "This host · This chat only",
-    "status": {
-      "approved": "VNC access allowed",
-      "denied": "VNC access denied",
-      "expired": "VNC request expired",
-      "pending": "VNC access",
-      "revoked": "VNC access revoked",
-      "stale": "VNC request changed"
-    },
-    "title": "VNC access",
-    "unavailable": "This request is unavailable. Ask for a new request."
   },
   "workflows": {
     "automations": {
