@@ -1,14 +1,13 @@
 import type { ReactElement } from "react";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { CalendarX, Coins, InfinityIcon } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import {
   Button,
   Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -21,10 +20,6 @@ import {
 
 const CREDITS_PER_DOLLAR = 1000;
 
-const VALUE_ROW_CLASS = "flex min-w-0 items-start gap-2.5 py-2.5";
-const FOOTER_BUTTON_CLASS =
-  "h-auto min-h-9 w-full min-w-0 whitespace-normal break-words py-2 text-center sm:w-auto";
-
 function PayAsYouGoSummary({
   amount,
   credits,
@@ -35,80 +30,58 @@ function PayAsYouGoSummary({
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   return (
-    <>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-border py-3.5">
-        <p className="text-sm font-medium text-foreground">
+    <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0">
+        <p className="break-words text-4xl font-medium tracking-tight tabular-nums text-foreground">
+          {numberFormat.format(credits)}
+        </p>
+        <p className="mt-1 text-sm text-muted-foreground">
           {t(($) => {
-            return $.chat.billing.payAsYouGo.youPay;
+            return $.billing.plans.usagePacks.credits;
           })}
         </p>
-        <p className="text-right text-3xl font-light tracking-tight tabular-nums text-foreground">
+      </div>
+      <div className="min-w-0 text-right">
+        <p className="text-2xl font-medium tracking-tight tabular-nums text-foreground">
           {amount}
         </p>
-      </div>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-[hsl(var(--gray-100))] py-2.5">
-        <p className="text-sm font-medium text-foreground">
+        <p className="mt-1 text-sm text-muted-foreground">
           {t(($) => {
-            return $.billing.credits.creditsAdded;
+            return $.chat.billing.payAsYouGo.oneTime;
           })}
         </p>
-        <p className="text-right text-sm font-medium tabular-nums text-foreground">
-          +{numberFormat.format(credits)}
-        </p>
       </div>
-    </>
+    </div>
   );
 }
 
-function PayAsYouGoValueRows({ minimum }: { readonly minimum: string }) {
+function PayAsYouGoBenefits() {
   const { t } = useTranslation();
-  const valueRows = [
-    {
-      icon: CalendarX,
-      title: t(($) => {
-        return $.chat.billing.payAsYouGo.noSubscriptionTitle;
-      }),
-      body: t(($) => {
-        return $.chat.billing.payAsYouGo.noSubscriptionBody;
-      }),
-    },
-    {
-      icon: InfinityIcon,
-      title: t(($) => {
-        return $.chat.billing.payAsYouGo.neverExpireTitle;
-      }),
-      body: t(($) => {
-        return $.chat.billing.payAsYouGo.neverExpireBody;
-      }),
-    },
-    {
-      icon: Coins,
-      title: t(($) => {
-        return $.chat.billing.payAsYouGo.flexibleTitle;
-      }),
-      body: t(
-        ($) => {
-          return $.chat.billing.payAsYouGo.flexibleBody;
-        },
-        { minimum },
-      ),
-    },
+  const benefits = [
+    t(($) => {
+      return $.chat.billing.payAsYouGo.noSubscriptionTitle;
+    }),
+    t(($) => {
+      return $.chat.billing.payAsYouGo.neverExpireTitle;
+    }),
+    t(($) => {
+      return $.chat.billing.payAsYouGo.flexibleTitle;
+    }),
   ];
-
   return (
-    <ul className="min-w-0 border-t border-border pt-1">
-      {valueRows.map(({ icon: Icon, title, body }) => {
+    <ul className="grid min-w-0 gap-2.5">
+      {benefits.map((benefit) => {
         return (
-          <li key={title} className={VALUE_ROW_CLASS}>
-            <Icon
+          <li
+            key={benefit}
+            className="flex items-start gap-2.5 text-sm text-foreground"
+          >
+            <Check
               aria-hidden="true"
               size={16}
               className="mt-0.5 shrink-0 text-muted-foreground"
             />
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">{title}</p>
-              <p className="text-sm text-muted-foreground">{body}</p>
-            </div>
+            {benefit}
           </li>
         );
       })}
@@ -116,19 +89,51 @@ function PayAsYouGoValueRows({ minimum }: { readonly minimum: string }) {
   );
 }
 
-/**
- * A free workspace meets top-ups for the first time on the out-of-credits
- * card. Explain what a small one-time purchase buys before checkout starts.
- */
+function PayAsYouGoProOption({
+  onComparePlans,
+}: {
+  readonly onComparePlans: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="-mx-6 -mb-6 grid min-w-0 gap-1 bg-gray-50 px-6 py-4">
+      <p className="text-sm font-medium text-foreground">
+        {t(($) => {
+          return $.chat.billing.payAsYouGo.proTitle;
+        })}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        {t(($) => {
+          return $.chat.billing.payAsYouGo.proHint;
+        })}
+      </p>
+      <DialogClose
+        render={
+          <Button
+            type="button"
+            variant="link"
+            className="mt-1 h-auto min-h-8 justify-self-start whitespace-normal px-0 py-1 text-left"
+          />
+        }
+        onClick={onComparePlans}
+      >
+        {t(($) => {
+          return $.chat.billing.comparePlans;
+        })}
+        <ArrowRight aria-hidden="true" />
+      </DialogClose>
+    </div>
+  );
+}
+
+/** Explain a free workspace's one-time top-up before starting checkout. */
 export function PayAsYouGoDialog({
   credits,
-  minimumCredits,
   trigger,
   onContinue,
   onComparePlans,
 }: {
   readonly credits: number;
-  readonly minimumCredits: number;
   readonly trigger: ReactElement;
   readonly onContinue: (newTab: boolean) => void;
   readonly onComparePlans: () => void;
@@ -136,75 +141,44 @@ export function PayAsYouGoDialog({
   const { t } = useTranslation();
   const usdWholeFormat = useGet(usdWholeFormat$);
   const amount = usdWholeFormat.format(credits / CREDITS_PER_DOLLAR);
-  const minimum = usdWholeFormat.format(minimumCredits / CREDITS_PER_DOLLAR);
   return (
     <Dialog>
       <DialogTrigger render={trigger} />
-      <DialogContent smMaxWidth={420}>
-        <DialogHeader className="min-w-0 pr-8">
+      <DialogContent smMaxWidth={420} contentClassName="gap-6">
+        <DialogHeader className="min-w-0 gap-0 pr-8 text-left">
           <DialogTitle className="break-words leading-tight">
             {t(($) => {
               return $.chat.billing.payAsYouGo.title;
             })}
           </DialogTitle>
-          <DialogDescription className="break-words">
+          <DialogDescription className="sr-only">
             {t(($) => {
               return $.chat.billing.payAsYouGo.description;
             })}
           </DialogDescription>
         </DialogHeader>
-
-        <div className="mt-1 min-w-0">
-          <PayAsYouGoSummary amount={amount} credits={credits} />
-          <PayAsYouGoValueRows minimum={minimum} />
-          <p className="border-t border-[hsl(var(--gray-100))] pt-3 text-sm text-muted-foreground">
-            {t(($) => {
-              return $.chat.billing.payAsYouGo.proHint;
-            })}{" "}
-            <DialogClose
-              render={
-                <button
-                  type="button"
-                  className="font-medium text-foreground underline underline-offset-4"
-                />
-              }
-              onClick={onComparePlans}
-            >
-              {t(($) => {
-                return $.chat.billing.comparePlans;
-              })}
-            </DialogClose>
-          </p>
-        </div>
-
-        <DialogFooter className="min-w-0">
-          <DialogClose
-            render={
-              <Button
-                type="button"
-                variant="outline"
-                className={FOOTER_BUTTON_CLASS}
-              />
-            }
-          >
-            {t(($) => {
-              return $.billing.common.cancel;
-            })}
-          </DialogClose>
-          <DialogClose
-            render={<Button type="button" className={FOOTER_BUTTON_CLASS} />}
-            onClick={(event) => {
-              onContinue(event.metaKey || event.ctrlKey);
-            }}
-          >
-            {t(
-              ($) => {
-                return $.chat.billing.payAsYouGo.continue;
-              },
-              { amount },
-            )}
-          </DialogClose>
-        </DialogFooter>
+        <PayAsYouGoSummary amount={amount} credits={credits} />
+        <PayAsYouGoBenefits />
+        <DialogClose
+          render={
+            <Button
+              type="button"
+              size="lg"
+              className="h-auto min-h-10 w-full whitespace-normal break-words py-2 text-center"
+            />
+          }
+          onClick={(event) => {
+            onContinue(event.metaKey || event.ctrlKey);
+          }}
+        >
+          {t(
+            ($) => {
+              return $.chat.billing.payAsYouGo.continue;
+            },
+            { amount },
+          )}
+        </DialogClose>
+        <PayAsYouGoProOption onComparePlans={onComparePlans} />
       </DialogContent>
     </Dialog>
   );

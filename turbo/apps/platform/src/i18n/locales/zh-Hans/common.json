@@ -1818,15 +1818,13 @@
       "payAsYouGo": {
         "continue": "继续支付 {{amount}}",
         "description": "一次性购买积分即可继续使用，无需订阅任何套餐。",
-        "flexibleBody": "所有任务共用同一份余额，随时可再充值，最低 {{minimum}}。",
-        "flexibleTitle": "用多少，充多少",
-        "neverExpireBody": "没用完的积分会一直留在余额里，随用随取。",
+        "flexibleTitle": "随时充值",
         "neverExpireTitle": "积分永不过期",
-        "noSubscriptionBody": "仅本次扣款，不会自动续费或再次收费。",
         "noSubscriptionTitle": "无需订阅",
-        "proHint": "想要每月固定积分和 Pro 专属功能？",
-        "title": "按量付费",
-        "youPay": "支付金额"
+        "oneTime": "一次性支付",
+        "proHint": "月度积分套餐享批量折扣，还可解锁 Pro 专属功能。",
+        "proTitle": "Pro 用量越多越划算",
+        "title": "按量付费"
       },
       "upgradeToContinue": "升级到 Pro，继续和 {{assistantName}} 对话。",
       "upgradeToPro": "升级到 Pro",

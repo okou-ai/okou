@@ -1824,15 +1824,13 @@
       "payAsYouGo": {
         "continue": "Continue with {{amount}}",
         "description": "A one-time credit purchase to keep going. No plan to commit to.",
-        "flexibleBody": "Every task draws from the same balance. Add more anytime, from {{minimum}}.",
-        "flexibleTitle": "Top up only when you need to",
-        "neverExpireBody": "Unused credits stay in your balance until you need them.",
+        "flexibleTitle": "Top up anytime",
         "neverExpireTitle": "Credits never expire",
-        "noSubscriptionBody": "One charge today. Nothing renews or bills you again.",
         "noSubscriptionTitle": "No subscription",
-        "proHint": "Want monthly credits and Pro-only features?",
-        "title": "Pay as you go",
-        "youPay": "You pay"
+        "oneTime": "One-time",
+        "proHint": "Volume discounts on monthly credit packages, plus Pro-only features.",
+        "proTitle": "Save with Pro",
+        "title": "Pay as you go"
       },
       "upgradeToContinue": "Upgrade to Pro to keep chatting with {{assistantName}}.",
       "upgradeToPro": "Upgrade to Pro",

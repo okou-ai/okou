@@ -1854,15 +1854,13 @@
       "payAsYouGo": {
         "continue": "Continuer avec {{amount}}",
         "description": "Un achat unique de crédits pour continuer. Aucun forfait à souscrire.",
-        "flexibleBody": "Toutes les tâches puisent dans le même solde. Rechargez à tout moment, dès {{minimum}}.",
-        "flexibleTitle": "Rechargez seulement si besoin",
-        "neverExpireBody": "Les crédits non utilisés restent sur votre solde jusqu'à ce que vous en ayez besoin.",
+        "flexibleTitle": "Rechargez à tout moment",
         "neverExpireTitle": "Les crédits n'expirent jamais",
-        "noSubscriptionBody": "Un seul paiement aujourd'hui. Rien ne se renouvelle ni n'est facturé à nouveau.",
         "noSubscriptionTitle": "Sans abonnement",
-        "proHint": "Envie de crédits mensuels et de fonctionnalités réservées à Pro ?",
-        "title": "Paiement à l'utilisation",
-        "youPay": "Vous payez"
+        "oneTime": "Paiement unique",
+        "proHint": "Tarifs dégressifs sur les forfaits mensuels de crédits et fonctionnalités réservées à Pro.",
+        "proTitle": "Économisez avec Pro",
+        "title": "Paiement à l'utilisation"
       },
       "upgradeToContinue": "Passez à Pro pour continuer à discuter avec {{assistantName}}.",
       "upgradeToPro": "Passer à Pro",

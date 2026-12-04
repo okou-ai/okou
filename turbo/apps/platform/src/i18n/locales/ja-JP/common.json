@@ -1818,15 +1818,13 @@
       "payAsYouGo": {
         "continue": "{{amount}}で続ける",
         "description": "1回だけのクレジット購入で続けられます。プランの契約は不要です。",
-        "flexibleBody": "すべてのタスクが同じ残高から差し引かれます。{{minimum}}からいつでも追加できます。",
-        "flexibleTitle": "必要なときだけチャージ",
-        "neverExpireBody": "使わなかったクレジットは残高に残り、必要なときに使えます。",
+        "flexibleTitle": "いつでもチャージ",
         "neverExpireTitle": "クレジットに有効期限はありません",
-        "noSubscriptionBody": "今回の1回のみの請求です。自動更新や追加請求はありません。",
         "noSubscriptionTitle": "サブスクリプションなし",
-        "proHint": "毎月のクレジットとPro限定機能が必要ですか？",
-        "title": "従量課金",
-        "youPay": "お支払い額"
+        "oneTime": "1回払い",
+        "proHint": "月額クレジットパックのボリューム割引と、Pro限定機能をご利用いただけます。",
+        "proTitle": "Proでもっとお得に",
+        "title": "従量課金"
       },
       "upgradeToContinue": "{{assistantName}} とチャットを続けるには、Pro にアップグレードしてください。",
       "upgradeToPro": "プロにアップグレード",

@@ -4602,7 +4602,6 @@ function TopUpOptionButton({
     return (
       <PayAsYouGoDialog
         credits={credits}
-        minimumCredits={FREE_CREDIT_TOP_UP_OPTIONS[0]}
         onContinue={(newTab) => {
           handleCreditClick({ credits }, newTab);
         }}

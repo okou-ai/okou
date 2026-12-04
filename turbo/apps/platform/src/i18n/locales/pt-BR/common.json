@@ -1854,15 +1854,13 @@
       "payAsYouGo": {
         "continue": "Continuar com {{amount}}",
         "description": "Uma compra única de créditos para continuar. Sem plano para assinar.",
-        "flexibleBody": "Todas as tarefas usam o mesmo saldo. Adicione mais quando quiser, a partir de {{minimum}}.",
-        "flexibleTitle": "Recarregue só quando precisar",
-        "neverExpireBody": "Os créditos não usados ficam no seu saldo até você precisar deles.",
+        "flexibleTitle": "Recarregue quando quiser",
         "neverExpireTitle": "Os créditos nunca expiram",
-        "noSubscriptionBody": "Uma única cobrança hoje. Nada é renovado nem cobrado novamente.",
         "noSubscriptionTitle": "Sem assinatura",
-        "proHint": "Quer créditos mensais e recursos exclusivos do Pro?",
-        "title": "Pagamento conforme o uso",
-        "youPay": "Você paga"
+        "oneTime": "Pagamento único",
+        "proHint": "Descontos por volume em pacotes mensais de créditos e recursos exclusivos do Pro.",
+        "proTitle": "Economize com o Pro",
+        "title": "Pagamento conforme o uso"
       },
       "upgradeToContinue": "Faça upgrade para o Pro para continuar conversando com o {{assistantName}}.",
       "upgradeToPro": "Fazer upgrade para o Pro",

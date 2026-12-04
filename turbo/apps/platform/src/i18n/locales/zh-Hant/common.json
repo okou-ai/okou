@@ -1818,15 +1818,13 @@
       "payAsYouGo": {
         "continue": "繼續支付 {{amount}}",
         "description": "一次性購買積分即可繼續使用，無需訂閱任何方案。",
-        "flexibleBody": "所有任務共用同一份餘額，隨時可再儲值，最低 {{minimum}}。",
-        "flexibleTitle": "用多少，儲多少",
-        "neverExpireBody": "沒用完的積分會一直留在餘額裡，隨用隨取。",
+        "flexibleTitle": "隨時加值",
         "neverExpireTitle": "積分永不過期",
-        "noSubscriptionBody": "僅本次扣款，不會自動續費或再次收費。",
         "noSubscriptionTitle": "無需訂閱",
-        "proHint": "想要每月固定積分和 Pro 專屬功能？",
-        "title": "按量付費",
-        "youPay": "支付金額"
+        "oneTime": "一次性付款",
+        "proHint": "月度點數方案享用量折扣，還可解鎖 Pro 專屬功能。",
+        "proTitle": "Pro 用量越多越划算",
+        "title": "按量付費"
       },
       "upgradeToContinue": "升級到 Pro，繼續和 {{assistantName}} 對話。",
       "upgradeToPro": "升級到 Pro",

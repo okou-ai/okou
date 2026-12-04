@@ -1824,15 +1824,13 @@
       "payAsYouGo": {
         "continue": "Weiter mit {{amount}}",
         "description": "Ein einmaliger Credit-Kauf, um weiterzumachen. Ohne Tarifbindung.",
-        "flexibleBody": "Alle Aufgaben nutzen dasselbe Guthaben. Jederzeit ab {{minimum}} nachladen.",
-        "flexibleTitle": "Nur aufladen, wenn du es brauchst",
-        "neverExpireBody": "Nicht genutzte Credits bleiben in deinem Guthaben, bis du sie brauchst.",
+        "flexibleTitle": "Jederzeit aufladen",
         "neverExpireTitle": "Credits verfallen nie",
-        "noSubscriptionBody": "Eine einzige Zahlung heute. Nichts verlängert sich, keine weiteren Abbuchungen.",
         "noSubscriptionTitle": "Kein Abo",
-        "proHint": "Lieber monatliche Credits und Pro-exklusive Funktionen?",
-        "title": "Nutzungsabhängige Zahlung",
-        "youPay": "Du zahlst"
+        "oneTime": "Einmalig",
+        "proHint": "Mengenrabatte auf monatliche Credit-Pakete und exklusive Pro-Funktionen.",
+        "proTitle": "Mit Pro sparen",
+        "title": "Nutzungsabhängige Zahlung"
       },
       "upgradeToContinue": "Führen Sie ein Upgrade auf Pro durch, um weiterhin mit {{assistantName}} chatten zu können.",
       "upgradeToPro": "Upgrade auf Pro",

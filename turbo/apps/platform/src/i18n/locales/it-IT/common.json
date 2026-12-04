@@ -1854,15 +1854,13 @@
       "payAsYouGo": {
         "continue": "Continua con {{amount}}",
         "description": "Un acquisto unico di crediti per continuare. Nessun piano da sottoscrivere.",
-        "flexibleBody": "Tutte le attività usano lo stesso saldo. Aggiungine altri quando vuoi, a partire da {{minimum}}.",
-        "flexibleTitle": "Ricarica solo quando serve",
-        "neverExpireBody": "I crediti non usati restano nel tuo saldo finché ti servono.",
+        "flexibleTitle": "Ricarica quando vuoi",
         "neverExpireTitle": "I crediti non scadono mai",
-        "noSubscriptionBody": "Un solo addebito oggi. Nulla si rinnova e non ci sono altri addebiti.",
         "noSubscriptionTitle": "Nessun abbonamento",
-        "proHint": "Vuoi crediti mensili e funzionalità esclusive di Pro?",
-        "title": "Pagamento in base al consumo",
-        "youPay": "Paghi"
+        "oneTime": "Pagamento unico",
+        "proHint": "Sconti per volume sui pacchetti mensili di crediti e funzionalità esclusive Pro.",
+        "proTitle": "Risparmia con Pro",
+        "title": "Pagamento in base al consumo"
       },
       "upgradeToContinue": "Esegui l'upgrade a Pro per continuare a chattare con {{assistantName}}.",
       "upgradeToPro": "Passa a Pro",
