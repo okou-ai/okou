@@ -58,3 +58,4 @@ const fetch: typeof app.fetch = (...args) => {
 };
 
 export default { fetch };
+// preview-marker: daily-app-load-perf-report 2026-12-04T01:02:18Z
