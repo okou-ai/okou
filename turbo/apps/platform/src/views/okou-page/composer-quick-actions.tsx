@@ -8,7 +8,6 @@ import type { ComposerSignals } from "../../signals/okou-page/composer-signals.t
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import {
   actionsForQuickTool,
-  quickActionToolCopy,
   sortQuickActionTools,
   type QuickAction,
   type QuickActionTool,
@@ -23,6 +22,13 @@ import { RailPager } from "./rail-pager.tsx";
 import { RAIL_ROOT_CLASS } from "./rail-boundary.ts";
 
 export function useQuickActions(composer: ComposerSignals, enabled: boolean) {
+  const { t } = useTranslation();
+  const copy = t(
+    ($) => {
+      return $.chat.capabilityHome.quickActions.catalog;
+    },
+    { returnObjects: true },
+  );
   const status = useLastResolved(
     enabled ? connectorCatalogStatusBySlug$ : noQuickActionData$,
   );
@@ -47,6 +53,7 @@ export function useQuickActions(composer: ComposerSignals, enabled: boolean) {
       return tool === requested;
     }) ?? tools[0];
   return {
+    copy,
     tools,
     selected,
     connected,
@@ -121,7 +128,7 @@ export function QuickActionsToolbar({
           className="flex w-max items-center gap-0.5 p-0.5"
         >
           {model.tools.map((tool) => {
-            const { name } = quickActionToolCopy[tool];
+            const { name } = model.copy.tools[tool];
             const active = tool === model.selected;
             const connected = model.connected.has(tool);
             return (
@@ -183,7 +190,7 @@ export function QuickActionsBody({
   const { t } = useTranslation();
   const inserted = useGet(model.signals.feedback$);
   const clearFeedbackRef = useSet(model.signals.clearFeedbackRef$);
-  const copy = quickActionToolCopy[tool];
+  const copy = model.copy.tools[tool];
   const connected = model.connected.has(tool);
   const groups = [
     [
@@ -230,7 +237,7 @@ export function QuickActionsBody({
         )}
       </div>
       {groups.map(([group, heading]) => {
-        const actions = actionsForQuickTool(tool, group);
+        const actions = actionsForQuickTool(tool, group, model.copy);
         if (!actions.length) {
           return null;
         }
@@ -281,7 +288,7 @@ export function QuickActionsBody({
                         return (
                           <span
                             key={slug}
-                            title={quickActionToolCopy[slug].name}
+                            title={model.copy.tools[slug].name}
                             className={cn(
                               "inline-flex shrink-0",
                               !model.connected.has(slug) && "opacity-50",

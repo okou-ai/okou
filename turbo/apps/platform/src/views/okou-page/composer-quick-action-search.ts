@@ -5,10 +5,7 @@ import type { ComposerSignals } from "../../signals/okou-page/composer-signals.t
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { useQuickActions } from "./composer-quick-actions.tsx";
-import {
-  quickActionToolCopy,
-  searchQuickActions,
-} from "./quick-actions-catalog.ts";
+import { searchQuickActions } from "./quick-actions-catalog.ts";
 import type { SlashAction } from "./slash-actions.ts";
 
 export function useQuickActionMatches(
@@ -24,7 +21,7 @@ export function useQuickActionMatches(
   if (!query) {
     return [];
   }
-  const matches = searchQuickActions(query.toLowerCase(), model.tools);
+  const matches = searchQuickActions(query, model.tools, model.copy);
   const toolHint = t(($) => {
     return $.chat.capabilityHome.quickActions.viewActions;
   });
@@ -34,7 +31,7 @@ export function useQuickActionMatches(
         id: `quick-tool-${tool}`,
         Icon: LayoutGrid,
         brand: model.icon(tool),
-        label: quickActionToolCopy[tool].name,
+        label: model.copy.tools[tool].name,
         hint: toolHint,
         keywords: [],
         run: () => {
@@ -53,7 +50,7 @@ export function useQuickActionMatches(
         label: action.title,
         hint: action.tools
           .map((tool) => {
-            return quickActionToolCopy[tool].name;
+            return model.copy.tools[tool].name;
           })
           .join(", "),
         keywords: [],

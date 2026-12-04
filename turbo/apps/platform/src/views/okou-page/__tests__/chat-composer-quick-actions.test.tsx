@@ -7,6 +7,12 @@ import {
   connectorCatalogContract,
   type PublicConnectorCatalogAuthMethodDetail,
 } from "@okouai/api-contracts/contracts/connector-catalog";
+import { HttpResponse } from "msw";
+import zhHans from "../../../i18n/locales/zh-Hans/common.json";
+import zhHansUrl from "../../../i18n/locales/zh-Hans/common.json?url";
+import zhHant from "../../../i18n/locales/zh-Hant/common.json";
+import zhHantUrl from "../../../i18n/locales/zh-Hant/common.json?url";
+import type { SupportedLocale } from "../../../i18n/resources.ts";
 import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
 import {
   click,
@@ -39,6 +45,7 @@ const NO_AUTH = {
 async function quickActionsPage(
   connected: "none" | "gmail" | "drive",
   authMethods?: readonly PublicConnectorCatalogAuthMethodDetail[],
+  locale?: SupportedLocale,
 ) {
   const gmail = builtinConnector({
     slug: "gmail",
@@ -76,6 +83,7 @@ async function quickActionsPage(
   await setupPage({
     context,
     path: RUN_PATH,
+    ...(locale ? { locale } : {}),
     featureSwitches: {
       [FeatureSwitchKey.ComposerQuickActions]: true,
       [FeatureSwitchKey.SlashActions]: true,
@@ -160,3 +168,37 @@ test("a cross-tool action waits for both connector completions before adding the
     within(editor).findByText(/Find what’s using my inbox storage/u),
   ).resolves.toBeInTheDocument();
 });
+
+test.each([
+  {
+    locale: "zh-Hans",
+    query: "/未读",
+    title: "总结未读邮件",
+    prompt: "总结我过去 24 小时的未读邮件",
+  },
+  {
+    locale: "zh-Hant",
+    query: "/未讀",
+    title: "總結未讀郵件",
+    prompt: "總結我過去 24 小時的未讀郵件",
+  },
+] as const)(
+  "search and prompt use the $locale catalog",
+  async ({ locale, query, title, prompt }) => {
+    const [url, resource] =
+      locale === "zh-Hans" ? [zhHansUrl, zhHans] : [zhHantUrl, zhHant];
+    context.mocks.http.get(url, () => {
+      return HttpResponse.json(resource);
+    });
+    const editor = await quickActionsPage("gmail", undefined, locale);
+    await fill(editor, query);
+    const menu = within(await screen.findByTestId("slash-workflow-menu"));
+    click(await menu.findByText(title, { exact: true }));
+    expect(editor).toHaveTextContent(prompt);
+    await fill(editor, "/gmail");
+    const toolMenu = within(await screen.findByTestId("slash-workflow-menu"));
+    click(await toolMenu.findByText(/查看用法/u));
+    const action = await findFastControl("button", title);
+    expect(action).toBeVisible();
+  },
+);

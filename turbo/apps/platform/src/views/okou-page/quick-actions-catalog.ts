@@ -91,7 +91,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import copy from "./quick-actions-copy.json";
+import english from "../../i18n/locales/en-US/common.json";
+
+const englishCopy = english.chat.capabilityHome.quickActions.catalog;
+export type QuickActionCatalogCopy = typeof englishCopy;
 
 const QUICK_ACTION_TOOLS = [
   "gmail",
@@ -120,7 +123,7 @@ export type QuickActionTool = (typeof QUICK_ACTION_TOOLS)[number];
 type ActionGroup = "look" | "do" | "auto";
 
 interface QuickActionEntry {
-  readonly id: keyof typeof copy.actions;
+  readonly id: keyof QuickActionCatalogCopy["actions"];
   readonly g: ActionGroup;
   readonly tools: readonly [QuickActionTool, ...QuickActionTool[]];
   readonly also?: readonly QuickActionTool[];
@@ -501,35 +504,11 @@ const ENTRIES: readonly QuickActionEntry[] = [
   { id: "x-auto", g: "auto", tools: ["x"], Icon: BellRing },
 ];
 
-function actionWithCopy(entry: QuickActionEntry) {
+function actionWithCopy(entry: QuickActionEntry, copy: QuickActionCatalogCopy) {
   return { ...entry, ...copy.actions[entry.id] };
 }
 export type QuickAction = ReturnType<typeof actionWithCopy>;
-export const quickActionToolCopy = copy.tools;
 
-const ALIASES = {
-  gmail: ["google mail", "email", "mail", "inbox"],
-  "google-drive": ["google drive", "cloud storage", "files", "folders"],
-  "google-docs": ["google docs", "document", "doc"],
-  "google-calendar": ["google calendar", "schedule", "agenda"],
-  "google-sheets": ["google sheets", "spreadsheet", "excel"],
-  github: ["pr", "code", "repo"],
-  "google-ads": ["adwords", "ads", "advertising"],
-  "google-meet": ["google meet", "meeting", "transcript"],
-  notion: ["notes", "wiki"],
-  "google-analytics": ["google analytics", "ga4", "traffic"],
-  "google-maps": ["google maps", "maps", "route"],
-  "google-search-console": ["seo", "indexing"],
-  "google-contacts": ["google contacts", "address book"],
-  "google-forms": ["google forms", "survey", "questionnaire"],
-  "meta-ads": ["facebook", "instagram", "ads", "advertising"],
-  "outlook-mail": ["email", "mail", "inbox"],
-  "outlook-calendar": ["calendar", "schedule", "agenda"],
-  x: ["twitter"],
-  slack: [],
-  tiktok: [],
-  youtube: [],
-} as const satisfies Record<QuickActionTool, readonly string[]>;
 const TOPICS = {
   expense: ["gm-invoice", "gm-auto-invoice"],
   billing: ["gm-invoice", "gm-auto-invoice"],
@@ -552,7 +531,11 @@ export function sortQuickActionTools(connected: ReadonlySet<ConnectorSlug>) {
   ];
 }
 
-export function actionsForQuickTool(tool: QuickActionTool, group: ActionGroup) {
+export function actionsForQuickTool(
+  tool: QuickActionTool,
+  group: ActionGroup,
+  copy: QuickActionCatalogCopy,
+) {
   const actions = ENTRIES.filter((action) => {
     return action.g === group;
   });
@@ -563,40 +546,67 @@ export function actionsForQuickTool(tool: QuickActionTool, group: ActionGroup) {
     ...actions.filter((action) => {
       return action.also?.includes(tool);
     }),
-  ].map(actionWithCopy);
+  ].map((entry) => {
+    return actionWithCopy(entry, copy);
+  });
+}
+
+function matchesToolAlias(aliases: string | undefined, query: string) {
+  return aliases?.split(/[,，、]/u).some((alias) => {
+    return alias
+      .trim()
+      .toLowerCase()
+      .split(/\s+/u)
+      .some((word) => {
+        return word.startsWith(query);
+      });
+  });
 }
 
 export function searchQuickActions(
-  query: string,
+  input: string,
   tools: readonly QuickActionTool[],
+  copy: QuickActionCatalogCopy,
 ) {
+  const query = input.normalize("NFKC").toLowerCase();
+  const localizedAliases: Partial<Record<QuickActionTool, string>> =
+    copy.aliases;
+  const englishAliases: Partial<Record<QuickActionTool, string>> =
+    englishCopy.aliases;
   const selected = tools
     .filter((tool) => {
-      return [quickActionToolCopy[tool].name, ...ALIASES[tool]].some(
-        (alias) => {
-          return alias
-            .toLowerCase()
-            .split(/\s+/u)
-            .some((word) => {
-              return word.startsWith(query);
-            });
-        },
+      return (
+        matchesToolAlias(copy.tools[tool].name, query) ||
+        matchesToolAlias(localizedAliases[tool], query) ||
+        matchesToolAlias(englishAliases[tool], query)
       );
     })
     .slice(0, 4);
   const topical = new Set<QuickActionEntry["id"]>(
-    Object.entries(TOPICS).flatMap(([topic, ids]) => {
-      return topic.startsWith(query) ? ids : [];
+    Object.entries(copy.topics).flatMap(([topic, translated]) => {
+      const key = topic as keyof typeof TOPICS;
+      return topic.startsWith(query) || matchesToolAlias(translated, query)
+        ? TOPICS[key]
+        : [];
     }),
   );
   const actions = tools.flatMap((tool) => {
     return ENTRIES.filter(({ id, tools: required }) => {
       return (
         required[0] === tool &&
-        (copy.actions[id].title.toLowerCase().includes(query) ||
+        (copy.actions[id].title
+          .normalize("NFKC")
+          .toLowerCase()
+          .includes(query) ||
+          englishCopy.actions[id].title.toLowerCase().includes(query) ||
           topical.has(id))
       );
     });
   });
-  return { tools: selected, actions: actions.map(actionWithCopy) };
+  return {
+    tools: selected,
+    actions: actions.map((entry) => {
+      return actionWithCopy(entry, copy);
+    }),
+  };
 }
