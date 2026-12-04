@@ -171,15 +171,12 @@ test("realtime-token-001 Ably token renewal 426 aborts, closes realtime, reloads
   });
 
   const renewalRequested = context.mocks.deferred<void>();
-  context.mocks.http.post(
-    "*" + platformRealtimeTokenContract.create.path,
-    () => {
-      if (!renewalRequested.settled()) {
-        renewalRequested.resolve();
-      }
-      return upgrade();
-    },
-  );
+  context.mocks.http.get("*" + platformRealtimeTokenContract.get.path, () => {
+    if (!renewalRequested.settled()) {
+      renewalRequested.resolve();
+    }
+    return upgrade();
+  });
 
   const reauth = context.mocks.ably.triggerReauth(window._okou?.rootSignal);
   await renewalRequested.promise;

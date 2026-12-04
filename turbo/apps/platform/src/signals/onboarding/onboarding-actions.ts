@@ -10,6 +10,7 @@ import type {
 } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboarding";
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
+import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";
 import { runModelsMainContract } from "@okouai/api-contracts/client/run-models";
 import { userModelPreferenceContract } from "@okouai/api-contracts/client/user-model-preference";
 import { command, computed, state } from "ccstate";
@@ -136,6 +137,7 @@ export const completeOnboarding$ = command(
     // prefetched into the onboarding page's HTML predate them.
     for (const route of [
       orgContract.get,
+      platformRealtimeTokenContract.get,
       runModelsMainContract.list,
       userModelPreferenceContract.get,
     ]) {

@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 
+import { decodeProtectedHeader, jwtVerify } from "jose";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 
-import { now } from "../../../lib/time";
+import { env, mockEnv } from "../../../lib/env";
+import { mockNow, now } from "../../../lib/time";
 import { testContext } from "../../../__tests__/test-context";
 import { server } from "../../../mocks/server";
 import {
@@ -276,6 +278,105 @@ describe("AUTH-02: platform realtime token", () => {
     const token = await authDevice.requestPlatformRealtimeToken(actor, [500]);
     expect(token.status).toBe(500);
     expect(token.body).toStrictEqual({ error: "Internal server error" });
+  });
+
+  it("issues signed Ably JWTs locally with private no-store caching only for authenticated users", async () => {
+    const unauthenticated = await authDevice.requestPlatformRealtimeJwt(
+      null,
+      [401],
+    );
+    expectApiError(unauthenticated.body);
+    expect(unauthenticated.body.error.code).toBe("UNAUTHORIZED");
+    expect(unauthenticated.headers.get("cache-control")).toBe(
+      "private, no-store",
+    );
+
+    const issuedAtSec = 1_800_000_000;
+    mockNow(issuedAtSec * 1000 + 450);
+    const actor = bdd.user();
+    const [expectedKeyName, expectedSecret] = env("ABLY_API_KEY").split(":");
+
+    const res = await authDevice.requestPlatformRealtimeJwt(actor, [200]);
+    if (res.status !== 200) {
+      throw new Error("Expected platform realtime JWT request to succeed");
+    }
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(context.mocks.ably.createTokenRequest).not.toHaveBeenCalled();
+
+    const header = decodeProtectedHeader(res.body.token);
+    expect(header).toStrictEqual({
+      typ: "JWT",
+      alg: "HS256",
+      kid: expectedKeyName,
+    });
+
+    const verified = await jwtVerify(
+      res.body.token,
+      new TextEncoder().encode(expectedSecret),
+      {
+        algorithms: ["HS256"],
+        currentDate: new Date(issuedAtSec * 1000),
+      },
+    );
+    expect(verified.payload.iat).toBe(issuedAtSec);
+    expect(verified.payload.exp).toBe(issuedAtSec + 60 * 60);
+    expect(verified.payload["x-ably-clientId"]).toBe(actor.userId);
+    expect(
+      JSON.parse(String(verified.payload["x-ably-capability"])),
+    ).toStrictEqual(orgCapability(actor));
+  });
+
+  it("issues user-scoped Ably JWTs when no organization is active and advances timestamps on renewal", async () => {
+    const actor = bdd.user({ orgId: null });
+    const [, expectedSecret] = env("ABLY_API_KEY").split(":");
+    const firstSec = 1_800_001_000;
+    mockNow(firstSec * 1000);
+
+    const first = await authDevice.requestPlatformRealtimeJwt(actor, [200]);
+    if (first.status !== 200) {
+      throw new Error("Expected initial platform realtime JWT to succeed");
+    }
+    const firstVerified = await jwtVerify(
+      first.body.token,
+      new TextEncoder().encode(expectedSecret),
+      {
+        algorithms: ["HS256"],
+        currentDate: new Date(firstSec * 1000),
+      },
+    );
+    expect(
+      JSON.parse(String(firstVerified.payload["x-ably-capability"])),
+    ).toStrictEqual({
+      [`user:${actor.userId}`]: ["subscribe"],
+    });
+    expect(firstVerified.payload["x-ably-clientId"]).toBe(actor.userId);
+
+    const renewedSec = firstSec + 3000;
+    mockNow(renewedSec * 1000);
+    const renewed = await authDevice.requestPlatformRealtimeJwt(actor, [200]);
+    if (renewed.status !== 200) {
+      throw new Error("Expected renewed platform realtime JWT to succeed");
+    }
+    expect(renewed.body.token).not.toBe(first.body.token);
+    const renewedVerified = await jwtVerify(
+      renewed.body.token,
+      new TextEncoder().encode(expectedSecret),
+      {
+        algorithms: ["HS256"],
+        currentDate: new Date(renewedSec * 1000),
+      },
+    );
+    expect(renewedVerified.payload.iat).toBe(renewedSec);
+    expect(renewedVerified.payload.exp).toBe(renewedSec + 60 * 60);
+  });
+
+  it("returns 500 when ABLY_API_KEY is malformed for JWT signing", async () => {
+    const actor = bdd.user();
+    mockEnv("ABLY_API_KEY", "malformed-key-without-colon");
+
+    const res = await authDevice.requestPlatformRealtimeJwt(actor, [500]);
+    expect(res.status).toBe(500);
+    expect(res.body).toStrictEqual({ error: "Internal server error" });
   });
 });
 

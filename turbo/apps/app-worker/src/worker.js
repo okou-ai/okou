@@ -26,6 +26,7 @@ const APP_API_PREFETCH_PATHS = [
   "/api/user-preferences",
   "/api/onboarding/status",
   "/api/org",
+  "/api/realtime/token",
   "/api/run-models",
   "/api/user-model-preference",
 ];
