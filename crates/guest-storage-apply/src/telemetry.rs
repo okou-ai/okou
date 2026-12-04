@@ -121,6 +121,9 @@
 //! contract and must update the schema and attribution evidence together.
 
 use crate::source;
+use guest_contracts::storage_manifest::{
+    CANONICAL_ANTIGRAVITY_SKILLS_DIR, CANONICAL_CLAUDE_SKILLS_DIR, CANONICAL_CODEX_SKILLS_DIR,
+};
 use guest_telemetry::telemetry::{
     SandboxOpDimensions, record_sandbox_op, record_sandbox_op_with_dimensions,
 };
@@ -792,12 +795,9 @@ fn potential_parent_child_overlap_count(normalized_paths: &[&Path]) -> usize {
 }
 
 fn is_framework_skill_child_path(path: &Path) -> bool {
-    is_child_path(path, Path::new("/home/user/.codex/skills"))
-        || is_child_path(path, Path::new("/home/user/.claude/skills"))
-        || is_child_path(
-            path,
-            Path::new(guest_contracts::storage_manifest::CANONICAL_ANTIGRAVITY_SKILLS_DIR),
-        )
+    is_child_path(path, Path::new(CANONICAL_CODEX_SKILLS_DIR))
+        || is_child_path(path, Path::new(CANONICAL_CLAUDE_SKILLS_DIR))
+        || is_child_path(path, Path::new(CANONICAL_ANTIGRAVITY_SKILLS_DIR))
 }
 
 fn is_child_path(path: &Path, parent: &Path) -> bool {

@@ -1,9 +1,9 @@
 import {
   CANONICAL_ANTIGRAVITY_SKILLS_DIR,
-  CANONICAL_CLAUDE_CONFIG_DIR,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-  CANONICAL_CODEX_HOME_DIR,
+  CANONICAL_CLAUDE_SKILLS_DIR,
   CANONICAL_CODEX_MEMORY_MOUNT_PATH,
+  CANONICAL_CODEX_SKILLS_DIR,
   CANONICAL_PI_MEMORY_MOUNT_PATH,
   PI_SKILLS_ROOT,
   type PreparedExecutionContext,
@@ -107,11 +107,11 @@ export function selectExecutionPackages(
 // Workflow, Skill and Memory paths are recorded for Run diagnostics.
 const frameworkMountPaths = {
   "claude-code": {
-    skillRoot: `${CANONICAL_CLAUDE_CONFIG_DIR}/skills`,
+    skillRoot: CANONICAL_CLAUDE_SKILLS_DIR,
     memoryMountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   },
   codex: {
-    skillRoot: `${CANONICAL_CODEX_HOME_DIR}/skills`,
+    skillRoot: CANONICAL_CODEX_SKILLS_DIR,
     memoryMountPath: CANONICAL_CODEX_MEMORY_MOUNT_PATH,
   },
   pi: {

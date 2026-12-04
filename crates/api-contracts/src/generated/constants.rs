@@ -224,6 +224,9 @@ pub mod runners {
         pub const CANONICAL_CLAUDE_MEMORY_MOUNT_PATH: &str =
             "/home/user/.claude/projects/-home-user-workspace/memory";
 
+        /// Canonical directory for Okou-managed Claude Code Skills inside runner guests.
+        pub const CANONICAL_CLAUDE_SKILLS_DIR: &str = "/home/user/.claude/skills";
+
         /// Canonical directory for Okou-managed Codex state inside runner guests.
         /// Guest auth, runtime configuration, session capture, and runner restore use this shared path independently of the user HOME environment.
         pub const CANONICAL_CODEX_HOME_DIR: &str = "/home/user/.codex";
@@ -233,6 +236,9 @@ pub mod runners {
 
         /// Canonical directory for Codex session histories inside runner guests.
         pub const CANONICAL_CODEX_SESSIONS_DIR: &str = "/home/user/.codex/sessions";
+
+        /// Canonical directory for Okou-managed Codex Skills inside runner guests.
+        pub const CANONICAL_CODEX_SKILLS_DIR: &str = "/home/user/.codex/skills";
 
         /// Canonical home directory path expected for the sandbox user inside runner guests.
         /// Rust and TypeScript components use this shared contract value when building runner guest paths.
@@ -252,6 +258,9 @@ pub mod runners {
 
         /// Canonical Pi agent directory containing instructions, skills and native state.
         pub const PI_AGENT_DIR: &str = "/home/user/.pi/agent";
+
+        /// Canonical directory for Okou-managed Pi Skills inside runner guests.
+        pub const PI_SKILLS_ROOT: &str = "/home/user/.pi/agent/skills";
     }
 }
 

@@ -1,14 +1,13 @@
 //! Translate the API's publication protocol into normalized execution inputs.
 
-use api_contracts::generated::constants::runners::paths::{
-    CANONICAL_CLAUDE_CONFIG_DIR, CANONICAL_CODEX_HOME_DIR, CANONICAL_GUEST_HOME_DIR, PI_AGENT_DIR,
-};
+use api_contracts::generated::constants::runners::paths::CANONICAL_GUEST_HOME_DIR;
 use api_contracts::generated::types::runners::storage::ArtifactEntryMissingRootPolicy;
 use guest_contracts::{
     agent_instructions::instruction_paths,
     env::{CliAgentTypeSelection, CliFramework},
     storage_manifest::{
-        CANONICAL_ANTIGRAVITY_SKILLS_DIR, MEMORY_STORAGE_NAME, member_memory_mount,
+        CANONICAL_ANTIGRAVITY_SKILLS_DIR, CANONICAL_CLAUDE_SKILLS_DIR, CANONICAL_CODEX_SKILLS_DIR,
+        MEMORY_STORAGE_NAME, PI_SKILLS_ROOT, member_memory_mount,
     },
 };
 use runner_types::{
@@ -197,10 +196,10 @@ fn normalize(
 ) -> Result<ExecutionContext, String> {
     let framework = CliAgentTypeSelection::parse(&context.cli_agent_type);
     let skill_root = match framework.framework() {
-        CliFramework::ClaudeCode => format!("{CANONICAL_CLAUDE_CONFIG_DIR}/skills"),
-        CliFramework::Codex => format!("{CANONICAL_CODEX_HOME_DIR}/skills"),
-        CliFramework::Pi => format!("{PI_AGENT_DIR}/skills"),
-        CliFramework::Antigravity => CANONICAL_ANTIGRAVITY_SKILLS_DIR.to_owned(),
+        CliFramework::ClaudeCode => CANONICAL_CLAUDE_SKILLS_DIR,
+        CliFramework::Codex => CANONICAL_CODEX_SKILLS_DIR,
+        CliFramework::Pi => PI_SKILLS_ROOT,
+        CliFramework::Antigravity => CANONICAL_ANTIGRAVITY_SKILLS_DIR,
     };
     let packages = inputs.content_bundles;
     let memory = inputs
