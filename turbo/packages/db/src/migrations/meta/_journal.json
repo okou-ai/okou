@@ -4250,6 +4250,13 @@
       "when": 1796358752268,
       "tag": "1685_free_workspace_member_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 1686,
+      "version": "7",
+      "when": 1796365853703,
+      "tag": "1686_free_workspace_member_limit",
+      "breakpoints": true
     }
   ]
 }

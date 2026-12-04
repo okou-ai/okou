@@ -331,6 +331,7 @@ describe("email-native signup", () => {
       slug: "email-signup",
       createdAt: now(),
       createdBy: actor.userId,
+      maxAllowedMemberships: 3,
       imageUrl: "",
       hasImage: false,
     };

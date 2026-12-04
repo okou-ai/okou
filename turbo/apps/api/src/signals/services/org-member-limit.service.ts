@@ -4,22 +4,26 @@ import {
 } from "@okouai/db/runtime/org-plan-entitlement";
 import { command, computed } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
+import { delay } from "signal-timers";
 
 import { logger } from "../../lib/log";
 import { mapConcurrent } from "../../lib/map-concurrent";
-import { nowDate } from "../../lib/time";
+import { now, nowDate } from "../../lib/time";
 import { clerk$, isClerkResourceNotFound } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { runtimeStatusForEntitlement } from "./org-plan-entitlement-read.service";
 
 const log = logger("OrgMemberLimit");
+const CLERK_WRITE_LEASE_MS = 5 * 60 * 1000;
 const orgMemberLimitSelection = Object.freeze({
   status: plans.status,
   planKey: plans.planKey,
   freeLimit: plans.freeMemberLimit,
   previous: plans.clerkMemberLimitBeforeFree,
   synced: plans.clerkSyncedFreeMemberLimit,
+  writeTarget: plans.clerkMemberLimitWriteTarget,
+  attemptedAt: plans.clerkMemberLimitAttemptedAt,
 });
 
 interface MemberLimitPolicy {
@@ -28,6 +32,8 @@ interface MemberLimitPolicy {
   freeLimit: number;
   previous: number | null;
   synced: number | null;
+  writeTarget: number | null;
+  attemptedAt: Date | null;
 }
 
 function samePolicy(orgId: string, policy: MemberLimitPolicy) {
@@ -38,6 +44,10 @@ function samePolicy(orgId: string, policy: MemberLimitPolicy) {
     eq(plans.freeMemberLimit, policy.freeLimit),
     sql`${plans.clerkMemberLimitBeforeFree} IS NOT DISTINCT FROM ${policy.previous}::integer`,
     sql`${plans.clerkSyncedFreeMemberLimit} IS NOT DISTINCT FROM ${policy.synced}::integer`,
+    sql`${plans.clerkMemberLimitWriteTarget} IS NOT DISTINCT FROM ${policy.writeTarget}::integer`,
+    policy.writeTarget !== null && policy.attemptedAt
+      ? eq(plans.clerkMemberLimitAttemptedAt, policy.attemptedAt)
+      : undefined,
   );
 }
 
@@ -51,11 +61,7 @@ interface SyncOptions {
   readonly observedClerkLimit?: number;
 }
 
-function memberLimitState(
-  policy: MemberLimitPolicy,
-  options: SyncOptions,
-  recheck: boolean,
-) {
+function memberLimitState(policy: MemberLimitPolicy, options: SyncOptions) {
   const free = policy.planKey === "limited-free-1";
   const status = runtimeStatusForEntitlement(policy.status);
   const marker = free ? policy.freeLimit : 0;
@@ -67,12 +73,11 @@ function memberLimitState(
     planKey: policy.planKey,
     limit: free ? expected : null,
   };
-  const confirmedPolicy = policy.synced === marker && !recheck;
+  const confirmedPolicy = policy.synced === marker;
   // A refund for an ineligible paid invitation must not depend on Clerk.
   const ineligible = options.invite === "paid" && (free || status !== "active");
   // After release Clerk owns paid settings again. Capture any changes on the next downgrade.
-  const released =
-    !free && (policy.previous === null || (policy.synced === 0 && !recheck));
+  const released = !free && (policy.previous === null || policy.synced === 0);
   const verify = options.invite === "direct" && free;
   const drift =
     options.observedClerkLimit !== undefined &&
@@ -90,17 +95,23 @@ function memberLimitState(
 function nativeMemberLimit(
   policy: MemberLimitPolicy,
   free: boolean,
-  confirmed: boolean,
   actual: number,
 ) {
   const capture = free && (policy.previous === null || policy.synced === 0);
   const previous = capture ? actual : policy.previous;
-  const target = free ? freeSeatLimit(policy.freeLimit, previous) : previous;
   return {
     previous,
-    target,
-    recordPending: capture || (confirmed && actual !== target),
+    target: free ? freeSeatLimit(policy.freeLimit, previous) : previous,
   };
+}
+
+function activeClerkWrite(policy: MemberLimitPolicy, actual: number) {
+  return (
+    policy.writeTarget !== null &&
+    actual !== policy.writeTarget &&
+    policy.attemptedAt !== null &&
+    now() - policy.attemptedAt.getTime() < CLERK_WRITE_LEASE_MS
+  );
 }
 
 const syncCurrentMemberLimit$ = command(
@@ -109,7 +120,6 @@ const syncCurrentMemberLimit$ = command(
     orgId: string,
     signal: AbortSignal,
     options: SyncOptions,
-    recheck: boolean,
   ) => {
     const db = set(writeDb$);
     const [policy] = await db
@@ -121,11 +131,11 @@ const syncCurrentMemberLimit$ = command(
       return null;
     }
     const { access, free, marker, confirmedPolicy, needsCheck } =
-      memberLimitState(policy, options, recheck);
+      memberLimitState(policy, options);
     if (!needsCheck) {
       return access;
     }
-    if (!confirmedPolicy) {
+    if (!confirmedPolicy && policy.writeTarget === null) {
       await db
         .update(plans)
         .set({ clerkMemberLimitAttemptedAt: nowDate() })
@@ -150,7 +160,10 @@ const syncCurrentMemberLimit$ = command(
       // for billing without scheduling a missing organization every hour.
       await db
         .update(plans)
-        .set({ clerkSyncedFreeMemberLimit: -1 })
+        .set({
+          clerkSyncedFreeMemberLimit: -1,
+          clerkMemberLimitWriteTarget: null,
+        })
         .where(samePolicy(orgId, policy));
       signal.throwIfAborted();
       return null;
@@ -160,35 +173,34 @@ const syncCurrentMemberLimit$ = command(
       throw new Error(`Invalid Clerk membership limit for ${orgId}`);
     }
 
-    const { previous, target, recordPending } = nativeMemberLimit(
-      policy,
-      free,
-      confirmedPolicy,
-      actual,
-    );
+    // The provider may still apply an older write after this GET. Keep its
+    // claim pending even when today's plan happens to match the current value.
+    if (activeClerkWrite(policy, actual)) {
+      return "busy" as const;
+    }
+    const { previous, target } = nativeMemberLimit(policy, free, actual);
+    if (target === null) {
+      throw new Error(`Missing saved Clerk membership limit for ${orgId}`);
+    }
     let saved = policy;
-    if (recordPending) {
-      // Save the original limit before the first write. If a once-confirmed cap
-      // drifted, make repair durable before attempting the provider write again.
-      const [captured] = await db
+    if (actual !== target) {
+      // Capture the pre-Free baseline and claim this specific PATCH before IO.
+      // Its observed target or an expired lease allows another worker to recover.
+      const [claimed] = await db
         .update(plans)
         .set({
           clerkMemberLimitBeforeFree: previous,
           clerkSyncedFreeMemberLimit: null,
+          clerkMemberLimitWriteTarget: target,
           clerkMemberLimitAttemptedAt: nowDate(),
         })
         .where(samePolicy(orgId, policy))
         .returning(orgMemberLimitSelection);
       signal.throwIfAborted();
-      if (!captured) {
+      if (!claimed) {
         return "changed" as const;
       }
-      saved = captured;
-    }
-    if (target === null) {
-      throw new Error(`Missing saved Clerk membership limit for ${orgId}`);
-    }
-    if (actual !== target) {
+      saved = claimed;
       const updated = await organizations.updateOrganization(orgId, {
         maxAllowedMemberships: target,
       });
@@ -205,7 +217,11 @@ const syncCurrentMemberLimit$ = command(
         ? await db.select({ orgId: plans.orgId }).from(plans).where(match)
         : await db
             .update(plans)
-            .set({ clerkSyncedFreeMemberLimit: marker })
+            .set({
+              clerkMemberLimitBeforeFree: previous,
+              clerkSyncedFreeMemberLimit: marker,
+              clerkMemberLimitWriteTarget: null,
+            })
             .where(match)
             .returning({ orgId: plans.orgId });
     signal.throwIfAborted();
@@ -227,15 +243,14 @@ export const syncOrgMemberLimit$ = command(
     // A plan change can cross a Clerk write. Re-read both authorities before
     // correcting it. Provider failures are left for redelivery.
     for (let attempt = 0; attempt < 3; attempt++) {
-      const result = await set(
-        syncCurrentMemberLimit$,
-        orgId,
-        signal,
-        options,
-        attempt > 0,
-      );
+      const result = await set(syncCurrentMemberLimit$, orgId, signal, options);
       signal.throwIfAborted();
-      if (result !== "changed") {
+      if (result === "busy") {
+        if (!options.invite) {
+          break;
+        }
+        await delay(100, { signal });
+      } else if (result !== "changed") {
         return result;
       }
     }

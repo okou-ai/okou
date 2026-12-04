@@ -1,0 +1,1 @@
+ALTER TABLE "org_plan_entitlements" ADD COLUMN "clerk_member_limit_write_target" integer;

@@ -38,6 +38,8 @@ export function orgPlanEntitlementColumns() {
     clerkMemberLimitBeforeFree: integer("clerk_member_limit_before_free"),
     // A positive value is the confirmed Free policy. Zero means released to paid, -1 means Clerk confirmed the organization is gone.
     clerkSyncedFreeMemberLimit: integer("clerk_synced_free_member_limit"),
+    // Outstanding native write, retained across plan changes and lost responses.
+    clerkMemberLimitWriteTarget: integer("clerk_member_limit_write_target"),
     clerkMemberLimitAttemptedAt: timestamp("clerk_member_limit_attempted_at"),
     audioLifetimeLimit: integer("audio_lifetime_limit"),
     audioDailyRateLimit: integer("audio_daily_rate_limit").notNull().default(0),

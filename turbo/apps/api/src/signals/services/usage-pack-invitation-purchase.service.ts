@@ -125,6 +125,7 @@ type StripeObjectReference = string | { readonly id: string };
 export type UsagePackInvitationPurchaseConflictReason =
   | "billing_period_ending"
   | "billing_state_changed"
+  | "invitation_not_sent"
   | "invitee_unavailable"
   | "no_credits"
   | "payment_method_changed"
@@ -1938,11 +1939,26 @@ function invitationPurchaseConfirmState(
     return { status: "resume_invitation", purchase };
   }
   if (
-    purchase.status === "creating_invitation" ||
     purchase.status === "invitation_pending" ||
     ACCEPTED_PURCHASE_STATUSES.has(purchase.status)
   ) {
     return { status: "complete", result: { status: "confirmed" } };
+  }
+  if (
+    purchase.status === "creating_invitation" ||
+    (!purchase.clerkInvitationId && REFUND_STATUSES.has(purchase.status))
+  ) {
+    return {
+      status: "complete",
+      result: {
+        status: "conflict",
+        reason:
+          purchase.status === "creating_invitation"
+            ? "purchase_in_progress"
+            : "invitation_not_sent",
+        diagnostics: { purchaseStatus: purchase.status },
+      },
+    };
   }
   if (
     purchase.status !== "checkout_pending" ||
@@ -1962,6 +1978,30 @@ function invitationPurchaseConfirmState(
   }
   return { status: "ready", purchase };
 }
+
+const invitationDeliveryResult$ = command(
+  async (
+    { set },
+    purchase: UsagePackInvitationPurchaseRow,
+    marketingRewardEventId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<ConfirmUsagePackInvitationPurchaseResult> => {
+    const current = await set(loadPurchase$, purchase.id, signal);
+    signal.throwIfAborted();
+    const state = invitationPurchaseConfirmState(current, purchase.orgId);
+    if (state.status === "complete" && state.result.status === "confirmed") {
+      return { status: "confirmed", marketingRewardEventId };
+    }
+    if (state.status === "complete") {
+      return state.result;
+    }
+    return {
+      status: "conflict",
+      reason: "billing_state_changed",
+      diagnostics: { purchaseStatus: current?.status ?? null },
+    };
+  },
+);
 
 interface StructuredInvitationCharge {
   readonly preview: UsagePackAllocationAdditionChargePreview;
@@ -2306,10 +2346,12 @@ const billUsagePackInvitationPurchase$ = command(
         diagnostics: {},
       };
     }
-    return {
-      status: "confirmed",
-      marketingRewardEventId: handled.marketingRewardEventId,
-    };
+    return await set(
+      invitationDeliveryResult$,
+      purchase,
+      handled.marketingRewardEventId,
+      signal,
+    );
   },
 );
 
@@ -2339,7 +2381,12 @@ export const confirmUsagePackInvitationPurchase$ = command(
         signal,
       );
       signal.throwIfAborted();
-      return { status: "confirmed", marketingRewardEventId };
+      return await set(
+        invitationDeliveryResult$,
+        purchaseState.purchase,
+        marketingRewardEventId,
+        signal,
+      );
     }
     const { purchase } = purchaseState;
     if (await set(expireInvitationPurchasePreviewIfNeeded$, purchase, signal)) {

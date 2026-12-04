@@ -10,7 +10,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { http, HttpResponse } from "msw";
-import { now } from "../../../lib/time";
+import { mockNow, now, withNowScopeForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { marketingRewardConsumer } from "./helpers/marketing-reward-consumer";
@@ -24,6 +24,7 @@ import {
   createWebhookCallbackApi,
   deliverOrganizationCreated,
 } from "./helpers/api-bdd-webhooks";
+import { createDeferredPromise } from "../../utils";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -335,7 +336,11 @@ test("the billing reconciliation applies the native limit to existing Free works
   );
   await accept(invitationClient().invite(), [500]);
   expect(clerk.pending.size).toBe(0);
-  await reconcile();
+  await withNowScopeForTest(async () => {
+    // The hourly sweep can recover a worker that never received a PATCH response.
+    mockNow(now() + 60 * 60 * 1000);
+    await reconcile();
+  });
   expect(clerk.limit()).toBe(3);
 });
 
@@ -372,6 +377,46 @@ test("upgrading releases only the Free cap and restores the previous Clerk setti
   });
   await webhooks.requestClerkWebhook("{}", {}, [200]);
   expect(clerk.limit()).toBe(10);
+});
+
+test("an upgrade recovers a Free limit write that finishes after the paid webhook loses the race", async () => {
+  const app = await setupApp({
+    context,
+    routes: cronReconcileBillingEntitlementsRoutes,
+    isolatePg: true,
+  });
+  const identity = await org(undefined, "limited-free-1");
+  const actor = createBddApi(context).user(identity);
+  const clerk = clerkSeats(1, 8);
+  const started = createDeferredPromise<void>(context.signal);
+  const finish = createDeferredPromise<void>(context.signal);
+  context.mocks.clerk.organizations.updateOrganization.mockImplementationOnce(
+    async () => {
+      started.resolve();
+      await finish.promise;
+      clerk.setNativeLimit(3);
+      throw new Error("Response lost after Clerk applied the Free limit");
+    },
+  );
+  const invite = accept(invitationClient().invite(), [500]);
+  await started.promise;
+  const active = await publicPlanLifecycle(context, actor)
+    .update("active")
+    .finally(() => {
+      finish.resolve();
+    });
+  context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(active);
+  await invite;
+  expect(clerk.limit()).toBe(3);
+  mockEnv("CRON_SECRET", "member-limit-test");
+  await accept(
+    app(cronReconcileBillingEntitlementsContract).reconcile({
+      headers: { authorization: "Bearer member-limit-test" },
+    }),
+    [200],
+  );
+  expect(clerk.limit()).toBe(8);
+  expect(clerk.pending.size).toBe(0);
 });
 
 test("a free invitation accepted after upgrade has no Get more credits reward", async () => {

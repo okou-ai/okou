@@ -184,6 +184,12 @@ const INVITATION_PURCHASE_ERRORS = {
     message:
       "Billing changed while this invitation was being purchased. Review the invitation and try again.",
   },
+  invitation_not_sent: {
+    status: 409,
+    code: "INVITATION_PURCHASE_NOT_SENT",
+    message:
+      "The invitation was not sent. Any payment for it will be refunded.",
+  },
   invitee_unavailable: {
     status: 409,
     code: "INVITATION_PURCHASE_INVITEE_UNAVAILABLE",
