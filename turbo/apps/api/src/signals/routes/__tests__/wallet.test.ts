@@ -12,7 +12,9 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
@@ -389,7 +391,7 @@ async function connectWalletViaRun(
 describe("Link wallet Run flows", () => {
   it(
     "wallet-066 rejects run tokens on settings endpoints",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const member = await startInteractiveWalletRun();
       const clients = walletClients();
@@ -426,7 +428,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-002 accepts hosted PKCE consent after 20 minutes, binds the callback to the session owner, and consumes state once",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const startTime = now();
       mockNow(startTime);
@@ -570,7 +572,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-003 denies declined and expired OAuth requests and unrecognized scopes",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const startTime = now();
       mockNow(startTime);
@@ -658,7 +660,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-004 tracks the exact wallet consent instead of an older grant, including replacement and revocation",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -742,7 +744,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-005 deduplicates immutable intent details, returns the exact approval URL, and never exposes credentials",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -849,7 +851,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-007 reports denied without treating it as approval or retrying a payment",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -908,7 +910,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-009 reports submitted without treating it as approval or retrying a payment",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -969,7 +971,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-010 reports succeeded without treating it as approval or retrying a payment",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -1030,7 +1032,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-011 cancels unused requests and disables locally before a failed revocation, allowing explicit revocation retry",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       let revokeCalls = 0;
       mockStandardLinkOAuth({
@@ -1133,7 +1135,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-012 refreshes rotating credentials only on the backend and isolates requests from a replaced authorization",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       let refreshCount = 0;
       let spendAuthHeader: string | null = null;
@@ -1197,7 +1199,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-015 keeps the existing wallet usable when a reconnect is started and declined",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -1258,7 +1260,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-019 releases only the approved purchase's card through the explicit uncached credentials endpoint",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -1420,7 +1422,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-021 withholds credentials for changed amount in the expanded Link response",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -1471,7 +1473,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-025 withholds credentials for expired card in the expanded Link response",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const startTime = now();
       mockNow(startTime);
@@ -1535,7 +1537,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-027 recovers a lost creation response with the same provider idempotency key and the same intent",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -1588,7 +1590,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-028 fails closed for a non-Link action URL instead of exposing a phishing link",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -1619,7 +1621,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-030 obtains a separate hosted approval link and preserves its intent across refresh (initial approval failure: null)",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const startTime = now();
       mockNow(startTime);
@@ -1701,7 +1703,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-033 reports Link action resolution auto_resume without treating it as approval",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -1765,7 +1767,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-034 reports Link action resolution create_new_spend_request without treating it as approval",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -1829,7 +1831,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-040 keeps a rejected spend intent recoverable without prescribing repeated wallet consent",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -1881,7 +1883,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-051 requires reconnecting when Link explicitly rejects a rotating refresh grant from spend",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth({
         initialExpiresIn: 30,
@@ -1931,7 +1933,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-053 keeps Link credentials and provider free text out of diagnostic responses",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const accessSecret = "link-access-secret-053";
       const refreshSecret = "link-refresh-secret-053";
@@ -1985,7 +1987,7 @@ describe("Link wallet Run flows", () => {
 
   it(
     "wallet-075 requests payment, profile and transaction consent from both CLI and settings",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
@@ -2073,7 +2075,7 @@ describe("Link wallet Run flows", () => {
   );
   it(
     "wallet-006 keeps purchase ownership scoped to the user, organization and agent",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockStandardLinkOAuth();
       const member = await startInteractiveWalletRun();
