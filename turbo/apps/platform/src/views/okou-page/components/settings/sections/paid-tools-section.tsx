@@ -1,4 +1,5 @@
 import { LoadingSkeleton } from "../../../../components/loading-skeleton.tsx";
+import { cn } from "@okouai/ui";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
 import {
   useGet,
@@ -380,12 +381,20 @@ function useImageModelControl(
         }
         onValueChange={handleChange}
       >
+        {/* Same pill as the workflow list (connectorPillClassName), made interactive. */}
         <SelectTrigger
           id={IMAGE_MODEL_PICKER_ID}
           aria-label={label}
-          variant="neutral"
-          className="inline-flex h-6 w-auto max-w-40 gap-1 rounded-md px-2 text-xs font-medium"
+          className="inline-flex h-6 w-auto max-w-44 gap-1.5 rounded-full border-border/80 bg-white px-2 py-0 text-[11px] font-medium leading-none text-foreground/70 shadow-[0_0_2px_rgba(0,0,0,0.06)] transition-colors hover:border-border hover:bg-state-hover hover:text-foreground [&_[data-slot=select-icon]_svg]:size-3"
         >
+          <span
+            className={cn(
+              "h-1.5 w-1.5 shrink-0 rounded-full",
+              enabled.state === "hasData" && enabled.data
+                ? "bg-primary-400"
+                : "bg-muted-foreground/40",
+            )}
+          />
           <SelectValue />
         </SelectTrigger>
         <SelectContent className="max-h-72">
