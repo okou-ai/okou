@@ -96,6 +96,19 @@ def _log_dropped_batches(
     )
 
 
+def _log_retained_batches(
+    trigger: UsageFlushTrigger,
+    flush_sequence: int,
+    retained_batches: list[_PendingBatch],
+) -> None:
+    _log_flush_summaries(
+        "retained",
+        trigger,
+        flush_sequence,
+        _build_flush_summaries([pending_batch.batch for pending_batch in retained_batches]),
+    )
+
+
 def _log_flush_summaries(
     phase: _UsageFlushPhase,
     trigger: UsageFlushTrigger,
