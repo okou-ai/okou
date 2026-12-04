@@ -38,6 +38,9 @@ import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 
+internal fun testImageContext(): android.content.Context =
+    androidx.test.core.app.ApplicationProvider.getApplicationContext()
+
 /** Compiled only into host/device tests. Production has no authentication bypass switch. */
 open class TestOkouApplication : OkouApplication() {
     override fun startCrashReporting() = Unit
@@ -139,7 +142,7 @@ open class TestOkouApplication : OkouApplication() {
         val key = Triple(identity.apiOrigin, identity.userId, identity.workspaceId)
         fun stored() = preferences.getOrPut(key) { initialPreferences ?: testPreferences() }
         val fixture = chatService as? WorkspaceSession
-        val canonical = lazy { CanonicalWorkspaceSession(identity, tokens) }
+        val canonical = lazy { CanonicalWorkspaceSession(identity, tokens, { this }) }
         return object :
             WorkspaceSession,
             ai.okou.android.chat.AssistantRecoveryService by recoveryService,

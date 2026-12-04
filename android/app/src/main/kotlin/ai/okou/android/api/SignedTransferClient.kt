@@ -30,15 +30,18 @@ class SignedTransferClient(
             execute(Request.Builder().url(url).build(), maximumBytes)
         }
 
-    /** Stream canonical archives without an Android-only data-size cutoff or byte/string copies. */
-    suspend fun <T> download(url: HttpUrl, read: (InputStream) -> T): T =
+    suspend fun <T> download(url: HttpUrl, read: (InputStream) -> T): T = download(url, null, read)
+
+    /** Stream into the consumer, enforcing the supplied size limit while reading. */
+    suspend fun <T> download(url: HttpUrl, maximumBytes: Long?, read: (InputStream) -> T): T =
         withContext(dispatcher) {
             check(!closed.get()) { "Transfer owner has closed" }
             validateTransportUrl(url)
             currentCoroutineContext().ensureActive()
             try {
-                reads.newCall(Request.Builder().url(url).build()).awaitBody { body ->
-                    body.byteStream().use(read)
+                val client = if (maximumBytes == null) reads else http
+                client.newCall(Request.Builder().url(url).build()).awaitBody { body ->
+                    (maximumBytes?.let { body.bounded(it) } ?: body).byteStream().use(read)
                 }
             } catch (error: IOException) {
                 currentCoroutineContext().ensureActive()

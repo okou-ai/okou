@@ -538,6 +538,11 @@ restricted media and its cache on revocation. For public HTTP(S)
 images use Android transport policy, size-appropriate decoding and
 credential-free media requests.
 
+If a separate thumbnail check fails temporarily, keep the confirmed
+thumbnail while the original version still matches. A confirmed new
+original version clears an older thumbnail and keeps the action to open
+the authorized original.
+
 | Status                      | Frame body and action                                                                                                                     |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Waiting                     | Static icon, description and `Loading image…`. Offer original only when authorized.                                                       |
