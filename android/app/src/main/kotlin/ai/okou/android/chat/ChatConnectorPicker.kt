@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
+import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
@@ -20,7 +21,6 @@ import ai.okou.android.connectors.ConnectorDirectorySkeleton
 import ai.okou.android.connectors.ConnectorReadFailure
 import ai.okou.android.connectors.ConnectorReadFailureContent
 import ai.okou.android.connectors.ConnectorSavedAccount
-import ai.okou.android.connectors.ConnectorSheet
 import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.connectorBodyType
 import ai.okou.android.connectors.connectorFeedbackType
@@ -29,6 +29,7 @@ import ai.okou.android.connectors.label
 import ai.okou.android.connectors.needsAttention
 import ai.okou.android.connectors.notice
 import ai.okou.android.connectors.rememberConnectorReadFeedback
+import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
@@ -466,25 +467,30 @@ internal fun ChatConnectorOptionsButton(
             }
         } else null
     key(sheetGeneration) {
-        ConnectorSheet(
-            title,
-            dismiss = {
+        val actionFeedback = conversationSnackbar.takeIf { feedbackInOptions }
+        val readSnackbar = readFeedback.takeIf { hasReadContent }
+        SettingsSheet(
+            title = title,
+            onDismiss = {
                 // Material has already hidden the sheet. Start a fresh one for the parent page.
                 if (showingConnectors) sheetGeneration++
                 back()
             },
-            expandInShortWindow = true,
-            back = if (showingConnectors || isShortWindowHeight()) ::back else null,
+            modifier = Modifier.testTag("connector-sheet"),
             actions = footer,
-            feedback = readFeedback.takeIf { hasReadContent },
-            actionFeedback = conversationSnackbar.takeIf { feedbackInOptions },
-            overlayReadFeedback = hasReadContent,
+            pinActions = true,
+            retainedScroll = overviewScroll.takeIf { showingOverview },
+            animateSize = true,
             centerCompactContent =
                 save == null &&
                     (coldFailure == ConnectorReadFailure.Network ||
                         coldFailure == ConnectorReadFailure.Sustained),
-            retainedScroll = overviewScroll.takeIf { showingOverview },
-        ) { bodyHeight ->
+            fullScreenInShortWindow = true,
+            onBack = if (showingConnectors || isShortWindowHeight()) ::back else null,
+            snackbar = actionFeedback ?: readSnackbar,
+            popupSnackbarInBody = hasReadContent && actionFeedback == null,
+            manageSnackbarTimeout = actionFeedback == null,
+        ) {
             if (!showingConnectors) {
                 var positioned by remember { mutableStateOf(false) }
                 LaunchedEffect(restoreEntry, positioned, modelEnabled) {
@@ -606,7 +612,7 @@ internal fun ChatConnectorOptionsButton(
                     overviewData.isEmpty() ->
                         ContentEmpty(
                             R.string.connector_empty_connected,
-                            bodyHeight,
+                            currentSettingsSheetBodyHeight(),
                             illustrationLayout = ContentIllustrationLayout.Panel,
                         )
                     else ->

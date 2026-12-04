@@ -516,11 +516,14 @@ class ForYouRootTest : ForYouRootFixture() {
         compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertExists()
         assertTrue(fixture.feedback.isEmpty())
         feedback.performKeyInput { pressKey(Key.Enter) }
+        val cancelButton = compose.onNodeWithText(label(R.string.settings_cancel))
+        val cancelBounds = cancelButton.assertIsDisplayed().getUnclippedBoundsInRoot()
         compose
             .onNodeWithText(label(R.string.for_you_feedback_done))
             .performScrollTo()
             .performClick()
         awaitText(label(R.string.for_you_action_failed))
+        assertEquals(cancelBounds, cancelButton.getUnclippedBoundsInRoot())
         fixture.cardsFailureStatus = 400
         reloadFeed()
         compose.waitUntil(10_000) {
@@ -538,7 +541,7 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.cardsFailureStatus = null
         fixture.failFeedback = false
         try {
-            compose.onNodeWithText(label(R.string.retry)).performScrollTo().performClick()
+            compose.onNodeWithText(label(R.string.retry)).assertIsDisplayed().performClick()
             awaitText(NEXT_SUGGESTION_TITLE)
         } finally {
             releaseRefresh.countDown()

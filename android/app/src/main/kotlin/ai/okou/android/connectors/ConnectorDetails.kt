@@ -1,6 +1,5 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.CompactPanelTopAppBar
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.OkouActionButton
@@ -8,21 +7,17 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
-import ai.okou.android.SettingsModal
-import ai.okou.android.SettingsModalSnackbar
-import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.SettingsSheet
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ContentReadFeedback
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.settingsPanelContentPadding
 import ai.okou.android.updates.updateFocusOutline
-import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -41,8 +36,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -50,19 +43,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -72,7 +61,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -588,7 +576,7 @@ internal fun ConnectorSheet(
     title: String,
     dismiss: () -> Unit,
     dismissible: Boolean = true,
-    expandInShortWindow: Boolean = false,
+    expandInShortWindow: Boolean = true,
     compactForm: Boolean = false,
     back: (() -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
@@ -596,121 +584,28 @@ internal fun ConnectorSheet(
     actionFeedback: SnackbarHostState? = null,
     overlayReadFeedback: Boolean = false,
     centerCompactContent: Boolean = false,
-    retainedScroll: androidx.compose.foundation.ScrollState? = null,
-    content: @Composable ColumnScope.(bodyHeight: Dp) -> Unit,
+    retainedScroll: ScrollState? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shortWindow = isShortWindowHeight()
-    val fullScreen = (expandInShortWindow || compactForm) && shortWindow
-    val overlayFeedback = actionFeedback ?: feedback.takeIf { fullScreen || overlayReadFeedback }
-    val scroll = retainedScroll ?: key(title) { rememberScrollState() }
-    val titleStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp)
-    SettingsModal(
-        dismiss,
-        dismissible,
-        fullScreen,
-        fitContentInsets = compactForm && fullScreen,
-        snackbar = feedback.takeIf { overlayFeedback == null },
+    val bodySnackbar = actionFeedback ?: feedback.takeIf { overlayReadFeedback }
+    SettingsSheet(
+        title = title,
+        onDismiss = dismiss,
+        modifier = Modifier.testTag("connector-sheet"),
+        actions = actions,
+        pinActions = true,
+        retainedScroll = retainedScroll,
+        animateSize = true,
+        centerCompactContent = centerCompactContent,
+        dismissible = dismissible,
+        fullScreenInShortWindow = expandInShortWindow || compactForm,
         onBack = back,
-    ) { centered ->
-        val frame =
-            if (fullScreen) Modifier.fillMaxSize()
-            else
-                Modifier.fillMaxWidth()
-                    .animateContentSize(
-                        alignment = if (centered) Alignment.Center else Alignment.BottomCenter,
-                    )
-        BoxWithConstraints(
-            frame
-                .testTag("connector-sheet")
-                .padding(settingsPanelContentPadding(compactHeight = shortWindow))
-                .padding(top = if (centered && !fullScreen) 16.dp else 0.dp),
-        ) {
-            val minimumControlsHeight =
-                with(LocalDensity.current) {
-                    titleStyle.lineHeight.toDp() * 2 +
-                        maxOf(48.dp, 20.sp.toDp() + 16.dp) * 2 +
-                        16.dp
-                }
-            val scrollAll = actions != null && maxHeight < minimumControlsHeight
-            Column(
-                when {
-                    scrollAll -> Modifier.fillMaxWidth().verticalScroll(scroll)
-                    fullScreen -> Modifier.fillMaxSize()
-                    else -> Modifier.fillMaxWidth()
-                },
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (fullScreen) {
-                    CompactPanelTopAppBar(
-                        title,
-                        back = back ?: dismiss.takeIf { compactForm },
-                        backEnabled = dismissible,
-                    )
-                } else
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (back != null) {
-                            IconButton(
-                                back,
-                                enabled = dismissible,
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    painterResource(R.drawable.ic_arrow_back),
-                                    stringResource(R.string.back),
-                                )
-                            }
-                        }
-                        Text(
-                            title,
-                            Modifier.semantics { heading() },
-                            style =
-                                titleStyle.copy(
-                                    letterSpacing = 0.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                        )
-                    }
-                BoxWithConstraints(
-                    if (scrollAll) Modifier.fillMaxWidth()
-                    else Modifier.weight(1f, fill = fullScreen).fillMaxWidth(),
-                    propagateMinConstraints = true,
-                ) {
-                    val bodyHeight = if (scrollAll) 0.dp else maxHeight
-                    Column(
-                        if (scrollAll) Modifier else Modifier.verticalScroll(scroll),
-                        verticalArrangement =
-                            if (fullScreen && centerCompactContent && !scrollAll)
-                                Arrangement.spacedBy(8.dp, BiasAlignment.Vertical(-0.2f))
-                            else Arrangement.spacedBy(8.dp),
-                    ) {
-                        content(bodyHeight)
-                    }
-                    if (overlayReadFeedback && actionFeedback == null && overlayFeedback != null) {
-                        val bodyWidth = maxWidth
-                        Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
-                            // Anchor above the footer without measuring the Snackbar into the body.
-                            Box(Modifier.fillMaxWidth()) {
-                                SettingsModalSnackbar(overlayFeedback, bodyWidth, above = true)
-                            }
-                        }
-                    } else if (overlayFeedback != null) {
-                        Box(
-                            Modifier.matchParentSize()
-                                .padding(bottom = connectorFeedbackBottomInset),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            WorkspaceFeedbackHost(
-                                overlayFeedback,
-                                Modifier,
-                                manageTimeout = actionFeedback == null,
-                            )
-                        }
-                    }
-                }
-                actions?.invoke()
-            }
-        }
-    }
+        snackbar = bodySnackbar,
+        outsideSnackbar = feedback.takeIf { bodySnackbar == null },
+        popupSnackbarInBody = overlayReadFeedback && actionFeedback == null,
+        manageSnackbarTimeout = actionFeedback == null,
+        content = content,
+    )
 }
 
 @Composable

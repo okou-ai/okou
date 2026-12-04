@@ -1,9 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.ComposerWorkflowsItem
-import ai.okou.android.connectors.ConnectorSheet
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import androidx.compose.foundation.border
@@ -168,12 +169,14 @@ internal fun ComposerWorkflowPicker(
     val position = rememberLazyListState()
     LaunchedEffect(catalog) { catalog.refresh() }
     LaunchedEffect(query) { position.requestScrollToItem(0) }
-    ConnectorSheet(
+    SettingsSheet(
         title = stringResource(R.string.composer_workflow_title),
-        dismiss = dismiss,
-        expandInShortWindow = true,
-        compactForm = true,
-        back = dismiss,
+        onDismiss = dismiss,
+        pinActions = true,
+        scroll = SettingsSheetScroll.None,
+        animateSize = true,
+        fullScreenInShortWindow = true,
+        onBack = dismiss,
     ) {
         WorkspaceSearchInput(
             state = input,

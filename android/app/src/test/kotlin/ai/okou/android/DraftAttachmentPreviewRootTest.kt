@@ -91,11 +91,11 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             assertEquals(closeBounds, close.screenBounds())
             val feedback = compose.onNodeWithText("File saved").assertIsDisplayed().screenBounds()
             assertTrue(
-                "The save confirmation covers the dialog title: $feedback",
-                feedback.top >= titleBounds.bottom,
+                "The save confirmation covers the preview title: $feedback",
+                !feedback.overlaps(titleBounds),
             )
             assertTrue(
-                "The save confirmation covers the dialog buttons: $feedback",
+                "The save confirmation covers the preview buttons: $feedback",
                 !feedback.overlaps(closeBounds),
             )
         } finally {

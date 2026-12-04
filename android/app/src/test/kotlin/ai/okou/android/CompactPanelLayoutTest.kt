@@ -1,12 +1,25 @@
 package ai.okou.android
 
+import ai.okou.android.chat.ConfirmedProject
+import ai.okou.android.chat.ConversationQueueModal
 import ai.okou.android.chat.CreateProjectSheet
+import ai.okou.android.chat.DraftSendDestination
+import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.ProjectCreationEditor
+import ai.okou.android.connectors.ConnectorSheet
+import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.ModelPickerSheet
+import android.graphics.Insets
+import android.view.View
+import android.view.WindowInsets as PlatformInsets
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -98,6 +111,100 @@ class CompactPanelLayoutTest {
         } finally {
             instrumentation.resetInTouchMode()
         }
+    }
+
+    @Test
+    fun compactFullScreenPanelsExposeBackDismissal() {
+        val step = mutableIntStateOf(0)
+        var dismissedStep = -1
+        val editor = ProjectCreationEditor(restoreFocus = false)
+        compose.setContent {
+            OkouTheme {
+                when (step.intValue) {
+                    0 ->
+                        CreateProjectSheet(
+                            editor = editor,
+                            phase = null,
+                            create = {},
+                            dismiss = { dismissedStep = 0 },
+                            useNameOnly = true,
+                        )
+                    1 ->
+                        PersonalInstructionsSettings(
+                            model = null,
+                            dismiss = { dismissedStep = 1 },
+                        )
+                    2 ->
+                        FirstInputDestinationSheet(
+                            projects =
+                                listOf(
+                                    ConfirmedProject(
+                                        id = "p-1",
+                                        name = "Roadmap",
+                                        createdAt = "2026-01-01T00:00:00Z",
+                                        updatedAt = "2026-01-01T00:00:00Z",
+                                    ),
+                                ),
+                            selected = DraftSendDestination(),
+                            dismiss = { dismissedStep = 2 },
+                            select = {},
+                            nameProject = {},
+                        )
+                    3 ->
+                        ConversationQueueModal(
+                            entries = emptyList(),
+                            controls = null,
+                            snackbar = null,
+                            position = rememberLazyListState(),
+                            onDismiss = { dismissedStep = 3 },
+                        )
+                    4 ->
+                        ConnectorSheet(
+                            title = "Google Calendar",
+                            dismiss = { dismissedStep = 4 },
+                        ) {}
+                }
+            }
+        }
+
+        for (current in 0..4) {
+            compose.runOnIdle {
+                dismissedStep = -1
+                step.intValue = current
+            }
+            compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
+            val back = compose.onNodeWithContentDescription("Back")
+            back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).assertIsDisplayed()
+            back.performClick()
+            compose.runOnIdle { assertEquals(current, dismissedStep) }
+        }
+    }
+
+    @Test
+    fun queueModalAppliesSafeDrawingInsetsInShortWindow() {
+        lateinit var panelView: View
+        compose.setContent {
+            OkouTheme {
+                SettingsModal(onDismiss = {}, fullScreen = true) {
+                    val view = LocalView.current
+                    SideEffect { panelView = view }
+                    CompactPanelTopAppBar("Queue (0)", back = {})
+                }
+            }
+        }
+        val statusBarPx = with(compose.density) { 24.dp.roundToPx() }
+        compose.runOnIdle {
+            val statusBars = PlatformInsets.Type.statusBars()
+            val insets =
+                PlatformInsets.Builder()
+                    .setInsets(statusBars, Insets.of(0, statusBarPx, 0, 0))
+                    .setVisible(statusBars, true)
+                    .build()
+            panelView.dispatchApplyWindowInsets(insets)
+        }
+        val barBounds =
+            compose.onNodeWithTag("compact-panel-top-app-bar").getUnclippedBoundsInRoot()
+        assertEquals(24.dp, barBounds.top)
     }
 
     private fun largeText(block: () -> Unit) {

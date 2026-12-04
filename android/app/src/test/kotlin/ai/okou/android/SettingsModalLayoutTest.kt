@@ -11,14 +11,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -26,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -106,5 +111,53 @@ class SettingsModalLayoutTest {
             }
         }
         panel.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h360dp")
+    fun wideShortWindowKeepsCenteredPanelWidthCompactBottomPaddingAndOverlaySnackbar() {
+        val snackbar = SnackbarHostState()
+        var wasCentered = false
+        lateinit var triggerNotice: () -> Unit
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                triggerNotice = {
+                    scope.launch { snackbar.showFeedbackFailure("Could not submit feedback.") }
+                }
+            }
+            OkouTheme(false) {
+                SettingsModal(onDismiss = {}) { centered ->
+                    SideEffect { wasCentered = centered }
+                    Text("Probe")
+                }
+                SettingsSheet(
+                    title = "Feedback",
+                    onDismiss = {},
+                    modifier = Modifier.testTag("wide-short-sheet"),
+                    snackbar = snackbar,
+                    actions = {
+                        TextButton(onClick = {}, modifier = Modifier.testTag("sheet-cancel")) {
+                            Text("Cancel")
+                        }
+                    },
+                ) {
+                    Text("Reason 1", Modifier.height(48.dp))
+                    Text("Reason 2", Modifier.height(48.dp))
+                }
+            }
+        }
+
+        compose.runOnIdle { assertTrue(wasCentered) }
+        val sheet = compose.onNodeWithTag("wide-short-sheet").assertWidthIsEqualTo(460.dp)
+        val cancel = compose.onNodeWithTag("sheet-cancel").assertIsDisplayed()
+        val sheetBounds = sheet.getUnclippedBoundsInRoot()
+        val cancelBounds = cancel.getUnclippedBoundsInRoot()
+        assertEquals(12.dp, sheetBounds.bottom - cancelBounds.bottom)
+
+        compose.runOnIdle { triggerNotice() }
+        compose.onNodeWithText("Could not submit feedback.").assertIsDisplayed()
+        assertEquals(sheetBounds, sheet.getUnclippedBoundsInRoot())
+        assertEquals(cancelBounds, cancel.getUnclippedBoundsInRoot())
     }
 }
