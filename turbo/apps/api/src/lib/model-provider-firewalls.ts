@@ -1,9 +1,9 @@
 import type { ExpandedFirewallConfig } from "@okouai/connectors/firewall-types";
-
+import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "@okouai/api-contracts/contracts/model-provider-env-placeholders";
 import type {
   ModelProviderFramework,
   ModelProviderType,
-} from "./model-provider-types";
+} from "@okouai/api-contracts/contracts/model-provider-types";
 
 export const MODEL_PROVIDER_PI_APIS = [
   "openai-completions",
@@ -47,28 +47,13 @@ const antigravityAuth = {
   headers: {
     Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
   },
-};
+} as const;
 const antigravityCloudCodePermission = {
   name: "antigravity:cloud-code",
   description: "Use the Antigravity bootstrap and model API.",
 } as const;
 
-export const MODEL_PROVIDER_ENV_PLACEHOLDERS = {
-  // Claude's setup-token format uses 93 characters followed by AA.
-  CLAUDE_CODE_OAUTH_TOKEN: `sk-ant-oat01-${"OkouModelProviderClaudeCodeOauthToken".padEnd(93, "0")}AA`,
-  // The OpenRouter route uses an opaque API-key value in Codex and Pi.
-  OPENAI_API_KEY: "OkouModelProviderOpenRouterCodexOpenaiApiKey",
-  // Pi forwards this opaque value. The native Codex Guest uses it as the
-  // signature of its synthetic access JWT.
-  CHATGPT_ACCESS_TOKEN: "chatgpt-token-OkouModelProviderCodexOauthAccessToken",
-  CHATGPT_ACCOUNT_ID: "ws_OkouModelProviderCodexOauthAccountId",
-  CHATGPT_REFRESH_TOKEN: "rt_OkouModelProviderCodexOauthRefreshToken",
-} as const;
-
-const MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS: Record<
-  SingleSecretFirewallProvider,
-  SingleSecretFirewallProviderConfig
-> = {
+const MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS = {
   "claude-code-oauth-token": {
     framework: "claude-code",
     secretName: "CLAUDE_CODE_OAUTH_TOKEN",
@@ -79,12 +64,16 @@ const MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS: Record<
     openaiBaseUrl: "https://openrouter.ai/api/v1",
     piApis: ["openai-completions", "openai-responses"],
   },
-};
+} as const satisfies Record<
+  SingleSecretFirewallProvider,
+  SingleSecretFirewallProviderConfig
+>;
 
 const ANTHROPIC_API_BASE = "https://api.anthropic.com";
 
 function getFirewallBaseUrl(type: SingleSecretFirewallProvider): string {
-  const config = MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS[type];
+  const config: SingleSecretFirewallProviderConfig =
+    MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS[type];
   if (config.framework === "codex") {
     const endpoint = getModelProviderPiEndpoint(type, "openai-responses");
     if (!endpoint) {
@@ -106,7 +95,8 @@ function mpFirewall(
     ? `${authHeader.valuePrefix} ${secretRef}`
     : secretRef;
   const auth = { headers: { [authHeader.name]: headerValue } };
-  const config = MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS[type];
+  const config: SingleSecretFirewallProviderConfig =
+    MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS[type];
   const piInferenceUrls = (config.piApis ?? []).flatMap((api) => {
     const endpoint = getModelProviderPiEndpoint(type, api);
     return endpoint ? [endpoint.inferenceUrl] : [];
@@ -218,8 +208,8 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
         base: "https://chatgpt.com/backend-api",
         auth: {
           headers: {
-            Authorization: "Bearer ${{ secrets.CHATGPT_ACCESS_TOKEN }}",
-            "ChatGPT-Account-ID": "${{ secrets.CHATGPT_ACCOUNT_ID }}",
+            Authorization: `Bearer \${{ secrets.CHATGPT_ACCESS_TOKEN }}`,
+            "ChatGPT-Account-ID": `\${{ secrets.CHATGPT_ACCOUNT_ID }}`,
           },
         },
         permissions: [

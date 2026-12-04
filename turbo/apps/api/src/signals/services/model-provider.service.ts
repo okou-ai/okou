@@ -1,14 +1,16 @@
 import {
   getFrameworkForType,
-  getModelProviderCodexCatalogForModel,
+  type ModelProviderCodexRuntimeConfig,
+  type ModelProviderType,
+} from "@okouai/api-contracts/contracts/model-providers";
+import {
   getModelProviderCodexRuntimeCapabilities,
   getSecretNameForType,
   getSecretsForAuthMethod,
   hasAuthMethods,
   MODEL_PROVIDER_TYPES,
-  type ModelProviderCodexRuntimeConfig,
-  type ModelProviderType,
-} from "@okouai/api-contracts/contracts/model-providers";
+} from "../../lib/model-provider-config";
+import { getModelProviderCodexCatalogForModel } from "../../lib/okou-codex-catalog";
 import { command } from "ccstate";
 import { notFound } from "../../lib/error";
 import { userFeatureSwitchContext } from "./feature-switches.service";

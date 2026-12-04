@@ -1,8 +1,10 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { OPENAI_CODEX_MODELS } from "@earendil-works/pi-ai/providers/openai-codex.models";
 import { OPENROUTER_MODELS } from "@earendil-works/pi-ai/providers/openrouter.models";
-import { isOkouRunModel } from "@okouai/api-contracts/contracts/model-providers";
-import { OKOU_MODEL_METADATA } from "@okouai/api-contracts/contracts/okou-model-metadata";
+import {
+  isOkouRunModel,
+  OKOU_MODEL_METADATA,
+} from "@okouai/api-contracts/contracts/okou-model-metadata";
 import {
   AUTO_SELECTED_MODEL,
   isAutoRunPreset,

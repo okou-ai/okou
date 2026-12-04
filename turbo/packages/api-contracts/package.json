@@ -3,6 +3,7 @@
   "version": "2.166.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "import": "./src/contracts/index.ts",

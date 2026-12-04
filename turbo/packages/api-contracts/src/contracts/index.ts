@@ -369,21 +369,13 @@ export {
   availableRunModelsResponseSchema,
   runModelIdSchema,
   modelProviderCredentialScopeSchema,
-  MODEL_PROVIDER_TYPES,
+  MODEL_PROVIDER_LABELS,
+  getModelProviderPresentationLabel,
   getFrameworkForType,
-  getSecretNameForType,
-  getModelProviderEnvBindings,
-  // Provider compatibility
-  normalizeRunModelId,
   isBuiltInModelProviderType,
-  // Multi-auth provider support
-  hasAuthMethods,
-  getSecretsForAuthMethod,
-  getSecretNamesForAuthMethod,
   type ModelProviderType,
   type BuiltInModelProviderType,
   type ModelProviderFramework,
-  type ModelProviderEnvBindings,
   type ModelProviderResponse,
   type ModelProviderListResponse,
   type UpsertModelProviderRequest,
@@ -391,9 +383,6 @@ export {
   type AvailableRunModel,
   type AvailableRunModelsResponse,
   type ModelProviderCredentialScope,
-  // Firewall gateway for model providers
-  MODEL_PROVIDER_FIREWALL_CONFIGS,
-  getModelProviderFirewall,
 } from "./model-providers";
 export {
   artifactCatalogContract,
@@ -1407,7 +1396,6 @@ export {
   DISCORD_GATEWAY_TIMESTAMP_HEADER,
   DISCORD_GATEWAY_SIGNATURE_HEADER,
   DISCORD_GATEWAY_MAX_CLOCK_SKEW_SECONDS,
-  DISCORD_GATEWAY_AUTH_TEST_VECTORS,
   discordGatewayEnvelopeSchema,
   discordGatewayHeadersSchema,
   discordGatewayReceiptSchema,

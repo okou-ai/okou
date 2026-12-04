@@ -13,7 +13,6 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import {
   getStartedContract,
-  GET_STARTED_REWARDS,
   GET_STARTED_REWARDS_CHANGED_EVENT,
   type GetStartedStatus,
   type GetStartedQuestKey,
@@ -32,6 +31,15 @@ import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 const context = testContext();
 const clock = "2026-09-10T12:00:00.000Z";
+const TEST_GET_STARTED_REWARDS = {
+  connector: { amount: 100, limit: 10, target: "user" },
+  slack: { amount: 2000, limit: 1, target: "org" },
+  imessage: { amount: 1000, limit: 1, target: "user" },
+  workflow: { amount: 1000, limit: 1, target: "user" },
+  invite: { amount: 100, limit: 15, target: "user" },
+  checkin: { amount: 100, limit: null, target: "user" },
+} as const;
+
 function rewards(
   keys: GetStartedQuestKey[] = [
     "connector",
@@ -48,7 +56,7 @@ function rewards(
     checkinStreak: 0,
     recentGrants: [],
     quests: keys.map((key) => {
-      const rule = GET_STARTED_REWARDS[key];
+      const rule = TEST_GET_STARTED_REWARDS[key];
       const claimedCount = key === "connector" ? 3 : key === "invite" ? 1 : 0;
       return {
         key,

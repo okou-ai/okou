@@ -14,7 +14,6 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { composerDraftSchema } from "../validators/chat-threads";
 import { apiErrorSchema } from "./errors";
-import { SUGGESTION_RETENTION_MS } from "../validators/suggestions";
 
 export {
   SUGGESTION_RETENTION_MS,
@@ -22,7 +21,6 @@ export {
 } from "../validators/suggestions";
 
 export const FEED_PAGE_SIZE = 5;
-export const SUGGESTION_FEEDBACK_RETENTION_MS = 30 * SUGGESTION_RETENTION_MS;
 export const suggestionFeedbackSchema = object({
   id: uuid().toLowerCase(),
   kind: zEnum([

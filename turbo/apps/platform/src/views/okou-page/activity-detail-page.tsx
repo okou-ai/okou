@@ -25,7 +25,7 @@ import {
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import {
-  MODEL_PROVIDER_TYPES,
+  MODEL_PROVIDER_LABELS,
   modelProviderTypeSchema,
   type ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
@@ -285,9 +285,9 @@ export function ActivityHeaderCard({
                           {
                             model: detail.selectedModel,
                             provider: detail.modelProvider
-                              ? (MODEL_PROVIDER_TYPES[
+                              ? (MODEL_PROVIDER_LABELS[
                                   detail.modelProvider as ModelProviderType
-                                ]?.label ?? detail.modelProvider)
+                                ] ?? detail.modelProvider)
                               : detail.framework,
                           },
                         )}
@@ -297,9 +297,9 @@ export function ActivityHeaderCard({
                 ) : (
                   <span className="text-foreground whitespace-nowrap">
                     {detail.modelProvider
-                      ? (MODEL_PROVIDER_TYPES[
+                      ? (MODEL_PROVIDER_LABELS[
                           detail.modelProvider as ModelProviderType
-                        ]?.label ?? detail.modelProvider)
+                        ] ?? detail.modelProvider)
                       : detail.framework}
                   </span>
                 )}
