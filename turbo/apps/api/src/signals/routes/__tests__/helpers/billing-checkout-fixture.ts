@@ -323,6 +323,7 @@ export function createBillingCheckoutFixture() {
       name: "Billing Checkout Test Org",
       createdBy: fixture.userId,
       createdAt: now(),
+      maxAllowedMemberships: 3,
     });
   }
 

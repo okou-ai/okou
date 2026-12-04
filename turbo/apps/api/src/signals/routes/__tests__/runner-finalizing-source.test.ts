@@ -512,6 +512,11 @@ async function setupTerminalPredecessor(
       heartbeatGeneration: 7,
     }),
     (async () => {
+      context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+        id: orgId,
+        createdBy: actor.userId,
+        maxAllowedMemberships: 3,
+      });
       context.mocks.clerk.verifyWebhook.mockResolvedValueOnce({
         type: "organization.created",
         data: { id: orgId, created_by: actor.userId, created_at: clock },

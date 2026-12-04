@@ -342,6 +342,11 @@ async function grantPaidPlan(
   );
   if (tier === "team") {
     mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_bdd_clerk");
+    context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+      id: actor.orgId,
+      createdBy: actor.userId,
+      maxAllowedMemberships: 3,
+    });
     context.mocks.clerk.verifyWebhook.mockResolvedValueOnce({
       type: "organization.created",
       data: {

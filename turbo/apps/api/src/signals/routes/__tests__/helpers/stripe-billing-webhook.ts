@@ -86,6 +86,7 @@ function mockClerkOrganization(fixture: BillingWebhookFixture): void {
     slug: `billing-${fixture.orgId.slice(-8)}`,
     name: "Billing Test Org",
     createdBy: fixture.userId,
+    maxAllowedMemberships: 3,
   });
 }
 

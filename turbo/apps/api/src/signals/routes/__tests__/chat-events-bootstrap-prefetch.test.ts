@@ -432,6 +432,11 @@ describe("chat-events-bootstrap-prefetch", () => {
     });
 
     mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_bdd_clerk");
+    context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+      id: orgId,
+      createdBy: actor.userId,
+      maxAllowedMemberships: 3,
+    });
     context.mocks.clerk.verifyWebhook.mockResolvedValueOnce({
       type: "organization.created",
       data: { id: orgId, created_by: actor.userId, created_at: now() },
