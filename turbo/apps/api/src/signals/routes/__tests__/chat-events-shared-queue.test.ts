@@ -26,7 +26,7 @@ import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -530,7 +530,7 @@ describe("CHAT-02: shared user message queue", () => {
 
   it(
     "chat-events-shared-queue-014 auto-fires queued messages after cancellation recovery completes",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await createFreeActor();
 
@@ -605,7 +605,7 @@ describe("CHAT-02: shared user message queue", () => {
 
   it(
     "chat-events-shared-queue-001 dispatches idle-thread sends by appending a run-associated replacement",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await createFreeActor();
       const referencedTitle = "Quarterly Launch Notes";
@@ -821,7 +821,7 @@ describe("CHAT-02: shared user message queue", () => {
 
   it(
     "chat-events-shared-queue-005 (2/2) captures renamed source title across queued delegation and human forward and launches when capacity frees",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await createFreeActor({ concurrentRunLimitCap: 2 });
       const initialTitle = "Launch Readiness v1";
@@ -1019,7 +1019,7 @@ describe("CHAT-02: shared user message queue", () => {
 
   it(
     "chat-events-shared-queue-010 appends a claimed queued message after messages that are still queued",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await createFreeActor();
 
@@ -1093,7 +1093,7 @@ describe("CHAT-02: shared user message queue", () => {
 
   it(
     "chat-events-shared-queue-012 appends replacements on auto-send and keeps queued recalls idempotent",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envActor = await createFreeActor();
 

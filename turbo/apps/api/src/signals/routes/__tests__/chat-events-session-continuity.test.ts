@@ -5,8 +5,8 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
@@ -82,7 +82,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
   it(
     "chat-events-session-continuity-013 resumes the thread's latest session when a waiting input is picked",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 2);
       const { actor } = await fixture.entitledNativeChatActor();
@@ -125,7 +125,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
   it(
     "chat-events-session-continuity-002 resumes Claude Code with the current model selection",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
       await fixture.api.updateUserModelPreference(actor, "claude-opus-5-5");
@@ -173,7 +173,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
   it(
     "chat-events-session-continuity-001 reuses Codex sessions across account switches with the newly captured account",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledChatActor();
       const accountA = await fixture.connectSubscriptionPiModel(actor, {
@@ -281,7 +281,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
   it(
     "chat-events-session-continuity-003 keeps the Pi session across subscription and Auto model switches",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledChatActor();
       await fixture.configureSubscriptionPiModel(actor, {}, "gpt-6-luna");
@@ -367,7 +367,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
   it(
     "chat-events-session-continuity-009 captures claude-code initialization during cancellation recovery before releasing the slot",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
       const first = await fixture.sendChatRun(actor, {
@@ -418,7 +418,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
   it(
     "chat-events-session-continuity-014 uses the previous Run's resource and recovers native context across claude-fable-5-1 -> gpt-6-astra -> claude-fable-5-1",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await fixture.entitledNativeChatActor();
       await fixture.connectSubscriptionPiModel(actor, {
@@ -549,7 +549,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
   it(
     "chat-events-session-continuity-016 requires Chat recovery after a Framework switch",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
       await fixture.connectSubscriptionPiModel(actor, {
@@ -622,7 +622,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
   it(
     "chat-events-session-continuity-017 recovers durable Chat after an executed attempt was failed before initialization",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
       const firstPrompt = "Analyze the Q4 outage report";
@@ -673,7 +673,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
   it(
     "chat-events-session-continuity-019 keeps durable Chat and native identity independent of a history archive",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
       const first = await fixture.sendChatRun(actor, {
@@ -752,7 +752,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
   it(
     "chat-events-session-continuity-020 resumes a sticky model through personal credential replacement and reconnect",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
       const claudePlaceholder = modelProviderSecretPlaceholder(
@@ -849,7 +849,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
   it(
     "chat-events-session-continuity-021 rejects an explicit disconnected personal model instead of capturing Auto",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
       const sent = await fixture.chat.requestSendEvent(

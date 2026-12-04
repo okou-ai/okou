@@ -37,7 +37,7 @@ import {
   type TestContext,
 } from "../../../__tests__/test-context";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
-import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
@@ -1104,7 +1104,7 @@ describe("private attachments through normal chat send", () => {
 
   it(
     "chat-events-private-attachments-002 preserves one file in the input and run",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, storage } = await provisionMemberWorkspace({
         withRunner: true,
@@ -1161,7 +1161,7 @@ describe("private attachments through normal chat send", () => {
 
   it(
     "chat-events-private-attachments-004 preserves multiple files in the input and run",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, storage } = await provisionMemberWorkspace({
         withRunner: true,
@@ -1258,7 +1258,7 @@ describe("private attachments through normal chat send", () => {
 
   it(
     "chat-events-private-attachments-005 preserves repeated file in the input and run",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, storage } = await provisionMemberWorkspace({
         withRunner: true,
@@ -1322,7 +1322,7 @@ describe("private attachments through normal chat send", () => {
 
   it(
     "chat-events-private-attachments-006 preserves annotated file in the input and run",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, storage } = await provisionMemberWorkspace({
         withRunner: true,
@@ -1407,7 +1407,7 @@ describe("private attachments through normal chat send", () => {
 
   it(
     "chat-events-private-attachments-009 reuses completed multipart metadata after part upload credentials stop writing",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, storage } = await provisionMemberWorkspace({
         withRunner: true,

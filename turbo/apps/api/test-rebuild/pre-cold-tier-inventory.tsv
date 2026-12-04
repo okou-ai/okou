@@ -1,44 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-002	400
-src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-004	400
-src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-005	400
-src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-006	400
-src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-009	400
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-identity-002	800
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-identity-003 (1/4)	600
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-identity-003 (2/4)	400
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-identity-003 (3/4)	600
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-identity-003 (4/4)	400
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-model-overrides-004	600
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-model-overrides-005	600
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-model-overrides-009	400
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-model-overrides-002	800
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-budget-steer-001	600
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-budget-steer-003	600
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-budget-steer-004	600
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-message-queue-002	400
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-message-queue-003	600
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	chat-events-message-queue-005	400
-src/signals/routes/__tests__/chat-events-queue-and-overrides.test.ts	pf-148	800
-src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-013	1000
-src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-002	600
-src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-001	800
-src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-003	800
-src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-009	600
-src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-014	800
-src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-016	600
-src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-017	600
-src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-019	600
-src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-020	1000
-src/signals/routes/__tests__/chat-events-session-continuity.test.ts	chat-events-session-continuity-021	400
-src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-014	600
-src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-001	400
-src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-005 (1/2)	600
-src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-005 (2/2)	800
-src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-007	600
-src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-010	600
-src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-012	600
-src/signals/routes/__tests__/chat-events-shared-queue.test.ts	chat-events-shared-queue-004	600
 src/signals/routes/__tests__/chat-events-steer.test.ts	chat-events-steer-010	600
 src/signals/routes/__tests__/chat-events-steer.test.ts	chat-events-steer-001	400
 src/signals/routes/__tests__/chat-events-steer.test.ts	chat-events-steer-005	400

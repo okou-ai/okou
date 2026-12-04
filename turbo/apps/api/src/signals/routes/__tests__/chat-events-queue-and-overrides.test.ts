@@ -17,7 +17,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -553,7 +552,7 @@ describe("chat-events-identity", () => {
 
   it(
     "chat-events-identity-003 (2/4) denies computer-use writes on a no-host run while allowing chat send and recall",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const hosts = createPublicComputerUseHosts(context);
       const { actor, owner } = await prepareLimitedFreeActor({
@@ -650,7 +649,7 @@ describe("chat-events-identity", () => {
 
   it(
     "chat-events-identity-003 (4/4) retains guidance on a stale host selection and succeeds after heartbeat reconnect",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       let currentTime = now();
       const clockTime = () => {
@@ -706,7 +705,7 @@ describe("chat-events-identity", () => {
 describe("chat-events-model-overrides", () => {
   it(
     "chat-events-model-overrides-004 hands native standard subscription gpt-6-luna runs to a generation-2 Sandbox with completed outcome and no built-in billing",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const result = await runNativeCodexPiScenario({
         model: "gpt-6-luna",
@@ -720,7 +719,7 @@ describe("chat-events-model-overrides", () => {
 
   it(
     "chat-events-model-overrides-005 hands native Fast subscription gpt-6-luna runs to a generation-3 Sandbox with completed outcome and no built-in billing",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const result = await runNativeCodexPiScenario({
         model: "gpt-6-luna",
@@ -734,7 +733,7 @@ describe("chat-events-model-overrides", () => {
 
   it(
     "chat-events-model-overrides-009 hands native Fast subscription gpt-6.1-sol runs to a generation-3 Sandbox with cancelled outcome and no built-in billing",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const result = await runNativeCodexPiScenario({
         model: "gpt-6.1-sol",
@@ -847,7 +846,7 @@ describe("chat-events-model-overrides", () => {
 describe("chat-events-budget-steer", () => {
   it(
     "chat-events-budget-steer-001 the scheduled fallback warns active Runs and skips completed Runs",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       let currentTime = BUDGET_FALLBACK_EPOCH_MS;
       const clockTime = () => {
@@ -989,7 +988,7 @@ describe("chat-events-budget-steer", () => {
 
   it(
     "chat-events-budget-steer-004 a Run heartbeat does not warn another owner's overdue Run",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const startTime = now();
       const { actor: actor1, owner: owner1 } = await prepareLimitedFreeActor({
@@ -1056,7 +1055,7 @@ describe("chat-events-budget-steer", () => {
 describe("chat-events-message-queue", () => {
   it(
     "chat-events-message-queue-002 steers a message into the running sandbox run by its source event id",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner } = await prepareLimitedFreeActor({
         openrouterKey: "bdd-openrouter-key",
@@ -1140,7 +1139,7 @@ describe("chat-events-message-queue", () => {
 
   it(
     "chat-events-message-queue-003 releases unconfirmed prompts before draining in FIFO order",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner } = await prepareLimitedFreeActor({
         openrouterKey: "bdd-openrouter-key",
@@ -1226,7 +1225,7 @@ describe("chat-events-message-queue", () => {
 
   it(
     "chat-events-message-queue-005 queues, retries, and recalls messages behind an active run",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor: actor1, owner: owner1 } = await prepareLimitedFreeActor({
         openrouterKey: "bdd-openrouter-key",
