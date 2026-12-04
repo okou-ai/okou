@@ -237,10 +237,14 @@ In Image Generation put the switch above the model row. Off retains
 confirmed model with that row disabled. When unset and confirmed,
 the directory's default is GPT Image 2. Use the shared
 public catalog's order, names, and relative prices ($, $$, $$$).
-Keep a saved discontinued model at end as selected until replacement
-confirms. Actual credits are server-determined. Image model choice
-updates immediately, saves separately from text model and advanced
-settings, and restores confirmed value with Snackbar on error.
+Keep a saved model that remains supported in the server catalog but is
+omitted from the public list at the end as selected, keeping it in the
+list until a replacement confirms. When a saved model is retired and
+treated as unset by the server, use GPT Image 2 once confirmed and do
+not keep the retired model in the list. Actual credits are
+server-determined. Image model choice updates immediately, saves
+separately from text model and advanced settings, and restores
+confirmed value with Snackbar on error.
 
 ## Email updates
 
@@ -274,6 +278,12 @@ and direct the user to verify the account email.
 - Confirm a catalog with only Auto. Open the picker from a saved specific
   model and select Auto. Keep the picker open after confirmation. Dismiss
   it and verify that the entry is hidden.
+- Open the image model picker with a saved model that remains supported
+  in the server catalog but is omitted from the public list, and verify
+  it appears at the end as selected and stays in the list until a
+  replacement confirms. With a retired model, including one briefly
+  restored from local cache, verify it never appears in the list and
+  resolves to GPT Image 2 once the server confirms it as unset.
 - Check valid zero, missing data, and one or two quota windows,
   unauthorized workspace balance, and a timezone with a fractional
   offset. Verify mail and tool failures in their original slots.
