@@ -40,14 +40,18 @@ export function publicPlanLifecycle(
       clerkOrg,
     );
     context.mocks.clerk.organizations.updateOrganization.mockImplementation(
-      (
-        organizationId: string,
-        params: { readonly maxAllowedMemberships?: number },
-      ) => {
+      (organizationId: unknown, params: unknown) => {
+        const limit =
+          typeof params === "object" &&
+          params !== null &&
+          "maxAllowedMemberships" in params &&
+          typeof params.maxAllowedMemberships === "number"
+            ? params.maxAllowedMemberships
+            : 0;
         return Promise.resolve({
           ...clerkOrg,
-          id: organizationId,
-          maxAllowedMemberships: params.maxAllowedMemberships ?? 0,
+          id: typeof organizationId === "string" ? organizationId : clerkOrg.id,
+          maxAllowedMemberships: limit,
         });
       },
     );
