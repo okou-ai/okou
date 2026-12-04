@@ -200,7 +200,12 @@ internal fun ArtifactCatalogList(
             .testTag("artifact_catalog"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ArtifactToolbar(R.string.artifact_title, R.string.artifact_return_workspace, onClose)
+        ArtifactToolbar(
+            R.string.artifact_title,
+            R.string.artifact_return_workspace,
+            onClose,
+            showDivider = false,
+        )
         WorkspaceToolDirectoryControls(Modifier.widthIn(max = 730.dp)) {
             WorkspaceSearchInput(
                 state = input,
@@ -272,7 +277,7 @@ internal fun ArtifactCatalogList(
                             WorkspaceSearchGroupHeading(
                                 stringResource(day.label),
                                 Modifier.padding(start = rowStartPadding),
-                                topPadding = if (index == 0) 0.dp else 8.dp,
+                                topPadding = if (index == 0) 8.dp else 12.dp,
                             )
                         }
                     }
@@ -399,6 +404,7 @@ internal fun ArtifactToolbar(
     onBack: () -> Unit,
     horizontalPadding: Dp = 12.dp,
     backFocus: FocusRequester? = null,
+    showDivider: Boolean = true,
 ) {
     val backModifier = backFocus?.let { Modifier.focusRequester(it) } ?: Modifier
     val minimum = with(LocalDensity.current) { maxOf(64.dp, 28.sp.toDp() + 16.dp) }
@@ -423,7 +429,9 @@ internal fun ArtifactToolbar(
             overflow = TextOverflow.Ellipsis,
         )
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    if (showDivider) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
 }
 
 @Composable
@@ -488,9 +496,7 @@ internal fun ArtifactRowPlaceholder(
     if (pageFailed) {
         // Reserve the same space after a failed page so the lower scroll bound stays stable.
         Box(bounds) {
-            ArtifactPageFailureNotice(
-                Modifier.padding(horizontal = if (chatResources) 0.dp else 16.dp),
-            )
+            ArtifactPageFailureNotice(Modifier.padding(horizontal = 16.dp))
         }
         return
     }

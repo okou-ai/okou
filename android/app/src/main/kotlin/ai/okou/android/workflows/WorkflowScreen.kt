@@ -435,12 +435,15 @@ private fun WorkflowToolbar(
     onBack: () -> Unit,
     backEnabled: Boolean,
     backFocus: FocusRequester? = null,
+    showDivider: Boolean = true,
     action: (@Composable () -> Unit)? = null,
 ) {
     val backModifier = if (backFocus == null) Modifier else Modifier.focusRequester(backFocus)
     Column {
         Layout(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(start = 12.dp, end = if (action == null) 12.dp else 4.dp),
             content = {
                 IconButton(
                     onClick = onBack,
@@ -490,7 +493,7 @@ private fun WorkflowToolbar(
                 )
             }
         }
-        HorizontalDivider()
+        if (showDivider) HorizontalDivider()
     }
 }
 
@@ -600,6 +603,7 @@ private fun WorkflowDirectory(
             onBack,
             backEnabled = inputEnabled && !state.writing,
             backFocus = backFocus,
+            showDivider = false,
         ) {
             val enabled =
                 canCreate &&

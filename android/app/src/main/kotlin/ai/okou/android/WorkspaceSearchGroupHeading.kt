@@ -16,11 +16,12 @@ import androidx.compose.ui.unit.sp
 internal fun WorkspaceSearchGroupHeading(
     label: String,
     modifier: Modifier = Modifier,
-    topPadding: Dp = 10.dp,
+    topPadding: Dp = 12.dp,
+    bottomPadding: Dp = 0.dp,
 ) {
     Text(
         label,
-        modifier.padding(top = topPadding, bottom = 4.dp).semantics { heading() },
+        modifier.padding(top = topPadding, bottom = bottomPadding).semantics { heading() },
         style = workspaceSearchSecondaryStyle().copy(fontWeight = FontWeight.SemiBold),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

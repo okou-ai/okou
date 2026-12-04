@@ -23,6 +23,7 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -93,7 +94,11 @@ class SearchInputTest {
         compose.waitUntilExactlyOneExists(hasText("Browse turns"), 5_000)
         compose.onNodeWithText("Only searches loaded messages").assertIsDisplayed()
         compose.onNodeWithText("Attachment").assertIsDisplayed()
-        compose.onNodeWithText("Review the draft").assertIsDisplayed()
+        val turn =
+            compose.onNodeWithText("Review the draft", useUnmergedTree = true).assertIsDisplayed()
+        val heading = compose.onNodeWithText("Browse turns").getUnclippedBoundsInRoot()
+        assertEquals(16.dp, heading.left)
+        assertEquals(heading.left, turn.getUnclippedBoundsInRoot().left)
 
         val query = compose.onNodeWithTag("conversation_find_query")
         query.performTextReplacement("draft Launch")

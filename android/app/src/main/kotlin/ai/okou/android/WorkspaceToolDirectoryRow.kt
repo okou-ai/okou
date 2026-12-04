@@ -29,6 +29,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 
@@ -38,11 +39,12 @@ private val trailingSize = 18.dp
 @Composable
 internal fun WorkspaceToolDirectoryControls(
     modifier: Modifier = Modifier,
+    endPadding: Dp = 16.dp,
     content: @Composable () -> Unit,
 ) {
     Column(
-        modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp, end = endPadding),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         content()
     }

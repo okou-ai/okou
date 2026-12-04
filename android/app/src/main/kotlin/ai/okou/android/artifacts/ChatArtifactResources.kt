@@ -360,15 +360,16 @@ internal fun ChatArtifactResources(
             LazyColumn(
                 state = position,
                 modifier =
-                    Modifier.widthIn(max = 768.dp)
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp)
-                        .testTag("chat_resources_list"),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                    Modifier.widthIn(max = 768.dp).fillMaxSize().testTag("chat_resources_list"),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
             ) {
                 if (allResourcesEmpty) {
                     item(key = "chat_resources_empty") {
-                        ContentEmpty(R.string.chat_resources_empty, viewport)
+                        ContentEmpty(
+                            R.string.chat_resources_empty,
+                            viewport,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
                     }
                     return@LazyColumn
                 }
@@ -383,7 +384,7 @@ internal fun ChatArtifactResources(
                     item(key = "resource-read-failure") {
                         ArtifactReadNotice(
                             failure.label(chatResources = true),
-                            Modifier.padding(bottom = 12.dp),
+                            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                         )
                     }
                 }
@@ -391,7 +392,7 @@ internal fun ChatArtifactResources(
                     item {
                         ArtifactReadNotice(
                             R.string.artifact_empty,
-                            Modifier.padding(vertical = 12.dp),
+                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         )
                     }
                 }
@@ -444,7 +445,7 @@ internal fun ChatArtifactResources(
                 }
                 if (external != null && externalTitle != null) {
                     item(key = "origin-heading") {
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(12.dp))
                         ResourceHeading(R.string.chat_resources_origin)
                     }
                     item(key = "origin-external") {
@@ -464,7 +465,7 @@ internal fun ChatArtifactResources(
                     workflowRows.isNotEmpty() || showWorkflowSkeleton || workflows?.failed == true
                 ) {
                     item(key = "workflows-heading") {
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(12.dp))
                         ResourceHeading(R.string.chat_resources_workflows)
                     }
                     items(workflowRows, key = { "workflow:${it.id}" }) { workflow ->
@@ -486,7 +487,7 @@ internal fun ChatArtifactResources(
                         item(key = "workflows-read-failure") {
                             ArtifactReadNotice(
                                 R.string.chat_resources_workflows_load_failed,
-                                Modifier.padding(bottom = 12.dp),
+                                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                             )
                         }
                 }
@@ -497,7 +498,7 @@ internal fun ChatArtifactResources(
                         showRelatedSkeleton
                 ) {
                     item(key = "related-heading") {
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(12.dp))
                         ResourceHeading(R.string.chat_resources_related)
                     }
                     if (forwarded != null) {
@@ -541,7 +542,7 @@ internal fun ChatArtifactResources(
                         item(key = "related-read-failure") {
                             ArtifactReadNotice(
                                 relatedError,
-                                Modifier.padding(bottom = 12.dp),
+                                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                             )
                         }
                 }
@@ -570,7 +571,6 @@ private fun ResourceHeading(@androidx.annotation.StringRes label: Int) {
                     ListItemDefaults.ContentPadding.calculateStartPadding(
                         LocalLayoutDirection.current,
                     ),
-                bottom = 4.dp,
             )
             .semantics { heading() },
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 20.sp),

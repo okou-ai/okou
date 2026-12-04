@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -53,6 +54,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +73,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -293,7 +294,7 @@ internal fun ConnectorsPage(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConnectorTopBar(title: String, back: () -> Unit) {
+private fun ConnectorTopBar(title: String, back: () -> Unit, showDivider: Boolean = true) {
     val typography =
         MaterialTheme.typography.titleLarge.copy(
             fontSize = 20.sp,
@@ -317,7 +318,9 @@ private fun ConnectorTopBar(title: String, back: () -> Unit) {
                 containerColor = MaterialTheme.colorScheme.background,
             ),
     )
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    if (showDivider) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
 }
 
 @Composable
@@ -457,9 +460,15 @@ private fun ConnectorDirectory(
                 restoreRow != null && entries?.any { "connector-${it.slug}" == restoreRow } == true,
         ),
     ) {
-        ConnectorTopBar(stringResource(R.string.connector_title), onBack)
-        Column(Modifier.fillMaxSize()) directoryContent@{
-            WorkspaceToolDirectoryControls {
+        ConnectorTopBar(stringResource(R.string.connector_title), onBack, showDivider = false)
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) directoryContent@{
+            WorkspaceToolDirectoryControls(
+                Modifier.widthIn(max = 730.dp),
+                endPadding = 12.dp,
+            ) {
                 WorkspaceSearchInput(
                     value = route.query,
                     onValueChange = editQuery,
@@ -467,6 +476,7 @@ private fun ConnectorDirectory(
                     onClear = clearQuery,
                     modifier =
                         Modifier.fillMaxWidth()
+                            .padding(end = 4.dp)
                             .focusRequester(searchFocus)
                             .testTag("connector-search"),
                     clearLabel = stringResource(R.string.connector_clear),
@@ -493,11 +503,14 @@ private fun ConnectorDirectory(
                 ConnectorReadFailureContent(
                     failure,
                     R.string.connector_load_failed,
-                    viewport.padding(horizontal = 16.dp).testTag("connector-directory"),
+                    viewport
+                        .widthIn(max = 730.dp)
+                        .padding(horizontal = 16.dp)
+                        .testTag("connector-directory"),
                 )
                 return@directoryContent
             }
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            BoxWithConstraints(Modifier.widthIn(max = 730.dp).weight(1f).fillMaxWidth()) {
                 val bodyHeight = (maxHeight - 16.dp).coerceAtLeast(0.dp)
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().testTag("connector-directory"),
@@ -508,7 +521,7 @@ private fun ConnectorDirectory(
                         item {
                             when {
                                 entries == null && startupRecovery != null ->
-                                    Box(Modifier.padding(horizontal = 32.dp)) { startupRecovery() }
+                                    Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
                                 entries == null ->
                                     if (showSkeleton) ConnectorDirectorySkeleton(recommended)
                                 query.isNotEmpty() ->
@@ -547,7 +560,7 @@ private fun ConnectorDirectory(
                                 WorkspaceSearchGroupHeading(
                                     stringResource(R.string.connector_recommended),
                                     Modifier.padding(horizontal = 16.dp),
-                                    topPadding = 0.dp,
+                                    topPadding = 8.dp,
                                 )
                             }
                         }
@@ -622,30 +635,36 @@ private fun ConnectorCategoryFilter(
     val categoryFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val colors = MaterialTheme.colorScheme
-    val categoryShape = RoundedCornerShape(12.dp)
     val categoryLabel =
         category?.let { connectorCategory(it) } ?: stringResource(R.string.connector_any_category)
 
     Box {
-        IconButton(
-            onClick = {
-                keyboard?.hide()
-                menu = true
-            },
-            modifier =
-                Modifier.size(48.dp)
-                    .focusRequester(categoryFocus)
-                    .updateFocusOutline(categoryShape, colors.onSurface)
-                    .clip(categoryShape)
-                    .background(
-                        if (category == null) colors.background else colors.secondaryContainer,
-                    )
-                    .semantics { stateDescription = categoryLabel },
+        WithButtonFocusOutline(
+            if (category == null) colors.onSurface else colors.onSecondaryContainer,
         ) {
-            Icon(
-                painterResource(R.drawable.ic_filter_list),
-                stringResource(R.string.connector_category_filter),
-            )
+            IconButton(
+                onClick = {
+                    keyboard?.hide()
+                    menu = true
+                },
+                colors =
+                    IconButtonDefaults.iconButtonColors(
+                        containerColor =
+                            if (category == null) Color.Transparent else colors.secondaryContainer,
+                        contentColor =
+                            if (category == null) colors.onSurfaceVariant
+                            else colors.onSecondaryContainer,
+                    ),
+                modifier =
+                    Modifier.focusRequester(categoryFocus).semantics {
+                        stateDescription = categoryLabel
+                    },
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_filter_list),
+                    stringResource(R.string.connector_category_filter),
+                )
+            }
         }
         if (menu) {
             val entries = categories.map { it to connectorCategory(it) }.sortedBy { it.second }
@@ -805,7 +824,7 @@ internal fun ConnectorDirectorySkeleton(
             WorkspaceSearchGroupHeading(
                 stringResource(R.string.connector_recommended),
                 Modifier.padding(horizontal = 16.dp),
-                topPadding = 0.dp,
+                topPadding = 8.dp,
             )
         repeat(3) {
             WorkspaceToolDirectoryRowSkeleton(

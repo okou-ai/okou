@@ -288,10 +288,12 @@ chat. On failed or unknown result restore the row and show
 Open and focus the shared search input. Search the current workspace,
 including chats inside Projects and archived chats. Use a full page on
 phone or the start pane alongside the current chat or draft on wide.
-Use the ordered types `All`, `Chats`, `Messages`, `Workflows`, `Artifacts`.
-Leave 8dp from search to the filter strip and 8dp from the strip to results.
-Align result titles, loading placeholders, and group headings with the start
-of the filter strip. Start the first heading at the results edge.
+Use the ordered types `All`, `Chats`, `Messages`, `Workflows`, `Artifacts` in
+the shared `FilterChip` strip immediately below the 64dp search toolbar, and
+start the results container immediately below the strip's 48dp touch bounds.
+Align result titles, loading placeholders, and group headings with the start of
+the filter strip. Use 8dp top padding on the first group heading and 12dp on
+subsequent groups.
 Before a query, All and Chats
 show up to eight recent opens in descending open time, scoped to account
 and workspace and still authorized and unarchived. Otherwise use recent

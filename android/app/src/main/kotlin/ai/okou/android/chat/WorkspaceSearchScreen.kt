@@ -260,7 +260,7 @@ private fun SearchTypes(
         selectedType,
         Role.Tab,
         label = { stringResource(it.label) },
-        modifier = modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        modifier = modifier.padding(horizontal = 16.dp),
         optionModifier = {
             Modifier.focusRequester(typeFocus.getValue(it)).testTag("search_type_${it.name}")
         },
@@ -918,8 +918,8 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
         Modifier.fillMaxWidth()
             .padding(
                 start = 16.dp,
-                end = 16.dp,
-                top = if (group.separated) 16.dp else 0.dp,
+                end = 4.dp,
+                top = if (group.separated) 12.dp else 8.dp,
             ),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -927,7 +927,7 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
         WorkspaceSearchGroupHeading(
             label,
             Modifier.weight(1f),
-            topPadding = if (group.separated) 10.dp else 0.dp,
+            topPadding = 0.dp,
         )
         if (group.more) {
             TextButton(

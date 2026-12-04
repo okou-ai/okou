@@ -9,12 +9,15 @@ windows. Preserve query, tab, selection and scroll when returning.
 Use the [shared tool directory](../shared/components.md#tool-directory-and-actions)
 and [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
 
-Place the full-width search field first. Below it, use the shared catalog
-filter strip with `Discover` and `Connected` in that order. Put the category
-filter at the trailing edge of the strip, with an 8dp gap. Use a Material 3
-`IconButton` with a 24dp icon in a 48 × 48dp target and the shared anchored
-menu. Keep query and service category when switching scope. At large text
-sizes, scroll the scope options independently of the category button.
+Place the full-width search field first, within the shared 730dp directory
+width cap. Below it, use the shared `FilterChip` strip with `Discover` and
+`Connected` in that order. Put the category filter at the trailing edge of the
+strip, with an 8dp gap and a 12dp end inset so its 40dp state circle aligns
+with the search field's 16dp end inset. Use a Material 3 `IconButton` with a
+24dp icon in a 48 × 48dp target, `SecondaryContainer` / `OnSecondaryContainer`
+when a category is active, and the shared anchored menu. Keep query and service
+category when switching scope. At large text sizes, scroll the scope options
+independently of the category button.
 
 - Discover starts with Web's cross-category curated `Recommended` order,
   filtering to workspace-available services. Use the 13/20sp supporting
