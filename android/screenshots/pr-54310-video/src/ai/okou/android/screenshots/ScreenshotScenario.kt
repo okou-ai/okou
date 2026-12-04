@@ -17,6 +17,10 @@ import ai.okou.android.testAuthenticationState
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.widget.VideoView
+import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.takeScreenshot
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -27,8 +31,15 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import java.security.KeyStore
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,7 +60,23 @@ class ScreenshotScenario {
                     "Here is the release walkthrough.\n\n![Release walkthrough](/artifacts/video00001)",
                 earlier = false,
             )
-            launch()
+            val originalRequested = AtomicBoolean()
+            val movie =
+                instrumentation.context.assets.open("pr54310-walkthrough.mp4").use {
+                    it.readBytes()
+                }
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/inline-original/${clip.readyReference}") {
+                    check(
+                        request.getHeader("Authorization") == null &&
+                            request.getHeader("Cookie") == null,
+                    )
+                    originalRequested.set(true)
+                    movieResponse(request, movie)
+                } else previous(request)
+            }
+            val activity = launch()
             text("Personal chat").click()
             await(By.pkg(app.packageName).textContains("Here is the release walkthrough."))
             waitForPoster()
@@ -57,8 +84,32 @@ class ScreenshotScenario {
                 clip.references.contains(clip.readyReference) &&
                     clip.thumbnails.contains(clip.readyReference),
             )
-            check(clip.originals.isEmpty())
+            check(!originalRequested.get())
             capture("01-chat-video-poster")
+
+            // MediaHTTPConnection uses the platform HTTPS client. Use the live fixture's trust
+            // manager for this test client and restore the previous socket factory afterward.
+            val oldFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
+            try {
+                val fixtureTrust =
+                    TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+                        .apply {
+                            init(null as KeyStore?)
+                        }
+                        .trustManagers
+                HttpsURLConnection.setDefaultSSLSocketFactory(
+                    SSLContext.getInstance("TLS")
+                        .apply { init(null, fixtureTrust, null) }
+                        .socketFactory,
+                )
+                val label = await(By.pkg(app.packageName).desc("Release walkthrough"))
+                checkNotNull(label.parent).also { check(it.isClickable) }.click()
+                awaitPlayback(activity)
+                check(originalRequested.get()) { "The player never requested the MP4" }
+                capture("04-native-playback")
+            } finally {
+                HttpsURLConnection.setDefaultSSLSocketFactory(oldFactory)
+            }
         }
     }
 
@@ -141,7 +192,10 @@ class ScreenshotScenario {
         }
     }
 
-    private fun withFixture(name: String, scenario: (ChatListApiFixture, () -> Unit) -> Unit) {
+    private fun withFixture(
+        name: String,
+        scenario: (ChatListApiFixture, () -> ActivityScenario<MainActivity>) -> Unit,
+    ) {
         val auth = app.authentication as TestAuthentication
         val oldAuth = auth.state.value
         val oldService = app.chatService
@@ -160,6 +214,7 @@ class ScreenshotScenario {
                 }
                 activity = ActivityScenario.launch(MainActivity::class.java)
                 device.awaitChatList(app)
+                checkNotNull(activity)
             }
         } catch (failure: Throwable) {
             runCatching { ScreenshotCapture.capture("failure-$name.png") }
@@ -184,6 +239,62 @@ class ScreenshotScenario {
     }
 
     private fun text(label: String) = await(By.pkg(app.packageName).text(label))
+
+    private fun movieResponse(request: RecordedRequest, bytes: ByteArray): MockResponse {
+        val response =
+            MockResponse()
+                .setHeader("Content-Type", "video/mp4")
+                .setHeader("Accept-Ranges", "bytes")
+        val range = request.getHeader("Range") ?: return response.setBody(Buffer().write(bytes))
+        val match = checkNotNull(Regex("bytes=(\\d+)-(\\d*)").matchEntire(range)) { range }
+        val first = match.groupValues[1].toInt()
+        if (first > bytes.lastIndex)
+            return response.setResponseCode(416).setHeader("Content-Range", "bytes */${bytes.size}")
+        val last =
+            match.groupValues[2].toIntOrNull()?.coerceAtMost(bytes.lastIndex) ?: bytes.lastIndex
+        return response
+            .setResponseCode(206)
+            .setHeader("Content-Range", "bytes $first-$last/${bytes.size}")
+            .setBody(Buffer().write(bytes, first, last - first + 1))
+    }
+
+    private fun View.video(): VideoView? =
+        when (this) {
+            is VideoView -> this
+            is ViewGroup -> children.firstNotNullOfOrNull { it.video() }
+            else -> null
+        }
+
+    private fun awaitPlayback(scenario: ActivityScenario<MainActivity>) {
+        var lastPosition = -1
+        var firstPosition: Int? = null
+        check(
+            device.wait(
+                object : Condition<UiDevice, Boolean> {
+                    override fun apply(device: UiDevice): Boolean {
+                        var advanced = false
+                        scenario.onActivity { activity ->
+                            val player = activity.window.decorView.video()
+                            if (player?.isPlaying == true && player.duration in 9900..10100) {
+                                lastPosition = player.currentPosition
+                                val first = firstPosition
+                                if (first == null) firstPosition = lastPosition
+                                else advanced = lastPosition - first >= 500
+                            }
+                        }
+                        return advanced
+                    }
+                },
+                15_000,
+            ),
+        ) {
+            "Native playback did not advance: first=$firstPosition last=$lastPosition"
+        }
+        Log.i(
+            "VideoAcceptance",
+            "Native playback advanced from $firstPosition ms to $lastPosition ms",
+        )
+    }
 
     private fun capture(name: String) {
         ScreenshotCapture.capture("$name.png")
