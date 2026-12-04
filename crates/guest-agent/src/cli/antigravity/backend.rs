@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use guest_contracts::diagnostics::{CliObservedExitDiagnostic, FailureDetailSource};
 use guest_telemetry::{log_info, log_warn};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::active_input::{ActiveInputFrame, ActiveInputWriter};
 use crate::cli::event_delivery::{EventDeliveryRuntime, EventDeliverySender};
@@ -191,7 +191,7 @@ async fn run_antigravity_acp(
     let mut in_flight_prompts: HashSet<i64> = HashSet::new();
 
     let run = async {
-        // 1. Handshake: initialize -> session/new -> session/set_mode -> session/set_config_option
+        // 1. Initialize and configure the session before accepting prompts.
         let init_res = race_with_heartbeat(
             client.request_value(
                 "initialize",
@@ -211,24 +211,17 @@ async fn run_antigravity_acp(
             return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
         }
 
-        let (session_response, resumed) = match start_or_resume_session(
-            &mut client,
-            &launch,
-            runtime,
+        let session_id = match race_with_heartbeat(
+            start_or_resume_session(&mut client, runtime),
             heartbeat_monitor,
         )
         .await?
         {
-            Ok(outcome) => outcome,
+            Ok(id) => id,
             Err(error) => {
                 return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
             }
         };
-
-        let session_id = session_id_from_response(
-            &session_response,
-            resumed.then_some(runtime.resume_session_id.as_ref()),
-        )?;
         active_session_id = Some(session_id.clone());
         sink.ingest(projector.begin_session(session_id.clone()))
             .await?;
@@ -426,14 +419,14 @@ async fn run_antigravity_acp(
         .retire_child(
             &mut client,
             cancelled_cleanly,
-            AntigravityAcpClient::shutdown,
+            async |client| client.shutdown(active_session_id.as_deref()).await,
             AntigravityAcpClient::terminate,
             masker,
             "Antigravity ACP shutdown failed after cancel; terminating",
         )
         .await;
 
-    // Keep the temporary hooks directory alive until the child has exited.
+    // Keep the agent definition and hooks available until the child has exited.
     drop(launch);
 
     let active_input_result = run_outcome
@@ -645,32 +638,21 @@ fn build_acp_config(
 
 async fn start_or_resume_session(
     client: &mut AntigravityAcpClient,
-    launch: &Launch,
     runtime: &CliRuntimeConfig<'_>,
-    heartbeat_monitor: &mut HeartbeatMonitor,
-) -> Result<Result<(Value, bool), AntigravityAcpError>, NativeRunError> {
+) -> Result<String, AntigravityAcpError> {
     let resume_session_id = runtime.resume_session_id.as_ref();
     if resume_session_id.is_empty() {
-        return Ok(race_with_heartbeat(
-            client.request_value("session/new", build_session_new_params()),
-            heartbeat_monitor,
-        )
-        .await?
-        .map(|value| (value, false)));
+        return new_session(client, &runtime.append_system_prompt).await;
     }
-    let resumed = race_with_heartbeat(
-        client.request_value(
-            "session/resume",
-            build_session_resume_params(resume_session_id),
-        ),
-        heartbeat_monitor,
-    )
-    .await?;
-    match resumed {
-        Ok(value) => Ok(Ok((value, true))),
-        Err(AntigravityAcpError::Rpc { method, error })
+    // agy can restart an old executor with its previous Run's append. Attach it
+    // before closing it; closing an unattached ID leaves that executor running.
+    match resume_session(client, resume_session_id, "").await {
+        Ok(_) => {
+            client.close_session(resume_session_id).await?;
+            resume_session(client, resume_session_id, &runtime.append_system_prompt).await
+        }
+        Err(AntigravityAcpError::Rpc { error, .. })
             if has_non_empty_recovery_prompt(runtime.native_continuation)
-                && method == "session/resume"
                 && is_missing_or_unreadable_session_error(&error) =>
         {
             log_warn!(
@@ -679,40 +661,68 @@ async fn start_or_resume_session(
             );
             let mut fresh = runtime.clone();
             fresh.enable_native_recovery();
-            launch
-                .sync_system_prompt_rules(fresh.append_system_prompt.as_ref())
-                .map_err(NativeRunError::Execution)?;
-            Ok(race_with_heartbeat(
-                client.request_value("session/new", build_session_new_params()),
-                heartbeat_monitor,
-            )
-            .await?
-            .map(|value| (value, false)))
+            new_session(client, &fresh.append_system_prompt).await
         }
-        Err(error) => Ok(Err(error)),
+        Err(error) => Err(error),
     }
+}
+
+async fn new_session(
+    client: &mut AntigravityAcpClient,
+    append_system_prompt: &str,
+) -> Result<String, AntigravityAcpError> {
+    // agy persists an append supplied at creation. Resume the new ID to apply
+    // the Run's prompt in memory before the first turn.
+    let response = client
+        .request_value("session/new", session_params().into())
+        .await?;
+    let id = session_id_from_response(&response, None)?;
+    if append_system_prompt.is_empty() {
+        return Ok(id);
+    }
+    resume_session(client, &id, append_system_prompt).await
+}
+
+async fn resume_session(
+    client: &mut AntigravityAcpClient,
+    session_id: &str,
+    append_system_prompt: &str,
+) -> Result<String, AntigravityAcpError> {
+    let mut params = session_params();
+    params.insert("sessionId".into(), json!(session_id));
+    if !append_system_prompt.is_empty() {
+        params.insert(
+            "_meta".into(),
+            json!({ "antigravity": { "systemPrompt": { "append": append_system_prompt } } }),
+        );
+    }
+    let response = client
+        .request_value("session/resume", params.into())
+        .await?;
+    session_id_from_response(&response, Some(session_id))
+}
+
+fn session_params() -> Map<String, Value> {
+    Map::from_iter([
+        ("cwd".into(), json!(paths::CANONICAL_WORKING_DIR)),
+        ("mcpServers".into(), json!([])),
+    ])
 }
 
 pub(super) fn session_id_from_response(
     response: &Value,
     resumed_session_id: Option<&str>,
-) -> Result<String, AgentError> {
+) -> Result<String, AntigravityAcpError> {
     let raw_id = match response.get("sessionId") {
-        Some(value) => value
-            .as_str()
-            .ok_or_else(|| AgentError::Execution("Invalid Antigravity session ID".into()))?,
-        None => resumed_session_id
-            .ok_or_else(|| AgentError::Execution("Invalid Antigravity session ID".into()))?,
-    };
-    if uuid::Uuid::try_parse(raw_id).is_err() {
-        return Err(AgentError::Execution(
-            "Invalid Antigravity session ID".into(),
-        ));
+        Some(value) => value.as_str(),
+        None => resumed_session_id,
     }
+    .filter(|id| uuid::Uuid::try_parse(id).is_ok())
+    .ok_or_else(|| AntigravityAcpError::Protocol("Invalid Antigravity session ID".into()))?;
     if let Some(expected) = resumed_session_id
         && raw_id != expected
     {
-        return Err(AgentError::Execution(
+        return Err(AntigravityAcpError::Protocol(
             "Antigravity session/resume returned a different session ID".into(),
         ));
     }
@@ -730,21 +740,6 @@ pub(super) fn has_non_empty_recovery_prompt(
 fn is_missing_or_unreadable_session_error(error: &JsonRpcError) -> bool {
     (error.code == -32603 && error.message.starts_with("Failed to read session "))
         || (error.code == -32002 && error.message.starts_with("Session not found"))
-}
-
-fn build_session_new_params() -> Value {
-    json!({
-        "cwd": paths::CANONICAL_WORKING_DIR,
-        "mcpServers": [],
-    })
-}
-
-fn build_session_resume_params(session_id: &str) -> Value {
-    json!({
-        "sessionId": session_id,
-        "cwd": paths::CANONICAL_WORKING_DIR,
-        "mcpServers": [],
-    })
 }
 
 fn prompt_params(session_id: &str, text: &str) -> Value {

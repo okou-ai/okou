@@ -54,9 +54,6 @@ You are Okou, the user's personal AI assistant in this workspace.
 - Never use `file://` links to sandbox-local paths in user replies — users cannot open sandbox files. Deliver files via `okou web upload-file` or `okou host` instead.
 - Do not write user deliverables into `~/.gemini/antigravity-cli/brain/` as Antigravity local artifacts, do not tell the user to run `/artifact`, and do not embed local filesystem image paths in replies. Follow Okou's artifact and file-delivery tools (`okou web upload-file`, `okou host`, `okou artifact`).
 ";
-/// Antigravity truncates single rule files above 24,000 bytes; keep a 4 KB margin.
-const MAX_RULE_FILE_BYTES: usize = 20_000;
-const RULE_FRONTMATTER_RESERVE_BYTES: usize = 256;
 const EXCLUDED_BUILTIN_SKILLS: &[&str] = &[
     "agy-customizations",
     "antigravity_guide",
@@ -77,7 +74,7 @@ pub(super) struct ModelSpec {
 pub(super) struct Launch {
     pub(super) argv: Vec<String>,
     pub(super) model: ModelSpec,
-    // Fixed per-sandbox directory holding `.agents/{hooks.json,skills.json,rules/}`.
+    // Fixed per-sandbox directory holding the agent definition, hooks and skills manifest.
     runtime_dir: PathBuf,
 }
 
@@ -110,7 +107,6 @@ impl Launch {
         write_custom_agent(&agents_dir)?;
         write_tool_policy(&agents_dir, &runtime.disallowed_tools)?;
         write_skills_manifest(&agents_dir)?;
-        write_system_prompt_rules(&agents_dir, runtime.append_system_prompt.as_ref())?;
 
         // `agy acp` reads settings from `~/.gemini/antigravity-cli/settings.json`
         // rather than a `--settings` CLI flag.
@@ -144,10 +140,6 @@ impl Launch {
             model,
             runtime_dir,
         })
-    }
-
-    pub(super) fn sync_system_prompt_rules(&self, prompt: &str) -> Result<(), AgentError> {
-        write_system_prompt_rules(&self.runtime_dir.join(".agents"), prompt)
     }
 }
 
@@ -299,142 +291,6 @@ fn write_skills_manifest(agents_dir: &Path) -> Result<(), AgentError> {
         serde_json::to_vec(&manifest)?,
     )?;
     Ok(())
-}
-
-fn write_system_prompt_rules(agents_dir: &Path, prompt: &str) -> Result<(), AgentError> {
-    let rules_dir = agents_dir.join("rules");
-    ensure_private_real_dir(&rules_dir, "rules")?;
-    for entry in fs::read_dir(&rules_dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        if name.starts_with("okou-") && name.ends_with(".md") {
-            let path = entry.path();
-            if fs::symlink_metadata(&path)?.file_type().is_file() {
-                fs::remove_file(path)?;
-            }
-        }
-    }
-
-    if prompt.trim().is_empty() {
-        return Ok(());
-    }
-
-    // Escape `@[` so literal text cannot trigger Antigravity's `@[label](path)` rule include.
-    let sanitized = prompt.replace("@[", "@\\[");
-    let max_body_bytes = MAX_RULE_FILE_BYTES - RULE_FRONTMATTER_RESERVE_BYTES;
-    let chunks = split_system_prompt_chunks(&sanitized, max_body_bytes);
-    let total = chunks.len();
-    let width = total.to_string().len().max(2);
-    for (idx, chunk) in chunks.iter().enumerate() {
-        let part = idx + 1;
-        let frontmatter = format!(
-            "---\ntrigger: always_on\ndescription: \"Okou runtime instructions (part {part}/{total})\"\n---\n\n"
-        );
-        let content = format!("{frontmatter}{chunk}");
-        debug_assert!(content.len() <= MAX_RULE_FILE_BYTES);
-        let filename = format!("okou-{part:0width$}.md");
-        fs::write(rules_dir.join(filename), content)?;
-    }
-    Ok(())
-}
-
-/// Split `prompt` into chunks of at most `max_bytes` UTF-8 bytes each:
-/// 1. Prefer top-level Markdown heading boundaries (`\n# `).
-/// 2. Fall back to line boundaries (`\n`) when a single heading section exceeds `max_bytes`.
-/// 3. Fall back to UTF-8 character boundaries when a single line exceeds `max_bytes`.
-pub(super) fn split_system_prompt_chunks(prompt: &str, max_bytes: usize) -> Vec<String> {
-    assert!(max_bytes > 0, "max_bytes must be positive");
-    if prompt.is_empty() {
-        return Vec::new();
-    }
-    if prompt.len() <= max_bytes {
-        return vec![prompt.to_owned()];
-    }
-
-    let mut chunks = Vec::new();
-    let mut current = String::new();
-
-    for section in split_top_level_sections(prompt) {
-        if section.len() <= max_bytes {
-            append_piece(&mut chunks, &mut current, section, "\n", max_bytes);
-            continue;
-        }
-        for line in section.split('\n') {
-            if line.len() <= max_bytes {
-                append_piece(&mut chunks, &mut current, line, "\n", max_bytes);
-                continue;
-            }
-            if !current.is_empty() {
-                chunks.push(std::mem::take(&mut current));
-            }
-            let mut rest = line;
-            while rest.len() > max_bytes {
-                let split_at = floor_char_boundary(rest, max_bytes);
-                let Some((head, tail)) = rest.split_at_checked(split_at) else {
-                    break;
-                };
-                chunks.push(head.to_owned());
-                rest = tail;
-            }
-            if !rest.is_empty() {
-                current.push_str(rest);
-            }
-        }
-    }
-
-    if !current.is_empty() {
-        chunks.push(current);
-    }
-    chunks
-}
-
-fn split_top_level_sections(prompt: &str) -> Vec<&str> {
-    let mut sections = Vec::new();
-    let mut start = 0;
-    for (idx, _) in prompt.match_indices("\n# ") {
-        if let Some(section) = prompt.get(start..idx) {
-            sections.push(section);
-        }
-        start = idx + 1;
-    }
-    if let Some(tail) = prompt.get(start..) {
-        sections.push(tail);
-    }
-    sections
-}
-
-fn append_piece(
-    chunks: &mut Vec<String>,
-    current: &mut String,
-    piece: &str,
-    separator: &str,
-    max_bytes: usize,
-) {
-    if current.is_empty() {
-        current.push_str(piece);
-    } else if current.len() + separator.len() + piece.len() <= max_bytes {
-        current.push_str(separator);
-        current.push_str(piece);
-    } else {
-        chunks.push(std::mem::take(current));
-        current.push_str(piece);
-    }
-}
-
-fn floor_char_boundary(text: &str, max_bytes: usize) -> usize {
-    let mut end = max_bytes.min(text.len());
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    if end == 0 && !text.is_empty() {
-        // Fallback for degenerate tiny limits smaller than one multi-byte char.
-        text.chars().next().map_or(0, char::len_utf8)
-    } else {
-        end
-    }
 }
 
 pub(super) fn configure_env(values: &mut Vec<(String, String)>) {

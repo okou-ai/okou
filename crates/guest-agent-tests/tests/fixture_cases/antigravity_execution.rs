@@ -57,7 +57,7 @@ fn runtime(
         &dir,
         &guest_contracts::env::RunPayload {
             prompt: PROMPT.into(),
-            append_system_prompt: RULE.into(),
+            append_system_prompt: if mode == "empty-append" { "" } else { RULE }.into(),
             native_continuation: if matches!(
                 mode,
                 "recovery"
@@ -126,6 +126,8 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
     let masker = SecretMasker::from_raw("Y29uZmlndXJlZC1zZWNyZXQ=");
     for mode in [
         "success",
+        "empty-append",
+        "close-eof",
         "auth",
         "quota",
         "missing",
@@ -162,6 +164,20 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
             })
             .await?;
         cancelled?;
+        if matches!(
+            mode,
+            "success" | "empty-append" | "close-eof" | "resume" | "cancel" | "quota"
+        ) {
+            assert!(dir.join("checkpointed-session").exists(), "{mode}");
+        }
+        if mode == "resume" {
+            assert!(
+                debug_payloads
+                    .iter()
+                    .all(|event| !String::from_utf8_lossy(event)
+                        .contains("previous executor output"))
+            );
+        }
         if mode == "malformed" {
             let err = result.unwrap_err();
             assert!(err.to_string().contains("Invalid Antigravity JSON record"));
@@ -244,7 +260,9 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         Some(FailureReason::UsageLimit)
                     );
                 }
-                "recovery" | "resume" | "resume-missing" => assert_eq!(result.exit_code, 0),
+                "empty-append" | "close-eof" | "recovery" | "resume" | "resume-missing" => {
+                    assert_eq!(result.exit_code, 0)
+                }
                 "resume-missing-no-recovery" | "resume-missing-empty-recovery" => {
                     assert_eq!(result.exit_code, 1);
                     assert_eq!(
