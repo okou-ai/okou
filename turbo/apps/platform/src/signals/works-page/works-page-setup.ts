@@ -21,10 +21,7 @@ import {
   reloadTelegramBots$,
   watchTelegramConnection$,
 } from "../okou-page/telegram.ts";
-import {
-  setAgentPhoneConnectDialogOpen$,
-  watchAgentPhoneConnection$,
-} from "../okou-page/agentphone.ts";
+import { setAgentPhoneConnectDialogOpen$ } from "../okou-page/agentphone.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import {
   replacePathSilently$,
@@ -103,7 +100,6 @@ export const setupWorksPage$ = command(
         get(wechatStatus$),
         set(watchGithubIntegration$, signal),
         set(watchTelegramConnection$, signal),
-        set(watchAgentPhoneConnection$, signal),
         set(watchWhatsappConnection$, signal),
         set(watchEmailConnection$, signal),
       ]),

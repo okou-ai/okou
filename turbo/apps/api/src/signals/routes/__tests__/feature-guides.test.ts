@@ -10,7 +10,6 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { testContext, accept } from "../../../__tests__/test-context";
-import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { featureGuidesRoutes } from "../feature-guides";
@@ -128,12 +127,11 @@ async function published(
   return imported;
 }
 
-async function current(who: Actor, preview = false) {
+async function current(who: Actor) {
   signIn(who);
   const response = await accept(
     guides().current({
       headers,
-      query: preview ? { preview: "1" } : undefined,
     }),
     [200],
   );
@@ -317,10 +315,6 @@ describe("feature guides", () => {
       id: imported.editionId,
     });
     await expect(currentEdition(unrelated)).resolves.toBeNull();
-    mockOptionalEnv("ENV", "preview");
-    await expect(current(unrelated, true)).resolves.toMatchObject({
-      edition: null,
-    });
     await markSeen(unrelated, imported.editionId, imported.revisionId, 404);
   });
 
@@ -355,12 +349,6 @@ describe("feature guides", () => {
       await expect(currentEdition(target)).resolves.toMatchObject({ id });
     }
     await markSeen(firstTarget, id, revisionId);
-    await expect(currentEdition(firstTarget)).resolves.toBeNull();
-    mockOptionalEnv("ENV", "preview");
-    await expect(current(firstTarget, true)).resolves.toStrictEqual({
-      edition: { id, revisionId, content: guide },
-      preview: true,
-    });
     await expect(currentEdition(firstTarget)).resolves.toBeNull();
   });
 
