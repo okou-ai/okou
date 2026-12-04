@@ -5207,32 +5207,7 @@
     "searchCredentials": "Cerca credenziali"
   },
   "remoteAccessGuide": {
-    "accessHelp": "L’impostazione vale per tutte le connessioni del dispositivo. Scegli «{{always}}» per consentire l’accesso continuo. Con «{{off}}» puoi approvare nella chat una richiesta di accesso di un’ora.",
-    "addDevice": "Aggiungi il tuo dispositivo",
-    "addDeviceHelp": "In «{{devices}}», scegli «{{add}}» e assegna al dispositivo un nome che riconoscerai nella chat.",
-    "askInChat": "Chiedi a Okou nella chat",
-    "bannerTitle": "Come usare l’accesso remoto",
-    "chatHelp": "Imposta l’accesso al dispositivo e includi il suo nome nella richiesta. Se Okou chiede l’accesso, scegli «{{allow}}».",
-    "chooseConnection": "Scegli una connessione",
-    "connectionHelp": "Apri il dispositivo e scegli «{{add}}». Usa SSH per eseguire comandi o VNC per controllare lo schermo.",
-    "connectionTypes": "Tipi di connessione",
-    "credentialHelp": "Inserisci le credenziali SSH o VNC nel modulo di configurazione. Puoi riutilizzarle quando aggiungi una connessione compatibile. Le modifiche si applicano a tutte le connessioni che usano quelle credenziali.",
-    "deviceAccess": "Accesso al dispositivo",
-    "done": "Fine",
-    "draftSaveFailed": "La bozza è aperta, ma non è stato possibile salvarla.",
-    "example": "Controlla lo spazio libero su disco per {{device}}.",
-    "exampleDevice": "il mio computer",
-    "exampleLabel": "Prova a chiedere",
-    "intro": "Di’ a Okou cosa vuoi collegare. Può aiutarti a configurare il dispositivo, le connessioni e le eventuali reti private o credenziali necessarie.",
-    "networkHelp": "Per un dispositivo dietro Tailscale o Cloudflare Access, scegli «{{add}}» in «{{networks}}», poi seleziona la rete salvata nelle impostazioni di connessione. Per un host raggiungibile direttamente scegli «{{direct}}».",
-    "openChatFailed": "Impossibile aprire una nuova chat. Riprova.",
-    "openInNewChat": "Apri in una nuova chat",
-    "quickStart": "Guida rapida",
-    "reference": "Riferimenti",
-    "seeConnections": "Vedi tutti i tipi di connessione",
-    "setupPrompt": "Aiutami a collegare il computer di lavoro tramite SSH. Si trova su una rete privata.",
-    "setupPromptLabel": "Chiedi aiuto per la configurazione",
-    "title": "Guida all’accesso remoto"
+    "bannerTitle": "Come usare l’accesso remoto"
   },
   "remoteComputerSetup": {
     "addNetwork": "Configura Tailscale",
