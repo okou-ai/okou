@@ -880,7 +880,8 @@ async fn decode_high_entropy_zrle(width: usize, height: usize, memory_limit: usi
     drop(tiles);
     drop(stream);
     compressed.shrink_to_fit();
-    assert!(compressed.len() > 16 * 1024 * 1024);
+    let compressed_len = compressed.len();
+    assert!(compressed_len > 16 * 1024 * 1024);
 
     // Fixture generation and compression precede the operation's real deadline.
     let (client, mut peer) = initialized(width as u16, height as u16).await;
@@ -888,20 +889,20 @@ async fn decode_high_entropy_zrle(width: usize, height: usize, memory_limit: usi
     let server = async {
         read_request(&mut peer, false, width as u16, height as u16).await;
         peer.write_all(&[0, 0, 0, 1]).await?;
-        let length = u32::try_from(compressed.len()).unwrap().to_be_bytes();
+        let length = u32::try_from(compressed_len).unwrap().to_be_bytes();
         let header = rectangle(0, 0, width as u16, height as u16, 16, &length);
         peer.write_all(&header).await?;
         // Stream the existing compressed allocation directly; zrle() and
         // update_message() would each copy this large fixture into another Vec.
         peer.write_all(&compressed).await?;
+        // The peer no longer needs the fixture while the client finishes decoding.
+        drop(compressed);
         peer.flush().await?;
         Ok::<(), std::io::Error>(())
     };
     let (result, sent) = bounded(async { tokio::join!(caller, server) }).await;
     let client = result.unwrap();
     sent.unwrap();
-    let compressed_len = compressed.len();
-    drop(compressed);
     let output = client.pixels().unwrap();
     assert_eq!(output.len(), width * height * 4);
     // Compare every independent RGBA value with one reusable expected row.
