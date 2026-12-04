@@ -1,6 +1,9 @@
 import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
 import type { ReactNode, Ref, UIEventHandler } from "react";
-import { SCROLL_FADE_Y_START_WHEN_OVERFLOWING } from "../okou-page/scroll-fade.ts";
+import {
+  SCROLL_FADE_Y_START_PERSISTENT,
+  SCROLL_FADE_Y_START_WHEN_OVERFLOWING,
+} from "../okou-page/scroll-fade.ts";
 
 /**
  * The scroll region of a workspace page whose header stays in place.
@@ -23,13 +26,17 @@ import { SCROLL_FADE_Y_START_WHEN_OVERFLOWING } from "../okou-page/scroll-fade.t
  * `ScrollBar` replaces the native one, as it does for the chat transcript and
  * the chat list.
  *
- * `tabIndex` is forwarded only when a page supplies one: an explicit
- * `undefined` would override the viewport's own focusability, which Base UI
- * keeps reachable from the keyboard while the region scrolls. The content's
- * `minWidth` is reset because Base UI sizes it to `fit-content` for horizontal
- * scrolling; this region only scrolls vertically, and a fit-content minimum
- * lets a `truncate` row widen the page past the viewport instead of
- * truncating.
+ * Workspace pages rendered inside `PageScrollArea` hold interactive controls
+ * (cards, links, buttons, switches), so their scroll region satisfies
+ * `scrollable-region-focusable` through its descendants and defaults to
+ * `tabIndex={-1}`: it remains programmatically focusable (for example, to
+ * restore focus after deleting an item) without becoming an extra full-page
+ * tab stop or flashing a viewport-wide outline on click + shortcut. Callers
+ * with purely non-interactive overflowing content may opt back in with
+ * `tabIndex={0}`. The content's `minWidth` is reset because Base UI sizes it
+ * to `fit-content` for horizontal scrolling; this region only scrolls
+ * vertically, and a fit-content minimum lets a `truncate` row widen the page
+ * past the viewport instead of truncating.
  */
 export function PageScrollArea({
   children,
@@ -48,17 +55,20 @@ export function PageScrollArea({
   readonly busy?: boolean;
   readonly testId?: string;
 }) {
+  const resolvedTabIndex = tabIndex ?? -1;
   return (
     <ScrollArea.Root className="min-h-0 flex-1">
       <ScrollArea.Viewport
         ref={viewportRef}
         data-testid={testId}
-        {...(tabIndex === undefined ? {} : { tabIndex })}
+        tabIndex={resolvedTabIndex}
         onScroll={onScroll}
         aria-busy={busy}
         className={cn(
           "absolute inset-0",
-          SCROLL_FADE_Y_START_WHEN_OVERFLOWING,
+          resolvedTabIndex >= 0
+            ? SCROLL_FADE_Y_START_WHEN_OVERFLOWING
+            : SCROLL_FADE_Y_START_PERSISTENT,
           className,
         )}
       >
