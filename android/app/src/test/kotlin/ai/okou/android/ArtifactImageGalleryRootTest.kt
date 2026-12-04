@@ -2,9 +2,11 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogRead
 import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.previewBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
@@ -28,9 +30,13 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.MockResponse
+import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,10 +44,118 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h850dp", application = ChatListApplication::class)
 internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun returningBeyondTheAdjacentRangeReusesTheDecodedImageAndOriginal() =
+        verifyReturningToImage(replaced = false)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun returningToAReplacedFileDropsItsCachedImage() = verifyReturningToImage(replaced = true)
+
+    private fun verifyReturningToImage(replaced: Boolean) {
+        val fixture =
+            ArtifactApiFixture(
+                    app.fixture,
+                    imageDownloadAllowed = true,
+                    includeGalleryImages = true,
+                    extraGalleryImages = 1,
+                )
+                .apply { imageThumbnailUrl = null }
+        fixture.install()
+        val originalReads = AtomicInteger()
+        val referenceReads = AtomicInteger()
+        val edited = AtomicBoolean()
+        fixture.imageGrantUrl = { url ->
+            val delivery = if (edited.get()) "$url-edited" else url
+            "$delivery?X-Amz-Signature=${referenceReads.incrementAndGet()}"
+        }
+        val response = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/artifact-bytes/image-preview" -> {
+                    originalReads.incrementAndGet()
+                    response(request)
+                }
+                "/artifact-bytes/image-preview-edited" -> {
+                    originalReads.incrementAndGet()
+                    MockResponse().setBody(Buffer().write(fixture.sampleImage()))
+                }
+                else -> response(request)
+            }
+        }
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Images").performClick()
+        val opening = fixture.image
+        val neighbor = fixture.galleryImages[1]
+        val distant = fixture.galleryImages[2]
+        awaitText(opening.title)
+        compose.onNodeWithText(opening.title).performClick()
+        awaitImage(opening.title)
+        val model = artifactModel
+        val original = compose.runOnIdle {
+            (model.state.value.preview?.content as ArtifactContent.EncodedImage).bytes
+        }
+
+        pageRight()
+        awaitImage(neighbor.title)
+        pageRight()
+        awaitImage(distant.title)
+        compose.waitUntil(8_000) {
+            compose.runOnIdle { model.state.value.preview(opening.id) == null }
+        }
+        val lastGrant = referenceReads.get()
+        edited.set(replaced)
+        val pager = compose.onNodeWithTag("image_viewer_pager")
+        pager.performKeyInput { pressKey(Key.DirectionLeft) }
+        awaitImage(neighbor.title)
+        try {
+            compose.waitUntil(8_000) {
+                compose.runOnIdle {
+                    val prepared = model.state.value.preview(opening.id)
+                    val grant = prepared?.access?.url?.queryParameter("X-Amz-Signature")?.toInt()
+                    grant != null &&
+                        grant > lastGrant &&
+                        (prepared.content is ArtifactContent.PreparedImage ||
+                            prepared.content is ArtifactContent.EncodedImage)
+                }
+            }
+        } catch (error: ComposeTimeoutException) {
+            val state = model.state.value
+            val prepared = state.preview(opening.id)
+            throw AssertionError(
+                "Expected updated neighbor grant after $lastGrant. " +
+                    "Reference requests: ${referenceReads.get()}. " +
+                    "Current: ${state.preview?.item?.title}, " +
+                    "neighbor grant: ${prepared?.access?.url?.queryParameter("X-Amz-Signature")}, " +
+                    "content: ${prepared?.content?.javaClass?.simpleName}, " +
+                    "problem: ${prepared?.problem}",
+                error,
+            )
+        }
+        val adjacent = model.state.value.preview(opening.id)?.content
+        if (replaced) assertNull(adjacent?.previewBitmap)
+        else assertNotNull(adjacent?.previewBitmap)
+        assertEquals(1, originalReads.get())
+        pager.performKeyInput { pressKey(Key.DirectionLeft) }
+        awaitImage(opening.title)
+        val returned = model.state.value.preview?.content as ArtifactContent.EncodedImage
+        if (replaced) {
+            assertTrue(original !== returned.bytes)
+            assertEquals(2, originalReads.get())
+        } else {
+            assertSame(original, returned.bytes)
+            assertEquals(1, originalReads.get())
+        }
+    }
+
     @Test
     fun catalogStartsAtTheTappedImageAndReturnsThereAfterPaging() {
         val fixture = installGallery()

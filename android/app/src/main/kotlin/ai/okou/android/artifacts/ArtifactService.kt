@@ -94,6 +94,12 @@ internal data class ArtifactInfo(
     val thumbnailUrl: String?
         get() = item.thumbnail ?: (resource as? ArtifactResource.File)?.cover
 
+    val imageFileId: String?
+        get() =
+            if (item.kind == ArtifactKind.Image)
+                resolvedAccess?.fileId ?: (resource as? ArtifactResource.File)?.fileId
+            else null
+
     fun independentThumbnailUrl(originalUrl: String?): String? {
         val file = resource as? ArtifactResource.File ?: return null
         return listOfNotNull(item.thumbnail, file.cover).firstOrNull {
@@ -103,8 +109,13 @@ internal data class ArtifactInfo(
 }
 
 internal sealed interface ArtifactResource {
-    data class File(val url: String, val name: String, val type: String, val cover: String?) :
-        ArtifactResource
+    data class File(
+        val url: String,
+        val name: String,
+        val type: String,
+        val cover: String?,
+        val fileId: String? = null,
+    ) : ArtifactResource
 
     data class Site(val url: HttpUrl) : ArtifactResource
 
@@ -134,6 +145,15 @@ internal sealed interface ArtifactContent {
     data object Unsupported : ArtifactContent
 }
 
+internal val ArtifactContent.previewBitmap: Bitmap?
+    get() =
+        when (this) {
+            is ArtifactContent.Image -> bitmap
+            is ArtifactContent.PreparedImage -> bitmap
+            is ArtifactContent.EncodedImage -> fallback
+            else -> null
+        }
+
 internal data class ArtifactAccess(
     val url: HttpUrl?,
     val type: String,
@@ -141,7 +161,29 @@ internal data class ArtifactAccess(
     val save: ArtifactSave? = null,
     val previewOnly: Boolean = false,
     val linkSource: ArtifactLinkSource.File? = null,
-)
+    val fileId: String? = null,
+) {
+    // A live reference can keep its file ID when an edit replaces the underlying object.
+    fun pointsToSameImage(previous: ArtifactAccess?): Boolean {
+        val next = url ?: return false
+        val old = previous?.url ?: return false
+        return fileId == previous.fileId &&
+            (next == old || next.withoutSigningParameters() == old.withoutSigningParameters())
+    }
+}
+
+private fun HttpUrl.withoutSigningParameters(): HttpUrl {
+    if ("X-Amz-Signature" !in queryParameterNames) return this
+    return newBuilder()
+        .removeAllQueryParameters("X-Amz-Algorithm")
+        .removeAllQueryParameters("X-Amz-Credential")
+        .removeAllQueryParameters("X-Amz-Date")
+        .removeAllQueryParameters("X-Amz-Expires")
+        .removeAllQueryParameters("X-Amz-Security-Token")
+        .removeAllQueryParameters("X-Amz-Signature")
+        .removeAllQueryParameters("X-Amz-SignedHeaders")
+        .build()
+}
 
 class ArtifactService
 internal constructor(
@@ -253,6 +295,7 @@ internal constructor(
                     file.contentType,
                     file.filename,
                     save = ArtifactSave(id, file.filename, file.contentType),
+                    fileId = file.id,
                 )
             return ArtifactInfo(
                 ArtifactItem(id, file.filename, kind, null),
@@ -316,7 +359,12 @@ internal constructor(
     internal suspend fun fileAccess(file: ArtifactResource.File): ArtifactAccess {
         val reference = artifactReference(file.url)
         if (reference == null)
-            return ArtifactAccess(artifactHttpsUrl(file.url), file.type, file.name)
+            return ArtifactAccess(
+                artifactHttpsUrl(file.url),
+                file.type,
+                file.name,
+                fileId = file.fileId,
+            )
         val resolved = api.resolveArtifactReference(reference)
         return resolvedFileAccess(reference, file, resolved)
     }
@@ -341,6 +389,7 @@ internal constructor(
                 if (resolved.sharedThreadSnapshot == null && resolved.artifactId != null)
                     ArtifactLinkSource.File(resolved.artifactId)
                 else null,
+            fileId = resolved.target.id,
         )
     }
 
@@ -742,6 +791,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                     file.filename,
                     file.contentType,
                     file.previewImageUrl,
+                    file.id,
                 ),
                 thumbnail = thumbnail?.url,
             )
@@ -757,6 +807,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                     file.filename,
                     file.contentType,
                     file.previewImageUrl,
+                    file.id,
                 ),
                 thumbnail = thumbnail?.url,
             )
@@ -772,6 +823,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                     file.filename,
                     file.contentType,
                     file.previewImageUrl,
+                    file.id,
                 ),
             )
         is ArtifactDetailVariant4 ->

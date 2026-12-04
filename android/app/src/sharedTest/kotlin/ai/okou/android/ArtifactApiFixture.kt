@@ -33,6 +33,7 @@ internal class ArtifactApiFixture(
     includeCoverlessSite: Boolean = false,
     siteTitle: String? = null,
     extraFiles: Int = 0,
+    extraGalleryImages: Int = 0,
 ) {
     data class Item(
         val id: String,
@@ -109,7 +110,15 @@ internal class ArtifactApiFixture(
                     "Review chart",
                     date(-7),
                 ),
-            )
+            ) +
+                List(extraGalleryImages) { index ->
+                    Item(
+                        "10000000-1000-4000-8000-200000000" + index.toString().padStart(3, '0'),
+                        "image",
+                        "Gallery image ${index + 1}",
+                        date(-8 - index),
+                    )
+                }
         else emptyList()
     private val olderFiles =
         List(extraFiles) { index ->
@@ -154,6 +163,8 @@ internal class ArtifactApiFixture(
     @Volatile
     var imageThumbnailUrl: String? =
         imageThumbnailUrl ?: api.server.url("/artifact-bytes/image").toString()
+
+    @Volatile var imageGrantUrl: (String) -> String = { it }
 
     @Volatile
     var imageResponse: () -> MockResponse = {
@@ -399,8 +410,10 @@ internal class ArtifactApiFixture(
     private fun reference(item: Item, path: String, downloadAllowed: Boolean): MockResponse {
         val filename = if (item == image) "avatar.png" else "$path.md"
         val type = if (item == image) "image/png" else "text/markdown"
+        val original = api.server.url("/artifact-bytes/$path").toString()
+        val preview = if (item == image) imageGrantUrl(original) else original
         return jsonResponse(
-            """{"artifactId":"${item.id}","url":"${api.server.url("/artifact-bytes/$path")}","expiresAt":"${date(1)}","downloadUrl":"${api.server.url("/artifact-bytes/$path")}","downloadAllowed":$downloadAllowed,"filename":"$filename","contentType":"$type","target":{"kind":"file","id":"${item.id}"}}""",
+            """{"artifactId":"${item.id}","url":"$preview","expiresAt":"${date(1)}","downloadUrl":"$original","downloadAllowed":$downloadAllowed,"filename":"$filename","contentType":"$type","target":{"kind":"file","id":"${item.id}"}}""",
         )
     }
 }

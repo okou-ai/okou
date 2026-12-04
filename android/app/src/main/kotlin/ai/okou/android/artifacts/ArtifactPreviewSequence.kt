@@ -346,7 +346,7 @@ internal fun ArtifactPreviewSequence(
                                 Modifier.fillMaxSize(),
                                 animationScale,
                                 localFile = entry.localFile,
-                                thumbnail = thumbnail,
+                                thumbnail = thumbnail.takeIf { model.canUseOpeningThumbnail(id) },
                                 pagingActions = pagingActions,
                                 focusForPaging = active && visit.hasPaging,
                                 preserveEntryFocus = { active && restoreSourceFocus },

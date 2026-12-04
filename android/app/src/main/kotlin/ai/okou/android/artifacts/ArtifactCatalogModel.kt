@@ -15,6 +15,7 @@ import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -75,6 +76,16 @@ internal data class ArtifactPreviewState(
                 content is ArtifactContent.EncodedImage ||
                 content is ArtifactContent.WebsiteCover
 }
+
+private const val PreviewCacheBytes = 24L * 1024 * 1024
+
+private val ArtifactPreviewState.imageBytes: Long
+    get() {
+        val image = content ?: return 0
+        val bitmap = image.previewBitmap ?: (image as? ArtifactContent.WebsiteCover)?.bitmap
+        return (bitmap?.allocationByteCount?.toLong() ?: 0L) +
+            ((image as? ArtifactContent.EncodedImage)?.bytes?.size ?: 0)
+    }
 
 internal enum class ArtifactSaveResult {
     Saving,
@@ -148,6 +159,7 @@ internal constructor(
         private set
 
     private val revokedPreviews = mutableStateMapOf<String, ArtifactProblem>()
+    private val replacedPreviewImages = mutableStateSetOf<String>()
     private val catalogs = LinkedHashMap<ArtifactQuery, ConfirmedArtifactCatalog>(8, 0.75f, true)
     private val previews = LinkedHashMap<String, ArtifactPreviewState>(3, 0.75f, true)
     private val thumbnails = LruCache<String, Bitmap>(40)
@@ -344,12 +356,15 @@ internal constructor(
         clearSaveConfirmation()
         cancelPreviewReads()
         revokedPreviews.clear()
+        replacedPreviewImages.clear()
         documentImages = null
         previewVisit = visit
         mutable.update { it.copy(preview = null, adjacentPreviews = emptyMap()) }
     }
 
     internal fun previewVisitProblem(id: String): ArtifactProblem? = revokedPreviews[id]
+
+    internal fun canUseOpeningThumbnail(id: String): Boolean = id !in replacedPreviewImages
 
     internal fun documentImageModel(visit: ArtifactPreviewVisit) =
         ArtifactCatalogModel(
@@ -462,7 +477,31 @@ internal constructor(
     ) {
         val preview = mutable.value.preview ?: return
         if (preview.id == id && preview.content === source && preview.access != null) {
-            previews.remember(id, preview.copy(content = ArtifactContent.Image(bitmap)), 3)
+            val decoded =
+                if (source.fallback === bitmap) preview
+                else preview.copy(content = ArtifactContent.EncodedImage(source.bytes, bitmap))
+            if (decoded !== preview) mutable.update { it.copy(preview = decoded) }
+            rememberPreview(decoded)
+        }
+    }
+
+    private fun rememberPreview(preview: ArtifactPreviewState) {
+        val original = preview.content as? ArtifactContent.EncodedImage
+        val retained =
+            if (
+                original != null &&
+                    (preview.access?.fileId == null || preview.imageBytes > PreviewCacheBytes)
+            ) {
+                preview.copy(content = ArtifactContent.Image(checkNotNull(original.fallback)))
+            } else preview
+        previews.remove(preview.id)
+        if (retained.imageBytes > PreviewCacheBytes) return
+        previews[retained.id] = retained
+        var bytes = previews.values.sumOf { it.imageBytes }
+        while (previews.size > 3 || bytes > PreviewCacheBytes) {
+            val oldest = previews.entries.first()
+            bytes -= oldest.value.imageBytes
+            previews.remove(oldest.key)
         }
     }
 
@@ -1099,8 +1138,16 @@ internal constructor(
                         } else details
                     detailAuthorized = !externalImage
                     updatePreview(id) {
-                        val sameResource = this.info?.resource == info.resource
-                        if (!sameResource) previews.remove(id)
+                        val previousFile = this.info?.imageFileId
+                        val file = info.imageFileId
+                        val identified = previousFile != null && file != null
+                        val sameResource =
+                            if (identified) previousFile == file
+                            else this.info?.resource == info.resource
+                        if (!sameResource) {
+                            previews.remove(id)
+                            if (identified) replacedPreviewImages.add(id)
+                        }
                         copy(
                             item = info.item,
                             info = info,
@@ -1116,18 +1163,37 @@ internal constructor(
                                 val image = info.item.kind == ArtifactKind.Image
                                 val prepareImage =
                                     image && (!selected || mutable.value.preview?.id != id)
+                                val previous = mutable.value.preview(id)
+                                val sameFile = access.pointsToSameImage(previous?.access)
+                                val replaced = previous?.access?.url != null && !sameFile
+                                val displayed = previous?.content.takeIf { sameFile }
+                                val original =
+                                    (displayed as? ArtifactContent.EncodedImage)?.takeIf {
+                                        access.fileId != null && (!refresh || prepareImage)
+                                    }
                                 updatePreview(id) {
                                     revokedPreviews.remove(id)
+                                    if (image && !sameFile) {
+                                        previews.remove(id)
+                                        if (replaced) replacedPreviewImages.add(id)
+                                    }
                                     copy(
                                         access =
-                                            if (prepareImage) access.copy(save = null) else access,
+                                            if (prepareImage && original == null)
+                                                access.copy(save = null)
+                                            else access,
+                                        content = content.takeIf { !image || sameFile },
                                     )
                                 }
-                                if (prepareImage) {
+                                if (original != null) original
+                                else if (prepareImage) {
                                     ArtifactContent.PreparedImage(
-                                        optionalPreviewThumbnail(
-                                            info.independentThumbnailUrl(access.url?.toString()),
-                                        ),
+                                        displayed?.previewBitmap
+                                            ?: optionalPreviewThumbnail(
+                                                info.independentThumbnailUrl(
+                                                    access.url?.toString(),
+                                                ),
+                                            ),
                                     )
                                 } else {
                                     service.fileContent(resource, access, keepImageSource = image)
@@ -1148,28 +1214,23 @@ internal constructor(
                         revokedPreviews.remove(id)
                         copy(
                                 content =
-                                    if (content is ArtifactContent.EncodedImage) {
-                                        val fallback =
-                                            (this.content as? ArtifactContent.PreparedImage)?.bitmap
-                                                ?: (this.content as? ArtifactContent.EncodedImage)
-                                                    ?.fallback
-                                                ?: (previews[id]
-                                                        ?.takeIf {
-                                                            it.info?.resource == info.resource
-                                                        }
-                                                        ?.content as? ArtifactContent.Image)
-                                                    ?.bitmap
+                                    if (
+                                        content is ArtifactContent.EncodedImage &&
+                                            content.fallback == null
+                                    ) {
                                         ArtifactContent.EncodedImage(
                                             content.bytes,
-                                            fallback,
+                                            this.content?.previewBitmap,
                                         )
                                     } else content,
                                 problem = null,
                             )
                             .also {
                                 when {
-                                    content is ArtifactContent.EncodedImage -> Unit
-                                    it.hasReadableContent -> previews.remember(id, it, 3)
+                                    content is ArtifactContent.PreparedImage -> Unit
+                                    content is ArtifactContent.EncodedImage &&
+                                        content.fallback == null -> Unit
+                                    it.hasReadableContent -> rememberPreview(it)
                                     else -> previews.remove(id)
                                 }
                             }

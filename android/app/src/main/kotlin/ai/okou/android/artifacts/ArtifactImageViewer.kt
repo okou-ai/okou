@@ -280,10 +280,8 @@ internal fun ImageViewerPage(
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable
     val source = (preview?.content as? ArtifactContent.EncodedImage).takeUnless { unavailable }
-    val bitmap =
-        (preview?.content as? ArtifactContent.Image)?.bitmap
-            ?: (preview?.content as? ArtifactContent.PreparedImage)?.bitmap
-            ?: source?.fallback
+    val bitmap = preview?.content?.previewBitmap
+    val useOpeningThumbnail = preview == null || model?.canUseOpeningThumbnail(preview.id) != false
     val data = (source?.bytes ?: localFile).takeUnless { unavailable || originalUnavailable }
     val decoded = data?.let { rememberDecodedViewerImage(it, imageSize) }
     val original = decoded as? AsyncImagePainter.State.Success
@@ -296,7 +294,8 @@ internal fun ImageViewerPage(
                 original == null &&
                 !adjacent &&
                 !unavailable &&
-                !originalUnavailable
+                !originalUnavailable &&
+                useOpeningThumbnail
         ) {
             independentThumbnail ?: preview?.info?.thumbnailUrl?.takeIf { preview.access != null }
         } else null
@@ -314,9 +313,11 @@ internal fun ImageViewerPage(
                 }
             }
     val fallback =
-        (bitmap ?: (thumbnail ?: readThumbnail).takeUnless { originalUnavailable }).takeUnless {
-            unavailable
-        }
+        (bitmap
+                ?: (thumbnail ?: readThumbnail).takeIf {
+                    !originalUnavailable && useOpeningThumbnail
+                })
+            .takeUnless { unavailable }
     val fallbackPainter = remember(fallback) { fallback?.let { BitmapPainter(it.asImageBitmap()) } }
     val image = original?.painter ?: fallbackPainter
     val tileSource =
