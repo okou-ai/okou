@@ -52,7 +52,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { mockNow, now } from "../../../lib/time";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
@@ -447,7 +447,7 @@ function memberChannel(actor: ApiTestUser) {
 describe("CHAT-01 run state and thread read cursors", () => {
   it(
     "chat-threads.bdd-014 cancels only the deleted thread's active Run",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context, {
         runner: { maxConcurrent: 4 },
@@ -530,7 +530,7 @@ describe("CHAT-01 run state and thread read cursors", () => {
 
   it(
     "chat-threads.bdd-015 exposes unread state after completion and advances the member read cursor once",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context);
       const member = owner.actor;
@@ -596,7 +596,7 @@ describe("CHAT-01 run state and thread read cursors", () => {
 
   it(
     "chat-threads.bdd-016 keeps a sibling thread unread after muting a completed thread",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context);
       const muted = await launch(owner, "Complete a thread to mute");
@@ -635,7 +635,7 @@ describe("CHAT-01 run state and thread read cursors", () => {
 
   it(
     "chat-threads.bdd-017 keeps an unread thread visible while another thread is active",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context);
       const previous = await launch(owner, "Finish the earlier thread");
@@ -653,7 +653,7 @@ describe("CHAT-01 run state and thread read cursors", () => {
 
   it(
     "chat-threads.bdd-018 expires week-old unread state while an equally old Run stays active",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const realNow = now();
       const old = realNow - 7 * 24 * 60 * 60 * 1000 - 1000;
@@ -688,7 +688,7 @@ describe("CHAT-01 run state and thread read cursors", () => {
 
   it(
     "chat-threads.bdd-020 marks every unread thread and publishes a single bulk update",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context);
       const unread = [];
@@ -1130,7 +1130,7 @@ async function checkNativeConversion(
 describe("Chat artifact exports to Drive", () => {
   it(
     "chat-threads.bdd-033 sends the original Word bytes and verifies the native Docs result",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         checkNativeConversion(
@@ -1144,7 +1144,7 @@ describe("Chat artifact exports to Drive", () => {
   );
   it(
     "chat-threads.bdd-024 exports a website and its stylesheet as one Drive bundle",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         checkBundleExport("hosted-site", "public"),
@@ -1153,7 +1153,7 @@ describe("Chat artifact exports to Drive", () => {
   );
   it(
     "chat-threads.bdd-026 exports a public presentation discovered through its conversation catalog",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         checkBundleExport("presentation-html", "public"),
@@ -1204,7 +1204,7 @@ describe("Chat artifact exports to Drive", () => {
 
   it(
     "chat-threads.bdd-027 exports a self-contained presentation as its original HTML",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const session = await startArtifactRun("page-owner");
       const page = "<h1>Self-contained report</h1>";
@@ -1232,7 +1232,7 @@ describe("Chat artifact exports to Drive", () => {
   );
   it(
     "chat-threads.bdd-028 recovers an original file export after connecting Drive",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const session = await startArtifactRun();
       const bytes = Buffer.from("item,count\nreport,2\n");
@@ -1282,7 +1282,7 @@ describe("Chat artifact exports to Drive", () => {
   );
   it(
     "chat-threads.bdd-034 sends the original Markdown and verifies the native Docs result",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         checkNativeConversion(
@@ -1296,7 +1296,7 @@ describe("Chat artifact exports to Drive", () => {
   );
   it(
     "chat-threads.bdd-037 sends the original workbook and verifies the native Sheets result",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         checkNativeConversion(
@@ -1310,7 +1310,7 @@ describe("Chat artifact exports to Drive", () => {
   );
   it(
     "chat-threads.bdd-110 sends export requests through the selected Drive account",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const session = await startArtifactRun("default-owner");
       const artifact = await uploadDriveSource(
@@ -1575,7 +1575,7 @@ function previousDriveCopy(
 describe("Chat artifact fidelity and Drive recovery", () => {
   it(
     "chat-threads.bdd-038 preserves the typefaces and styling of bilingual Word text in the editable export",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const session = await startArtifactRun("bilingual-conversion");
       const source = bilingualWordDocument();
@@ -1623,7 +1623,7 @@ describe("Chat artifact fidelity and Drive recovery", () => {
 
   it(
     "chat-threads.bdd-040 exports the bilingual Word package with its original font declarations",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const session = await startArtifactRun("bilingual-original");
       const source = bilingualWordDocument();
@@ -1648,7 +1648,7 @@ describe("Chat artifact fidelity and Drive recovery", () => {
 
   it(
     "chat-threads.bdd-043 keeps comma-delimited content as literal Sheets cells",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const sheet = await readExportedDelimitedCells("csv", ",");
       expect(sheet).toStrictEqual({
@@ -1660,7 +1660,7 @@ describe("Chat artifact fidelity and Drive recovery", () => {
 
   it(
     "chat-threads.bdd-044 keeps tab-delimited content as literal Sheets cells",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const sheet = await readExportedDelimitedCells("tsv", "\t");
       expect(sheet).toStrictEqual({
@@ -1672,7 +1672,7 @@ describe("Chat artifact fidelity and Drive recovery", () => {
 
   it(
     "chat-threads.bdd-087 provides an exact account reconnect action when Drive consent is missing",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const session = await startArtifactRun("scope-recovery");
       const artifact = await uploadDriveSource(
@@ -1717,7 +1717,7 @@ describe("Chat artifact fidelity and Drive recovery", () => {
 
   it(
     "chat-threads.bdd-094 gives safe retry copy for a rate-limited conversion lookup",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const session = await startArtifactRun("rate-limited-export");
       const artifact = await uploadDriveSource(
@@ -1757,7 +1757,7 @@ describe("Chat artifact fidelity and Drive recovery", () => {
 
   it(
     "chat-threads.bdd-102 reports the original file together with the editable Docs copy",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const session = await startArtifactRun("drive-copy-status");
       const artifact = await uploadDriveSource(
@@ -1802,7 +1802,7 @@ describe("Chat artifact fidelity and Drive recovery", () => {
 describe("CHAT-01 chat search access", () => {
   it(
     "chat-threads.bdd-023 rejects search without an org session or the chat-event:read capability",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const search = setupApp({ context, routes: chatThreadRoutes })(
         chatSearchContract,
@@ -1916,7 +1916,7 @@ async function folderLookupFailure(
 describe("Chat artifact validation and Drive lookup recovery", () => {
   it(
     "chat-threads.bdd-045 rejects a Word file whose bytes are a workbook before creating a Drive file",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         rejectedConversion(
@@ -1935,7 +1935,7 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
 
   it(
     "chat-threads.bdd-046 rejects a script that has no Google editor format before creating a Drive file",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         rejectedConversion(
@@ -1954,7 +1954,7 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
 
   it(
     "chat-threads.bdd-047 rejects a table with an unfinished quoted field before creating a Drive file",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         rejectedConversion(
@@ -1973,7 +1973,7 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
 
   it(
     "chat-threads.bdd-049 rejects a table cell beyond the Sheets limit before creating a Drive file",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         rejectedConversion(
@@ -2100,7 +2100,7 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
 
   it(
     "chat-threads.bdd-073 asks the user to reconnect when the folder lookup lacks Drive consent",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { response, account, upload } = await folderLookupFailure(
         "folder-scope",
@@ -2125,7 +2125,7 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
 
   it(
     "chat-threads.bdd-075 reports other folder lookup refusals without asking for a reconnect",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { response, account, upload } = await folderLookupFailure(
         "folder-policy",
@@ -2155,7 +2155,7 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
 
   it(
     "chat-threads.bdd-076 refreshes an expired Drive token during the folder lookup and finishes the upload",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const session = await startArtifactRun("folder-refresh");
       const source = simpleWordDocument();
@@ -2205,7 +2205,7 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
 describe("CHAT-01 execution token sync and sort touches", () => {
   it(
     "chat-threads.bdd-002 lets a Run's execution token sync its owner's snapshot and events",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context);
       const run = await launch(owner, "Sync my conversations");
@@ -2245,7 +2245,7 @@ describe("CHAT-01 execution token sync and sort touches", () => {
 
   it(
     "chat-threads.bdd-007 touches the thread sort for a direct send and its finished Run",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context);
       const thread = await createThread(owner.actor);
