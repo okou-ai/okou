@@ -2295,14 +2295,6 @@
           "name": "वर्कफ़्लो बनाएँ"
         }
       },
-      "growth": {
-        "addInSlack": "Slack में {{assistantName}} जोड़ें",
-        "connect": "कनेक्ट करें",
-        "credits": "क्रेडिट",
-        "inSlack": "{{assistantName}} Slack में है",
-        "inviteMember": "इंसानों को बुलाएँ 🤝",
-        "otherChannels": "Telegram और फ़ोन"
-      },
       "taglines": {
         "anonymous": {
           "buildSomething": "कुछ बनाने के लिए तैयार हैं?",

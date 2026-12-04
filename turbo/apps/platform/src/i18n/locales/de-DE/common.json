@@ -2295,14 +2295,6 @@
           "name": "Workflow bauen"
         }
       },
-      "growth": {
-        "addInSlack": "{{assistantName}} in Slack hinzufügen",
-        "connect": "Verbinden",
-        "credits": "Guthaben",
-        "inSlack": "{{assistantName}} ist in Slack",
-        "inviteMember": "Menschen einladen 🤝",
-        "otherChannels": "Telegram und Telefon"
-      },
       "taglines": {
         "anonymous": {
           "buildSomething": "Bereit, etwas aufzubauen?",

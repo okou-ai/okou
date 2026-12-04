@@ -2286,14 +2286,6 @@
           "name": "搭一個工作流"
         }
       },
-      "growth": {
-        "addInSlack": "在 Slack 裡新增 {{assistantName}}",
-        "connect": "連線",
-        "credits": "積分",
-        "inSlack": "{{assistantName}} 已在 Slack 裡",
-        "inviteMember": "邀請真人 🤝",
-        "otherChannels": "Telegram 和電話"
-      },
       "taglines": {
         "anonymous": {
           "buildSomething": "想做點什麼？",
