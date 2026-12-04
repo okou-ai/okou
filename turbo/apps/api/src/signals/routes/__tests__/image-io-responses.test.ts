@@ -22,12 +22,14 @@ import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { mockClerkUsers } from "./helpers/clerk-users";
 import {
   OPENAI_RESPONSES_URL,
   completedImageResponseWithUsage,
   mockOpenAiImageResponses,
 } from "./helpers/openai-image-responses";
 import { tokenRequest } from "./helpers/public-image-run";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
 const AUTH_HEADERS = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -85,6 +87,8 @@ async function createFundedOpenAiAdmin(
   }
   const onboarded = await bdd.completeOnboarding(admin);
   expect(onboarded.status).toBe(200);
+  await publicPlanLifecycle(context, admin).update("active");
+  mockClerkUsers(context, [{ id: admin.userId, createdAt: now() }]);
 
   const stripeApp = createAppWithRoutes({
     signal: context.signal,

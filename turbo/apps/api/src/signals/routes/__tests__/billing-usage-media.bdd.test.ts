@@ -26,6 +26,7 @@ import { webhooksBuiltInGenerationRoutes } from "../webhooks-built-in-generation
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { mockClerkUsers } from "./helpers/clerk-users";
 import { tokenRequest } from "./helpers/public-image-run";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -76,6 +77,7 @@ async function onboardFreeAdmin(): Promise<
   }
   const onboarded = await bdd.completeOnboarding(admin);
   expect(onboarded.status).toBe(200);
+  mockClerkUsers(context, [{ id: admin.userId, createdAt: now() }]);
   return { ...admin, orgId: admin.orgId };
 }
 

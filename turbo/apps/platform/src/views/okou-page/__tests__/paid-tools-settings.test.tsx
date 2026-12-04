@@ -21,13 +21,9 @@ import {
 import { billing, setBilling } from "./workspace-billing-fixtures.ts";
 
 const context = testContext();
-async function openTools(
-  role: "admin" | "member" = "member",
-  paywall = false,
-  cards = false,
-) {
+async function openTools(role: "admin" | "member" = "member", cards = false) {
   const research = {
-    id: paywall ? "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" : "org_default",
+    id: "org_default",
     name: "Research team",
   };
   context.mocks.data.org({ ...research, role });
@@ -35,7 +31,6 @@ async function openTools(
     context,
     path: "/?settings=preference",
     featureSwitches: {
-      [FeatureSwitchKey.ImageModelPaywall]: paywall,
       [FeatureSwitchKey.ToolsSettingsCards]: cards,
     },
     auth: {
@@ -266,7 +261,7 @@ test.each([
         });
       },
     );
-    const settings = await openTools(role, true);
+    const settings = await openTools(role);
     const picker = await within(settings).findByRole("combobox", {
       name: "Model",
     });
@@ -336,9 +331,13 @@ test("paid-tools-settings-020 disabling image generation discards an unsaved Ide
   expect(view.queryByText("Your image model was not saved.")).toBeNull();
 });
 test("paid-tools-settings-022 a model choice from another session replaces the default in the open picker", async () => {
+  setBilling(context, () => {
+    return billing("pro", { planKey: "pro" });
+  });
   const view = within(await openTools());
   const model = await view.findByRole("combobox", { name: "Model" });
   await waitFor(() => {
+    expect(model).toBeEnabled();
     return expect(model).toHaveTextContent("GPT Image 2");
   });
   storedModel("gpt-image-2.5-flare");
@@ -678,7 +677,7 @@ test("paid-tools-settings-025 the cards layout keeps every switch and saves the 
       updatedAt: null,
     });
   });
-  const settings = await openTools("member", false, true);
+  const settings = await openTools("member", true);
   const tools = within(settings);
   await tools.findByRole("switch", { name: "Financial data" });
   expect(tools.getByRole("switch", { name: "Image generation" })).toBeChecked();

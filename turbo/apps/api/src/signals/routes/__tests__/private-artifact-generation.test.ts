@@ -24,7 +24,9 @@ import { webhooksBuiltInGenerationRoutes } from "../webhooks-built-in-generation
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { mockClerkUsers } from "./helpers/clerk-users";
 import { tokenRequest } from "./helpers/public-image-run";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
 const AUTH_HEADERS = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -165,6 +167,8 @@ async function createFundedMember(): Promise<
   }
   const onboarded = await bdd.completeOnboarding(member);
   expect(onboarded.status).toBe(200);
+  await publicPlanLifecycle(context, member).update("active");
+  mockClerkUsers(context, [{ id: member.userId, createdAt: now() }]);
 
   const stripeApp = createAppWithRoutes({
     signal: context.signal,

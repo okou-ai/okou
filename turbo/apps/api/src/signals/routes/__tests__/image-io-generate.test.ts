@@ -32,7 +32,9 @@ import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksBuiltInGenerationRoutes } from "../webhooks-built-in-generations";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { mockClerkUsers } from "./helpers/clerk-users";
 import { createImageRun } from "./helpers/public-image-run";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -195,6 +197,10 @@ async function setupAdmin(options: {
 }): Promise<ApiTestUser> {
   configureImageProviderEnv();
   const admin = bdd.user({ orgRole: "org:admin" });
+  mockClerkUsers(context, [{ id: admin.userId, createdAt: now() }]);
+  if (options.credits > 0) {
+    await publicPlanLifecycle(context, admin).update("active");
+  }
   await grantCredits(admin, options.credits);
   await setImageModel(admin, options.model);
   return admin;
