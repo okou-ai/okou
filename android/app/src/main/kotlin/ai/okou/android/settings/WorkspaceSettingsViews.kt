@@ -430,7 +430,8 @@ internal fun ModelAccounts(
         else -> {
             val groups = accounts.groupBy { it.provider }
             val providers =
-                if (ModelAccountProvider.GoogleAi in groups) ModelAccountProvider.entries
+                if (ModelAccountProvider.GoogleAi in groups)
+                    defaultModelAccountProviders + ModelAccountProvider.GoogleAi
                 else defaultModelAccountProviders
             for (provider in providers) {
                 val group = groups[provider].orEmpty()

@@ -1018,7 +1018,9 @@ class AssistantRecoveryModelTest {
             }
         }
     }
+}
 
+class AssistantFailureTest {
     @Test
     fun latestRenderableFailureRespectsCanonicalTurnsAndQueuedAutomation() {
         fun latest(vararg wire: String): AssistantFailure? {
