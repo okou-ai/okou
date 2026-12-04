@@ -245,7 +245,7 @@ internal fun ConversationCodeCard(
         }
     }
     Surface(
-        modifier.fillMaxWidth().testTag("conversation_code_card"),
+        modifier.fillMaxWidth().conversationFrame().testTag("conversation_code_card"),
         shape = MaterialTheme.shapes.medium,
         color = background,
         contentColor = colors.onSurface,

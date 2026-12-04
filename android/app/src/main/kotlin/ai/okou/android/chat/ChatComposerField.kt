@@ -269,9 +269,10 @@ internal fun ChatComposerField(
         when {
             compactForIme -> 2.dp
             shortWindow -> 8.dp
-            else -> 11.dp
+            else -> 6.dp
         }
-    val minimumTextHeight = maxOf(48.dp, lineHeight + textPadding * 2)
+    val minimumTextHeight =
+        maxOf(48.dp, lineHeight + if (compactAttachments) textPadding * 2 else 22.dp)
     val maximumTextHeight =
         if (shortWindow) minimumTextHeight
         else maxOf(minimumTextHeight, (window.height * 0.3f).dp.coerceIn(48.dp, 160.dp))
