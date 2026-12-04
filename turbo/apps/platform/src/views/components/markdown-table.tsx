@@ -69,7 +69,11 @@ export function MarkdownTable({
     );
   }
   return (
-    <ExportableTable {...props} node={node} className={className}>
+    <ExportableTable
+      {...props}
+      node={node}
+      className={cn(MARKDOWN_TABLE_CLASS, "m-0 min-w-max border-0", className)}
+    >
       {children}
     </ExportableTable>
   );
@@ -78,7 +82,6 @@ export function MarkdownTable({
 function ExportableTable({
   node,
   children,
-  className,
   ...props
 }: ComponentPropsWithoutRef<"table"> & { node: Element }) {
   const { t } = useTranslation();
@@ -110,16 +113,7 @@ function ExportableTable({
   return (
     <Card className="my-3 min-w-0 rounded-3xl p-2">
       <MarkdownHorizontalScroll className="rounded-2xl">
-        <table
-          {...props}
-          className={cn(
-            MARKDOWN_TABLE_CLASS,
-            "m-0 min-w-max border-0",
-            className,
-          )}
-        >
-          {children}
-        </table>
+        <table {...props}>{children}</table>
       </MarkdownHorizontalScroll>
       <div
         data-markdown-ui
