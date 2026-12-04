@@ -190,7 +190,11 @@ applies at rest and when disabled. Text, icon, padding, shape and state
 layers use the standard row. Tap the whole row to submit and keep it
 disabled in flight. Close the panel and advance on success. When a
 submission fails, hold the card and panel and place the Snackbar between
-the reasons and Cancel. The original option becomes available again.
+the reasons and Cancel. Keep Cancel in place and let the reasons scroll
+clear of the Snackbar so the original option can be tapped again. If the
+overlay would leave less than a 48dp touch target in the body, let the
+notice scroll with the reasons. When Cancel cannot be pinned, scroll the
+entire panel.
 Cancel, Back, or scrim dismissal restores the card scroll and Feedback focus.
 
 `Later` and `Dismiss this reminder` update the card list on confirmation. For an
@@ -276,6 +280,8 @@ or the whole card when the card itself becomes inaccessible.
   the attachment sheet. Dismiss the IME and close the sheet. Verify the
   app bar and inline strip return with the original text and attachments.
 - Open Feedback and verify the native list row against the panel surface.
-  Try paging while the panel or editor is active. Fail and resubmit from
-  the original row. Repeat credit acknowledgement failure and recovery
-  from `Got it`.
+  Try paging while the panel or editor is active. Fail a submission and
+  scroll the original row clear of the visible Snackbar to resubmit it.
+  On a regular-height phone, verify Cancel stays in place. At compact
+  height and large text sizes, scroll to the notice and the original row.
+  Repeat credit acknowledgement failure and recovery from `Got it`.

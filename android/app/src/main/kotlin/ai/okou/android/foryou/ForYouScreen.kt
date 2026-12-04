@@ -809,7 +809,8 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
     SettingsSheet(
         title = stringResource(R.string.for_you_feedback_title),
         onDismiss = dismiss,
-        scroll = SettingsSheetScroll.Panel,
+        pinActions = true,
+        scroll = SettingsSheetScroll.BodyAboveSnackbar,
         dismissible = !state.busy,
         snackbar = snackbar,
         progress =

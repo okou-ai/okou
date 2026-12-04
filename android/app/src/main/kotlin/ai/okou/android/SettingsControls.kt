@@ -85,6 +85,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -637,6 +638,7 @@ internal fun CompactPanelTopAppBar(
 internal enum class SettingsSheetScroll {
     Panel,
     Body,
+    BodyAboveSnackbar,
     None,
 }
 
@@ -680,6 +682,7 @@ internal fun SettingsSheet(
     val hasHeaderBack = showBack || onBack != null
     val headerBackAction = onBack ?: onDismiss
     val scrollWholePanel = scroll == SettingsSheetScroll.Panel && !fullScreen
+    val scrollBodyAboveSnackbar = scroll == SettingsSheetScroll.BodyAboveSnackbar
     val scrollModifier =
         if (scroll == SettingsSheetScroll.None) Modifier
         else Modifier.verticalScroll(retainedScroll ?: key(title) { rememberScrollState() })
@@ -787,8 +790,8 @@ internal fun SettingsSheet(
                             16.dp
                     }
                 val scrollActions =
-                    scroll == SettingsSheetScroll.Panel &&
-                        actions != null &&
+                    actions != null &&
+                        (scroll == SettingsSheetScroll.Panel || scrollBodyAboveSnackbar) &&
                         maxHeight < minimumControlsHeight
                 // Keep compact Back fixed while there is room for a touch target below the bar.
                 val scrollHeader =
@@ -822,9 +825,21 @@ internal fun SettingsSheet(
                                 }
                             else body,
                             propagateMinConstraints = true,
-                        ) {
+                        ) bodyLayout@{
                             val bodyHeight = if (scrollActions) 0.dp else maxHeight
                             val bodyScroll = if (scrollActions) Modifier else scrollModifier
+                            if (scrollBodyAboveSnackbar && panelSnackbar != null) {
+                                SettingsSheetFeedbackBody(
+                                    snackbar = panelSnackbar,
+                                    modifier = bodyScroll,
+                                    availableHeight = maxHeight,
+                                    scrollTogether = scrollActions,
+                                    snackbarModifier = snackbarModifier,
+                                    manageSnackbarTimeout = manageSnackbarTimeout,
+                                    content = content,
+                                )
+                                return@bodyLayout
+                            }
                             CompositionLocalProvider(
                                 LocalSettingsSheetBodyHeight provides bodyHeight,
                             ) {
@@ -946,6 +961,57 @@ internal fun SettingsSheet(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSheetFeedbackBody(
+    snackbar: SnackbarHostState,
+    modifier: Modifier,
+    availableHeight: Dp,
+    scrollTogether: Boolean,
+    snackbarModifier: Modifier,
+    manageSnackbarTimeout: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    var contentHeight by remember { mutableIntStateOf(0) }
+    var feedbackHeight by remember { mutableIntStateOf(0) }
+    val clearance = with(density) { feedbackHeight.toDp() }
+    val bodyHeight = with(density) { contentHeight.toDp() }.coerceAtMost(availableHeight)
+    // If the overlay would leave less than one touch target, put it in the scroll content.
+    val scrollNotice = scrollTogether || clearance > 0.dp && bodyHeight - clearance < 48.dp
+    // Keep the body and footer in place while the visible scroll viewport shrinks.
+    val viewport =
+        if (!scrollTogether && clearance > 0.dp && bodyHeight > 0.dp)
+            Modifier.heightIn(max = bodyHeight)
+        else Modifier
+    val notice: @Composable () -> Unit = {
+        Box(Modifier.onSizeChanged { feedbackHeight = it.height }) {
+            WorkspaceFeedbackHost(
+                snackbar,
+                snackbarModifier.padding(
+                    top = if (scrollNotice) 8.dp else 0.dp,
+                    bottom = if (scrollNotice) 0.dp else 8.dp,
+                ),
+                manageTimeout = manageSnackbarTimeout,
+            )
+        }
+    }
+    Box(Modifier.fillMaxWidth().then(viewport), propagateMinConstraints = true) {
+        Column(Modifier.padding(bottom = if (scrollNotice) 0.dp else clearance).then(modifier)) {
+            Column(
+                Modifier.onSizeChanged { contentHeight = it.height },
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
+            if (scrollNotice) notice()
+        }
+        if (!scrollNotice) {
+            Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
+                notice()
             }
         }
     }

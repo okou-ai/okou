@@ -510,7 +510,7 @@ class ForYouRootTest : ForYouRootFixture() {
         val feedback = compose.onNodeWithText(label(R.string.for_you_feedback))
         feedback.performScrollTo().pressEnter()
         awaitText(label(R.string.for_you_feedback_title))
-        compose.onNodeWithText(label(R.string.settings_cancel)).performScrollTo().pressEnter()
+        compose.onNodeWithText(label(R.string.settings_cancel)).assertIsDisplayed().pressEnter()
         feedback.assertIsFocused()
         // The title can remain above the viewport when the trigger was scrolled into view.
         compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertExists()
@@ -541,7 +541,7 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.cardsFailureStatus = null
         fixture.failFeedback = false
         try {
-            compose.onNodeWithText(label(R.string.retry)).assertIsDisplayed().performClick()
+            compose.onNodeWithText(label(R.string.retry)).assertIsDisplayed().pressEnter()
             awaitText(NEXT_SUGGESTION_TITLE)
         } finally {
             releaseRefresh.countDown()
