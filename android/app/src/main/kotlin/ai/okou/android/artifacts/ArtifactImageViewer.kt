@@ -809,7 +809,7 @@ private fun BoxScope.ZoomableArtifactImage(
         remember(zoomable, viewport, imageDimensions) {
             viewer.pendingViewpoint ?: zoomable.viewpoint()
         }
-    var fitApplied by remember(zoomable, viewport, imageDimensions) { mutableStateOf(false) }
+    var transformReady by remember(zoomable, viewport, imageDimensions) { mutableStateOf(false) }
     LaunchedEffect(zoomable, viewport, imageDimensions) {
         snapshotFlow {
             zoomable.containerSize == viewport && zoomable.contentSize == imageDimensions
@@ -817,7 +817,7 @@ private fun BoxScope.ZoomableArtifactImage(
             .first { it }
         if (previousPoint == null) zoomable.scale(zoomable.minScale)
         else zoomable.restoreViewpoint(previousPoint)
-        fitApplied = true
+        transformReady = true
         viewer.pendingViewpoint = null
     }
     fun changeScale(target: Float) {
@@ -851,15 +851,17 @@ private fun BoxScope.ZoomableArtifactImage(
             }
         }
     }
-    // Keep the zoom surface laid out while showing the fitted image until its transform is ready.
-    val showFittedImage = previousPoint == null && !fitApplied
-    if (showFittedImage) FittedViewerImage(image, Modifier.matchParentSize())
+    // ZoomImage resets its transform when the painter size changes. Draw the incoming image
+    // at the captured viewpoint until the interactive surface has restored it.
+    if (!transformReady) {
+        FittedViewerImage(image, Modifier.matchParentSize().atViewpoint(zoomable, previousPoint))
+    }
     ZoomImage(
         painter = image,
         contentDescription = null,
         modifier =
             Modifier.fillMaxSize()
-                .then(if (showFittedImage) Modifier.drawWithContent {} else Modifier)
+                .then(if (transformReady) Modifier else Modifier.drawWithContent {})
                 .focusRequester(focus)
                 .testTag("artifact_image_transform")
                 .onPreviewKeyEvent { event ->
@@ -920,6 +922,25 @@ private fun BoxScope.ZoomableArtifactImage(
         zoomState = zoom,
         scrollBar = null,
     )
+}
+
+private fun Modifier.atViewpoint(
+    zoomable: ZoomableState,
+    point: ArtifactImageViewpoint?,
+): Modifier {
+    if (point == null) return this
+    return graphicsLayer {
+        val scale = point.scale.coerceIn(1f, zoomable.maxScale / zoomable.minScale)
+        val imageSize = zoomable.contentBaseDisplayRectF.size * scale
+        fun translation(center: Float, extent: Float, viewport: Float): Float {
+            val maxPan = ((extent - viewport) / 2f).coerceAtLeast(0f)
+            return ((0.5f - center) * extent).coerceIn(-maxPan, maxPan)
+        }
+        scaleX = scale
+        scaleY = scale
+        translationX = translation(point.centerX, imageSize.width, size.width)
+        translationY = translation(point.centerY, imageSize.height, size.height)
+    }
 }
 
 private fun Modifier.suppressImageReleaseFling(zoomable: ZoomableState): Modifier =
