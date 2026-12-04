@@ -88,8 +88,7 @@ private fun modelOptions(response: UserModels): DefaultModelOptions {
             if (isAutoDefaultModel(model.id)) {
                 return@mapNotNull null
             }
-            val canSelect =
-                model.availability != UserModelsModelsItemAvailability.PLAN_RESTRICTED
+            val canSelect = model.availability != UserModelsModelsItemAvailability.PLAN_RESTRICTED
             val efforts =
                 model.efforts.orEmpty().mapNotNull { wire ->
                     ModelEffort.entries.find { it.name == wire.name }

@@ -650,7 +650,10 @@ private struct ConversationModelChangeLabel: View {
     }
   }
 
-  static func label(_ change: ChatModelChange, configuration: ChatModelConfiguration?) -> some View {
+  static func label(
+    _ change: ChatModelChange,
+    configuration: ChatModelConfiguration?
+  ) -> some View {
     let label: String
     switch change {
     case .model(let model):

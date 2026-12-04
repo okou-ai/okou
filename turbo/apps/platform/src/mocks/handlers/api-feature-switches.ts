@@ -99,7 +99,9 @@ export const apiFeatureSwitchesHandlers = [
     return respond(200, {
       switches: { ...currentMockFeatureSwitches },
       effectiveSwitches: evaluateMockFeatureStates(
-        currentMockFeatureSwitches as Partial<Record<FeatureSwitchKey, boolean>>,
+        currentMockFeatureSwitches as Partial<
+          Record<FeatureSwitchKey, boolean>
+        >,
       ),
     });
   }),
@@ -112,7 +114,9 @@ export const apiFeatureSwitchesHandlers = [
     return respond(200, {
       switches: { ...currentMockFeatureSwitches },
       effectiveSwitches: evaluateMockFeatureStates(
-        currentMockFeatureSwitches as Partial<Record<FeatureSwitchKey, boolean>>,
+        currentMockFeatureSwitches as Partial<
+          Record<FeatureSwitchKey, boolean>
+        >,
       ),
     });
   }),
