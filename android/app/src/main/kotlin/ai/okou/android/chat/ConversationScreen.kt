@@ -219,8 +219,10 @@ internal fun ConversationRoute(
     // Request a follow-up only where it can be inserted, and show it only for the current key.
     val followupKey = completion?.followupKey?.takeIf { onFollowup != null }
     SideEffect { visit?.showFollowup(followupKey) }
+    // A cached transcript can be laid out before the foreground read visit attaches.
     val followupResult =
         visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf { it.key == followupKey }
+            ?: followupKey?.let { model.cachedFollowup(threadId, state.generation, it) }
     val incomingTimeline =
         remember(content, activity, activeMessage, completion, activeRun) {
             val messages = content.asReversed()

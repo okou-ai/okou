@@ -324,9 +324,10 @@ queued message or new turn. Stop, failure and confirmation use their own feedbac
 
 Keep the latest usable result per chat in the current account and workspace's
 [process-memory cache](../shared/state-and-feedback.md#data-patterns). On reentry,
-reuse it immediately when its user event is still the latest eligible completed
-input, even after ten minutes. Empty and failed results can be requested again
-on the next eligible visit. Evict the affected entry on confirmed access loss.
+include it in the first transcript layout when its user event is still the latest
+eligible completed input, even after ten minutes. Empty and failed results can be
+requested again on the next eligible visit. Evict the affected entry on confirmed
+access loss.
 Clear the cache when its workspace owner retires or the process exits.
 
 Verify the finish row with and without a suggestion, including a failed request.
