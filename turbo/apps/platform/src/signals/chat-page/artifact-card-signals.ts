@@ -74,6 +74,9 @@ export type ArtifactCardSignalsRegistry = CardSignalsRegistry<
   readonly refresh$: Command<void, []>;
 };
 
+// 2x Retina target for the w-[min(100%,400px)] aspect-[16/10] media card cover.
+const ARTIFACT_PREVIEW_COVER_SIZE = { width: 800, height: 500 } as const;
+
 export function createArtifactSignals(
   descriptor: ArtifactDescriptor,
   artifactReads?: MessageArtifactReads,
@@ -121,7 +124,11 @@ export function createArtifactSignals(
       }
     }
     return url
-      ? await get(createAttachmentPreviewSignals(url).thumbnailUrl$)
+      ? await get(
+          createAttachmentPreviewSignals(url, {
+            thumbnailSize: ARTIFACT_PREVIEW_COVER_SIZE,
+          }).thumbnailUrl$,
+        )
       : undefined;
   });
   return {

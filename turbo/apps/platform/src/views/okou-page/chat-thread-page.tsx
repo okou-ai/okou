@@ -3462,7 +3462,7 @@ function ChatThreadEventsPane({ thread }: { thread: ChatPanelSignals }) {
         tabIndex={-1}
         onScroll={handleScroll}
         className={cn(
-          "absolute inset-0 focus-visible:[-webkit-mask-image:none] focus-visible:mask-none",
+          "absolute inset-0",
           SCROLL_FADE_Y_END,
           standalonePwa && "overscroll-contain",
         )}
@@ -6489,7 +6489,7 @@ function MessageAttachment({
         }}
         placeholderClassName="h-full w-full"
         resourceUrl$={a.signals.linkUrl$}
-        thumbnailUrl$={a.signals.thumbnailUrl$}
+        thumbnailSource$={a.signals.thumbnailSource$}
         url={a.url}
       />
     );
