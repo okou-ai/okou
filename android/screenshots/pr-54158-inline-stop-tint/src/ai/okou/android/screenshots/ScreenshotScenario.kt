@@ -21,6 +21,7 @@ import android.app.LocaleManager
 import android.app.UiModeManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Point
 import android.graphics.Rect
 import android.view.ViewConfiguration
 import androidx.compose.ui.graphics.compositeOver
@@ -78,8 +79,7 @@ class ScreenshotScenario {
                 (1..24).joinToString("\n\n") { index ->
                     "第 ${index} 段：任务执行记录。"
                 }
-            fixture.setHistoryEvents(
-                CHAT_PERSONAL,
+            val history =
                 listOf(
                     historyEventWire(
                         id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
@@ -107,8 +107,22 @@ class ScreenshotScenario {
                         payload =
                             """{"userMessage":{"version":1,"parts":[{"type":"text","text":"请核对任务状态与回放记录。"}]}}""",
                     ),
-                ),
-            )
+                )
+            val completedHistory =
+                history +
+                    listOf(
+                        historyEventWire(
+                            id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
+                            seq = 38,
+                            payload = JSONObject().put("content", COMPLETED_REPLY).toString(),
+                        ),
+                        historyEventWire(
+                            id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5",
+                            seq = 39,
+                            type = "run.completed",
+                            payload = "null",
+                        ),
+                    )
             fixture.runActivity = {
                 jsonResponse(
                     """{"runId":"$HISTORY_RUN","status":"available","messages":[{"id":"activity","text":"$STATUS"}]}""",
@@ -118,6 +132,7 @@ class ScreenshotScenario {
                 appearance = if (dark) "dark" else "light"
                 mode.nightMode =
                     if (dark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
+                fixture.setHistoryEvents(CHAT_PERSONAL, history)
                 auth.state.value =
                     testAuthenticationState(user = "inline-stop-${UUID.randomUUID()}")
                 activity = ActivityScenario.launch(MainActivity::class.java)
@@ -125,6 +140,18 @@ class ScreenshotScenario {
                 device.awaitChatList(app)
                 await(By.pkg(app.packageName).text("Personal chat")).click()
                 captureInlineRow(appearance, dark)
+                activity.close()
+                activity = null
+
+                fixture.setHistoryEvents(CHAT_PERSONAL, completedHistory)
+                auth.state.value =
+                    testAuthenticationState(user = "completion-mark-${UUID.randomUUID()}")
+                activity = ActivityScenario.launch(MainActivity::class.java)
+                awaitConfiguration(dark)
+                device.awaitChatList(app)
+                await(By.pkg(app.packageName).text("Personal chat")).click()
+                await(By.pkg(app.packageName).text(COMPLETED_REPLY))
+                ScreenshotCapture.capture("completion-mark-$appearance.png")
                 activity.close()
                 activity = null
             }
@@ -232,9 +259,11 @@ class ScreenshotScenario {
         val slop = ViewConfiguration.get(app).scaledTouchSlop
         val drag = transcript.bottom - stopBounds.bottom + (4 * density).roundToInt() + slop
         check(drag in 1..(transcript.height() / 2))
-        val x = transcript.centerX()
+        val x = transcript.right - (32 * density).roundToInt()
         val y = transcript.centerY()
-        check(device.swipe(x, y, x, y + drag, ((drag / density) * 6).roundToInt()))
+        val end = Point(x, y + drag)
+        // Reach the offset before the long-press timeout, then release without a fling.
+        check(device.swipe(arrayOf(Point(x, y), end, end), 12))
 
         val toolbarStop =
             checkNotNull(
@@ -252,7 +281,9 @@ class ScreenshotScenario {
                     WAIT,
                 ),
             ) {
-                "Expected the toolbar to take over when the inline target is clipped"
+                "Expected the toolbar to take over. Transcript $transcript, initial Stop " +
+                    "$stopBounds, drag $drag and current Stop " +
+                    device.findObjects(stop).map { it.visibleBounds }
             }
         val clippedText = await(text).visibleBounds
         val glyphHalfSize = (10 * density).roundToInt()
@@ -362,6 +393,7 @@ class ScreenshotScenario {
 
     private companion object {
         const val STATUS = "正在核对任务状态与回放记录"
+        const val COMPLETED_REPLY = "任务结果已准备好。"
         const val WAIT = 10_000L
     }
 }
