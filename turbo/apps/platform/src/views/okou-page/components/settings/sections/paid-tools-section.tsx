@@ -59,7 +59,6 @@ import { detach, Reason } from "../../../../../signals/utils.ts";
 import { getToolCapabilityIcon } from "../../../../components/tool-capability-icons.ts";
 import { ProBadge } from "../../model-provider-picker.tsx";
 import { getMediaModelPriceTierLabel } from "../provider-ui-config.ts";
-import { SettingsSectionHeading } from "../settings-section-heading.tsx";
 
 function ToolToggleRow({
   tool,
@@ -68,7 +67,7 @@ function ToolToggleRow({
   description,
   accessory,
   extraStatus,
-  className,
+  featured = false,
 }: {
   readonly tool: PaidToolSettings | DataFamilySettings;
   readonly icon: LucideIcon;
@@ -76,7 +75,8 @@ function ToolToggleRow({
   readonly description: string;
   readonly accessory?: ReactNode;
   readonly extraStatus?: ReactNode;
-  readonly className?: string;
+  /** The lead card: larger title and a stronger border, spanning the grid. */
+  readonly featured?: boolean;
 }) {
   const { t } = useTranslation();
   const enabled = useLastLoadable(tool.enabled$);
@@ -84,6 +84,7 @@ function ToolToggleRow({
   const signal = useGet(settingsActionSignal$);
   const pending = save.state === "loading";
   const current = enabled.state === "hasData" ? enabled.data : false;
+  const off = enabled.state === "hasData" && !enabled.data;
   const toggle = (checked: boolean) => {
     if (signal) {
       detach(update(checked, signal), Reason.DomCallback);
@@ -92,18 +93,34 @@ function ToolToggleRow({
   return (
     <div
       className={cn(
-        "flex flex-col gap-1.5 rounded-xl border border-surface-border bg-card p-4",
-        className,
+        "flex flex-col gap-1 rounded-xl border p-4",
+        featured
+          ? "border-surface-border bg-card p-5 lg:col-span-2"
+          : off
+            ? "border-gray-200 bg-gray-50"
+            : "border-gray-300 bg-card",
       )}
     >
       <div className="flex items-center gap-2.5">
-        <Icon size={18} className="shrink-0 text-muted-foreground" />
-        <div className="min-w-0 flex-1 text-sm font-medium text-foreground">
+        <Icon
+          size={featured ? 20 : 18}
+          className={cn(
+            "shrink-0",
+            off ? "text-gray-500" : "text-foreground",
+          )}
+        />
+        <div
+          className={cn(
+            "min-w-0 flex-1",
+            featured ? "text-base font-semibold" : "text-sm font-medium",
+            off ? "text-muted-foreground" : "text-foreground",
+          )}
+        >
           {title}
         </div>
         {accessory}
         <Switch
-          size="compact"
+          size={featured ? "default" : "compact"}
           aria-label={title}
           checked={current}
           disabled={
@@ -113,7 +130,14 @@ function ToolToggleRow({
         />
       </div>
       <div className="flex flex-col gap-1">
-        <p className="text-sm text-muted-foreground">{description}</p>
+        <p
+          className={cn(
+            featured ? "text-sm" : "text-xs",
+            off ? "text-gray-700" : "text-muted-foreground",
+          )}
+        >
+          {description}
+        </p>
         {pending ? (
           <p role="status" className="text-sm text-muted-foreground">
             {t(($) => {
@@ -407,7 +431,7 @@ function ImageGenerationRow({
     <ToolToggleRow
       tool={tool}
       icon={getToolCapabilityIcon(tool.toolId)}
-      className="lg:col-span-2"
+      featured
       title={t(($) => {
         return $.settings.paidTools.tools[tool.toolId].name;
       })}
@@ -505,12 +529,11 @@ export function PaidToolsSection() {
 export function ToolsSection() {
   const { t } = useTranslation();
   return (
-    <section className="flex flex-col gap-3">
-      <SettingsSectionHeading
-        title={t(($) => {
-          return $.settings.paidTools.title;
-        })}
-      />
+    <section
+      aria-label={t(($) => {
+        return $.settings.paidTools.title;
+      })}
+    >
       <PaidToolsSection />
     </section>
   );
