@@ -14,6 +14,58 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1227.0](https://github.com/okou-ai/okou/compare/app-v0.1226.0...app-v0.1227.0) (2026-12-04)
+
+
+### Features
+
+* **app:** remove zip preview and gate direct download for unsupported chat files ([#54213](https://github.com/okou-ai/okou/issues/54213)) ([d7bb3f3](https://github.com/okou-ai/okou/commit/d7bb3f3b425ffee41840869dc7d606bb600e6f4c))
+* roll out free-plan generation limits and remove their switches ([#54212](https://github.com/okou-ai/okou/issues/54212)) ([3206085](https://github.com/okou-ai/okou/commit/3206085a6a32c51e74cd7f404fd73b323e6213bb))
+
+
+### Bug Fixes
+
+* **app:** remove the for you header gradient ([#54216](https://github.com/okou-ai/okou/issues/54216)) ([896f581](https://github.com/okou-ai/okou/commit/896f581b57538f3e24ad1a8eba887cbff6a8f11c))
+* **app:** route connector authorization through the app api ([#54218](https://github.com/okou-ai/okou/issues/54218)) ([c1bcfbc](https://github.com/okou-ai/okou/commit/c1bcfbc752272fae9146c3071c1f7daf9493d6b1))
+
+
+### Performance Improvements
+
+* **app:** load agentphone link status on demand instead of watching on homepage ([#54215](https://github.com/okou-ai/okou/issues/54215)) ([efabf2c](https://github.com/okou-ai/okou/commit/efabf2cdb4480a42294181e8b54939db2a489634))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.914.0
+    * @okouai/ui bumped to 1.25.7
+
+## [0.1226.0](https://github.com/okou-ai/okou/compare/app-v0.1225.1...app-v0.1226.0) (2026-12-04)
+
+
+### Features
+
+* **app:** add an image model picker to the composer ([#54194](https://github.com/okou-ai/okou/issues/54194)) ([c718469](https://github.com/okou-ai/okou/commit/c7184699b00a80e8c968d5da910b8ced8ca2a270))
+* **core:** roll out follow-up placeholder to all users ([#54199](https://github.com/okou-ai/okou/issues/54199)) ([92cdb23](https://github.com/okou-ai/okou/commit/92cdb23aa567917f4e4e0c14b5465877c654e480))
+* **platform:** lay out built-in tools as two-column cards ([#54187](https://github.com/okou-ai/okou/issues/54187)) ([5b6b9e9](https://github.com/okou-ai/okou/commit/5b6b9e9daa33dad25688d71ce5b6d1bd3fdd1b18))
+
+
+### Bug Fixes
+
+* **app:** keep the cuff separate on rated feedback thumbs ([#54204](https://github.com/okou-ai/okou/issues/54204)) ([b05c9bc](https://github.com/okou-ai/okou/commit/b05c9bc6dbce0905e22cb5d20221af2882834156))
+* **org-invite:** limit free workspaces to three people ([#54175](https://github.com/okou-ai/okou/issues/54175)) ([5a05e2c](https://github.com/okou-ai/okou/commit/5a05e2c84fe8b78e371e50ba0da08a275d95cd3f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.3
+    * @okouai/connectors bumped to 3.30.1
+    * @okouai/core bumped to 8.913.0
+    * @okouai/ui bumped to 1.25.6
+
 ## [0.1225.1](https://github.com/okou-ai/okou/compare/app-v0.1225.0...app-v0.1225.1) (2026-12-04)
 
 

@@ -2,7 +2,7 @@ import type { GetStartedQuestKey } from "@okouai/api-contracts/contracts/get-sta
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import type { ReactNode } from "react";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -267,8 +267,7 @@ function ConnectorIntro({
 function SlackIntro({ onClose, reward }: IntroProps) {
   const { t } = useTranslation();
   const assistantName = useGet(assistantName$);
-  const slackLoadable = useLastLoadable(slackOrgData$);
-  const slack = slackLoadable.state === "hasData" ? slackLoadable.data : null;
+  const slack = useLastResolved(slackOrgData$);
   const installUrl =
     slack && slack.isAdmin && slack.isInstalled !== true
       ? (slack.installUrl ?? null)
@@ -446,10 +445,10 @@ export function GetStartedQuestIntroDialog({
   };
   // The quest list the panel already loaded is where the price lives, so the
   // dialog reads it rather than being handed a second copy of the same number.
-  const quests = useLastLoadable(getStartedQuests$);
+  const quests = useLastResolved(getStartedQuests$);
   const reward =
-    quests.state === "hasData" && introducedKey !== null
-      ? quests.data.find((quest) => {
+    quests !== undefined && introducedKey !== null
+      ? quests.find((quest) => {
           return quest.key === introducedKey;
         })?.rewardAmount
       : undefined;
@@ -515,15 +514,10 @@ function SelectedQuestConnectModal({
   connectorSlug: ConnectorSlug;
 }) {
   const setSelectedSlug = useSet(setSelectedBuiltinConnectorSlug$);
-  const selectedLoadable = useLastLoadable(
-    selectedBuiltinConnectorCatalogItem$,
-  );
+  const selectedItem = useLastResolved(selectedBuiltinConnectorCatalogItem$);
   // The last value is kept across a reload, and dropped once the pick changes.
   const selected =
-    selectedLoadable.state === "hasData" &&
-    selectedLoadable.data?.slug === connectorSlug
-      ? selectedLoadable.data
-      : undefined;
+    selectedItem?.slug === connectorSlug ? selectedItem : undefined;
   const accountOptions = defaultBuiltinConnectorAccountOptions(selected);
   if (!selected || !accountOptions) {
     return null;

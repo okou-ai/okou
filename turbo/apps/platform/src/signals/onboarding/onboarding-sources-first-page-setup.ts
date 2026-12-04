@@ -20,10 +20,7 @@ import { captureSourceOnboardingStepViewed$ } from "../bootstrap/source-onboardi
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
 import { sendEvent$ } from "../marketing/events.ts";
-import {
-  setAgentPhoneConnectDialogOpen$,
-  watchAgentPhoneConnection$,
-} from "../okou-page/agentphone.ts";
+import { setAgentPhoneConnectDialogOpen$ } from "../okou-page/agentphone.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
 import { watchDiscordConnection$ } from "../okou-page/discord.ts";
 import { watchSlackConnection$ } from "../okou-page/slack.ts";
@@ -274,13 +271,11 @@ export const setupOnboardingSkillsPage$ = createSourcesFirstPageSetup({
   watch: [watchOnboardingSkillImport$],
 });
 
-/** Keep the inline phone connection current while this step is open. */
-const watchOnboardingAgentPhone$ = command(
-  async ({ set }, signal: AbortSignal): Promise<void> => {
-    set(setAgentPhoneConnectDialogOpen$, false);
-    await set(watchAgentPhoneConnection$, signal);
-  },
-);
+/** Close any prior phone connect dialog before entering the inline step. */
+const resetOnboardingAgentPhoneDialog$ = command(({ set }): Promise<void> => {
+  set(setAgentPhoneConnectDialogOpen$, false);
+  return Promise.resolve();
+});
 
 const watchOnboardingTelegram$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
@@ -305,7 +300,7 @@ export const setupOnboardingSlackPage$ = createSourcesFirstPageSetup({
     watchSlackConnection$,
     watchTeamsConnection$,
     watchDiscordConnection$,
-    watchOnboardingAgentPhone$,
+    resetOnboardingAgentPhoneDialog$,
     watchOnboardingTelegram$,
   ],
   enter: enterOnboardingPhoneCode$,

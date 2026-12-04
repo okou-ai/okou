@@ -1,4 +1,3 @@
-import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { Button } from "@okouai/ui";
 import {
   SegmentControl,
@@ -27,6 +26,7 @@ import {
   feishuGuideImageIndex$,
   feishuGuideCanvas,
   feishuPlatform$,
+  feishuPlatformName,
   setFeishuGuideImageIndex$,
   type FeishuSetupStep,
 } from "../../signals/okou-page/feishu.ts";
@@ -60,6 +60,7 @@ function useGuideImages(
 ): readonly [GuideImage, ...GuideImage[]] {
   const { t } = useTranslation();
   const platform = useGet(feishuPlatform$);
+  const provider = feishuPlatformName(platform);
   switch (step) {
     case "create": {
       return [
@@ -70,11 +71,14 @@ function useGuideImages(
               : platformFeishuCreateEnterpriseCustomAppImg,
           width: platform === "lark" ? 1274 : 1234,
           height: platform === "lark" ? 1118 : 998,
-          alt: t(($) => {
-            return $.connectors.providerSettings[platform].create.imageAlt;
-          }),
+          alt: t(
+            ($) => {
+              return $.connectors.providerSettings.feishuLark.create.imageAlt;
+            },
+            { provider },
+          ),
           label: t(($) => {
-            return $.connectors.providerSettings[platform].create.title;
+            return $.connectors.providerSettings.feishuLark.create.title;
           }),
         },
       ];
@@ -86,10 +90,11 @@ function useGuideImages(
           width: 1190,
           height: 1076,
           alt: t(($) => {
-            return $.connectors.providerSettings[platform].credentials.imageAlt;
+            return $.connectors.providerSettings.feishuLark.credentials
+              .imageAlt;
           }),
           label: t(($) => {
-            return $.connectors.providerSettings[platform].credentials.title;
+            return $.connectors.providerSettings.feishuLark.credentials.title;
           }),
         },
       ];
@@ -101,10 +106,10 @@ function useGuideImages(
           width: 2356,
           height: 1184,
           alt: t(($) => {
-            return $.connectors.providerSettings[platform].tokens.imageAlt;
+            return $.connectors.providerSettings.feishuLark.tokens.imageAlt;
           }),
           label: t(($) => {
-            return $.connectors.providerSettings[platform].tokens.title;
+            return $.connectors.providerSettings.feishuLark.tokens.title;
           }),
         },
       ];
@@ -116,23 +121,22 @@ function useGuideImages(
           width: 3190,
           height: 1220,
           alt: t(($) => {
-            return $.connectors.providerSettings[platform].redirect.imageAlt;
+            return $.connectors.providerSettings.feishuLark.redirect.imageAlt;
           }),
           label: t(($) => {
-            return $.connectors.providerSettings[platform].redirect.title;
+            return $.connectors.providerSettings.feishuLark.redirect.title;
           }),
         },
       ];
     }
     default: {
-      return multiGuideImages(step, platform, t);
+      return multiGuideImages(step, t);
     }
   }
 }
 
 function multiGuideImages(
   step: "permissions" | "events" | "publish",
-  platform: FeishuPlatform,
   t: TFunction<"common">,
 ): readonly [GuideImage, ...GuideImage[]] {
   switch (step) {
@@ -143,10 +147,10 @@ function multiGuideImages(
           width: 1209,
           height: 838,
           alt: t(($) => {
-            return $.connectors.providerSettings[platform].permissions.menuAlt;
+            return $.connectors.providerSettings.feishuLark.permissions.menuAlt;
           }),
           label: t(($) => {
-            return $.connectors.providerSettings[platform].permissions
+            return $.connectors.providerSettings.feishuLark.permissions
               .menuLabel;
           }),
         },
@@ -155,11 +159,11 @@ function multiGuideImages(
           width: 838,
           height: 893,
           alt: t(($) => {
-            return $.connectors.providerSettings[platform].permissions
+            return $.connectors.providerSettings.feishuLark.permissions
               .reviewAlt;
           }),
           label: t(($) => {
-            return $.connectors.providerSettings[platform].permissions
+            return $.connectors.providerSettings.feishuLark.permissions
               .reviewLabel;
           }),
         },
@@ -172,11 +176,11 @@ function multiGuideImages(
           width: 2562,
           height: 1296,
           alt: t(($) => {
-            return $.connectors.providerSettings[platform].events
+            return $.connectors.providerSettings.feishuLark.events
               .subscriptionAlt;
           }),
           label: t(($) => {
-            return $.connectors.providerSettings[platform].events
+            return $.connectors.providerSettings.feishuLark.events
               .subscriptionLabel;
           }),
         },
@@ -185,10 +189,10 @@ function multiGuideImages(
           width: 2442,
           height: 1278,
           alt: t(($) => {
-            return $.connectors.providerSettings[platform].events.requestAlt;
+            return $.connectors.providerSettings.feishuLark.events.requestAlt;
           }),
           label: t(($) => {
-            return $.connectors.providerSettings[platform].events.requestLabel;
+            return $.connectors.providerSettings.feishuLark.events.requestLabel;
           }),
         },
       ];
@@ -200,11 +204,11 @@ function multiGuideImages(
           width: 3822,
           height: 1708,
           alt: t(($) => {
-            return $.connectors.providerSettings[platform].publish
+            return $.connectors.providerSettings.feishuLark.publish
               .createVersionAlt;
           }),
           label: t(($) => {
-            return $.connectors.providerSettings[platform].publish
+            return $.connectors.providerSettings.feishuLark.publish
               .createVersionLabel;
           }),
         },
@@ -213,11 +217,11 @@ function multiGuideImages(
           width: 3046,
           height: 1780,
           alt: t(($) => {
-            return $.connectors.providerSettings[platform].publish
+            return $.connectors.providerSettings.feishuLark.publish
               .editAvailabilityAlt;
           }),
           label: t(($) => {
-            return $.connectors.providerSettings[platform].publish
+            return $.connectors.providerSettings.feishuLark.publish
               .editAvailabilityLabel;
           }),
         },
@@ -226,11 +230,11 @@ function multiGuideImages(
           width: 1630,
           height: 544,
           alt: t(($) => {
-            return $.connectors.providerSettings[platform].publish
+            return $.connectors.providerSettings.feishuLark.publish
               .allMembersAlt;
           }),
           label: t(($) => {
-            return $.connectors.providerSettings[platform].publish
+            return $.connectors.providerSettings.feishuLark.publish
               .allMembersLabel;
           }),
         },

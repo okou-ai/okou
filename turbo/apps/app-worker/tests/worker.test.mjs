@@ -1433,6 +1433,7 @@ assert.deepEqual(
     })
     .sort(),
   [
+    "/api/feature-guides/current",
     "/api/feature-switches",
     "/api/feed/summary?creditExpiry=1",
     "/api/onboarding/status",
@@ -1539,6 +1540,9 @@ const timedOutPrefetch = await responseSnapshot(
     }),
     (input, init) => {
       const path = new URL(input).pathname;
+      if (path === "/api/feature-guides/current") {
+        return Promise.resolve(Response.json({ edition: null }));
+      }
       if (path === "/api/feature-switches") {
         return Promise.resolve(
           Response.json({ switches: {}, effectiveSwitches: {} }),
@@ -1568,9 +1572,14 @@ const timedOutPrefetch = await responseSnapshot(
 );
 assert.match(timedOutPrefetch.body, /id="app-bootstrap-skeleton"/u);
 assert.deepEqual(prefetchedApiPaths(timedOutPrefetch.body).sort(), [
+  "/api/feature-guides/current",
   "/api/feature-switches",
   "/api/feed/summary?creditExpiry=1",
 ]);
+assert.deepEqual(
+  prefetchedApiJson(timedOutPrefetch.body, "/api/feature-guides/current"),
+  { edition: null },
+);
 assert.deepEqual(
   prefetchedApiJson(timedOutPrefetch.body, "/api/feed/summary?creditExpiry=1"),
   {

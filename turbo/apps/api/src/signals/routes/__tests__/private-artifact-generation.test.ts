@@ -46,6 +46,7 @@ const signedReference =
 async function createFixture() {
   const actor = await createPublicImageMember(context, {
     credits: 1_000_000,
+    tier: "pro",
   });
   const api = setupApp({
     context,
