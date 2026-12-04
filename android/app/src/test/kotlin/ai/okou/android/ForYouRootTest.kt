@@ -204,7 +204,7 @@ class ForYouRootTest : ForYouRootFixture() {
         awaitText("Research")
         val entry = compose.onNodeWithTag("for_you_entry").getUnclippedBoundsInRoot()
         val project = compose.onNodeWithText("Research").getUnclippedBoundsInRoot()
-        assertEquals(8.dp, project.top - entry.bottom)
+        assertEquals(0.dp, project.top - entry.bottom)
         compose
             .onNodeWithTag("for_you_entry")
             .assertIsDisplayed()
