@@ -31,42 +31,37 @@ use tokio::process::Command;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const REUSE_PREPARATION_HELPER_TIMEOUT: Duration = Duration::from_secs(30);
+const ANTIGRAVITY_AUTH: &str = ".gemini/antigravity-cli/antigravity-oauth-token";
+
+fn write_antigravity_auth(home: &Path) -> TestResult<PathBuf> {
+    let auth = home.join(ANTIGRAVITY_AUTH);
+    std::fs::create_dir_all(auth.parent().ok_or("fixture credential has no parent")?)?;
+    std::fs::write(&auth, b"synthetic login")?;
+    Ok(auth)
+}
 
 #[tokio::test]
-async fn prepare_for_reuse_rejects_a_symlinked_home_capacity_root() -> TestResult {
+async fn prepare_for_reuse_rejects_unsafe_or_missing_guest_home() -> TestResult {
     let (request, _runtime) = reusable_request()?;
-    let containment = ContainmentFixture::new()?;
     let home = tempfile::tempdir()?;
     let alias = home.path().join("home-alias");
     symlink(home.path(), &alias)?;
-    let mut command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
-    command
-        .env_clear()
-        .env("OKOU_TEST_PROCESS_CONTAINMENT_ROOT", &containment.root)
-        .env(
-            "OKOU_TEST_PROCESS_CONTAINMENT_CURRENT_GROUP",
-            "/vm0-exec/exec-current/workload",
-        )
-        .env("OKOU_TEST_CODEX_HOME_DIR", home.path().join(".codex"))
-        .env("OKOU_TEST_HOME_CAPACITY_ROOT", alias)
-        .arg("prepare-for-reuse");
-    let output = common::command_output_with_stdin_timeout(
-        &mut command,
-        &serde_json::to_vec(&request)?,
-        REUSE_PREPARATION_HELPER_TIMEOUT,
-        "home capacity inspection exceeded its test budget",
-    )
-    .await?;
-    assert_eq!(
-        output.status.code(),
-        Some(guest_contracts::reuse_preparation::REUSE_PREPARATION_EXIT_INSPECTION_FAILED)
-    );
-    assert!(output.stdout.is_empty());
+    for (root, exit_code) in [
+        (alias, REUSE_PREPARATION_EXIT_CLEANUP_FAILED),
+        (
+            home.path().join("missing-home"),
+            guest_contracts::reuse_preparation::REUSE_PREPARATION_EXIT_INSPECTION_FAILED,
+        ),
+    ] {
+        let output = run_helper_with_codex_home(&request, &root.join(".codex")).await?;
+        assert_eq!(output.status.code(), Some(exit_code));
+        assert!(output.stdout.is_empty());
+    }
     Ok(())
 }
 
 #[tokio::test]
-async fn prepare_for_reuse_removes_managed_codex_auth() -> TestResult {
+async fn prepare_for_reuse_removes_managed_auth_files() -> TestResult {
     let (request, _runtime) = reusable_request()?;
     let home = tempfile::tempdir()?;
     let codex_home = home.path().join(".codex");
@@ -76,6 +71,9 @@ async fn prepare_for_reuse_removes_managed_codex_auth() -> TestResult {
         &auth_path,
         r#"{"auth_mode":"apikey","OPENAI_API_KEY":"sk-managed"}"#,
     )?;
+    let antigravity_auth = write_antigravity_auth(home.path())?;
+    let settings = antigravity_auth.with_file_name("settings.json");
+    std::fs::write(&settings, b"{}")?;
 
     let output = run_helper_with_codex_home(&request, &codex_home).await?;
 
@@ -86,9 +84,40 @@ async fn prepare_for_reuse_removes_managed_codex_auth() -> TestResult {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(!auth_path.exists());
+    assert!(!antigravity_auth.exists());
+    assert_eq!(std::fs::read(&settings)?, b"{}");
     let report: ReusePreparationReport = serde_json::from_slice(&output.stdout)?;
     assert!(report.home.available_bytes > 0);
     assert!(report.home.available_inodes > 0);
+    assert!(
+        run_helper_with_codex_home(&request, &codex_home)
+            .await?
+            .status
+            .success()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn prepare_for_reuse_rejects_symlinks_in_antigravity_auth_path() -> TestResult {
+    let (request, _runtime) = reusable_request()?;
+    let target_home = tempfile::tempdir()?;
+    let target_auth = write_antigravity_auth(target_home.path())?;
+    for component in [".gemini", ".gemini/antigravity-cli", ANTIGRAVITY_AUTH] {
+        let home = tempfile::tempdir()?;
+        let link = home.path().join(component);
+        std::fs::create_dir_all(link.parent().unwrap())?;
+        symlink(target_home.path().join(component), &link)?;
+
+        let output = run_helper_with_codex_home(&request, &home.path().join(".codex")).await?;
+        assert_eq!(
+            output.status.code(),
+            Some(REUSE_PREPARATION_EXIT_CLEANUP_FAILED),
+            "{component}"
+        );
+        assert!(link.is_symlink());
+        assert_eq!(std::fs::read(&target_auth)?, b"synthetic login");
+    }
     Ok(())
 }
 
@@ -137,20 +166,22 @@ async fn prepare_for_reuse_rejects_symlinked_managed_codex_home() -> TestResult 
 }
 
 #[tokio::test]
-async fn prepare_for_reuse_rejects_non_regular_managed_codex_auth() -> TestResult {
+async fn prepare_for_reuse_rejects_non_regular_managed_auth_files() -> TestResult {
     let (request, _runtime) = reusable_request()?;
-    let home = tempfile::tempdir()?;
-    let codex_home = home.path().join(".codex");
-    let auth_path = codex_home.join("auth.json");
-    std::fs::create_dir_all(&auth_path)?;
+    for auth in [".codex/auth.json", ANTIGRAVITY_AUTH] {
+        let home = tempfile::tempdir()?;
+        let auth_path = home.path().join(auth);
+        std::fs::create_dir_all(&auth_path)?;
 
-    let output = run_helper_with_codex_home(&request, &codex_home).await?;
+        let output = run_helper_with_codex_home(&request, &home.path().join(".codex")).await?;
 
-    assert_eq!(
-        output.status.code(),
-        Some(REUSE_PREPARATION_EXIT_CLEANUP_FAILED)
-    );
-    assert!(auth_path.is_dir());
+        assert_eq!(
+            output.status.code(),
+            Some(REUSE_PREPARATION_EXIT_CLEANUP_FAILED),
+            "{auth}"
+        );
+        assert!(auth_path.is_dir());
+    }
     Ok(())
 }
 
@@ -905,6 +936,7 @@ async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_hi
     std::fs::create_dir_all(codex_home.join("sessions"))?;
     std::fs::write(codex_home.join("auth.json"), b"synthetic managed auth")?;
     std::fs::write(codex_home.join("sessions/keep.jsonl"), b"history")?;
+    let antigravity_auth = write_antigravity_auth(home.path())?;
     let outside = home.path().join("workspace/user-file");
     std::fs::create_dir_all(outside.parent().unwrap())?;
     std::fs::write(&outside, b"user file")?;
@@ -930,6 +962,7 @@ async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_hi
     assert!(report.history_proof.is_none());
     assert_eq!(std::fs::read_dir(&runs)?.count(), 0);
     assert!(!codex_home.join("auth.json").exists());
+    assert!(!antigravity_auth.exists());
     assert_eq!(
         std::fs::read(codex_home.join("sessions/keep.jsonl"))?,
         b"history"
