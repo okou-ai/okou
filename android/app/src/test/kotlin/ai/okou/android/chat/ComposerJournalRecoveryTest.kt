@@ -60,14 +60,17 @@ class ComposerJournalRecoveryTest {
 
         private val owners = mutableMapOf<ViewModelStore, Job>()
 
-        fun model(identity: WorkspaceIdentity = api.identity): ChatComposerModel {
+        fun model(
+            identity: WorkspaceIdentity = api.identity,
+            service: ChatComposerService? = api.service,
+        ): ChatComposerModel {
             val owner = ViewModelStore()
             val model =
                 ViewModelProvider(
                     owner,
                     viewModelFactory {
                         initializer {
-                            ChatComposerModel(api.service, store, identity, { true }, {}, {})
+                            ChatComposerModel(service, store, identity, { true }, {}, {})
                         }
                     },
                 )[ChatComposerModel::class.java]
@@ -168,8 +171,10 @@ class ComposerJournalRecoveryTest {
         fixture.reopen()
 
         val opening = fixture.model()
+        opening.open(project)
         opening.edit(project, "Follow-up to the accepted chat")
         opening.beginNew(CHAT_PROJECT)
+        opening.open(project)
         opening.edit(project, "First input for a different chat")
         assertNull(opening.uiState.value.journal)
         val restored = opening.uiState.first { it.journal != null }
@@ -180,6 +185,45 @@ class ComposerJournalRecoveryTest {
         )
         assertEquals("First input for a different chat", restored.entry(ComposerTarget()).text)
         assertTrue(restored.canSend(project))
+
+        opening.uiState.first {
+            it.sync(project) == ComposerSync.Saved &&
+                it.sync(ComposerTarget(previous)) == ComposerSync.Saved
+        }
+        assertEquals(
+            "First input for a different chat",
+            fixture.api.service.composerDraft(ServerDraftTarget()).plainText(),
+        )
+        assertEquals(
+            "Follow-up to the accepted chat",
+            fixture.api.service.composerDraft(ServerDraftTarget(previous)).plainText(),
+        )
+    }
+
+    @Test
+    fun threadEditsMadeWhileCheckingAccessSyncAfterOpeningAnotherChat() = check { fixture ->
+        val other = ComposerTarget(CHAT_IN_PROJECT)
+        val opening = fixture.model(service = null)
+        opening.open(target)
+        opening.edit(target, "Typed before the journal loaded")
+        opening.uiState.first { it.journal != null }
+        opening.open(other)
+        opening.edit(other, "Typed while checking access")
+        assertTrue(fixture.api.requests.isEmpty())
+
+        val authorized = fixture.model()
+        authorized.open(ComposerTarget())
+        authorized.uiState.first {
+            it.sync(target) == ComposerSync.Saved && it.sync(other) == ComposerSync.Saved
+        }
+        assertEquals(
+            "Typed before the journal loaded",
+            fixture.api.service.composerDraft(ServerDraftTarget(CHAT_PERSONAL)).plainText(),
+        )
+        assertEquals(
+            "Typed while checking access",
+            fixture.api.service.composerDraft(ServerDraftTarget(CHAT_IN_PROJECT)).plainText(),
+        )
     }
 
     @Test

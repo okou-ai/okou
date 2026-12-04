@@ -141,6 +141,7 @@ internal class ChatComposerOwner(
     }
 
     private val draftWork = mutableMapOf<String, DraftWork>()
+    private val openingThreadDrafts = mutableSetOf<String>()
     private val readableDrafts = mutableSetOf<String>()
     private val attachmentJobs = mutableMapOf<String, Pair<Connection, Job>>()
     private val attachmentSlots = Semaphore(2)
@@ -156,6 +157,7 @@ internal class ChatComposerOwner(
         if (journal == null) restoreJournal()
         else {
             connection.chatList?.retainAcceptedNewChats(journal.acceptedNewChats(), restored = true)
+            synchronizeOpeningThreadDrafts()
             resumeSends(connection)
             if (restoring?.isActive != true) resumeAttachmentUploads(connection)
         }
@@ -326,12 +328,11 @@ internal class ChatComposerOwner(
             val journal =
                 opening.fold(hydrated) { value, action ->
                     when (action) {
-                        is OpeningComposerAction.Edit ->
-                            value.editDraft(
-                                action.target.draftKey(value),
-                                action.target.key,
-                                action.text,
-                            )
+                        is OpeningComposerAction.Edit -> {
+                            val key = action.target.draftKey(value)
+                            serverTarget(key)?.threadId?.let(openingThreadDrafts::add)
+                            value.editDraft(key, action.target.key, action.text)
+                        }
                         is OpeningComposerAction.BeginNew -> value.beginNew(action.target.key)
                     }
                 }
@@ -362,6 +363,7 @@ internal class ChatComposerOwner(
                         .flatMap { draft -> draft.attachments.map { it.key } }
                         .toSet(),
                 )
+            synchronizeOpeningThreadDrafts()
             connections.firstOrNull { it.canUseRemote() }?.let(::resumeSends)
             connections
                 .firstOrNull { it.canUseRemote() && it.service.attachmentService != null }
@@ -694,7 +696,21 @@ internal class ChatComposerOwner(
         val key = target.draftKey(journal)
         if (journal.drafts[key]?.text.orEmpty() == text) return
         replace(journal.editDraft(key, target.key, text))
-        serverTarget(key)?.let { synchronize(connection, it) }
+        val draft = serverTarget(key) ?: return
+        if (connection.canUseRemote()) synchronize(connection, draft)
+        else if (draft.threadId != null) {
+            openingThreadDrafts += draft.threadId
+            synchronizeOpeningThreadDrafts()
+        }
+    }
+
+    // open() refreshes the workspace draft once new-chat access is ready. A thread edited
+    // during startup may no longer be on screen when the journal or workspace access is ready.
+    private fun synchronizeOpeningThreadDrafts() {
+        if (openingThreadDrafts.isEmpty()) return
+        val connection = connections.firstOrNull { it.canUseRemote() } ?: return
+        openingThreadDrafts.forEach { synchronize(connection, ServerDraftTarget(it)) }
+        openingThreadDrafts.clear()
     }
 
     private fun ComposerJournal.editDraft(
