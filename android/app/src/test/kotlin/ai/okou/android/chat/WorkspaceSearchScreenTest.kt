@@ -701,6 +701,11 @@ class WorkspaceSearchScreenTest {
         assertEquals(56.dp, chatRow.bottom - chatRow.top)
         assertEquals(16.dp, chatTitle.left - chatRow.left)
         assertEquals(chatTitle.left, firstChatHeading.getUnclippedBoundsInRoot().left)
+        assertEquals(
+            16.dp,
+            compose.onNodeWithTag("chat_search_results").getUnclippedBoundsInRoot().right -
+                firstChatHeading.getUnclippedBoundsInRoot().right,
+        )
         assertEquals(12.dp, firstArtifactHeading.getUnclippedBoundsInRoot().top - chatRow.bottom)
         val artifact =
             compose.onNode(hasText("Launch brief") and hasClickAction()).getUnclippedBoundsInRoot()

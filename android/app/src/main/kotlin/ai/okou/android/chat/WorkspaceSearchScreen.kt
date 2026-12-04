@@ -918,7 +918,7 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
         Modifier.fillMaxWidth()
             .padding(
                 start = 16.dp,
-                end = 4.dp,
+                end = if (group.more) 4.dp else 16.dp,
                 top = if (group.separated) 12.dp else 8.dp,
             ),
         horizontalArrangement = Arrangement.SpaceBetween,

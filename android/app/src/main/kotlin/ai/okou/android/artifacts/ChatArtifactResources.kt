@@ -564,13 +564,12 @@ internal fun ChatArtifactResources(
 
 @Composable
 private fun ResourceHeading(@androidx.annotation.StringRes label: Int) {
+    val layoutDirection = LocalLayoutDirection.current
     Text(
         stringResource(label),
         Modifier.padding(
-                start =
-                    ListItemDefaults.ContentPadding.calculateStartPadding(
-                        LocalLayoutDirection.current,
-                    ),
+                start = ListItemDefaults.ContentPadding.calculateStartPadding(layoutDirection),
+                end = ListItemDefaults.ContentPadding.calculateEndPadding(layoutDirection),
             )
             .semantics { heading() },
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 20.sp),
