@@ -30,8 +30,13 @@ import { useTranslation } from "react-i18next";
 import { featureSwitches$ } from "../../../signals/external/feature-switch.ts";
 import { billingStatusAsync$ } from "../../../signals/okou-page/billing.ts";
 import type { ImageModelUpgradeDialogSignals } from "../../../signals/okou-page/image-model-picker.ts";
-import { openSettingsBillingPlans$ } from "../../../signals/okou-page/settings/settings-dialog.ts";
+import {
+  openSettingsBillingPlans$,
+  openSettingsBillingPlansDialog$,
+} from "../../../signals/okou-page/settings/settings-dialog.ts";
 import { isOrgAdmin$ } from "../../../signals/org.ts";
+import { pageSignal$ } from "../../../signals/page-signal.ts";
+import { detach, Reason } from "../../../signals/utils.ts";
 import { ProBadge } from "./model-provider-picker.tsx";
 import { getMediaModelPriceTierLabel } from "./settings/provider-ui-config.ts";
 
@@ -104,6 +109,8 @@ export function ImageModelPicker({
     true;
   const admin = useLoadable(isOrgAdmin$);
   const openBillingPlans = useSet(openSettingsBillingPlans$);
+  const openBillingPlansDialog = useSet(openSettingsBillingPlansDialog$);
+  const pageSignal = useGet(pageSignal$);
   const planKey =
     billing.state === "hasData" ? (billing.data.planKey ?? null) : null;
   const isRestricted = (model: ImageModel) => {
@@ -133,7 +140,14 @@ export function ImageModelPicker({
     }
     if (isRestricted(model)) {
       if (admin.state === "hasData" && admin.data) {
-        openBillingPlans("model_selection");
+        if (composer) {
+          detach(
+            openBillingPlansDialog("model_selection", pageSignal),
+            Reason.DomCallback,
+          );
+        } else {
+          openBillingPlans("model_selection");
+        }
       } else {
         setShowUpgrade(true);
       }

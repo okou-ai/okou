@@ -216,11 +216,11 @@ test("A stale preference refresh cannot replace a confirmed image selection", as
   });
 });
 
-test("A free member can open the existing upgrade dialog from an image model without selecting it", async () => {
+async function clickRestrictedImageModel(role: "admin" | "member") {
   context.mocks.data.org({
     id: "org_default",
     name: "Default Org",
-    role: "member",
+    role,
   });
   createTemplateGalleryHelpers(context).mockTemplateChat({
     tier: "limited-free-1",
@@ -243,6 +243,16 @@ test("A free member can open the existing upgrade dialog from an image model wit
     name: /GPT Image 2\.5 Sunburst/u,
   });
   click(within(restricted).getByText("Pro"));
+  return picker;
+}
+
+test("A free admin can open Billing Plans directly from the composer", async () => {
+  await clickRestrictedImageModel("admin");
+  await screen.findByRole("dialog", { name: "Choose a plan" });
+});
+
+test("A free member can open the existing upgrade dialog from an image model without selecting it", async () => {
+  const picker = await clickRestrictedImageModel("member");
   const upgrade = await screen.findByRole("dialog", { name: "Upgrade to Pro" });
   click(await findFastControl("button", "Close", upgrade));
   await waitFor(() => {
