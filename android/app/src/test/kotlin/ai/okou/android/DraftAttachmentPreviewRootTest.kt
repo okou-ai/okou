@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
@@ -14,6 +15,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -23,10 +26,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
@@ -34,7 +40,23 @@ import org.robolectric.annotation.Config
 )
 internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
     @Test
-    fun savingAShortDraftFileKeepsTheTitleAndActionsClear() {
+    fun savingAShortDraftFileKeepsTheTitleAndActionsClear() =
+        checkSaveConfirmation(openAttachmentList = false)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h210dp")
+    fun compactDraftPreviewKeepsTheSaveConfirmationReadableAtLargeTextSize() {
+        val originalScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            checkSaveConfirmation(openAttachmentList = true)
+        } finally {
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    private fun checkSaveConfirmation(openAttachmentList: Boolean) {
         val app = compose.activity.application as ComposerRootApplication
         val uploadStarted = CountDownLatch(1)
         val releaseUpload = CountDownLatch(1)
@@ -64,6 +86,11 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
                 checkNotNull(editor).addAttachments(target.key, target.key, listOf(source))
             }
             awaitConversation { uploadStarted.count == 0L }
+            if (openAttachmentList) {
+                val count = app.getString(R.string.chat_attachment_count, 1)
+                compose.waitUntilExactlyOneExists(hasContentDescription(count), 10_000)
+                compose.onNodeWithContentDescription(count).performClick()
+            }
             compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
             compose.onNodeWithContentDescription(fileName).performClick()
             compose.waitUntilExactlyOneExists(hasText("Save"), 10_000)
@@ -89,7 +116,15 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             assertEquals(contents, written.toString(Charsets.UTF_8.name()))
             assertEquals(titleBounds, title.screenBounds())
             assertEquals(closeBounds, close.screenBounds())
-            val feedback = compose.onNodeWithText("File saved").assertIsDisplayed().screenBounds()
+            val label = compose.onNodeWithText("File saved").assertIsDisplayed()
+            val layouts = mutableListOf<TextLayoutResult>()
+            label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val feedback = label.screenBounds()
+            val layout = layouts.single()
+            assertTrue(
+                "The save confirmation clips the bottom of its text: $feedback",
+                layout.getLineBottom(layout.lineCount - 1) <= layout.size.height,
+            )
             assertTrue(
                 "The save confirmation covers the preview title: $feedback",
                 !feedback.overlaps(titleBounds),

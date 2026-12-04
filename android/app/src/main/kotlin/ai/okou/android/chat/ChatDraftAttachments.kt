@@ -536,6 +536,7 @@ private fun DraftAttachmentPreview(
         scroll = SettingsSheetScroll.Panel,
         fullScreenInShortWindow = true,
         outsideSnackbar = snackbar,
+        popupSnackbarInBody = true,
         actions = {
             FlowRow(
                 Modifier.fillMaxWidth(),
