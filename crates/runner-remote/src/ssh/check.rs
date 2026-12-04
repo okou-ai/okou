@@ -2,9 +2,10 @@
 
 use super::{FailureReason, Run, Scope, TERMINAL_RESERVE, observation, pool};
 use crate::diagnostics::{Cause, Operation, trace::Progress};
+use crate::guest_rpc::standard_request_deadline;
 use runner_rpc_proto::{Delivery, ErrorCode, Response, ResponseWriter};
 use serde::Deserialize;
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -33,7 +34,9 @@ impl Run {
             deadline,
         };
         let params = serde_json::from_str::<Params>(request.params.get());
-        let Some(remaining) = request.remaining_ms.filter(|ms| *ms > 1000) else {
+        let Some(request_deadline) =
+            standard_request_deadline(request.remaining_ms, started, deadline)
+        else {
             let _ = scope
                 .wait(writer.send(&Response::error(
                     ErrorCode::InvalidRequest,
@@ -51,7 +54,7 @@ impl Run {
                 .await;
             return;
         };
-        scope.deadline = deadline.min(started + Duration::from_millis(remaining.min(60_000)));
+        scope.deadline = request_deadline;
         let work = Scope {
             deadline: scope.deadline - TERMINAL_RESERVE,
             ..scope.clone()
