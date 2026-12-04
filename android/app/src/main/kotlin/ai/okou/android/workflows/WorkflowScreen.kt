@@ -122,7 +122,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val SECTION_EDITOR_FOCUS = "section"
-private val workflowDirectoryListPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp)
+private val workflowDirectoryListPadding = PaddingValues(bottom = 20.dp)
 
 // Keep the stroke within a 40 dp surface centered in the 48 dp touch target.
 internal val WorkflowFilledActionFocusInset = 6.dp
@@ -657,7 +657,7 @@ private fun WorkflowDirectory(
                                 preparing = waitingForWorkspace,
                             )
                         ) {
-                            WorkflowDirectorySkeleton(Modifier.padding(horizontal = 16.dp))
+                            WorkflowDirectorySkeleton()
                         }
                     }
                     else ->
@@ -675,7 +675,11 @@ private fun WorkflowDirectory(
                                     item(key = DIRECTORY_READ_FEEDBACK) {
                                         WorkflowNotice(
                                             accessFeedback,
-                                            PaddingValues(bottom = 12.dp),
+                                            PaddingValues(
+                                                start = 16.dp,
+                                                end = 16.dp,
+                                                bottom = 12.dp,
+                                            ),
                                         )
                                     }
                                 if (rows.isEmpty())
@@ -807,6 +811,7 @@ private fun WorkflowEmpty(
     ContentEmpty(
         title,
         viewportHeight,
+        modifier = Modifier.padding(horizontal = 16.dp),
         leadingContent =
             if (accessFeedback == null) null
             else {
