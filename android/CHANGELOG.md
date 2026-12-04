@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.88.1](https://github.com/okou-ai/okou/compare/android-v0.88.0...android-v0.88.1) (2026-12-04)
+
+
+### Documentation
+
+* **android:** remove unimplemented features from android/design ([#54270](https://github.com/okou-ai/okou/issues/54270)) ([a50a14f](https://github.com/okou-ai/okou/commit/a50a14f0c6b4581a2d28b7c94970966689ab1be3))
+
+
+### Performance Improvements
+
+* **api:** cache third-party subscription usage in database ([#54273](https://github.com/okou-ai/okou/issues/54273)) ([edf995c](https://github.com/okou-ai/okou/commit/edf995c4b9eee2ff631f22d25144b57be7a2ccc1))
+
 ## [0.88.0](https://github.com/okou-ai/okou/compare/android-v0.87.3...android-v0.88.0) (2026-12-04)
 
 
