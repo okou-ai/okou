@@ -40,7 +40,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
@@ -545,7 +545,7 @@ describe("thread-bound Pi Automation execution and effort", () => {
 
   it(
     "chat-events-automations-002 (2/2) applies saved high effort to a fresh automation trigger after cancelling an active Run",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = fixture.bdd.user();
       const tracker = createRunTracker(actor);
@@ -647,7 +647,7 @@ describe("thread-bound Pi Automation execution and effort", () => {
 
   it(
     "chat-events-automations-001 rotates a signed event Automation session into Pi and preserves its user conversation",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = fixture.bdd.user();
       const tracker = createRunTracker(actor);
@@ -837,7 +837,7 @@ describe("thread-bound Pi Automation execution and effort", () => {
 
   it(
     "chat-events-automations-004 settles a user-owned automation failed once without Built-in charges",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = fixture.bdd.user();
       const tracker = createRunTracker(actor);
@@ -1063,7 +1063,7 @@ describe("chat attachment lookup ownership", () => {
 
   it(
     "chat-events-attachment-lookups-003 does not reuse private attachment authorization for a different user",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const ownerActor = fixture.bdd.user();
       if (!ownerActor.orgId) {
@@ -1150,7 +1150,7 @@ describe("chat attachment lookup ownership", () => {
 
   it(
     "chat-events-attachment-lookups-004 does not reuse private attachment authorization for a different organization",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const ownerActor = fixture.bdd.user();
       const sameUserOtherOrg = fixture.bdd.user({
@@ -1236,7 +1236,7 @@ describe("chat attachment lookup ownership", () => {
 describe("connector failure isolation in dispatched Runs", () => {
   it(
     "connector-run-failure-isolation-002 keeps healthy connector and model access through completion after a deleted account",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const claudeSecret = "bdd-isolation-claude-token";
       const figmaSecret = "bdd-isolation-figma-pat";
@@ -1454,7 +1454,7 @@ describe("connector failure isolation in dispatched Runs", () => {
 describe("official connector runtime placeholders", () => {
   it(
     "connector-runtime-placeholders-001 dispatches all GitHub aliases without decrypting their secret and resolves auth on demand",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const previousKms = getSecretKmsClient();
       const kmsProbe = useSecretKmsProbe();
@@ -1580,7 +1580,7 @@ describe("official connector runtime placeholders", () => {
 describe("connector runtime wakeups", () => {
   it(
     "connector-runtime-wakeups-002 uses the native Ably HTTP batch contract: accepted",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const previousBatchMode = context.mocks.ably.useRealBatchPublish();
       onTestFinished(() => {

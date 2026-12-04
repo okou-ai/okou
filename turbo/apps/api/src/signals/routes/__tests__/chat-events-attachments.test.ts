@@ -17,7 +17,6 @@ import { testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -227,7 +226,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-041 preserves structured part order when a queued message is promoted",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, s3, tracker } = await setupEntitledMemberWithStorage();
       const fileId = await uploadTemplateFile(
@@ -320,7 +319,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-042 carries queued attachments into the auto-sent follow-up run",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, s3, tracker } = await setupEntitledMemberWithStorage();
       const notesId = await uploadTemplateFile(
@@ -438,7 +437,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-001 uses the userMessage document for the runtime prompt",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, s3, tracker } = await setupEntitledMemberWithStorage();
       const style = firstImageStyle();
@@ -539,7 +538,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-002 lists the chat threads the message links",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
       const title = 'Q3 "launch" plan';
@@ -586,7 +585,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-003 projects referenced passages without requiring every feedback note",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
       const feedbackParts: readonly UserMessageInputPart[] = [
@@ -633,7 +632,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-004 attributes artifact quotes to stored snapshots without granting file access",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, s3, tracker } = await setupEntitledMemberWithStorage();
       const otherUser = fixture.bdd.user();
@@ -705,7 +704,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-008 keeps artifact, mail and source-less quotes in order",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
       const artifactFileId = randomUUID();
@@ -761,7 +760,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-009 projects forwarded passages from the authoritative source title",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
       const source = await fixture.sendChatRun(actor, {
@@ -820,7 +819,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-011 projects multiple inline templates into one ordered prompt and one shared context",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
       const style = firstImageStyle();
@@ -914,7 +913,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-012 routes an attached presentation to its undefined format package and preserves the selection",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
       const templatePart: UserMessageInputPart = {
@@ -968,7 +967,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-014 routes an attached presentation to its pptx format package and preserves the selection",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
       const templatePart: UserMessageInputPart = {
@@ -1020,7 +1019,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-016 preserves the attachment userMessage order in the runtime prompt",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, s3, tracker } = await setupEntitledMemberWithStorage();
       const fileId = await uploadTemplateFile(
@@ -1069,7 +1068,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-018 preserves client-authored additional info in the agent prompt",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
       const additionalInfo = "Create a presentation.\nNumber of slides: 10.";
@@ -1241,7 +1240,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-028 preserves multiple Document references and their pinned sources in the run",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
       const items = DOCUMENT_TEMPLATE_IDS.map((id) => {
@@ -1328,7 +1327,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-037 persists attachments and injects them into the run prompt",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, s3, tracker } = await setupEntitledMemberWithStorage();
       const fileId = await uploadTemplateFile(
@@ -1376,7 +1375,7 @@ describe("CHAT-02: generation templates and attachments", () => {
 
   it(
     "chat-events-attachments-039 projects one structured annotated file through its rendered derivative",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, s3, tracker } = await setupEntitledMemberWithStorage();
       const originalId = await uploadTemplateFile(

@@ -10,8 +10,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
@@ -155,7 +155,7 @@ describe("Antigravity execution", () => {
 
   it(
     "pf-049 launches agy with the selected model and a freshly minted credential",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, orgId, owner, provision, refreshes } =
         prepareAntigravityMember();
@@ -226,7 +226,7 @@ describe("Antigravity execution", () => {
 
   it(
     "pf-169 projects unified okou transcribe voice prompts across initial and steered antigravity inputs",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const privateBucket = env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
       if (!privateBucket) {

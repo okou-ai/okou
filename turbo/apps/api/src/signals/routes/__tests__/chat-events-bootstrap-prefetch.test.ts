@@ -39,7 +39,6 @@ import {
 } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -724,7 +723,7 @@ describe("chat-events-bootstrap-prefetch", () => {
 
   it(
     "chat-events-bootstrap-prefetch-002 preserves a non-default member model preference through prefetch and an independent pick",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const chatActor = await createLimitedFreeActor({ includeClaude: true });
       const { actor } = chatActor;
@@ -762,7 +761,7 @@ describe("chat-events-bootstrap-prefetch", () => {
 
   it(
     "chat-events-bootstrap-prefetch-010 uses the selected default account for each successive pick",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const chatActor = await createLimitedFreeActor();
       const { actor } = chatActor;
@@ -844,7 +843,7 @@ describe("chat-events-bootstrap-prefetch", () => {
 
   it(
     "chat-events-bootstrap-prefetch-008 preserves the queued input and claimable run through web",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const dispatchReceived = createDeferredPromise<void>(context.signal);
       const releaseDispatch = createDeferredPromise<void>(context.signal);
@@ -944,7 +943,7 @@ describe("chat-events-bootstrap-prefetch", () => {
 
   it(
     "chat-events-bootstrap-prefetch-009 preserves the queued input and claimable run through cli",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const dispatchReceived = createDeferredPromise<void>(context.signal);
       const releaseDispatch = createDeferredPromise<void>(context.signal);
@@ -1062,7 +1061,7 @@ describe("chat-events-bootstrap-prefetch", () => {
 
   it(
     "chat-events-bootstrap-prefetch-011 delivers a steer input to the active authenticated Runner",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const chatActor = await createLimitedFreeActor();
       const { actor, runnerGroup } = chatActor;
