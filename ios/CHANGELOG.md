@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.1](https://github.com/okou-ai/okou/compare/ios-v0.87.0...ios-v0.87.1) (2026-12-04)
+
+
+### Refactoring
+
+* **app:** remove IntersectionObserver usages and ban DOM observers ([#54167](https://github.com/okou-ai/okou/issues/54167)) ([d8c538a](https://github.com/okou-ai/okou/commit/d8c538ade3ada7f21bad15e86ffaa4c35cf6e2c5))
+
 ## [0.87.0](https://github.com/okou-ai/okou/compare/ios-v0.86.0...ios-v0.87.0) (2026-12-04)
 
 

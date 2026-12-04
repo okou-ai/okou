@@ -1031,6 +1031,7 @@
     },
     "title": "成果",
     "toasts": {
+      "attachmentUnavailable": "此附件目前無法使用。",
       "copyLinkFailed": "複製連結失敗",
       "downloadFailed": "下載失敗",
       "linkCopied": "連結已複製"

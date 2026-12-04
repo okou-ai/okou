@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.87.3](https://github.com/okou-ai/okou/compare/android-v0.87.2...android-v0.87.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **android:** render cached follow-ups on first conversation layout ([#54184](https://github.com/okou-ai/okou/issues/54184)) ([86df334](https://github.com/okou-ai/okou/commit/86df334b30b17c4b0d0c0b1d15380bd5c781e863))
+* **image:** retire gpt image 1 ([#54173](https://github.com/okou-ai/okou/issues/54173)) ([5374092](https://github.com/okou-ai/okou/commit/5374092d81cbbfb287aa9fb6a31ab4e2baf3fc9f))
+
+## [0.87.2](https://github.com/okou-ai/okou/compare/android-v0.87.1...android-v0.87.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **android:** align inbox new chat with list rows ([#54154](https://github.com/okou-ai/okou/issues/54154)) ([77f4171](https://github.com/okou-ai/okou/commit/77f417101edc9a9328ca4e27891767937fd5da59))
+* **android:** match the inline stop icon to the completion mark ([#54158](https://github.com/okou-ai/okou/issues/54158)) ([7667fc8](https://github.com/okou-ai/okou/commit/7667fc8c52b3f8d89c580f8bd0850e493f7c67bc))
+
 ## [0.87.1](https://github.com/okou-ai/okou/compare/android-v0.87.0...android-v0.87.1) (2026-12-04)
 
 

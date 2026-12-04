@@ -27,6 +27,8 @@ const readSource$ = command(
       .where(
         and(
           eq(backgroundJobs.id, id),
+          sql`COALESCE(${backgroundJobs.checkpoint}->>'taskSource','legacy') <> 'app'`,
+          sql`COALESCE(${backgroundJobs.checkpoint}->>'dailyCheckinSource','legacy') <> 'app'`,
           eq(backgroundJobs.kind, MARKETING_REWARD_EVENT_JOB_KIND),
         ),
       )

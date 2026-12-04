@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.79](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.78...guest-state-restore-v0.4.79) (2026-12-04)
+
+
+### Performance Improvements
+
+* **runner:** avoid staging archives in a single mixed storage apply ([#53404](https://github.com/okou-ai/okou/issues/53404)) ([db9eb7c](https://github.com/okou-ai/okou/commit/db9eb7c45276aa6a98d777d8fc2bbb95bbc1f18a))
+
 ## [0.4.78](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.77...guest-state-restore-v0.4.78) (2026-12-03)
 
 ## [0.4.77](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.76...guest-state-restore-v0.4.77) (2026-12-03)

@@ -3,7 +3,6 @@ import { and, eq, isNull } from "drizzle-orm";
 import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
 import { artifactShares } from "@okouai/db/schema/artifact-share";
 import { db$ } from "../external/db";
-import { isPublicEditorArtifact$ } from "./artifact-editor-access";
 import {
   privateArtifactRecord$,
   type PrivateArtifactRecord,
@@ -112,11 +111,13 @@ export const findActiveArtifactForFile$ = command(
     ) {
       return null;
     }
-    const publicEditor = await set(isPublicEditorArtifact$, artifact, signal);
     return {
       id: artifact.id,
       currentFileId: artifact.currentFileId,
-      publicEditor,
+      publicEditor:
+        artifact.visibility === "public" &&
+        artifact.publicRole === "editor" &&
+        !artifact.logicalKey.startsWith("shared-thread:"),
       kind: artifact.kind,
       title: artifact.title,
       visibility: artifact.visibility,

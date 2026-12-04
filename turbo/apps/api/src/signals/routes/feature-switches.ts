@@ -59,6 +59,9 @@ function featureSwitchResponseBody(params: {
       // Older App builds use this field to show the format preference. Remove
       // once the App floor excludes builds that still read it (#53169).
       presentationOutputFormat: true,
+      // Older web apps read this to show the Email card and resume signed links.
+      // Remove once the App floor and rollback builds exclude those readers (#54161).
+      emailIntegration: true,
     },
   };
 }

@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.255.29](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.28...runner-rs-v0.255.29) (2026-12-04)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.28](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.27...runner-rs-v0.255.28) (2026-12-04)
+
+
+### Bug Fixes
+
+* **billing:** classify underbilling alerts by charge eligibility ([#54146](https://github.com/okou-ai/okou/issues/54146)) ([3e28117](https://github.com/okou-ai/okou/commit/3e28117c9b3fa9a9ed558cbf9bf2bd556a990663))
+
+
+### Refactoring
+
+* **python:** reuse catalog bypass outcome for encoding rejection ([#54169](https://github.com/okou-ai/okou/issues/54169)) ([fe91e93](https://github.com/okou-ai/okou/commit/fe91e93a8a0776985299d203136ebe8f8483645a))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.27](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.26...runner-rs-v0.255.27) (2026-12-04)
 
 ### Release Dependencies

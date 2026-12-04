@@ -1,5 +1,5 @@
 import { projectCommittedChatThreadSearch$ } from "./chat-event-publication.service";
-import { deliverMarketingRewardEvents$ } from "./marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { computed, command, state, type Computed } from "ccstate";
 import {
   count,
@@ -575,13 +575,7 @@ function createPickObjects() {
         );
       }
       if (marketingRewardEventId) {
-        waitUntil(
-          set(
-            deliverMarketingRewardEvents$,
-            { jobId: marketingRewardEventId, handlerVersion: 4 },
-            signal,
-          ),
-        );
+        waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
       }
     },
   );

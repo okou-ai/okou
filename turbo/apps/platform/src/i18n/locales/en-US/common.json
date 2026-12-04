@@ -1032,6 +1032,7 @@
     },
     "title": "Artifacts",
     "toasts": {
+      "attachmentUnavailable": "This attachment is currently unavailable.",
       "copyLinkFailed": "Failed to copy link",
       "downloadFailed": "Download failed",
       "linkCopied": "Link copied"

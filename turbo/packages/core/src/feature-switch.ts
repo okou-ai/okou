@@ -108,17 +108,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.EmailIntegration]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Email Okou and continue each email conversation in its own chat.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    enabledEmailHashes: [
-      fnv1a("yuma@vm0.ai"),
-      fnv1a("qa-signup-20261112-21e53024@okou.io"),
-    ],
-  },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
     description: "Review and send multiple email drafts in one card.",
@@ -203,13 +192,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ArtifactSharingRoles]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Share editable artifact originals with invited people, a workspace, or anyone with the link.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ArtifactLibrary]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -244,13 +226,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Show the first follow-up in the empty composer and press Tab to accept it.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChatLatestTurnScrollRoom]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Leave room below a short reply so the latest question can scroll to the top of the conversation.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

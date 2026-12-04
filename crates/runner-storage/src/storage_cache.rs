@@ -1097,6 +1097,49 @@ impl PendingGuestArchives {
             })
     }
 
+    /// Check layout and source ownership for inlining into a single mixed batch.
+    pub fn mounts_allow_mixed_inline<'a>(
+        &self,
+        manifest: &guest_contracts::storage_manifest::Manifest,
+        mut decoded_mounts: impl ExactSizeIterator<Item = &'a str>,
+    ) -> bool {
+        if manifest.archive_readiness.is_some() || decoded_mounts.len() == 0 {
+            return false;
+        }
+        if manifest.cleanup_paths.is_empty() {
+            return Self::mounts_allow_inline(manifest);
+        }
+        let [artifact] = manifest.artifacts.as_slice() else {
+            return false;
+        };
+        let mut sources = self.inline_sources();
+        !artifact.cached
+            && !artifact.empty
+            && sources.len() == 1
+            && sources.next().is_some_and(|(path, _)| {
+                artifact
+                    .archive_url
+                    .as_deref()
+                    .and_then(|url| url.strip_prefix("file://"))
+                    == Some(path)
+            })
+            && manifest
+                .storages
+                .iter()
+                .filter(|entry| !entry.cached)
+                .count()
+                == decoded_mounts.len()
+            && decoded_mounts.all(|mount| mount != artifact.mount_path)
+            && crate::storage_plan::is_isolated_mixed_home_cleanup(
+                &artifact.mount_path,
+                &manifest.cleanup_paths,
+                manifest
+                    .storages
+                    .iter()
+                    .map(|entry| (entry.mount_path.as_str(), entry.cached)),
+            )
+    }
+
     /// Whether the caller has any archive delivery work to settle.
     pub fn is_empty(&self) -> bool {
         self.batch.is_empty()
@@ -1123,6 +1166,15 @@ impl PendingGuestArchives {
         guest_contracts::storage_files::inline_archives::encode_ordered_input(
             manifest, &sources, files,
         )
+    }
+
+    /// Include the held archive table and decoded files within one manifest's byte budget.
+    pub fn inline_mixed_input(
+        &self,
+        files: &guest_contracts::storage_files::PreparedInput<'_>,
+    ) -> Option<Vec<u8>> {
+        let sources = self.inline_sources().collect::<Vec<_>>();
+        guest_contracts::storage_files::inline_archives::encode_mixed_input(&sources, files)
     }
 
     fn inline_sources(&self) -> impl ExactSizeIterator<Item = (&str, &[u8])> {

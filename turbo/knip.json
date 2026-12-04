@@ -123,6 +123,7 @@
     },
     "packages/ui": {
       "entry": [
+        "src/components/ui/okou-avatar-rig.ts",
         "src/**/__tests__/**/*.{test,spec}.{ts,tsx}",
         "src/**/*.{test,spec}.{ts,tsx}"
       ],

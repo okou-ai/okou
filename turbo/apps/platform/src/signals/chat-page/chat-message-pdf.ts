@@ -8,7 +8,7 @@ import { accept } from "../../lib/accept.ts";
 import { generateMessagePdfBlob } from "../../lib/message-pdf/index.ts";
 import { apiClient$ } from "../api-client.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
-import { attachmentDownloadSource$ } from "../attachment-download-source.ts";
+import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
 import { eventBodyPlan } from "./parse-body-blocks.ts";
 import { onRef } from "../utils.ts";
 
@@ -91,12 +91,7 @@ const generatePdfContent$ = command(
     for (const source of imageSources) {
       // Resolve under this click's access and cancellation, not a preview's
       // cached presigned URL, which may already have expired.
-      const resource = await set(
-        attachmentDownloadSource$,
-        source,
-        "app",
-        signal,
-      );
+      const resource = await set(requiredAttachmentSource$, source, signal);
       if (resource.artifact) {
         const kind = artifactDownloadType(resource.artifact);
         if (kind !== "image" && kind !== "other") {

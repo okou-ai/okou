@@ -142,8 +142,10 @@ pub(super) async fn download_storages(
         &input,
         &mut guest_duration_ms,
         &mut host_timing,
+        false,
     )
     .await
+    .map(|_| ())
 }
 
 #[cfg(test)]
@@ -220,6 +222,11 @@ async fn download_storages_with_files_inner(
     let prepare_started = Instant::now();
     let allow_inline =
         !pending_archives.is_empty() && PendingGuestArchives::mounts_allow_inline(&manifest);
+    let allow_mixed_inline = cancel.is_none()
+        && !pending_archives.is_empty()
+        && !pending_archives.is_fresh()
+        && pending_archives
+            .mounts_allow_mixed_inline(&manifest, files.iter().map(|(mount, _)| mount.as_str()));
     let inputs = storage_inputs(manifest, files);
     telemetry.record(
         "runner_storage_manifest_batch_prepare",
@@ -241,6 +248,45 @@ async fn download_storages_with_files_inner(
         if cancel.is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {
             pending_archives.finish_without_staging(telemetry);
             return Err(RunnerError::Cancelled);
+        }
+        if allow_mixed_inline && let [PreparedStorageInput::Files(files)] = inputs.as_slice() {
+            let mixed_started = Instant::now();
+            if let Some(bytes) = pending_archives.inline_mixed_input(files) {
+                let input = StorageInput::Files {
+                    payload_size_bucket: binary_payload_size_bucket(
+                        bytes.len() - files.manifest_len() - 16,
+                    ),
+                    manifest_bytes: files.manifest_len(),
+                    bytes,
+                };
+                let result = apply_storage_batch(
+                    sandbox,
+                    context,
+                    &input,
+                    telemetry,
+                    (0, 1),
+                    mixed_started,
+                    true,
+                )
+                .await;
+                if !matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
+                    pending_archives.finish_without_staging(telemetry);
+                    telemetry.record(
+                        "storage_cache_warm_archives_inlined",
+                        Duration::ZERO,
+                        true,
+                        None,
+                    );
+                    record_storage_batch_count(telemetry, 1);
+                    return result.map(|_| ());
+                }
+                telemetry.record(
+                    "runner_storage_mixed_inline_declined",
+                    mixed_started.elapsed(),
+                    true,
+                    None,
+                );
+            }
         }
         let ordered = if allow_inline && cancel.is_none() && !pending_archives.is_fresh() {
             ordered_storage_input(&inputs, &pending_archives)
@@ -276,12 +322,7 @@ async fn download_storages_with_files_inner(
         }
     }
     let batch_count = inputs.len();
-    telemetry.record_bounded_outcome(
-        "runner_storage_manifest_batch_count",
-        true,
-        batch_count_bucket(batch_count),
-        None,
-    );
+    record_storage_batch_count(telemetry, batch_count);
     // Only the current transport buffer is materialized across Guest IO.
     for (index, prepared) in inputs.into_iter().enumerate() {
         if cancel.is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {
@@ -289,34 +330,66 @@ async fn download_storages_with_files_inner(
         }
         let started = Instant::now();
         let input = prepared.into_input();
-        let mut guest_duration_ms = None;
-        let mut host_timing = StorageManifestTiming::default();
-        let result = apply_storage_input(
+        apply_storage_batch(
             sandbox,
             context,
             &input,
-            &mut guest_duration_ms,
-            &mut host_timing,
+            telemetry,
+            (index, batch_count),
+            started,
+            false,
         )
-        .await;
-        // Keep telemetry bounded for an unusually large manifest. Always retain
-        // the final or failing batch in addition to the first observed batches.
-        if index < MAX_RECORDED_STORAGE_BATCHES || index + 1 == batch_count || result.is_err() {
-            telemetry.record_storage_apply_batch(
-                started.elapsed(),
-                result.is_ok(),
-                guest_duration_ms,
-                &host_timing,
-                StorageBatchDimensions {
-                    transport_position: batch_outcome(&input, index, batch_count),
-                    manifest_size_bucket: manifest_size_bucket(input.manifest_bytes()),
-                    payload_size_bucket: input.payload_size_bucket(),
-                },
-            );
-        }
-        result?;
+        .await?;
     }
     Ok(())
+}
+
+fn record_storage_batch_count(telemetry: &mut JobTelemetry, count: usize) {
+    telemetry.record_bounded_outcome(
+        "runner_storage_manifest_batch_count",
+        true,
+        batch_count_bucket(count),
+        None,
+    );
+}
+
+async fn apply_storage_batch(
+    sandbox: &dyn Sandbox,
+    context: &ExecutionContext,
+    input: &StorageInput,
+    telemetry: &mut JobTelemetry,
+    (index, batch_count): (usize, usize),
+    started: Instant,
+    accept_inline_decline: bool,
+) -> RunnerResult<StorageApplyOutcome> {
+    let mut guest_duration_ms = None;
+    let mut host_timing = StorageManifestTiming::default();
+    let result = apply_storage_input(
+        sandbox,
+        context,
+        input,
+        &mut guest_duration_ms,
+        &mut host_timing,
+        accept_inline_decline,
+    )
+    .await;
+    // Keep the final or failing batch in addition to the first observed batches.
+    if (index < MAX_RECORDED_STORAGE_BATCHES || index + 1 == batch_count || result.is_err())
+        && !matches!(result, Ok(StorageApplyOutcome::StageArchives))
+    {
+        telemetry.record_storage_apply_batch(
+            started.elapsed(),
+            result.is_ok(),
+            guest_duration_ms,
+            &host_timing,
+            StorageBatchDimensions {
+                transport_position: batch_outcome(input, index, batch_count),
+                manifest_size_bucket: manifest_size_bucket(input.manifest_bytes()),
+                payload_size_bucket: input.payload_size_bucket(),
+            },
+        );
+    }
+    result
 }
 
 fn ordered_storage_input<'a>(
@@ -748,13 +821,19 @@ fn prepare_decoded_batch<'a>(
     files_input(manifest_json(manifest)?, groups)
 }
 
+enum StorageApplyOutcome {
+    Applied,
+    StageArchives,
+}
+
 async fn apply_storage_input(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
     input: &StorageInput,
     guest_duration_ms: &mut Option<u32>,
     host_timing: &mut StorageManifestTiming,
-) -> RunnerResult<()> {
+    accept_inline_decline: bool,
+) -> RunnerResult<StorageApplyOutcome> {
     let manifest_json = match input {
         StorageInput::Json(bytes) => bytes,
         StorageInput::Files { bytes, .. } => bytes,
@@ -778,7 +857,7 @@ async fn apply_storage_input(
     if !use_dedicated {
         remove_fallback_storage_manifest(sandbox).await?;
     }
-    let result: RunnerResult<()> = async {
+    let result: RunnerResult<StorageApplyOutcome> = async {
         let result = if use_dedicated {
             sandbox
                 .apply_storage_manifest_with_timing(
@@ -815,13 +894,24 @@ async fn apply_storage_input(
 
         *guest_duration_ms = result.guest_duration_ms;
 
+        if accept_inline_decline
+            && matches!(
+                result.termination,
+                sandbox::ExecTermination::Exited {
+                    exit_code: storage_files::inline_archives::STAGING_REQUIRED_EXIT_CODE
+                }
+            )
+        {
+            return Ok(StorageApplyOutcome::StageArchives);
+        }
+
         if !helper_exec_succeeded(&result) {
             return Err(storage_helper_failure(
                 format_guest_storage_apply_failure(&result),
                 &result,
             ));
         }
-        Ok(())
+        Ok(StorageApplyOutcome::Applied)
     }
     .await;
     if !use_dedicated && result.is_err() {

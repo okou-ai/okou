@@ -1,5 +1,7 @@
 import { syncOrgMemberLimit$ } from "./org-member-limit.service";
-import { deliverMarketingRewardEvents$ } from "./marketing-reward-event-delivery.service";
+import { getStartedTaskPayments } from "@okouai/db/schema/get-started-task";
+import { getStartedQuestKeySchema } from "@okouai/api-contracts/contracts/get-started";
+import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import {
   legacyPlanSubscriptionEntitlementPublication,
   trialShorteningWhere,
@@ -60,7 +62,7 @@ import { safeSqlStateCode } from "../../lib/pg-errors";
 import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { boolean, object } from "zod";
+import { boolean, object, uuid } from "zod";
 import { clerk$ } from "../external/clerk";
 import { waitUntil } from "../context/wait-until";
 import { db$, writeDb$ } from "../external/db";
@@ -161,6 +163,7 @@ interface CheckoutSessionInput {
 }
 
 interface InvoiceInput {
+  readonly status_transitions?: { readonly paid_at?: number | null } | null;
   readonly billing_reason?: string | null;
   readonly status?: StripeInvoice["status"];
   readonly currency?: string;
@@ -1262,6 +1265,7 @@ const grantAtomMemberCredits$ = command(
     args: {
       readonly invoiceId: string;
       readonly details: AtomUsagePackCreditGrantInvoiceDetails;
+      readonly taskPayment?: ReturnType<typeof taskInvoicePayment>;
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -1298,10 +1302,20 @@ const grantAtomMemberCredits$ = command(
       },
       eligibility,
     );
+    const payment = args.taskPayment;
+    const taskReceipt = payment
+      ? sql`, atom_task_payment AS (
+      INSERT INTO ${getStartedTaskPayments}
+        (id, invoice_id, reward_key, source_event_id, quest_key, org_id, beneficiary_user_id, credits, granted_at, expires_at)
+      SELECT ${payment.id}::uuid, ${payment.invoiceId}, ${payment.rewardKey}, ${payment.sourceEventId}::uuid,
+        ${payment.questKey}, ${payment.orgId}, ${payment.beneficiaryUserId}, ${payment.credits},
+        ${sql.param(payment.grantedAt, getStartedTaskPayments.grantedAt)}, ${sql.param(payment.expiresAt, getStartedTaskPayments.expiresAt)}
+      FROM atom_member_grant ON CONFLICT(invoice_id) DO NOTHING)`
+      : sql.empty();
     const results = parseRawRows(
       object({ eligible: boolean(), granted: boolean() }).strict(),
       await db.execute(sql`WITH atom_member_wallet AS MATERIALIZED (${wallet.getSQL()}),
-        atom_member_grant AS (${grant})
+        atom_member_grant AS (${grant}) ${taskReceipt}
         SELECT ${eligibility} AS eligible,
           EXISTS (SELECT 1 FROM atom_member_grant) AS granted`),
     );
@@ -1637,6 +1651,43 @@ const publishAtomPlanInvoice$ = command(
   },
 );
 
+/** Only a signed Atom invoice can project a task payment, in the same write as its wallet credit. */
+function taskInvoicePayment(
+  invoice: InvoiceInput,
+  details:
+    AtomCreditGrantInvoiceDetails | AtomUsagePackCreditGrantInvoiceDetails,
+) {
+  const metadata = invoice.metadata;
+  if (metadata?.issuedBy !== "marketing" || !metadata.taskRewardKey) {
+    return undefined;
+  }
+  const key = getStartedQuestKeySchema.safeParse(
+    metadata.taskRewardKey.split(":")[0],
+  );
+  if (!key.success) {
+    return undefined;
+  }
+  return {
+    id: uuid().parse(metadata.operationId),
+    invoiceId: invoice.id,
+    rewardKey: metadata.taskRewardKey,
+    sourceEventId: metadata.taskSourceEventId
+      ? uuid().parse(metadata.taskSourceEventId)
+      : null,
+    questKey: key.data,
+    orgId: details.orgId,
+    beneficiaryUserId: details.kind === "credits" ? null : details.userId,
+    credits: details.credits,
+    grantedAt: invoice.status_transitions?.paid_at
+      ? new Date(invoice.status_transitions.paid_at * 1000)
+      : nowDate(),
+    expiresAt:
+      details.kind === "credits"
+        ? details.creditExpiresAt
+        : details.creditsExpiresAt,
+  };
+}
+
 const handleAtomGrantInvoicePaid$ = command(
   async (
     { set },
@@ -1653,11 +1704,29 @@ const handleAtomGrantInvoicePaid$ = command(
     }
 
     if (details.kind === "credits") {
+      if (invoice.metadata?.source === "atom_workspace_reward") {
+        if (
+          !details.customerId ||
+          !(await set(bindStripeCustomerFromMetadata$, {
+            customerId: details.customerId,
+            expectedOrgId: details.orgId,
+            invoiceId: invoice.id,
+          }))
+        ) {
+          throw new Error(
+            "Workspace reward customer does not match the invoice",
+          );
+        }
+      }
       await set(
         grantPurchasedOrgCredits$,
         {
           orgId: details.orgId,
-          source: "credit_purchase",
+          source:
+            invoice.metadata?.source === "atom_workspace_reward"
+              ? "get_started_reward"
+              : "credit_purchase",
+          taskPayment: taskInvoicePayment(invoice, details),
           stripeInvoiceId: invoice.id,
           amount: details.credits,
           expiresAt: details.creditExpiresAt,
@@ -1676,7 +1745,11 @@ const handleAtomGrantInvoicePaid$ = command(
     if (details.kind === "usagePackCredits") {
       await set(
         grantAtomMemberCredits$,
-        { invoiceId: invoice.id, details },
+        {
+          invoiceId: invoice.id,
+          details,
+          taskPayment: taskInvoicePayment(invoice, details),
+        },
         signal,
       );
       signal.throwIfAborted();
@@ -4481,8 +4554,8 @@ export const reconcileStripeSubscriptionSnapshot$ = command(
     if (invoiceOrgId?.marketingRewardEventId) {
       waitUntil(
         set(
-          deliverMarketingRewardEvents$,
-          { jobId: invoiceOrgId.marketingRewardEventId, handlerVersion: 3 },
+          refreshGetStartedTask$,
+          invoiceOrgId.marketingRewardEventId,
           signal,
         ),
       );
@@ -4579,11 +4652,7 @@ export const reconcilePaidStripeCheckoutSession$ = command(
 
     if (result.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: result.marketingRewardEventId, handlerVersion: 3 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
       );
     }
     const orgIds = new Set(result.orgIds);
@@ -4614,11 +4683,7 @@ export const reconcilePaidStripeInvoice$ = command(
     const { orgId } = result;
     if (result.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: result.marketingRewardEventId, handlerVersion: 3 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
       );
     }
     signal.throwIfAborted();
@@ -4758,11 +4823,7 @@ export const handleStripeWebhookEvent$ = command(
 
     signal.throwIfAborted();
     if (marketingRewardEventId) {
-      const delivery = {
-        jobId: marketingRewardEventId,
-        handlerVersion: 3 as const,
-      };
-      waitUntil(set(deliverMarketingRewardEvents$, delivery, signal));
+      waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
     }
     await set(publishBillingChanges$, billingChangedOrgIds, signal);
 

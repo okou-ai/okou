@@ -1,6 +1,6 @@
 import { syncOrgMemberLimit$ } from "./org-member-limit.service";
 import { waitUntil } from "../context/wait-until";
-import { deliverMarketingRewardEvents$ } from "./marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import {
   prepareGetStartedInvitation$,
   linkGetStartedInvitation$,
@@ -3298,8 +3298,8 @@ export const reconcileUsagePackInvitationPurchases$ = command(
         if (result.value.marketingRewardEventId) {
           waitUntil(
             set(
-              deliverMarketingRewardEvents$,
-              { jobId: result.value.marketingRewardEventId, handlerVersion: 3 },
+              refreshGetStartedTask$,
+              result.value.marketingRewardEventId,
               signal,
             ),
           );

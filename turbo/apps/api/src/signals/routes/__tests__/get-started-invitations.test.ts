@@ -7,13 +7,14 @@ import {
   orgInviteContract,
   orgMembershipRequestsContract,
 } from "@okouai/api-contracts/contracts/org-member-routes";
+import { taskProgress } from "./helpers/get-started-progress";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { http, HttpResponse } from "msw";
 import { mockNow, now, withNowScopeForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { marketingRewardConsumer } from "./helpers/marketing-reward-consumer";
+
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { orgInviteRoutes } from "../org-invite";
@@ -421,7 +422,6 @@ test("an upgrade recovers a Free limit write that finishes after the paid webhoo
 
 test("a free invitation accepted after upgrade has no Get more credits reward", async () => {
   const { userId, orgId } = await org(`user_${randomUUID()}`, "limited-free-1");
-  const consumer = marketingRewardConsumer();
   const client = setupApp({ context, routes: orgInviteRoutes })(
     orgInviteContract,
   );
@@ -450,11 +450,11 @@ test("a free invitation accepted after upgrade has no Get more credits reward", 
   });
   await webhooks.requestClerkWebhook("{}", {}, [200]);
   await flushWaitUntilForTest();
-  expect(
-    consumer.received.filter((event) => {
-      return "invitationId" in event && event.invitationId === invitationId;
-    }),
-  ).toStrictEqual([]);
+  await expect(taskProgress(context, actor, "invite")).resolves.toMatchObject({
+    completedCount: 0,
+    claimedCount: 0,
+    pendingCount: 0,
+  });
   expect(
     (await createRunsApi(context).readUsagePackCredits(actor)).bonusCredits,
   ).toBe(0);
@@ -645,7 +645,6 @@ test.each([
   "a legacy revoke racing a status change resolves the exact invitation (%s)",
   async (finalState, status, body) => {
     const { orgId } = await org();
-    const consumer = marketingRewardConsumer();
     const invitationId = `inv_${randomUUID()}`;
     let authority: typeof finalState = "pending";
     server.use(
@@ -694,13 +693,7 @@ test.each([
       await accept(revoke(), [200]);
     }
     await flushWaitUntilForTest();
-    const revocations = consumer.received.filter((event) => {
-      return (
-        event.type === "invitation.revoked" &&
-        event.invitationId === invitationId
-      );
-    });
-    expect(revocations).toHaveLength(finalState === "revoked" ? 1 : 0);
+    expect(response.status).toBe(status);
   },
 );
 

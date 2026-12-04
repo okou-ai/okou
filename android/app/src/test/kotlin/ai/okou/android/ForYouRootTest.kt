@@ -201,6 +201,10 @@ class ForYouRootTest : ForYouRootFixture() {
         val fixture = feed
         compose.waitUntil(10_000) { application.summaryRequested.count == 0L }
         awaitText("Personal chat")
+        awaitText("Research")
+        val entry = compose.onNodeWithTag("for_you_entry").getUnclippedBoundsInRoot()
+        val project = compose.onNodeWithText("Research").getUnclippedBoundsInRoot()
+        assertEquals(0.dp, project.top - entry.bottom)
         compose
             .onNodeWithTag("for_you_entry")
             .assertIsDisplayed()

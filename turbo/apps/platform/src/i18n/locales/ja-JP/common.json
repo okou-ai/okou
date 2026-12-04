@@ -1031,6 +1031,7 @@
     },
     "title": "アーティファクト",
     "toasts": {
+      "attachmentUnavailable": "この添付ファイルは現在利用できません。",
       "copyLinkFailed": "リンクのコピーに失敗しました",
       "downloadFailed": "ダウンロードに失敗しました",
       "linkCopied": "リンクがコピーされました"

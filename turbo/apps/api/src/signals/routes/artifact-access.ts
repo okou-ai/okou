@@ -144,17 +144,12 @@ const searchShareAccounts$ = command(
       { artifactId, userId: auth.userId, orgId: auth.orgId },
       signal,
     );
-    if (!target || target.targetKind === "legacy-html-deployment") {
-      return notFound("Artifact not found");
-    }
-    if (target.audienceRole && target.currentVisibility === "public") {
-      return notFound("Artifact not found");
-    }
     if (
-      !target.audienceRole &&
-      !get(queryOf(artifactAccessContract.searchShareAccounts)).query
+      !target ||
+      target.targetKind === "legacy-html-deployment" ||
+      target.currentVisibility === "public"
     ) {
-      return badRequestMessage("Search requires at least two characters");
+      return notFound("Artifact not found");
     }
     const limited = await set(
       sharingAdmission$,

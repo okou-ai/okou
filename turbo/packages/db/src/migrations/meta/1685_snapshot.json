@@ -1,5 +1,5 @@
 {
-  "id": "0c7661a2-6baf-4c12-b8ad-592631a5e3fc",
+  "id": "1afa9634-94f5-47e8-aed9-b29b34e60008",
   "prevId": "1cb938b3-2b1f-466a-9631-a9e223d7ae82",
   "version": "7",
   "dialect": "postgresql",
@@ -17021,6 +17021,279 @@
       },
       "isRLSEnabled": false
     },
+    "public.get_started_task_archive": {
+      "name": "get_started_task_archive",
+      "schema": "",
+      "columns": {
+        "singleton": {
+          "name": "singleton",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "after_id": {
+          "name": "after_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "available_at": {
+          "name": "available_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "get_started_task_archive_singleton": {
+          "name": "get_started_task_archive_singleton",
+          "value": "\"get_started_task_archive\".\"singleton\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.get_started_task_facts": {
+      "name": "get_started_task_facts",
+      "schema": "",
+      "columns": {
+        "sequence": {
+          "name": "sequence",
+          "type": "bigserial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'app'"
+        },
+        "input": {
+          "name": "input",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "uq_get_started_task_event": {
+          "name": "uq_get_started_task_event",
+          "columns": [
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_get_started_task_user": {
+          "name": "idx_get_started_task_user",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_get_started_task_org": {
+          "name": "idx_get_started_task_org",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "get_started_task_source_check": {
+          "name": "get_started_task_source_check",
+          "value": "\"get_started_task_facts\".\"source\" IN ('app','legacy','history')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.get_started_task_payments": {
+      "name": "get_started_task_payments",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "invoice_id": {
+          "name": "invoice_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reward_key": {
+          "name": "reward_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_event_id": {
+          "name": "source_event_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "quest_key": {
+          "name": "quest_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "beneficiary_user_id": {
+          "name": "beneficiary_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "credits": {
+          "name": "credits",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "granted_at": {
+          "name": "granted_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "uq_get_started_task_invoice": {
+          "name": "uq_get_started_task_invoice",
+          "columns": [
+            {
+              "expression": "invoice_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_get_started_task_reward": {
+          "name": "uq_get_started_task_reward",
+          "columns": [
+            {
+              "expression": "reward_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_get_started_payment_user": {
+          "name": "idx_get_started_payment_user",
+          "columns": [
+            {
+              "expression": "beneficiary_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_get_started_payment_org": {
+          "name": "idx_get_started_payment_org",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.github_installations": {
       "name": "github_installations",
       "schema": "",
@@ -25305,31 +25578,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "free_member_limit": {
-          "name": "free_member_limit",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 3
-        },
-        "clerk_member_limit_before_free": {
-          "name": "clerk_member_limit_before_free",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "clerk_synced_free_member_limit": {
-          "name": "clerk_synced_free_member_limit",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "clerk_member_limit_attempted_at": {
-          "name": "clerk_member_limit_attempted_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
         "audio_lifetime_limit": {
           "name": "audio_lifetime_limit",
           "type": "integer",
@@ -25487,28 +25735,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "idx_org_pending_member_limit": {
-          "name": "idx_org_pending_member_limit",
-          "columns": [
-            {
-              "expression": "clerk_member_limit_attempted_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "first"
-            },
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"org_plan_entitlements\".\"clerk_synced_free_member_limit\" IS DISTINCT FROM -1 AND CASE WHEN \"org_plan_entitlements\".\"plan_key\" = 'limited-free-1'\n          THEN \"org_plan_entitlements\".\"clerk_synced_free_member_limit\" IS DISTINCT FROM \"org_plan_entitlements\".\"free_member_limit\"\n          ELSE \"org_plan_entitlements\".\"clerk_member_limit_before_free\" IS NOT NULL\n            AND \"org_plan_entitlements\".\"clerk_synced_free_member_limit\" IS DISTINCT FROM 0 END",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {},
@@ -25535,10 +25761,6 @@
         "chk_org_plan_entitlements_base_concurrency": {
           "name": "chk_org_plan_entitlements_base_concurrency",
           "value": "\"org_plan_entitlements\".\"base_concurrency_limit\" >= 0"
-        },
-        "chk_org_free_member_limit": {
-          "name": "chk_org_free_member_limit",
-          "value": "\"org_plan_entitlements\".\"free_member_limit\" > 0"
         },
         "chk_org_plan_entitlements_member_invitation_lifetime": {
           "name": "chk_org_plan_entitlements_member_invitation_lifetime",

@@ -22,6 +22,7 @@ import {
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import {
   atomWorkflowCompletedEventInsert,
+  copyWorkflowTaskFact,
   workflowRewardCompletedEventInsert,
 } from "./workflow-reward-source-publication";
 import type { MarketingRewardSourceEvent } from "../../lib/marketing-reward-events";
@@ -317,6 +318,9 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
       qb
         .$with("completion_workflow_source", {})
         .as(workflowCompletionSource(input, terminalStatus)),
+      qb
+        .$with("completion_task_fact", {})
+        .as(copyWorkflowTaskFact("completion_workflow_source")),
       ...(input.publishAtomWorkflowEvents && terminalStatus === "completed"
         ? [
             qb

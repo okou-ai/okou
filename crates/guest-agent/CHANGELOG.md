@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.116.19](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.18...guest-agent-v0.116.19) (2026-12-04)
+
+## [0.116.18](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.17...guest-agent-v0.116.18) (2026-12-04)
+
+
+### Refactoring
+
+* **guest-agent:** share codex app-server execution parameters ([#54174](https://github.com/okou-ai/okou/issues/54174)) ([aaee069](https://github.com/okou-ai/okou/commit/aaee069ec243eb22f9552bf04df05fb069d30b1a))
+
 ## [0.116.17](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.16...guest-agent-v0.116.17) (2026-12-04)
 
 ## [0.116.16](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.15...guest-agent-v0.116.16) (2026-12-03)

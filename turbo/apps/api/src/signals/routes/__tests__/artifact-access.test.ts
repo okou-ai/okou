@@ -1,6 +1,3 @@
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import {
@@ -76,7 +73,6 @@ function app(user: ApiTestUser) {
     context,
     routes: [
       ...artifactAccessRoutes,
-      ...featureSwitchesRoutes,
       ...artifactCatalogRoutes,
       ...artifactReferenceRoutes,
       ...hostRoutes,
@@ -525,6 +521,7 @@ test("unified artifact shares support userId primary path, email fallback, non-m
     userId: colleague.userId,
     email: colleague.email,
     name: "Alice Member",
+    role: "viewer",
   });
 
   // Granted colleague can read the private file artifact.
@@ -549,6 +546,7 @@ test("unified artifact shares support userId primary path, email fallback, non-m
     userId: secondColleague.userId,
     email: secondColleague.email,
     name: "Bob Member",
+    role: "viewer",
   });
 
   // 3. Reject non-workspace members (both email and userId) with 400
@@ -610,6 +608,7 @@ test("unified artifact shares support userId primary path, email fallback, non-m
       userId: secondColleague.userId,
       email: secondColleague.email,
       name: "Bob Member",
+      role: "viewer",
     },
   ]);
 
@@ -690,6 +689,7 @@ async function assertHostedArtifactUnifiedAccess(
     userId: colleague.userId,
     email: colleague.email,
     name: "Alice Member",
+    role: "viewer",
   });
   await accept(
     app(owner)(artifactAccessContract).addShare({
@@ -1143,16 +1143,6 @@ test("run-scoped private artifact upload completes cleanly and exposes unified v
   expect(updatedItem?.visibility).toBe("public");
 });
 
-async function editorSwitch(owner: ApiTestUser, enabled: boolean) {
-  await accept(
-    app(owner)(featureSwitchesContract).update({
-      headers,
-      body: { switches: { [FeatureSwitchKey.ArtifactSharingRoles]: enabled } },
-    }),
-    [200],
-  );
-}
-
 test("editor roles follow the recipient, disappear on revocation and cannot grant management", async () => {
   const bdd = createBddApi(context);
   const owner = bdd.user();
@@ -1210,12 +1200,10 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
       body: { visibility, audienceRole },
     });
   };
-  await accept(access(editor, "editor"), [404]);
   await accept(
     api(editor).getEditableContent({ extraHeaders: headers, params }),
     [404],
   );
-  await editorSwitch(owner, true);
   expect((await accept(access(editor, "editor"), [200])).body.share.role).toBe(
     "editor",
   );
@@ -1377,12 +1365,6 @@ test("editor roles follow the recipient, disappear on revocation and cannot gran
   await expect(visible(editor)).resolves.toStrictEqual([
     expect.objectContaining({ id: artifactId }),
   ]);
-  await editorSwitch(owner, false);
-  await expect(visible(editor)).resolves.toStrictEqual([]);
-  await accept(
-    api(editor).getEditableContent({ params, extraHeaders: headers }),
-    [404],
-  );
 });
 
 test.each(["hosted-site", "presentation-html"] as const)(
@@ -1396,7 +1378,6 @@ test.each(["hosted-site", "presentation-html"] as const)(
     };
     const source = await createHostedArtifact(owner, kind);
     directory([profile(owner), profile(editor)], [owner, editor]);
-    await editorSwitch(owner, true);
     const params = { artifactId: source.artifactId };
     await accept(
       app(owner)(artifactAccessContract).addShare({
@@ -1500,13 +1481,6 @@ test.each(["hosted-site", "presentation-html"] as const)(
       }),
       [404],
     );
-    await editorSwitch(owner, false);
-    await host.requestPrepareHostedSite(
-      editor,
-      { ...bundle, baseDeploymentId: stage.deploymentId },
-      [409],
-    );
-    await editorSwitch(owner, true);
     // A link editor in another workspace targets the clone, never a same-name copy.
     const share = (visibility: "public", audienceRole: "editor") => {
       return app(owner)(artifactAccessContract).updateVisibility({

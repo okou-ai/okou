@@ -1,7 +1,6 @@
 import { switchRecoverySubscription } from "./helpers/subscription-recovery";
 import { mockNow, now } from "../../../lib/time";
 import { randomUUID } from "node:crypto";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { http, HttpResponse } from "msw";
 import { array, object, string, record } from "zod";
@@ -54,9 +53,6 @@ import {
   createConnectorBddApi,
   mockGmailConnectorOAuth,
 } from "./helpers/api-bdd-connectors";
-import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { createUniqueEmailSignupAddressFixture } from "../../../test-fixtures/email-signup-identity";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -282,7 +278,7 @@ describe("email-native signup", () => {
       data: [],
       totalCount: 0,
     });
-    return createUniqueEmailSignupAddressFixture();
+    return `signup-${randomUUID()}@example.test`;
   }
 
   async function pendingSignup() {
@@ -524,7 +520,6 @@ describe("email-native signup", () => {
     const sender = `disposable-${randomUUID()}@mailinator.com`;
     const actor = bdd.user({
       email: sender,
-      orgId: createUniqueStaffOrgIdFixture(),
     });
     verifiedDirectory(actor);
     context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
@@ -536,7 +531,7 @@ describe("email-native signup", () => {
         {
           role: "org:admin",
           organization: {
-            id: createUniqueStaffOrgIdFixture(),
+            id: `org_${randomUUID()}`,
             name: "Other workspace",
           },
         },
@@ -579,7 +574,7 @@ describe("email-native signup", () => {
 
   it("rejects another mailbox's confirmation reply address without creating or running anything", async () => {
     const pending = await pendingSignup();
-    const other = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+    const other = bdd.user();
     verifiedDirectory(other);
     await incoming({
       sender: other.email,
@@ -753,7 +748,7 @@ function incoming(options: {
 }
 
 async function entitledActor(email?: string) {
-  const orgId = createUniqueStaffOrgIdFixture();
+  const orgId = `org_${randomUUID()}`;
   const actor = bdd.user({
     orgId,
     ...(email ? { email } : {}),
@@ -846,6 +841,30 @@ async function connectEmailMailbox(
     throw new Error("Expected the connected mailbox identity");
   }
   return account;
+}
+
+// OAuth accounts survive the deletion of a different owner who held the Email
+// binding. This produces existing mailboxes without a binding through public APIs.
+async function connectMailboxesWithPriorBinding(
+  address: string,
+  provider: "gmail" | "outlook-mail",
+  owners: readonly ApiTestUser[],
+) {
+  const previousOwner = bdd.user({ email: address });
+  verifiedDirectory(previousOwner);
+  await expect(connectedEmails()).resolves.toContain(address);
+  for (const owner of owners) {
+    verifiedDirectory(owner);
+    await connectEmailMailbox(owner, provider, address);
+  }
+  webhooks.configureClerkWebhookSecret();
+  const deletion = {
+    type: "user.deleted" as const,
+    data: { id: previousOwner.userId },
+  };
+  webhooks.verifyNextClerkWebhook(deletion);
+  await webhooks.requestClerkWebhook(JSON.stringify(deletion), {}, [200]);
+  await flushWaitUntilForTest();
 }
 
 async function setGmailContextReadPermission(action: "allow" | "deny") {
@@ -1943,7 +1962,7 @@ describe("Email integration", () => {
 
   it("does not deliver a private file owned by another account", async () => {
     const { actor, token } = await startEmailFileExecution();
-    const outsider = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+    const outsider = bdd.user();
     const prepared = await files.prepareUpload(outsider, {
       filename: "private.txt",
       contentType: "text/plain",
@@ -2128,7 +2147,7 @@ describe("Email integration", () => {
       const resolved = await files.resolveWebFileUrl(actor, attachment.fileId);
       expect(resolved.publicUrl).toBeNull();
       expect(resolved.url).not.toBe(downloadUrl);
-      const outsider = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+      const outsider = bdd.user();
       await files.requestWebFileUrl(outsider, attachment.fileId, [404]);
     },
   );
@@ -2432,7 +2451,6 @@ describe("Email integration", () => {
     const sender = `signup-${randomUUID()}@vm0.ai`;
     const actor = bdd.user({
       email: sender,
-      orgId: createUniqueStaffOrgIdFixture(),
     });
     verifiedDirectory(actor);
     context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
@@ -2444,7 +2462,7 @@ describe("Email integration", () => {
         {
           role: "org:admin",
           organization: {
-            id: createUniqueStaffOrgIdFixture(),
+            id: `org_${randomUUID()}`,
             name: "Second workspace",
           },
         },
@@ -2464,7 +2482,7 @@ describe("Email integration", () => {
       expires: Number(url.searchParams.get("expires")),
       signature: url.searchParams.get("signature")!,
     };
-    const wrong = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+    const wrong = bdd.user();
     verifiedDirectory(wrong);
     await accept(
       emailClient().connect({ headers: authHeaders(), body }),
@@ -2611,7 +2629,7 @@ describe("Email workspace binding", () => {
     } = await startEmailFileExecution(sender);
     const workspace = { id: actor.orgId!, name: "Email workspace" };
     const other = {
-      id: createUniqueStaffOrgIdFixture(),
+      id: `org_${randomUUID()}`,
       name: "Other workspace",
     };
     emailWorkspaces(actor, [workspace, other]);
@@ -2641,7 +2659,6 @@ describe("Email workspace binding", () => {
     const targetAccount = bdd.user({
       userId: actor.userId,
       email: actor.email,
-      orgId: createUniqueStaffOrgIdFixture(),
     });
     await runs.grantProEntitlement(targetAccount);
     await runs.ensurePersonalSubscriptionModel(targetAccount);
@@ -2841,13 +2858,12 @@ describe("Email multi-account connections", () => {
   });
 
   it("allows reconnecting the login email to another workspace after unlinking", async () => {
-    const first = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+    const first = bdd.user();
     verifiedDirectory(first);
     await expect(connectedEmails()).resolves.toStrictEqual([first.email]);
     const second = bdd.user({
       userId: first.userId,
       email: first.email,
-      orgId: createUniqueStaffOrgIdFixture(),
     });
     verifiedDirectory(second);
     await expect(connectedEmails()).resolves.toStrictEqual([]);
@@ -2920,7 +2936,7 @@ describe("Email multi-account connections", () => {
   });
 
   it("deduplicates verification webhook retries and cannot reuse a code for another sender", async () => {
-    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+    const actor = bdd.user();
     verifiedDirectory(actor);
     const code = await connectionCode();
     const sender = `${randomUUID()}@example.com`;
@@ -2951,12 +2967,12 @@ describe("Email multi-account connections", () => {
   });
 
   it("rejects another workspace with a reply and allows moving only after disconnect and a fresh proof", async () => {
-    const first = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+    const first = bdd.user();
     verifiedDirectory(first);
     const sender = `${randomUUID()}@example.com`;
     const firstCodeMessage = incoming({ sender, text: await connectionCode() });
     await firstCodeMessage.send();
-    const second = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+    const second = bdd.user();
     verifiedDirectory(second);
     await incoming({ sender, text: await connectionCode() }).send();
     await expect(connectedEmails()).resolves.toStrictEqual([second.email]);
@@ -2993,7 +3009,7 @@ describe("Email multi-account connections", () => {
   it.each(["expired", "forged"] as const)(
     "rejects %s verification without creating a connection",
     async (reason) => {
-      const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+      const actor = bdd.user();
       verifiedDirectory(actor);
       const currentTime = now();
       if (reason === "expired") {
@@ -3011,7 +3027,7 @@ describe("Email multi-account connections", () => {
   );
 
   it("consumes one code atomically when two authenticated senders race", async () => {
-    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+    const actor = bdd.user();
     verifiedDirectory(actor);
     const code = await connectionCode();
     const first = incoming({
@@ -3056,17 +3072,11 @@ describe("Email multi-account connections", () => {
   });
 
   it.each(["gmail", "outlook-mail"] as const)(
-    "routes first-contact email from an existing %s account using its workspace switch",
+    "routes first-contact email from an existing %s account to its workspace",
     async (provider) => {
       const { actor, group } = await entitledActor();
       const sender = `${randomUUID()}@example.com`;
-      await updateFeatureSwitchesForUser(context, actor, {
-        [FeatureSwitchKey.EmailIntegration]: false,
-      });
-      await connectEmailMailbox(actor, provider, sender);
-      await updateFeatureSwitchesForUser(context, actor, {
-        [FeatureSwitchKey.EmailIntegration]: true,
-      });
+      await connectMailboxesWithPriorBinding(sender, provider, [actor]);
       verifiedDirectory(actor);
       context.mocks.clerk.users.getUserList.mockResolvedValue({
         data: [],
@@ -3094,29 +3104,10 @@ describe("Email multi-account connections", () => {
     },
   );
 
-  it("does not route an existing mailbox when its workspace switch is disabled", async () => {
-    const { actor } = await entitledActor();
-    const sender = `${randomUUID()}@example.com`;
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.EmailIntegration]: false,
-    });
-    await connectEmailMailbox(actor, "gmail", sender);
-    verifiedDirectory(actor);
-    await incoming({ sender }).send();
-    expect((await createdThreads(actor)).chatThreads).toStrictEqual([]);
-    expect(sentEmails()).toStrictEqual([]);
-  });
-
   it("does not route an existing mailbox for a banned account", async () => {
     const { actor } = await entitledActor();
     const sender = `${randomUUID()}@example.com`;
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.EmailIntegration]: false,
-    });
-    await connectEmailMailbox(actor, "gmail", sender);
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.EmailIntegration]: true,
-    });
+    await connectMailboxesWithPriorBinding(sender, "gmail", [actor]);
     verifiedDirectory(actor);
     context.mocks.clerk.users.getUser.mockResolvedValue({
       id: actor.userId,
@@ -3132,16 +3123,7 @@ describe("Email multi-account connections", () => {
     const { actor: first } = await entitledActor();
     const { actor: second } = await entitledActor();
     const sender = `${randomUUID()}@example.com`;
-    for (const actor of [first, second]) {
-      verifiedDirectory(actor);
-      await updateFeatureSwitchesForUser(context, actor, {
-        [FeatureSwitchKey.EmailIntegration]: false,
-      });
-      await connectEmailMailbox(actor, "gmail", sender);
-      await updateFeatureSwitchesForUser(context, actor, {
-        [FeatureSwitchKey.EmailIntegration]: true,
-      });
-    }
+    await connectMailboxesWithPriorBinding(sender, "gmail", [first, second]);
     verifiedDirectory(first);
     await incoming({ sender }).send();
     expect((await createdThreads(first)).chatThreads).toStrictEqual([]);
@@ -3150,40 +3132,15 @@ describe("Email multi-account connections", () => {
     expect(sentEmails()).toStrictEqual([]);
   });
 
-  it.each([
-    { provider: "gmail", alreadyConnected: false },
-    { provider: "outlook-mail", alreadyConnected: false },
-    { provider: "gmail", alreadyConnected: true },
-    { provider: "outlook-mail", alreadyConnected: true },
-  ] as const)(
-    "automatically adds $provider accounts (existing: $alreadyConnected) and preserves individual deletion",
-    async ({ provider, alreadyConnected }) => {
-      const orgId = createUniqueStaffOrgIdFixture();
-      const actor = bdd.user({ orgId });
-      verifiedDirectory(actor);
-      if (alreadyConnected) {
-        await updateFeatureSwitchesForUser(
-          context,
-          { userId: actor.userId, orgId },
-          {
-            [FeatureSwitchKey.EmailIntegration]: false,
-          },
-        );
-      }
+  it.each(["gmail", "outlook-mail"] as const)(
+    "links new and previously connected %s accounts and preserves individual deletion",
+    async (provider) => {
+      const actor = bdd.user();
       const secondEmail = `${randomUUID()}@example.com`;
       const addresses = [actor.email, secondEmail];
-      for (const address of addresses) {
-        await connectEmailMailbox(actor, provider, address);
-      }
-      if (alreadyConnected) {
-        await updateFeatureSwitchesForUser(
-          context,
-          { userId: actor.userId, orgId },
-          {
-            [FeatureSwitchKey.EmailIntegration]: true,
-          },
-        );
-      }
+      verifiedDirectory(actor);
+      await connectEmailMailbox(actor, provider, actor.email);
+      await connectMailboxesWithPriorBinding(secondEmail, provider, [actor]);
       verifiedDirectory(actor);
       await expect(connectedEmails()).resolves.toStrictEqual(
         expect.arrayContaining(addresses),

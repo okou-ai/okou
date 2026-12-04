@@ -1,3 +1,7 @@
+import {
+  copyWorkflowTaskFact,
+  workflowRewardQueuedEventInsert,
+} from "./workflow-reward-source-publication";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { randomUUID } from "node:crypto";
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
@@ -27,7 +31,6 @@ import type { threadModelReplacementWritePlan } from "./chat-input-model.service
 import { chatThreadServiceTierFromCodex } from "./chat-thread-event.service";
 import { workflowLoopHasCredits } from "./workflow-loop-credit";
 import { consumeRecurringWorkflowScheduleCtes } from "./workflow-schedule-queue.service";
-import { workflowRewardQueuedEventInsert } from "./workflow-reward-source-publication";
 
 export const workflowInputCommitRowSchema = object({
   eventId: uuid(),
@@ -259,6 +262,9 @@ export function workflowInputCommitSql(args: {
   ctes.push(sql`workflow_queued AS (${args.queueStatement})`);
   ctes.push(
     sql`workflow_reward_source AS (${workflowRewardQueuedEventInsert(args.rewardSource, accepted)})`,
+  );
+  ctes.push(
+    sql`workflow_task_fact AS (${copyWorkflowTaskFact("workflow_reward_source")})`,
   );
   return sql`WITH ${sql.join(ctes, sql`, `)}
     SELECT (SELECT id FROM inserted) AS "eventId",

@@ -1,5 +1,5 @@
 import { waitUntil } from "../context/wait-until";
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import {
   invalidateGetStartedInvitationClaim$,
   linkGetStartedInvitation$,
@@ -382,13 +382,7 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       signal,
     );
     if (marketingRewardEventId) {
-      waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: marketingRewardEventId, handlerVersion: 3 },
-          signal,
-        ),
-      );
+      waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
     }
     signal.throwIfAborted();
   }
@@ -422,11 +416,7 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (result.status !== "not_found" && result.marketingRewardEventId) {
     waitUntil(
-      set(
-        deliverMarketingRewardEvents$,
-        { jobId: result.marketingRewardEventId, handlerVersion: 3 },
-        signal,
-      ),
+      set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
     );
   }
   if (result.status === "accepted") {
@@ -471,13 +461,7 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (marketingRewardEventId) {
-    waitUntil(
-      set(
-        deliverMarketingRewardEvents$,
-        { jobId: marketingRewardEventId, handlerVersion: 3 },
-        signal,
-      ),
-    );
+    waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
   }
   return {
     status: 200 as const,
@@ -773,11 +757,7 @@ const purchaseConfirmInner$ = command(
     signal.throwIfAborted();
     if (result.status === "confirmed" && result.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: result.marketingRewardEventId, handlerVersion: 3 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
       );
     }
     if (result.status === "not_found") {

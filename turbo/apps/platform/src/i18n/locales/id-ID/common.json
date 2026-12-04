@@ -1031,6 +1031,7 @@
     },
     "title": "Artefak",
     "toasts": {
+      "attachmentUnavailable": "Lampiran ini saat ini tidak tersedia.",
       "copyLinkFailed": "Gagal menyalin tautan",
       "downloadFailed": "Gagal mengunduh",
       "linkCopied": "Tautan disalin"

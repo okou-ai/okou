@@ -55,12 +55,10 @@ const context = testContext();
 const mocks = createRouteMocks(context);
 const TEST_BUCKET = "test-user-artifacts";
 const IMAGE_BYTES = Buffer.from("fake image bytes");
-const IMAGE_IO_MODEL = "gpt-image-1";
-const FAL_GPT_IMAGE_1_URL =
-  "https://queue.fal.run/fal-ai/gpt-image-1/text-to-image";
+const IMAGE_IO_MODEL = "gpt-image-2";
 const FAL_GPT_IMAGE_2_URL = "https://queue.fal.run/openai/gpt-image-2";
 
-const FAL_GPT_MEDIA_URL = "https://fal.media/files/test/gpt-image-1.webp";
+const FAL_GPT_MEDIA_URL = "https://fal.media/files/test/gpt-image-2.webp";
 const FAL_OUTPUT_SAFETY_FILTER_MESSAGE =
   "The generated image was blocked by the safety filter.";
 const FAL_INPUT_SAFETY_FILTER_MESSAGE =
@@ -297,11 +295,11 @@ describe("POST /api/image-io/generate", () => {
   it("rejects empty prompts before provider generation", async () => {
     const fixture = await publicFundedImageFixture({});
     await fixture.run(async () => {
-      await useImageModel(fixture, "gpt-image-1");
+      await useImageModel(fixture, "gpt-image-2");
       mocks.clerk.session(fixture.userId, fixture.orgId);
       let falCalls = 0;
       server.use(
-        http.post(FAL_GPT_IMAGE_1_URL, () => {
+        http.post(FAL_GPT_IMAGE_2_URL, () => {
           falCalls += 1;
           return HttpResponse.json({});
         }),
@@ -387,11 +385,11 @@ describe("POST /api/image-io/generate", () => {
   it("keeps a run's image model snapshot after the member setting changes", async () => {
     const fixture = await createImageRun("fal-ai/flux-pro/v1.1");
     await fixture.run(async () => {
-      await useImageModel(fixture, "gpt-image-1");
+      await useImageModel(fixture, "gpt-image-2");
       let gptCalls = 0;
       let fluxCalls = 0;
       server.use(
-        http.post(FAL_GPT_IMAGE_1_URL, () => {
+        http.post(FAL_GPT_IMAGE_2_URL, () => {
           gptCalls += 1;
           return HttpResponse.json(falQueueHandle("member-setting-image"));
         }),
@@ -439,7 +437,7 @@ describe("POST /api/image-io/generate", () => {
     );
 
     await fixture.run(async () => {
-      await useImageModel(fixture, "gpt-image-1");
+      await useImageModel(fixture, "gpt-image-2");
       let providerEndpoint: string | undefined;
       server.use(
         http.post("https://queue.fal.run/*", ({ request }) => {
@@ -458,7 +456,7 @@ describe("POST /api/image-io/generate", () => {
         },
       );
       expect(response.status).toBe(202);
-      expect(providerEndpoint).toBe(FAL_GPT_IMAGE_1_URL);
+      expect(providerEndpoint).toBe(FAL_GPT_IMAGE_2_URL);
     });
   });
 
@@ -486,7 +484,7 @@ describe("POST /api/image-io/generate", () => {
       staff: true,
       models: [
         ["gpt-image-2.5-flare", FAL_GPT_IMAGE_2_URL],
-        ["gpt-image-1", FAL_GPT_IMAGE_1_URL],
+        ["ideogram/v4", "https://queue.fal.run/ideogram/v4"],
       ] as const,
     },
     {
@@ -536,11 +534,11 @@ describe("POST /api/image-io/generate", () => {
   it("returns 402 when the org has no spendable credits", async () => {
     const fixture = await publicUnfundedImageFixture();
     await fixture.run(async () => {
-      await useImageModel(fixture, "gpt-image-1");
+      await useImageModel(fixture, "gpt-image-2");
       mocks.clerk.session(fixture.userId, fixture.orgId);
       let falCalls = 0;
       server.use(
-        http.post(FAL_GPT_IMAGE_1_URL, () => {
+        http.post(FAL_GPT_IMAGE_2_URL, () => {
           falCalls += 1;
           return HttpResponse.json({});
         }),
@@ -566,11 +564,11 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("settles admitted provider work after the run becomes terminal", async () => {
-    const fixture = await createImageRun("gpt-image-1");
+    const fixture = await createImageRun("gpt-image-2");
     await fixture.run(async () => {
       let observedRequestUrl: string | null = null;
       server.use(
-        http.post(FAL_GPT_IMAGE_1_URL, ({ request }) => {
+        http.post(FAL_GPT_IMAGE_2_URL, ({ request }) => {
           observedRequestUrl = request.url;
           return HttpResponse.json(
             falQueueHandle("admitted-terminal-image-request"),
@@ -623,11 +621,11 @@ describe("POST /api/image-io/generate", () => {
       );
       expect(statusResponse.status).toBe(200);
       expect(readGenerationResult(await statusResponse.json())).toMatchObject({
-        creditsCharged: 42,
+        creditsCharged: 53,
         billingCategory: "output_image.medium.standard",
       });
       await expect(orgCredits(fixture)).resolves.toBe(
-        fixture.initialCredits - 42,
+        fixture.initialCredits - 53,
       );
       await expect(
         runs.readRun(fixture.actor, fixture.runId),
@@ -647,7 +645,7 @@ describe("POST /api/image-io/generate", () => {
       ],
       prompt: "An admitted image after public credit exhaustion.",
     };
-    const fixture = await createImageRun("gpt-image-1", 1000, {
+    const fixture = await createImageRun("gpt-image-2", 1000, {
       providerCleanupBody: {
         // Cleanup finishes pending work or replays this same success, never a
         // provider failure after the successful completion under test.
@@ -658,7 +656,7 @@ describe("POST /api/image-io/generate", () => {
     await fixture.run(async () => {
       let observedRequestUrl: string | null = null;
       server.use(
-        http.post(FAL_GPT_IMAGE_1_URL, ({ request }) => {
+        http.post(FAL_GPT_IMAGE_2_URL, ({ request }) => {
           observedRequestUrl = request.url;
           return HttpResponse.json(
             falQueueHandle("admitted-terminal-exhausted-image-request"),
@@ -720,11 +718,11 @@ describe("POST /api/image-io/generate", () => {
         generationId,
         status: "completed",
         result: {
-          creditsCharged: 42,
+          creditsCharged: 53,
           billingCategory: "output_image.medium.standard",
         },
       });
-      await expect(orgCredits(fixture)).resolves.toBe(-42);
+      await expect(orgCredits(fixture)).resolves.toBe(-53);
       const usageClient = setupApp({ context, routes: usageRecordRoutes })(
         usageRecordContract,
       );
@@ -734,19 +732,19 @@ describe("POST /api/image-io/generate", () => {
       );
       const usageBody = usage.body;
       expect(usageBody).toMatchObject({
-        totalCredits: fundedBalance + 42,
+        totalCredits: fundedBalance + 53,
         rows: expect.arrayContaining([
           expect.objectContaining({
-            credits: 42,
+            credits: 53,
             breakdown: [
               {
                 kind: "image",
-                credits: 42,
+                credits: 53,
                 providers: [
                   {
                     provider: IMAGE_IO_MODEL,
-                    credits: 42,
-                    usageKinds: [{ kind: "image", credits: 42 }],
+                    credits: 53,
+                    usageKinds: [{ kind: "image", credits: 53 }],
                   },
                 ],
               },
@@ -776,7 +774,7 @@ describe("POST /api/image-io/generate", () => {
 
       await postFalWebhook(app, observedRequestUrl, completion);
       await flushWaitUntilForTest();
-      await expect(orgCredits(fixture)).resolves.toBe(-42);
+      await expect(orgCredits(fixture)).resolves.toBe(-53);
       const replayed = await fixture.request(
         app,
         `/api/built-in-generations/${generationId}`,
@@ -797,7 +795,7 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("limits run-scoped agent token image generations after three active built-ins", async () => {
-    const fixture = await createFundedImageRun("gpt-image-1", 10_000);
+    const fixture = await createFundedImageRun("gpt-image-2", 10_000);
     await fixture.run(async () => {
       // Occupy all three in-flight slots through the product flow: submit
       // generations that stay pending because the provider webhook never fires.
@@ -805,7 +803,7 @@ describe("POST /api/image-io/generate", () => {
       const observedAuthorizations: (string | null)[] = [];
       const observedBodies: unknown[] = [];
       server.use(
-        http.post(FAL_GPT_IMAGE_1_URL, async ({ request }) => {
+        http.post(FAL_GPT_IMAGE_2_URL, async ({ request }) => {
           falCalls += 1;
           observedAuthorizations.push(request.headers.get("authorization"));
           observedBodies.push(await request.json());
@@ -849,11 +847,10 @@ describe("POST /api/image-io/generate", () => {
         [0, 1, 2].map((submission) => {
           return {
             prompt: `a pending run image ${submission}`,
-            image_size: "1024x1024",
+            image_size: { width: 1024, height: 1024 },
             num_images: 1,
             output_format: "png",
             quality: "medium",
-            background: "auto",
             openai_api_key: "test-openai-key",
           };
         }),
@@ -863,11 +860,11 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("admits only one concurrent image request into the last run slot", async () => {
-    const fixture = await createFundedImageRun("gpt-image-1", 10_000);
+    const fixture = await createFundedImageRun("gpt-image-2", 10_000);
     await fixture.run(async () => {
       const requestUrls: string[] = [];
       server.use(
-        http.post(FAL_GPT_IMAGE_1_URL, ({ request }) => {
+        http.post(FAL_GPT_IMAGE_2_URL, ({ request }) => {
           requestUrls.push(request.url);
           return HttpResponse.json(
             falQueueHandle(`last-slot-${requestUrls.length}`),
@@ -935,11 +932,11 @@ describe("POST /api/image-io/generate", () => {
 
   it("reuses one completed run image slot without releasing another on callback replay", async () => {
     mockEnv("OKOU_API_BACKEND_URL", API_ORIGIN);
-    const fixture = await createFundedImageRun("gpt-image-1", 10_000);
+    const fixture = await createFundedImageRun("gpt-image-2", 10_000);
     await fixture.run(async () => {
       const requestUrls: string[] = [];
       server.use(
-        http.post(FAL_GPT_IMAGE_1_URL, ({ request }) => {
+        http.post(FAL_GPT_IMAGE_2_URL, ({ request }) => {
           requestUrls.push(request.url);
           return HttpResponse.json(
             falQueueHandle(`slot-reuse-${requestUrls.length}`),
@@ -1012,10 +1009,10 @@ describe("POST /api/image-io/generate", () => {
       const statusBody: unknown = await completed.json();
       expect(statusBody).toMatchObject({ generationId, status: "completed" });
       expect(readGenerationResult(statusBody)).toMatchObject({
-        creditsCharged: 42,
+        creditsCharged: 53,
       });
       await expect(orgCredits(fixture)).resolves.toBe(
-        fixture.initialCredits - 42,
+        fixture.initialCredits - 53,
       );
 
       const replacement = await fixture.request(app, path, request);
@@ -1038,27 +1035,27 @@ describe("POST /api/image-io/generate", () => {
       });
       expect(requestUrls).toHaveLength(4);
       await expect(orgCredits(fixture)).resolves.toBe(
-        fixture.initialCredits - 42,
+        fixture.initialCredits - 53,
       );
     });
   });
 
   it("generates private image files for Okou run-scoped agent tokens", async () => {
     mockEnv("OKOU_API_BACKEND_URL", API_ORIGIN);
-    const fixture = await createFundedImageRun("gpt-image-1", 10_000);
+    const fixture = await createFundedImageRun("gpt-image-2", 10_000);
     await fixture.run(async () => {
-      const creditsCharged = 42;
+      const creditsCharged = 53;
       let falCalls = 0;
       let observedAuthorization: string | null = null;
       let observedBody: unknown = null;
       let observedRequestUrl: string | null = null;
       server.use(
-        http.post(FAL_GPT_IMAGE_1_URL, async ({ request }) => {
+        http.post(FAL_GPT_IMAGE_2_URL, async ({ request }) => {
           falCalls += 1;
           observedAuthorization = request.headers.get("authorization");
           observedRequestUrl = request.url;
           observedBody = await request.json();
-          return HttpResponse.json(falQueueHandle("gpt-image-1-request"));
+          return HttpResponse.json(falQueueHandle("gpt-image-2-request"));
         }),
         http.get(FAL_GPT_MEDIA_URL, () => {
           return new HttpResponse(IMAGE_BYTES, {
@@ -1156,7 +1153,7 @@ describe("POST /api/image-io/generate", () => {
         provider: "fal",
         imageSize: "1024x1024",
         quality: "auto",
-        background: "opaque",
+        background: "auto",
         outputFormat: "webp",
         moderation: "auto",
         revisedPrompt: "A small robot paints a sunflower.",
@@ -1169,10 +1166,9 @@ describe("POST /api/image-io/generate", () => {
       expect(observedAuthorization).toBe("Key test-fal-key");
       expect(observedBody).toStrictEqual({
         prompt: "a small robot painting a sunflower",
-        image_size: "1024x1024",
+        image_size: { width: 1024, height: 1024 },
         num_images: 1,
         quality: "auto",
-        background: "opaque",
         output_format: "webp",
         openai_api_key: "test-openai-key",
       });
@@ -1278,14 +1274,14 @@ describe("POST /api/image-io/generate", () => {
   ])(
     "settles Fal failures from $detailShape once and releases admission without charging",
     async ({ detail, reportedStatus = 422, providerUnavailable = false }) => {
-      const fixture = await createFundedImageRun("gpt-image-1", 1000);
+      const fixture = await createFundedImageRun("gpt-image-2", 1000);
       await fixture.run(async () => {
         const { token } = fixture;
         const headers = { authorization: `Bearer ${token}` };
         let falCalls = 0;
         let initialRequestUrl: string | null = null;
         server.use(
-          http.post(FAL_GPT_IMAGE_1_URL, ({ request }) => {
+          http.post(FAL_GPT_IMAGE_2_URL, ({ request }) => {
             falCalls += 1;
             initialRequestUrl ??= request.url;
             return HttpResponse.json(
@@ -1560,13 +1556,13 @@ describe("POST /api/image-io/generate", () => {
       publicError,
       reportedStatus = 422,
     }) => {
-      const fixture = await createFundedImageRun("gpt-image-1", 1000);
+      const fixture = await createFundedImageRun("gpt-image-2", 1000);
       await fixture.run(async () => {
         const { token } = fixture;
         const headers = { authorization: `Bearer ${token}` };
         let initialRequestUrl: string | null = null;
         server.use(
-          http.post(FAL_GPT_IMAGE_1_URL, ({ request }) => {
+          http.post(FAL_GPT_IMAGE_2_URL, ({ request }) => {
             initialRequestUrl = request.url;
             return HttpResponse.json(falQueueHandle("classified-failure"));
           }),
@@ -1901,11 +1897,11 @@ describe("POST /api/image-io/generate", () => {
     }) => {
       const fixture = await publicFundedImageFixture({ credits: 1000 });
       await fixture.run(async () => {
-        await useImageModel(fixture, "gpt-image-1");
+        await useImageModel(fixture, "gpt-image-2");
         mocks.clerk.session(fixture.userId, fixture.orgId);
         let observedRequestUrl: string | null = null;
         server.use(
-          http.post(FAL_GPT_IMAGE_1_URL, ({ request }) => {
+          http.post(FAL_GPT_IMAGE_2_URL, ({ request }) => {
             observedRequestUrl = request.url;
             return HttpResponse.json(falQueueHandle("unknown-failure"));
           }),
@@ -2004,7 +2000,7 @@ describe("POST /api/image-io/generate", () => {
   it("does not complete a job after the status route times it out", async () => {
     const fixture = await publicFundedImageFixture({ credits: 1000 });
     await fixture.run(async () => {
-      await useImageModel(fixture, "gpt-image-1");
+      await useImageModel(fixture, "gpt-image-2");
       mocks.clerk.session(fixture.userId, fixture.orgId);
 
       const falStarted = createDeferredPromise<void>(context.signal);
@@ -2019,13 +2015,13 @@ describe("POST /api/image-io/generate", () => {
       let observedRequestUrl: string | null = null;
 
       server.use(
-        http.post(FAL_GPT_IMAGE_1_URL, async ({ request }) => {
+        http.post(FAL_GPT_IMAGE_2_URL, async ({ request }) => {
           falCalls += 1;
           observedAuthorization = request.headers.get("authorization");
           observedRequestUrl = request.url;
           observedBody = await request.json();
           markFalStarted();
-          return HttpResponse.json(falQueueHandle("late-gpt-image-1-request"));
+          return HttpResponse.json(falQueueHandle("late-gpt-image-2-request"));
         }),
         http.get(FAL_GPT_MEDIA_URL, () => {
           return new HttpResponse(IMAGE_BYTES, {
@@ -2056,11 +2052,10 @@ describe("POST /api/image-io/generate", () => {
       expect(observedAuthorization).toBe("Key test-fal-key");
       expect(observedBody).toStrictEqual({
         prompt: "a late image",
-        image_size: "1024x1024",
+        image_size: { width: 1024, height: 1024 },
         num_images: 1,
         output_format: "png",
         quality: "medium",
-        background: "auto",
         openai_api_key: "test-openai-key",
       });
 
@@ -3409,13 +3404,13 @@ describe("POST /api/image-io/generate", () => {
   it("records a failed job when fal image generation fails", async () => {
     const fixture = await publicFundedImageFixture({ credits: 1000 });
     await fixture.run(async () => {
-      await useImageModel(fixture, "gpt-image-1");
+      await useImageModel(fixture, "gpt-image-2");
       mocks.clerk.session(fixture.userId, fixture.orgId);
       let falCalls = 0;
       let observedAuthorization: string | null = null;
       let observedBody: unknown = null;
       server.use(
-        http.post(FAL_GPT_IMAGE_1_URL, async ({ request }) => {
+        http.post(FAL_GPT_IMAGE_2_URL, async ({ request }) => {
           falCalls += 1;
           observedAuthorization = request.headers.get("authorization");
           observedBody = await request.json();
@@ -3444,11 +3439,10 @@ describe("POST /api/image-io/generate", () => {
       expect(observedAuthorization).toBe("Key test-fal-key");
       expect(observedBody).toStrictEqual({
         prompt: "a cat",
-        image_size: "1024x1024",
+        image_size: { width: 1024, height: 1024 },
         num_images: 1,
         output_format: "png",
         quality: "medium",
-        background: "auto",
         openai_api_key: "test-openai-key",
       });
       // The failed job is observed through its realtime failure event and the

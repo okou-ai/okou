@@ -1,6 +1,5 @@
 import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact-access";
 import {
-  artifactSharingRolesEnabled,
   audienceRoleChanges,
   currentAudienceRole,
 } from "./artifact-editor-access";
@@ -403,7 +402,6 @@ export const updateHostedSiteVisibility$ = command(
           args.expectedPolicy &&
             matchesChannelSharingPolicy(args.expectedPolicy),
           isNull(artifacts.deletedAt),
-          args.audienceRole ? artifactSharingRolesEnabled() : undefined,
           current.rawXmin !== null
             ? sql`"artifacts"."xmin"::text = ${current.rawXmin}`
             : undefined,

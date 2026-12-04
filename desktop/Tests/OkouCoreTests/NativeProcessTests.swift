@@ -74,6 +74,29 @@ final class NativeProcessTests: XCTestCase {
     return (helper, directory, marker)
   }
 
+  private func stalledPermissionFixture() throws -> (CommandExecutor, URL) {
+    try fixture(
+      #"""
+      #!/usr/bin/python3
+      import json, os, pathlib, sys
+      attempts = pathlib.Path(os.environ['OKOU_NATIVE_TEST_DIRECTORY']) / 'attempts'
+      for line in sys.stdin:
+          request = json.loads(line)
+          first = not attempts.exists()
+          with attempts.open('a') as stream:
+              stream.write(request['kind'] + ' ' + str(os.getpid()) + '\n')
+          if first:
+              response = {'id': request['id'], 'status': 'failed',
+                          'error': {'code': 'permission_check_unresponsive',
+                                    'message': 'Synthetic stalled permission check'}}
+          else:
+              response = {'id': request['id'], 'status': 'succeeded',
+                          'result': {'accessibility': True, 'screenRecording': True,
+                                     'pid': os.getpid()}}
+          print(json.dumps(response), flush=True)
+      """#)
+  }
+
   private func listApps(_ executor: CommandExecutor, timeoutMs: Int = 5000) async -> JSONValue {
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -348,6 +371,9 @@ final class NativeProcessTests: XCTestCase {
       XCTAssertEqual(diagnostics["timeoutMs"].number, 100)
       XCTAssertGreaterThanOrEqual(try XCTUnwrap(diagnostics["elapsedMs"].number), 100)
       XCTAssertGreaterThanOrEqual(try XCTUnwrap(diagnostics["awakeElapsedMs"].number), 0)
+      XCTAssertEqual(diagnostics["requestWritten"].bool, true)
+      XCTAssertEqual(diagnostics["stdoutBytesSinceRequest"].number, 0)
+      XCTAssertEqual(diagnostics["stdoutBytesProcessedSinceRequest"].number, 0)
       XCTAssertFalse(event.formatted.contains("private-operation-content"))
       XCTAssertFalse(event.formatted.contains("private-input-content"))
     }
@@ -427,10 +453,14 @@ final class NativeProcessTests: XCTestCase {
     } catch let failure as DesktopFailure {
       XCTAssertEqual(failure.code, "command_timeout")
       XCTAssertNil(failure.interruption)
+      XCTAssertEqual(
+        failure.message,
+        "Permission check did not finish in time. Okou will check again automatically.")
     }
     let event = try XCTUnwrap(collector.events().first)
     XCTAssertEqual(event["level"].string, "error")
     XCTAssertEqual(event["contexts"]["nativeHelper"]["requestIntent"].string, "permission_refresh")
+    XCTAssertEqual(event["contexts"]["nativeHelper"]["requestWritten"].bool, true)
   }
 
   func testSuspendedCommandPreflightStillFailsBeforeDispatchingTheCommand() async throws {
@@ -542,6 +572,8 @@ final class NativeProcessTests: XCTestCase {
     let event = try XCTUnwrap(events.first)
     XCTAssertEqual(event["tags"]["nativeHelperFailure"].string, "timeout")
     XCTAssertEqual(event["contexts"]["nativeHelper"]["operation"].string, "keyboard.type_text")
+    XCTAssertEqual(event["contexts"]["nativeHelper"]["requestWritten"].bool, false)
+    XCTAssertEqual(event["contexts"]["nativeHelper"]["stdoutBytesSinceRequest"].number, 0)
   }
 
   func testReadyResponseCannotSucceedAfterDeadlineAndOnlyANewCommandRestartsHelper() async throws {
@@ -607,6 +639,10 @@ final class NativeProcessTests: XCTestCase {
     XCTAssertEqual(diagnostics["elapsedMs"].number, 31000)
     XCTAssertEqual(diagnostics["awakeElapsedMs"].number, 1000)
     XCTAssertEqual(diagnostics["systemSuspendedMs"].number, 30000)
+    XCTAssertEqual(diagnostics["requestWritten"].bool, true)
+    let responseBytes = try XCTUnwrap(diagnostics["stdoutBytesSinceRequest"].number)
+    XCTAssertGreaterThan(responseBytes, 0)
+    XCTAssertEqual(diagnostics["stdoutBytesProcessedSinceRequest"].number, responseBytes)
     XCTAssertFalse(event.formatted.contains("private-input-content"))
     XCTAssertFalse(event.formatted.contains(marker.path))
     XCTAssertTrue(try collector.attachments(for: event).isEmpty)
@@ -771,5 +807,61 @@ final class NativeProcessTests: XCTestCase {
     let dispatches = try String(contentsOf: attempts, encoding: .utf8).split(separator: "\n")
     XCTAssertEqual(dispatches.count, 2)
     XCTAssertNotEqual(dispatches.first, dispatches.last)
+  }
+
+  func testStalledPermissionRefreshIsReportedAndRecoversInANewHelper() async throws {
+    let collector = try telemetry()
+    let (executor, directory) = try stalledPermissionFixture()
+    do {
+      _ = try await executor.permissions()
+      XCTFail("A permission check stalled inside the helper must fail the refresh")
+    } catch let failure as DesktopFailure {
+      XCTAssertEqual(failure.code, "permission_check_unresponsive")
+      XCTAssertEqual(
+        failure.message,
+        "Permission check did not finish in time. Okou will check again automatically.")
+    }
+    let attempts = directory.appendingPathComponent("attempts")
+    let stalled = try String(contentsOf: attempts, encoding: .utf8).split(separator: "\n")
+    XCTAssertEqual(stalled.count, 1)
+    let retiredPID = try XCTUnwrap(stalled.first?.split(separator: " ").last.flatMap { Int32($0) })
+    let processStatus = kill(retiredPID, 0)
+    let processError = errno
+    XCTAssertEqual(processStatus, -1)
+    XCTAssertEqual(processError, ESRCH)
+
+    let refreshed = try await executor.permissions()
+    let state = try XCTUnwrap(refreshed)
+    XCTAssertEqual(state["accessibility"].bool, true)
+    XCTAssertNotEqual(state["pid"].number, Double(retiredPID))
+
+    let events = try collector.events()
+    XCTAssertEqual(events.count, 1)
+    let event = try XCTUnwrap(events.first)
+    XCTAssertEqual(event["level"].string, "error")
+    XCTAssertEqual(event["tags"]["nativeHelperFailure"].string, "permission_check_unresponsive")
+    let diagnostics = event["contexts"]["nativeHelper"]
+    XCTAssertEqual(diagnostics["operation"].string, "permissions.state")
+    XCTAssertEqual(diagnostics["requestIntent"].string, "permission_refresh")
+    XCTAssertEqual(diagnostics["pendingRequests"].number, 1)
+    XCTAssertEqual(diagnostics["requestWritten"].bool, true)
+  }
+
+  func testStalledCommandPreflightFailsWithoutDispatchingTheCommand() async throws {
+    let collector = try telemetry()
+    let (executor, directory) = try stalledPermissionFixture()
+    let result = await listApps(executor)
+    XCTAssertEqual(result["status"].string, "failed")
+    XCTAssertEqual(result["error"]["code"].string, "permission_check_unresponsive")
+    XCTAssertEqual(
+      result["error"]["message"].string,
+      "macOS did not answer the permission check in time; no action was started.")
+    let dispatched = try String(
+      contentsOf: directory.appendingPathComponent("attempts"), encoding: .utf8
+    ).split(separator: "\n").compactMap { $0.split(separator: " ").first.map(String.init) }
+    XCTAssertEqual(dispatched, ["permissions.state"])
+    let event = try XCTUnwrap(collector.events().first)
+    XCTAssertEqual(event["tags"]["nativeHelperFailure"].string, "permission_check_unresponsive")
+    XCTAssertEqual(event["contexts"]["nativeHelper"]["requestIntent"].string, "command_preflight")
   }
 }

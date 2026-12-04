@@ -4,6 +4,11 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, onTestFinished, test } from "vitest";
 import { array, boolean, number, object, string } from "zod";
 import { encodeHTML } from "entities";
+import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
+import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { CLIENT_REQUEST_ID_HEADER } from "@okouai/api-contracts/contracts/client-headers";
+import { artifactAccessRoutes } from "../../signals/routes/artifact-access";
+import { artifactReferenceRoutes } from "../../signals/routes/artifact-references";
 import { webhookTelemetryContract } from "@okouai/api-contracts/contracts/webhooks";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import { presentationTemplatesContract } from "@okouai/api-contracts/contracts/presentation-templates";
@@ -59,6 +64,89 @@ import { recordTemplateUsage } from "../template-usage-log";
 const context = testContext();
 const FAILURE_MESSAGE =
   "Fal built-in generation webhook reported failed generation";
+
+test("records only failed attachment downloads with a bounded reason and no private reference", async () => {
+  const owner = createBddApi(context).user();
+  const files = createChatFilesBddApi(context);
+  const storage = installS3Fixture(context);
+  const content = Buffer.from("private contents");
+  const filename = "private-report.xlsx";
+  const contentType =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const prepared = await files.prepareUpload(owner, {
+    filename,
+    contentType,
+    size: content.length,
+    purpose: "artifact",
+  });
+  if (!("uploadUrl" in prepared)) {
+    throw new Error("Expected a single-part upload");
+  }
+  storage.put(prepared.uploadUrl, content, contentType);
+  const completed = await files.completeUpload(owner, { id: prepared.id });
+  const reference = new URL(completed.url, "https://app.okou.ai").pathname
+    .split("/")
+    .at(-1)!;
+  const publicUrl = setupApp({ context, routes: artifactReferenceRoutes })(
+    artifactReferencesContract,
+  ).publicUrl;
+  const params = { reference };
+  const query = { downloadFallbackFrom: "404" } as const;
+  const requestId = randomUUID();
+  const extraHeaders = { [CLIENT_REQUEST_ID_HEADER]: requestId };
+  const preview = await accept(publicUrl({ params }), [404]);
+  const hidden = await accept(
+    publicUrl({ params, query, extraHeaders }),
+    [404],
+  );
+  const missing = await accept(
+    publicUrl({
+      params: { reference: "missingref.xlsx" },
+      query,
+    }),
+    [404],
+  );
+  expect(hidden.body).toStrictEqual(preview.body);
+  expect(missing.body).toStrictEqual(hidden.body);
+
+  const catalog = await files.listArtifactCatalog(owner);
+  const artifact = catalog.artifacts[0];
+  if (!artifact) {
+    throw new Error("Expected the uploaded artifact in the catalog");
+  }
+  await accept(
+    setupApp({ context, routes: artifactAccessRoutes })(
+      artifactAccessContract,
+    ).updateVisibility({
+      headers: { authorization: "Bearer clerk-session" },
+      params: { artifactId: artifact.id },
+      body: { visibility: "public" },
+    }),
+    [200],
+  );
+  await accept(publicUrl({ params, query }), [200]);
+
+  const records = context.mocks.axiomLogging.warn.mock.calls
+    .filter(([message]) => {
+      return message === "Attachment download unavailable";
+    })
+    .map(([, fields]) => {
+      return object({}).catchall(string()).parse(fields);
+    });
+  const common = {
+    context: "api:artifact-download",
+    route: artifactReferencesContract.publicUrl.path,
+    downloadFallbackFrom: "404",
+  };
+  expect(records).toStrictEqual([
+    {
+      ...common,
+      reason: "artifact_not_public",
+      x_client_request_id: requestId,
+    },
+    { ...common, reason: "reference_record_missing" },
+  ]);
+});
 
 test("keeps OAuth callback stages and exception classes without private details", async () => {
   const bdd = createBddApi(context);

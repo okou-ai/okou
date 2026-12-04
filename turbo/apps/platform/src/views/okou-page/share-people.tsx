@@ -275,9 +275,9 @@ function PeopleList({
   const shares = useLoadable(session.people.shares$);
   const current = useLastResolved(session.people.shares$);
   if (shares.state === "loading" && !current) {
-    return <Skeleton className="mt-2 h-11 w-full rounded-lg" />;
+    return roles ? null : <Skeleton className="mt-2 h-11 w-full rounded-lg" />;
   }
-  if (!current) {
+  if (!current || (roles && current.length === 0)) {
     return null;
   }
   return (

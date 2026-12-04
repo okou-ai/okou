@@ -123,7 +123,25 @@ function loggedErrors(
   });
 }
 
-test("Workflows reports each failed foreground presence change once and enters on the next visible tab", async () => {
+function loggedPresenceWarnings(
+  consoleWarns: { readonly mock: { readonly calls: unknown[][] } },
+  message: string,
+): unknown[][] {
+  return consoleWarns.mock.calls.filter((args) => {
+    return args.some((arg) => {
+      return (
+        typeof arg === "object" &&
+        arg !== null &&
+        "error" in arg &&
+        arg.error instanceof Error &&
+        arg.error.message === message
+      );
+    });
+  });
+}
+
+test("Workflows warns once on each failed foreground presence change and enters on the next visible tab", async () => {
+  const consoleWarns = vi.spyOn(console, "warn");
   const consoleErrors = vi.spyOn(console, "error");
   const tab = context.mocks.browser.visibilityState("hidden");
   const realtime = context.mocks.ably;
@@ -137,13 +155,13 @@ test("Workflows reports each failed foreground presence change once and enters o
   tab.changeTo("visible");
   await waitFor(() => {
     return expect(
-      loggedErrors(consoleErrors, "Presence is unavailable"),
+      loggedPresenceWarnings(consoleWarns, "Presence is unavailable"),
     ).toHaveLength(1);
   });
   tab.changeTo("hidden");
   await waitFor(() => {
     return expect(
-      loggedErrors(consoleErrors, "Presence is unavailable"),
+      loggedPresenceWarnings(consoleWarns, "Presence is unavailable"),
     ).toHaveLength(2);
   });
 
@@ -152,8 +170,11 @@ test("Workflows reports each failed foreground presence change once and enters o
   await waitFor(() => {
     return expect(realtime.getPresenceCount(presence)).toBe(1);
   });
+  expect(
+    loggedPresenceWarnings(consoleWarns, "Presence is unavailable"),
+  ).toHaveLength(2);
   expect(loggedErrors(consoleErrors, "Presence is unavailable")).toHaveLength(
-    2,
+    0,
   );
 });
 

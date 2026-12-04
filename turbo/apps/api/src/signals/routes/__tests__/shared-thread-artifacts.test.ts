@@ -855,13 +855,12 @@ test("a partial copy failure leaves no usable share and cleans copied private by
   expect(f.objects.has(file.key)).toBeTruthy();
 });
 
-test("a shared conversation stays readable and cannot be edited even with artifact editor roles enabled", async () => {
+test("a shared conversation snapshot stays read-only", async () => {
   const f = await fixture();
   await updateFeatureSwitchesForUser(
     context,
     { userId: f.actor.userId, orgId: f.actor.orgId! },
     {
-      [FeatureSwitchKey.ArtifactSharingRoles]: true,
       [FeatureSwitchKey.ArtifactLibrary]: true,
     },
   );
