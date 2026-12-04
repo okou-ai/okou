@@ -6,6 +6,7 @@ import ai.okou.android.chat.CreateProjectSheet
 import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.ProjectCreationEditor
+import ai.okou.android.connectors.ConnectorCloseAction
 import ai.okou.android.connectors.ConnectorSheet
 import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.settings.DefaultModelChoice
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -244,28 +246,45 @@ class CompactPanelLayoutTest {
                         CompactPanelTopAppBar("Queue (0)", back = {})
                     }
                 } else {
-                    ConnectorSheet(title = "Permissions", dismiss = {}) {
+                    ConnectorSheet(
+                        title = "Permissions",
+                        dismiss = {},
+                        actions = { ConnectorCloseAction({}) },
+                    ) {
                         val view = LocalView.current
                         SideEffect { panelView = view }
                     }
                 }
             }
         }
-        val statusBarPx = with(compose.density) { 24.dp.roundToPx() }
+        val insets =
+            with(compose.density) {
+                val status = PlatformInsets.Type.statusBars()
+                val navigation = PlatformInsets.Type.navigationBars()
+                val cutout = PlatformInsets.Type.displayCutout()
+                PlatformInsets.Builder()
+                    .setInsets(status, Insets.of(0, 24.dp.roundToPx(), 0, 0))
+                    .setInsets(navigation, Insets.of(0, 0, 0, 32.dp.roundToPx()))
+                    .setInsets(cutout, Insets.of(36.dp.roundToPx(), 0, 0, 0))
+                    .setVisible(status or navigation or cutout, true)
+                    .build()
+            }
+        val bar = compose.onNodeWithTag("compact-panel-top-app-bar")
         for (current in 0..1) {
             compose.runOnIdle { mode.intValue = current }
-            compose.runOnIdle {
-                val statusBars = PlatformInsets.Type.statusBars()
-                val insets =
-                    PlatformInsets.Builder()
-                        .setInsets(statusBars, Insets.of(0, statusBarPx, 0, 0))
-                        .setVisible(statusBars, true)
-                        .build()
-                panelView.dispatchApplyWindowInsets(insets)
+            compose.runOnIdle { panelView.dispatchApplyWindowInsets(insets) }
+            val window = compose.onNode(isDialog()).getUnclippedBoundsInRoot()
+            val panel = if (current == 0) bar else compose.onNodeWithTag("connector-sheet")
+            val bounds = panel.getUnclippedBoundsInRoot()
+            assertEquals(window.top + 24.dp, bar.getUnclippedBoundsInRoot().top)
+            assertEquals(window.left + 36.dp, bounds.left)
+            compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+            if (current == 1) {
+                val close =
+                    compose.onNodeWithText("Close").assertIsDisplayed().getUnclippedBoundsInRoot()
+                assertEquals(window.bottom - 32.dp, bounds.bottom)
+                assertEquals(12.dp, bounds.bottom - close.bottom)
             }
-            val barBounds =
-                compose.onNodeWithTag("compact-panel-top-app-bar").getUnclippedBoundsInRoot()
-            assertEquals(24.dp, barBounds.top)
         }
     }
 
