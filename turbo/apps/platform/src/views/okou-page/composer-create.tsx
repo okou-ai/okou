@@ -1,6 +1,7 @@
 import { ComposerPresentationOptions } from "./composer-presentation-options.tsx";
 import { ComposerVisualizationPreferences } from "./composer-visualization-preferences.tsx";
-import { useGet, useSet } from "ccstate-react";
+import { composerPresentationFormatEnabled$ } from "../../signals/okou-page/composer-create.ts";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 import {
@@ -57,6 +58,7 @@ export function ComposerChoiceChip({
   icon,
   label,
   labelClassName,
+  iconOnly = false,
   removeLabel,
   onRemove,
 }: {
@@ -64,17 +66,19 @@ export function ComposerChoiceChip({
   readonly icon: ReactNode;
   readonly label: string;
   readonly labelClassName: string;
+  readonly iconOnly?: boolean;
   readonly removeLabel: string;
   readonly onRemove: () => void;
 }) {
   return (
     <Button
       type="button"
-      variant="neutral"
+      variant={iconOnly ? "quiet" : "neutral"}
       className={cn(
         "group max-w-full",
         TASK_CONTROL_SHAPE,
         CREATE_CONTROL_FOCUS,
+        iconOnly && "size-8 p-0",
       )}
       aria-label={removeLabel}
       onClick={onRemove}
@@ -96,7 +100,7 @@ export function ComposerChoiceChip({
           aria-hidden
         />
       </span>
-      <span className={labelClassName}>{label}</span>
+      {!iconOnly && <span className={labelClassName}>{label}</span>}
     </Button>
   );
 }
@@ -104,9 +108,11 @@ export function ComposerChoiceChip({
 function ComposerSelectedTask({
   signals,
   task,
+  iconOnly,
 }: {
   readonly signals: ComposerSignals;
   readonly task: ComposerTask | HomeExploreKind;
+  readonly iconOnly: boolean;
 }) {
   const { t } = useTranslation();
   const selectTask = useSet(signals.taskChips.selectTask$);
@@ -128,6 +134,7 @@ function ComposerSelectedTask({
   const Icon = TASK_ICONS[task];
   return (
     <ComposerChoiceChip
+      iconOnly={iconOnly}
       icon={<Icon size={16} />}
       label={label}
       labelClassName={TASK_CONTROL_LABEL}
@@ -157,6 +164,8 @@ export function ComposerTaskControls({
 }) {
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
+  const formatEnabled =
+    useLastResolved(composerPresentationFormatEnabled$) ?? false;
   const task = homeTask ?? selectedTask;
   // Quick actions only opens its tray; it sets nothing the run makes.
   if (task === null || task === "quickActions") {
@@ -165,9 +174,16 @@ export function ComposerTaskControls({
   return (
     <>
       <div className="h-5 w-px shrink-0 bg-divider/60" aria-hidden />
-      <ComposerSelectedTask signals={signals} task={task} />
+      <ComposerSelectedTask
+        signals={signals}
+        task={task}
+        iconOnly={task === "presentation" && formatEnabled}
+      />
       {task === "presentation" && (
-        <ComposerPresentationOptions signals={signals} />
+        <ComposerPresentationOptions
+          signals={signals}
+          formatEnabled={formatEnabled}
+        />
       )}
       {task === "visualization" && (
         <ComposerVisualizationPreferences signals={signals} />

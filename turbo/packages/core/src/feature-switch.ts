@@ -122,6 +122,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ComposerPresentationFormat]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Choose the output format for a presentation in the composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.PresentationSlideCountPaywall]: {
     maintainer: "bingjie@okou.ai",
     description:

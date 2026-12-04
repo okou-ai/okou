@@ -5,7 +5,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui/components/ui/select";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { PRESENTATION_OUTPUT_FORMATS } from "@okouai/core/presentation-output-format";
+import { presentationFormatPreference$ } from "../../signals/okou-page/presentation-output-format.ts";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   PRESENTATION_SLIDE_COUNTS,
@@ -17,9 +19,14 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
 
+const TRIGGER_CLASS =
+  "h-8 w-auto shrink-0 gap-1 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3";
+
 export function ComposerPresentationOptions({
   signals,
+  formatEnabled,
 }: {
+  readonly formatEnabled: boolean;
   readonly signals: ComposerSignals;
 }) {
   const mode = useGet(signals.create.mode$);
@@ -27,7 +34,61 @@ export function ComposerPresentationOptions({
     return null;
   }
 
-  return <PresentationSlideCountSelect signals={signals} />;
+  return (
+    <>
+      {formatEnabled && <PresentationFormatSelect signals={signals} />}
+      <PresentationSlideCountSelect signals={signals} />
+    </>
+  );
+}
+
+function PresentationFormatSelect({
+  signals,
+}: {
+  readonly signals: ComposerSignals;
+}) {
+  const { t } = useTranslation();
+  const selected = useGet(signals.create.presentationFormat$);
+  const select = useSet(signals.create.presentationFormat$);
+  const preference = useLastResolved(presentationFormatPreference$);
+  const items = PRESENTATION_OUTPUT_FORMATS.map((value) => {
+    return {
+      value,
+      label:
+        value === "html"
+          ? t(($) => {
+              return $.chat.composer.presentationFormatSetup.htmlLabel;
+            })
+          : t(($) => {
+              return $.chat.composer.presentationFormatSetup.pptxLabel;
+            }),
+    };
+  });
+  return (
+    <Select
+      items={items}
+      value={selected ?? preference ?? "html"}
+      onValueChange={select}
+    >
+      <SelectTrigger
+        aria-label={t(($) => {
+          return $.chat.taskChips.visualization.outputFormat;
+        })}
+        className={TRIGGER_CLASS}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent side="top" align="start">
+        {items.map(({ value, label }) => {
+          return (
+            <SelectItem key={value} value={value} label={label}>
+              {label}
+            </SelectItem>
+          );
+        })}
+      </SelectContent>
+    </Select>
+  );
 }
 
 function PresentationSlideCountSelect({
@@ -74,7 +135,7 @@ function PresentationSlideCountSelect({
         aria-label={t(($) => {
           return $.chat.composer.create.slideCount;
         })}
-        className="h-8 w-auto shrink-0 gap-1 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3"
+        className={TRIGGER_CLASS}
       >
         <SelectValue
           placeholder={t(

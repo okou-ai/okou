@@ -53,6 +53,7 @@ import {
   messageDocumentToDisplayText,
 } from "./user-message-document-codec.ts";
 import {
+  composerPresentationFormatEnabled$,
   createComposerCreateSignals,
   type ComposerCreateSignals,
 } from "./composer-create.ts";
@@ -1064,19 +1065,21 @@ function createSubmitMessageWithVisualization(
   );
 }
 
+interface SubmitCurrentInputOptions {
+  readonly options: CreateComposerSignalsOptions;
+  readonly workflowComposer: WorkflowComposerSignals;
+  readonly voice: ComposerVoiceInputSignals;
+  readonly create: ComposerCreateSignals;
+  readonly taskChips: ComposerTaskChipsSignals;
+}
+
 function createSubmitCurrentInput({
   options,
   workflowComposer,
   voice,
   create,
   taskChips,
-}: {
-  readonly options: CreateComposerSignalsOptions;
-  readonly workflowComposer: WorkflowComposerSignals;
-  readonly voice: ComposerVoiceInputSignals;
-  readonly create: ComposerCreateSignals;
-  readonly taskChips: ComposerTaskChipsSignals;
-}) {
+}: SubmitCurrentInputOptions) {
   const draft = options.draft.signals;
   const readTaskSelection$ = createReadComposerTaskSelection(create, taskChips);
   const submitMessage$ = createSubmitMessageWithVisualization(
@@ -1136,10 +1139,13 @@ function createSubmitCurrentInput({
         taskSelection.task === "visualization"
           ? taskSelection.visualization
           : undefined;
+      const format =
+        mode === "presentation" ? get(create.presentationFormat$) : null;
       const composerAdditionalInfo = buildComposerAdditionalInfo(
         mode,
         get(create.presentationSlideCount$),
         visualization,
+        format,
       );
       const additionalInfo = joinAdditionalInfo(
         callerAdditionalInfo,
@@ -1188,6 +1194,9 @@ function createSubmitCurrentInput({
         );
       }
       if (submitted) {
+        if (format !== null && get(create.presentationFormat$) === format) {
+          set(create.presentationFormat$, null);
+        }
         await set(taskChips.home.dismissMenu$, menuRevision, signal);
       }
       return submitted;
@@ -1241,6 +1250,12 @@ function createComposerSubmissionSignals(
   });
   const presentationFormatSetup = createPresentationFormatSetupSignals({
     knownPresentation$,
+    inlineFormatAvailable$: computed(async (get) => {
+      return (
+        get(create.mode$) === "presentation" &&
+        (await get(composerPresentationFormatEnabled$))
+      );
+    }),
     primaryAction$: primaryAction.primaryAction$,
     submitCurrentInput$: submitInput$,
   });

@@ -116,6 +116,55 @@ test.each(["html", "pptx"] as const)(
   },
 );
 
+test.each([
+  {
+    preference: null,
+    initial: "Web slides",
+    option: "PowerPoint",
+    format: "pptx",
+  },
+  {
+    preference: "pptx",
+    initial: "PowerPoint",
+    option: "Web slides",
+    format: "html",
+  },
+] as const)(
+  "The format dropdown sends $format for this message",
+  async ({ preference, initial, option, format }) => {
+    context.mocks.data.userPreferences({ presentationFormat: preference });
+    const submission = captureTemplateSubmission(context);
+    await setupPage({
+      context,
+      path: "/",
+      featureSwitches: { [FeatureSwitchKey.ComposerPresentationFormat]: true },
+    });
+    await selectPresentation();
+    const trigger = await screen.findByRole("combobox", {
+      name: "Output format",
+    });
+    await waitFor(() => {
+      return expect(trigger).toHaveTextContent(initial);
+    });
+    click(trigger);
+    await expect(
+      screen.findByRole("option", { name: initial, selected: true }),
+    ).resolves.toBeInTheDocument();
+    click(screen.getByRole("option", { name: option }));
+    expect(trigger).toHaveTextContent(option);
+    const prompt = "Prepare the launch deck";
+    await fill(await findComposerEditor(), prompt);
+    click(button("Send"));
+    expect((await submission.promise).userMessage?.parts).toStrictEqual([
+      {
+        type: "additional_info",
+        text: `${presentationMode}\nUser-selected presentation format: ${format}`,
+      },
+      { type: "text", text: prompt },
+    ]);
+  },
+);
+
 test("A template attached to a question keeps the question with mode context instead of a create instruction", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "pptx" });
   const submission = captureTemplateSubmission(context);

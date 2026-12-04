@@ -15,6 +15,7 @@ interface SetupRequest {
 }
 
 interface SetupOptions {
+  readonly inlineFormatAvailable$: Computed<Promise<boolean>>;
   readonly knownPresentation$: Computed<boolean>;
   readonly primaryAction$: Computed<Promise<ComposerPrimaryAction>>;
   readonly submitCurrentInput$: Command<
@@ -75,6 +76,9 @@ function createSetupRequestSignals(options: SetupOptions) {
   // Send never awaits a preference read or adds that value to its document.
   const required$ = computed(async (get) => {
     if (!get(options.knownPresentation$)) {
+      return false;
+    }
+    if (await get(options.inlineFormatAvailable$)) {
       return false;
     }
     return (await get(presentationFormatPreference$)) === null;

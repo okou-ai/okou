@@ -15,6 +15,7 @@ export enum FeatureSwitchKey {
   RemoteDevices = "remoteDevices",
   MailBatchSend = "mailBatchSend",
   PresentationDeliveryActions = "presentationDeliveryActions",
+  ComposerPresentationFormat = "composerPresentationFormat",
   PresentationSlideCountPaywall = "presentationSlideCountPaywall",
   ChatThreadFork = "chatThreadFork",
   DailyCheckins = "dailyCheckins",
