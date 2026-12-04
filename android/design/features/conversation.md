@@ -249,10 +249,10 @@ omit step count, and with unknown duration use just the count when
 present. Completion, stop, failure or the next delivered user message
 ends the turn.
 
-Choose phase symbol clock for queued or superseded, rotating arrows
-for processing, Outlined `manufacturing` for replying, shield for pending
-confirmation, circle check for complete, circle exclamation for failure,
-and square for stopped. An unknown phase uses the general reply icon.
+Use `schedule` for queued or superseded, rotating arrows for processing,
+`manufacturing` for replying, a shield for pending confirmation,
+`check_circle` for complete, `error` for failure, and `stop` for stopped.
+Use `chat_bubble` for an unknown reply phase.
 All phases use `OnSurfaceVariant`. Use 12/16sp statistics and 16dp
 symbol 8dp apart. The static summary is at least 32dp high with 4dp
 vertical padding. Leave 8dp before the reply when collapsed. Put the

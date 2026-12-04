@@ -134,7 +134,7 @@ internal fun ConversationReplySummary(
             ReplyPhase.Continued -> R.drawable.ic_schedule to R.string.conversation_turn_continued
             ReplyPhase.Replying -> R.drawable.ic_manufacturing to R.string.conversation_replying
             ReplyPhase.Completed -> R.drawable.ic_check_circle to R.string.conversation_turn_done
-            ReplyPhase.Failed -> R.drawable.ic_error_circle to R.string.history_run_failed
+            ReplyPhase.Failed -> R.drawable.ic_error to R.string.history_run_failed
             ReplyPhase.Stopped -> R.drawable.ic_stop to R.string.history_cancelled
         }
     val phaseLabel = stringResource(phaseLabelId)

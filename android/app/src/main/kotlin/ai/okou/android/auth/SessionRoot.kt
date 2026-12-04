@@ -483,7 +483,7 @@ private fun WorkspaceSettingsContent(
                         SettingsGroup {
                             SettingsRow(
                                 stringResource(R.string.settings_account_security),
-                                leading = { SettingsIcon(R.drawable.ic_shield) },
+                                leading = { SettingsIcon(R.drawable.ic_verified_user) },
                                 modifier = focusFor(SettingsDestination.Account),
                                 onClick = { openPage(SettingsDestination.Account) },
                             )
@@ -637,7 +637,7 @@ private fun AccountSettings(account: NativeAccount?, signOutFailed: Boolean, sig
             }
             SettingsRow(
                 stringResource(R.string.settings_account_web),
-                leading = { SettingsIcon(R.drawable.ic_shield) },
+                leading = { SettingsIcon(R.drawable.ic_verified_user) },
                 onClick = settingsWebClick("preference"),
             )
             HorizontalDivider()
