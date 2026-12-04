@@ -13,7 +13,7 @@ use std::{
     collections::VecDeque,
     future::Future,
     pin::Pin,
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     task::{Context, Poll},
     time::Instant,
 };
@@ -201,10 +201,13 @@ impl Peers {
         C: tokio::io::AsyncRead + AsyncWrite + Unpin,
         S: tokio::io::AsyncRead + AsyncWrite + Unpin,
     {
-        let expected = (0..65536).map(|i| (i % 251) as u8).collect::<Vec<_>>();
-        let reverse = (0..65536)
-            .map(|i| ((i + 71) % 251) as u8)
-            .collect::<Vec<_>>();
+        const PAYLOAD_SIZE: usize = 65_536;
+        static PAYLOADS: LazyLock<(Vec<u8>, Vec<u8>)> = LazyLock::new(|| {
+            let forward = (0..PAYLOAD_SIZE).map(|i| (i % 251) as u8).collect();
+            let reverse = (0..PAYLOAD_SIZE).map(|i| ((i + 71) % 251) as u8).collect();
+            (forward, reverse)
+        });
+        let (expected, reverse) = &*PAYLOADS;
         let mut forward = vec![0; expected.len()];
         let mut backward = vec![0; reverse.len()];
         let (mut cr, mut cw) = tokio::io::split(client);
@@ -212,9 +215,9 @@ impl Peers {
         let (a, b, c, d) = self
             .finish(async {
                 tokio::join!(
-                    cw.write_all(&expected),
+                    cw.write_all(expected),
                     sr.read_exact(&mut forward),
-                    sw.write_all(&reverse),
+                    sw.write_all(reverse),
                     cr.read_exact(&mut backward)
                 )
             })
@@ -223,8 +226,8 @@ impl Peers {
         b.unwrap();
         c.unwrap();
         d.unwrap();
-        assert_eq!(forward, expected);
-        assert_eq!(backward, reverse);
+        assert_eq!(&forward, expected);
+        assert_eq!(&backward, reverse);
     }
 }
 
