@@ -282,9 +282,20 @@ export function ChatResponseFeedbackDialog({
   );
 }
 
+// Lucide draws each thumb as one closed outline with the cuff as a stroke
+// inside it, so filling the glyph for a saved rating swallows that stroke and
+// the thumb reads as a mitten. A saved rating cuts a gap where the cuff stroke
+// sits instead: one icon stroke wide (1.5 of 24 units, 1px at 16px) and on
+// whole pixels at 1x and 2x, so the cuff stays a separate piece.
+const RATED_CUFF_GAP = {
+  up: "[mask-image:linear-gradient(to_right,#000_25%,transparent_25%_31.25%,#000_31.25%)]",
+  down: "[mask-image:linear-gradient(to_right,#000_68.75%,transparent_68.75%_75%,#000_75%)]",
+} as const;
+
 function RatingButton({
   id,
   icon: Icon,
+  cuff,
   label,
   rated,
   disabled,
@@ -295,6 +306,7 @@ function RatingButton({
 }: {
   readonly id?: string;
   readonly icon: LucideIcon;
+  readonly cuff: keyof typeof RATED_CUFF_GAP;
   readonly label: string;
   readonly rated: boolean;
   readonly disabled: boolean;
@@ -328,7 +340,10 @@ function RatingButton({
             <Icon
               aria-hidden
               fill={rated ? "currentColor" : "none"}
-              className="text-muted-foreground opacity-60 transition-colors group-hover/feedback:text-foreground group-hover/feedback:opacity-100"
+              className={cn(
+                "text-muted-foreground opacity-60 transition-colors group-hover/feedback:text-foreground group-hover/feedback:opacity-100",
+                rated && RATED_CUFF_GAP[cuff],
+              )}
             />
           )}
         </Button>
@@ -372,6 +387,7 @@ export function ChatResponseFeedbackActions({
       <span className="relative inline-flex">
         <RatingButton
           icon={ThumbsUp}
+          cuff="up"
           label={t(($) => {
             return $.chat.responseFeedback.goodResponse;
           })}
@@ -390,6 +406,7 @@ export function ChatResponseFeedbackActions({
         // The feedback dialog returns focus here once it closes.
         id={`chat-response-feedback-${runId}`}
         icon={ThumbsDown}
+        cuff="down"
         label={t(($) => {
           return $.chat.responseFeedback.badResponse;
         })}
