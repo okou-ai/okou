@@ -444,3 +444,169 @@ fn has_non_empty_recovery_prompt_requires_non_blank_prompt() {
         recovery_prompt: Some("Previous chat messages go here.".into()),
     })));
 }
+
+#[test]
+fn runtime_dir_is_fixed_for_canonical_and_isolated_homes() {
+    assert_eq!(
+        super::runtime_dir(crate::paths::CANONICAL_GUEST_HOME_DIR),
+        PathBuf::from(super::RUNTIME_DIR)
+    );
+    assert_eq!(
+        super::runtime_dir("/tmp/custom-home"),
+        PathBuf::from("/tmp/custom-home/.okou-antigravity-runtime")
+    );
+}
+
+#[test]
+fn tool_policy_always_denies_swarm_and_maps_disallowed_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    super::write_tool_policy(dir.path(), "").unwrap();
+    let policy: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.path().join("hooks.json")).unwrap()).unwrap();
+    assert_eq!(
+        policy["okou-tool-policy"]["PreToolUse"][0]["matcher"],
+        "^(swarm)$"
+    );
+
+    super::write_tool_policy(dir.path(), "CronCreate,AskUserQuestion,WebSearch").unwrap();
+    let policy: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.path().join("hooks.json")).unwrap()).unwrap();
+    assert_eq!(
+        policy["okou-tool-policy"]["PreToolUse"][0]["matcher"],
+        "^(ask_question|schedule|search_web|swarm)$"
+    );
+}
+
+#[test]
+fn custom_agent_definition_sets_okou_identity_overrides_and_tool_allowlist() {
+    let dir = tempfile::tempdir().unwrap();
+    super::write_custom_agent(dir.path()).unwrap();
+    let content = fs::read_to_string(dir.path().join("agents/okou.md")).unwrap();
+    assert!(content.contains("name: okou"));
+    assert!(content.contains("mainAgent: true"));
+    assert!(content.contains("subagent: false"));
+    assert!(content.contains("inheritCustomizations: true"));
+    assert!(!content.contains("excludeDefaultComponents"));
+    for allowed in [
+        "read_file",
+        "edit_file",
+        "write_file",
+        "run_command",
+        "manage_task",
+        "update_steps",
+        "invoke_subagent",
+        "define_subagent",
+        "manage_subagents",
+        "send_message",
+    ] {
+        assert!(
+            content.contains(&format!("- {allowed}")),
+            "missing {allowed}"
+        );
+    }
+    for disallowed in [
+        "schedule",
+        "ask_question",
+        "search_web",
+        "swarm",
+        "run_workflow",
+    ] {
+        assert!(
+            !content.contains(&format!("- {disallowed}")),
+            "unexpected tool {disallowed}"
+        );
+    }
+    assert!(content.contains("file://"));
+    assert!(content.contains("/artifact"));
+    assert!(content.contains("~/.gemini/antigravity-cli/brain/"));
+}
+
+#[test]
+fn skills_manifest_excludes_antigravity_builtin_skills() {
+    let dir = tempfile::tempdir().unwrap();
+    super::write_skills_manifest(dir.path()).unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.path().join("skills.json")).unwrap()).unwrap();
+    let excluded: Vec<&str> = manifest["exclude"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    for expected in [
+        "agy-customizations",
+        "antigravity_guide",
+        "conversations",
+        "run-workflow",
+        "swarm_monitor",
+        "swarm_pane",
+    ] {
+        assert!(excluded.contains(&expected), "missing {expected}");
+    }
+}
+
+#[test]
+fn split_system_prompt_prefers_headings_then_lines_then_utf8_boundaries() {
+    assert!(super::split_system_prompt_chunks("", 100).is_empty());
+
+    let headings = "# First\nalpha\n\n# Second\nbeta\n\n# Third\ngamma";
+    let chunks = super::split_system_prompt_chunks(headings, 20);
+    assert_eq!(
+        chunks,
+        vec!["# First\nalpha\n", "# Second\nbeta\n", "# Third\ngamma"]
+    );
+
+    let long_section = "# Tools\n- rule one\n- rule two\n- rule three";
+    let line_chunks = super::split_system_prompt_chunks(long_section, 20);
+    assert_eq!(
+        line_chunks,
+        vec!["# Tools\n- rule one", "- rule two", "- rule three"]
+    );
+
+    let utf8_line = "你好世界测试分段规则";
+    let utf8_chunks = super::split_system_prompt_chunks(utf8_line, 10);
+    assert!(utf8_chunks.iter().all(|c| c.len() <= 10));
+    assert_eq!(utf8_chunks.concat(), utf8_line);
+}
+
+#[test]
+fn system_prompt_rules_chunk_escape_and_prune_stale_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let big_section = format!("# Big\n{}", "- bullet line for testing\n".repeat(1200));
+    let prompt = format!("# Intro\nSee @[file](secret.txt)\n\n{big_section}");
+
+    super::write_system_prompt_rules(dir.path(), &prompt).unwrap();
+    let rules_dir = dir.path().join("rules");
+    let mut files: Vec<String> = fs::read_dir(&rules_dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    files.sort();
+    assert!(files.len() >= 2, "expected multi-file split, got {files:?}");
+    assert_eq!(files[0], "okou-01.md");
+    assert_eq!(files[1], "okou-02.md");
+
+    let mut combined = String::new();
+    for file in &files {
+        let content = fs::read_to_string(rules_dir.join(file)).unwrap();
+        assert!(content.len() <= super::MAX_RULE_FILE_BYTES);
+        assert!(content.starts_with("---\ntrigger: always_on\n"));
+        assert!(!content.contains("@["));
+        combined.push_str(&content);
+    }
+    assert!(combined.contains("@\\[file](secret.txt)"));
+
+    // A shorter subsequent turn must remove stale higher-numbered chunk files.
+    super::write_system_prompt_rules(dir.path(), "# Short\nupdated turn").unwrap();
+    let remaining: Vec<String> = fs::read_dir(&rules_dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(remaining, vec!["okou-01.md"]);
+    let short_content = fs::read_to_string(rules_dir.join("okou-01.md")).unwrap();
+    assert!(short_content.contains("updated turn"));
+
+    // An empty prompt clears all okou-*.md rule files.
+    super::write_system_prompt_rules(dir.path(), "   ").unwrap();
+    assert_eq!(fs::read_dir(&rules_dir).unwrap().count(), 0);
+}
