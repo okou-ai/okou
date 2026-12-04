@@ -19,6 +19,7 @@ export async function createDurableImageFixture(context: TestContext) {
   context.mocks.s3.send.mockResolvedValue({});
   const actor = await createPublicImageMember(context, {
     credits: 10_000,
+    tier: "pro",
   });
   await actor.run(async () => {
     createRouteMocks(context).clerk.session(actor.userId, actor.orgId);

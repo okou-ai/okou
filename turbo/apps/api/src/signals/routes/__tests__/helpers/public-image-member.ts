@@ -12,20 +12,22 @@ import { billingStatusRoutes } from "../../billing-status";
 import { webhooksBuiltInGenerationRoutes } from "../../webhooks-built-in-generations";
 import { createBddApi } from "./api-bdd";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
+import { mockClerkUsers } from "./clerk-users";
 import { captureConnectorExternalState } from "./public-connector-actor";
 import { createPublicBillingZeroFixture } from "./public-billing-zero-fixture";
 import { purchaseToolCredits } from "./public-tool-actor";
 import { createRouteMocks } from "./route-test";
 
-/** A paid member built from ordinary checkout metadata, with case-owned provider work. */
+/** A member built through ordinary checkout, with case-owned provider work. */
 export async function createPublicImageMember(
   context: TestContext,
-  options: { readonly credits: number; readonly orgId?: string },
+  options: {
+    readonly credits: number;
+    readonly tier?: "limited-free-1" | "pro";
+  },
 ) {
-  const actor = createBddApi(context).user({
-    orgRole: "org:admin",
-    orgId: options.orgId,
-  });
+  const tier = options.tier ?? "limited-free-1";
+  const actor = createBddApi(context).user({ orgRole: "org:admin" });
   if (!actor.orgId) {
     throw new Error("Image generation requires an owned organization");
   }
@@ -132,25 +134,27 @@ export async function createPublicImageMember(
   }
   restorePurchase = undefined;
   await owner.run(async () => {
-    await webhooks.postStripeEvent(
-      {
-        id: `evt_image_plan_deleted_${randomUUID()}`,
-        type: "customer.subscription.deleted",
-        created: Math.floor(now() / 1000),
-        data: {
-          object: {
-            id: owner.subscriptionId,
-            customer: owner.customerId,
-            status: "canceled",
-            metadata: {},
-            items: { data: [{ price: { id: "price_bdd_pro" } }] },
+    if (tier === "limited-free-1") {
+      await webhooks.postStripeEvent(
+        {
+          id: `evt_image_plan_deleted_${randomUUID()}`,
+          type: "customer.subscription.deleted",
+          created: Math.floor(now() / 1000),
+          data: {
+            object: {
+              id: owner.subscriptionId,
+              customer: owner.customerId,
+              status: "canceled",
+              metadata: {},
+              items: { data: [{ price: { id: "price_bdd_pro" } }] },
+            },
           },
         },
-      },
-      [200],
-      owner.run,
-    );
-    await flushWaitUntilForTest();
+        [200],
+        owner.run,
+      );
+      await flushWaitUntilForTest();
+    }
     createRouteMocks(context).clerk.session(actor.userId, orgId, actor.orgRole);
     const status = await accept(
       setupApp({ context, routes: billingStatusRoutes })(
@@ -159,11 +163,12 @@ export async function createPublicImageMember(
       [200],
     );
     expect(status.body).toMatchObject({
-      tier: "limited-free-1",
+      tier,
       status: "active",
       credits: options.credits,
     });
   });
+  mockClerkUsers(context, [{ id: actor.userId, createdAt: now() }]);
   owner.captureExternalState();
   return {
     ...actor,

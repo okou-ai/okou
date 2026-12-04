@@ -9,7 +9,7 @@
  * still be earned.
  */
 import type { ReactNode } from "react";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import type { AgentPhoneLinkCodeResponse } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { Check, Copy } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -27,6 +27,7 @@ import { i18n } from "../../i18n/index.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import {
   agentPhoneConnectDialogOpen$,
+  agentPhoneLinkStatus$,
   setAgentPhoneConnectDialogOpen$,
 } from "../../signals/okou-page/agentphone.ts";
 import { imessageQuestReward$ } from "../../signals/okou-page/get-started.ts";
@@ -305,25 +306,68 @@ export function AgentPhoneConnectionCodeError() {
   );
 }
 
-export function AgentPhoneConnectDialog({
-  phoneNumber,
+function AgentPhoneConnectDialogBody({
   connectionCode,
   connectionCodeFailed,
 }: {
-  readonly phoneNumber: string | null;
   readonly connectionCode: AgentPhoneLinkCodeResponse | null;
   readonly connectionCodeFailed: boolean;
 }) {
   const { t } = useTranslation();
   const assistantName = useGet(assistantName$);
+  const status = useLastResolved(agentPhoneLinkStatus$);
+  const reward = useLastResolved(imessageQuestReward$) ?? null;
+  const phoneNumber = status?.agentPhoneNumber ?? null;
+
+  return (
+    <QuestSplitLayout
+      figure={
+        // On a narrow viewport the code needs the full width.
+        <div className="hidden sm:contents">
+          <QuestFigure art="slack" />
+        </div>
+      }
+    >
+      <DialogHeader>
+        {/* Clear of the close button, which is absolutely placed. */}
+        <DialogTitle className="pr-7">
+          {t(
+            ($) => {
+              return $.connectors.providerSettings.agentphone.connectTitle;
+            },
+            { assistantName },
+          )}
+        </DialogTitle>
+        <DialogDescription>
+          {t(($) => {
+            return $.connectors.providerSettings.agentphone.connectDescription;
+          })}
+        </DialogDescription>
+      </DialogHeader>
+      {reward !== null && <QuestRewardBadge amount={reward} />}
+      {phoneNumber && connectionCode ? (
+        <AgentPhoneConnectionCodeContent
+          phoneNumber={phoneNumber}
+          connectionCode={connectionCode}
+        />
+      ) : connectionCodeFailed ? (
+        <AgentPhoneConnectionCodeError />
+      ) : (
+        <AgentPhoneConnectionCodeLoading />
+      )}
+    </QuestSplitLayout>
+  );
+}
+
+export function AgentPhoneConnectDialog({
+  connectionCode,
+  connectionCodeFailed,
+}: {
+  readonly connectionCode: AgentPhoneLinkCodeResponse | null;
+  readonly connectionCodeFailed: boolean;
+}) {
   const open = useGet(agentPhoneConnectDialogOpen$);
   const setOpen = useSet(setAgentPhoneConnectDialogOpen$);
-  const rewardLoadable = useLastLoadable(imessageQuestReward$);
-  const reward =
-    rewardLoadable.state === "hasData" ? rewardLoadable.data : null;
-  if (!phoneNumber) {
-    return null;
-  }
 
   return (
     <Dialog
@@ -334,43 +378,10 @@ export function AgentPhoneConnectDialog({
     >
       {/* The quest dialogs' width, so the two panels hold the same shape. */}
       <DialogContent smMaxWidth={680}>
-        <QuestSplitLayout
-          figure={
-            // On a narrow viewport the code needs the full width.
-            <div className="hidden sm:contents">
-              <QuestFigure art="slack" />
-            </div>
-          }
-        >
-          <DialogHeader>
-            {/* Clear of the close button, which is absolutely placed. */}
-            <DialogTitle className="pr-7">
-              {t(
-                ($) => {
-                  return $.connectors.providerSettings.agentphone.connectTitle;
-                },
-                { assistantName },
-              )}
-            </DialogTitle>
-            <DialogDescription>
-              {t(($) => {
-                return $.connectors.providerSettings.agentphone
-                  .connectDescription;
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          {reward !== null && <QuestRewardBadge amount={reward} />}
-          {connectionCode ? (
-            <AgentPhoneConnectionCodeContent
-              phoneNumber={phoneNumber}
-              connectionCode={connectionCode}
-            />
-          ) : connectionCodeFailed ? (
-            <AgentPhoneConnectionCodeError />
-          ) : (
-            <AgentPhoneConnectionCodeLoading />
-          )}
-        </QuestSplitLayout>
+        <AgentPhoneConnectDialogBody
+          connectionCode={connectionCode}
+          connectionCodeFailed={connectionCodeFailed}
+        />
       </DialogContent>
     </Dialog>
   );

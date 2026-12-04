@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.37](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.36...nbd-cow-v0.5.37) (2026-12-04)
+
+
+### Refactoring
+
+* **nbd-cow:** share connection-owned disconnect policy ([#54200](https://github.com/okou-ai/okou/issues/54200)) ([63b287e](https://github.com/okou-ai/okou/commit/63b287ef6992206b06da13767883bb73f74410f5))
+
 ## [0.5.36](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.35...nbd-cow-v0.5.36) (2026-12-04)
 
 

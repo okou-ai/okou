@@ -66,6 +66,7 @@ interface AuthHeaders {
 
 interface ClerkUserProfile {
   readonly id: string;
+  readonly createdAt: number;
   readonly emailAddresses: readonly {
     readonly id: string;
     readonly emailAddress: string;
@@ -122,6 +123,7 @@ function clerkUserProfile(actor: ApiTestUser): ClerkUserProfile {
   const emailId = `email_${actor.userId}`;
   return {
     id: actor.userId,
+    createdAt: Date.UTC(2025, 0, 1),
     emailAddresses: [{ id: emailId, emailAddress: actor.email }],
     primaryEmailAddressId: emailId,
     firstName: "BDD",

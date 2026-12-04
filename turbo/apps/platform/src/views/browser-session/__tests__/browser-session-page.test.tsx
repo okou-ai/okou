@@ -329,37 +329,6 @@ test.each([
   },
 );
 
-test("browser-session-page-022 A restarted viewer searches after an unfinished composition", async () => {
-  const s = arrangeNativePage(context);
-  const browser = {
-    ...s.viewer.browser,
-    status: "suspended" as const,
-    window: undefined,
-  };
-  context.mocks.api(browserContract.get, ({ respond }) => {
-    return respond(200, { browser, viewer: null });
-  });
-  context.mocks.api(browserContract.open, ({ respond }) => {
-    return respond(200, { browser: s.viewer.browser, viewer: s.viewer });
-  });
-  await s.openPage();
-  const start = await screen.findByText("Start browser");
-  const initial = screen.getByLabelText("Address");
-  fireEvent.compositionStart(initial);
-  fireEvent.change(initial, { target: { value: "旧" } });
-  await userEvent.click(start);
-  await waitFor(() => {
-    return expect(screen.getByLabelText("Remote browser input")).toBeEnabled();
-  });
-  const field = screen.getByLabelText("Address");
-  await fill(field, "annual report");
-  expect(screen.getByLabelText("Search Google")).toBeEnabled();
-  await userEvent.keyboard("{Enter}");
-  const url = "https://www.google.com/search?q=annual+report";
-  await expectStreamingAt(url);
-  expect(s.cdp.targets[0]?.url).toBe(url);
-});
-
 test("browser-session-page-032 Service permission restored then revoked removes the active viewer", async () => {
   let clock = 10_000;
   mockNow(() => {

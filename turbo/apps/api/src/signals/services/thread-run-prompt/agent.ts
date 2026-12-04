@@ -1,9 +1,5 @@
 import { AGENT_EXECUTION_TIMEOUT_SECONDS } from "@okouai/api-contracts/contracts/runners";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { FREE_PRESENTATION_SLIDE_INSTRUCTION } from "@okouai/core/presentation-generation-instructions";
 import type { ExecutionOrgPlan } from "../execution-org-context.service";
 import { computed, type Computed } from "ccstate";
@@ -33,17 +29,14 @@ export function createAgentPrompt(
   plan$: Computed<Promise<ExecutionOrgPlan | null>>,
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get): Promise<RunPrompt> => {
-    const [featureSwitchContext, cloudBrowserEnabled, disabledPaidTools] =
+    const [featureSwitchContext, cloudBrowserEnabled, disabledPaidTools, plan] =
       await Promise.all([
         get(featureSwitches$),
         get(cloudBrowserEnabled$),
         get(disabledPaidTools$),
+        get(plan$),
       ]);
-    const presentationLimitApplies =
-      isFeatureEnabled(
-        FeatureSwitchKey.PresentationSlideCountPaywall,
-        featureSwitchContext,
-      ) && (await get(plan$))?.planKey === "limited-free-1";
+    const presentationLimitApplies = plan?.planKey === "limited-free-1";
     return {
       systemPromptVariables: {
         agentIdentity: OKOU_IDENTITY_PROMPT,

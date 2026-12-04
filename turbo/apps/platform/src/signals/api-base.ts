@@ -3,8 +3,6 @@ import {
   type PlatformService,
 } from "@okouai/core/platform-service-origin";
 
-import { resolvePlatformEnvironment } from "../lib/platform-host.ts";
-
 type PlatformHostTarget = PlatformService;
 
 function trimTrailingSlash(base: string): string {
@@ -39,12 +37,6 @@ export function resolveApiBaseForTarget(target: PlatformHostTarget): string {
 
 export function resolveApiBase(): string {
   return resolveApiBaseForTarget("api");
-}
-
-export function resolveOAuthApiBase(): string {
-  return resolveApiBaseForTarget(
-    resolvePlatformEnvironment() === "production" ? "www" : "api",
-  );
 }
 
 export function resolveApiBaseForNavigation(
