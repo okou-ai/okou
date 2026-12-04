@@ -375,6 +375,18 @@ internal fun SettingsPlaceholder(
     }
 }
 
+private val defaultModelAccountProviders =
+    listOf(ModelAccountProvider.ChatGPT, ModelAccountProvider.Claude)
+
+@get:StringRes
+private val ModelAccountProvider.title: Int
+    get() =
+        when (this) {
+            ModelAccountProvider.ChatGPT -> R.string.settings_account_provider_chatgpt
+            ModelAccountProvider.Claude -> R.string.settings_account_provider_claude
+            ModelAccountProvider.GoogleAi -> R.string.settings_account_provider_google_ai
+        }
+
 @Composable
 internal fun ModelAccounts(
     workspace: String,
@@ -384,7 +396,7 @@ internal fun ModelAccounts(
     actionsEnabled: Boolean = true,
     waitingForWorkspace: Boolean = false,
 ) {
-    val accounts = state.accounts.value
+    val accounts = state.visibleAccounts
     if (accounts?.isEmpty() == true) {
         ContentEmpty(
             R.string.settings_accounts_empty,
@@ -409,14 +421,22 @@ internal fun ModelAccounts(
                     state.accounts.initialReadStartedAt,
                     preparing = waitingForWorkspace,
                 )
-            ModelAccountProvider.entries.forEach { provider ->
-                SettingsSection(provider.name) { SettingsPlaceholder(visible = showSkeleton) }
+            defaultModelAccountProviders.forEach { provider ->
+                SettingsSection(stringResource(provider.title)) {
+                    SettingsPlaceholder(visible = showSkeleton)
+                }
             }
         }
         else -> {
-            for (provider in ModelAccountProvider.entries) {
-                val group = accounts.filter { it.provider == provider }
-                SettingsSection(provider.name) {
+            val groups = accounts.groupBy { it.provider }
+            val providers =
+                if (ModelAccountProvider.GoogleAi in groups)
+                    defaultModelAccountProviders + ModelAccountProvider.GoogleAi
+                else defaultModelAccountProviders
+            for (provider in providers) {
+                val group = groups[provider].orEmpty()
+                val providerName = stringResource(provider.title)
+                SettingsSection(providerName) {
                     SettingsGroup {
                         if (group.isEmpty()) {
                             Text(
@@ -431,7 +451,7 @@ internal fun ModelAccounts(
                                 val switch = state.switching[provider]
                                 ModelAccountRow(
                                     account,
-                                    provider,
+                                    providerName,
                                     index + 1,
                                     switch == account.id,
                                     switch != null,
@@ -451,7 +471,7 @@ internal fun ModelAccounts(
 @Composable
 private fun ModelAccountRow(
     account: RecoverySubscriptionsSubscriptionsItem,
-    provider: ModelAccountProvider,
+    providerName: String,
     index: Int,
     switching: Boolean,
     groupSwitching: Boolean,
@@ -535,7 +555,7 @@ private fun ModelAccountRow(
                         else -> formatBalance(credits.balance)
                     }
                 SettingsDetailStatus(
-                    stringResource(R.string.settings_provider_credit_balance, provider.name, value),
+                    stringResource(R.string.settings_provider_credit_balance, providerName, value),
                 )
             }
         }

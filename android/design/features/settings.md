@@ -149,7 +149,12 @@ it without affecting content position or focus.
 
 ## Model accounts and quota
 
-Show personal workspace subscriptions grouped ChatGPT then Claude.
+Show personal workspace subscriptions in ChatGPT, Claude, then Google AI
+order. Show Google AI only when the workspace's effective
+`_geminiAntigravity` switch is enabled and at least one linked account is
+available. Recheck the switch on account refresh and before switching a
+Google AI account. Keep the loading skeletons and per-provider
+`No accounts connected` rows limited to ChatGPT and Claude.
 Rows display email or recognizable name, available plan, quota
 and `Currently in use` as confirmed. Align them on the same start line. Tap a
 different whole row and show `Switching…` immediately with stable order and
@@ -160,10 +165,11 @@ server-scheduled continuation follows ordinary recovery.
 Display scoped account and quota cache and refresh on open, foreground
 or Web return. On failure restore confirmed account and
 `Unable to switch model accounts.` via Settings Snackbar. Connection, reauthorization,
-and standalone usage reset use Web. An unconnected provider keeps
-its header and `No accounts connected` with the common management link. When
-both confirmed absent, use shared empty `No model accounts connected` and explain
-that linking ChatGPT or Claude enables quota and account choice.
+and standalone usage reset use Web. An unconnected ChatGPT or Claude
+provider keeps its header and `No accounts connected` with the common management link.
+When no visible account remains after a read, use shared empty
+`No model accounts connected` and explain that linking ChatGPT or Claude
+enables quota and account choice.
 Use the default `TextButton` for the Web manage or connect action.
 Keep prior available data through reads, with shared first-read
 and top bar feedback.
@@ -288,3 +294,8 @@ and direct the user to verify the account email.
 - Check valid zero, missing data, and one or two quota windows,
   unauthorized workspace balance, and a timezone with a fractional
   offset. Verify mail and tool failures in their original slots.
+- Open Model accounts before any data arrives, with the pilot off and cached
+  Google AI accounts, and with the pilot on and no linked Google AI account.
+  Verify the Google AI group appears only with both pilot access and linked
+  accounts. With access, verify plan, quota, reconnect and account switching
+  in the Google AI group below Claude.

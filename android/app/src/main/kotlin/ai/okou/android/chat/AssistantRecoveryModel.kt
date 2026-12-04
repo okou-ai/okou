@@ -196,6 +196,12 @@ class AssistantRecoveryModel(
             when (route) {
                 UserModelsModelsItemProvider.CODEX -> RecoveryFramework.Codex
                 UserModelsModelsItemProvider.CLAUDE -> RecoveryFramework.Claude
+                UserModelsModelsItemProvider.ANTIGRAVITY ->
+                    if (failure is AssistantFailure.Run && initial.kind == FailureKind.Usage) {
+                        val enabled = service.readGoogleAiPilot()
+                        requireCurrent(selected)
+                        RecoveryFramework.Antigravity.takeIf { enabled }
+                    } else null
                 else -> null
             }
         val classification = classifyFailure(failure, personal)
@@ -206,19 +212,26 @@ class AssistantRecoveryModel(
                     personal == classification.framework
             ) {
                 service.recoverySubscriptions().subscriptions.firstOrNull {
-                    it.isActive != false &&
-                        !it.needsReconnect &&
-                        (it.type == RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN &&
-                            route == UserModelsModelsItemProvider.CODEX ||
-                            it.type ==
-                                RecoverySubscriptionsSubscriptionsItemType
-                                    .CLAUDE_CODE_OAUTH_TOKEN &&
-                                route == UserModelsModelsItemProvider.CLAUDE) &&
-                        when (it.framework) {
-                            RecoverySubscriptionsSubscriptionsItemFramework.CODEX ->
-                                personal == RecoveryFramework.Codex
-                            RecoverySubscriptionsSubscriptionsItemFramework.CLAUDE_CODE ->
-                                personal == RecoveryFramework.Claude
+                    !it.needsReconnect &&
+                        when (personal) {
+                            RecoveryFramework.Codex ->
+                                it.isActive != false &&
+                                    it.type ==
+                                        RecoverySubscriptionsSubscriptionsItemType
+                                            .CODEX_OAUTH_TOKEN &&
+                                    it.framework ==
+                                        RecoverySubscriptionsSubscriptionsItemFramework.CODEX
+                            RecoveryFramework.Claude ->
+                                it.isActive != false &&
+                                    it.type ==
+                                        RecoverySubscriptionsSubscriptionsItemType
+                                            .CLAUDE_CODE_OAUTH_TOKEN &&
+                                    it.framework ==
+                                        RecoverySubscriptionsSubscriptionsItemFramework.CLAUDE_CODE
+                            RecoveryFramework.Antigravity ->
+                                it.isActive == true &&
+                                    it.type ==
+                                        RecoverySubscriptionsSubscriptionsItemType.ANTIGRAVITY
                         }
                 }
             } else null

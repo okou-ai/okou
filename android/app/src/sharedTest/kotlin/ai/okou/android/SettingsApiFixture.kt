@@ -16,6 +16,9 @@ import okhttp3.mockwebserver.MockResponse
 
 internal class SettingsApiFixture(api: ChatListApiFixture) {
     @Volatile var activeAccount = primaryAccount
+    @Volatile var activeGoogleAiAccount = primaryGoogleAiAccount
+    @Volatile var googleAiLinked = false
+    @Volatile var googleAiPilotEnabled = false
     @Volatile var activationStatus = 200
     @Volatile var activateBeforeError = false
     @Volatile var billingStatus = 200
@@ -72,11 +75,19 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                     accountReads.incrementAndGet()
                     jsonResponse("""{"subscriptions":${accounts()}}""")
                 }
+                path == "/api/feature-switches/enabled" -> {
+                    val enabled =
+                        if (googleAiPilotEnabled) listOf("_geminiAntigravity") else emptyList()
+                    jsonResponse(Json.encodeToString(mapOf("enabled" to enabled)))
+                }
                 path.endsWith("/activate") && request.method == "POST" -> {
                     val id = request.requestUrl!!.pathSegments[3]
                     check(request.body.readUtf8() == "{}")
                     activations += id
-                    if (activationStatus == 200 || activateBeforeError) activeAccount = id
+                    if (activationStatus == 200 || activateBeforeError) {
+                        if (id in googleAiAccounts) activeGoogleAiAccount = id
+                        else activeAccount = id
+                    }
                     if (activationStatus == 200) jsonResponse(account(id).toString())
                     else failed(activationStatus)
                 }
@@ -116,20 +127,29 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     }
 
     private fun accounts() =
-        (listOf(primaryAccount, alternateAccount).sortedBy { it != activeAccount } + claudeAccount)
+        (listOf(primaryAccount, alternateAccount).sortedBy { it != activeAccount } +
+                claudeAccount +
+                googleAiAccounts.takeIf { googleAiLinked }.orEmpty())
             .joinToString(",", "[", "]") {
                 account(it).toString()
             }
 
     private fun account(id: String): JsonObject {
         val claude = id == claudeAccount
-        val provider = if (claude) "claude-code-oauth-token" else "codex-oauth-token"
+        val provider =
+            when {
+                claude -> "claude-code-oauth-token"
+                id in googleAiAccounts -> "antigravity"
+                else -> "codex-oauth-token"
+            }
         val framework = if (claude) "claude-code" else "codex"
-        val active = if (claude) true else id == activeAccount
+        val active = claude || id == activeAccount || id == activeGoogleAiAccount
         val email =
             when (id) {
                 primaryAccount -> "personal@example.com"
                 alternateAccount -> "work@example.com"
+                primaryGoogleAiAccount -> "google-personal@example.com"
+                alternateGoogleAiAccount -> "google-work@example.com"
                 else -> "claude@example.com"
             }
         val shortWindow = if (id == alternateAccount) "null" else window(72, 18_000, now + 3.hours)
@@ -160,5 +180,8 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
         const val primaryAccount = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
         const val alternateAccount = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
         const val claudeAccount = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        const val primaryGoogleAiAccount = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        const val alternateGoogleAiAccount = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        private val googleAiAccounts = listOf(primaryGoogleAiAccount, alternateGoogleAiAccount)
     }
 }

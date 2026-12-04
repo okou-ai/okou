@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.ActivatedModelAccount
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoveryBilling
 import ai.okou.android.api.generated.RecoverySubscriptions
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.UsagePackCredits
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination
@@ -94,6 +95,85 @@ class WorkspaceSettingsModelTest {
                 runCurrent()
                 val nextFailure = checkNotNull(model.uiState.value.accounts.refreshFailure)
                 assertTrue(nextFailure !== failed.refreshFailure)
+            }
+        } finally {
+            closeOwners(store)
+        }
+    }
+
+    @Test
+    fun googleAiSwitchesWithinItsProviderAndRequiresAStillEnabledPilot() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                fixture.googleAiLinked = true
+                fixture.googleAiPilotEnabled = true
+                val model = settings(store, api)
+                val primary = SettingsApiFixture.primaryGoogleAiAccount
+                val alternate = SettingsApiFixture.alternateGoogleAiAccount
+                model.visible(SettingsDestination.ModelAccounts)
+                val initial =
+                    model.uiState.first { state ->
+                        state.visibleAccounts.orEmpty().any { it.id == primary }
+                    }
+                val googleAi = initial.visibleAccounts.orEmpty().single { it.id == primary }
+                assertEquals("google-personal@example.com", googleAi.accountEmail)
+                assertEquals("pro", googleAi.planType)
+                assertEquals(
+                    listOf(QuotaPeriod.Short, QuotaPeriod.Week),
+                    googleAi.quotas().map { it.period },
+                )
+
+                model.activate(alternate)
+                assertEquals(
+                    alternate,
+                    model.uiState.value.switching[ModelAccountProvider.GoogleAi],
+                )
+                val switched =
+                    model.uiState.first { state ->
+                        state.visibleAccounts.orEmpty().any {
+                            it.id == alternate && it.isActive == true
+                        }
+                    }
+                assertEquals(
+                    setOf(
+                        SettingsApiFixture.primaryAccount,
+                        SettingsApiFixture.claudeAccount,
+                        alternate,
+                    ),
+                    switched.visibleAccounts
+                        .orEmpty()
+                        .filter { it.isActive == true }
+                        .map { it.id }
+                        .toSet(),
+                )
+
+                fixture.googleAiPilotEnabled = false
+                model.activate(primary)
+                val gated =
+                    model.uiState.first { state ->
+                        state.actionFailures.any {
+                            it.value == SettingsNotice.ModelAccountSwitchFailed
+                        }
+                    }
+                assertEquals(
+                    setOf(
+                        SettingsApiFixture.primaryAccount,
+                        SettingsApiFixture.alternateAccount,
+                        SettingsApiFixture.claudeAccount,
+                    ),
+                    gated.visibleAccounts.orEmpty().map { it.id }.toSet(),
+                )
+                assertEquals(
+                    RecoverySubscriptionsSubscriptionsItemType.ANTIGRAVITY,
+                    gated.accounts.value
+                        .orEmpty()
+                        .single { it.id == alternate && it.isActive == true }
+                        .type,
+                )
+                assertEquals(listOf(alternate), fixture.activations.toList())
             }
         } finally {
             closeOwners(store)

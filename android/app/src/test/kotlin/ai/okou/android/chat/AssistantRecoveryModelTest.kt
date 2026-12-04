@@ -202,6 +202,45 @@ class AssistantRecoveryModelTest {
     }
 
     @Test
+    fun googleAiUsageLimitShowsTheActiveAccountsRenewalOnlyDuringThePilot() = runTest {
+        val resetAt = "2026-11-18T00:00:00.000Z"
+        withRecovery(
+            before = { _, remote, _ ->
+                remote.provider = "antigravity"
+                remote.googleAiPilotEnabled = true
+                remote.subscriptions =
+                    """
+                    {"subscriptions":[
+                        {"id":"chatgpt","type":"codex-oauth-token","framework":"codex","isActive":true,
+                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null},
+                        {"id":"google-old","type":"antigravity","framework":"codex","isActive":false,
+                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null},
+                        {"id":"google-active","type":"antigravity","framework":"codex","isActive":true,
+                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
+                         "accountEmail":"google@example.test","subscriptionUsage":{"fiveHour":null,
+                         "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetAt","windowSeconds":604800}}}
+                    ]}
+                    """
+                        .trimIndent()
+            },
+        ) { f ->
+            val enabled = checkNotNull(f.recovery.uiState.value.data)
+            assertEquals("google@example.test", enabled.account?.accountEmail)
+            assertEquals(listOf(resetAt), enabled.resetTimes)
+            assertTrue(enabled.classification.canContinue)
+            assertNull(enabled.resetAccount)
+
+            f.remote.googleAiPilotEnabled = false
+            f.recovery.refresh()
+            val disabled =
+                checkNotNull(f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }.data)
+            assertTrue(disabled.classification.canContinue)
+            assertNull(disabled.account)
+            assertEquals(emptyList<String>(), disabled.resetTimes)
+        }
+    }
+
+    @Test
     fun continueIsANewFrozenInputPreservesDraftAndRejectsDuplicateTaps() = runTest {
         withRecovery { f ->
             f.composer.edit(target, "Preserve 草稿\n🙂")
@@ -979,7 +1018,9 @@ class AssistantRecoveryModelTest {
             }
         }
     }
+}
 
+class AssistantFailureTest {
     @Test
     fun latestRenderableFailureRespectsCanonicalTurnsAndQueuedAutomation() {
         fun latest(vararg wire: String): AssistantFailure? {
