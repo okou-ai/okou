@@ -1,5 +1,4 @@
-import { ScrollArea } from "@base-ui/react/scroll-area";
-import { cn, ScrollBar } from "@okouai/ui";
+import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
 import type { ReactNode } from "react";
 
 /**
@@ -21,13 +20,10 @@ import type { ReactNode } from "react";
  * against the root's box rather than inside the viewport, never paints past a
  * rounded corner.
  *
- * Base UI makes the viewport focusable only while it overflows, so keyboard
- * scrolling keeps working; the focus indicator follows Base UI's inset
- * `outline` pattern rather than `ring-inset` (an inset box-shadow), so it
- * paints above opaque and tinted child backgrounds (such as table headers and
- * zebra rows) while staying inside the root's rounded clip. Overscroll is
- * contained only while there is something to scroll, so a swipe across a block
- * that fits still reaches the page.
+ * The shared viewport's inset outline stays inside the rounded clip and paints
+ * above table backgrounds. Base UI keeps the viewport keyboard-focusable
+ * while it overflows. Overscroll containment applies only during overflow,
+ * so a swipe across a block that fits still reaches the page.
  */
 export function MarkdownHorizontalScroll({
   className,
@@ -49,10 +45,9 @@ export function MarkdownHorizontalScroll({
     >
       <ScrollArea.Viewport
         render={host}
-        data-slot="scroll-area-viewport"
         className={cn(
           display,
-          "rounded-[inherit] outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-has-overflow-x:overscroll-x-contain",
+          "rounded-[inherit] data-has-overflow-x:overscroll-x-contain",
         )}
       >
         <ScrollArea.Content

@@ -19,10 +19,10 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import {
   Button,
   Input,
+  ScrollArea,
   ScrollBar,
   SegmentControl,
   SegmentControlItem,
@@ -841,10 +841,9 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
           band whenever the tabs overflow, and draw a permanent gray bar. */}
           <ScrollArea.Root className="overflow-clip">
             <ScrollArea.Viewport
-              data-slot="scroll-area-viewport"
               // Fade whichever edge still has tabs past it: the overlaid bar is
               // hidden at rest, and a cleanly cut last tab reads as the end.
-              className="focus:outline-none data-has-overflow-x:overscroll-x-contain data-overflow-x-start:mask-l-from-[calc(100%-2.5rem)] data-overflow-x-end:mask-r-from-[calc(100%-2.5rem)]"
+              className="data-has-overflow-x:overscroll-x-contain not-focus-visible:data-overflow-x-start:mask-l-from-[calc(100%-2.5rem)] not-focus-visible:data-overflow-x-end:mask-r-from-[calc(100%-2.5rem)]"
             >
               <ScrollArea.Content>
                 <TabsList

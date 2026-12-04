@@ -52,8 +52,8 @@ export const SCROLL_FADE_Y_END = [
  * decision; change them together.
  */
 export const SCROLL_FADE_Y_START_WHEN_OVERFLOWING = [
-  "data-[overflow-y-start]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
-  "data-[overflow-y-start]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
+  "not-focus-visible:data-[overflow-y-start]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
+  "not-focus-visible:data-[overflow-y-start]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
 ].join(" ");
 
 /**
@@ -66,12 +66,12 @@ export const SCROLL_FADE_Y_START_WHEN_OVERFLOWING = [
  *
  */
 export const SCROLL_FADE_X_WHEN_OVERFLOWING = [
-  "group-data-[overflow-x-start]:[-webkit-mask-image:linear-gradient(to_right,transparent_0,#000_24px)]",
-  "group-data-[overflow-x-start]:[mask-image:linear-gradient(to_right,transparent_0,#000_24px)]",
-  "group-data-[overflow-x-end]:[-webkit-mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent_100%)]",
-  "group-data-[overflow-x-end]:[mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent_100%)]",
-  "group-data-[overflow-x-start]:group-data-[overflow-x-end]:[-webkit-mask-image:linear-gradient(to_right,transparent_0,#000_24px,#000_calc(100%_-_24px),transparent_100%)]",
-  "group-data-[overflow-x-start]:group-data-[overflow-x-end]:[mask-image:linear-gradient(to_right,transparent_0,#000_24px,#000_calc(100%_-_24px),transparent_100%)]",
+  "not-focus-visible:group-data-[overflow-x-start]:[-webkit-mask-image:linear-gradient(to_right,transparent_0,#000_24px)]",
+  "not-focus-visible:group-data-[overflow-x-start]:[mask-image:linear-gradient(to_right,transparent_0,#000_24px)]",
+  "not-focus-visible:group-data-[overflow-x-end]:[-webkit-mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent_100%)]",
+  "not-focus-visible:group-data-[overflow-x-end]:[mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent_100%)]",
+  "not-focus-visible:group-data-[overflow-x-start]:group-data-[overflow-x-end]:[-webkit-mask-image:linear-gradient(to_right,transparent_0,#000_24px,#000_calc(100%_-_24px),transparent_100%)]",
+  "not-focus-visible:group-data-[overflow-x-start]:group-data-[overflow-x-end]:[mask-image:linear-gradient(to_right,transparent_0,#000_24px,#000_calc(100%_-_24px),transparent_100%)]",
 ].join(" ");
 
 /**
@@ -84,10 +84,10 @@ export const SCROLL_FADE_X_WHEN_OVERFLOWING = [
  * The 20px matches the other vertical fades; change them together.
  */
 export const SCROLL_FADE_Y_WHEN_OVERFLOWING = [
-  "group-data-[overflow-y-start]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
-  "group-data-[overflow-y-start]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
-  "group-data-[overflow-y-end]:[-webkit-mask-image:linear-gradient(to_bottom,#000_calc(100%_-_20px),transparent_100%)]",
-  "group-data-[overflow-y-end]:[mask-image:linear-gradient(to_bottom,#000_calc(100%_-_20px),transparent_100%)]",
-  "group-data-[overflow-y-start]:group-data-[overflow-y-end]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_20px,#000_calc(100%_-_20px),transparent_100%)]",
-  "group-data-[overflow-y-start]:group-data-[overflow-y-end]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_20px,#000_calc(100%_-_20px),transparent_100%)]",
+  "not-focus-visible:group-data-[overflow-y-start]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
+  "not-focus-visible:group-data-[overflow-y-start]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
+  "not-focus-visible:group-data-[overflow-y-end]:[-webkit-mask-image:linear-gradient(to_bottom,#000_calc(100%_-_20px),transparent_100%)]",
+  "not-focus-visible:group-data-[overflow-y-end]:[mask-image:linear-gradient(to_bottom,#000_calc(100%_-_20px),transparent_100%)]",
+  "not-focus-visible:group-data-[overflow-y-start]:group-data-[overflow-y-end]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_20px,#000_calc(100%_-_20px),transparent_100%)]",
+  "not-focus-visible:group-data-[overflow-y-start]:group-data-[overflow-y-end]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_20px,#000_calc(100%_-_20px),transparent_100%)]",
 ].join(" ");

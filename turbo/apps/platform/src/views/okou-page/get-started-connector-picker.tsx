@@ -1,10 +1,9 @@
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Loader2, Plus } from "lucide-react";
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import { useGet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { cn, ScrollBar, surfaceVariants } from "@okouai/ui";
+import { cn, ScrollArea, ScrollBar, surfaceVariants } from "@okouai/ui";
 import { oneClickConnectorCatalog$ } from "../../signals/external/connectors.ts";
 import type { PlatformConnectorCatalogConnectItem } from "../../signals/connector-domain.ts";
 import {
@@ -263,13 +262,9 @@ export function QuestConnectorPicker({
     <div className="-mx-6" data-testid="quest-connector-picker">
       <ScrollArea.Root className="relative" data-testid="quest-connector-list">
         <ScrollArea.Viewport
-          data-slot="scroll-area-viewport"
           // Every one-click connector is here, so the list scrolls rather
           // than growing the dialog past the window.
-          className={cn(
-            "px-6 pb-2 focus:outline-none",
-            SCROLL_FADE_Y_START_WHEN_OVERFLOWING,
-          )}
+          className={cn("px-6 pb-2", SCROLL_FADE_Y_START_WHEN_OVERFLOWING)}
           style={{ maxHeight: LIST_MAX_H }}
         >
           <ScrollArea.Content className="flex flex-col gap-3.5">
