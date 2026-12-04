@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.withSign
 
@@ -80,8 +81,8 @@ private fun Offset.reachesSwipeThreshold(threshold: Float): Boolean =
 private fun resistedSwipeOffset(drag: Float, start: Float, limit: Float): Float {
     val extra = abs(drag) - start
     if (extra <= 0f) return drag
-    val room = limit - start
-    return (start + room * extra / (room + extra)).withSign(drag)
+    val remainingReveal = limit - start
+    return (limit - remainingReveal * exp(-extra / remainingReveal)).withSign(drag)
 }
 
 @Composable

@@ -89,8 +89,8 @@ class ChatRowSwipeTest {
             assertTrue(partial > 0)
             assertEquals(0, labelPixels(fromLeft, 44, 112))
             row.performTouchInput { moveTo(center + Offset(sign * 60.dp.toPx(), 0f)) }
-            assertTrue(labelPixels(fromLeft, 36, 56) > partial)
-            assertEquals(0, labelPixels(fromLeft, 56, 112))
+            assertTrue(labelPixels(fromLeft, 36, 57) > partial)
+            assertEquals(0, labelPixels(fromLeft, 57, 112))
             row.performTouchInput { moveTo(center + Offset(sign * 44.dp.toPx(), 0f)) }
             assertEquals(partial, labelPixels(fromLeft, 36, 44))
         }
@@ -216,15 +216,14 @@ class ChatRowSwipeTest {
                     moveTo(center + Offset(sign * 112.dp.toPx(), 0f))
                 }
                 val pixels = row.captureToImage().toPixelMap()
-                val movingEdge = 76
                 fun x(distance: Int) = if (sign > 0) distance else pixels.width - distance - 1
                 val action = pixels[x(60), 2]
                 assertTrue(action != backdrop && action != fill)
                 assertEquals(backdrop, pixels[x(4), 4])
                 assertEquals(if (height == 56) action else backdrop, pixels[x(16), 4])
-                assertEquals(action, pixels[x(movingEdge + 4), 2])
-                assertEquals(fill, pixels[x(movingEdge + 4), height / 2])
-                assertEquals(if (height == 56) fill else action, pixels[x(movingEdge + 18), 4])
+                assertEquals(action, pixels[x(90), 2])
+                assertEquals(fill, pixels[x(90), height / 2])
+                assertEquals(if (height == 56) fill else action, pixels[x(104), 4])
                 if (!selected) {
                     for (inset in 0 until height / 2) {
                         val farX = x(pixels.width - 1 - inset)
@@ -283,8 +282,8 @@ class ChatRowSwipeTest {
         }
         val row = compose.onNodeWithTag("swipe")
         val foreground = compose.onNodeWithTag("swipe_foreground")
-        val outward = listOf(40 to 40, 60 to 56, 72 to 62, 88 to 69, 112 to 76, 152 to 84)
-        val path = outward + (168 to 86) + outward.asReversed()
+        val outward = listOf(40 to 40, 60 to 57, 72 to 66, 88 to 75, 112 to 86, 152 to 97)
+        val path = outward + (168 to 100) + outward.asReversed()
         for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { layoutDirection.value = direction }
             val restingLeft = foreground.getUnclippedBoundsInRoot().left
@@ -358,7 +357,7 @@ class ChatRowSwipeTest {
             assertEquals(emptyList<ChatRowAction>(), actions)
         }
         row.performTouchInput { moveTo(center + Offset(-104.dp.toPx(), 0f)) }
-        assertEquals(restingLeft - 74.dp, foreground.getUnclippedBoundsInRoot().left)
+        assertEquals(restingLeft - 82.dp, foreground.getUnclippedBoundsInRoot().left)
         row.performTouchInput {
             moveTo(center + Offset(-64.dp.toPx(), 0f))
             up()

@@ -128,11 +128,11 @@ archive/restore. Mirror the sides in a right-to-left list. Keep screen-edge
 gestures for Android and vertical drags for list scrolling. Clip the moving
 row and reveal to its full-pill outline.
 
-The row follows the first 40dp of horizontal finger travel 1:1. Beyond
-that point, an extra `x` dp reveals another `72 × x / (72 + x)` dp.
-Resistance builds smoothly before the action is ready. A 72dp drag reveals
-about 62dp, a 112dp drag reveals 76dp, and longer drags approach a 112dp
-limit. Both sides follow the same curve when dragging out or back.
+The row follows the first 40dp of horizontal finger travel 1:1. Resistance
+then builds smoothly. Every additional 50dp of finger travel roughly halves
+the remaining distance to the 112dp reveal limit. A 72dp drag reveals about
+66dp and a 112dp drag reveals about 86dp. Both sides follow the same curve
+when dragging out or back.
 
 Use the selected theme pair before the threshold. From either outer edge
 use a 12dp inset, an 18dp action icon, a 6dp gap and 13/20sp text, all
@@ -339,8 +339,8 @@ position and focus.
   chat outside Projects directly follows the last Project section with the
   last Project expanded and collapsed.
 - Verify 1:1 tracking through 40dp. At 72dp of finger travel, check the
-  roughly 62dp reveal and ready feedback. Release just past 72dp to commit.
-  Hold at 112dp and 152dp to check the 76dp and roughly 84dp reveals.
+  roughly 66dp reveal and ready feedback. Release just past 72dp to commit.
+  Hold at 112dp and 152dp to check the roughly 86dp and 97dp reveals.
   Drag back along the same curve and release inside 72dp to cancel.
   Exercise each available direction and check clipping, focus, delayed action,
   confirmed Undo and rollback to a concurrently updated list.
