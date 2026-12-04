@@ -469,6 +469,17 @@ export function createAuthDeviceApiActions(context: TestContext) {
       );
     },
 
+    async requestPlatformRealtimeJwt(
+      actor: ApiTestUser | null,
+      statuses: readonly (200 | 401 | 500)[],
+    ) {
+      const client = authDeviceApp(context)(platformRealtimeTokenContract);
+      return await accept(
+        client.get({ headers: authenticate(actor) }),
+        statuses,
+      );
+    },
+
     async requestCodexStart(
       actor: ApiTestUser | null,
       scope: CodexDeviceAuthScope,
