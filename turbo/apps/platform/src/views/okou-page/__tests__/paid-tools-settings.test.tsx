@@ -665,7 +665,8 @@ test.each([
 test("paid-tools-settings-025 the cards layout keeps every switch and saves the image model chosen from its pill", async () => {
   let saved: ImageModel | null = null;
   context.mocks.api(userModelPreferenceContract.update, ({ body, respond }) => {
-    saved = body.selectedImageModel ?? null;
+    const selectedImageModel = body.selectedImageModel;
+    saved = isImageModelId(selectedImageModel) ? selectedImageModel : null;
     return respond(200, {
       selectedModel: null,
       serviceTier: null,
