@@ -533,7 +533,8 @@ links without extensions. Recognize public HTTPS video file destinations.
 Show the available poster and a visible Play affordance in the same stable
 inline frame. With no poster show the video affordance and accessible name.
 A containing link keeps its existing action. Otherwise Play opens the
-selected video in the shared preview and starts it on that tap.
+selected video in the same full-screen viewer as an image and starts it on
+that tap. Fit the complete video below the viewer toolbar.
 
 Use the same video tile for a recognized video result card or sent video
 attachment. Keep the attachment's filename, type, size when known and its

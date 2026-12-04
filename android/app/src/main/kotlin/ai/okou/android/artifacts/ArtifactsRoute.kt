@@ -451,6 +451,7 @@ internal fun ArtifactSelectionPreview(
                     startupBackFocus = startupBackFocus,
                 )
             } else {
+                val video = preview?.isVideo == true
                 var expanded by rememberImageViewerExpanded()
                 val position = rememberScrollState()
                 ArtifactDocumentLayers(model, preview, wide, expanded, export.leavePreview) {
@@ -470,11 +471,13 @@ internal fun ArtifactSelectionPreview(
                                 export.enabled,
                                 original?.let { { export.save(it) } },
                                 export.share,
-                                onSource = null,
+                                onSource = source?.takeIf { video }?.let { { openSource(it) } },
                                 links = links,
+                                restoreSourceFocus = video && restoreSourceFocus,
+                                onSourceFocusRestored = { page.restoreSourceArtifactId = null },
                                 scopeTitle = scopeTitle,
                                 imageActions = false,
-                                wideDetailInset = true,
+                                wideDetailInset = !video,
                                 startupBackFocus = startupBackFocus,
                             )
                         },

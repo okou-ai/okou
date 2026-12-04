@@ -64,6 +64,9 @@ internal data class ArtifactPreviewState(
             item?.kind?.let { it == ArtifactKind.Image }
                 ?: id.startsWith(ExternalImagePreviewPrefix)
 
+    val isVideo: Boolean
+        get() = (content as? ArtifactContent.Media)?.video ?: (item?.kind == ArtifactKind.Video)
+
     val isHosted: Boolean
         get() = info?.resource !is ArtifactResource.File && item?.kind == ArtifactKind.Presentation
 
@@ -593,7 +596,7 @@ internal constructor(
         lostAccess: ArtifactProblem? = null,
     ) {
         if (lostAccess != null) {
-            revokeChatImage(id, lostAccess)
+            revokeChatMedia(id, lostAccess)
             previewJobs.remove(id)?.cancel()
         } else previews[id]?.let { previews[id] = it.withoutSave() }
         mutable.update { current ->
@@ -614,7 +617,7 @@ internal constructor(
         }
     }
 
-    private fun revokeChatImage(id: String, problem: ArtifactProblem) {
+    private fun revokeChatMedia(id: String, problem: ArtifactProblem) {
         previews.remove(id)
         inlineImages.revoke(id)
         if (previewVisit?.entries?.any { it.source == id } == true) revokedPreviews[id] = problem
@@ -1235,7 +1238,7 @@ internal constructor(
                     )
                         revokedPreviews[id] = errorType
                     if (revoked && isChatAttachmentImage(id)) {
-                        revokeChatImage(id, errorType)
+                        revokeChatMedia(id, errorType)
                     } else {
                         if (discardContent) previews.remove(id)
                         if (revoked && !detailAuthorized) {

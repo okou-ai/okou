@@ -93,18 +93,13 @@ internal fun ConversationInlineMedia(
     find: ConversationFindHighlight?,
     videoHint: Boolean = false,
     attachmentSummary: String? = null,
+    fileCardFallback: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(imageCorner)
     val density = LocalDensity.current
-    BoxWithConstraints(
-        Modifier.widthIn(max = 240.dp)
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .aspectRatio(10f / 9)
-            .conversationFrame(),
-    ) {
-        val frameWidth = maxWidth
+    BoxWithConstraints {
+        val frameWidth = minOf(maxWidth, 240.dp)
         val width = with(density) { frameWidth.roundToPx().coerceIn(1, 2048) }
         val reader = checkNotNull(artifacts.images)
         val state = source?.let {
@@ -135,6 +130,11 @@ internal fun ConversationInlineMedia(
             if (source == null) InlineImageStatus.Unavailable
             else state?.result?.status ?: InlineImageStatus.Loading
         val grant = state?.result?.grant
+        if (fileCardFallback != null && grant == null && status != InlineImageStatus.Loading) {
+            // A result link still opens its detail when its media preview cannot be resolved.
+            Box(state?.visibility ?: Modifier) { fileCardFallback() }
+            return@BoxWithConstraints
+        }
         val bitmap = state?.result?.bitmap
         val imageOpacity by
             animateFloatAsState(
@@ -198,7 +198,8 @@ internal fun ConversationInlineMedia(
                     )
                 InlineImageStatus.Ready -> null
                 InlineImageStatus.MissingThumbnail ->
-                    stringResource(R.string.inline_image_no_thumbnail)
+                    if (video && grant != null) null
+                    else stringResource(R.string.inline_image_no_thumbnail)
                 InlineImageStatus.Unavailable ->
                     stringResource(
                         if (video) R.string.artifact_preview_unavailable
@@ -211,7 +212,8 @@ internal fun ConversationInlineMedia(
                 stringResource(
                     if (video) R.string.artifact_play else R.string.inline_image_view_original,
                 )
-        val showFallbackAction = status == InlineImageStatus.MissingThumbnail && action != null
+        val showFallbackAction =
+            !video && status == InlineImageStatus.MissingThumbnail && action != null
         val focus = remember { FocusRequester() }
         val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
         var focused by remember { mutableStateOf(false) }
@@ -257,7 +259,11 @@ internal fun ConversationInlineMedia(
                 )
             else if (find != null) Modifier.focusable() else Modifier
         Box(
-            Modifier.fillMaxSize()
+            Modifier.widthIn(max = 240.dp)
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .aspectRatio(10f / 9)
+                .conversationFrame()
                 .then(visibility)
                 .then(
                     if (restore || reveal != null)

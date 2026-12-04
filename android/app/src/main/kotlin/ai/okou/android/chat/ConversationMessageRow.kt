@@ -638,7 +638,9 @@ private fun MessageBody(
                 }
             val unavailable = images.unavailableSources(threadId)
             val pages = candidates.filter { (focus, page) ->
-                focus == key || page.source !in unavailable
+                // An authored result link remains browsable when its inline thumbnail is
+                // unavailable.
+                focus == key || page.item != null || page.source !in unavailable
             }
             val start = pages.indexOfFirst { (focus, page) ->
                 focus == key && page.source == source

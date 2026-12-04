@@ -106,13 +106,27 @@ internal class InlineArtifactImages(
     ): List<ArtifactPreviewEntry> {
         val grants = entries.value.grants(threadId).toMap()
         return pages.map { page ->
-            val grant = grants[page.source] ?: return@map page
+            val grant = grants[page.source]
+            val item = page.item
+            // A filename can suggest a video card. Only a resolved video grants a Play action.
             page.copy(
-                description = page.description.ifBlank { grant.filename },
+                description = page.description.ifBlank { grant?.filename.orEmpty() },
                 item =
-                    if (grant.video && page.item == null)
-                        ArtifactItem(page.source, grant.filename, ArtifactKind.Video, null)
-                    else page.item,
+                    when {
+                        grant?.video == true ->
+                            item?.copy(kind = ArtifactKind.Video)
+                                ?: ArtifactItem(
+                                    page.source,
+                                    grant.filename,
+                                    ArtifactKind.Video,
+                                    null,
+                                )
+                        item?.kind == ArtifactKind.Video ->
+                            item.copy(
+                                kind = if (grant == null) ArtifactKind.File else ArtifactKind.Image,
+                            )
+                        else -> item
+                    },
             )
         }
     }
@@ -164,8 +178,7 @@ internal class InlineArtifactImages(
                     put(
                         request,
                         InlineImageState(
-                            if (bitmap == null && grant?.video != true)
-                                InlineImageStatus.MissingThumbnail
+                            if (bitmap == null) InlineImageStatus.MissingThumbnail
                             else InlineImageStatus.Ready,
                             grant,
                             bitmap,
@@ -191,7 +204,7 @@ internal class InlineArtifactImages(
                     // The optional poster has its own access and lifetime. Opening playback
                     // still checks the original grant again.
                     if (grant?.video == true) {
-                        put(request, InlineImageState(InlineImageStatus.Ready, grant))
+                        put(request, InlineImageState(InlineImageStatus.MissingThumbnail, grant))
                         return@launch
                     }
                     if (grant == null && cached != null && failure == ArtifactProblem.Temporary)

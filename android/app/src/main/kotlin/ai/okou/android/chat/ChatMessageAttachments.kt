@@ -8,7 +8,7 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.attachmentPreviewId
-import ai.okou.android.artifacts.fileArtifactKind
+import ai.okou.android.artifacts.isVideo
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,9 +70,6 @@ internal fun ChatAttachmentReference.matchesAttachmentFocus(
 
 private fun ChatAttachmentReference.attachmentFocusKey(messageId: String, index: Int) =
     "chat-attachment/$messageId/$index/$id"
-
-private val ChatAttachmentReference.isVideo: Boolean
-    get() = fileArtifactKind(contentType, filename) == ArtifactKind.Video
 
 @Composable
 internal fun ChatMessageAttachments(

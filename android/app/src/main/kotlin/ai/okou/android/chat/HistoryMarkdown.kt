@@ -537,10 +537,30 @@ internal fun MessageArtifactCard(
     val focusKey = if (gallery == null) "$turnKey/artifact/$link" else checkNotNull(imageKey)
     val restoreFocus = actions.restored.takeIf { actions.restoreKey == focusKey }
     val kind = messageArtifactKind(link)
+    val open = { (gallery ?: actions.open)(link, focusKey) }
     if (kind == ArtifactKind.Video && actions.images != null) {
-        ConversationInlineMedia(title, link, null, focusKey, actions, null, null, videoHint = true)
-        return
-    }
+        ConversationInlineMedia(
+            title,
+            link,
+            null,
+            focusKey,
+            actions,
+            null,
+            null,
+            videoHint = true,
+        ) {
+            ArtifactLinkCard(title, ArtifactKind.File, restoreFocus, open)
+        }
+    } else ArtifactLinkCard(title, kind, restoreFocus, open)
+}
+
+@Composable
+private fun ArtifactLinkCard(
+    title: String,
+    kind: ArtifactKind,
+    restoreFocus: (() -> Unit)?,
+    open: () -> Unit,
+) {
     val shape = RoundedCornerShape(16.dp)
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
@@ -562,7 +582,7 @@ internal fun MessageArtifactCard(
                 .heightIn(min = 60.dp)
                 .clip(shape)
                 .workspaceSearchFocusOutline(shape)
-                .clickable(role = Role.Button) { (gallery ?: actions.open)(link, focusKey) }
+                .clickable(role = Role.Button, onClick = open)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,

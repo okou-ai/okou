@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ContentReadFailure
 import ai.okou.android.PaneFeedbackResult
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
@@ -19,7 +20,9 @@ import ai.okou.android.workspaceSearchFocusOutline
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -27,7 +30,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.MediaController
+import android.widget.FrameLayout
 import android.widget.VideoView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -132,6 +135,22 @@ internal fun ArtifactPreview(
     loadVideoPoster: suspend (String) -> Bitmap? = { null },
     onVideoPlay: (() -> Unit)? = null,
 ) {
+    if (preview?.isVideo == true) {
+        key((preview.info?.resource as? ArtifactResource.File)?.url) {
+            VideoViewerPage(
+                preview,
+                active,
+                modifier,
+                startupLoading,
+                loadVideoPoster,
+                onVideoPlay,
+                saveResult,
+                sharing,
+                shareSnackbar,
+            )
+        }
+        return
+    }
     val colors = MaterialTheme.colorScheme
     val dates = rememberArtifactDates()
     val browser = LocalUriHandler.current
@@ -293,8 +312,6 @@ internal fun ArtifactPreview(
                         },
                     ),
                     startupLoading,
-                    loadVideoPoster,
-                    onVideoPlay,
                 )
                 if (preview?.hasReadableContent == true) {
                     preview.problem?.let { PreviewFeedback(it.previewLabel()) }
@@ -415,8 +432,6 @@ private fun PreviewContent(
     active: Boolean,
     documentActions: ChatArtifactActions?,
     startupLoading: Boolean?,
-    loadVideoPoster: suspend (String) -> Bitmap?,
-    onVideoPlay: (() -> Unit)?,
 ) {
     val content = preview?.content
     val problem = preview?.problem
@@ -479,18 +494,7 @@ private fun PreviewContent(
             )
         content is ArtifactContent.Media ->
             key(preview.info?.resource) {
-                MediaArtifactPreview(
-                    content,
-                    active,
-                    problem,
-                    surface,
-                    preview.info?.independentThumbnailUrl(
-                        content.url.toString(),
-                        preview.access?.previewImageUrl,
-                    ),
-                    loadVideoPoster,
-                    onVideoPlay,
-                )
+                AudioPreviewContent(content, active, problem, surface)
             }
         problem != null || content == ArtifactContent.Unsupported ->
             Box(surface) {
@@ -843,45 +847,94 @@ private fun isolatedPreview(
     }
 
 @Composable
-private fun MediaArtifactPreview(
+private fun AudioPreviewContent(
     content: ArtifactContent.Media,
     active: Boolean,
     problem: ArtifactProblem?,
     modifier: Modifier,
-    posterUrl: String?,
-    loadPoster: suspend (String) -> Bitmap?,
-    onVideoPlay: (() -> Unit)?,
 ) {
     val opened = rememberArtifactMediaOpened()
     val position = rememberArtifactMediaPosition()
-    val frame =
-        if (content.video) modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        else modifier
-    // A renewed delivery URL replaces the player but keeps the artifact position.
     key(content.url) {
         val currentRead by rememberUpdatedState(content)
         var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
-        val onPlaybackFailure = { failedRead = currentRead }
         val failed = failedRead === content
-        Box(frame) {
-            when {
-                failed ->
-                    PreviewStatus(R.string.artifact_preview_unavailable, ratio = content.video)
-                content.video ->
+        Box(modifier) {
+            if (failed) PreviewStatus(R.string.artifact_preview_unavailable, ratio = false)
+            else
+                AudioArtifactPreview(content, active, opened, position) { failedRead = currentRead }
+        }
+        if (!failed) problem?.let { PreviewFeedback(it.previewLabel()) }
+    }
+}
+
+@Composable
+private fun VideoViewerPage(
+    preview: ArtifactPreviewState,
+    active: Boolean,
+    modifier: Modifier,
+    startupLoading: Boolean?,
+    loadPoster: suspend (String) -> Bitmap?,
+    onVideoPlay: (() -> Unit)?,
+    saveResult: ArtifactSaveResult?,
+    sharing: Boolean,
+    shareSnackbar: SnackbarHostState?,
+) {
+    val content = preview.content as? ArtifactContent.Media
+    val opened = rememberArtifactMediaOpened()
+    val position = rememberArtifactMediaPosition()
+    var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
+    val failed = content != null && failedRead === content
+    val problem = preview.problem?.previewLabel()
+    val waiting =
+        content == null && problem == null && preview.content != ArtifactContent.Unsupported
+    val loading =
+        startupLoading ?: rememberContentReadSkeleton(preview.readStartedAt.takeIf { waiting })
+    val status =
+        if (content != null && !failed)
+            problem ?: R.string.artifact_preview_only.takeIf { preview.access?.previewOnly == true }
+        else null
+    val title = preview.item?.title
+    val description =
+        if (title != null && !preview.problem.isImageUnavailable)
+            Modifier.semantics { contentDescription = title }
+        else Modifier
+    MediaViewerViewport(
+        status,
+        saveResult,
+        shareSnackbar,
+        sharing,
+        modifier.fillMaxSize().then(description),
+        feedbackAlignment = Alignment.TopCenter,
+    ) {
+        when {
+            failed ->
+                ContentReadFailure(R.string.artifact_preview_unavailable, Modifier.fillMaxSize())
+            content != null ->
+                key(content.url) {
+                    val currentRead by rememberUpdatedState(content)
                     VideoArtifactPreview(
                         content,
                         active,
                         opened,
                         position,
-                        onPlaybackFailure,
-                        posterUrl,
+                        { failedRead = currentRead },
+                        preview.info?.independentThumbnailUrl(
+                            content.url.toString(),
+                            preview.access?.previewImageUrl,
+                        ),
                         loadPoster,
                         onVideoPlay,
                     )
-                else -> AudioArtifactPreview(content, active, opened, position, onPlaybackFailure)
-            }
+                }
+            problem != null || preview.content == ArtifactContent.Unsupported ->
+                ContentReadFailure(
+                    problem ?: R.string.artifact_preview_unsupported,
+                    Modifier.fillMaxSize(),
+                )
+            waiting && (loading || !active) ->
+                PreviewLoading(Modifier.fillMaxSize(), announce = active)
         }
-        if (!failed) problem?.let { PreviewFeedback(it.previewLabel()) }
     }
 }
 
@@ -899,34 +952,70 @@ private fun VideoArtifactPreview(
     var playRequested by opened
     var startRequested by remember { mutableStateOf(false) }
     var position by playbackPosition
+    var player by remember { mutableStateOf<VideoView?>(null) }
+    var prepared by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    var duration by remember { mutableIntStateOf(0) }
+    val isActive by rememberUpdatedState(active)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    if (active && onVideoPlay != null) {
-        LaunchedEffect(Unit) {
-            onVideoPlay()
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                startRequested = true
-                playRequested = true
+    fun pause() {
+        player?.let {
+            position = it.currentPosition
+            it.pause()
+        }
+        playing = false
+        startRequested = false
+    }
+    fun play() {
+        if (!isActive || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        startRequested = true
+        playRequested = true
+        player?.let {
+            if (duration > 0 && position >= duration) {
+                position = 0
+                it.seekTo(0)
+            }
+            it.start()
+            playing = true
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { pause() }
+    LaunchedEffect(active) { if (!active) pause() }
+    LaunchedEffect(playing, active) {
+        if (playing && active) {
+            while (playing) {
+                if (prepared) {
+                    val current = player ?: break
+                    position = current.currentPosition
+                    playing = current.isPlaying
+                }
+                delay(250)
             }
         }
     }
-    if (!playRequested) {
-        Box {
-            if (posterUrl != null && onVideoPlay == null)
-                key(posterUrl) {
-                    val poster by
-                        produceState<Bitmap?>(null) {
-                            value = loadPoster(posterUrl)
+    if (active && onVideoPlay != null) {
+        LaunchedEffect(Unit) {
+            onVideoPlay()
+            play()
+        }
+    }
+    val preparing = playRequested && !prepared
+    val showLoading = rememberPreparationSkeleton(preparing = active && preparing)
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (!playRequested) {
+                if (posterUrl != null && onVideoPlay == null)
+                    key(posterUrl) {
+                        val poster by produceState<Bitmap?>(null) { value = loadPoster(posterUrl) }
+                        poster?.let {
+                            Image(
+                                it.asImageBitmap(),
+                                null,
+                                Modifier.matchParentSize(),
+                                contentScale = ContentScale.Fit,
+                            )
                         }
-                    poster?.let {
-                        Image(
-                            it.asImageBitmap(),
-                            null,
-                            Modifier.matchParentSize(),
-                            contentScale = ContentScale.Fit,
-                        )
                     }
-                }
-            PreviewStatusFrame(ratio = true) {
                 ArtifactAction(
                     R.string.artifact_play,
                     icon = R.drawable.ic_play_arrow,
@@ -938,63 +1027,83 @@ private fun VideoArtifactPreview(
                                 MaterialTheme.colorScheme.surface,
                                 ButtonDefaults.outlinedShape,
                             ),
-                ) {
-                    startRequested = true
-                    playRequested = true
-                }
+                    onClick = ::play,
+                )
+            } else {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { context ->
+                        val videoView =
+                            VideoView(context).apply {
+                                isFocusable = false
+                                isFocusableInTouchMode = false
+                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                                setOnErrorListener { _, _, _ ->
+                                    onPlaybackFailure()
+                                    true
+                                }
+                                setOnPreparedListener {
+                                    prepared = true
+                                    duration = getDuration().coerceAtLeast(0)
+                                    if (position > 0) seekTo(position)
+                                }
+                                setOnCompletionListener {
+                                    position = duration
+                                    playing = false
+                                    startRequested = false
+                                }
+                                setVideoURI(content.url.toString().toUri())
+                                if (
+                                    startRequested &&
+                                        isActive &&
+                                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                                ) {
+                                    start()
+                                    playing = true
+                                }
+                                player = this
+                            }
+                        // VideoView measures the decoded aspect ratio inside the available bounds.
+                        FrameLayout(context).apply {
+                            addView(
+                                videoView,
+                                FrameLayout.LayoutParams(
+                                    MATCH_PARENT,
+                                    MATCH_PARENT,
+                                    Gravity.CENTER,
+                                ),
+                            )
+                        }
+                    },
+                    onRelease = { frame ->
+                        val video = frame.getChildAt(0) as VideoView
+                        if (video.currentPosition > 0) position = video.currentPosition
+                        video.stopPlayback()
+                        player = null
+                        prepared = false
+                        playing = false
+                        startRequested = false
+                    },
+                )
+                if (showLoading) PreviewLoading(Modifier.fillMaxSize())
             }
         }
-    } else {
-        var player by remember { mutableStateOf<VideoView?>(null) }
-        var prepared by remember { mutableStateOf(false) }
-        fun pause() {
-            player?.let {
-                position = it.currentPosition
-                it.pause()
-            }
-            startRequested = false
-        }
-        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { pause() }
-        LaunchedEffect(active) { if (!active) pause() }
-        val playbackLabel = stringResource(R.string.artifact_play_media)
-        val showLoading = rememberPreparationSkeleton(preparing = active && !prepared)
-        Box(Modifier.fillMaxWidth().aspectRatio(PreviewAspectRatio)) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { context ->
-                    VideoView(context).apply {
-                        contentDescription = playbackLabel
-                        setMediaController(MediaController(context))
-                        setOnErrorListener { _, _, _ ->
-                            onPlaybackFailure()
-                            true
-                        }
-                        setOnPreparedListener {
-                            prepared = true
-                            if (position > 0) seekTo(position)
-                        }
-                        setVideoURI(content.url.toString().toUri())
-                        if (
-                            startRequested &&
-                                active &&
-                                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-                        )
-                            start()
-                        player = this
-                    }
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            ArtifactPlaybackControls(
+                playing,
+                preparing,
+                position,
+                duration,
+                active,
+                onTogglePlayback = { if (playing) pause() else play() },
+                onSeek = {
+                    player?.seekTo(it)
+                    position = it
                 },
-                onRelease = {
-                    if (it.currentPosition > 0) position = it.currentPosition
-                    it.stopPlayback()
-                    player = null
-                },
-                update = { view ->
-                    view.importantForAccessibility =
-                        if (active) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-                        else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                },
+                modifier =
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("artifact_video_controls"),
             )
-            if (showLoading) PreviewLoading(Modifier.fillMaxSize())
         }
     }
 }

@@ -433,7 +433,7 @@ internal constructor(
 
     private suspend fun authorizeInlineImage(source: String): AuthorizedInlineImage {
         chatAttachment(source)?.let { file ->
-            val video = fileArtifactKind(file.contentType, file.filename) == ArtifactKind.Video
+            val video = file.isVideo
             if (!file.contentType.isAttachmentImage && !video)
                 throw ApiFailure.IncompatibleResponse()
             val grant = resolveChatUpload(file)
@@ -540,7 +540,10 @@ internal constructor(
         try {
             api.resolveChatUpload(file.id)
         } catch (error: ApiFailure.Http) {
-            if (file.contentType.isAttachmentImage && (error.status == 403 || error.status == 404))
+            if (
+                (file.contentType.isAttachmentImage || file.isVideo) &&
+                    (error.status == 403 || error.status == 404)
+            )
                 throw ChatAttachmentAccessLost(error)
             throw error
         }
@@ -576,6 +579,9 @@ private const val ChatAttachmentPreviewPrefix = "chat-attachment:"
 
 internal fun isChatAttachmentImage(id: String): Boolean =
     chatAttachment(id)?.contentType?.isAttachmentImage == true
+
+internal val ChatAttachmentReference.isVideo: Boolean
+    get() = fileArtifactKind(contentType, filename) == ArtifactKind.Video
 
 internal fun ChatAttachmentReference.attachmentPreviewId(): String =
     ChatAttachmentPreviewPrefix +
