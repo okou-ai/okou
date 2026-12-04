@@ -30,18 +30,14 @@ class InferenceHandler(BaseHTTPRequestHandler):
         else:
             self.server.requests.append((path, effort))
             if body.get("tools"):
-                self.server.last_contents = body["contents"]
+                self.server.agent_requests.append(body)
             parts = [{"text": self.server.reply}]
             if self.server.tool_script is not None:
                 if not body.get("tools"):
                     # The real CLI can request a secondary safety assessment.
                     parts = [{"text": "{}"}]
-                else:
-                    self.server.system_instructions.append(
-                        body.get("systemInstruction", {})
-                    )
-                    if self.server.tool_script:
-                        parts = [{"functionCall": self.server.tool_script.pop(0)}]
+                elif self.server.tool_script:
+                    parts = [{"functionCall": self.server.tool_script.pop(0)}]
         response = {
             "candidates": [
                 {
@@ -116,7 +112,16 @@ class AcpClient:
         raise AssertionError(f"agy closed stdout before answering {method}")
 
 
-async def prompt_session(client, model, effort, workspace, resume, reject_effort):
+async def prompt_session(
+    client,
+    model,
+    effort,
+    workspace,
+    resume,
+    append_system_prompt,
+    prompt,
+    reject_effort,
+):
     result, _ = await client.request(
         "initialize",
         {"protocolVersion": 1, "clientCapabilities": {}},
@@ -124,14 +129,24 @@ async def prompt_session(client, model, effort, workspace, resume, reject_effort
     assert result["protocolVersion"] == 1, result
 
     params = {"cwd": str(workspace), "mcpServers": []}
-    if resume is None:
+    session_id = resume
+    if session_id is None:
         result, _ = await client.request("session/new", params)
+        session_id = result["sessionId"]
+        assert session_id, result
     else:
-        result, _ = await client.request(
-            "session/resume", {**params, "sessionId": resume}
-        )
-    session_id = result["sessionId"]
-    assert session_id and (resume is None or session_id == resume), (resume, result)
+        params["sessionId"] = session_id
+        result, _ = await client.request("session/resume", params)
+        assert result.get("sessionId", session_id) == session_id, result
+        await client.request("session/close", {"sessionId": session_id})
+    if resume is not None or append_system_prompt:
+        params["sessionId"] = session_id
+        if append_system_prompt:
+            params["_meta"] = {
+                "antigravity": {"systemPrompt": {"append": append_system_prompt}}
+            }
+        result, _ = await client.request("session/resume", params)
+        assert result.get("sessionId", session_id) == session_id, result
 
     await client.request(
         "session/set_mode", {"sessionId": session_id, "modeId": "accept-edits"}
@@ -146,15 +161,17 @@ async def prompt_session(client, model, effort, workspace, resume, reject_effort
         error_code=-32602 if reject_effort else None,
     )
     if reject_effort:
+        await client.request("session/close", {"sessionId": session_id})
         return session_id, None, []
     # The matching response completes this prompt after its ordered updates.
     result, updates = await client.request(
         "session/prompt",
         {
             "sessionId": session_id,
-            "prompt": [{"type": "text", "text": "Reply briefly."}],
+            "prompt": [{"type": "text", "text": prompt}],
         },
     )
+    await client.request("session/close", {"sessionId": session_id})
     return session_id, result, updates
 
 
@@ -166,6 +183,8 @@ async def run_turn(
     *extra_args,
     workspace=None,
     resume=None,
+    append_system_prompt="",
+    prompt="Reply briefly.",
     settings=None,
     reject_effort=False,
 ):
@@ -206,6 +225,8 @@ async def run_turn(
                         effort,
                         workspace,
                         resume,
+                        append_system_prompt,
+                        prompt,
                         reject_effort,
                     )
                     # Let agy checkpoint the conversation before another process resumes it.
@@ -275,24 +296,92 @@ async def check_resume(server, endpoint):
     with tempfile.TemporaryDirectory(prefix="agy-resume-") as directory:
         home = Path(directory)
         model, effort = "gemini-4-neon", "medium"
-        server.reply = "original conversation"
-        conversation, result, updates = await run_turn(model, effort, home, endpoint)
-        assert_answer(server, result, updates, "original conversation")
-        server.reply = "other conversation"
-        other, result, updates = await run_turn(model, effort, home, endpoint)
-        assert other != conversation, conversation
-        assert_answer(server, result, updates, "other conversation")
-        server.reply = "resumed conversation"
-        _, result, updates = await run_turn(
-            model, effort, home, endpoint, resume=conversation
+        first_rule, next_rule = "First Run fixture rule.", "Second Run fixture rule."
+        old_member, new_member = "Initial member fixture.", "Updated member fixture."
+        workspace = home / "workspace"
+        workspace.mkdir()
+        runtime = home / "runtime"
+        agent = runtime / ".agents/agents/okou.md"
+        agent.parent.mkdir(parents=True)
+        agent.write_text(
+            "---\nname: okou\ndescription: Resume test\nmainAgent: true\n"
+            "inheritCustomizations: true\n---\nUse the custom agent fixture."
         )
-        assert_answer(server, result, updates, "resumed conversation")
-        assert any(
-            part.get("text", "").strip() == "original conversation"
-            for content in server.last_contents
-            if content.get("role") == "model"
-            for part in content["parts"]
-        ), "the resumed model request did not include the earlier answer"
+        member_file = home / ".gemini/GEMINI.md"
+        member_file.parent.mkdir()
+        member_file.write_text(old_member)
+
+        async def turn(reply, member_rule, run_rule="", *, resume=None):
+            server.agent_requests.clear()
+            server.reply = reply
+            prompt = f"Reply with the words '{reply}'."
+            # This exceeds agy's aggregate inline budget for workspace rule files.
+            append = ""
+            if run_rule:
+                append = (
+                    f"{run_rule} Follow the active workspace policy.\n" * 2400
+                ).rstrip()
+            session, result, updates = await run_turn(
+                model,
+                effort,
+                home,
+                endpoint,
+                "--agent",
+                "okou",
+                "--include-default-customizations=false",
+                "--add-dir",
+                str(runtime),
+                "--add-dir",
+                str(workspace),
+                workspace=workspace,
+                resume=resume,
+                append_system_prompt=append,
+                prompt=prompt,
+            )
+            assert_answer(server, result, updates, reply)
+            assert server.agent_requests, f"missing model request for {prompt!r}"
+            expected = {member_rule, run_rule} - {""}
+            for req in server.agent_requests:
+                # A previous conversation left open at EOF can issue a restart
+                # notice here before agy handles this Run's actual user input.
+                assert any(
+                    prompt in part.get("text", "")
+                    for content in req["contents"]
+                    if content.get("role") == "user"
+                    for part in content["parts"]
+                ), f"unexpected background model request during {prompt!r}"
+                instruction = "\n".join(
+                    part.get("text", "") for part in req["systemInstruction"]["parts"]
+                )
+                assert "Use the custom agent fixture." in instruction
+                if run_rule:
+                    assert append in instruction, f"incomplete Run prompt for {reply!r}"
+                actual = {
+                    rule
+                    for rule in (first_rule, next_rule, old_member, new_member)
+                    if rule in instruction
+                }
+                assert actual == expected, (actual, expected)
+                if resume:
+                    assert any(
+                        part.get("text", "").strip() == "original conversation"
+                        for content in req["contents"]
+                        if content.get("role") == "model"
+                        for part in content["parts"]
+                    ), "the resumed model request did not include the earlier answer"
+            return session
+
+        conversation = await turn("original conversation", old_member, first_rule)
+        other = await turn("other conversation", old_member)
+        assert other != conversation, conversation
+        member_file.write_text(new_member)
+        await turn(
+            "resumed conversation",
+            new_member,
+            next_rule,
+            resume=conversation,
+        )
+        await turn("resumed without a Run append", new_member, resume=conversation)
 
 
 async def check_tools(server, endpoint):
@@ -328,7 +417,7 @@ async def check_tools(server, endpoint):
             ]
             server.reply = "Finished the workspace test."
             server.requests.clear()
-            server.system_instructions.clear()
+            server.agent_requests.clear()
             _, result, updates = await run_turn(
                 f"gemini-4-{family}",
                 "medium",
@@ -350,8 +439,9 @@ async def check_tools(server, endpoint):
             assert (work / "answer.py").read_text().strip() == "answer = 42", family
             assert not server.tool_script, family
             assert any(
-                "Use the Okou fixture system rule." in json.dumps(s)
-                for s in server.system_instructions
+                "Use the Okou fixture system rule."
+                in json.dumps(req["systemInstruction"])
+                for req in server.agent_requests
             ), family
             assert any(
                 update["sessionUpdate"] == "tool_call_update"
@@ -378,7 +468,7 @@ async def check_skills(server, endpoint):
             f"---\nname: okou-fixture\ndescription: {description}\n---\n\n{body}\n"
         )
         resource.write_text(resource_text)
-        server.system_instructions.clear()
+        server.agent_requests.clear()
         server.tool_script = [
             {"name": "read_file", "args": {"Path": str(instruction)}},
             {"name": "read_file", "args": {"Path": str(resource)}},
@@ -398,16 +488,16 @@ async def check_skills(server, endpoint):
             },
         )
         assert_answer(server, result, updates, server.reply)
-        initial_context = json.dumps(server.system_instructions[0])
+        initial_context = json.dumps(server.agent_requests[0]["systemInstruction"])
         assert description in initial_context and str(instruction) in initial_context
-        contents = json.dumps(server.last_contents)
+        contents = json.dumps(server.agent_requests[-1]["contents"])
         assert body in contents and resource_text in contents
 
 
 async def main():
     with ThreadingHTTPServer(("127.0.0.1", 0), InferenceHandler) as server:
         server.tool_script = None
-        server.system_instructions = []
+        server.agent_requests = []
         server.requests = []
         thread = threading.Thread(target=server.serve_forever)
         thread.start()

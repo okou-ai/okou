@@ -40,6 +40,34 @@ def send_update(session_id, update):
     )
 
 
+def expect_resume(session_id, append):
+    req = read_msg()
+    assert req["method"] == "session/resume"
+    assert req["params"]["sessionId"] == session_id
+    if append:
+        assert req["params"]["_meta"]["antigravity"]["systemPrompt"]["append"] == append
+    else:
+        assert "_meta" not in req["params"]
+    return req["id"]
+
+
+def expect_close(session_id):
+    req = read_msg()
+    assert req["method"] == "session/close"
+    assert req["params"] == {"sessionId": session_id}
+    return req["id"]
+
+
+def finish(session_id):
+    req_id = expect_close(session_id)
+    (directory / "closed-session").write_text(session_id)
+    if mode == "empty-append":
+        send_error(req_id, -32603, "close failed after turn settled")
+    else:
+        send_result(req_id, {})
+    assert read_msg() is None
+
+
 session = "ec30d0a7-1690-4e41-9da9-34dbca47bb8a"
 mode = os.environ["AGY_TEST_CASE"]
 directory = Path(os.environ["AGY_TEST_DIR"])
@@ -79,18 +107,9 @@ for builtin in (
     assert builtin in skills_manifest["exclude"]
 
 
-def read_okou_rules():
-    rules_dir = rules / ".agents" / "rules"
-    files = sorted(rules_dir.glob("okou-*.md"))
-    contents = []
-    for path in files:
-        text = path.read_text()
-        assert text.startswith("---\ntrigger: always_on\n")
-        assert len(text.encode("utf-8")) <= 20_000
-        contents.append(text)
-    return "\n".join(contents)
-
-settings_path = Path(os.environ["HOME"]) / ".gemini" / "antigravity-cli" / "settings.json"
+settings_path = (
+    Path(os.environ["HOME"]) / ".gemini" / "antigravity-cli" / "settings.json"
+)
 settings = json.loads(settings_path.read_text())
 assert settings["modelProvider"] == "" and settings["useG1Credits"] is False
 assert settings["enableTerminalSandbox"] is False
@@ -114,69 +133,50 @@ send_result(
     },
 )
 
-# 2. session/new or session/resume
-session_req = read_msg()
-if mode == "resume":
-    assert session_req["method"] == "session/resume"
-    assert session_req["params"]["sessionId"] == session
-    assert "_meta" not in session_req["params"]
-    rule_text = read_okou_rules()
-    assert "Use the run-specific system rule." in rule_text
-    assert "Previous chat messages go here." not in rule_text
-    send_result(session_req["id"], {"sessionId": session})
-    mode = "success"
-elif mode == "resume-missing":
-    assert session_req["method"] == "session/resume"
-    assert session_req["params"]["sessionId"] == session
-    assert "_meta" not in session_req["params"]
-    send_error(
-        session_req["id"],
-        -32603,
-        f"Failed to read session {session}; retry, or load it with session/load",
-    )
-    fallback_req = read_msg()
-    assert fallback_req["method"] == "session/new"
-    assert "_meta" not in fallback_req["params"]
-    rule_text = read_okou_rules()
-    assert "Use the run-specific system rule." in rule_text
-    assert "Previous chat messages go here." in rule_text
-    send_result(fallback_req["id"], {"sessionId": session})
-    mode = "success"
-elif mode == "resume-mismatch":
-    assert session_req["method"] == "session/resume"
-    assert session_req["params"]["sessionId"] == session
-    assert "_meta" not in session_req["params"]
-    send_result(
-        session_req["id"],
-        {"sessionId": "11111111-1111-4111-8111-111111111111"},
-    )
-    assert read_msg() is None
-    sys.exit(0)
-elif mode in ("resume-missing-no-recovery", "resume-missing-empty-recovery"):
-    assert session_req["method"] == "session/resume"
-    assert session_req["params"]["sessionId"] == session
-    assert "_meta" not in session_req["params"]
-    send_error(
-        session_req["id"],
-        -32603,
-        f"Failed to read session {session}; retry, or load it with session/load",
-    )
-    assert read_msg() is None
-    sys.exit(0)
-else:
-    assert session_req["method"] == "session/new"
-    assert "_meta" not in session_req["params"]
-    rule_text = read_okou_rules()
-    assert "Use the run-specific system rule." in rule_text
-    if mode == "recovery":
-        assert "Previous chat messages go here." in rule_text
-        mode = "success"
+# 2. Resume retained history, or create a session before applying Run rules.
+rule = "Use the run-specific system rule."
+if mode.startswith("resume"):
+    req_id = expect_resume(session, "")
+    if mode in ("resume", "resume-mismatch"):
+        send_result(req_id, {"sessionId": session})
+        close_id = expect_close(session)
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "previous executor output"},
+            },
+        )
+        send_result(close_id, {})
+        req_id = expect_resume(session, rule)
+        if mode == "resume-mismatch":
+            send_result(req_id, {"sessionId": "11111111-1111-4111-8111-111111111111"})
+            assert read_msg() is None
+            sys.exit(0)
+        send_result(req_id, {})
+    else:
+        send_error(
+            req_id,
+            -32603,
+            f"Failed to read session {session}; retry, or load it with session/load",
+        )
+        if mode != "resume-missing":
+            assert read_msg() is None
+            sys.exit(0)
 
+if mode != "resume":
+    req = read_msg()
+    assert req["method"] == "session/new"
+    assert "_meta" not in req["params"]
     if mode == "auth":
-        send_error(session_req["id"], -32000, "Authentication required")
+        send_error(req["id"], -32000, "Authentication required")
         sys.exit(0)
-
-    send_result(session_req["id"], {"sessionId": session})
+    session = "22222222-2222-4222-8222-222222222222"
+    send_result(req["id"], {"sessionId": session})
+    if mode in ("recovery", "resume-missing"):
+        rule += "\n\nPrevious chat messages go here."
+    if mode != "empty-append":
+        send_result(expect_resume(session, rule), {})
 
 # 3. session/set_mode & session/set_config_option
 mode_req = read_msg()
@@ -224,7 +224,7 @@ if mode == "cancel":
     assert cancel_msg["method"] == "session/cancel"
     assert cancel_msg["params"] == {"sessionId": session}
     send_result(prompt_req["id"], {"stopReason": "cancelled"})
-    read_msg()
+    finish(session)
     sys.exit(0)
 
 if mode == "quota":
@@ -240,7 +240,7 @@ if mode == "quota":
         },
     )
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
-    read_msg()
+    finish(session)
     sys.exit(0)
 
 if mode == "steer":
@@ -293,7 +293,7 @@ if mode == "steer":
             "usage": {"inputTokens": 20, "outputTokens": 6, "totalTokens": 26},
         },
     )
-    read_msg()
+    finish(session)
     sys.exit(0)
 
 # Default "success" scenario
@@ -340,4 +340,4 @@ send_result(
         "usage": {"inputTokens": 12, "outputTokens": 4, "totalTokens": 16},
     },
 )
-read_msg()
+finish(session)

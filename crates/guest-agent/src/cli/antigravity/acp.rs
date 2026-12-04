@@ -345,14 +345,33 @@ impl AntigravityAcpClient {
         self.write_message(&reply).await
     }
 
-    pub(super) async fn shutdown(&mut self) -> Result<(), AntigravityAcpError> {
+    pub(super) async fn close_session(&mut self, id: &str) -> Result<(), AntigravityAcpError> {
+        self.request_value("session/close", json!({ "sessionId": id }))
+            .await?;
+        self.notifications.clear();
+        Ok(())
+    }
+
+    pub(super) async fn shutdown(
+        &mut self,
+        session_id: Option<&str>,
+    ) -> Result<(), AntigravityAcpError> {
         if self.closed {
             return Ok(());
         }
+        let deadline = tokio::time::Instant::now() + SHUTDOWN_EOF_GRACE;
+        // A settled session left open at EOF can send background model requests
+        // on the next agy startup. Give it the existing checkpoint grace period.
+        if self.in_flight_requests.is_empty()
+            && let Some(id) = session_id
+        {
+            let _ = tokio::time::timeout_at(deadline, self.close_session(id)).await;
+        }
         if self.stdio.close() && self.child.is_owned() {
-            // Allow `agy acp` to observe stdin EOF, cleanly checkpoint its
-            // SQLite conversation database, and exit before forcing teardown.
-            let _ = self.child.wait_with_timeout(SHUTDOWN_EOF_GRACE).await?;
+            let _ = self
+                .child
+                .wait_with_timeout(deadline.saturating_duration_since(tokio::time::Instant::now()))
+                .await?;
         }
         self.finish_close().await
     }
