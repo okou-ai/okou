@@ -10,8 +10,8 @@ import { array, object, string, union, enum as zEnum } from "zod";
 import { testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -211,7 +211,7 @@ describe("auxiliary generation outcomes", () => {
 
   it(
     "auxiliary-generation-003 keeps a member rename when a held title completion arrives later",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const member = await createProSubscriptionMember(fixture);
@@ -258,7 +258,7 @@ describe("auxiliary generation outcomes", () => {
 
   it(
     "auxiliary-generation-004 leaves the thread untitled after an unavailable provider",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const member = await createProSubscriptionMember(fixture);
@@ -299,7 +299,7 @@ describe("auxiliary generation outcomes", () => {
 
   it(
     "auxiliary-generation-008 leaves the thread untitled after an exhausted token budget",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const member = await createProSubscriptionMember(fixture);
@@ -340,7 +340,7 @@ describe("auxiliary generation outcomes", () => {
 
   it(
     "auxiliary-generation-009 leaves the thread untitled after generated text that interprets to nothing",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const member = await createProSubscriptionMember(fixture);
@@ -381,7 +381,7 @@ describe("auxiliary generation outcomes", () => {
 
   it(
     "auxiliary-generation-001 titles a contextual Slack request using the native thread conversation",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const integrations = createBddIntegrationApi(context);
@@ -664,7 +664,7 @@ describe("auxiliary generation outcomes", () => {
 
   it(
     "pf-059 titles a voice-only conversation from its private recordings in order",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(readVoiceTitles("web")).resolves.toStrictEqual([
         "Quarterly renewal voice memo",

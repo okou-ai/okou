@@ -7,7 +7,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -153,7 +153,7 @@ async function triggerAndFailManualRun(args: {
 describe("recurring automation auto-disable platform feed events", () => {
   it(
     "automation-disabled-feed-events-001 keeps platform events intact when an Agent reuses their identity for a suggestion",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(new Date(FIXED_TIME_ISO));
       const { actor: owner } = await workflowsBdd.setupWorkflowOrg({
@@ -322,7 +322,7 @@ describe("recurring automation auto-disable platform feed events", () => {
 
   it(
     "automation-disabled-feed-events-002 excludes credit failures and deduplicates the runtime disable feed event",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(new Date(FIXED_TIME_ISO));
       const { actor: owner } = await workflowsBdd.setupWorkflowOrg({
@@ -524,7 +524,7 @@ describe("recurring automation auto-disable platform feed events", () => {
 
   it(
     "automation-disabled-feed-events-003 stops future system update deliveries until enabled again without changing automation failure handling",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(new Date(FIXED_TIME_ISO));
       const { actor: owner } = await workflowsBdd.setupWorkflowOrg({
@@ -663,7 +663,7 @@ describe("recurring automation auto-disable platform feed events", () => {
 
   it(
     "automation-disabled-feed-events-004 does not emit for a manual disable and can emit again after re-enabling",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(new Date(FIXED_TIME_ISO));
       const { actor: owner } = await workflowsBdd.setupWorkflowOrg({

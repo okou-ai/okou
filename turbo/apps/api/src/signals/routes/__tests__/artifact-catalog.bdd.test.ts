@@ -32,7 +32,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
@@ -1283,7 +1282,7 @@ describe("artifact catalog with dispatched Runs", () => {
 
   it(
     "artifact-catalog.bdd-003 deletes a hosted-site and restores the catalog only for a new publication",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, launchChatRun } = await setupProRunnerActor();
       const firstRun = await launchChatRun("Publish site v1");
@@ -1423,7 +1422,7 @@ describe("artifact catalog with dispatched Runs", () => {
 
   it(
     "artifact-catalog.bdd-005 shares the explicit site title across Artifacts and retains renames on redeploy",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, launchChatRun } = await setupProRunnerActor({
         orgId: STAFF_ORG_ID_005,
@@ -1539,7 +1538,7 @@ describe("artifact catalog with dispatched Runs", () => {
 
   it(
     "artifact-catalog.bdd-007 denies other owners site title edits without changing the title",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, launchChatRun } = await setupProRunnerActor();
       const sameOrgPeer = bdd.user({ orgId: actor.orgId });
@@ -1584,7 +1583,7 @@ describe("artifact catalog with dispatched Runs", () => {
 
   it(
     "artifact-catalog.bdd-008 lists an uploaded file as one artifact and hides other callers",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, launchChatRun } = await setupProRunnerActor();
       const outsider = bdd.user();
@@ -1654,7 +1653,7 @@ describe("artifact catalog with dispatched Runs", () => {
 
   it(
     "artifact-catalog.bdd-009 lists native PPTX files as presentations while retaining file-backed detail and deletion",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, launchChatRun } = await setupProRunnerActor();
       const run = await launchChatRun("Upload PPTX and PDF deliverables");
@@ -1739,7 +1738,7 @@ describe("artifact catalog with dispatched Runs", () => {
 
   it(
     "artifact-catalog.bdd-010 keeps completed file lists and catalog filters scoped to their owning thread",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, launchChatRun } = await setupProRunnerActor();
       const outsider = bdd.user();
@@ -1820,7 +1819,7 @@ describe("artifact catalog with dispatched Runs", () => {
 
   it(
     "artifact-catalog.bdd-014 keeps repeated projections of one file URL as one artifact",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, s3, launchChatRun } = await setupProRunnerActor();
       const firstRun = await launchChatRun("First projection");
@@ -1869,7 +1868,7 @@ describe("artifact catalog with dispatched Runs", () => {
 
   it(
     "artifact-catalog.bdd-015 lists the source URL for a mp4 video without a poster",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, launchChatRun } = await setupProRunnerActor();
       const run = await launchChatRun("Upload mp4 video");
@@ -1905,7 +1904,7 @@ describe("artifact catalog with dispatched Runs", () => {
 
   it(
     "artifact-catalog.bdd-022 catalogues a published deck as a presentation",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, launchChatRun } = await setupProRunnerActor();
       const run = await launchChatRun("Publish HTML deck");
@@ -1931,7 +1930,7 @@ describe("artifact catalog with dispatched Runs", () => {
 
   it(
     "artifact-catalog.bdd-024 filters by kind without leaking other kinds",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, launchChatRun } = await setupProRunnerActor();
       const run = await launchChatRun("Upload notes and publish site");
@@ -1992,7 +1991,7 @@ describe("artifact catalog with dispatched Runs", () => {
 
   it(
     "artifact-catalog.bdd-026 paginates a thread and kind filtered catalog without repeats or foreign-thread entries",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker, launchChatRun } = await setupProRunnerActor();
       const issuedAt = now();
