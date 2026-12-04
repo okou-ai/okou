@@ -36,6 +36,8 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -134,14 +136,22 @@ class ConnectorSheetLayoutTest {
                 val filterBounds = filter.getUnclippedBoundsInRoot()
                 val rowBounds = compose.onNode(row).getUnclippedBoundsInRoot()
                 assertEquals(16.dp, searchBounds.left - rowBounds.left)
-                assertEquals(12.dp, rowBounds.right - filterBounds.right)
-                filter.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
-                discover.assertHeightIsAtLeast(48.dp)
-                connected.assertHeightIsAtLeast(48.dp)
+                assertEquals(16.dp, rowBounds.right - filterBounds.right)
+                filter
+                    .assertWidthIsEqualTo(40.dp)
+                    .assertHeightIsEqualTo(40.dp)
+                    .assertTouchWidthIsEqualTo(48.dp)
+                    .assertTouchHeightIsEqualTo(48.dp)
+                discover.assertHeightIsAtLeast(32.dp).assertTouchHeightIsEqualTo(48.dp)
+                connected.assertHeightIsAtLeast(32.dp).assertTouchHeightIsEqualTo(48.dp)
                 val discoverBounds = discover.getUnclippedBoundsInRoot()
-                assertEquals(4.dp, discoverBounds.top - searchBounds.bottom)
+                val discoverTouchTop =
+                    with(compose.density) {
+                        discover.fetchSemanticsNode().touchBoundsInRoot.top.toDp()
+                    }
+                assertEquals(4.dp, discoverTouchTop - searchBounds.bottom)
                 assertEquals(searchBounds.left, discoverBounds.left)
-                assertEquals(4.dp, filterBounds.right - searchBounds.right)
+                assertEquals(searchBounds.right, filterBounds.right)
                 val fastReply = CountDownLatch(1)
                 val slowReply = CountDownLatch(1)
                 val mainLooper = shadowOf(Looper.getMainLooper())
@@ -285,9 +295,17 @@ class ConnectorSheetLayoutTest {
                 val confirmedRow = hasTestTag(rowTag) and hasText("1 account connected")
                 compose.waitUntilAtLeastOneExists(confirmedRow, 10_000)
                 val heading = recommendations.getUnclippedBoundsInRoot()
-                val discover = compose.onNodeWithText("Discover").getUnclippedBoundsInRoot()
+                val discoverTouchBottom =
+                    with(compose.density) {
+                        compose
+                            .onNodeWithText("Discover")
+                            .fetchSemanticsNode()
+                            .touchBoundsInRoot
+                            .bottom
+                            .toDp()
+                    }
                 assertEquals(16.dp, heading.left)
-                assertEquals(8.dp, heading.top - discover.bottom)
+                assertEquals(8.dp, heading.top - discoverTouchBottom)
                 discoverRow.assertHeightIsAtLeast(88.dp)
                 compose.onNodeWithText("Connected").performClick().assertIsSelected()
                 val categories = compose.onNode(hasContentDescription("Filter by service category"))

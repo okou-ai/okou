@@ -1975,8 +1975,15 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
                 .onNodeWithText(fixture.checklist.title, useUnmergedTree = true)
                 .getUnclippedBoundsInRoot()
         val today = compose.onNodeWithText("Today").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val filters = compose.onNodeWithText("All").getUnclippedBoundsInRoot()
-        assertEquals(8.dp, today.top - filters.bottom)
+        val filtersNode = compose.onNodeWithText("All")
+        val filters = filtersNode.getUnclippedBoundsInRoot()
+        val filtersTouchBottom =
+            with(compose.density) {
+                filtersNode.fetchSemanticsNode().touchBoundsInRoot.bottom.toDp()
+            }
+        assertEquals(32.dp, filters.height)
+        assertEquals(8.dp, today.top - filtersTouchBottom)
+        assertEquals(16.dp, today.top - filters.bottom)
         val nextDay =
             compose.onNodeWithText("Yesterday").assertIsDisplayed().getUnclippedBoundsInRoot()
         val earlier =

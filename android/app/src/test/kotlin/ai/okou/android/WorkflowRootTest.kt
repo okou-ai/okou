@@ -779,10 +779,13 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(14.sp, layouts.single().layoutInput.style.fontSize)
         assertEquals(20.sp, layouts.single().layoutInput.style.lineHeight)
-        val all = compose.onNodeWithTag("workflow_scope_All").getUnclippedBoundsInRoot()
+        val allNode = compose.onNodeWithTag("workflow_scope_All")
+        val all = allNode.getUnclippedBoundsInRoot()
+        val allTouch = allNode.fetchSemanticsNode().touchBoundsInRoot
         val onlyMe = compose.onNodeWithTag("workflow_scope_Private").getUnclippedBoundsInRoot()
         assertEquals(8.dp, onlyMe.left - all.right)
-        assertTrue(all.bottom - all.top >= 48.dp)
+        assertTrue(all.bottom - all.top >= 32.dp)
+        assertTrue(allTouch.height >= with(compose.density) { 48.dp.toPx() })
         selectScope("Workspace shared")
         compose.onNodeWithTag("workflow_row_$WORKFLOW_RELEASE").assertDoesNotExist()
         compose.onNodeWithTag("workflow_row_$WORKFLOW_SHARED").assertIsDisplayed()

@@ -679,8 +679,16 @@ class WorkspaceSearchScreenTest {
         val firstArtifactHeading = compose.onNode(hasText("Artifacts") and results)
         val firstHeadingBounds = firstArtifactHeading.getUnclippedBoundsInRoot()
         val resultsTop = compose.onNodeWithTag("chat_search_results").getUnclippedBoundsInRoot().top
-        val filter = compose.onNodeWithTag("search_type_All").getUnclippedBoundsInRoot()
-        assertEquals(filter.bottom, resultsTop)
+        val filterTouchBottom =
+            with(compose.density) {
+                compose
+                    .onNodeWithTag("search_type_All")
+                    .fetchSemanticsNode()
+                    .touchBoundsInRoot
+                    .bottom
+                    .toDp()
+            }
+        assertEquals(filterTouchBottom, resultsTop)
         assertEquals(8.dp, firstHeadingBounds.top - resultsTop)
 
         compose.runOnIdle { chats = listOf(chat) }
@@ -1228,7 +1236,7 @@ class WorkspaceSearchScreenTest {
 
         val label = compose.onNodeWithText("Temporarily unable to load").assertIsDisplayed()
         val fullLabelHeight = label.getUnclippedBoundsInRoot().let { it.bottom - it.top }
-        compose.runOnIdle { height = 180.dp }
+        compose.runOnIdle { height = 160.dp }
 
         val results = compose.onNodeWithTag("chat_search_results")
         val shortLabel = label.getUnclippedBoundsInRoot()
