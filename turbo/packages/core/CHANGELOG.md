@@ -1,5 +1,24 @@
 # Changelog
 
+## [8.912.1](https://github.com/okou-ai/okou/compare/core-v8.912.0...core-v8.912.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **image:** retire gpt image 1 ([#54173](https://github.com/okou-ai/okou/issues/54173)) ([5374092](https://github.com/okou-ai/okou/commit/5374092d81cbbfb287aa9fb6a31ab4e2baf3fc9f))
+
+
+### Refactoring
+
+* remove chatLatestTurnScrollRoom feature switch ([#54183](https://github.com/okou-ai/okou/issues/54183)) ([76d3c94](https://github.com/okou-ai/okou/commit/76d3c9412000c418a7dde1b0c35ee2f055117d73))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.2
+
 ## [8.912.0](https://github.com/okou-ai/okou/compare/core-v8.911.0...core-v8.912.0) (2026-12-04)
 
 

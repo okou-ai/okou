@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1225.1](https://github.com/okou-ai/okou/compare/app-v0.1225.0...app-v0.1225.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **image:** retire gpt image 1 ([#54173](https://github.com/okou-ai/okou/issues/54173)) ([5374092](https://github.com/okou-ai/okou/commit/5374092d81cbbfb287aa9fb6a31ab4e2baf3fc9f))
+
+
+### Refactoring
+
+* remove chatLatestTurnScrollRoom feature switch ([#54183](https://github.com/okou-ai/okou/issues/54183)) ([76d3c94](https://github.com/okou-ai/okou/commit/76d3c9412000c418a7dde1b0c35ee2f055117d73))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.2
+    * @okouai/core bumped to 8.912.1
+    * @okouai/ui bumped to 1.25.5
+
 ## [0.1225.0](https://github.com/okou-ai/okou/compare/app-v0.1224.3...app-v0.1225.0) (2026-12-04)
 
 

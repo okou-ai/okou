@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.20](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.19...guest-storage-apply-v0.33.20) (2026-12-04)
+
+
+### Performance Improvements
+
+* **runner:** avoid staging archives in a single mixed storage apply ([#53404](https://github.com/okou-ai/okou/issues/53404)) ([db9eb7c](https://github.com/okou-ai/okou/commit/db9eb7c45276aa6a98d777d8fc2bbb95bbc1f18a))
+
 ## [0.33.19](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.18...guest-storage-apply-v0.33.19) (2026-12-03)
 
 ## [0.33.18](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.17...guest-storage-apply-v0.33.18) (2026-12-03)

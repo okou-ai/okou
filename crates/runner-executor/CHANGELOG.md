@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.21](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.20...runner-executor-v0.28.21) (2026-12-04)
+
+
+### Performance Improvements
+
+* **runner:** avoid staging archives in a single mixed storage apply ([#53404](https://github.com/okou-ai/okou/issues/53404)) ([db9eb7c](https://github.com/okou-ai/okou/commit/db9eb7c45276aa6a98d777d8fc2bbb95bbc1f18a))
+
 ## [0.28.20](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.19...runner-executor-v0.28.20) (2026-12-04)
 
 ## [0.28.19](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.18...runner-executor-v0.28.19) (2026-12-03)
