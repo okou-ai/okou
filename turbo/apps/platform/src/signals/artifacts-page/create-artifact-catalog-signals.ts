@@ -373,7 +373,7 @@ async function loadFavoriteStatuses(
 
 function createCatalogPreviewRequest(
   createClient: ApiClientFactory,
-  artifactIds: readonly string[],
+  artifactIds: string[],
   cacheProjectPreviews: boolean,
 ) {
   let projectPreviews: readonly ArtifactLibraryPreview[] | undefined;
