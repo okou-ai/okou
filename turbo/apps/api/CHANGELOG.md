@@ -11,6 +11,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.175.0](https://github.com/okou-ai/okou/compare/api-v2.174.0...api-v2.175.0) (2026-12-04)
+
+
+### Features
+
+* filter artifact library by project ([#54249](https://github.com/okou-ai/okou/issues/54249)) ([3e88e07](https://github.com/okou-ai/okou/commit/3e88e07e75cb93a99ec79dcca5eb5b561e5f6972))
+
+
+### Bug Fixes
+
+* **runner:** discover antigravity skill bundles ([#54243](https://github.com/okou-ai/okou/issues/54243)) ([acd1a44](https://github.com/okou-ai/okou/commit/acd1a449520b21476c93d8dc7d994aaa314806ab))
+
+
+### Performance Improvements
+
+* **app:** serve built-in template catalogs via api ([#54238](https://github.com/okou-ai/okou/issues/54238)) ([3740421](https://github.com/okou-ai/okou/commit/37404210a3bcd62deb7e2ac18e14cfef7457d01c))
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+* **realtime:** use prefetched ably jwt for web realtime auth ([#54246](https://github.com/okou-ai/okou/issues/54246)) ([952499b](https://github.com/okou-ai/okou/commit/952499b666fb0d39c96da4af00a49b0ea4af295d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.0
+    * @okouai/core bumped to 8.915.0
+    * @okouai/db bumped to 2.82.8
+    * @okouai/pi-agent-runtime bumped to 1.52.163
+
 ## [2.174.0](https://github.com/okou-ai/okou/compare/api-v2.173.2...api-v2.174.0) (2026-12-04)
 
 

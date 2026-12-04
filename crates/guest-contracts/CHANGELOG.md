@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.12](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.11...guest-contracts-v0.35.12) (2026-12-04)
+
+
+### Bug Fixes
+
+* **runner:** discover antigravity skill bundles ([#54243](https://github.com/okou-ai/okou/issues/54243)) ([acd1a44](https://github.com/okou-ai/okou/commit/acd1a449520b21476c93d8dc7d994aaa314806ab))
+
 ## [0.35.11](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.10...guest-contracts-v0.35.11) (2026-12-04)
 
 
