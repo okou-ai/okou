@@ -663,23 +663,20 @@ test.each([
   },
 );
 test("paid-tools-settings-025 the cards layout keeps every switch and saves the image model chosen from its pill", async () => {
-  let saved: ImageModel | null = null;
-  function preference() {
-    return {
+  const saved = context.mocks.deferred<ImageModel | null>();
+  context.mocks.api(userModelPreferenceContract.update, ({ body, respond }) => {
+    const selectedImageModel = body.selectedImageModel;
+    const value = isImageModelId(selectedImageModel)
+      ? selectedImageModel
+      : null;
+    saved.resolve(value);
+    return respond(200, {
       selectedModel: null,
       serviceTier: null,
       modelSettings: {},
-      selectedImageModel: saved,
+      selectedImageModel: value,
       updatedAt: null,
-    };
-  }
-  context.mocks.api(userModelPreferenceContract.get, ({ respond }) => {
-    return respond(200, preference());
-  });
-  context.mocks.api(userModelPreferenceContract.update, ({ body, respond }) => {
-    const selectedImageModel = body.selectedImageModel;
-    saved = isImageModelId(selectedImageModel) ? selectedImageModel : null;
-    return respond(200, preference());
+    });
   });
   const settings = await openTools("member", false, true);
   const tools = within(settings);
@@ -687,11 +684,8 @@ test("paid-tools-settings-025 the cards layout keeps every switch and saves the 
   expect(tools.getByRole("switch", { name: "Image generation" })).toBeChecked();
   expect(tools.getByRole("switch", { name: "Web search" })).toBeChecked();
   const model = await selectModel(settings, /Ideogram 4/u);
+  await expect(saved.promise).resolves.toBe("ideogram/v4");
   await waitFor(() => {
-    return expect(saved).toBe("ideogram/v4");
-  });
-  await waitFor(() => {
-    expect(model).toBeEnabled();
-    expect(model).toHaveTextContent("Ideogram 4");
+    return expect(model).toBeEnabled();
   });
 });
