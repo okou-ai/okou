@@ -195,8 +195,11 @@ test("omits the invite quest on limited-free workspaces and includes it on paid 
       "https://marketing-consumer.example.test/api/internal/marketing/get-started/status",
       () => {
         return HttpResponse.json({
+          serverNow: "2026-09-15T12:00:00.000Z",
+          nextResetAt: "2026-09-16T00:00:00.000Z",
           claimedToday: false,
           checkinStreak: 0,
+          recentGrants: [],
           quests: [
             {
               key: "connector",
