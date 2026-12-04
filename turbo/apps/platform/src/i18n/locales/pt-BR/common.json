@@ -2031,7 +2031,7 @@
       "placeholder": "Peça para automatizar fluxos de trabalho, gerenciar tarefas...",
       "presentationFormat": {
         "html": "Slides web",
-        "htmlDescription": "Crie apresentações como páginas da web, com rapidez e flexibilidade.",
+        "htmlDescription": "Crie slides com rapidez e flexibilidade.",
         "pptx": "PowerPoint",
         "pptxDescription": "Slides nativos que sua equipe pode editar e reutilizar.",
         "saveFailed": "Não foi possível salvar o formato padrão. Tente novamente."

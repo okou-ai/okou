@@ -1995,7 +1995,7 @@
       "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas...",
       "presentationFormat": {
         "html": "Slide web",
-        "htmlDescription": "Buat presentasi seperti halaman web, dengan cepat dan fleksibel.",
+        "htmlDescription": "Buat slide web dengan cepat dan fleksibel.",
         "pptx": "PowerPoint",
         "pptxDescription": "Slide asli PowerPoint yang dapat tim Anda edit dan gunakan kembali.",
         "saveFailed": "Format default tidak dapat disimpan. Coba lagi."

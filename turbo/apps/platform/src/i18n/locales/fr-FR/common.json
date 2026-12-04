@@ -2031,7 +2031,7 @@
       "placeholder": "Demandez-moi d’automatiser des workflows, de gérer des tâches...",
       "presentationFormat": {
         "html": "Diapositives web",
-        "htmlDescription": "Créez vos présentations comme des pages web, avec rapidité et souplesse.",
+        "htmlDescription": "Création rapide et flexible de diapos.",
         "pptx": "PowerPoint",
         "pptxDescription": "Des diapositives natives que votre équipe peut modifier et réutiliser.",
         "saveFailed": "Impossible d’enregistrer le format par défaut. Réessayez."
