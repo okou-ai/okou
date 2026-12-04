@@ -12,7 +12,7 @@ import {
   SelectValue,
   cn,
 } from "@okouai/ui";
-import { useLastResolved, useGet, useLoadable, useSet } from "ccstate-react";
+import { useLastResolved, useGet, useSet } from "ccstate-react";
 import {
   Bug,
   Building,
@@ -158,9 +158,7 @@ function SettingsDialog({
   const setActiveSection = useSet(setSettingsActiveSection$);
   const signal = useGet(pageSignal$);
   const features = useLastResolved(featureSwitches$);
-  const isAdminLoadable = useLoadable(isOrgAdmin$);
-  const isAdmin =
-    isAdminLoadable.state === "hasData" ? isAdminLoadable.data : false;
+  const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
 
   const sectionMeta = {

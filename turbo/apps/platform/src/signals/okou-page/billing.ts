@@ -54,7 +54,7 @@ import {
 import { refreshOrgMembers$ } from "../external/org-members.ts";
 import { invalidateAvailableRunModels$ } from "../external/run-models.ts";
 import { monthDayYearFormat$ } from "../locale-formatters.ts";
-import { isOrgAdmin$ } from "../org.ts";
+import { isOrgAdmin$, refreshOrg$ } from "../org.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { replaceSearchParams$, searchParams$ } from "../route.ts";
 import { reloadUsageRecords$ } from "./settings/personal-usage-record.ts";
@@ -462,6 +462,7 @@ export const usagePackMigrationAsync$ = computed(
 /** Force a refetch of billing status (e.g. after onboarding creates the org row). */
 export const reloadBillingStatus$ = command(({ set }) => {
   set(invalidateAvailableRunModels$);
+  set(refreshOrg$);
   set(billingReload$, (x) => {
     return x + 1;
   });
@@ -1626,7 +1627,8 @@ export const confirmDowngrade$ = command(
 
     set(clearPendingDowngradePayment$);
     set(internalDowngradeDialogOpen$, false);
-    // Reload billing status to reflect the change
+    // Reload billing status and org tier to reflect the change
+    set(refreshOrg$);
     set(billingReload$, (x) => {
       return x + 1;
     });
@@ -1669,6 +1671,7 @@ export const restorePlan$ = command(
     captureBillingFunnelEvent("billing_change_confirmed", { ...attribution });
     set(clearPendingRestorePayment$);
     set(internalRestoreDialogOpen$, false);
+    set(refreshOrg$);
     set(billingReload$, (x) => {
       return x + 1;
     });
