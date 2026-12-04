@@ -376,6 +376,28 @@ impl StoragePlan {
             )
     }
 
+    /// Retain an archive batch when an isolated Home replacement may use it inline.
+    pub fn can_retain_home_archives(&self) -> bool {
+        if self.can_inline_home_artifact_replacement() {
+            return true;
+        }
+        let [artifact] = self.artifacts.as_slice() else {
+            return false;
+        };
+        self.cleanup_paths.len() >= 2
+            && matches!(artifact.action, ArtifactAction::Download { .. })
+            && is_isolated_mixed_home_cleanup(
+                &artifact.mount_path,
+                &self.cleanup_paths,
+                self.storages.iter().map(|entry| {
+                    (
+                        entry.mount_path.as_str(),
+                        matches!(entry.action, StorageAction::ReuseExisting),
+                    )
+                }),
+            )
+    }
+
     fn preserved_mounts(&self) -> impl Iterator<Item = PathBuf> + '_ {
         self.storages
             .iter()
@@ -837,6 +859,38 @@ pub(crate) fn is_isolated_home_artifact_cleanup<'a>(
                 && !target.starts_with(path)
                 && !path.starts_with(target)
         })
+}
+
+pub(crate) fn is_isolated_mixed_home_cleanup<'a>(
+    artifact: &'a str,
+    cleanup_paths: &[String],
+    storages: impl Iterator<Item = (&'a str, bool)>,
+) -> bool {
+    let home = Path::new("/home/user");
+    let mut replacements = HashSet::new();
+    let mut mounts = Vec::new();
+    for (mount, cached) in std::iter::once((artifact, false)).chain(storages) {
+        let path = Path::new(mount);
+        if !path.starts_with(home)
+            || path == home
+            || mount.as_bytes().contains(&0)
+            || normalize_path(path).as_os_str() != path.as_os_str()
+        {
+            return false;
+        }
+        mounts.push(mount);
+        if !cached {
+            replacements.insert(mount);
+        }
+    }
+    if replacements.len() < 2 || replacements.len() != cleanup_paths.len() {
+        return false;
+    }
+    let conflicts = guest_contracts::storage_files::conflicting_mounts(mounts);
+    !replacements.iter().any(|mount| conflicts.contains(mount))
+        && cleanup_paths
+            .iter()
+            .all(|path| replacements.remove(path.as_str()))
 }
 
 fn record_removed_mounts<'a>(

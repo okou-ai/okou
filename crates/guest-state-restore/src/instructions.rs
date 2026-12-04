@@ -20,7 +20,9 @@ pub(super) fn check(metadata: &[u8]) -> RestoredInstructionCheck {
             eprintln!("guest-state-restore: Instruction file check failed: {error}");
             match ApplyFailure::from_target_io(&error) {
                 ApplyFailure::TargetUnavailable => RestoredInstructionCheck::TargetUnavailable,
-                ApplyFailure::Failed => RestoredInstructionCheck::Failed,
+                ApplyFailure::Failed | ApplyFailure::InlineArchiveStagingRequired => {
+                    RestoredInstructionCheck::Failed
+                }
             }
         }
     }
