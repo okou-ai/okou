@@ -261,8 +261,6 @@ import {
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
   cronSyncSkillsContract as OriginalCronSyncSkillsContract,
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
-  cronVercelInstallationBackfillContract as OriginalCronVercelInstallationBackfillContract,
-  vercelInstallationMigrationContract as OriginalVercelInstallationMigrationContract,
 } from "../contracts/cron";
 import {
   cronBrowserReconcileContract,
@@ -294,8 +292,6 @@ import {
   cronSteerRunTimeBudgetContract,
   cronSyncSkillsContract,
   cronTelegramCleanupContract,
-  cronVercelInstallationBackfillContract,
-  vercelInstallationMigrationContract,
 } from "./cron";
 import {
   customConnectorByIdContract as OriginalCustomConnectorByIdContract,
@@ -1058,14 +1054,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [cronSteerRunTimeBudgetContract, OriginalCronSteerRunTimeBudgetContract],
   [cronSyncSkillsContract, OriginalCronSyncSkillsContract],
   [cronTelegramCleanupContract, OriginalCronTelegramCleanupContract],
-  [
-    cronVercelInstallationBackfillContract,
-    OriginalCronVercelInstallationBackfillContract,
-  ],
-  [
-    vercelInstallationMigrationContract,
-    OriginalVercelInstallationMigrationContract,
-  ],
   [customConnectorByIdContract, OriginalCustomConnectorByIdContract],
   [customConnectorOAuth2Contract, OriginalCustomConnectorOAuth2Contract],
   [customConnectorProposalContract, OriginalCustomConnectorProposalContract],

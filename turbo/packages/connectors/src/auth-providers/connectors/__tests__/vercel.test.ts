@@ -12,11 +12,6 @@ import {
   exchangeConnectorAuthCodeWithMethod,
   refreshConnectorAuthProviderAccessTokenWithMethod,
 } from "../../connector-auth";
-import {
-  vercelLegacyTokenNeedsReconnect,
-  verifyVercelLegacyInstallation,
-} from "../vercel/oauth";
-
 const tokenUrl = "https://api.vercel.com/v2/oauth/access_token";
 const userUrl = "https://api.vercel.com/v2/user";
 const installationId = "icfg_test";
@@ -26,47 +21,35 @@ const authClient = {
   clientId: "test-vercel-client",
   clientSecret: "test-vercel-secret",
 } as const;
-const legacyMethod = {
+const installationMethod = {
   client: {
     clientRegistration: "static",
     clientType: "confidential",
     clientIdEnv: "VERCEL_OAUTH_CLIENT_ID",
     clientSecretEnv: "VERCEL_OAUTH_CLIENT_SECRET",
   },
-  storage: { version: 1, secrets: ["VERCEL_ACCESS_TOKEN"], variables: [] },
+  storage: {
+    version: 2,
+    secrets: ["VERCEL_ACCESS_TOKEN"],
+    variables: ["VERCEL_INSTALLATION_ID"],
+  },
   grant: {
     kind: "auth-code",
     callbackOrigin: "web",
     scopes: [],
-    outputs: { accessToken: "$secrets.VERCEL_ACCESS_TOKEN" },
-  },
-  access: {
-    kind: "static",
-    envBindings: { VERCEL_TOKEN: "$secrets.VERCEL_ACCESS_TOKEN" },
-  },
-  revoke: { kind: "none" },
-} as const satisfies ConnectorAuthMethodRuntimeConfig;
-const installationMethod = {
-  ...legacyMethod,
-  storage: {
-    ...legacyMethod.storage,
-    version: 2,
-    variables: ["VERCEL_INSTALLATION_ID"],
-  },
-  grant: {
-    ...legacyMethod.grant,
     outputs: {
-      ...legacyMethod.grant.outputs,
+      accessToken: "$secrets.VERCEL_ACCESS_TOKEN",
       installationId: "$vars.VERCEL_INSTALLATION_ID",
     },
   },
   access: {
-    ...legacyMethod.access,
     kind: "refresh-token",
+    envBindings: { VERCEL_TOKEN: "$secrets.VERCEL_ACCESS_TOKEN" },
     inputs: { installationId: "$vars.VERCEL_INSTALLATION_ID" },
     outputs: { accessToken: "$secrets.VERCEL_ACCESS_TOKEN" },
     refreshableSecrets: ["VERCEL_ACCESS_TOKEN"],
   },
+  revoke: { kind: "none" },
 } as const satisfies ConnectorAuthMethodRuntimeConfig;
 const installationSelection = {
   connectorSlug: "vercel",
@@ -112,10 +95,7 @@ function renew() {
 }
 
 describe("Vercel OAuth provider", () => {
-  it.each([
-    { name: "legacy", method: legacyMethod },
-    { name: "installation", method: installationMethod },
-  ])("accepts the $name catalog with a single OAuth method", ({ method }) => {
+  it("accepts the catalog with a single OAuth method", () => {
     expect(
       evaluateConnectorCatalogCompatibility({
         artifact: {
@@ -124,7 +104,7 @@ describe("Vercel OAuth provider", () => {
               slug: "vercel",
               authMethods: [
                 connectorCatalogAuthMethodSchema.parse({
-                  ...method,
+                  ...installationMethod,
                   id: "oauth",
                   label: "OAuth",
                   description: null,
@@ -198,6 +178,21 @@ describe("Vercel OAuth provider", () => {
     });
   });
 
+  it("rejects an access token issued for a different installation", async () => {
+    server.use(
+      http.post(tokenUrl, () => {
+        return HttpResponse.json({
+          ...shortToken,
+          installation_id: "icfg_other",
+        });
+      }),
+    );
+
+    await expect(renew()).rejects.toThrow(
+      "Invalid Vercel installation token response",
+    );
+  });
+
   it("requires an installation ID before accepting a new authorization", async () => {
     server.use(
       http.get(userUrl, () => {
@@ -211,118 +206,5 @@ describe("Vercel OAuth provider", () => {
     await expect(exchange(installationSelection)).rejects.toThrow(
       "No installation ID in Vercel authorization response",
     );
-  });
-
-  it("still exchanges and serves legacy catalog authorizations", async () => {
-    server.use(
-      http.post(tokenUrl, async ({ request }) => {
-        const form = new URLSearchParams(await request.text());
-        expect(form.get("code")).toBe("test-authorization-code");
-        return HttpResponse.json({ access_token: "test-legacy-token" });
-      }),
-      http.get(userUrl, ({ request }) => {
-        expect(request.headers.get("authorization")).toBe(
-          "Bearer test-legacy-token",
-        );
-        return HttpResponse.json({ user: account });
-      }),
-    );
-
-    await expect(
-      exchange({
-        connectorSlug: "vercel",
-        authMethodId: "oauth",
-        method: legacyMethod,
-      }),
-    ).resolves.toEqual({
-      outputs: { accessToken: "test-legacy-token" },
-      scopes: [],
-      userInfo: account,
-    });
-  });
-});
-
-describe("Vercel legacy installation resolution", () => {
-  const resolveUrl =
-    "https://api.vercel.com/v1/integrations/configuration/resolve";
-  const probeArgs = { ...authClient, legacyAccessToken: "test-legacy-token" };
-
-  it.each([
-    { status: 200, code: undefined, reconnect: false },
-    { status: 401, code: undefined, reconnect: true },
-    { status: 403, code: "invalid_token", reconnect: true },
-    { status: 403, code: "forbidden", reconnect: false },
-    { status: 429, code: "rate_limited", reconnect: false },
-  ])("classifies legacy identity response $status $code", async (scenario) => {
-    server.use(
-      http.get(userUrl, ({ request }) => {
-        expect(request.headers.get("authorization")).toBe(
-          "Bearer test-legacy-token",
-        );
-        return HttpResponse.json(
-          { error: { code: scenario.code } },
-          { status: scenario.status },
-        );
-      }),
-    );
-    await expect(
-      vercelLegacyTokenNeedsReconnect(
-        probeArgs.legacyAccessToken,
-        new AbortController().signal,
-      ),
-    ).resolves.toBe(scenario.reconnect);
-  });
-
-  it("resolves the legacy bearer and verifies the replacement in its team", async () => {
-    server.use(
-      http.post(resolveUrl, async ({ request }) => {
-        expect(request.headers.get("authorization")).toBe(
-          "Bearer test-legacy-token",
-        );
-        expect(await request.json()).toEqual({
-          client_id: authClient.clientId,
-          client_secret: authClient.clientSecret,
-        });
-        return HttpResponse.json({ installationId });
-      }),
-      http.post(tokenUrl, async ({ request }) => {
-        const form = new URLSearchParams(await request.text());
-        expect(form.get("installation_id")).toBe(installationId);
-        expect(form.get("grant_type")).toBe("client_credentials");
-        return HttpResponse.json({ ...shortToken, team_id: "team_test" });
-      }),
-      http.get("https://api.vercel.com/v10/projects", ({ request }) => {
-        expect(request.headers.get("authorization")).toBe(
-          "Bearer test-installation-token",
-        );
-        expect(new URL(request.url).searchParams.get("teamId")).toBe(
-          "team_test",
-        );
-        return HttpResponse.json({ projects: [] });
-      }),
-    );
-    await expect(
-      verifyVercelLegacyInstallation(probeArgs, new AbortController().signal),
-    ).resolves.toMatchObject({
-      installationId,
-      accessToken: shortToken.access_token,
-    });
-  });
-
-  it("rejects a token issued for a different installation", async () => {
-    server.use(
-      http.post(resolveUrl, () => {
-        return HttpResponse.json({ installationId });
-      }),
-      http.post(tokenUrl, () => {
-        return HttpResponse.json({
-          ...shortToken,
-          installation_id: "icfg_other",
-        });
-      }),
-    );
-    await expect(
-      verifyVercelLegacyInstallation(probeArgs, new AbortController().signal),
-    ).rejects.toThrow("Invalid Vercel installation token response");
   });
 });

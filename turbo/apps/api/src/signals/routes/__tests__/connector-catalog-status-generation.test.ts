@@ -2,10 +2,7 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { createHash, randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
-import {
-  cronConnectorCatalogContract,
-  cronVercelInstallationBackfillContract,
-} from "@okouai/api-contracts/contracts/cron";
+import { cronConnectorCatalogContract } from "@okouai/api-contracts/contracts/cron";
 import { http, HttpResponse } from "msw";
 import {
   CONNECTOR_CATALOG_ACTIVE_KEY,
@@ -20,7 +17,6 @@ import { API_TEST_CONNECTOR_CATALOG_ARTIFACT } from "../../../test-fixtures/conn
 import baselineSkillBundle from "../../../test-fixtures/connector-skill-bundle.json";
 import { builtinConnectorsRoutes } from "../connectors";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
-import { cronVercelInstallationBackfillRoutes } from "../cron-vercel-installation-backfill";
 import { createBddApi } from "./helpers/api-bdd";
 import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createRouteMocks } from "./helpers/route-test";
@@ -106,21 +102,11 @@ function serve(artifact: ConnectorCatalogArtifact) {
 }
 
 describe("single-connector current catalog status", () => {
-  it("retries rate-limited Vercel backfills and preserves the account when reconnecting after a denial", async () => {
+  it("preserves the Vercel account when reconnecting", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
     mockOptionalEnv("VERCEL_OAUTH_CLIENT_ID", "vercel-client");
     mockOptionalEnv("VERCEL_OAUTH_CLIENT_SECRET", "vercel-secret");
-    const app = await setupApp({
-      context,
-      routes: [
-        ...cronConnectorCatalogRoutes,
-        ...cronVercelInstallationBackfillRoutes,
-      ],
-      isolatePg: true,
-    });
-    const cron = { authorization: "Bearer test-cron-secret" };
     const owner = bdd.user();
-    let resolverStatus = 429;
     server.use(
       http.post(
         "https://api.vercel.com/v2/oauth/access_token",
@@ -144,19 +130,6 @@ describe("single-connector current catalog status", () => {
       http.get("https://api.vercel.com/v2/user", () => {
         return HttpResponse.json({ user: { id: "test-vercel-owner" } });
       }),
-      http.post(
-        "https://api.vercel.com/v1/integrations/configuration/resolve",
-        () => {
-          return HttpResponse.json(
-            {
-              error: {
-                code: resolverStatus === 429 ? "rate_limited" : "forbidden",
-              },
-            },
-            { status: resolverStatus },
-          );
-        },
-      ),
     );
     const start = await connectors.startOauth(owner, "vercel", "oauth");
     const state = new URL(start.authorizationUrl).searchParams.get("state");
@@ -172,49 +145,6 @@ describe("single-connector current catalog status", () => {
     await expect(
       connectors.readBuiltinConnectorAccount(owner, "vercel", id),
     ).resolves.toMatchObject({ connectionStatus: "connected" });
-
-    const artifact = catalog(`2099-03-04.${randomUUID()}`, "Vercel cutover");
-    const method = artifact.connectors.find(({ slug }) => {
-      return slug === "vercel";
-    })?.authMethods[0];
-    if (method?.grant.kind !== "auth-code") {
-      throw new Error("Expected Vercel auth-code grant");
-    }
-    method.storage.version = 2;
-    method.storage.variables.push("VERCEL_INSTALLATION_ID");
-    method.grant.outputs.installationId = "$vars.VERCEL_INSTALLATION_ID";
-    method.access = {
-      kind: "refresh-token",
-      envBindings: { VERCEL_TOKEN: "$secrets.VERCEL_ACCESS_TOKEN" },
-      inputs: { installationId: "$vars.VERCEL_INSTALLATION_ID" },
-      outputs: { accessToken: "$secrets.VERCEL_ACCESS_TOKEN" },
-      refreshableSecrets: ["VERCEL_ACCESS_TOKEN"],
-    };
-    serve(artifact);
-    await accept(
-      app(cronConnectorCatalogContract).sync({ headers: cron }),
-      [200],
-    );
-
-    const backfill = app(cronVercelInstallationBackfillContract).backfill;
-    const limited = await accept(backfill({ headers: cron, query: {} }), [200]);
-    expect(limited.body).toMatchObject({ migrated: 0, retryable: 1 });
-    await expect(
-      connectors.readBuiltinConnectorAccount(owner, "vercel", id),
-    ).resolves.toMatchObject({ connectionStatus: "connected" });
-
-    resolverStatus = 403;
-    const first = await accept(backfill({ headers: cron, query: {} }), [200]);
-    expect(first.body).toMatchObject({ migrated: 0, unresolved: 1 });
-    await expect(
-      connectors.readBuiltinConnectorAccount(owner, "vercel", id),
-    ).resolves.toMatchObject({
-      id,
-      connectionStatus: "reconnect-required",
-      reconnectReason: null,
-    });
-    const next = await accept(backfill({ headers: cron, query: {} }), [200]);
-    expect(next.body).toMatchObject({ migrated: 0, unresolved: 0 });
 
     const reconnect = await connectors.startOauth(owner, "vercel", "oauth", {
       intent: "reconnect",
