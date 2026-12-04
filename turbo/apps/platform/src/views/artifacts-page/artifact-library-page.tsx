@@ -902,8 +902,8 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
         <div className="@container mx-auto flex w-full max-w-[900px] flex-col gap-3">
           <div className="flex flex-col items-start gap-3 @3xl:flex-row @3xl:items-center">
             <div className="flex min-w-0 max-w-full items-center gap-2">
-              <ArtifactLibraryCollectionToggle />
               <ArtifactLibraryProjectFilter />
+              <ArtifactLibraryCollectionToggle />
             </div>
             {/* The workflow list's toolbar: search first, controls at the
                 end. */}
