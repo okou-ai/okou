@@ -74,6 +74,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -82,6 +83,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
@@ -90,6 +92,7 @@ class ConnectorSheetLayoutTest {
 
     @Test
     @Config(qualifiers = "es-rES-w320dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun largeTextConnectorScopesKeepFullLabelsAndKeyboardSelection() {
         val originalScale = RuntimeEnvironment.getFontScale()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -99,19 +102,30 @@ class ConnectorSheetLayoutTest {
             compose.activityRule.scenario.recreate()
             ConnectorApiFixture().use { fixture ->
                 withConnectors(fixture) {
-                    for (label in listOf("Descubrir", "Conectados")) {
+                    fun assertFullLabelVisible(label: String) {
                         val text = compose.onNodeWithText(label, useUnmergedTree = true)
                         val layouts = mutableListOf<TextLayoutResult>()
                         text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
                             it(layouts)
                         }
-                        assertEquals(1, layouts.single().lineCount)
+                        val layout = layouts.single()
+                        assertEquals(1, layout.lineCount)
+                        assertFalse("$label overflows its chip", layout.hasVisualOverflow)
+                        assertEquals(
+                            "$label is clipped by the scrollable filter strip",
+                            layout.size.width.toFloat(),
+                            text.fetchSemanticsNode().boundsInRoot.width,
+                            1f,
+                        )
                     }
+
                     val discover = compose.onNodeWithText("Descubrir").assertIsSelected()
                     val connected = compose.onNodeWithText("Conectados")
                     discover.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                    assertFullLabelVisible("Descubrir")
                     discover.performKeyInput { pressKey(Key.DirectionRight) }
                     connected.assertIsSelected().assertIsFocused().assertIsDisplayed()
+                    assertFullLabelVisible("Conectados")
                 }
             }
         } finally {
