@@ -50,7 +50,10 @@ import type { ArtifactDescriptor } from "../../signals/chat-page/artifact-card-s
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import type { HostedSiteCard } from "../../signals/hosted-site-card.ts";
 import type { ImageLoadSignals } from "../../signals/image-load.ts";
-import type { AttachmentPreviewSignals } from "../../signals/attachment-resource-url.ts";
+import {
+  attachmentThumbnailUrl,
+  type AttachmentPreviewSignals,
+} from "../../signals/attachment-resource-url.ts";
 import { isSafeMediaUrl } from "../../lib/media-url.ts";
 import { resolveArtifactImageTransformOrigin } from "../../lib/platform-host.ts";
 import {
@@ -133,6 +136,11 @@ interface MediaImageProps {
   resolutionFailed?: boolean;
 }
 
+// 2x Retina target for the w-[200px] aspect-[10/9] inline Markdown thumbnail.
+const MARKDOWN_IMAGE_THUMBNAIL_SIZE = { width: 400, height: 360 } as const;
+// 2x Retina target for the w-[min(100%,400px)] aspect-[16/10] video poster.
+const MARKDOWN_VIDEO_POSTER_SIZE = { width: 800, height: 500 } as const;
+
 function MediaImage({
   src,
   url,
@@ -150,7 +158,7 @@ function MediaImage({
       ? undefined
       : r2ImageTransformUrl(
           src,
-          { width: 800, height: 720 },
+          MARKDOWN_IMAGE_THUMBNAIL_SIZE,
           resolveArtifactImageTransformOrigin(),
         );
   const markLoaded = useSet(load.loaded$);
@@ -447,7 +455,10 @@ function ResolvedMediaVideo({
 }: {
   readonly preview: AttachmentPreviewSignals;
 } & ComponentPropsWithoutRef<"video">) {
-  const poster = useLastResolved(preview.thumbnailUrl$);
+  const posterSource = useLastResolved(preview.thumbnailSource$);
+  const poster = posterSource
+    ? attachmentThumbnailUrl(posterSource, MARKDOWN_VIDEO_POSTER_SIZE)
+    : undefined;
   return <video {...props} poster={poster} />;
 }
 
@@ -474,7 +485,7 @@ function MediaVideoRenderer({ poster, ...props }: MarkdownVideoProps) {
             poster
               ? r2ImageTransformUrl(
                   poster,
-                  { width: 800, height: 720 },
+                  MARKDOWN_VIDEO_POSTER_SIZE,
                   resolveArtifactImageTransformOrigin(),
                 )
               : undefined

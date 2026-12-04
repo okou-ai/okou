@@ -6489,7 +6489,7 @@ function MessageAttachment({
         }}
         placeholderClassName="h-full w-full"
         resourceUrl$={a.signals.linkUrl$}
-        thumbnailUrl$={a.signals.thumbnailUrl$}
+        thumbnailSource$={a.signals.thumbnailSource$}
         url={a.url}
       />
     );

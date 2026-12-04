@@ -163,7 +163,7 @@ test("chat-attachment-message-previews-013 a Lark binary JPEG opens its signed o
   });
   const img = (await screen.findByAltText(file.filename)) as HTMLImageElement;
   await waitFor(() => {
-    return expect(img.src).toContain("/cdn-cgi/image/");
+    return expect(img.src).toContain("/cdn-cgi/image/width=160,height=144,");
   });
   expect(img.src).toContain(file.url);
   fireEvent.load(img);

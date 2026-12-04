@@ -79,7 +79,7 @@ test("artifact-link-hover-card-001 hovering an image link opens an upward card w
   );
   await waitFor(() => {
     const src = thumbnail.querySelector("img")?.getAttribute("src");
-    expect(src).toContain("/cdn-cgi/image/");
+    expect(src).toContain("/cdn-cgi/image/width=640,height=400,");
     expect(src).toContain(new URL(image.url).pathname);
   });
 

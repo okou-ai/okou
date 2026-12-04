@@ -78,7 +78,7 @@ test("shared-thread-attachments-002 shows the loaded inline thumbnail with the f
     content: `![Cross section](${url})`,
   });
   const picture = await screen.findByAltText("Cross section");
-  expectThumbnail(picture, url, 800, 720);
+  expectThumbnail(picture, url, 400, 360);
   fireEvent.load(picture);
   await waitFor(() => {
     return expect(
