@@ -366,23 +366,18 @@ impl AntigravityAcpClient {
         if self.state == ClientState::Closed {
             return Ok(());
         }
-        let mut eof_grace = SHUTDOWN_EOF_GRACE;
         if self.state == ClientState::Running
             && self.stdio.is_open()
             && self.in_flight_requests.is_empty()
             && let Some(id) = session_id
         {
-            // A settled session left open at EOF can send requests on the next
-            // startup. If the close is acknowledged, share the shutdown budget.
-            // Otherwise give agy its full checkpoint grace after stdin EOF.
+            // Close a settled session before EOF so agy does not revive it on a
+            // later startup, then keep the full EOF grace for SQLite checkpointing.
             self.state = ClientState::ShuttingDown;
-            let deadline = tokio::time::Instant::now() + SHUTDOWN_EOF_GRACE;
-            if let Ok(Ok(())) = tokio::time::timeout_at(deadline, self.close_session(id)).await {
-                eof_grace = deadline.saturating_duration_since(tokio::time::Instant::now());
-            }
+            let _ = tokio::time::timeout(SHUTDOWN_EOF_GRACE, self.close_session(id)).await;
         }
         if self.stdio.close() && self.child.is_owned() {
-            let _ = self.child.wait_with_timeout(eof_grace).await?;
+            let _ = self.child.wait_with_timeout(SHUTDOWN_EOF_GRACE).await?;
         }
         self.finish_close().await
     }
