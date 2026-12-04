@@ -18,6 +18,7 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
     expect(FeatureSwitchKey.CodexExecution).toBe("_codexExecution");
+    expect(FeatureSwitchKey.FreeImageQuota).toBe("freeImageQuota");
   });
 });
 
@@ -106,6 +107,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ArtifactLibrary,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.FollowupPlaceholder,
+    FeatureSwitchKey.FreeImageQuota,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
