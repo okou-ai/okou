@@ -1118,7 +1118,9 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     );
 
     for (let requestIndex = 0; requestIndex < 2; requestIndex += 1) {
-      const listed = await support.listPersonalModelProviders(member, [200]);
+      const listed = await support.listPersonalModelProviders(member, [200], {
+        refresh: true,
+      });
       if (!("modelProviders" in listed.body)) {
         throw new Error("Expected personal model provider list response");
       }

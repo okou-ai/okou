@@ -99,10 +99,12 @@ export function createAuthDeviceSupportApi(context: TestContext) {
     async listPersonalModelProviders(
       actor: ApiTestUser | null,
       statuses: readonly (200 | 401 | 404 | 500)[],
+      options?: { readonly refresh?: boolean },
     ) {
       return await accept(
         authDeviceSupportApp(context)(personalModelProvidersMainContract).list({
           headers: authenticate(context, actor),
+          ...(options?.refresh ? { query: { refresh: "true" } } : {}),
         }),
         statuses,
       );
