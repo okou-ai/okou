@@ -8,6 +8,7 @@ import { subscribeTailscaleChanged$ } from "./tailscale.ts";
 import { setupRunModelRealtime$ } from "./external/run-model-realtime.ts";
 import { setupUserPreferenceRealtime$ } from "./external/user-model-preference.ts";
 import { setupBillingRealtime$ } from "./okou-page/billing.ts";
+import { subscribeAgentPhoneChanged$ } from "./okou-page/agentphone.ts";
 import { subscribeCustomTemplatesChanged$ } from "./okou-page/custom-template-library.ts";
 import { subscribeForYouSources$ } from "./okou-page/for-you-sources.ts";
 import { setupGetStartedRewards$ } from "./okou-page/get-started.ts";
@@ -31,6 +32,7 @@ const runAppRealtimeDaemons$ = command(
       return;
     }
     set(setupGetStartedRewards$, signal);
+    set(subscribeAgentPhoneChanged$, signal);
     set(subscribePermissionUpdate$, signal);
     set(setupBillingRealtime$, signal);
     set(setupUserPreferenceRealtime$, signal);
