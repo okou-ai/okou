@@ -5122,32 +5122,7 @@
     "searchCredentials": "자격 증명 검색"
   },
   "remoteAccessGuide": {
-    "accessHelp": "접근 설정은 기기의 모든 연결에 적용됩니다. 계속 허용하려면 ‘{{always}}’을(를) 선택하세요. ‘{{off}}’ 상태에서는 채팅에서 한 시간 동안 접근을 허용할 수 있습니다.",
-    "addDevice": "기기 추가하기",
-    "addDeviceHelp": "‘{{devices}}’에서 ‘{{add}}’을(를) 선택하고 채팅에서 알아보기 쉬운 이름을 지정하세요.",
-    "askInChat": "채팅에서 Okou에게 요청하기",
-    "bannerTitle": "원격 액세스 사용 방법",
-    "chatHelp": "기기 접근 권한을 설정한 뒤 요청에 기기 이름을 포함하세요. Okou가 접근 권한을 요청하면 ‘{{allow}}’을(를) 선택하세요.",
-    "chooseConnection": "연결 방법 선택하기",
-    "connectionHelp": "기기를 열고 ‘{{add}}’을(를) 선택하세요. 명령을 실행하려면 SSH를, 화면을 제어하려면 VNC를 사용하세요.",
-    "connectionTypes": "연결 유형",
-    "credentialHelp": "설정 양식에 SSH 또는 VNC 로그인 정보를 입력하세요. 호환되는 연결을 추가할 때 다시 사용할 수 있습니다. 저장한 정보를 수정하면 해당 정보를 사용하는 모든 연결에 적용됩니다.",
-    "deviceAccess": "기기 접근 권한",
-    "done": "완료",
-    "draftSaveFailed": "초안이 열렸지만 저장하지 못했어요.",
-    "example": "{{device}}의 디스크 여유 공간을 확인해 줘.",
-    "exampleDevice": "내 컴퓨터",
-    "exampleLabel": "이렇게 물어보세요",
-    "intro": "무엇을 연결하려는지 Okou에게 알려 주세요. 기기와 연결은 물론 필요한 사설 네트워크와 자격 증명 설정도 도와드려요.",
-    "networkHelp": "Tailscale 또는 Cloudflare Access를 통해 연결하려면 ‘{{networks}}’에서 ‘{{add}}’을(를) 선택한 뒤 연결 설정에서 저장한 네트워크를 선택하세요. 직접 접근할 수 있는 호스트는 ‘{{direct}}’을(를) 선택하세요.",
-    "openChatFailed": "새 채팅을 열 수 없어요. 다시 시도해 주세요.",
-    "openInNewChat": "새 채팅에서 열기",
-    "quickStart": "빠른 시작",
-    "reference": "참고 자료",
-    "seeConnections": "모든 연결 유형 보기",
-    "setupPrompt": "사설 네트워크에 있는 회사 컴퓨터에 SSH로 연결할 수 있게 도와줘.",
-    "setupPromptLabel": "설정 도움 요청하기",
-    "title": "원격 액세스 가이드"
+    "bannerTitle": "원격 액세스 사용 방법"
   },
   "remoteComputerSetup": {
     "addNetwork": "Tailscale 설정",

@@ -5219,32 +5219,7 @@
     "searchCredentials": "Rechercher des identifiants"
   },
   "remoteAccessGuide": {
-    "accessHelp": "Ce réglage s’applique à toutes les connexions de l’appareil. Choisissez « {{always}} » pour autoriser l’accès en continu. Avec « {{off}} », vous pouvez approuver une demande d’une heure dans le chat.",
-    "addDevice": "Ajoutez votre appareil",
-    "addDeviceHelp": "Dans « {{devices}} », choisissez « {{add}} » et donnez à votre appareil un nom facile à reconnaître dans le chat.",
-    "askInChat": "Demandez à Okou dans le chat",
-    "bannerTitle": "Comment utiliser l’accès à distance",
-    "chatHelp": "Réglez l’accès à l’appareil et indiquez son nom dans votre demande. Si Okou demande une autorisation, choisissez « {{allow}} ».",
-    "chooseConnection": "Choisissez une connexion",
-    "connectionHelp": "Ouvrez l’appareil et choisissez « {{add}} ». Utilisez SSH pour exécuter des commandes ou VNC pour contrôler l’écran.",
-    "connectionTypes": "Types de connexion",
-    "credentialHelp": "Saisissez vos identifiants SSH ou VNC dans le formulaire de configuration. Vous pouvez les réutiliser lors de l’ajout d’une connexion compatible. Toute modification s’applique à toutes les connexions qui les utilisent.",
-    "deviceAccess": "Accès à l’appareil",
-    "done": "Terminé",
-    "draftSaveFailed": "Votre brouillon est ouvert, mais il n’a pas pu être enregistré.",
-    "example": "Vérifie l’espace disque disponible sur {{device}}.",
-    "exampleDevice": "mon ordinateur",
-    "exampleLabel": "Exemple de demande",
-    "intro": "Dites à Okou ce que vous voulez connecter. Il peut vous aider à configurer votre appareil, ses connexions et, si nécessaire, le réseau privé et les identifiants.",
-    "networkHelp": "Pour un appareil derrière Tailscale ou Cloudflare Access, choisissez « {{add}} » dans « {{networks}} », puis sélectionnez le réseau enregistré dans les réglages de connexion. Pour un hôte accessible directement, choisissez « {{direct}} ».",
-    "openChatFailed": "Impossible d’ouvrir un nouveau chat. Réessayez.",
-    "openInNewChat": "Ouvrir dans un nouveau chat",
-    "quickStart": "Premiers pas",
-    "reference": "Référence",
-    "seeConnections": "Voir tous les types de connexion",
-    "setupPrompt": "Aide-moi à connecter mon ordinateur de travail en SSH. Il se trouve sur un réseau privé.",
-    "setupPromptLabel": "Demander de l’aide à la configuration",
-    "title": "Guide de l’accès à distance"
+    "bannerTitle": "Comment utiliser l’accès à distance"
   },
   "remoteComputerSetup": {
     "addNetwork": "Configurer Tailscale",
