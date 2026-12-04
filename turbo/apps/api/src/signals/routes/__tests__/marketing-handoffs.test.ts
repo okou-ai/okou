@@ -253,11 +253,13 @@ describe("Marketing content handoff", () => {
     expect((await resolve()).status).toBe(404);
   });
 
-  it("keeps ordinary production sessions on the old handoff and requires a browser session for prefill", async () => {
-    const { client } = receivePrefill();
+  it("lets signed-in production members resolve private prefills and existing handoffs", async () => {
+    const { client, document } = receivePrefill();
     const args = { headers: auth, body: { id: taskId } };
     mockEnv("ENV", "production");
-    expect((await client.resolve(args)).status).toBe(404);
+    const restored = await accept(client.resolve(args), [200]);
+    expect(restored.body.prompt).toBe(document.prompt);
+    expect(restored.body.files).toStrictEqual(document.files);
     for (const site of ["https://www.okou.ai", "https://www.vm0.ai"]) {
       const legacy = await api().create({
         body: manifest(),
@@ -266,7 +268,6 @@ describe("Marketing content handoff", () => {
       });
       expect(legacy.status).toBe(200);
     }
-    mockEnv("ENV", "preview");
     expect(
       (await client.resolve({ body: { id: taskId }, headers: {} })).status,
     ).toBe(401);

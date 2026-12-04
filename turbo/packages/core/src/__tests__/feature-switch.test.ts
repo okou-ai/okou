@@ -123,6 +123,17 @@ describe("isFeatureEnabled", () => {
     }
   });
 
+  it("enables Marketing prefill by default before and after workspace selection", () => {
+    const key = FeatureSwitchKey.MarketingPrefill;
+    for (const identity of [
+      { userId: "new-user" },
+      { userId: "existing-user", orgId: "external-org" },
+    ]) {
+      expect(isFeatureEnabled(key, identity)).toBe(true);
+      expect(getAllFeatureStates(identity)[key]).toBe(true);
+    }
+  });
+
   it("enables three-point timing for everyone and honors personal overrides", () => {
     const key = FeatureSwitchKey.ArtifactThreePointTiming;
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
