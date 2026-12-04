@@ -1,7 +1,7 @@
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import { Collapsible } from "@base-ui/react/collapsible";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
-import { useLastResolved, useGet, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   LayoutGrid,
@@ -31,7 +31,6 @@ import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { Link } from "../router/link.tsx";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
-import { slackOrgScopeMismatch$ } from "../../signals/okou-page/slack.ts";
 import { AccountDropdown } from "./sidebar-account.tsx";
 import {
   ChatThreadDialogs,
@@ -189,7 +188,6 @@ function LabeledRailLink({
   icon: Icon,
   iconImg,
   isActive,
-  showBadge,
   onNavigate,
 }: {
   id: SidebarNavId;
@@ -198,7 +196,6 @@ function LabeledRailLink({
   icon: NavIcon;
   iconImg?: string | undefined;
   isActive: boolean;
-  showBadge?: boolean;
   onNavigate?: () => void;
 }) {
   const { t } = useTranslation();
@@ -251,9 +248,6 @@ function LabeledRailLink({
           </span>
         ) : (
           <Icon size={19} className="shrink-0 opacity-70" />
-        )}
-        {showBadge && (
-          <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-red-500" />
         )}
       </span>
       <span
@@ -322,7 +316,6 @@ function LabeledChatRailLink() {
       isActive={
         activeId === "home" || activeId === "chat" || activeId === "project"
       }
-      showBadge={false}
       onNavigate={showInbox}
     />
   );
@@ -340,7 +333,6 @@ function LabeledManageRailLinks() {
         label={item.label}
         icon={item.icon}
         isActive={activeId !== null && item.activeKeys.includes(activeId)}
-        showBadge={false}
       />
     );
   });
@@ -349,7 +341,6 @@ function LabeledManageRailLinks() {
 function LabeledFooterRailLinks() {
   const activeId = useGet(activeRoute$);
   const footerNav = useFooterNavItems();
-  const slackScopeMismatch = useLastResolved(slackOrgScopeMismatch$) ?? false;
   return footerNav.map((item) => {
     return (
       <LabeledRailLink
@@ -360,7 +351,6 @@ function LabeledFooterRailLinks() {
         icon={item.icon}
         iconImg={item.iconImg}
         isActive={activeId !== null && item.activeKeys.includes(activeId)}
-        showBadge={slackScopeMismatch}
       />
     );
   });
@@ -368,7 +358,7 @@ function LabeledFooterRailLinks() {
 
 function LabeledNavRail() {
   // Each link group owns its navigation inputs. Workspace/account menus keep
-  // their element identity when only a destination, label or badge changes.
+  // their element identity when only a destination or label changes.
   return (
     <LabeledNavRailFrame
       workspaceSwitcher={<OrgSwitcherCompact />}

@@ -138,16 +138,25 @@ function confirmedFields(
   };
 }
 
-export const updateUserPreference$ = command(
+export const updateUserPreferenceWithOptions$ = command(
   async (
     { get, set },
     update: UpdateUserPreferencesRequest,
+    options: { assertCurrent?: () => void; showErrorToast?: boolean },
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
     const createClient = get(apiClient$);
     const initialRead = get(initialUserPreferences$);
-    const client = createClient(userPreferencesContract);
+    const assertCurrent = options.assertCurrent;
+    const client = createClient(userPreferencesContract, {
+      getTokenGuard:
+        assertCurrent &&
+        (() => {
+          assertCurrent();
+          return assertCurrent;
+        }),
+    });
     const fields = Object.entries(update).flatMap(([key, value]) => {
       return value === undefined ? [] : [key];
     });
@@ -174,8 +183,11 @@ export const updateUserPreference$ = command(
           fetchOptions: { signal },
         }),
         [200],
+        signal,
+        { showErrorToast: options.showErrorToast },
       );
       signal.throwIfAborted();
+      assertCurrent?.();
       const confirmed = confirmedFields(update, saved.body);
       if (
         get(apiClient$) === createClient &&
@@ -222,5 +234,11 @@ export const updateUserPreference$ = command(
         }
       }
     });
+  },
+);
+
+export const updateUserPreference$ = command(
+  ({ set }, update: UpdateUserPreferencesRequest, signal: AbortSignal) => {
+    return set(updateUserPreferenceWithOptions$, update, {}, signal);
   },
 );

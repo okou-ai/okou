@@ -18,7 +18,7 @@ import { pageSignal$, pageVersion$ } from "../page-signal.ts";
 import { accept } from "../../lib/accept.ts";
 import { onRef, resetSignal, settle } from "../utils.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
-import { setAblyLoop$ } from "../realtime.ts";
+import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { agentPhoneLinkStatus$ } from "./agentphone.ts";
 import { reloadSlackOrg$, slackOrgData$ } from "./slack.ts";
 import { orgPlanCapabilities$ } from "./org-plan-capabilities.ts";
@@ -431,60 +431,22 @@ export const checkInGetStarted$ = command(
   },
 );
 
-const refreshGetStartedFromRealtime$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
-    set(reloadGetStarted$);
-    const data = await get(getStartedStatus$);
-    signal.throwIfAborted();
-    if (!data) {
-      return true;
-    }
-    await set(reloadAccountMenuCreditBalances$, signal);
-    signal.throwIfAborted();
-    return false;
-  },
-);
-
-const refreshGetStartedAfterPayment$ = command(
-  ({ set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    set(reloadGetStarted$);
-    return false;
-  },
-);
-
-const refreshGetStartedFromSlack$ = command(
-  ({ set }, signal: AbortSignal): Promise<boolean> => {
-    signal.throwIfAborted();
-    set(reloadSlackOrg$);
-    return set(refreshGetStartedFromRealtime$, signal);
-  },
-);
-
 /** An authenticated app daemon; reward availability never delays route readiness. */
 export const setupGetStartedRewards$ = command(
   ({ set }, signal: AbortSignal): void => {
     set(
-      setAblyLoop$,
+      setAblyInvalidationLoop$,
       {
         topic: GET_STARTED_REWARDS_CHANGED_EVENT,
-        loopCommand$: refreshGetStartedFromRealtime$,
+        invalidations: [reloadGetStarted$],
       },
       signal,
     );
     set(
-      setAblyLoop$,
+      setAblyInvalidationLoop$,
       {
         topic: "billing:changed",
-        loopCommand$: refreshGetStartedAfterPayment$,
-      },
-      signal,
-    );
-    set(
-      setAblyLoop$,
-      {
-        topic: "slack:changed",
-        loopCommand$: refreshGetStartedFromSlack$,
+        invalidations: [reloadGetStarted$],
       },
       signal,
     );

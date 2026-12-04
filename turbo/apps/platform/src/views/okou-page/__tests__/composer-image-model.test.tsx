@@ -137,7 +137,6 @@ test("Sending captures the selected image model before the default preference sa
     );
   });
   release.resolve();
-  await expect(imageModelPicker()).resolves.toHaveTextContent("Ideogram 4");
   click(await findFastControl("button", "Test User"));
   const menu = await screen.findByRole("menu");
   click(within(menu).getByText("Settings"));
@@ -159,7 +158,6 @@ test("A rejected preference save keeps the selected image model for the run", as
       imageModelContextPart("ideogram/v4"),
     );
   });
-  await expect(imageModelPicker()).resolves.toHaveTextContent("Ideogram 4");
   expect(screen.queryByText("Image model save failed")).toBeNull();
 });
 

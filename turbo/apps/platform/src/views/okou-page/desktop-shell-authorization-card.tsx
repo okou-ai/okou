@@ -103,19 +103,12 @@ function approvalBlocker(
     case null: {
       return null;
     }
-    case "run_active": {
-      return i18n.t(($) => {
-        return $.desktopShellAuthorization.blocked.runActive;
-      });
-    }
-    case "run_unavailable": {
-      return i18n.t(($) => {
-        return $.desktopShellAuthorization.blocked.runUnavailable;
-      });
-    }
+    case "run_active":
+    case "run_unavailable":
     case "chat_busy": {
+      const reason = data.approvalBlockedReason;
       return i18n.t(($) => {
-        return $.desktopShellAuthorization.blocked.chatBusy;
+        return $.hostAuthorization.blocked[reason];
       });
     }
     case "computer_changed": {

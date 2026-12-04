@@ -824,210 +824,7 @@
       "visibility": {
         "changeLabel": "Ubah visibilitas templat"
       },
-      "website": "Website",
-      "workflowCatalog": {
-        "auto-inbox-label": {
-          "description": "Buat alur kerja yang berjalan saat label Gmail dipasang dan menangani email berlabel itu.",
-          "shortDescription": "Jalankan alur kerja saat Anda memasang label Gmail.",
-          "title": "Label inbox otomatis"
-        },
-        "auto-merge-github-prs": {
-          "description": "Tinjau PR berlabel siap-merge, tunggu CI, lalu merge dan kirim ke Slack.",
-          "shortDescription": "Merge PR yang siap begitu CI lolos.",
-          "title": "Auto-merge PR GitHub"
-        },
-        "catch-calendar-conflicts": {
-          "description": "Pindai kalender Anda untuk jadwal ganda dan beri tahu lebih awal.",
-          "shortDescription": "Temukan jadwal ganda di kalender lebih awal.",
-          "title": "Deteksi konflik Google Calendar"
-        },
-        "catch-leads-gmail": {
-          "description": "Temukan sinyal pembelian di email baru dan catat lead yang memenuhi syarat.",
-          "shortDescription": "Kenali sinyal beli dan catat lead yang layak.",
-          "title": "Tangkap lead dari Gmail"
-        },
-        "chase-overdue-asana-tasks": {
-          "description": "Temukan tugas Asana yang terlambat dan ingatkan pemiliknya di Slack.",
-          "shortDescription": "Ingatkan pemilik tugas Asana yang lewat tenggat.",
-          "title": "Tindaklanjuti tugas Asana yang terlambat"
-        },
-        "check-posthog-signup-funnel": {
-          "description": "Pantau alur pendaftaran dan kirim penurunan terbesar ke Slack.",
-          "shortDescription": "Posting titik drop-off terbesar di funnel signup.",
-          "title": "Periksa alur pendaftaran PostHog"
-        },
-        "compare-google-ads-last-month": {
-          "description": "Bandingkan belanja iklan dan ROAS dengan bulan lalu, lalu tandai anomalinya di Slack.",
-          "shortDescription": "Bandingkan belanja iklan dan ROAS dengan bulan lalu.",
-          "title": "Bandingkan Google Ads vs bulan lalu"
-        },
-        "creator-shortlist-to-sheets": {
-          "description": "Nilai kreator yang Anda pertimbangkan dari jangkauan dan engagement, diurutkan dalam satu sheet.",
-          "shortDescription": "Urutkan kreator berdasarkan jangkauan dan engagement.",
-          "title": "Susun daftar pendek kreator di Google Sheets"
-        },
-        "daily-standup-report": {
-          "description": "Kumpulkan sinyal produk dan engineering tiap pagi, buat laporan singkat, lalu posting ke Slack.",
-          "shortDescription": "Posting ringkasan produk dan engineering tiap pagi.",
-          "title": "Laporan standup harian"
-        },
-        "draft-github-release-notes-notion": {
-          "description": "Ubah PR yang digabung sejak rilis terakhir menjadi catatan yang rapi di Notion.",
-          "shortDescription": "Ubah PR yang di-merge jadi catatan rilis di Notion.",
-          "title": "Susun catatan rilis GitHub di Notion"
-        },
-        "draft-newsletter-mailchimp": {
-          "description": "Rangkum update terbaru menjadi draf newsletter di Mailchimp.",
-          "shortDescription": "Rangkum update terbaru jadi satu newsletter.",
-          "title": "Buat draf newsletter di Mailchimp"
-        },
-        "feedback-router": {
-          "description": "Pantau satu kanal Slack dan salurkan feedback produk ke Notion lengkap dengan label dan penanggung jawab.",
-          "shortDescription": "Salurkan feedback produk dari Slack ke Notion.",
-          "title": "Penyalur feedback"
-        },
-        "file-gmail-invoices-drive": {
-          "description": "Simpan email invoice ke Drive dan catat semuanya di Sheet.",
-          "shortDescription": "Simpan email invoice ke Drive dan catat semuanya.",
-          "title": "Simpan invoice Gmail ke Google Drive"
-        },
-        "file-sentry-crashes-github": {
-          "description": "Urutkan error baru di Sentry berdasarkan dampak ke pengguna dan ubah yang terburuk menjadi issue GitHub.",
-          "shortDescription": "Catat error Sentry terparah sebagai isu GitHub.",
-          "title": "Ubah crash Sentry menjadi issue GitHub"
-        },
-        "flagged-gmail-todoist-tasks": {
-          "description": "Ubah email yang Anda tandai menjadi tugas Todoist secara otomatis.",
-          "shortDescription": "Ubah email bertanda jadi tugas Todoist.",
-          "title": "Ubah email Gmail yang ditandai menjadi tugas Todoist"
-        },
-        "github-idea-to-notion-spec": {
-          "description": "Ubah issue GitHub berlabel menjadi spesifikasi produk terstruktur di Notion.",
-          "shortDescription": "Kembangkan isu GitHub jadi spesifikasi di Notion.",
-          "title": "Ubah ide GitHub menjadi spesifikasi Notion"
-        },
-        "github-pr-summarizer": {
-          "description": "Kumpulkan pull request yang sudah di-merge, simpan laporannya di Notion, dan posting ke Slack bila perlu.",
-          "shortDescription": "Kumpulkan pull request yang di-merge jadi laporan.",
-          "title": "Ringkasan PR GitHub"
-        },
-        "gmail-reconnect-reminders": {
-          "description": "Tampilkan kontak penting yang sudah lama belum Anda email.",
-          "shortDescription": "Tampilkan kontak yang lama tak Anda hubungi.",
-          "title": "Dapatkan pengingat untuk menyambung kembali di Gmail"
-        },
-        "highlight-key-emails-gmail": {
-          "description": "Tampilkan beberapa email yang benar-benar butuh perhatian Anda.",
-          "shortDescription": "Angkat email yang butuh perhatian Anda.",
-          "title": "Sorot email penting di Gmail"
-        },
-        "keyword-ranks-to-sheets": {
-          "description": "Periksa peringkat halaman Anda untuk kata kunci yang penting dan catat perubahannya.",
-          "shortDescription": "Catat perubahan peringkat setiap minggu.",
-          "title": "Lacak peringkat kata kunci di Google Sheets"
-        },
-        "morning-brief": {
-          "description": "Ubah update Gmail, Calendar, dan Notion jadi rencana harian singkat di Slack.",
-          "shortDescription": "Ubah email dan rapat jadi rencana harian singkat.",
-          "title": "Ringkasan pagi"
-        },
-        "new-gmail-contacts-hubspot": {
-          "description": "Tambahkan dan lengkapi pengirim email yang belum dikenal sebagai kontak HubSpot.",
-          "shortDescription": "Tambahkan pengirim email tak dikenal ke HubSpot.",
-          "title": "Tambahkan kontak Gmail baru ke HubSpot"
-        },
-        "personal-weekly-digest": {
-          "description": "Rangkum aktivitas GitHub, Gmail, dan Calendar jadi satu update mingguan di Slack.",
-          "shortDescription": "Rangkum pekan Anda dari GitHub dan Gmail.",
-          "title": "Ringkasan mingguan pribadi"
-        },
-        "post-release-notes-slack": {
-          "description": "Susun changelog dari pekerjaan yang baru dirilis dan posting ke Slack.",
-          "shortDescription": "Susun changelog lalu posting ke Slack.",
-          "title": "Posting catatan rilis ke Slack"
-        },
-        "prep-google-calendar-meetings": {
-          "description": "Teliti peserta eksternal dan kirim brief persiapan sebelum meeting.",
-          "shortDescription": "Kirim ringkasan persiapan sebelum rapat eksternal.",
-          "title": "Siapkan meeting Google Calendar"
-        },
-        "research-calendar-meetings": {
-          "description": "Teliti orang yang akan Anda temui sebelum setiap event kalender.",
-          "shortDescription": "Teliti orang yang akan Anda temui sebelum acara.",
-          "title": "Teliti meeting kalender Anda"
-        },
-        "send-bugs-github-slack": {
-          "description": "Arsipkan laporan bertanda bug sebagai issue GitHub dan beri tahu tim di Slack.",
-          "shortDescription": "Catat laporan bug sebagai isu GitHub.",
-          "title": "Kirim bug ke GitHub dan Slack"
-        },
-        "sentry-issue-digest": {
-          "description": "Kirim ringkasan harian isu Sentry yang kritis dan berat ke Slack.",
-          "shortDescription": "Kirim ringkasan harian isu Sentry yang kritis.",
-          "title": "Ringkasan isu Sentry"
-        },
-        "social-posts-to-sheets": {
-          "description": "Kumpulkan posting publik dan engagement dari akun yang Anda pantau dalam satu sheet.",
-          "shortDescription": "Kumpulkan posting publik dalam satu sheet.",
-          "title": "Kumpulkan posting media sosial ke Google Sheets"
-        },
-        "sort-gmail-draft-replies": {
-          "description": "Sortir inbox Anda dan buat draf balasan untuk email yang membutuhkannya.",
-          "shortDescription": "Sortir inbox dan susun balasan yang perlu.",
-          "title": "Sortir Gmail dan buat draf balasan"
-        },
-        "summarize-gmail-newsletters": {
-          "description": "Ringkas newsletter di inbox Anda menjadi satu ringkasan singkat.",
-          "shortDescription": "Padatkan newsletter Anda jadi satu ringkasan.",
-          "title": "Ringkas newsletter Gmail"
-        },
-        "support-ticket-router": {
-          "description": "Klasifikasikan email support, buat catatannya di Notion, dan beri tahu Slack untuk tiket kritis.",
-          "shortDescription": "Klasifikasikan email support dan tandai yang kritis.",
-          "title": "Penyalur tiket support"
-        },
-        "sync-asana-projects-notion": {
-          "description": "Gabungkan status proyek Asana ke satu board di Notion.",
-          "shortDescription": "Rangkum status proyek Asana ke Notion.",
-          "title": "Sinkronkan proyek Asana ke Notion"
-        },
-        "sync-linear-roadmap-notion": {
-          "description": "Jaga roadmap Notion tetap sinkron dengan status isu Linear Anda.",
-          "shortDescription": "Jaga roadmap Notion tetap seiring dengan Linear.",
-          "title": "Sinkronkan roadmap Linear ke Notion"
-        },
-        "track-feature-usage-posthog": {
-          "description": "Tampilkan pergeseran mingguan terbesar dalam penggunaan fitur dari PostHog.",
-          "shortDescription": "Tampilkan perubahan penggunaan terbesar minggu ini.",
-          "title": "Lacak penggunaan fitur dengan PostHog"
-        },
-        "vercel-deploy-digest": {
-          "description": "Pantau deploy Vercel, hubungkan dengan commit GitHub, dan beri tahu Slack saat gagal.",
-          "shortDescription": "Beri tahu Slack saat deploy Vercel gagal.",
-          "title": "Ringkasan deploy Vercel"
-        },
-        "web-data-to-sheets": {
-          "description": "Ambil kolom yang sama dari daftar halaman secara berkala dan simpan riwayatnya dalam satu sheet.",
-          "shortDescription": "Ambil kolom dari daftar halaman ke satu sheet.",
-          "title": "Kumpulkan data halaman web ke spreadsheet"
-        },
-        "x-brand-monitor": {
-          "description": "Lacak sebutan brand di X, simpan post yang relevan di Notion, dan beri tahu Slack untuk sebutan penting.",
-          "shortDescription": "Beri tahu Slack saat brand banyak disebut di X.",
-          "title": "Pemantau brand di X"
-        }
-      },
-      "workflowCategories": {
-        "CEO": "CEO",
-        "Data": "Data",
-        "Engineering": "Engineering",
-        "Everyone": "Semua",
-        "Marketing": "Marketing",
-        "Operations": "Operasional",
-        "Product": "Produk",
-        "Sales": "Sales",
-        "Support": "Support"
-      }
+      "website": "Website"
     },
     "title": "Artefak",
     "toasts": {
@@ -1991,14 +1788,11 @@
       "message": "Pesan",
       "modelForThisChat": "Model untuk chat ini",
       "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Slide web",
-        "openSettings": "Buka Pengaturan",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Format presentasi default disimpan.",
-        "saveFailed": "Format default tidak dapat disimpan. Coba lagi.",
-        "saving": "Menyimpan…",
-        "title": "Pilih format presentasi default Anda"
+      "presentationFormat": {
+        "html": "Slide web",
+        "htmlDescription": "Buat slide web dengan cepat dan fleksibel.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "Slide asli PowerPoint yang dapat tim Anda edit dan gunakan kembali."
       },
       "selectedModelUnavailable": "Model yang dipilih tidak tersedia. Konfigurasikan sebelum mengirim.",
       "selectedModelUnavailableToast": "Model yang dipilih tidak tersedia",
@@ -2283,14 +2077,6 @@
           "description": "Ubah tugas berulang jadi skill yang bisa dipakai ulang",
           "name": "Buat workflow"
         }
-      },
-      "growth": {
-        "addInSlack": "Tambahkan {{assistantName}} di Slack",
-        "connect": "Hubungkan",
-        "credits": "Kredit",
-        "inSlack": "{{assistantName}} ada di Slack",
-        "inviteMember": "Undang manusia 🤝",
-        "otherChannels": "Telegram dan telepon"
       },
       "taglines": {
         "anonymous": {
@@ -2865,16 +2651,19 @@
           "inbox": {
             "description": "Sortir inbox Anda dan buat draf balasan untuk email yang membutuhkannya.",
             "prompt": "Bantu saya menyiapkan workflow ini: Sortir Gmail dan buat draf balasan. Membaca pesan dalam cakupan kotak masuk pilihan. Mengurutkan berdasarkan urgensi dan aturan yang disepakati. Menyimpan saran balasan sebagai draf Gmail. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya. Balasan email hanya berupa draf yang akan saya tinjau dan kirim sendiri.",
+            "templateTitle": "Sortir Gmail dan buat draf balasan",
             "title": "Tindak lanjuti email penting"
           },
           "invoices": {
             "description": "Simpan email invoice ke Drive dan catat semuanya di Sheet.",
             "prompt": "Bantu saya menyiapkan workflow ini: Simpan invoice Gmail ke Google Drive. Mengidentifikasi faktur dari label Gmail pilihan. Menyimpan lampiran faktur di folder Drive yang disepakati. Mencatat detail di Google Sheets jika diinginkan. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
+            "templateTitle": "Simpan invoice Gmail ke Google Drive",
             "title": "Jaga faktur tetap rapi"
           },
           "meetings": {
             "description": "Teliti orang yang akan Anda temui sebelum setiap event kalender.",
             "prompt": "Bantu saya menyiapkan workflow ini: Teliti meeting kalender Anda. Membaca peserta dan detail acara kalender baru. Meneliti konteks profesional dan perusahaan. Menyiapkan ringkasan dengan sumber dan topik diskusi. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
+            "templateTitle": "Teliti meeting kalender Anda",
             "title": "Hadiri rapat dengan persiapan matang"
           },
           "metrics": {
@@ -2885,6 +2674,7 @@
           "morning": {
             "description": "Ubah update Gmail, Calendar, dan Notion jadi rencana harian singkat di Slack.",
             "prompt": "Bantu saya menyiapkan workflow ini: Ringkasan pagi. Membaca email penting dan rapat hari ini. Memprioritaskan keputusan, tindak lanjut, dan waktu fokus. Mengirim rencana pagi singkat ke Slack. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
+            "templateTitle": "Ringkasan pagi",
             "title": "Mulai hari dengan rencana yang jelas"
           },
           "recap": {
@@ -2900,6 +2690,7 @@
           "weekly": {
             "description": "Rangkum aktivitas GitHub, Gmail, dan Calendar jadi satu update mingguan di Slack.",
             "prompt": "Bantu saya menyiapkan workflow ini: Ringkasan mingguan pribadi. Mengumpulkan aktivitas dari sumber pilihan. Mengelompokkan pencapaian, keputusan tertunda, dan tindak lanjut. Membagikan rangkuman mingguan ke tujuan Slack pilihan. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
+            "templateTitle": "Ringkasan mingguan pribadi",
             "title": "Tutup pekan kerja dengan rangkuman jelas"
           }
         }
@@ -3647,14 +3438,14 @@
       "errors": {
         "githubAuthorizationWindow": "Gagal membuka jendela otorisasi"
       },
-      "feishu": {
+      "feishuLark": {
         "addBot": "Tambahkan bot",
-        "addDialogDescription": "Buat aplikasi enterprise dengan tipe Agent, lalu selesaikan langkah-langkah ini di konsol pengembang Feishu.",
-        "addDialogTitle": "Tambahkan bot Feishu",
+        "addDialogDescription": "Buat aplikasi enterprise dengan tipe Agent, lalu selesaikan langkah-langkah ini di konsol pengembang {{provider}}.",
+        "addDialogTitle": "Tambahkan bot {{provider}}",
         "backToIntegrations": "Kembali ke integrasi",
-        "botFallback": "Bot Feishu",
+        "botFallback": "Bot {{provider}}",
         "botIconAlt": "Ikon bot {{bot}}",
-        "bots": "Bot Feishu",
+        "bots": "Bot {{provider}}",
         "callbackStatusVerified": "Callback terverifikasi",
         "callbackStatusWaiting": "Menunggu callback",
         "configured": "Terkonfigurasi",
@@ -3667,7 +3458,7 @@
           "iconAlt": "Ikon aplikasi {{brandName}} opsional",
           "iconHint": ", atau gunakan ikon apa pun yang Anda suka.",
           "iconTitle": "Ikon aplikasi {{brandName}} opsional",
-          "imageAlt": "Formulir pembuatan aplikasi Feishu dengan nama aplikasi, ikon, dan tombol Create disorot",
+          "imageAlt": "Formulir pembuatan aplikasi {{provider}} dengan nama aplikasi, ikon, dan tombol Create disorot",
           "title": "Buat aplikasi bertipe Agent"
         },
         "credentials": {
@@ -3677,15 +3468,14 @@
           "imageAlt": "Hasil pembuatan aplikasi Feishu yang menunjukkan tempat menemukan App ID dan App Secret",
           "title": "Tambahkan kredensial aplikasi"
         },
-        "developerConsole": "Konsol developer Feishu",
-        "dialogAdminRequired": "Admin organisasi harus mengonfigurasi aplikasi. Anda dapat menghubungkan akun Anda sendiri dari daftar bot Feishu setelah penyiapan selesai.",
-        "documentTitle": "Feishu",
-        "emptyMember": "Minta admin organisasi menambahkan bot Feishu.",
-        "emptyTitle": "Belum ada bot Feishu",
+        "developerConsole": "Konsol developer {{provider}}",
+        "dialogAdminRequired": "Admin organisasi harus mengonfigurasi aplikasi. Anda dapat menghubungkan akun Anda sendiri dari daftar bot {{provider}} setelah penyiapan selesai.",
+        "emptyMember": "Minta admin organisasi menambahkan bot {{provider}}.",
+        "emptyTitle": "Belum ada bot {{provider}}",
         "events": {
           "callbackLabel": "URL callback",
-          "continue": "Lanjutkan setelah Feishu memverifikasi URL callback dan event pesan dilanggan.",
-          "description": "Buka Event Configuration. Di bawah Subscription mode, pilih “Send notifications to developer's server”. Lalu buka Callback Configuration dan tempel URL callback. Setelah Feishu memverifikasinya, tambahkan event “Receive message v1”.",
+          "continue": "Lanjutkan setelah {{provider}} memverifikasi URL callback dan event pesan dilanggan.",
+          "description": "Buka Event Configuration. Di bawah Subscription mode, pilih “Send notifications to developer's server”. Lalu buka Callback Configuration dan tempel URL callback. Setelah {{provider}} memverifikasinya, tambahkan event “Receive message v1”.",
           "requestAlt": "Layar Feishu Event Configuration dengan kolom Request URL disorot",
           "requestLabel": "Tambahkan URL request callback",
           "subscriptionAlt": "Layar Feishu Event Configuration dengan kontrol edit mode langganan disorot",
@@ -3693,23 +3483,23 @@
           "title": "Konfigurasikan pengiriman event"
         },
         "faq": {
-          "approvalAnswer": "Jika ketersediaan diatur ke All members, administrator Feishu harus menyetujui rilisnya. Feishu mengirim permintaan persetujuan ke administrator melalui pesan langsung, dan aplikasi tetap pending sampai administrator menyelesaikan peninjauan.",
+          "approvalAnswer": "Jika ketersediaan diatur ke All members, administrator {{provider}} harus menyetujui rilisnya. {{provider}} mengirim permintaan persetujuan ke administrator melalui pesan langsung, dan aplikasi tetap pending sampai administrator menyelesaikan peninjauan.",
           "approvalQuestion": "Mengapa publikasi aplikasi menunggu persetujuan?",
-          "botFeatureAnswer": "Buka Features → Add Features di konsol pengembang Feishu. Di bagian By Feature, tambahkan kemampuan Bot, lalu lanjutkan panduan ini dan publikasikan aplikasi. Aplikasi bertipe Agent menyertakan kemampuan Bot secara default.",
+          "botFeatureAnswer": "Buka Features → Add Features di konsol pengembang {{provider}}. Di bagian By Feature, tambahkan kemampuan Bot, lalu lanjutkan panduan ini dan publikasikan aplikasi. Aplikasi bertipe Agent menyertakan kemampuan Bot secara default.",
           "botFeatureImageAlt": "Konsol pengembang Lark yang menampilkan kemampuan Bot di Add Features",
           "botFeatureQuestion": "Bagaimana jika saya memilih Custom App, bukan Agent?",
           "challengeAnswer": "Ini biasanya berarti Encrypt Key atau Verification Token yang disimpan selama langkah Tokens salah. Kembali ke langkah Tokens, masukkan lagi kedua nilai dari Event Configuration → Encryption Strategy, simpan, lalu coba lagi Request URL.",
-          "challengeQuestion": "Mengapa Feishu menampilkan \"Challenge code didn't get a response\"?",
+          "challengeQuestion": "Mengapa {{provider}} menampilkan \"Challenge code didn't get a response\"?",
           "title": "FAQ penyiapan"
         },
-        "loadError": "Tidak dapat memuat pengaturan Feishu.",
+        "loadError": "Tidak dapat memuat pengaturan {{provider}}.",
         "manage": "Kelola",
-        "manageDialogTitle": "Kelola bot Feishu",
+        "manageDialogTitle": "Kelola bot {{provider}}",
         "moreOptions": "Opsi lainnya untuk {{bot}}",
         "pageDescription": "Kelola perutean bot untuk ruang kerja ini",
         "permissions": {
-          "description": "Di konsol pengembang Feishu, buka Permissions & Scopes, pilih Batch Import/Export > Import, lalu tempel JSON di bawah. JSON ini mencakup izin identitas aplikasi untuk bot dan izin identitas pengguna untuk akun Anda yang terhubung.",
-          "hint": "Pertahankan semua izin yang diimpor untuk kedua identitas, lalu buat dan publikasikan versi aplikasi baru. Persetujuan administrator Feishu mungkin diperlukan.",
+          "description": "Di konsol pengembang {{provider}}, buka Permissions & Scopes, pilih Batch Import/Export > Import, lalu tempel JSON di bawah. JSON ini mencakup izin identitas aplikasi untuk bot dan izin identitas pengguna untuk akun Anda yang terhubung.",
+          "hint": "Pertahankan semua izin yang diimpor untuk kedua identitas, lalu buat dan publikasikan versi aplikasi baru. Persetujuan administrator {{provider}} mungkin diperlukan.",
           "label": "JSON scope aplikasi dan pengguna",
           "menuAlt": "Halaman Permissions & Scopes Feishu dengan menu Batch import/export scopes disorot",
           "menuLabel": "Buka Batch import/export scopes",
@@ -3728,15 +3518,15 @@
           "title": "Publikasikan aplikasi"
         },
         "redirect": {
-          "descriptionAfter": ", buka Development Configuration → Security Settings. Tambahkan URL di bawah ini di bawah Redirect URLs agar anggota ruang kerja dapat menghubungkan akun Feishu mereka ke {{brandName}}.",
+          "descriptionAfter": ", buka Development Configuration → Security Settings. Tambahkan URL di bawah ini di bawah Redirect URLs agar anggota ruang kerja dapat menghubungkan akun {{provider}} mereka ke {{brandName}}.",
           "descriptionBefore": "Di ",
           "imageAlt": "Halaman Security Settings Feishu yang menunjukkan tempat menambahkan URL pengalihan OAuth",
           "label": "URL pengalihan OAuth",
           "title": "Konfigurasikan URL pengalihan OAuth"
         },
         "reviewGuide": "Tinjau panduan",
-        "reviewGuideDescription": "Tinjau langkah-langkah penyiapan yang telah selesai untuk bot Feishu ini.",
-        "reviewGuideTitle": "Panduan tinjau Feishu",
+        "reviewGuideDescription": "Tinjau langkah-langkah penyiapan yang telah selesai untuk bot {{provider}} ini.",
+        "reviewGuideTitle": "Panduan tinjau {{provider}}",
         "setupIncomplete": "Penyiapan belum selesai",
         "steps": {
           "back": "Kembali",
@@ -3756,10 +3546,10 @@
           "waiting": "Menunggu callback"
         },
         "toasts": {
-          "botInstalled": "Bot Feishu berhasil diinstal",
-          "botUninstalled": "Bot Feishu di-uninstall",
-          "connected": "Feishu berhasil terhubung",
-          "disconnected": "Terputus dari Feishu"
+          "botInstalled": "Bot {{provider}} berhasil diinstal",
+          "botUninstalled": "Bot {{provider}} di-uninstall",
+          "connected": "{{provider}} berhasil terhubung",
+          "disconnected": "Terputus dari {{provider}}"
         },
         "tokens": {
           "descriptionAfter": ", pilih aplikasi yang baru saja Anda buat, lalu buka halaman konfigurasinya. Buka Event Configuration → Encryption Strategy, lalu salin Encrypt Key dan Verification Token.",
@@ -3771,138 +3561,14 @@
         },
         "uninstallDescription": "Ini akan meng-uninstall {{bot}} dari ruang kerja dan memutus semua akun {{brandName}} yang menggunakannya. Tindakan ini tidak dapat dibatalkan.",
         "uninstallTargetFallback": "bot ini",
-        "uninstallTitle": "Uninstall bot Feishu?"
+        "uninstallTitle": "Uninstall bot {{provider}}?"
       },
       "lark": {
-        "addBot": "Tambahkan bot",
-        "addDialogDescription": "Buat aplikasi enterprise dengan tipe Agent, lalu selesaikan langkah-langkah ini di konsol pengembang Lark.",
-        "addDialogTitle": "Tambahkan bot Lark",
-        "backToIntegrations": "Kembali ke integrasi",
-        "botFallback": "Bot Lark",
-        "botIconAlt": "Ikon bot {{bot}}",
-        "bots": "Bot Lark",
-        "callbackStatusVerified": "Callback terverifikasi",
-        "callbackStatusWaiting": "Menunggu callback",
-        "configured": "Terkonfigurasi",
-        "copied": "{{label}} disalin",
-        "copy": "Salin",
-        "create": {
-          "descriptionAfter": ", buat aplikasi enterprise dan pilih tipe Agent. Pilih nama dan ikon yang Anda inginkan; template Agent menyertakan kemampuan Bot.",
-          "descriptionBefore": "Di ",
-          "downloadIcon": "Unduh ikon {{brandName}} opsional",
-          "iconAlt": "Ikon aplikasi {{brandName}} opsional",
-          "iconHint": ", atau gunakan ikon apa pun yang Anda suka.",
-          "iconTitle": "Ikon aplikasi {{brandName}} opsional",
-          "imageAlt": "Formulir pembuatan aplikasi Lark dengan nama aplikasi, ikon, dan tombol Create disorot",
-          "title": "Buat aplikasi bertipe Agent"
-        },
-        "credentials": {
-          "appId": "ID Aplikasi",
-          "appSecret": "Rahasia Aplikasi",
-          "description": "Salin App ID dan App Secret dari Credentials & Basic Information.",
-          "imageAlt": "Hasil pembuatan aplikasi Feishu yang menunjukkan tempat menemukan App ID dan App Secret",
-          "title": "Tambahkan kredensial aplikasi"
-        },
-        "developerConsole": "Konsol developer Lark",
-        "dialogAdminRequired": "Admin organisasi harus mengonfigurasi aplikasi. Anda dapat menghubungkan akun Anda sendiri dari daftar bot Lark setelah penyiapan selesai.",
-        "documentTitle": "Lark",
-        "emptyMember": "Minta admin organisasi menambahkan bot Lark.",
-        "emptyTitle": "Belum ada bot Lark",
-        "events": {
-          "callbackLabel": "URL callback",
-          "continue": "Lanjutkan setelah Lark memverifikasi URL callback dan event pesan dilanggan.",
-          "description": "Buka Event Configuration. Di bawah Subscription mode, pilih “Send notifications to developer's server”. Lalu buka Callback Configuration dan tempel URL callback. Setelah Lark memverifikasinya, tambahkan event “Receive message v1”.",
-          "requestAlt": "Layar Feishu Event Configuration dengan kolom Request URL disorot",
-          "requestLabel": "Tambahkan URL request callback",
-          "subscriptionAlt": "Layar Feishu Event Configuration dengan kontrol edit mode langganan disorot",
-          "subscriptionLabel": "Pilih mode langganan event",
-          "title": "Konfigurasikan pengiriman event"
-        },
-        "faq": {
-          "approvalAnswer": "Jika ketersediaan diatur ke All members, administrator Lark harus menyetujui rilisnya. Lark mengirim permintaan persetujuan ke administrator melalui pesan langsung, dan aplikasi tetap pending sampai administrator menyelesaikan peninjauan.",
-          "approvalQuestion": "Mengapa publikasi aplikasi menunggu persetujuan?",
-          "botFeatureAnswer": "Buka Features → Add Features di konsol pengembang Lark. Di bagian By Feature, tambahkan kemampuan Bot, lalu lanjutkan panduan ini dan publikasikan aplikasi. Aplikasi bertipe Agent menyertakan kemampuan Bot secara default.",
-          "botFeatureImageAlt": "Konsol pengembang Lark yang menampilkan kemampuan Bot di Add Features",
-          "botFeatureQuestion": "Bagaimana jika saya memilih Custom App, bukan Agent?",
-          "challengeAnswer": "Ini biasanya berarti Encrypt Key atau Verification Token yang disimpan selama langkah Tokens salah. Kembali ke langkah Tokens, masukkan lagi kedua nilai dari Event Configuration → Encryption Strategy, simpan, lalu coba lagi Request URL.",
-          "challengeQuestion": "Mengapa Lark menampilkan \"Challenge code didn't get a response\"?",
-          "title": "FAQ penyiapan"
-        },
         "guideReference": "Tangkapan layar menggunakan konsol Feishu sebagai referensi. Ikuti langkah ini di Lark Developer Console.",
-        "loadError": "Tidak dapat memuat pengaturan Lark.",
-        "manage": "Kelola",
-        "manageDialogTitle": "Kelola bot Lark",
-        "moreOptions": "Opsi lainnya untuk {{bot}}",
         "official": {
           "name": "Okou",
           "popupBlocked": "Izinkan pop-up untuk menghubungkan akun Lark Anda."
-        },
-        "pageDescription": "Kelola perutean bot untuk ruang kerja ini",
-        "permissions": {
-          "description": "Di konsol pengembang Lark, buka Permissions & Scopes, pilih Batch Import/Export > Import, lalu tempel JSON di bawah. JSON ini mencakup izin identitas aplikasi untuk bot dan izin identitas pengguna untuk akun Anda yang terhubung.",
-          "hint": "Pertahankan semua izin yang diimpor untuk kedua identitas, lalu buat dan publikasikan versi aplikasi baru. Persetujuan administrator Lark mungkin diperlukan.",
-          "label": "JSON scope aplikasi dan pengguna",
-          "menuAlt": "Halaman Permissions & Scopes Feishu dengan menu Batch import/export scopes disorot",
-          "menuLabel": "Buka Batch import/export scopes",
-          "reviewAlt": "Dialog Batch import/export scopes Feishu dengan JSON yang diimpor dan tombol tinjau disorot",
-          "reviewLabel": "Tempel JSON dan tinjau scope baru",
-          "title": "Impor scope aplikasi dan pengguna"
-        },
-        "publish": {
-          "allMembersAlt": "Pengaturan ketersediaan Feishu dengan All members dipilih",
-          "allMembersLabel": "Buat aplikasi tersedia untuk semua anggota",
-          "createVersionAlt": "Halaman Feishu Version Management dengan tombol Create a version disorot",
-          "createVersionLabel": "Buat versi aplikasi",
-          "description": "Buat dan publikasikan versi aplikasi, lalu edit pengaturan ketersediaannya dan pilih All members. Aplikasi hanya dapat digunakan oleh anggota organisasi Anda setelah Anda memberi mereka akses.",
-          "editAvailabilityAlt": "Halaman detail versi Feishu dengan tindakan edit pengaturan ketersediaan disorot",
-          "editAvailabilityLabel": "Edit pengaturan ketersediaan",
-          "title": "Publikasikan aplikasi"
-        },
-        "redirect": {
-          "descriptionAfter": ", buka Development Configuration → Security Settings. Tambahkan URL di bawah ini di bawah Redirect URLs agar anggota ruang kerja dapat menghubungkan akun Lark mereka ke {{brandName}}.",
-          "descriptionBefore": "Di ",
-          "imageAlt": "Halaman Security Settings Feishu yang menunjukkan tempat menambahkan URL pengalihan OAuth",
-          "label": "URL pengalihan OAuth",
-          "title": "Konfigurasikan URL pengalihan OAuth"
-        },
-        "reviewGuide": "Tinjau panduan",
-        "reviewGuideDescription": "Tinjau langkah-langkah penyiapan yang telah selesai untuk bot Lark ini.",
-        "reviewGuideTitle": "Panduan tinjau Lark",
-        "setupIncomplete": "Penyiapan belum selesai",
-        "steps": {
-          "back": "Kembali",
-          "checking": "Memeriksa…",
-          "close": "Tutup",
-          "create": "Buat",
-          "credentials": "Kredensial",
-          "done": "Selesai",
-          "events": "Event",
-          "next": "Berikutnya",
-          "permissions": "Scope",
-          "publish": "Publikasikan",
-          "redirect": "Alihkan",
-          "tokens": "Token",
-          "verify": "Verifikasi dan lanjutkan",
-          "verifying": "Memverifikasi…",
-          "waiting": "Menunggu callback"
-        },
-        "toasts": {
-          "botInstalled": "Bot Lark berhasil diinstal",
-          "botUninstalled": "Bot Lark di-uninstall",
-          "connected": "Lark berhasil terhubung",
-          "disconnected": "Terputus dari Lark"
-        },
-        "tokens": {
-          "descriptionAfter": ", pilih aplikasi yang baru saja Anda buat, lalu buka halaman konfigurasinya. Buka Event Configuration → Encryption Strategy, lalu salin Encrypt Key dan Verification Token.",
-          "descriptionBefore": "Buka ",
-          "encryptKey": "Encrypt Key",
-          "imageAlt": "Layar Strategi Enkripsi Feishu yang menampilkan Encrypt Key dan Verification Token",
-          "title": "Tambahkan token verifikasi event",
-          "verificationToken": "Verification Token"
-        },
-        "uninstallDescription": "Ini akan meng-uninstall {{bot}} dari ruang kerja dan memutus semua akun {{brandName}} yang menggunakannya. Tindakan ini tidak dapat dibatalkan.",
-        "uninstallTargetFallback": "bot ini",
-        "uninstallTitle": "Uninstall bot Lark?"
+        }
       },
       "telegram": {
         "loadError": "Tidak dapat memuat setelan Telegram.",
@@ -3961,10 +3627,7 @@
     "allowedTitle": "Akses Shell diizinkan",
     "approved": "Diizinkan",
     "blocked": {
-      "chatBusy": "Tunggu Run yang sedang berjalan di chat ini selesai sebelum menyetujui.",
-      "computerChanged": "Pilih kembali {{computer}} sebelum menyetujui.",
-      "runActive": "Tunggu Run yang mengajukan permintaan selesai sebelum menyetujui.",
-      "runUnavailable": "Run yang mengajukan permintaan tidak tersedia. Minta permintaan baru di chat ini."
+      "computerChanged": "Pilih kembali {{computer}} sebelum menyetujui."
     },
     "checkFailed": "Tidak dapat memeriksa akses. Coba lagi nanti.",
     "denied": "Permintaan ditolak",
@@ -4100,6 +3763,36 @@
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Permintaan gagal"
     }
+  },
+  "hostAuthorization": {
+    "allow": "Izinkan di chat ini",
+    "blocked": {
+      "chat_busy": "Tunggu Run yang sedang berjalan di chat ini selesai sebelum menyetujui.",
+      "host_changed": "Konfigurasi host berubah. Minta persetujuan baru.",
+      "permissions_required": "Setujui izin konektor terkait terlebih dahulu.",
+      "run_active": "Tunggu Run yang mengajukan permintaan selesai sebelum menyetujui.",
+      "run_unavailable": "Run yang mengajukan permintaan tidak tersedia. Minta permintaan baru di chat ini.",
+      "ssh_access_required": "Setujui host SSH yang diperlukan terlebih dahulu."
+    },
+    "continue": "Lanjutkan tugas",
+    "dependencies": "Host SSH yang diperlukan (disetujui terpisah)",
+    "details": "Detail akses",
+    "effect": {
+      "ssh": "Mengizinkan perintah dan transfer file sebagai pengguna jarak jauh ini hingga akses dinonaktifkan.",
+      "vnc": "Mengizinkan melihat dan mengendalikan desktop ini hingga akses dinonaktifkan. Host SSH memerlukan persetujuan terpisah."
+    },
+    "failed": "Tindakan tidak dapat diselesaikan. Coba lagi untuk memeriksa akses dan melanjutkan.",
+    "retry": "Coba lagi",
+    "scope": "Host ini · Hanya chat ini",
+    "status": {
+      "approved": "Akses {{protocol}} diizinkan",
+      "denied": "Akses {{protocol}} ditolak",
+      "expired": "Permintaan {{protocol}} kedaluwarsa",
+      "pending": "Akses {{protocol}}",
+      "revoked": "Akses {{protocol}} dicabut",
+      "stale": "Permintaan {{protocol}} berubah"
+    },
+    "unavailable": "Permintaan ini tidak tersedia. Minta permintaan baru."
   },
   "ideation": {
     "all": "Semua",
@@ -6192,16 +5885,6 @@
           "title": "Model default"
         },
         "description": "Pilih default untuk chat baru dan cara pesan dikirim.",
-        "presentationFormat": {
-          "html": "Slide web",
-          "htmlDescription": "Gunakan slide web kecuali Anda meminta format lain.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Gunakan PowerPoint kecuali Anda meminta format lain.",
-          "saveFailed": "Format default tidak dapat disimpan. Coba lagi.",
-          "title": "Format presentasi default",
-          "unavailable": "Preferensi format presentasi Anda tidak tersedia.",
-          "unsetDescription": "Pilih format default untuk presentasi Anda di ruang kerja ini."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {
@@ -6674,33 +6357,6 @@
     "unavailable": "Akses SSH tidak tersedia untuk akun ini.",
     "username": "Nama pengguna SSH"
   },
-  "sshAuthorization": {
-    "allow": "Izinkan di chat ini",
-    "blocked": {
-      "chat_busy": "Tunggu Run yang sedang berjalan di chat ini selesai sebelum menyetujui.",
-      "host_changed": "Konfigurasi host berubah. Minta persetujuan baru.",
-      "permissions_required": "Setujui izin konektor terkait terlebih dahulu.",
-      "run_active": "Tunggu Run yang mengajukan permintaan selesai sebelum menyetujui.",
-      "run_unavailable": "Run yang mengajukan permintaan tidak tersedia. Minta permintaan baru di chat ini.",
-      "ssh_access_required": "Setujui host SSH yang diperlukan terlebih dahulu."
-    },
-    "continue": "Lanjutkan tugas",
-    "details": "Detail akses",
-    "effect": "Mengizinkan perintah dan transfer file sebagai pengguna jarak jauh ini hingga akses dinonaktifkan.",
-    "failed": "Tindakan tidak dapat diselesaikan. Coba lagi untuk memeriksa akses dan melanjutkan.",
-    "retry": "Coba lagi",
-    "scope": "Host ini · Hanya chat ini",
-    "status": {
-      "approved": "Akses SSH diizinkan",
-      "denied": "Akses SSH ditolak",
-      "expired": "Permintaan SSH kedaluwarsa",
-      "pending": "Akses SSH",
-      "revoked": "Akses SSH dicabut",
-      "stale": "Permintaan SSH berubah"
-    },
-    "title": "Akses SSH",
-    "unavailable": "Permintaan ini tidak tersedia. Minta permintaan baru."
-  },
   "status": {
     "unread": "Belum dibaca"
   },
@@ -6984,34 +6640,6 @@
       "via": "Host SSH:"
     },
     "unavailable": "VNC tidak tersedia di ruang kerja ini."
-  },
-  "vncAuthorization": {
-    "allow": "Izinkan di chat ini",
-    "blocked": {
-      "chat_busy": "Tunggu Run yang sedang berjalan di chat ini selesai sebelum menyetujui.",
-      "host_changed": "Konfigurasi host berubah. Minta persetujuan baru.",
-      "permissions_required": "Setujui izin konektor terkait terlebih dahulu.",
-      "run_active": "Tunggu Run yang mengajukan permintaan selesai sebelum menyetujui.",
-      "run_unavailable": "Run yang mengajukan permintaan tidak tersedia. Minta permintaan baru di chat ini.",
-      "ssh_access_required": "Setujui host SSH yang diperlukan terlebih dahulu."
-    },
-    "continue": "Lanjutkan tugas",
-    "dependencies": "Host SSH yang diperlukan (disetujui terpisah)",
-    "details": "Detail akses",
-    "effect": "Mengizinkan melihat dan mengendalikan desktop ini hingga akses dinonaktifkan. Host SSH memerlukan persetujuan terpisah.",
-    "failed": "Tindakan tidak dapat diselesaikan. Coba lagi untuk memeriksa akses dan melanjutkan.",
-    "retry": "Coba lagi",
-    "scope": "Host ini · Hanya chat ini",
-    "status": {
-      "approved": "Akses VNC diizinkan",
-      "denied": "Akses VNC ditolak",
-      "expired": "Permintaan VNC kedaluwarsa",
-      "pending": "Akses VNC",
-      "revoked": "Akses VNC dicabut",
-      "stale": "Permintaan VNC berubah"
-    },
-    "title": "Akses VNC",
-    "unavailable": "Permintaan ini tidak tersedia. Minta permintaan baru."
   },
   "workflows": {
     "automations": {

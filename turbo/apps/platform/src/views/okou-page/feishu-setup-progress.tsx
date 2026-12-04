@@ -6,12 +6,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui/components/ui/select";
-import { useGet, useSet } from "ccstate-react";
+import { useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
 import {
   FEISHU_SETUP_STEPS,
-  feishuPlatform$,
   selectFeishuReviewStep$,
   type FeishuSetupStep,
 } from "../../signals/okou-page/feishu.ts";
@@ -24,7 +23,6 @@ export function FeishuSetupProgress({
   readonly readOnly: boolean;
 }) {
   const { t } = useTranslation();
-  const platform = useGet(feishuPlatform$);
   const selectStep = useSet(selectFeishuReviewStep$);
   const currentIndex = FEISHU_SETUP_STEPS.indexOf(step);
   const progress = t(
@@ -37,7 +35,7 @@ export function FeishuSetupProgress({
     return {
       value,
       label: t(($) => {
-        return $.connectors.providerSettings[platform].steps[value];
+        return $.connectors.providerSettings.feishuLark.steps[value];
       }),
     };
   });
@@ -78,7 +76,7 @@ export function FeishuSetupProgress({
         ) : (
           <span className="min-w-0 text-right text-sm font-medium">
             {t(($) => {
-              return $.connectors.providerSettings[platform].steps[step];
+              return $.connectors.providerSettings.feishuLark.steps[step];
             })}
           </span>
         )}

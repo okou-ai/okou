@@ -3,6 +3,7 @@ import {
   type ChatThreadWorkflowAutomation,
   workflowsCollectionContract,
 } from "@okouai/api-contracts/contracts/workflows";
+import { findWorkflowTemplateItem } from "@okouai/core/workflow-template-items";
 import { screen, waitFor, within } from "@testing-library/react";
 import { test, expect } from "vitest";
 import {
@@ -558,42 +559,61 @@ test("chat-composer-workflows-003 the first draft text loads workflows and their
   expect([...requests].sort()).toStrictEqual(["for-composer", "recent"]);
 });
 
-test("chat-composer-workflows-007 selecting Morning brief sends the same workflow reference shown inline", async () => {
-  const sent = context.mocks.deferred<UserMessageDocument | undefined>();
-  createChatRunFixtures(context).installRunChat({
-    onSendRequest: (b) => {
-      return sent.resolve(b.userMessage);
-    },
-  });
-  await setupPage({ context, path: "/" });
-  await screen.findByLabelText("Message");
-  click(await findAction("button", "Advanced workflows"));
-  click(await screen.findByText("Start your day with a clear plan"));
-  const editor = await screen.findByLabelText("Message");
-  await waitFor(() => {
-    return expect(editor).toHaveTextContent("Morning brief");
-  });
-  click(await findAction("button", "Send"));
-  expect((await sent.promise)?.parts).toContainEqual(
-    expect.objectContaining({
-      type: "template",
-      titleSnapshot: "Morning brief",
-      template: {
-        type: "workflow",
-        selection: {
-          workflowTemplateId: "workflow-template:morning-brief",
-        },
+test.each([
+  ["Start your day with a clear plan", "workflow-template:morning-brief"],
+  [
+    "Walk into meetings prepared",
+    "workflow-template:research-calendar-meetings",
+  ],
+  [
+    "Keep important emails moving",
+    "workflow-template:sort-gmail-draft-replies",
+  ],
+  ["Wrap up your week clearly", "workflow-template:personal-weekly-digest"],
+  [
+    "Keep your invoices organized",
+    "workflow-template:file-gmail-invoices-drive",
+  ],
+])(
+  "chat-composer-workflows-007 %s sends the catalog reference shown inline",
+  async (recommendation, templateId) => {
+    const template = findWorkflowTemplateItem(templateId)!;
+    const sent = context.mocks.deferred<UserMessageDocument | undefined>();
+    createChatRunFixtures(context).installRunChat({
+      onSendRequest: (b) => {
+        return sent.resolve(b.userMessage);
       },
-    }),
-  );
-  const title = await screen.findByText("Morning brief", {
-    selector: '[data-role="user"] [data-structured-template-reference] *',
-  });
-  expect(title).toBeVisible();
-  expect(
-    title.closest("[data-structured-template-reference]"),
-  ).toHaveAccessibleDescription("Workflow · Morning brief");
-});
+    });
+    await setupPage({ context, path: "/" });
+    await screen.findByLabelText("Message");
+    click(await findAction("button", "Advanced workflows"));
+    click(await screen.findByText(recommendation));
+    const editor = await screen.findByLabelText("Message");
+    await waitFor(() => {
+      return expect(editor).toHaveTextContent(template.title);
+    });
+    click(await findAction("button", "Send"));
+    expect((await sent.promise)?.parts).toContainEqual(
+      expect.objectContaining({
+        type: "template",
+        titleSnapshot: template.title,
+        template: {
+          type: "workflow",
+          selection: {
+            workflowTemplateId: templateId,
+          },
+        },
+      }),
+    );
+    const title = await screen.findByText(template.title, {
+      selector: '[data-role="user"] [data-structured-template-reference] *',
+    });
+    expect(title).toBeVisible();
+    expect(
+      title.closest("[data-structured-template-reference]"),
+    ).toHaveAccessibleDescription(`Workflow · ${template.title}`);
+  },
+);
 
 test("chat-composer-workflows-009 an unfinished file upload holds the selected presentation draft", async () => {
   const gate = context.mocks.deferred<void>();

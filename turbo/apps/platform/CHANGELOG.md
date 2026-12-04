@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1227.0](https://github.com/okou-ai/okou/compare/app-v0.1226.0...app-v0.1227.0) (2026-12-04)
+
+
+### Features
+
+* **app:** remove zip preview and gate direct download for unsupported chat files ([#54213](https://github.com/okou-ai/okou/issues/54213)) ([d7bb3f3](https://github.com/okou-ai/okou/commit/d7bb3f3b425ffee41840869dc7d606bb600e6f4c))
+* roll out free-plan generation limits and remove their switches ([#54212](https://github.com/okou-ai/okou/issues/54212)) ([3206085](https://github.com/okou-ai/okou/commit/3206085a6a32c51e74cd7f404fd73b323e6213bb))
+
+
+### Bug Fixes
+
+* **app:** remove the for you header gradient ([#54216](https://github.com/okou-ai/okou/issues/54216)) ([896f581](https://github.com/okou-ai/okou/commit/896f581b57538f3e24ad1a8eba887cbff6a8f11c))
+* **app:** route connector authorization through the app api ([#54218](https://github.com/okou-ai/okou/issues/54218)) ([c1bcfbc](https://github.com/okou-ai/okou/commit/c1bcfbc752272fae9146c3071c1f7daf9493d6b1))
+
+
+### Performance Improvements
+
+* **app:** load agentphone link status on demand instead of watching on homepage ([#54215](https://github.com/okou-ai/okou/issues/54215)) ([efabf2c](https://github.com/okou-ai/okou/commit/efabf2cdb4480a42294181e8b54939db2a489634))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.914.0
+    * @okouai/ui bumped to 1.25.7
+
 ## [0.1226.0](https://github.com/okou-ai/okou/compare/app-v0.1225.1...app-v0.1226.0) (2026-12-04)
 
 
