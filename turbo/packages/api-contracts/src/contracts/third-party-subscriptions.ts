@@ -1,4 +1,4 @@
-import { array, object } from "zod";
+import { array, object, string } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { modelProviderResponseSchema } from "./model-providers";
@@ -10,6 +10,13 @@ export const thirdPartySubscriptionsMainContract = c.router({
     method: "GET",
     path: "/api/me/3rd-party-subscriptions",
     headers: authHeadersSchema,
+    query: object({
+      refresh: string()
+        .describe(
+          'Set to "true" to bypass the cached subscription usage snapshot and refresh from upstream.',
+        )
+        .optional(),
+    }),
     responses: {
       200: object({ subscriptions: array(modelProviderResponseSchema) }),
       401: apiErrorSchema,

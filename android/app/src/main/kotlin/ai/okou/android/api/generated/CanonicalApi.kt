@@ -463,6 +463,7 @@ internal interface CanonicalApi {
     @GET("/api/me/3rd-party-subscriptions")
     suspend fun `recoverySubscriptions`(
         @Header("Authorization") token: String,
+        @Query("refresh") `queryRefresh`: String? = null,
     ): Response<RecoverySubscriptions>
 
     @GET("/api/billing/status")

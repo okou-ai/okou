@@ -1,4 +1,4 @@
-import { object, uuid, enum as zEnum, type infer as zInfer } from "zod";
+import { object, string, uuid, enum as zEnum, type infer as zInfer } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
@@ -41,6 +41,13 @@ export const personalModelProvidersMainContract = c.router({
     method: "GET",
     path: "/api/me/model-providers",
     headers: authHeadersSchema,
+    query: object({
+      refresh: string()
+        .describe(
+          'Set to "true" to bypass the cached subscription usage snapshot and refresh from upstream.',
+        )
+        .optional(),
+    }),
     responses: {
       200: modelProviderListResponseSchema,
       401: apiErrorSchema,

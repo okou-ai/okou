@@ -4,39 +4,48 @@ import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contr
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
+import { queryOf } from "../context/request";
 import { refreshPersonalModelProviderSubscriptionUsage$ } from "../services/model-provider-subscription-usage.service";
-import { personalModelProviderAccounts } from "../services/model-provider-account.service";
+import { personalModelProviderAccountsWithUsageCache } from "../services/model-provider-account.service";
 import type { RouteEntry } from "../route-entry";
 
-const accounts$ = personalModelProviderAccounts(organizationAuthContext$);
+const accountsWithCache$ = personalModelProviderAccountsWithUsageCache(
+  organizationAuthContext$,
+);
 
-const listAccounts$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  const result = await get(accounts$);
-  signal.throwIfAborted();
-  const refreshed = await set(
-    refreshPersonalModelProviderSubscriptionUsage$,
-    {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      result,
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  return refreshed;
-});
+const listAccounts$ = command(
+  async ({ get, set }, forceRefresh: boolean, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    const { result, usageCacheByAccountId } = await get(accountsWithCache$);
+    signal.throwIfAborted();
+    const refreshed = await set(
+      refreshPersonalModelProviderSubscriptionUsage$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        result,
+        usageCacheByAccountId,
+        forceRefresh,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    return refreshed;
+  },
+);
 
-const listInner$ = command(async ({ set }, signal: AbortSignal) => {
+const listInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const query = get(queryOf(personalModelProvidersMainContract.list));
   return {
     status: 200 as const,
-    body: await set(listAccounts$, signal),
+    body: await set(listAccounts$, query.refresh === "true", signal),
   };
 });
 
 const listSubscriptionsInner$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    const result = await set(listAccounts$, signal);
+  async ({ get, set }, signal: AbortSignal) => {
+    const query = get(queryOf(thirdPartySubscriptionsMainContract.list));
+    const result = await set(listAccounts$, query.refresh === "true", signal);
     return {
       status: 200 as const,
       body: { subscriptions: result.modelProviders },
