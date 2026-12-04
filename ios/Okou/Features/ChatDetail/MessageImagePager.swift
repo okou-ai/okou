@@ -13,18 +13,17 @@ extension EnvironmentValues {
 
 struct MessageImageNavigationButtons: View {
   let navigation: MessageImageNavigation
-  let move: (Int) -> Void
 
   var body: some View {
     Button {
-      move(navigation.index - 1)
+      navigation.select(navigation.index - 1)
     } label: {
       OkouToolbarIcon("chevron-left")
     }
     .accessibilityLabel("Previous image")
     .disabled(navigation.index == 0)
     Button {
-      move(navigation.index + 1)
+      navigation.select(navigation.index + 1)
     } label: {
       OkouToolbarIcon("chevron-right")
     }
@@ -37,6 +36,7 @@ struct MessageImageNavigationButtons: View {
 struct MessageImagePager<Content: View>: View {
   let navigation: MessageImageNavigation
   @ViewBuilder let content: () -> Content
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var position: Int?
   @State private var phase = ScrollPhase.idle
   @State private var zoomedPage: Int?
@@ -79,7 +79,9 @@ struct MessageImagePager<Content: View>: View {
     }
     .onChange(of: navigation.index) { _, index in
       zoomedPage = nil
-      if position != index { position = index }
+      if position != index {
+        withAnimation(reduceMotion ? nil : OkouMotion.transition) { position = index }
+      }
     }
   }
 

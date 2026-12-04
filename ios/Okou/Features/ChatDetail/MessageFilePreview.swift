@@ -13,8 +13,6 @@ struct MessagePreviewSheet<Content: View, Actions: View>: View {
   @ViewBuilder var content: () -> Content
   @ViewBuilder var actions: () -> Actions
 
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
   var body: some View {
     if isImage {
       ImagePreviewSwipeDismiss(dismiss: dismiss) { navigation }
@@ -25,26 +23,20 @@ struct MessagePreviewSheet<Content: View, Actions: View>: View {
 
   private var navigation: some View {
     NavigationStack {
-      ScrollViewReader { scroll in
-        pageContent
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .navigationTitle(title)
-          .navigationBarTitleDisplayMode(.inline)
-          .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-              if let imageNavigation {
-                MessageImageNavigationButtons(navigation: imageNavigation) { index in
-                  withAnimation(reduceMotion ? nil : OkouMotion.transition) {
-                    scroll.scrollTo(index, anchor: .center)
-                  }
-                }
-              }
-              actions()
+      pageContent
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItemGroup(placement: .topBarTrailing) {
+            if let imageNavigation {
+              MessageImageNavigationButtons(navigation: imageNavigation)
             }
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
-            OkouCloseToolbarItem(action: dismiss)
+            actions()
           }
-      }
+          ToolbarSpacer(.fixed, placement: .topBarTrailing)
+          OkouCloseToolbarItem(action: dismiss)
+        }
     }
   }
 
