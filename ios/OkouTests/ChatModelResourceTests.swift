@@ -11,7 +11,9 @@ final class ChatModelResourceTests: XCTestCase {
   func testSettingsCanDiscoverSubscriptionsBeforeOpeningAChatOrConnectingAnAccount() async throws {
     let enabled = Mutex(false)
     let fixture = ChatHTTPFixture { request in
-      guard request.url?.path == "/api/feature-switches/enabled" else { throw URLError(.unsupportedURL) }
+      guard request.url?.path == "/api/feature-switches/enabled" else {
+        throw URLError(.unsupportedURL)
+      }
       let value = enabled.withLock { $0 }
       return ChatHTTPResponse(
         body: value ? #"{"enabled":["subscriptionLinkingEntry"]}"# : #"{"enabled":[]}"#)

@@ -229,18 +229,11 @@ public struct SidebarFeatureSwitches: Codable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case enabled
-    case effectiveSwitches
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
-    if let enabled = try container.decodeIfPresent([String].self, forKey: .enabled) {
-      self.enabled = Set(enabled)
-    } else {
-      // Preserve cached SQLite snapshots written before migrating to /api/feature-switches/enabled.
-      let legacy = try container.decode([String: Bool].self, forKey: .effectiveSwitches)
-      self.enabled = Set(legacy.compactMap { $0.value ? $0.key : nil })
-    }
+    self.enabled = Set(try container.decode([String].self, forKey: .enabled))
   }
 
   public func encode(to encoder: Encoder) throws {

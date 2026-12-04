@@ -11,7 +11,6 @@ import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { setupPage, click } from "../../../__tests__/page-helper.ts";
 import { buildMockLabItems } from "../../../mocks/handlers/api-feature-switches.ts";
-import { featureSwitches$ } from "../../../signals/external/feature-switch.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 
 const context = testContext();
@@ -199,27 +198,27 @@ test("Lab reads the embedded Banking preference before showing the service's lat
     enabled: [FeatureSwitchKey.Lab, banking],
   });
   document.head.append(bootstrap);
-  let network = true;
+  let network = false;
+  let labBanking = true;
   const confirmed = new Map<string | null, boolean>();
   mockedClerk.sessionGetToken.mockResolvedValue("lab-reader");
   context.mocks.api(featureSwitchesContract.enabled, ({ request, respond }) => {
     confirmed.set(request.headers.get("Authorization"), network);
     return respond(200, {
-      enabled: network
-        ? [FeatureSwitchKey.Lab, banking]
-        : [FeatureSwitchKey.Lab],
+      enabled: network ? [FeatureSwitchKey.Lab, banking] : [],
     });
   });
   context.mocks.api(featureSwitchesContract.lab, ({ respond }) => {
     return respond(200, {
       items: buildMockLabItems({
         [FeatureSwitchKey.Lab]: true,
-        [banking]: network,
+        [banking]: labBanking,
       }),
     });
   });
   context.mocks.api(featureSwitchesContract.update, ({ body, respond }) => {
     network = Boolean(body.switches[banking]);
+    labBanking = network;
     return respond(200, {
       switches: { [banking]: network },
       effectiveSwitches: { [banking]: network },
@@ -227,13 +226,17 @@ test("Lab reads the embedded Banking preference before showing the service's lat
   });
   context.mocks.api(featureSwitchesContract.delete, ({ respond }) => {
     network = true;
+    labBanking = true;
     return respond(200, { deleted: true });
   });
   try {
     await visitLab(false, true);
-    const initialStates = await context.store.get(featureSwitches$);
-    expect(initialStates[banking]).toBeTruthy();
+    const accountTrigger = getButtonByName(user.fullName);
+    click(accountTrigger);
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("Lab")).toBeInTheDocument();
     expect(confirmed.size).toBe(0);
+    click(accountTrigger);
     const toggle = () => {
       return screen.getByRole("switch", { name: FeatureSwitchKey.Banking });
     };
