@@ -13,8 +13,20 @@ function ScrollAreaViewport({
       {...props}
       data-slot="scroll-area-viewport"
       className={(state) => {
+        // Draw the inset focus outline only when the viewport is in the
+        // keyboard tab order (explicit `tabIndex >= 0`, or Base UI's default
+        // `tabIndex={0}` while overflowing). Programmatic-only viewports with
+        // `tabIndex={-1}` (such as full-pane chat transcripts and page
+        // scrollers) remain pointer-focusable, so a `:focus-visible` outline
+        // would flash around the entire pane on click followed by any shortcut.
+        const tabbable =
+          props.tabIndex !== undefined
+            ? props.tabIndex >= 0
+            : state.hasOverflowX || state.hasOverflowY;
         return cn(
-          "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          "outline-none",
+          tabbable &&
+            "focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
           typeof className === "function" ? className(state) : className,
         );
       }}

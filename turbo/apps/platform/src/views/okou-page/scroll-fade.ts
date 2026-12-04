@@ -57,6 +57,16 @@ export const SCROLL_FADE_Y_START_WHEN_OVERFLOWING = [
 ].join(" ");
 
 /**
+ * Top-edge fade for non-tabbable page scroll regions (`tabIndex={-1}`), which
+ * do not paint a viewport focus outline and therefore keep their fade intact
+ * when a keyboard shortcut fires after a pointer click inside the pane.
+ */
+export const SCROLL_FADE_Y_START_PERSISTENT = [
+  "data-[overflow-y-start]:[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
+  "data-[overflow-y-start]:[mask-image:linear-gradient(to_bottom,transparent_0,#000_20px)]",
+].join(" ");
+
+/**
  * For a Base UI `ScrollArea`, each horizontal edge fades only
  * while the scroller has content past it, read off the `ScrollArea.Root`'s
  * `data-overflow-x-start` / `data-overflow-x-end` — the root carries `group`,
