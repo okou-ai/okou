@@ -552,9 +552,15 @@ export const iosClientContracts: readonly {
     id: "ios.personalModelProviderAccountsByIdContract.resetSubscriptionUsage",
     route: personalModelProviderAccountsByIdContract.resetSubscriptionUsage,
   },
+  // Retain the legacy route in the compatibility inventory until the supported
+  // iOS floor excludes builds calling POST /api/realtime/token.
   {
     id: "ios.platformRealtimeTokenContract.create",
     route: platformRealtimeTokenContract.create,
+  },
+  {
+    id: "ios.platformRealtimeTokenContract.get",
+    route: platformRealtimeTokenContract.get,
   },
   { id: "ios.projectsContract.list", route: projectsContract.list },
   { id: "ios.projectsContract.snapshot", route: projectsContract.snapshot },

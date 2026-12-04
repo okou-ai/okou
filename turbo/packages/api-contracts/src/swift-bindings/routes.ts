@@ -68,9 +68,15 @@ export const swiftRouteBindings = [
     swiftName: "desktopProductDmgDownload",
     route: desktopUpdatesContract.productDmgDownload,
   },
+  // Retain the legacy route in the compatibility inventory until the supported
+  // Desktop floor excludes builds calling POST /api/realtime/token.
   {
     swiftName: "platformRealtimeToken",
     route: platformRealtimeTokenContract.create,
+  },
+  {
+    swiftName: "platformRealtimeJwt",
+    route: platformRealtimeTokenContract.get,
   },
   { swiftName: "authMe", route: authContract.me },
   { swiftName: "org", route: orgContract.get },

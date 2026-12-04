@@ -34,7 +34,6 @@ import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectEvents
 import ai.okou.android.api.generated.ProjectSnapshot
-import ai.okou.android.api.generated.RealtimeTokenRequest
 import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
@@ -281,7 +280,11 @@ class ApiClient(
 
     internal suspend fun chatThreadMetadata(id: String) = read { chatThreadMetadata(it, id) }
 
-    suspend fun realtimeToken() = write { realtimeToken(it, RealtimeTokenRequest) }
+    suspend fun realtimeToken(): String {
+        val token = read { realtimeJwt(it) }.token
+        if (token.isEmpty()) throw ApiFailure.IncompatibleResponse()
+        return token
+    }
 
     suspend fun personalInstructions(): PersonalInstructions = read {
         personalInstructions(it)
