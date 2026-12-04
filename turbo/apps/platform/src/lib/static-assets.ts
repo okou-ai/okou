@@ -55,6 +55,9 @@ export const platformPreviewMessagePdfFontUrls = Object.freeze({
 export const okouMessageAvatarStill = platformStaticAssetUrl(
   "views/okou-page/assets/okou-avatar/still-03b2c9a3000b.webp",
 );
+export const okouMessageAvatarAnimatedAvif = platformStaticAssetUrl(
+  "views/okou-page/assets/okou-avatar/idle-2025fdf1ed37.avif",
+);
 export const okouMessageAvatarAnimated = platformStaticAssetUrl(
   "views/okou-page/assets/okou-avatar/idle-e3e2058fcf50.webp",
 );

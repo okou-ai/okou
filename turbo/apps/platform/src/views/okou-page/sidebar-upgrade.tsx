@@ -105,6 +105,9 @@ export function SidebarUpgradeCard({
       <img
         src={next.img}
         alt={nextLabel}
+        width={56}
+        height={56}
+        decoding="async"
         className="h-14 w-14 shrink-0 object-contain -my-3"
       />
     </button>
