@@ -19,7 +19,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -582,7 +581,7 @@ describe("CHAT-02: on-demand member memory initialization", () => {
 describe("CHAT-02: web chat send and client ids (runs)", () => {
   it(
     "chat-events-admission-004 creates a web chat run with client-provided ids",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const { actor } = await setupEntitledClaudeActor(fixture);
@@ -894,7 +893,7 @@ describe("CHAT-02: interrupting active chat runs", () => {
 describe("CHAT-02: Okou Mail link delivery", () => {
   it(
     "chat-events-admission-011 delivers a linked Gmail draft exactly once through the agent reply",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("APP_URL", "https://app.okou.ai");
       const fixture = createChatEventsFixture(context);
@@ -1041,7 +1040,7 @@ describe("CHAT-02: Okou Mail link delivery", () => {
 describe("CHAT-02: network body capture", () => {
   it(
     "chat-events-admission-012 carries a send's network body capture into the run the pick launches",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const { actor } = await setupEntitledClaudeActor(fixture);

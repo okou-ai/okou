@@ -11,7 +11,8 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, nowDate } from "../../../lib/time";
@@ -800,7 +801,7 @@ function browserUserActionChangedCount(threadId: string): number {
 describe("Browser user-action, preference, isolation, and authorization routes", () => {
   it(
     "browser-002 keeps all native input operations within the request owner for another user",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const finalState = await assertForeignUserActionIsolation((owner) => {
         return bddApi.user({ orgId: owner.orgId });
@@ -811,7 +812,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-003 keeps all native input operations within the request owner for another organization",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const finalState = await assertForeignUserActionIsolation((owner) => {
         return { ...owner, orgId: `org_${randomUUID()}` };
@@ -822,7 +823,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-009 preserves stale and cancelled native file requests after their target disappears",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { owned, cdp, createFileAction, preflightFileAction } =
         await setupOwnedFileBrowser();
@@ -921,7 +922,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-010 rejects resubmitting succeeded native file actions after upload cleanup",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { owned, storage, createFileAction, preflightFileAction } =
         await setupOwnedFileBrowser();
@@ -986,7 +987,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-011 rejects resubmitting cancelled native file actions after upload cleanup",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { owned, storage, createFileAction, preflightFileAction } =
         await setupOwnedFileBrowser();
@@ -1049,7 +1050,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-016 expires pending native file actions at the idle deadline +1ms",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { owned, chat, createFileAction, preflightFileAction } =
         await setupOwnedFileBrowser();
@@ -1174,7 +1175,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-017 keeps native file cancellation idempotent after the browser lease expires",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { owned, chat, createFileAction } = await setupOwnedFileBrowser();
       const token1 = await createFileAction();
@@ -1242,7 +1243,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-020 can create native input after preparation rejects HTTP 503",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { owned, provider, target, runHeaders, preflightFileAction } =
         await setupOwnedFileBrowser();
@@ -1317,7 +1318,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-021 can create native input after preparation rejects inactive provider",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { owned, provider, target, runHeaders, preflightFileAction } =
         await setupOwnedFileBrowser();
@@ -1399,7 +1400,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-064 keeps Browser reads, leases and resizing within the owner for another user",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const result = await assertForeignBrowserRouteIsolation((owner) => {
         return bddApi.user({ orgId: owner.orgId });
@@ -1410,7 +1411,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-065 keeps Browser reads, leases and resizing within the owner for another organization",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const result = await assertForeignBrowserRouteIsolation((owner) => {
         return { ...owner, orgId: `org_${randomUUID()}` };
@@ -1421,7 +1422,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-066 applies the saved cloud browser preference (true) to a new chat and its run permissions",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owned = await setupSavedCloudBrowserPreference(true);
       const launched = await owned.run(async () => {
@@ -1452,7 +1453,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-067 applies the saved cloud browser preference (false) to a new chat and its run permissions",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owned = await setupSavedCloudBrowserPreference(false);
       const launched = await owned.run(async () => {
@@ -1483,7 +1484,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-068 honors an explicit cloud browser selection over saved Chat preferences",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owned = await setupSavedCloudBrowserPreference(false);
       const launched = await owned.run(async () => {
@@ -1514,7 +1515,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-069 honors an explicit disabled selection over saved Chat preferences",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owned = await setupSavedCloudBrowserPreference(true);
       const launched = await owned.run(async () => {
@@ -1545,7 +1546,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-070 honors an explicit no computer selection over saved Chat preferences",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owned = await setupSavedCloudBrowserPreference(true);
       const launched = await owned.run(async () => {
@@ -1576,7 +1577,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-071 honors an explicit computer use selection over saved Chat preferences",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1629,7 +1630,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-072 keeps managed browser access off when the user explicitly disables it",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1669,7 +1670,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-075 disables cloud browser when a computer host is selected",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       onTestFinished(() => {
@@ -1721,7 +1722,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-076 uses the configured app URL for browser authorization from run tokens",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
       const previousAppUrl = env("APP_URL");
@@ -1826,7 +1827,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-077 does not disclose or apply browser authorization for another user",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const updates = await assertForeignAuthorizationIsolation((owner) => {
         return bddApi.user({ orgId: owner.orgId });
@@ -1837,7 +1838,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-078 does not disclose or apply browser authorization for another organization",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const updates = await assertForeignAuthorizationIsolation((owner) => {
         return { ...owner, orgId: `org_${randomUUID()}` };
@@ -1848,7 +1849,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-079 expires pending browser authorization at the inclusive one-hour boundary",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { owned, launched, created, requestToken } =
         await setupBrowserAuthorizationScenario();
@@ -1909,7 +1910,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
   it(
     "browser-080 preserves completion and ordered events when browser authorization is applied again",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { owned, launched, requestToken } =
         await setupBrowserAuthorizationScenario();

@@ -1,40 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/routes/__tests__/browser.test.ts	browser-002	600
-src/signals/routes/__tests__/browser.test.ts	browser-003	400
-src/signals/routes/__tests__/browser.test.ts	browser-009	400
-src/signals/routes/__tests__/browser.test.ts	browser-010	400
-src/signals/routes/__tests__/browser.test.ts	browser-011	400
-src/signals/routes/__tests__/browser.test.ts	browser-016	400
-src/signals/routes/__tests__/browser.test.ts	browser-017	400
-src/signals/routes/__tests__/browser.test.ts	browser-020	400
-src/signals/routes/__tests__/browser.test.ts	browser-021	400
-src/signals/routes/__tests__/browser.test.ts	browser-064	400
-src/signals/routes/__tests__/browser.test.ts	browser-065	400
-src/signals/routes/__tests__/browser.test.ts	browser-066	400
-src/signals/routes/__tests__/browser.test.ts	browser-067	400
-src/signals/routes/__tests__/browser.test.ts	browser-068	400
-src/signals/routes/__tests__/browser.test.ts	browser-069	400
-src/signals/routes/__tests__/browser.test.ts	browser-070	400
-src/signals/routes/__tests__/browser.test.ts	browser-071	400
-src/signals/routes/__tests__/browser.test.ts	browser-072	400
-src/signals/routes/__tests__/browser.test.ts	browser-075	400
-src/signals/routes/__tests__/browser.test.ts	browser-076	400
-src/signals/routes/__tests__/browser.test.ts	browser-077	400
-src/signals/routes/__tests__/browser.test.ts	browser-078	400
-src/signals/routes/__tests__/browser.test.ts	browser-079	400
-src/signals/routes/__tests__/browser.test.ts	browser-080	400
-src/signals/routes/__tests__/builtin-mcp-run.test.ts	builtin-mcp-run-001	1000
-src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	chat-connector-execution-005 (2/2)	800
-src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	chat-connector-execution-005 (1/2)	400
-src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	chat-connector-execution-004	400
-src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	chat-connector-execution-007	400
-src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	chat-events-connector-selection-001 (1/2)	600
-src/signals/routes/__tests__/chat-connector-execution-runs.test.ts	chat-events-connector-selection-001 (2/2)	600
-src/signals/routes/__tests__/chat-events-admission.test.ts	chat-events-admission-001	600
-src/signals/routes/__tests__/chat-events-admission.test.ts	chat-events-admission-004	400
-src/signals/routes/__tests__/chat-events-admission.test.ts	chat-events-admission-007	800
-src/signals/routes/__tests__/chat-events-admission.test.ts	chat-events-admission-011	600
-src/signals/routes/__tests__/chat-events-admission.test.ts	chat-events-admission-012	400
 src/signals/routes/__tests__/chat-events-antigravity-execution.test.ts	pf-049	800
 src/signals/routes/__tests__/chat-events-antigravity-execution.test.ts	pf-169	800
 src/signals/routes/__tests__/chat-events-attachments-and-runtime.test.ts	chat-events-automations-002 (1/2)	800

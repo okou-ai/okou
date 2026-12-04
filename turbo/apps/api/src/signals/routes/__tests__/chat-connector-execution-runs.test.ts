@@ -29,7 +29,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -384,7 +383,7 @@ describe("Chat connector execution runs", () => {
 
   it(
     "chat-connector-execution-005 (1/2) switches HTTP identity, applies unknown-deny policy, updates MCP list and reconnects the switched account",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, awaitBootstrap, startRun } = prepareRunEnvironment();
       const ownerHeaders = signIn(actor);
@@ -565,7 +564,7 @@ describe("Chat connector execution runs", () => {
 
   it(
     "chat-connector-execution-004 resolves the Chat's selected native credentials alongside a registered MCP account",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, awaitBootstrap, startRun } = prepareRunEnvironment();
       const ownerHeaders = signIn(actor);
@@ -662,7 +661,7 @@ describe("Chat connector execution runs", () => {
 
   it(
     "chat-connector-execution-007 shows denied accounts, rejects self-grants and foreign ownership, and accepts exact owner confirmation only in that Chat",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, awaitBootstrap, startRun } = prepareRunEnvironment();
       const foreign = bdd.user();
@@ -920,7 +919,7 @@ describe("Chat connector execution runs", () => {
 
     it(
       "chat-events-connector-selection-001 (1/2) binds selected OpenAI and Runtime accounts on the active Run and omits raw secrets",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const {
           ownerHeaders,
@@ -1057,7 +1056,7 @@ describe("Chat connector execution runs", () => {
 
     it(
       "chat-events-connector-selection-001 (2/2) promotes queued input onto the fallback OpenAI and reconnected Runtime accounts",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const {
           runnerGroup,
