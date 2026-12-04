@@ -12,7 +12,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Condition
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -180,6 +182,19 @@ class ScreenshotScenario {
                 var scale = 0f
                 scenario?.onActivity { scale = it.resources.configuration.fontScale }
                 scale == 2f
+            }
+            val notice = By.pkg(app.packageName).text("Model changed to Gemini 4 Carbon")
+            if (!device.hasObject(notice)) {
+                val transcript =
+                    checkNotNull(
+                        device.findObjects(By.pkg(app.packageName).scrollable(true)).maxByOrNull {
+                            it.visibleBounds.height()
+                        },
+                    )
+                val visible = Condition<UiObject2, Boolean> { device.hasObject(notice) }
+                check(transcript.scrollUntil(Direction.UP, visible)) {
+                    "Model notice is not reachable at 200% fonts"
+                }
             }
             text("Model changed to Gemini 4 Carbon")
             ScreenshotCapture.capture("large-font.png")
