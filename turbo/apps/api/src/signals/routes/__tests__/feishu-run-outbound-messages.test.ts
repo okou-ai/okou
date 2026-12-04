@@ -5,8 +5,10 @@ import {
   integrationsLarkMessageContract,
   integrationsFeishuUploadCompleteContract,
   integrationsFeishuUploadInitContract,
+  integrationsLarkUploadInitContract,
   type SendFeishuMessageBody,
 } from "@okouai/api-contracts/contracts/integrations";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { object, string } from "zod";
@@ -27,7 +29,10 @@ import { installHostedUploadTransport } from "./helpers/api-bdd-host-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { createArtifactFeishuInstaller } from "./helpers/feishu-artifact-install";
-import { deleteFeatureSwitchesForUser } from "./helpers/feature-switches";
+import {
+  deleteFeatureSwitchesForUser,
+  updateFeatureSwitchesForUser,
+} from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 
 const context = testContext();
@@ -234,12 +239,15 @@ async function feishuSender(options: WorkspaceOptions = {}) {
   );
   const files = setupApp({ context, routes: integrationsFeishuFileRoutes });
   return {
+    actor,
+    headers,
     installation,
     posted,
     replies,
     memberPages,
     resources,
     uploads,
+    files,
     async finish() {
       await createWebhookCallbackApi(context).requestAgentComplete(
         {
@@ -609,5 +617,90 @@ test(
       { filename: "report.pdf", bytes: reportBytes },
     ]);
     expect(sender.posted).toStrictEqual([]);
+  },
+);
+
+test(
+  "lark-integration-006 sends through Lark only and blocks sends when the switch is disabled",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const sender = await feishuSender({ platform: "lark" });
+    const installationId = sender.installation.installationId;
+    const body: SendFeishuMessageBody = {
+      chat: group,
+      text: "Lark rollout update",
+    };
+    const larkSent = await sender.send(body, 200);
+    expect(larkSent.body.messageId).toBe("om_1");
+    expect(sender.posted).toHaveLength(1);
+
+    const feishuRoute = setupApp({
+      context,
+      routes: integrationsFeishuMessageRoutes,
+    })(integrationsFeishuMessageContract);
+    await accept(
+      feishuRoute.sendMessage({
+        headers: sender.headers,
+        body: { ...body, installationId },
+      }),
+      [404],
+    );
+
+    await updateFeatureSwitchesForUser(context, sender.actor, {
+      [FeatureSwitchKey.LarkIntegration]: false,
+    });
+
+    await sender.send(body, 403);
+    const blockedUpload = await accept(
+      sender.files(integrationsLarkUploadInitContract).init({
+        headers: sender.headers,
+        body: {
+          filename: "report.pdf",
+          length: reportBytes.length,
+          contentType: "application/pdf",
+        },
+      }),
+      [403],
+    );
+    expect(blockedUpload.body.error.code).toBe("FORBIDDEN");
+    expect(sender.posted).toHaveLength(1);
+    await updateFeatureSwitchesForUser(context, sender.actor, {
+      [FeatureSwitchKey.LarkIntegration]: true,
+    });
+  },
+);
+
+test(
+  "integrations-feishu-message-025 uploads a private file and delivers it by DM to the named recipient",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const sender = await feishuSender({ upload: true });
+    const { initialized, receipt } = await sender.upload(
+      { user: recipient },
+      200,
+    );
+    expect(receipt.body).toStrictEqual({
+      messageId: "om_1",
+      chatId: group,
+      fileKey: "file_uploaded",
+      filename: "report.pdf",
+      mimetype: "application/pdf",
+      size: reportBytes.length,
+      url: initialized.body.fileUrl,
+    });
+    expect(sender.uploads).toStrictEqual([
+      { filename: "report.pdf", bytes: reportBytes },
+    ]);
+    expect(sender.posted).toStrictEqual([
+      expect.objectContaining({
+        type: "open_id",
+        destination: recipient,
+        body: expect.objectContaining({
+          msg_type: "file",
+          content: JSON.stringify({ file_key: "file_uploaded" }),
+        }),
+      }),
+    ]);
+    await sender.finish();
   },
 );
