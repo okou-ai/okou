@@ -1093,9 +1093,10 @@
         "advancedTools": "內建數十種進階工具",
         "appPermissions": "依操作和期限授權",
         "browserAndComputer": "瀏覽器與電腦操作",
+        "cloudComputers": "為你配備 {{slots}} 台雲端電腦",
         "concurrentAgents": "同時執行 {{slots}} 項工作",
         "connectedAutomations": "跨應用程式與排程自動化",
-        "create": "簡報、文件、圖片、網站和圖表",
+        "create": "投影片、文件、圖片、網站和圖表 · 下載與匯出",
         "everythingInBuiltForTeams": "包含 {{plan}} 的全部功能，支援團隊協作",
         "exports": "PDF、Excel、Google Docs 和 Sheets",
         "memberManagement": "成員角色與用量方案",
@@ -1193,6 +1194,7 @@
         "selectPlan": "從{{plan}}開始",
         "selectUsage": "{{name}}的用量",
         "stepOfTotal": "第 {{current}} 步，共 {{total}} 步",
+        "taskEstimate": "約 {{everyday}} 個日常任務或 {{research}} 個研究任務",
         "totalCreditsWithBonus": "{{credits}} 積分 · 贈送 {{bonus}}"
       }
     },
