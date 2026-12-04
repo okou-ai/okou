@@ -140,11 +140,7 @@ function createSubmitMessage(
           prompt: submission.prompt,
           generationTemplate: submission.generationTemplate,
           editorDocument: submission.editorDocument,
-          // An in-place send stays on this page, so only a send that opens the
-          // new thread hands the selection over to it.
-          ...(options.inPlace
-            ? { preserveWorkspaceDraft: true }
-            : { composerTask: submission.taskSelection }),
+          ...(options.inPlace ? { preserveWorkspaceDraft: true } : {}),
           // Omit untouched draft preferences so the server applies the current
           // member default. Explicit "none" must also override a true default.
           ...(access === null

@@ -20,6 +20,8 @@ import {
   visitProvider,
 } from "./provider-bot-fixtures.ts";
 import {
+  platformFeishuCreateEnterpriseCustomAppImg,
+  platformLarkCreateAppForAgentImg,
   platformFeishuPermissionsScopesBatchImportMenuImg,
   platformFeishuPermissionsScopesBatchImportReviewImg,
   platformFeishuEventSubscriptionModeImg,
@@ -159,9 +161,21 @@ test.each([
       provider,
       "/settings/" + provider + "/setup/" + bot.id,
     );
+    click(await findAction("button", "Create app"));
+    const isLark = provider === "lark";
+    await expect(
+      screen.findByAltText(
+        isLark ? /^Lark app creation form/u : /^Feishu app creation form/u,
+      ),
+    ).resolves.toHaveAttribute(
+      "src",
+      isLark
+        ? platformLarkCreateAppForAgentImg
+        : platformFeishuCreateEnterpriseCustomAppImg,
+    );
     click(await findAction("button", "Permissions"));
     const menuImage =
-      /Scopes page with the Batch import\/export scopes menu highlighted/u;
+      /^Feishu Permissions & Scopes page with the Batch import\/export scopes menu highlighted/u;
     await expect(screen.findByAltText(menuImage)).resolves.toHaveAttribute(
       "src",
       platformFeishuPermissionsScopesBatchImportMenuImg,

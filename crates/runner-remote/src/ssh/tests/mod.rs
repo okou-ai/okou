@@ -41,19 +41,17 @@ fn terminal(frames: &[Value]) -> &Value {
 }
 
 fn output(frames: &[Value], stream: &str) -> Vec<u8> {
-    frames
-        .iter()
-        .filter(|frame| {
-            frame["type"] == "event"
-                && frame["data"]["type"] == "output"
-                && frame["data"]["stream"] == stream
-        })
-        .flat_map(|frame| {
-            base64::engine::general_purpose::STANDARD
-                .decode(frame["data"]["data"].as_str().unwrap())
-                .unwrap()
-        })
-        .collect()
+    let mut output = Vec::new();
+    for frame in frames.iter().filter(|frame| {
+        frame["type"] == "event"
+            && frame["data"]["type"] == "output"
+            && frame["data"]["stream"] == stream
+    }) {
+        base64::engine::general_purpose::STANDARD
+            .decode_vec(frame["data"]["data"].as_str().unwrap(), &mut output)
+            .unwrap();
+    }
+    output
 }
 
 #[tokio::test]
