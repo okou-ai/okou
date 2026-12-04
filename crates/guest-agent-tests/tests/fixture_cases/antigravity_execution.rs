@@ -130,6 +130,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "close-eof",
         "auth",
         "quota",
+        "executor-error",
         "missing",
         "malformed",
         "nonzero",
@@ -166,7 +167,13 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         cancelled?;
         if matches!(
             mode,
-            "success" | "empty-append" | "close-eof" | "resume" | "cancel" | "quota"
+            "success"
+                | "empty-append"
+                | "close-eof"
+                | "resume"
+                | "cancel"
+                | "quota"
+                | "executor-error"
         ) {
             assert!(dir.join("checkpointed-session").exists(), "{mode}");
         }
@@ -258,6 +265,31 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                     assert_eq!(
                         result.failure_diagnostic.unwrap().failure_reason,
                         Some(FailureReason::UsageLimit)
+                    );
+                }
+                "executor-error" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    let diagnostic = result.failure_diagnostic.unwrap();
+                    assert_eq!(
+                        diagnostic.failure_reason,
+                        Some(FailureReason::InvalidCredentials)
+                    );
+                    let terminal: Value = serde_json::from_slice(debug_payloads.last().unwrap())?;
+                    assert_eq!(terminal["type"], "result");
+                    assert_eq!(terminal["failureReason"], "invalid_credentials");
+                    assert_eq!(terminal["result"], diagnostic.message);
+                    assert!(debug_payloads.iter().all(|payload| {
+                        !String::from_utf8_lossy(payload).contains("provider-private-marker")
+                    }));
+                    assert!(
+                        server
+                            .requests()?
+                            .iter()
+                            .all(|request| !request.body.contains("provider-private-marker"))
                     );
                 }
                 "empty-append" | "close-eof" | "recovery" | "resume" | "resume-missing" => {

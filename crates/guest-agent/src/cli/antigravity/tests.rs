@@ -264,6 +264,135 @@ fn agent_text(text: &str) -> AcpNotification {
 }
 
 #[test]
+fn terminal_executor_notices_use_existing_failure_reasons_and_safe_messages() {
+    let cases = [
+        (
+            "Error 400, Message: The input token count (1234) exceeds the maximum number of tokens allowed (1024)., Status: INVALID_ARGUMENT, Details: []",
+            Some(FailureReason::ContextWindowExceeded),
+        ),
+        (
+            "Error 401, Message: {\"error\":\"auth_failed\"}, Status: 401 Unauthorized, Details: []",
+            Some(FailureReason::InvalidCredentials),
+        ),
+        (
+            "Error 429, Message: quota exceeded, Status: RESOURCE_EXHAUSTED, Details: []",
+            Some(FailureReason::ProviderRateLimited),
+        ),
+        (
+            "Error 503, Message: service unavailable, Status: UNAVAILABLE, Details: []",
+            Some(FailureReason::ProviderServerError),
+        ),
+        (
+            "A response attempt was discarded because its combined reasoning and output exceeded the output token limit\nOutput retries exhausted after 4 attempts",
+            Some(FailureReason::OutputTokenLimit),
+        ),
+        (
+            "A response attempt was blocked by content safety filters\nOutput retries exhausted after 4 attempts",
+            Some(FailureReason::SafetyPolicyRefusal),
+        ),
+        (
+            "A response attempt was discarded because it contained an improperly formatted function call\nOutput retries exhausted after 4 attempts",
+            None,
+        ),
+        (
+            "Error 400, Message: Invalid field RESOURCE_EXHAUSTED, Status: INVALID_ARGUMENT, Details: []",
+            None,
+        ),
+        ("Unexpected executor failure", None),
+    ];
+    let masker = crate::masker::SecretMasker::from_raw("");
+    for (detail, expected) in cases {
+        let mut projector = EventProjector::new(MODEL, None, &masker);
+        projector.begin_session(SESSION_ID.into());
+        let notice = format!(
+            "\n⚠ agent executor error: generating and executing: {detail} (private-provider-detail)\n"
+        );
+        assert!(
+            projector
+                .project_notification(&agent_text(&notice))
+                .unwrap()
+                .is_empty()
+        );
+        let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        assert!(flushed.is_empty());
+
+        let (events, diagnostic) = projector.finish_settled();
+        let diagnostic = diagnostic.expect(detail);
+        let [result] = events.as_slice() else {
+            panic!("expected only the terminal result, got {events:?}");
+        };
+        assert_eq!(result["type"], "result");
+        assert_eq!(result["subtype"], "error");
+        assert_eq!(result["is_error"], true);
+        assert_eq!(result["failureReason"], json!(expected));
+        assert_eq!(result["result"], diagnostic.message);
+        assert_eq!(diagnostic.failure_reason, expected, "{detail}");
+        assert!(!result.to_string().contains("private-provider-detail"));
+    }
+}
+
+#[test]
+fn settled_executor_failure_preserves_partial_output_and_usage() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+    let (output, mut chunks) = crate::cli::session_output::test_channel(16, "test");
+    let mut projector = EventProjector::new(MODEL, Some(output), &masker);
+    projector.begin_session(SESSION_ID.into());
+    projector
+        .project_notification(&agent_text("Partial response."))
+        .unwrap();
+    projector
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: Error 500, Message: private-provider-detail, Status: INTERNAL, Details: []\n",
+        ))
+        .unwrap();
+    let flushed = projector.record_prompt_response(&json!({
+        "stopReason": "end_turn",
+        "usage": { "totalTokens": 16 }
+    }));
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(
+        flushed[0]["message"]["content"][0]["text"],
+        "Partial response."
+    );
+    let mut preview = String::new();
+    while let Ok(chunk) = chunks.try_recv() {
+        preview.push_str(&chunk.delta);
+    }
+    assert_eq!(preview, "Partial response.");
+
+    // An already queued prompt can settle after the response with the warning.
+    projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+    let (events, diagnostic) = projector.finish_settled();
+    assert_eq!(events[0]["num_turns"], 2);
+    assert_eq!(events[0]["usage"]["total_tokens"], 16);
+    assert_eq!(
+        diagnostic.unwrap().failure_reason,
+        Some(FailureReason::ProviderServerError)
+    );
+}
+
+#[test]
+fn executor_notice_followed_by_assistant_text_is_part_of_a_successful_reply() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+    let mut projector = EventProjector::new(MODEL, None, &masker);
+    projector.begin_session(SESSION_ID.into());
+    let chunks = [
+        "For example, the CLI might print:",
+        "\n⚠ agent executor error: a quoted example\n",
+        "This is only an example.",
+    ];
+    for text in chunks {
+        projector.project_notification(&agent_text(text)).unwrap();
+    }
+    let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+    assert_eq!(flushed[0]["message"]["content"][0]["text"], chunks.concat());
+    let (events, diagnostic) = projector.finish_settled();
+    assert_eq!(events[0]["subtype"], "success");
+    assert_eq!(events[0]["result"], chunks.concat());
+    assert!(diagnostic.is_none());
+}
+
+#[test]
 fn final_quota_notice_finishes_settled_prompts_as_usage_limit() {
     let masker = crate::masker::SecretMasker::from_raw("");
     let mut projector = EventProjector::new(MODEL, None, &masker);

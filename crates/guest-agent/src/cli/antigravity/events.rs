@@ -17,6 +17,9 @@ use super::acp::{AcpNotification, JsonRpcError};
 const MAX_TOOL_CALLS: usize = 65_536;
 const QUOTA_NOTICE_PREFIX: &str = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ";
 const USAGE_LIMIT_MESSAGE: &str = "Google reported an Antigravity usage limit";
+const EXECUTOR_NOTICE_PREFIX: &str = "\n⚠ agent executor error: ";
+const EXECUTION_ERROR_MESSAGE: &str = "Antigravity reported an execution error";
+const AUTHENTICATION_ERROR_MESSAGE: &str = "Antigravity requires a signed-in Google account";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct UsageTotals {
@@ -90,6 +93,8 @@ pub(super) struct EventProjector<'a> {
     last_text: String,
     /// Whether the latest projected output is Antigravity's quota notice.
     ends_with_quota_notice: bool,
+    pending_executor_notice: Option<String>,
+    settled_executor_failure: Option<(Option<FailureReason>, &'static str)>,
     usage: UsageTotals,
     completed_prompts: u64,
 }
@@ -111,6 +116,8 @@ impl<'a> EventProjector<'a> {
             completed_tools: HashSet::new(),
             last_text: String::new(),
             ends_with_quota_notice: false,
+            pending_executor_notice: None,
+            settled_executor_failure: None,
             usage: UsageTotals::default(),
             completed_prompts: 0,
         }
@@ -154,7 +161,7 @@ impl<'a> EventProjector<'a> {
         match kind {
             "agent_message_chunk" => {
                 if let Some(delta) = extract_text_chunk(update) {
-                    self.append_text_delta(delta)?;
+                    self.project_text_delta(delta)?;
                 }
                 Ok(Vec::new())
             }
@@ -165,6 +172,13 @@ impl<'a> EventProjector<'a> {
     }
 
     pub(super) fn record_prompt_response(&mut self, result: &Value) -> Vec<Value> {
+        if let Some(notice) = self.pending_executor_notice.take()
+            && result.get("stopReason").and_then(Value::as_str) == Some("end_turn")
+            && let Some(detail) = executor_notice_detail(&notice)
+        {
+            self.settled_executor_failure
+                .get_or_insert_with(|| classify_executor_error(detail));
+        }
         let mut events = Vec::new();
         if let Some(text_event) = self.flush_active_text() {
             events.push(text_event);
@@ -176,17 +190,22 @@ impl<'a> EventProjector<'a> {
         events
     }
 
-    /// Finish after every prompt settled. Antigravity reports an exhausted
-    /// Google AI subscription quota as the final assistant text of a normally
-    /// ended prompt, so that notice turns the settled Run into a usage limit.
+    pub(super) fn has_executor_failure(&self) -> bool {
+        self.settled_executor_failure.is_some()
+    }
+
+    /// Finish after every prompt settled, accounting for failures that ACP
+    /// reports as assistant text followed by a normal prompt response.
     pub(super) fn finish_settled(&mut self) -> (Vec<Value>, Option<CliFailureDiagnostic>) {
         let mut events = Vec::new();
         if let Some(text_event) = self.flush_active_text() {
             events.push(text_event);
         }
-        if self.ends_with_quota_notice {
-            let (result, diagnostic) =
-                self.error_result(Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE);
+        let failure = self.settled_executor_failure.or(self
+            .ends_with_quota_notice
+            .then_some((Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE)));
+        if let Some((reason, message)) = failure {
+            let (result, diagnostic) = self.error_result(reason, message);
             events.push(result);
             return (events, Some(diagnostic));
         }
@@ -264,16 +283,35 @@ impl<'a> EventProjector<'a> {
         Some(event)
     }
 
-    fn append_text_delta(&mut self, delta: &str) -> Result<(), AgentError> {
+    fn project_text_delta(&mut self, delta: &str) -> Result<(), AgentError> {
         if delta.is_empty() {
             return Ok(());
         }
+        self.release_pending_executor_notice();
         let current_len = self.active_text.as_ref().map_or(0, |a| a.text.len());
         if current_len.saturating_add(delta.len()) > ORDINARY_CLI_STDOUT_MAX_LINE_BYTES {
             return Err(AgentError::Execution(
                 "Antigravity response exceeded the guest message limit".into(),
             ));
         }
+        if executor_notice_detail(delta).is_some() {
+            // agy sends the full warning in one chunk immediately before
+            // end_turn. Keep its provider detail out of preview and events
+            // while we wait to see whether this is the terminal chunk.
+            self.pending_executor_notice = Some(delta.to_owned());
+        } else {
+            self.append_text_delta(delta);
+        }
+        Ok(())
+    }
+
+    fn release_pending_executor_notice(&mut self) {
+        if let Some(notice) = self.pending_executor_notice.take() {
+            self.append_text_delta(&notice);
+        }
+    }
+
+    fn append_text_delta(&mut self, delta: &str) {
         let active = self.active_text.get_or_insert_with(|| ActiveText {
             text: String::new(),
             preview: self
@@ -285,20 +323,24 @@ impl<'a> EventProjector<'a> {
         if let Some(preview) = active.preview.as_mut() {
             preview.push(0, delta);
         }
-        Ok(())
     }
 
     fn handle_tool_call(&mut self, update: &Map<String, Value>) -> Result<Vec<Value>, AgentError> {
-        let mut events = Vec::new();
-        if let Some(text_event) = self.flush_active_text() {
-            events.push(text_event);
-        }
         let Some(tool_call_id) = update.get("toolCallId").and_then(Value::as_str) else {
             return Err(AgentError::Execution(
                 "Missing Antigravity toolCallId".into(),
             ));
         };
-        if self.completed_tools.contains(tool_call_id) || self.active_tools.contains(tool_call_id) {
+        let duplicate =
+            self.completed_tools.contains(tool_call_id) || self.active_tools.contains(tool_call_id);
+        if !duplicate {
+            self.release_pending_executor_notice();
+        }
+        let mut events = Vec::new();
+        if let Some(text_event) = self.flush_active_text() {
+            events.push(text_event);
+        }
+        if duplicate {
             return Ok(events);
         }
         let tool_use = self.project_new_tool_use(tool_call_id, update)?;
@@ -325,6 +367,7 @@ impl<'a> EventProjector<'a> {
             return Ok(Vec::new());
         }
 
+        self.release_pending_executor_notice();
         let mut events = Vec::new();
         if !self.active_tools.remove(tool_call_id) {
             if let Some(text_event) = self.flush_active_text() {
@@ -463,6 +506,63 @@ fn is_reset_duration(duration: &str) -> bool {
     fields > 0 && rest.is_empty()
 }
 
+fn executor_notice_detail(chunk: &str) -> Option<&str> {
+    let detail = chunk
+        .strip_prefix(EXECUTOR_NOTICE_PREFIX)?
+        .strip_suffix('\n')?;
+    (!detail.is_empty()).then_some(detail)
+}
+
+fn classify_executor_error(detail: &str) -> (Option<FailureReason>, &'static str) {
+    let cause = detail
+        .strip_prefix("generating and executing: ")
+        .unwrap_or(detail);
+    if let Some((status, message)) = cause
+        .strip_prefix("Error ")
+        .and_then(|http| http.split_once(", Message: "))
+    {
+        return match status.parse::<u16>().ok() {
+            Some(400)
+                if message.starts_with("The input token count ")
+                    && message.contains("exceeds the maximum number of tokens allowed") =>
+            {
+                (
+                    Some(FailureReason::ContextWindowExceeded),
+                    "Antigravity exceeded the model context window",
+                )
+            }
+            Some(401) => (
+                Some(FailureReason::InvalidCredentials),
+                AUTHENTICATION_ERROR_MESSAGE,
+            ),
+            Some(429) => (
+                Some(FailureReason::ProviderRateLimited),
+                "Google rate-limited Antigravity",
+            ),
+            Some(500..=599) => (
+                Some(FailureReason::ProviderServerError),
+                "Antigravity's model provider returned a server error",
+            ),
+            _ => (None, EXECUTION_ERROR_MESSAGE),
+        };
+    }
+    if cause.starts_with(
+        "A response attempt was discarded because its combined reasoning and output exceeded the output token limit",
+    ) {
+        (
+            Some(FailureReason::OutputTokenLimit),
+            "Antigravity exceeded the model output token limit",
+        )
+    } else if cause.starts_with("A response attempt was blocked by content safety filters") {
+        (
+            Some(FailureReason::SafetyPolicyRefusal),
+            "Antigravity's model provider blocked the response under its safety policy",
+        )
+    } else {
+        (None, EXECUTION_ERROR_MESSAGE)
+    }
+}
+
 fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static str) {
     let msg_lower = error.message.to_ascii_lowercase();
     if msg_lower.starts_with("authentication required")
@@ -470,7 +570,7 @@ fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static 
     {
         (
             Some(FailureReason::InvalidCredentials),
-            "Antigravity requires a signed-in Google account",
+            AUTHENTICATION_ERROR_MESSAGE,
         )
     } else if error.message.starts_with("RESOURCE_EXHAUSTED")
         || error.message.starts_with("429 Too Many Requests")
@@ -480,6 +580,6 @@ fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static 
             USAGE_LIMIT_MESSAGE,
         )
     } else {
-        (None, "Antigravity reported an execution error")
+        (None, EXECUTION_ERROR_MESSAGE)
     }
 }

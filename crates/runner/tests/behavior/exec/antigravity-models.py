@@ -21,6 +21,7 @@ class InferenceHandler(BaseHTTPRequestHandler):
             .get("thinkingConfig", {})
             .get("thinkingLevel")
         )
+        finish_reason = "STOP"
         if (path, effort) == (
             "/v1beta/models/gemini-3.1-flash-lite-preview:streamGenerateContent",
             None,
@@ -32,7 +33,14 @@ class InferenceHandler(BaseHTTPRequestHandler):
             if body.get("tools"):
                 self.server.agent_requests.append(body)
             parts = [{"text": self.server.reply}]
-            if self.server.tool_script is not None:
+            if self.server.prompt_failure is not None:
+                status, failure = self.server.prompt_failure
+                if status != 200:
+                    self.send_payload(status, "application/json", json.dumps(failure))
+                    return
+                parts = []
+                finish_reason = failure
+            elif self.server.tool_script is not None:
                 if not body.get("tools"):
                     # The real CLI can request a secondary safety assessment.
                     parts = [{"text": "{}"}]
@@ -45,7 +53,7 @@ class InferenceHandler(BaseHTTPRequestHandler):
                         "role": "model",
                         "parts": parts,
                     },
-                    "finishReason": "STOP",
+                    "finishReason": finish_reason,
                 }
             ],
             "usageMetadata": {
@@ -54,9 +62,14 @@ class InferenceHandler(BaseHTTPRequestHandler):
                 "totalTokenCount": 16,
             },
         }
-        payload = ("data: " + json.dumps(response) + "\n\n").encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
+        self.send_payload(
+            200, "text/event-stream", "data: " + json.dumps(response) + "\n\n"
+        )
+
+    def send_payload(self, status, content_type, body):
+        payload = body.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
@@ -289,6 +302,36 @@ async def check_models(server, endpoint):
             assert result["usage"]["totalTokens"] == 16, (model, effort, result)
 
 
+async def check_executor_failures(server, endpoint):
+    context_error = {
+        "error": {
+            "code": 400,
+            "status": "INVALID_ARGUMENT",
+            "message": "The input token count (1234) exceeds the maximum number of tokens allowed (1024).",
+        }
+    }
+    for status, failure, expected in (
+        (200, "MAX_TOKENS", "exceeded the output token limit"),
+        (200, "SAFETY", "blocked by content safety filters"),
+        (400, context_error, "Error 400, Message: The input token count"),
+    ):
+        server.prompt_failure = (status, failure)
+        with tempfile.TemporaryDirectory(prefix="agy-executor-failure-") as home:
+            _, result, updates = await run_turn(
+                "gemini-4-neon", "medium", Path(home), endpoint
+            )
+        assert result["stopReason"] == "end_turn", (failure, result)
+        final = updates[-1]
+        assert final["sessionUpdate"] == "agent_message_chunk", (failure, updates)
+        warning = final["content"]["text"]
+        assert (
+            warning.startswith("\n⚠ agent executor error: ")
+            and warning.endswith("\n")
+            and expected in warning
+        ), (failure, warning)
+    server.prompt_failure = None
+
+
 async def check_resume(server, endpoint):
     # A fresh process with the explicitly selected conversation must receive
     # the previous answer, even if another conversation was started meanwhile.
@@ -497,6 +540,7 @@ async def check_skills(server, endpoint):
 async def main():
     with ThreadingHTTPServer(("127.0.0.1", 0), InferenceHandler) as server:
         server.tool_script = None
+        server.prompt_failure = None
         server.agent_requests = []
         server.requests = []
         thread = threading.Thread(target=server.serve_forever)
@@ -504,6 +548,7 @@ async def main():
         try:
             endpoint = f"http://127.0.0.1:{server.server_port}"
             await check_models(server, endpoint)
+            await check_executor_failures(server, endpoint)
             await check_resume(server, endpoint)
             await check_tools(server, endpoint)
             await check_skills(server, endpoint)
