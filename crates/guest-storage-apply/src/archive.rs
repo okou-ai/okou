@@ -248,12 +248,16 @@ fn extract_tar(
         // Checked extraction relies on the caller's destination exclusivity
         // documented on `extract_tar_gz`.
         let entry_path = entry_path.into_owned();
-        checked::unpack(&mut entry, &entry_path, target).map_err(|e| {
+        checked::unpack(&mut entry, &entry_path, target).map_err(|error| {
+            let (error, invalid_metadata) = match error {
+                checked::UnpackError::Io(error) => (error, false),
+                checked::UnpackError::ArchiveMetadata(error) => (error, true),
+            };
             unpack_error(
                 &entry_path,
-                e,
+                error,
                 &http_body_read_failure,
-                budget.read_failed(),
+                budget.read_failed() || invalid_metadata,
             )
         })?;
     }

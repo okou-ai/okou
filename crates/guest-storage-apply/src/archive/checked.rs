@@ -17,11 +17,22 @@ pub(super) fn legacy_directory(path: &Path, header: &tar::Header) -> bool {
     header.as_ustar().is_none() && path.as_os_str().as_bytes().ends_with(b"/")
 }
 
+pub(super) enum UnpackError {
+    Io(io::Error),
+    ArchiveMetadata(io::Error),
+}
+
+impl From<io::Error> for UnpackError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
 pub(super) fn unpack<R: Read>(
     entry: &mut tar::Entry<'_, R>,
     relative: &Path,
     target: &Path,
-) -> io::Result<()> {
+) -> Result<(), UnpackError> {
     let kind = entry.header().entry_type();
     // tar treats other types (including contiguous and unknown members) as files.
     if matches!(
@@ -35,7 +46,7 @@ pub(super) fn unpack<R: Read>(
             | EntryType::GNULongLink
     ) || legacy_directory(relative, entry.header())
     {
-        return entry.unpack_in(target).map(|_| ());
+        return entry.unpack_in(target).map(|_| ()).map_err(UnpackError::Io);
     }
 
     // Match tar's checked path assembly, including rejecting any parent
@@ -57,15 +68,15 @@ pub(super) fn unpack<R: Read>(
     // Stripping a leading root can yield a different parent than the outer
     // check inspected. Check the actual destination before creating parents.
     if relative.has_root() && !super::ancestors_within_target(&path, target) {
-        return Err(io::Error::other("archive parent resolves outside target"));
+        return Err(io::Error::other("archive parent resolves outside target").into());
     }
     fs::create_dir_all(parent)?;
     if !parent.canonicalize()?.starts_with(target) {
-        return Err(io::Error::other("archive parent resolves outside target"));
+        return Err(io::Error::other("archive parent resolves outside target").into());
     }
 
     if kind.is_gnu_sparse() {
-        return unpack_sparse(entry, &path, parent);
+        return unpack_sparse(entry, &path, parent).map_err(UnpackError::Io);
     }
     let mode = entry.header().mode().map(|mode| mode & 0o777);
     let modified = entry.header().mtime();
@@ -76,17 +87,20 @@ pub(super) fn unpack<R: Read>(
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
             "failed to write entire tar file",
-        ));
+        )
+        .into());
     }
     if let Ok(seconds) = modified {
-        let modified = archive_time(seconds)?;
+        let modified = archive_time(seconds).map_err(UnpackError::ArchiveMetadata)?;
         file.set_times(
             FileTimes::new()
                 .set_accessed(modified)
                 .set_modified(modified),
         )?;
     }
-    file.set_permissions(Permissions::from_mode(mode?))
+    let mode = mode.map_err(UnpackError::ArchiveMetadata)?;
+    file.set_permissions(Permissions::from_mode(mode))
+        .map_err(UnpackError::Io)
 }
 
 fn archive_time(seconds: u64) -> io::Result<SystemTime> {

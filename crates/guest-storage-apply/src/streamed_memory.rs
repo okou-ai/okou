@@ -194,12 +194,12 @@ mod tests {
         gzip.finish().unwrap()
     }
 
-    fn tar_file() -> Vec<u8> {
+    fn tar_file(configure: impl FnOnce(&mut tar::Header)) -> Vec<u8> {
         let mut tar = tar::Builder::new(Vec::new());
         let mut header = tar::Header::new_ustar();
         header.set_size(5);
         header.set_mode(0o644);
-        header.set_cksum();
+        configure(&mut header);
         tar.append_data(&mut header, "memory.txt", &b"hello"[..])
             .unwrap();
         tar.into_inner().unwrap()
@@ -207,28 +207,38 @@ mod tests {
 
     #[test]
     fn published_archive_corruption_is_terminal() {
-        let mut tar = tar_file();
+        let mut tar = tar_file(|_| {});
         let mut bad_crc = encode_tar(&tar);
         let crc = bad_crc.len() - 8;
         bad_crc[crc] ^= 1;
         let missing_payload = encode_tar(tar.split_at(512).0);
         tar[0] ^= 1;
         let bad_header = encode_tar(&tar);
+        let bad_mode = encode_tar(&tar_file(|header| {
+            header.as_ustar_mut().unwrap().mode = *b"invalid\0";
+        }));
 
-        for mut archive in [bad_crc, missing_payload, bad_header] {
+        for (case, mut archive) in [
+            ("bad CRC", bad_crc),
+            ("short member", missing_payload),
+            ("bad tar checksum", bad_header),
+            ("bad mode", bad_mode),
+        ] {
             let target = tempfile::tempdir().unwrap();
             let size = archive.len() as u64;
-            assert!(matches!(
-                unpack(archive.as_slice(), size, target.path()),
-                Err(StreamError::Declined(_))
-            ));
+            let result = unpack(archive.as_slice(), size, target.path());
+            assert!(
+                matches!(result, Err(StreamError::Declined(_))),
+                "{case}: {result:?}"
+            );
 
             let target = tempfile::tempdir().unwrap();
             archive.push(COMMITTED);
-            assert!(matches!(
-                unpack(archive.as_slice(), size, target.path()),
-                Err(StreamError::InvalidArchive(_))
-            ));
+            let result = unpack(archive.as_slice(), size, target.path());
+            assert!(
+                matches!(result, Err(StreamError::InvalidArchive(_))),
+                "{case}: {result:?}"
+            );
         }
     }
 
