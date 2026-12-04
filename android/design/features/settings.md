@@ -29,10 +29,11 @@ padding, 20dp leading icon and 18dp trailing chevron. Title is 16/24sp,
 value and supporting text 14/20sp. Align value at end or below title
 at narrow widths and large text sizes. Preserve disabled value and position.
 
-Use 20dp Material Symbols Outlined: a chip for default and image models,
-person circle for model accounts, shield for security, `paid` for credits,
-sparkle for proactive features, sunrise for Morning Brief, and lightbulb
-for suggestions. Title conveys each setting. Palette panel has 24dp
+Use 20dp Material Symbols Outlined. Use `memory` for default and image
+models, `account_circle` for model accounts, `verified_user` for security,
+`paid` for credits, `auto_awesome` for proactive features, `wb_twilight`
+for Morning Brief, and `lightbulb` for suggestions. Title conveys each
+setting. Palette panel has 24dp
 swatches and 8dp option gaps, becoming one column when constrained.
 Use the [shared switch and choice layouts](../shared/components.md#switches-and-single-choices)
 with system Back and motion. Keep setting row size and focus during changes.

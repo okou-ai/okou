@@ -36,7 +36,7 @@ adapted Material 3 `FilledIconButton` with its default
 container and target fill the slot and match the search field height.
 Use 48 × 48dp at default scale, fixed width and growing height
 at large scale, 12dp radius and 24dp glyph. Use `download` for a
-downloadable update and Rounded `update` for install stages or system
+downloadable update and `update` for install stages or system
 incompatibility. Use localized, weight-700 tabular 12sp percent during
 download, with scaled visual size capped at 16dp. Announce phase and
 action. Clip hover and ripple to the visible shape. Keep the search
@@ -82,8 +82,8 @@ overflowing. Close or system Back dismisses detail.
 
 Use a native filled Material 3 `Button` for the primary action with
 its pill shape, `labelLarge`, `Primary` / `OnPrimary` and enabled or
-disabled feedback. The in-place preparing or downloading treatment
-retains that frame and uses `SurfaceContainerHigh` and `OnSurface`.
+disabled feedback. The in-place preparing or downloading treatment retains
+that frame with [`OnSurface` text on `SurfaceContainerHigh`](../shared/components.md#color-exceptions).
 Before byte progress it shows only preparation text. With confirmed
 byte progress show tabular percent and 2dp bottom progress line,
 `Primary` fill on `SecondaryContainer`. Use a neutral 2dp inset
