@@ -222,6 +222,24 @@ internal abstract class ChatComposerRootTestFixture {
 )
 internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
     @Test
+    fun selectionFromThePreviousFramePreservesAReplacedDraft() {
+        compose.onNodeWithText("New chat").performClick()
+        val input = compose.onNodeWithTag("message_input")
+        input.performTextReplacement("Earlier text")
+        captureOwners()
+        val select =
+            checkNotNull(input.fetchSemanticsNode().config[SemanticsActions.SetSelection].action)
+        val target = ComposerTarget()
+        val composer = checkNotNull(editor)
+        compose.runOnIdle {
+            composer.edit(target, "Restored draft")
+            assertTrue(select(1, 1, false))
+            assertEquals("Restored draft", composer.uiState.value.entry(target).text)
+        }
+        input.assertTextContains("Restored draft")
+    }
+
+    @Test
     fun nextDraftStaysEditableUntilTheAcceptedChatAppearsInTheList() {
         val app = compose.activity.application as ComposerRootApplication
         val listRequested = CountDownLatch(1)

@@ -853,8 +853,9 @@ reset is cancelled before its network call, including controller retirement.
 Failure or cancellation during that call retains the original account and key
 as an unknown operation; restoration never assumes an old intent was unsent.
 
-The composer reads formats 1–4, including outstanding reset keys. A format 5
-record can retain a settled reset without storing an unconfirmed continuation.
+The composer reads formats 1–4, including outstanding reset keys. Format 5
+stores the original reset account, key and any known outcome. An unconfirmed
+continuation stays in memory even while the reset outcome is unknown on disk.
 Earlier Android versions cannot open a journal using this format.
 `AssistantRecoveryModelTest` covers real HTTPS requests,
 uncertain resets, stale account/source checks, draft retention and disk failures;

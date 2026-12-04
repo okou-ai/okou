@@ -140,17 +140,9 @@ internal fun ComposerJournal.withoutProcessPending(): ComposerJournal {
             .mapValues { (key, entry) ->
                 if (key.startsWith(SuggestionDraftPrefix)) return@mapValues entry
                 val attempt = entry.recovery
-                val durable =
-                    when {
-                        attempt == null || attempt.submitted -> attempt
-                        attempt.reset == null -> null
-                        attempt.outcome == null -> attempt
-                        else -> {
-                            // Older readers require a frozen send on every reset record.
-                            storedFormat = maxOf(storedFormat, 5)
-                            if (attempt.send == null) attempt else attempt.copy(send = null)
-                        }
-                    }
+                val durable = attempt?.forJournal()
+                // Older readers require a frozen send on every reset record.
+                if (durable != null && durable.send == null) storedFormat = maxOf(storedFormat, 5)
                 if (entry.pending == null && durable === attempt) entry
                 else entry.copy(pending = null, recovery = durable)
             }
@@ -181,6 +173,18 @@ data class ComposerTarget(
             suggestionId?.let { "$SuggestionDraftPrefix$it" }
                 ?: threadId?.let { "thread:$it" }
                 ?: "new:${projectId.orEmpty()}"
+
+    internal fun draftKey(journal: ComposerJournal?): String {
+        if (suggestionId != null) return key
+        val thread = journal?.entries?.get(key)?.createdThreadId ?: threadId
+        return thread?.let { "thread:$it" } ?: "new:"
+    }
+}
+
+internal sealed interface OpeningComposerAction {
+    data class Edit(val target: ComposerTarget, val text: String) : OpeningComposerAction
+
+    data class BeginNew(val target: ComposerTarget) : OpeningComposerAction
 }
 
 class PendingAttachmentSelection(val draftKey: String, val source: String) {
@@ -218,9 +222,11 @@ internal data class AttachmentSkip(
     val attachments: List<DraftChatAttachment>,
 )
 
-data class ComposerState(
+@ConsistentCopyVisibility
+data class ComposerState
+internal constructor(
     val journal: ComposerJournal? = null,
-    internal val openingDrafts: Map<String, EditableComposerDraft> = emptyMap(),
+    internal val openingActions: List<OpeningComposerAction> = emptyList(),
     val persistence: ComposerPersistence = ComposerPersistence.Loading,
     val context: ComposerContext = ComposerContext.Idle,
     val busy: Set<String> = emptySet(),
@@ -232,15 +238,20 @@ data class ComposerState(
     internal val attachmentProgress: Map<String, Int> = emptyMap(),
     internal val readingAttachmentSelections: List<PendingAttachmentSelection> = emptyList(),
 ) {
-    fun draftKey(target: ComposerTarget): String {
-        if (target.suggestionId != null) return target.key
-        val redirected = journal?.entries?.get(target.key)?.createdThreadId
-        return redirected?.let { "thread:$it" } ?: target.threadId?.let { "thread:$it" } ?: "new:"
-    }
+    fun draftKey(target: ComposerTarget) = target.draftKey(journal)
+
+    internal fun openingText(target: ComposerTarget): String? =
+        openingActions.asReversed().firstNotNullOfOrNull {
+            if (
+                it is OpeningComposerAction.Edit &&
+                    it.target.draftKey(null) == target.draftKey(null)
+            )
+                it.text
+            else null
+        }
 
     fun entry(target: ComposerTarget): ComposerEntry {
-        val journal =
-            journal ?: return ComposerEntry(text = openingDrafts[draftKey(target)]?.text.orEmpty())
+        val journal = journal ?: return ComposerEntry(text = openingText(target).orEmpty())
         val entry = journal.entries[target.key] ?: ComposerEntry()
         return if (journal.format >= 3)
             entry.copy(text = journal.drafts[draftKey(target)]?.text.orEmpty())

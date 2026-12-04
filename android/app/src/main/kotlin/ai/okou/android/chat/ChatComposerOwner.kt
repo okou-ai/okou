@@ -201,8 +201,8 @@ internal class ChatComposerOwner(
                     }
             }
         if (connections.isNotEmpty()) return false
-        if (mutable.value.openingDrafts.isNotEmpty()) {
-            // Finish the accepted edit even if its last presentation goes away during the read.
+        if (mutable.value.openingActions.isNotEmpty()) {
+            // Finish accepted edits and navigation even if the last presentation goes away.
             checkNotNull(restoring).invokeOnCompletion {
                 if (connections.isEmpty()) {
                     localScope.cancel()
@@ -276,7 +276,11 @@ internal class ChatComposerOwner(
         receiptMessages: Map<String, ComposerMessagePreview> = mutable.value.receiptMessages,
     ) {
         val journal = mutable.value.journal ?: return
-        val value = if (journal.format >= 3) value.copy(text = "") else value
+        replace(journal.withEntry(key, value), receiptMessages)
+    }
+
+    private fun ComposerJournal.withEntry(key: String, entry: ComposerEntry): ComposerJournal {
+        val value = if (format >= 3) entry.copy(text = "") else entry
         val entries =
             if (
                 value.text.isEmpty() &&
@@ -288,9 +292,9 @@ internal class ChatComposerOwner(
                     value.recovery == null &&
                     value.suggestionOption == null
             )
-                journal.entries - key
-            else journal.entries + (key to value)
-        replace(journal.copy(entries = entries), receiptMessages = receiptMessages)
+                this.entries - key
+            else this.entries + (key to value)
+        return copy(entries = entries)
     }
 
     private fun restoreJournal() {
@@ -304,47 +308,43 @@ internal class ChatComposerOwner(
                 } catch (_: Exception) {
                     null
                 }
-            if (connections.none { it.current() } && mutable.value.openingDrafts.isEmpty())
-                return@launch
+            val opening = mutable.value.openingActions
+            if (connections.none { it.current() } && opening.isEmpty()) return@launch
             val restored =
                 (saved?.journal ?: ComposerJournal()).withServerDrafts().withoutProcessPending()
             val firstInputs = store.takeFirstInputs(identity)
-            val opening = mutable.value.openingDrafts
-            val drafts =
-                if (opening.isEmpty()) restored.drafts
+            val hydrated =
+                if (firstInputs.isEmpty()) restored
                 else
-                    restored.drafts.toMutableMap().apply {
-                        for ((key, edit) in opening) {
-                            val source = checkNotNull(edit.source)
-                            val destination =
-                                restored.entries[source]?.createdThreadId?.let { "thread:$it" }
-                                    ?: key
-                            this[destination] =
-                                (get(destination) ?: EditableComposerDraft()).editedText(
-                                    edit.text,
-                                    source,
-                                )
-                        }
-                    }
+                    restored.copy(
+                        entries =
+                            restored.entries +
+                                firstInputs.mapValues { (key, input) ->
+                                    (restored.entries[key] ?: ComposerEntry()).copy(pending = input)
+                                },
+                    )
             val journal =
-                restored.copy(
-                    entries =
-                        restored.entries +
-                            firstInputs.mapValues { (key, input) ->
-                                (restored.entries[key] ?: ComposerEntry()).copy(pending = input)
-                            },
-                    drafts = drafts,
-                )
+                opening.fold(hydrated) { value, action ->
+                    when (action) {
+                        is OpeningComposerAction.Edit ->
+                            value.editDraft(
+                                action.target.draftKey(value),
+                                action.target.key,
+                                action.text,
+                            )
+                        is OpeningComposerAction.BeginNew -> value.beginNew(action.target.key)
+                    }
+                }
             mutable.value =
                 mutable.value.copy(
                     journal = journal,
-                    openingDrafts = emptyMap(),
+                    openingActions = emptyList(),
                     persistence =
                         if (saved?.durable == true) ComposerPersistence.Durable
                         else ComposerPersistence.Failed,
                 )
             if (
-                opening.isNotEmpty() ||
+                journal !== hydrated ||
                     saved != null && restored != saved.journal && saved.journal != ComposerJournal()
             )
                 replace(journal)
@@ -686,19 +686,24 @@ internal class ChatComposerOwner(
 
     fun edit(connection: Connection, target: ComposerTarget, text: String) {
         if (!connection.current()) return
-        val state = mutable.value
-        val key = state.draftKey(target)
-        val journal = state.journal
-        val old = (journal?.drafts ?: state.openingDrafts)[key] ?: EditableComposerDraft()
-        if (old.text == text) return
-        val edit = key to old.editedText(text, target.key)
+        val journal = mutable.value.journal
         if (journal == null) {
-            if (state.openingDrafts.isEmpty()) store.retainOpeningWrite(checkNotNull(restoring))
-            mutable.value = state.copy(openingDrafts = state.openingDrafts + edit)
+            queueOpening(OpeningComposerAction.Edit(target, text))
             return
         }
-        replace(journal.copy(drafts = journal.drafts + edit))
+        val key = target.draftKey(journal)
+        if (journal.drafts[key]?.text.orEmpty() == text) return
+        replace(journal.editDraft(key, target.key, text))
         serverTarget(key)?.let { synchronize(connection, it) }
+    }
+
+    private fun ComposerJournal.editDraft(
+        key: String,
+        source: String,
+        text: String,
+    ): ComposerJournal {
+        val draft = drafts[key] ?: EditableComposerDraft()
+        return copy(drafts = drafts + (key to draft.editedText(text, source)))
     }
 
     fun addAttachments(
@@ -1200,22 +1205,45 @@ internal class ChatComposerOwner(
     fun beginNew(connection: Connection, projectId: String?) {
         if (!connection.current()) return
         val target = ComposerTarget(projectId = projectId)
+        val journal = mutable.value.journal
+        if (journal == null) {
+            queueOpening(OpeningComposerAction.BeginNew(target))
+            return
+        }
+        val updated = journal.beginNew(target.key)
+        if (updated !== journal) replace(updated)
+    }
+
+    private fun queueOpening(action: OpeningComposerAction) {
         val state = mutable.value
-        val old = state.entry(target)
-        val hasDraft = state.journal?.drafts?.get("new:")?.hasContent == true
-        if (
-            old.pending == null &&
-                (old.createdThreadId != null ||
-                    !hasDraft && (old.sendDestination != null || old.destinationUnavailable))
-        )
-            put(
-                target.key,
-                old.copy(
-                    createdThreadId = null,
-                    sendDestination = null,
-                    destinationUnavailable = false,
-                ),
+        val opening = state.openingActions
+        if (opening.isEmpty()) store.retainOpeningWrite(checkNotNull(restoring))
+        val last = opening.lastOrNull()
+        val actions =
+            if (
+                action is OpeningComposerAction.Edit &&
+                    last is OpeningComposerAction.Edit &&
+                    last.target == action.target
             )
+                opening.dropLast(1) + action
+            else opening + action
+        mutable.value = state.copy(openingActions = actions)
+    }
+
+    private fun ComposerJournal.beginNew(key: String): ComposerJournal {
+        val old = entries[key] ?: return this
+        val clearDestination =
+            drafts["new:"]?.hasContent != true &&
+                (old.sendDestination != null || old.destinationUnavailable)
+        if (old.pending != null || old.createdThreadId == null && !clearDestination) return this
+        return withEntry(
+            key,
+            old.copy(
+                createdThreadId = null,
+                sendDestination = null,
+                destinationUnavailable = false,
+            ),
+        )
     }
 
     fun selectDestination(
@@ -1461,15 +1489,15 @@ internal class ChatComposerOwner(
         dispatch(op)
     }
 
-    private suspend fun durableRecovery(op: Operation, attempt: ComposerRecovery) {
+    private suspend fun requireDurableReset(op: Operation, attempt: ComposerRecovery) {
         val saved = store.load(identity)
         requireCurrent(op)
         if (
             !saved.durable ||
-                saved.journal.entries[op.key]?.recovery != attempt ||
+                saved.journal.entries[op.key]?.recovery != attempt.forJournal() ||
                 mutable.value.journal?.entries?.get(op.key)?.recovery != attempt
         )
-            throw IOException("Exact recovery intent is not durable")
+            throw IOException("Exact reset intent is not durable")
     }
 
     private fun prepareRecovery(op: Operation, attempt: ComposerRecovery) {
@@ -1576,7 +1604,7 @@ internal class ChatComposerOwner(
                                 data.classification.limit == RecoveryLimit.Model
                         )
                             throw RecoveryUnavailable()
-                        durableRecovery(op, attempt)
+                        requireDurableReset(op, attempt)
                         recovery.requireWritable(selected, generation)
                         // From this call onward the outcome may be unknown. Never restore the
                         // previous intent after a reset could have reached the provider.

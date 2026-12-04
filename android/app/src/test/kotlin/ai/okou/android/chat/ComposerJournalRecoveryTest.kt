@@ -149,6 +149,40 @@ class ComposerJournalRecoveryTest {
     }
 
     @Test
+    fun startingANewChatDuringLoadKeepsItsInputSeparateFromTheAcceptedChat() = check { fixture ->
+        val project = ComposerTarget(projectId = CHAT_PROJECT)
+        val sender = fixture.model()
+        sender.open(project)
+        sender.uiState.first { it.context == ComposerContext.Ready }
+        sender.edit(project, "Start the previous conversation")
+        sender.send(project)
+        val accepted = sender.uiState.first { it.entry(project).createdThreadId != null }
+        val previous = checkNotNull(accepted.entry(project).createdThreadId)
+        fixture.reopen()
+
+        val returning = fixture.model()
+        returning.edit(project, "Input on passive return")
+        val resumed = returning.uiState.first { it.journal != null }
+        assertEquals(previous, resumed.entry(project).createdThreadId)
+        assertEquals("Input on passive return", resumed.entry(ComposerTarget(previous)).text)
+        fixture.reopen()
+
+        val opening = fixture.model()
+        opening.edit(project, "Follow-up to the accepted chat")
+        opening.beginNew(CHAT_PROJECT)
+        opening.edit(project, "First input for a different chat")
+        assertNull(opening.uiState.value.journal)
+        val restored = opening.uiState.first { it.journal != null }
+        assertNull(restored.entry(project).createdThreadId)
+        assertEquals(
+            "Follow-up to the accepted chat",
+            restored.entry(ComposerTarget(previous)).text,
+        )
+        assertEquals("First input for a different chat", restored.entry(ComposerTarget()).text)
+        assertTrue(restored.canSend(project))
+    }
+
+    @Test
     fun localDraftWriteRetriesAndDoesNotBlockSendAfterExhaustion() = check { fixture ->
         val model = fixture.model()
         model.open(target)
@@ -337,22 +371,28 @@ class ComposerJournalRecoveryTest {
         val id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
         val send =
             """{"threadId":"$CHAT_PERSONAL","prompt":"continue","clientEventId":"$id","hasTextContent":true,"userMessage":{"version":1,"parts":[{"type":"text","text":"continue"}]}}"""
-        val entry =
-            """{"pending":{"eventId":"$id","threadId":"$CHAT_PERSONAL","create":null,"send":$send,"stage":"Sending"},"recovery":{"selection":{"threadId":"$CHAT_PERSONAL","failureId":"failure","model":null,"priority":false},"send":$send,"reset":{"accountId":"account","idempotencyKey":"original-reset","windows":[]},"outcome":"reset"}}"""
-        val file = fixture.root.resolve("${fixture.api.identity.workspaceStorageKey()}.json")
-        file.writeText(
-            """{"format":4,"entries":{"${target.key}":$entry},"drafts":{"${target.key}":{"text":"Still editing","dirty":true}}}""",
-        )
-        val model = fixture.model()
-        model.open(target)
-        val state = model.uiState.first { it.persistence == ComposerPersistence.Durable }
-        assertEquals("Still editing", state.entry(target).text)
-        assertTrue(state.messagesFor(CHAT_PERSONAL).isEmpty())
-        val migrated = fixture.store.load(fixture.api.identity).journal.entries.getValue(target.key)
-        assertNull(migrated.pending)
-        assertNull(migrated.recovery?.send)
-        assertEquals("original-reset", migrated.recovery?.reset?.idempotencyKey)
-        assertEquals(0, fixture.posts())
+        for (confirmed in listOf(false, true)) {
+            val outcome = if (confirmed) "\"reset\"" else "null"
+            val entry =
+                """{"pending":{"eventId":"$id","threadId":"$CHAT_PERSONAL","create":null,"send":$send,"stage":"Sending"},"recovery":{"selection":{"threadId":"$CHAT_PERSONAL","failureId":"failure","model":null,"priority":false},"send":$send,"reset":{"accountId":"account","idempotencyKey":"original-reset","windows":[]},"outcome":$outcome}}"""
+            val file = fixture.root.resolve("${fixture.api.identity.workspaceStorageKey()}.json")
+            file.writeText(
+                """{"format":4,"entries":{"${target.key}":$entry},"drafts":{"${target.key}":{"text":"Still editing","dirty":true}}}""",
+            )
+            val model = fixture.model()
+            model.open(target)
+            val state = model.uiState.first { it.persistence == ComposerPersistence.Durable }
+            assertEquals("Still editing", state.entry(target).text)
+            assertTrue(state.messagesFor(CHAT_PERSONAL).isEmpty())
+            val migrated =
+                fixture.store.load(fixture.api.identity).journal.entries.getValue(target.key)
+            assertNull(migrated.pending)
+            assertNull(migrated.recovery?.send)
+            assertEquals("original-reset", migrated.recovery?.reset?.idempotencyKey)
+            assertEquals(confirmed, migrated.recovery?.outcome != null)
+            assertEquals(0, fixture.posts())
+            fixture.reopen()
+        }
     }
 
     @Test

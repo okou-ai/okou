@@ -159,7 +159,7 @@ internal fun ChatComposerField(
     val draftKey = state.draftKey(target)
     val input =
         rememberJournalEditor(
-            state.journal?.let { entry.text } ?: state.openingDrafts[draftKey]?.text,
+            state.journal?.let { entry.text } ?: state.openingText(target),
             editorKey,
         )
     val window = currentWindowSizeDp()
@@ -608,10 +608,9 @@ internal fun ChatComposerField(
                             onValueChange = {
                                 // A retiring field can clear its selection while focus moves.
                                 if (shortWindow == currentShortWindow) {
-                                    input.edit(it)
+                                    if (input.edit(it)) model.edit(target, it.text)
                                     if (!it.sameDraftPosition(dismissedWorkflowInput))
                                         dismissedWorkflowInput = null
-                                    model.edit(target, it.text)
                                 }
                             },
                             modifier =

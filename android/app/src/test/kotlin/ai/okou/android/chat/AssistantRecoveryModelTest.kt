@@ -49,6 +49,7 @@ class AssistantRecoveryModelTest {
     private suspend fun TestScope.withRecovery(
         directory: File = temporary.newFolder(),
         withList: Boolean = false,
+        sharedApi: ChatListApiFixture? = null,
         before: suspend (ChatListApiFixture, RecoveryApiFixture, ComposerJournalStore) -> Unit =
             { _, _, _ ->
             },
@@ -64,7 +65,8 @@ class AssistantRecoveryModelTest {
         val auth = AtomicBoolean(true)
         val retired = CompletableDeferred<Unit>()
         try {
-            ChatListApiFixture().use { api ->
+            val api = sharedApi ?: ChatListApiFixture()
+            try {
                 val remote = RecoveryApiFixture(api)
                 remote.set(RecoveryApiFixture.input(), RecoveryApiFixture.failure())
                 before(api, remote, journal)
@@ -175,6 +177,8 @@ class AssistantRecoveryModelTest {
                         lease.close()
                     }
                 }
+            } finally {
+                if (sharedApi == null) api.close()
             }
         } finally {
             journal.close()
@@ -326,7 +330,7 @@ class AssistantRecoveryModelTest {
             )
             assertTrue(f.remote.inputs.isEmpty())
             assertEquals(
-                frozen,
+                frozen.copy(send = null),
                 f.journal.load(f.api.identity).journal.entries[target.key]!!.recovery,
             )
             f.remote.credits = 0
@@ -623,48 +627,51 @@ class AssistantRecoveryModelTest {
             assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).isEmpty())
         }
 
-        val restartDirectory = temporary.newFolder()
-        lateinit var abandonedEventId: String
-        withRecovery(directory = restartDirectory) { f ->
-            val posted = CompletableDeferred<Unit>()
-            f.remote.send = {
-                posted.complete(Unit)
-                jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost response"}}""")
-                    .setResponseCode(503)
+        ChatListApiFixture().use { api ->
+            val restartDirectory = temporary.newFolder()
+            lateinit var abandonedEventId: String
+            withRecovery(directory = restartDirectory, sharedApi = api) { f ->
+                val posted = CompletableDeferred<Unit>()
+                f.remote.send = {
+                    posted.complete(Unit)
+                    jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost response"}}""")
+                        .setResponseCode(503)
+                }
+                f.composer.edit(target, "Draft across restart")
+                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+                posted.await()
+                abandonedEventId =
+                    f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content
+                val onDisk = f.journal.load(f.api.identity).journal
+                assertNull(onDisk.entries.getValue(target.key).pending)
+                assertNull(onDisk.entries.getValue(target.key).recovery?.send)
+                assertEquals(
+                    ResetSubscriptionResultOutcome.RESET,
+                    onDisk.entries.getValue(target.key).recovery?.outcome,
+                )
+                f.owners.clear()
             }
-            f.composer.edit(target, "Draft across restart")
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-            posted.await()
-            abandonedEventId =
-                f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content
-            val onDisk = f.journal.load(f.api.identity).journal
-            assertNull(onDisk.entries.getValue(target.key).pending)
-            assertNull(onDisk.entries.getValue(target.key).recovery?.send)
-            assertEquals(
-                ResetSubscriptionResultOutcome.RESET,
-                onDisk.entries.getValue(target.key).recovery?.outcome,
-            )
-            f.owners.clear()
-        }
-        withRecovery(
-            directory = restartDirectory,
-            before = { api, _, _ -> api.setThreadDraft(CHAT_PERSONAL, "Draft across restart") },
-        ) { f ->
-            f.composer.uiState.first { it.sync(target) == ComposerSync.Saved }
-            advanceTimeBy(60_000)
-            runCurrent()
-            assertNull(f.composer.uiState.value.entry(target).pending)
-            assertEquals("Draft across restart", f.composer.uiState.value.entry(target).text)
-            assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).isEmpty())
-            assertTrue(f.remote.inputs.isEmpty())
-            assertTrue(f.remote.resets.isEmpty())
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.idle()
-            assertTrue(f.remote.resets.isEmpty())
-            assertNotEquals(
-                abandonedEventId,
-                f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
-            )
+            withRecovery(directory = restartDirectory, sharedApi = api) { f ->
+                f.composer.uiState.first { it.sync(target) == ComposerSync.Saved }
+                advanceTimeBy(60_000)
+                runCurrent()
+                assertNull(f.composer.uiState.value.entry(target).pending)
+                assertEquals(
+                    ResetSubscriptionResultOutcome.RESET,
+                    f.composer.uiState.value.entry(target).recovery?.outcome,
+                )
+                assertEquals("Draft across restart", f.composer.uiState.value.entry(target).text)
+                assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).isEmpty())
+                assertTrue(f.remote.inputs.isEmpty())
+                assertTrue(f.remote.resets.isEmpty())
+                f.composer.recover(target, RecoveryApiFixture.FAILURE)
+                f.idle()
+                assertTrue(f.remote.resets.isEmpty())
+                assertNotEquals(
+                    abandonedEventId,
+                    f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
+                )
+            }
         }
     }
 
@@ -874,47 +881,55 @@ class AssistantRecoveryModelTest {
     }
 
     @Test
-    fun restoredUnknownResetKeepsAccountKeyAndInputWithoutAutomaticReplay() = runTest {
-        val directory = temporary.newFolder()
-        withRecovery(directory = directory) { f ->
-            f.remote.reset = {
-                jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost outcome"}}""")
-                    .setResponseCode(503)
+    fun checkingAnUnknownResetAfterRestartKeepsItsKeyAndDropsTheUnconfirmedSend() = runTest {
+        ChatListApiFixture().use { api ->
+            val directory = temporary.newFolder()
+            val restart = temporary.newFolder()
+            lateinit var originalKey: String
+            lateinit var abandonedEvent: String
+            withRecovery(directory = directory, sharedApi = api) { f ->
+                f.remote.reset = {
+                    // The process can lose its next journal write after the provider spends the
+                    // credit.
+                    val saved =
+                        checkNotNull(directory.listFiles()).single { it.extension == "json" }
+                    saved.copyTo(restart.resolve(saved.name))
+                    jsonResponse("""{"outcome":"reset"}""")
+                }
+                val posted = CompletableDeferred<Unit>()
+                f.remote.send = {
+                    posted.complete(Unit)
+                    jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost send response"}}""")
+                        .setResponseCode(503)
+                }
+                f.composer.edit(target, "Restore this draft")
+                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+                posted.await()
+                originalKey =
+                    checkNotNull(f.composer.uiState.value.entry(target).recovery?.reset)
+                        .idempotencyKey
+                abandonedEvent =
+                    f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content
+                f.owners.clear()
             }
-            f.composer.edit(target, "Restore this draft")
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-            f.idle()
-            val before = f.journal.load(f.api.identity).journal
-            f.owners.clear()
-            f.journal.close()
-            val reopened =
-                ComposerJournalStore(
-                    ApplicationProvider.getApplicationContext(),
-                    directory,
-                    StandardTestDispatcher(testScheduler),
-                )
-            val owners = ViewModelStore()
-            try {
-                val restored =
-                    ChatComposerModel(
-                        f.api.service,
-                        reopened,
-                        f.api.identity,
-                        { true },
-                        { throw it },
-                        {},
-                    )
-                owners.put("composer", restored)
-                restored.open(target)
-                restored.uiState.first { it.persistence == ComposerPersistence.Durable }
-                assertEquals(before, restored.uiState.value.journal)
-                assertEquals("Restore this draft", restored.uiState.value.entry(target).text)
-                runCurrent()
-                assertEquals(1, f.remote.resets.size)
+            withRecovery(directory = restart, sharedApi = api) { f ->
+                val entry = f.composer.uiState.value.entry(target)
+                val attempt = checkNotNull(entry.recovery)
+                assertNull(attempt.outcome)
+                assertEquals(originalKey, checkNotNull(attempt.reset).idempotencyKey)
+                assertEquals("Restore this draft", entry.text)
+                assertTrue(f.remote.resets.isEmpty())
                 assertTrue(f.remote.inputs.isEmpty())
-            } finally {
-                owners.clear()
-                reopened.close()
+                f.remote.reset = { jsonResponse("""{"outcome":"alreadyRedeemed"}""") }
+                f.composer.checkRecoveryReset(target, RecoveryApiFixture.FAILURE, originalKey)
+                f.idle()
+                val (account, request) = f.remote.resets.single()
+                assertEquals(attempt.reset.accountId, account)
+                assertEquals(originalKey, request.getValue("idempotencyKey").jsonPrimitive.content)
+                assertNotEquals(
+                    abandonedEvent,
+                    f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
+                )
             }
         }
     }

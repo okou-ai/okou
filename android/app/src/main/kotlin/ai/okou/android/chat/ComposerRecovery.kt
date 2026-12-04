@@ -22,7 +22,7 @@ data class RecoveryReset(
     val windows: List<String>,
 )
 
-/** A settled reset can outlive the process-owned continuation. */
+/** The reset intent can outlive the process-owned continuation. */
 @Serializable
 data class ComposerRecovery(
     val selection: RecoverySelection,
@@ -31,6 +31,14 @@ data class ComposerRecovery(
     val outcome: ResetSubscriptionResultOutcome? = null,
     val submitted: Boolean = false,
 )
+
+internal fun ComposerRecovery.forJournal(): ComposerRecovery? =
+    when {
+        submitted -> this
+        reset == null -> null
+        send == null -> this
+        else -> copy(send = null)
+    }
 
 internal fun newRecoveryReset(data: FailureRecoveryData) =
     RecoveryReset(checkNotNull(data.resetAccount).id, UUID.randomUUID().toString(), data.resetTimes)
