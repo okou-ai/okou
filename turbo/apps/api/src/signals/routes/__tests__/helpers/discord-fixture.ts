@@ -67,6 +67,7 @@ export async function setupConnectedDiscordActor(
     readonly guildId?: string;
     readonly discordUserId?: string;
     readonly reuseOrganization?: boolean;
+    readonly skipCursor?: boolean;
   } = {},
 ): Promise<ConnectedDiscordActor> {
   configureDiscordApp();
@@ -114,7 +115,9 @@ export async function setupConnectedDiscordActor(
     botUserId,
     runnerGroup,
     connectionId: fixture.connectionId,
-    sinceSetupSeqId: await threadEventCursor(context, actor),
+    ...(options.skipCursor
+      ? {}
+      : { sinceSetupSeqId: await threadEventCursor(context, actor) }),
   };
 }
 

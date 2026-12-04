@@ -59,8 +59,8 @@ import { publicRunOwner } from "./helpers/public-run-owner";
 const context = testContext();
 const runs = createRunsApi(context);
 
-async function discordInbox() {
-  const linked = await setupConnectedDiscordActor(context);
+async function discordInbox(options: { readonly skipCursor?: boolean } = {}) {
+  const linked = await setupConnectedDiscordActor(context, options);
   const provider = mockDiscordProvider(linked);
   mockDiscordApplication(1 << 18);
   const owner = publicRunOwner(context, linked.actor, {
@@ -1216,5 +1216,118 @@ test(
     ).toMatchObject({ selectedModel: "gpt-6-astra", serviceTier: "priority" });
     expect(defaults).toStrictEqual(prior);
     expect(prior).toMatchObject({ selectedModel: "claude-fable-5-1" });
+  },
+);
+
+test(
+  "internal-callbacks-discord-004 delivers the next DM reply once to the moved physical channel",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await discordInbox({ skipCursor: true });
+    const callbacks = createWebhookCallbackApi(context);
+    const oldDmChannelId = inbox.provider.dmChannelId;
+
+    const firstPrompt = inbox.message({
+      channelId: oldDmChannelId,
+      content: "Summarize the onboarding status",
+      guild: false,
+    });
+    expect((await inbox.receive(firstPrompt)).body.outcome).toBe("accepted");
+    const firstRun = await inbox.nextExecution();
+    const threadId = executionEnvironment(firstRun).OKOU_CHAT_THREAD_ID;
+    if (!threadId) {
+      throw new Error("Expected the initial Discord DM Run's Okou thread");
+    }
+
+    const firstHeaders = { authorization: `Bearer ${firstRun.sandboxToken}` };
+    const firstAnswer = "Onboarding checklist is complete.";
+    await callbacks.requestAgentEvents(
+      {
+        runId: firstRun.runId,
+        events: [
+          {
+            type: "assistant",
+            sequenceNumber: 1,
+            message: { content: [{ type: "text", text: firstAnswer }] },
+          },
+        ],
+      },
+      firstHeaders,
+      [200],
+    );
+    await callbacks.requestAgentComplete(
+      {
+        runId: firstRun.runId,
+        exitCode: 0,
+        lastEventSequence: 1,
+        completion: {
+          cliAgentType: "claude-code",
+          cliAgentSessionId: `discord-moved-dm-${firstRun.runId}`,
+          cliAgentSessionHistoryDisposition: "native_only",
+        },
+      },
+      firstHeaders,
+      [200],
+    );
+    await flushWaitUntilForTest();
+
+    const newDmChannelId = uniqueDiscordSnowflake();
+    inbox.provider.channels.delete(oldDmChannelId);
+    inbox.provider.channels.set(newDmChannelId, {
+      id: newDmChannelId,
+      type: 1,
+      recipients: [{ id: inbox.linked.discordUserId, username: "member" }],
+    });
+
+    const secondPrompt = inbox.message({
+      channelId: newDmChannelId,
+      content: "Share the next milestone date",
+      guild: false,
+    });
+    expect((await inbox.receive(secondPrompt)).body.outcome).toBe("accepted");
+    const secondRun = await inbox.nextExecution();
+    expect(executionEnvironment(secondRun).OKOU_CHAT_THREAD_ID).toBe(threadId);
+    expect(secondRun.runId).not.toBe(firstRun.runId);
+    expect(secondRun.prompt).toBe("Share the next milestone date");
+
+    const secondHeaders = { authorization: `Bearer ${secondRun.sandboxToken}` };
+    const secondAnswer = "Next milestone is Friday.";
+    await callbacks.requestAgentEvents(
+      {
+        runId: secondRun.runId,
+        events: [
+          {
+            type: "assistant",
+            sequenceNumber: 1,
+            message: { content: [{ type: "text", text: secondAnswer }] },
+          },
+        ],
+      },
+      secondHeaders,
+      [200],
+    );
+    const completionBody = {
+      runId: secondRun.runId,
+      exitCode: 0,
+      lastEventSequence: 1,
+      completion: {
+        cliAgentType: "claude-code" as const,
+        cliAgentSessionId: `discord-moved-dm-${secondRun.runId}`,
+        cliAgentSessionHistoryDisposition: "native_only" as const,
+      },
+    };
+    await callbacks.requestAgentComplete(completionBody, secondHeaders, [200]);
+    await flushWaitUntilForTest();
+
+    expect(inbox.provider.sentMessages).toStrictEqual([
+      expect.objectContaining({
+        channel_id: oldDmChannelId,
+        content: expect.stringContaining(firstAnswer),
+      }),
+      expect.objectContaining({
+        channel_id: newDmChannelId,
+        content: expect.stringContaining(secondAnswer),
+      }),
+    ]);
   },
 );
