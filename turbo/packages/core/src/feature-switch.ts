@@ -58,6 +58,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ComposerImageModelPicker]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Choose the default image generation model from the chat composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.IosChatImageStacks]: {
     maintainer: "yuma@okou.ai",
     description: "Stack consecutive chat images on iOS and swipe through them.",

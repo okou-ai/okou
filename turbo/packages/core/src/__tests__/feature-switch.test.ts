@@ -105,6 +105,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.FollowupPlaceholder,
     FeatureSwitchKey.FreeImageQuota,
     FeatureSwitchKey.ImageModelPaywall,
+    FeatureSwitchKey.ComposerImageModelPicker,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.PresentationSlideCountPaywall,

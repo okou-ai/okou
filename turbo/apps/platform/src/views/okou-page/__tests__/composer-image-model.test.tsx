@@ -1,0 +1,199 @@
+import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { screen, waitFor, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { accountModels } from "./chat-account-model-fixture.ts";
+import { createTemplateGalleryHelpers } from "./chat-composer-template-gallery-test-helpers.ts";
+import {
+  composerModelTrigger,
+  findComposerEditor,
+} from "./chat-composer-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { closeModelPanel } from "./chat-model-panel-test-helpers.ts";
+
+const context = testContext();
+const chatModel = "GPT 5.6 Sol, Max";
+
+function openHome(enabled = true) {
+  return setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.ComposerImageModelPicker]: enabled },
+  });
+}
+
+function imageModelPicker() {
+  return screen.findByRole("combobox", { name: "Image generation" });
+}
+
+async function chooseIdeogram() {
+  const picker = await imageModelPicker();
+  click(picker);
+  click(await screen.findByRole("option", { name: /^Ideogram 4 \$$/u }));
+  return picker;
+}
+
+function configureChatModel() {
+  accountModels(context, ["gpt-5.6-sol"], "gpt-5.6-sol", {
+    "gpt-5.6-sol": { effort: "max" },
+  });
+}
+
+test("The Image picker keeps the chat model available as an icon until Image is removed", async () => {
+  configureChatModel();
+  await openHome();
+  const trigger = await composerModelTrigger(chatModel);
+  expect(trigger).toHaveTextContent("GPT 5.6 Sol");
+  expect(
+    screen.queryByRole("combobox", { name: "Image generation" }),
+  ).toBeNull();
+  click(await findFastControl("button", "Image"));
+  await expect(imageModelPicker()).resolves.toHaveTextContent("GPT Image 2");
+  expect(trigger).not.toHaveTextContent("GPT 5.6 Sol");
+  click(trigger);
+  await screen.findByRole("dialog", { name: "Chat models" });
+  await closeModelPanel();
+  click(await findFastControl("button", "Remove Image"));
+  expect(
+    screen.queryByRole("combobox", { name: "Image generation" }),
+  ).toBeNull();
+  await expect(composerModelTrigger(chatModel)).resolves.toHaveTextContent(
+    "GPT 5.6 Sol",
+  );
+});
+
+test("The composer retains its chat model label in Image mode when the switch is off", async () => {
+  configureChatModel();
+  await openHome(false);
+  click(await findFastControl("button", "Image"));
+  await findFastControl("button", "Remove Image");
+  expect(
+    screen.queryByRole("combobox", { name: "Image generation" }),
+  ).toBeNull();
+  await expect(composerModelTrigger(chatModel)).resolves.toHaveTextContent(
+    "GPT 5.6 Sol",
+  );
+});
+
+async function sendDuringImageModelSave(outcome: "saved" | "rejected") {
+  const held = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const submittedModels: (string | null)[] = [];
+  let selectedImageModel: string | null = null;
+  const chat = createTemplateGalleryHelpers(context).mockTemplateChat({
+    onSendRequest() {
+      submittedModels.push(selectedImageModel);
+    },
+  });
+  context.mocks.api(
+    userModelPreferenceContract.updateImageModel,
+    async ({ body, respond }) => {
+      held.resolve();
+      await release.promise;
+      if (outcome === "rejected") {
+        return respond(500, {
+          error: { code: "SAVE_FAILED", message: "Image model save failed" },
+        });
+      }
+      const preference = {
+        selectedModel: null,
+        serviceTier: null,
+        modelSettings: {},
+        selectedImageModel: isImageModelId(body.selectedImageModel)
+          ? body.selectedImageModel
+          : null,
+        updatedAt: null,
+      };
+      selectedImageModel = preference.selectedImageModel;
+      context.mocks.data.userModelPreference(preference);
+      return respond(200, preference);
+    },
+  );
+  await openHome();
+  click(await findFastControl("button", "Image"));
+  const prompt = "Illustrate a lighthouse under a violet sky.";
+  const editor = await findComposerEditor();
+  await fill(editor, prompt);
+  const picker = await chooseIdeogram();
+  await held.promise;
+  await waitFor(() => {
+    expect(picker).toHaveTextContent("Ideogram 4");
+    expect(picker).toBeDisabled();
+  });
+  const send = await findFastControl("button", "Send");
+  click(send);
+  await waitFor(() => {
+    expect(send).toBeDisabled();
+  });
+  expect(submittedModels).toStrictEqual([]);
+  release.resolve();
+  return { editor, picker, prompt, submittedModels, chat };
+}
+
+test("Sending waits for the saved image model, which also appears in Settings", async () => {
+  const { chat, prompt, submittedModels } =
+    await sendDuringImageModelSave("saved");
+  await waitFor(() => {
+    expect(chat.runPrompts).toContainEqual(expect.stringContaining(prompt));
+    expect(submittedModels).toStrictEqual(["ideogram/v4"]);
+  });
+  await expect(imageModelPicker()).resolves.toHaveTextContent("Ideogram 4");
+  click(await findFastControl("button", "Test User"));
+  const menu = await screen.findByRole("menu");
+  click(within(menu).getByText("Settings"));
+  const settings = await screen.findByRole("dialog");
+  click(await findFastControl("button", "Tools", settings));
+  await expect(
+    within(settings).findByRole("combobox", { name: "Model" }),
+  ).resolves.toHaveTextContent("Ideogram 4");
+});
+
+test("A rejected image model save restores the original choice and leaves the message unsent", async () => {
+  const { editor, picker, prompt, submittedModels } =
+    await sendDuringImageModelSave("rejected");
+  await screen.findByText("Image model save failed");
+  await waitFor(() => {
+    expect(picker).toBeEnabled();
+    expect(picker).toHaveTextContent("GPT Image 2");
+  });
+  expect(editor).toHaveTextContent(prompt);
+  expect(submittedModels).toStrictEqual([]);
+});
+
+test("A free member can open the existing upgrade dialog from an image model without selecting it", async () => {
+  context.mocks.data.org({
+    id: "org_default",
+    name: "Default Org",
+    role: "member",
+  });
+  createTemplateGalleryHelpers(context).mockTemplateChat({
+    tier: "limited-free-1",
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.ComposerImageModelPicker]: true,
+      [FeatureSwitchKey.ImageModelPaywall]: true,
+    },
+  });
+  click(await findFastControl("button", "Image"));
+  const picker = await imageModelPicker();
+  await waitFor(() => {
+    expect(picker).toBeEnabled();
+  });
+  click(picker);
+  const restricted = await screen.findByRole("option", {
+    name: /GPT Image 2\.5 Sunburst/u,
+  });
+  click(within(restricted).getByText("Pro"));
+  const upgrade = await screen.findByRole("dialog", { name: "Upgrade to Pro" });
+  click(await findFastControl("button", "Close", upgrade));
+  await waitFor(() => {
+    expect(picker).toHaveFocus();
+  });
+  expect(picker).toHaveTextContent("GPT Image 2");
+});

@@ -11,6 +11,7 @@ export enum FeatureSwitchKey {
   ComposerVoiceMessages = "composerVoiceMessages",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ImageModelPaywall = "imageModelPaywall",
+  ComposerImageModelPicker = "composerImageModelPicker",
   PhoneUse = "_phoneUse",
   RemoteDevices = "remoteDevices",
   MailBatchSend = "mailBatchSend",
