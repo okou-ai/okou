@@ -4,7 +4,6 @@
     <string name="auth_check_failed">Impossibile verificare l’accesso.</string>
     <string name="auth_selection_failed">Impossibile aprire questo spazio di lavoro.</string>
     <string name="auth_sign_out_failed">Impossibile uscire.</string>
-    <string name="composer_restore_draft">Ripristina bozza conservata</string>
     <string name="controls_stop">Interrompi il lavoro in corso</string>
     <string name="controls_stop_failed">Impossibile arrestare l’attività.</string>
     <string name="settings">Impostazioni</string>
@@ -77,7 +76,6 @@
     <string name="composer_project_target_unavailable">Questo progetto non è disponibile. Scegli un’altra destinazione.</string>
     <string name="composer_first_send_rejected">Impossibile inviare il messaggio. La bozza è stata conservata.</string>
     <string name="composer_project_destination">%1$s. Invia a %2$s</string>
-    <string name="composer_local_failed">Impossibile salvare le modifiche alla bozza su questo dispositivo.</string>
     <string name="composer_sending">Invio in corso…</string>
     <string name="composer_retry">Riprova lo stesso messaggio</string>
     <string name="updates_title">Aggiornamenti app</string>

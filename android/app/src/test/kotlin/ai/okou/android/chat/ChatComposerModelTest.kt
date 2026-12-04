@@ -493,12 +493,11 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         model.open(a)
         advanceUntilIdle()
         assertEquals("A", model.uiState.value.entry(b).text)
-        assertEquals(listOf("B"), store.load(identity).journal.retainedDrafts.values.toList())
-        assertTrue(store.load(identity).journal.manualDrafts(a).isEmpty())
+        assertEquals(listOf("B"), store.load(identity).journal.legacyDrafts.values.toList())
         model.open(b)
         advanceUntilIdle()
         assertEquals("A", model.uiState.value.entry(b).text)
-        assertEquals("B", store.load(identity).journal.retainedDrafts.getValue(b.key))
+        assertEquals("B", store.load(identity).journal.legacyDrafts.getValue(b.key))
         assertTrue(service.requests.isEmpty())
     }
 
@@ -518,7 +517,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         assertEquals("Current Web draft", model.uiState.value.entry(existing).text)
         assertEquals(
             "Old draft",
-            store.load(identity).journal.retainedDrafts.getValue(existing.key),
+            store.load(identity).journal.legacyDrafts.getValue(existing.key),
         )
         assertTrue(service.saves.isEmpty())
     }
@@ -1166,44 +1165,6 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertEquals(1, service.requests.size)
             assertNull(model.uiState.value.entry(existing).pending)
             assertEquals("newer draft", model.uiState.value.entry(existing).text)
-        }
-
-    @Test
-    fun previouslyPersistedSendRestoresAsDraftTextWithoutDispatch() =
-        check { service, store, create ->
-            var model = create(false, identity)
-            model.open(existing)
-            runCurrent()
-            model.edit(existing, "legacy pending text")
-            service.write = { throw ApiFailure.Network(IOException("lost response")) }
-            model.send(existing)
-            runCurrent()
-            val pending = checkNotNull(model.uiState.value.entry(existing).pending)
-            store.persist(
-                identity,
-                ComposerJournal(
-                    format = 3,
-                    entries =
-                        mapOf(
-                            existing.key to ComposerEntry(pending = pending.copy(started = null)),
-                        ),
-                ),
-            )
-            runCurrent()
-            model = create(true, identity)
-            model.open(existing)
-            runCurrent()
-            assertNull(model.uiState.value.entry(existing).pending)
-            assertEquals(
-                pending.send.prompt,
-                model.uiState.value.journal?.retainedDrafts?.get(pending.eventId),
-            )
-            model.restoreDraft(existing, pending.eventId)
-            runCurrent()
-            assertEquals(pending.send.prompt, model.uiState.value.entry(existing).text)
-            advanceTimeBy(60_000)
-            runCurrent()
-            assertEquals(1, service.requests.size)
         }
 
     @Test

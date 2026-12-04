@@ -148,15 +148,10 @@ class ChatComposerModel(
     internal fun editDraftModel(target: ComposerTarget, selection: DraftModelSelection) =
         owner.editDraftModel(connection, target, selection)
 
-    fun retry(target: ComposerTarget) = owner.retry(connection, target)
-
     internal fun retryRejectedSend(threadId: String, eventId: String) =
         owner.retryRejectedSend(connection, threadId, eventId)
 
     fun observe(target: ComposerTarget) = owner.observe(connection, target)
-
-    fun restoreDraft(target: ComposerTarget, key: String) =
-        owner.restoreDraft(connection, target, key)
 
     fun beginNew(projectId: String?) = owner.beginNew(connection, projectId)
 

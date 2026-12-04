@@ -67,7 +67,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -219,6 +221,24 @@ internal abstract class ChatComposerRootTestFixture {
     application = ComposerRootApplication::class,
 )
 internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
+    @Test
+    fun selectionFromThePreviousFramePreservesAReplacedDraft() {
+        compose.onNodeWithText("New chat").performClick()
+        val input = compose.onNodeWithTag("message_input")
+        input.performTextReplacement("Earlier text")
+        captureOwners()
+        val select =
+            checkNotNull(input.fetchSemanticsNode().config[SemanticsActions.SetSelection].action)
+        val target = ComposerTarget()
+        val composer = checkNotNull(editor)
+        compose.runOnIdle {
+            composer.edit(target, "Restored draft")
+            assertTrue(select(1, 1, false))
+            assertEquals("Restored draft", composer.uiState.value.entry(target).text)
+        }
+        input.assertTextContains("Restored draft")
+    }
+
     @Test
     fun nextDraftStaysEditableUntilTheAcceptedChatAppearsInTheList() {
         val app = compose.activity.application as ComposerRootApplication
@@ -724,10 +744,11 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun unversionedJournalShowsStorageFailureWithoutBlockingHistoryOrNavigation() {
+    fun unversionedJournalFallsBackSilentlyAndKeepsComposerEditableAndSendable() {
         val app = compose.activity.application as ComposerRootApplication
         cleanupApplication = app
         app.contextGate.countDown()
+        app.sendGate.countDown()
         compose.onNodeWithText("New chat").performClick()
         compose.onNodeWithTag("message_input").performTextInput("Retained draft before retirement")
         captureOwners()
@@ -742,29 +763,33 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         runBlocking { checkNotNull(app.journalStore).close() }
         val file = checkNotNull(app.journalDirectory.listFiles()).single { it.extension == "json" }
         file.writeText("{}")
-        app.journalStore = ComposerJournalStore(app, app.journalDirectory)
-        val fresh = ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java))
-        replacement = fresh
-        compose.onNodeWithText("New chat").performClick()
+        val disk = Dispatchers.IO.limitedParallelism(1)
+        val read = CountDownLatch(1)
+        disk.dispatch(EmptyCoroutineContext) { read.await() }
         var activity: MainActivity? = null
-        fresh.onActivity { activity = it }
-        captureOwners(checkNotNull(activity))
-        fun assertStorageFailure() {
-            compose.waitUntil(10_000) {
-                compose
-                    .onAllNodesWithText("Draft changes could not be saved on this device.")
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            compose
-                .onNodeWithText("Draft changes could not be saved on this device.")
-                .assertExists()
-            compose.onNodeWithTag("message_input").assertIsNotEnabled()
-            compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+        val early = "Typed before local storage responded"
+        try {
+            app.journalStore = ComposerJournalStore(app, app.journalDirectory, disk)
+            val fresh = ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java))
+            replacement = fresh
+            compose.onNodeWithText("New chat").performClick()
+            fresh.onActivity { activity = it }
+            captureOwners(checkNotNull(activity))
+            compose.onNodeWithTag("message_input").assertIsEnabled().performTextInput(early)
+            compose.onNodeWithTag("message_input").assertTextContains(early)
+            assertEquals(null, editor?.uiState?.value?.journal)
+            assertEquals("{}", file.readText())
+        } finally {
+            read.countDown()
         }
-        assertStorageFailure()
-        compose.onNodeWithText("Try again").performClick()
-        assertStorageFailure()
+        awaitConversation {
+            editor?.uiState?.value?.let {
+                it.persistence == ComposerPersistence.Durable && it.canSend(ComposerTarget())
+            } == true
+        }
+        compose.onNodeWithTag("message_input").assertTextContains(early)
+        compose.onNodeWithContentDescription("Send").assertIsEnabled()
+        compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
         val chats = compose.runOnIdle {
             checkNotNull(
                     ViewModelProvider(checkNotNull(activity))[SessionModel::class.java]
@@ -785,12 +810,29 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onAllNodesWithText("No messages yet.").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("No messages yet.").assertExists()
-        compose.onNodeWithTag("message_input").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithContentDescription("Chats").assertExists()
-        assertEquals("{}", file.readText())
-        assertEquals(0, app.fixture.requests.count { it.method == "POST" })
+        val input = compose.onNodeWithTag("message_input").assertIsEnabled()
+        val send = compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+
+        // Block AtomicFile from creating either a journal or its temporary file.
+        val directory = app.journalDirectory
+        val saved = directory.resolveSibling(directory.name + "-saved")
+        assertTrue(directory.renameTo(saved))
+        directory.writeText("storage unavailable")
+        try {
+            val prompt = "Sent with failed local draft storage"
+            input.performTextInput(prompt)
+            input.assertTextContains(prompt)
+            compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
+            send.assertIsEnabled().performClick()
+            awaitConversation { app.fixture.inputs.size == 1 }
+            assertEquals(
+                prompt,
+                app.fixture.inputs.values.single().getValue("prompt").jsonPrimitive.content,
+            )
+        } finally {
+            assertTrue(directory.delete())
+            assertTrue(saved.renameTo(directory))
+        }
     }
 
     @Test
