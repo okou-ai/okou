@@ -44,6 +44,7 @@ import {
   GUEST_EXEC_TERMINAL_CLEANUP_BUDGET_MS,
   BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION,
   BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
+  CANONICAL_ANTIGRAVITY_SKILLS_DIR,
   CANONICAL_CLAUDE_CONFIG_DIR,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_HOME_DIR,
@@ -534,6 +535,14 @@ const expectedBindings = [
     rustConstName: "CANONICAL_GUEST_HOME_DIR",
     value: rustString(CANONICAL_GUEST_HOME_DIR),
     rustDoc: canonicalGuestHomeDirDoc,
+  },
+  {
+    rustModulePath: ["runners", "paths"],
+    rustConstName: "CANONICAL_ANTIGRAVITY_SKILLS_DIR",
+    value: rustString(CANONICAL_ANTIGRAVITY_SKILLS_DIR),
+    rustDoc: [
+      "Canonical directory for Okou-managed Antigravity Skills inside runner guests.",
+    ],
   },
   {
     rustModulePath: ["runners", "paths"],
