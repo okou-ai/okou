@@ -44,18 +44,15 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h850dp", application = ChatListApplication::class)
 internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun returningBeyondTheAdjacentRangeReusesTheDecodedImageAndOriginal() =
         verifyReturningToImage(replaced = false)
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun returningToAReplacedFileDropsItsCachedImage() = verifyReturningToImage(replaced = true)
 
     private fun verifyReturningToImage(replaced: Boolean) {
