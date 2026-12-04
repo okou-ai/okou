@@ -1323,9 +1323,10 @@
         "advancedTools": "Des dizaines d’outils avancés intégrés",
         "appPermissions": "Accès aux apps ciblé et temporaire",
         "browserAndComputer": "Utilisation du navigateur et de l’ordinateur",
+        "cloudComputers": "{{slots}} ordinateurs cloud pour vous",
         "concurrentAgents": "{{slots}} tâches en parallèle",
         "connectedAutomations": "Automatisations d’apps et planifiées",
-        "create": "Présentations, documents, images, sites et graphiques",
+        "create": "Diaporamas, documents, images, sites et graphiques · Téléchargement et exportation",
         "everythingInBuiltForTeams": "Tout {{plan}}, pensé pour le travail en équipe",
         "exports": "PDF, Excel, Google Docs et Sheets",
         "memberManagement": "Rôles et forfaits d’utilisation",
@@ -1423,6 +1424,7 @@
         "selectPlan": "Commencer avec {{plan}}",
         "selectUsage": "Utilisation de {{name}}",
         "stepOfTotal": "Étape {{current}} sur {{total}}",
+        "taskEstimate": "≈ {{everyday}} tâches quotidiennes ou ≈ {{research}} tâches de recherche",
         "totalCreditsWithBonus": "{{credits}} crédits · {{bonus}} en bonus"
       }
     },

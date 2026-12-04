@@ -1295,9 +1295,10 @@
         "advancedTools": "内置数十种高级工具",
         "appPermissions": "按操作和时限授权",
         "browserAndComputer": "浏览器与电脑操作",
+        "cloudComputers": "为你配备 {{slots}} 台云电脑",
         "concurrentAgents": "同时运行 {{slots}} 项工作",
         "connectedAutomations": "跨应用与定时自动化",
-        "create": "演示、文档、图片、网站和图表",
+        "create": "幻灯片、文档、图片、网站和图表 · 下载与导出",
         "everythingInBuiltForTeams": "包含 {{plan}} 的全部功能，支持团队协作",
         "exports": "PDF、Excel、Google Docs 和 Sheets",
         "memberManagement": "成员角色与用量包",
@@ -1395,6 +1396,7 @@
         "selectPlan": "从{{plan}}开始",
         "selectUsage": "{{name}}的用量",
         "stepOfTotal": "第 {{current}} 步，共 {{total}} 步",
+        "taskEstimate": "约 {{everyday}} 个日常任务或 {{research}} 个研究任务",
         "totalCreditsWithBonus": "{{credits}} 积分 · 赠送 {{bonus}}"
       }
     },

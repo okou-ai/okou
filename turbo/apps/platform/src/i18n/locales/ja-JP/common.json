@@ -1295,9 +1295,10 @@
         "advancedTools": "数十種類の高度なツールを内蔵",
         "appPermissions": "操作と期限を指定したアプリ権限",
         "browserAndComputer": "ブラウザとパソコンの操作",
+        "cloudComputers": "あなた専用のクラウドコンピューター {{slots}} 台",
         "concurrentAgents": "{{slots}} 件のタスクを同時実行",
         "connectedAutomations": "アプリ連携と定期実行の自動化",
-        "create": "スライド、文書、画像、サイト、グラフ",
+        "create": "スライド、文書、画像、サイト、グラフ · ダウンロードとエクスポート",
         "everythingInBuiltForTeams": "{{plan}} の全機能に、チームでの活用を",
         "exports": "PDF、Excel、Google Docs、Sheets",
         "memberManagement": "メンバー権限と利用パッケージ",
@@ -1395,6 +1396,7 @@
         "selectPlan": "{{plan}} で始める",
         "selectUsage": "{{name}} の利用設定",
         "stepOfTotal": "ステップ {{current}}/{{total}}",
+        "taskEstimate": "日常タスク約 {{everyday}} 件、またはリサーチタスク約 {{research}} 件",
         "totalCreditsWithBonus": "{{credits}} クレジット · ボーナス {{bonus}}"
       }
     },

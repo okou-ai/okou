@@ -1299,9 +1299,10 @@
         "advancedTools": "Dutzende integrierte Profi-Tools",
         "appPermissions": "Gezielte, zeitlich begrenzte App-Zugriffe",
         "browserAndComputer": "Browser- und Computernutzung",
+        "cloudComputers": "{{slots}} Cloud-Computer für dich",
         "concurrentAgents": "{{slots}} Aufgaben gleichzeitig",
         "connectedAutomations": "App- und geplante Automatisierungen",
-        "create": "Folien, Dokumente, Bilder, Websites & Diagramme",
+        "create": "Folien, Dokumente, Bilder, Websites & Diagramme · Download & Export",
         "everythingInBuiltForTeams": "Alles aus {{plan}}, für die Zusammenarbeit im Team",
         "exports": "PDF, Excel, Google Docs & Sheets",
         "memberManagement": "Mitgliederrollen & Nutzungspakete",
@@ -1399,6 +1400,7 @@
         "selectPlan": "Mit {{plan}} starten",
         "selectUsage": "Nutzung für {{name}}",
         "stepOfTotal": "Schritt {{current}} von {{total}}",
+        "taskEstimate": "≈ {{everyday}} Alltagsaufgaben oder ≈ {{research}} Rechercheaufgaben",
         "totalCreditsWithBonus": "{{credits}} Credits · {{bonus}} Bonus"
       }
     },

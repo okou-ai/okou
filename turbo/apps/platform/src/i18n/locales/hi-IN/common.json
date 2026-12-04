@@ -1299,9 +1299,10 @@
         "advancedTools": "दर्जनों उन्नत टूल, पहले से शामिल",
         "appPermissions": "सीमित दायरे और अवधि वाली ऐप पहुँच",
         "browserAndComputer": "ब्राउज़र और कंप्यूटर का उपयोग",
+        "cloudComputers": "आपके लिए {{slots}} क्लाउड कंप्यूटर",
         "concurrentAgents": "एक साथ {{slots}} काम",
         "connectedAutomations": "ऐप और शेड्यूल की गई ऑटोमेशन",
-        "create": "प्रस्तुतियाँ, दस्तावेज़, चित्र, वेबसाइट और चार्ट",
+        "create": "स्लाइड, दस्तावेज़, चित्र, साइट और चार्ट · डाउनलोड और एक्सपोर्ट",
         "everythingInBuiltForTeams": "{{plan}} की सभी सुविधाएं, टीमवर्क के लिए",
         "exports": "PDF, Excel, Google Docs और Sheets",
         "memberManagement": "सदस्यों की भूमिकाएँ और उपयोग पैकेज",
@@ -1399,6 +1400,7 @@
         "selectPlan": "{{plan}} के साथ शुरू करें",
         "selectUsage": "{{name}} के लिए उपयोग",
         "stepOfTotal": "चरण {{current}} / {{total}}",
+        "taskEstimate": "लगभग {{everyday}} रोज़मर्रा के कार्य या {{research}} रिसर्च कार्य",
         "totalCreditsWithBonus": "{{credits}} क्रेडिट · {{bonus}} बोनस"
       }
     },

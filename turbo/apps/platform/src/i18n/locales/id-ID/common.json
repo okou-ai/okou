@@ -1295,9 +1295,10 @@
         "advancedTools": "Puluhan alat canggih bawaan",
         "appPermissions": "Akses aplikasi spesifik dan berbatas waktu",
         "browserAndComputer": "Penggunaan browser dan komputer",
+        "cloudComputers": "{{slots}} komputer cloud untuk Anda",
         "concurrentAgents": "{{slots}} tugas berjalan sekaligus",
         "connectedAutomations": "Otomatisasi aplikasi dan terjadwal",
-        "create": "Presentasi, dokumen, gambar, situs dan grafik",
+        "create": "Slide, dokumen, gambar, situs & grafik · Unduh & ekspor",
         "everythingInBuiltForTeams": "Semua fitur {{plan}}, dirancang untuk kerja tim",
         "exports": "PDF, Excel, Google Docs dan Sheets",
         "memberManagement": "Peran anggota dan paket penggunaan",
@@ -1395,6 +1396,7 @@
         "selectPlan": "Mulai dengan {{plan}}",
         "selectUsage": "Penggunaan untuk {{name}}",
         "stepOfTotal": "Langkah {{current}} dari {{total}}",
+        "taskEstimate": "≈ {{everyday}} tugas harian atau ≈ {{research}} tugas riset",
         "totalCreditsWithBonus": "{{credits}} kredit · bonus {{bonus}}"
       }
     },
