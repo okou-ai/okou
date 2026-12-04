@@ -339,7 +339,7 @@ describe("POST /api/uploads/complete public run", () => {
     "pf-315 (4/4) publishes an external member's deck without staff delivery actions",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { delivery } = await publishDeck("external", true, false);
+      const { delivery } = await publishDeck("external", undefined, false);
       expect(delivery).toStrictEqual([]);
     },
   );
