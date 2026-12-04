@@ -1,6 +1,4 @@
 test_file	case	local_tier_ms
-src/signals/routes/__tests__/chat-events-pi-responses.test.ts	chat-events-pi-responses-001 (1/2)	1000
-src/signals/routes/__tests__/chat-events-pi-responses.test.ts	chat-events-pi-responses-001 (2/2)	600
 src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-002	400
 src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-004	400
 src/signals/routes/__tests__/chat-events-private-attachments.test.ts	chat-events-private-attachments-005	400
