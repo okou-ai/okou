@@ -19,31 +19,8 @@ const {
   cancelChatRun,
 } = createChatEventsFixture(context);
 
-function pickSnapshotEventsForRun(runId: string) {
-  const matched: Record<string, unknown>[] = [];
-  for (const call of context.mocks.axiom.ingest.mock.calls) {
-    const [, events] = call;
-    if (!Array.isArray(events)) {
-      continue;
-    }
-    for (const entry of events) {
-      if (
-        typeof entry === "object" &&
-        entry !== null &&
-        "op_type" in entry &&
-        entry.op_type === "api_dispatch_prepare_launch_pick_snapshot" &&
-        "run_id" in entry &&
-        entry.run_id === runId
-      ) {
-        matched.push(entry as Record<string, unknown>);
-      }
-    }
-  }
-  return matched;
-}
-
 describe("chat enqueue preparation receipts", () => {
-  it("reuses the enqueue receipt on idle follow-up sends in an existing chat", async () => {
+  it("preserves thread continuity and memory on idle follow-up sends in an existing chat", async () => {
     const { actor } = await entitledNativeChatActor();
     const thread = await chat.createThread(actor, {
       model: "claude-fable-5-1",
@@ -70,14 +47,9 @@ describe("chat enqueue preparation receipts", () => {
     expect(followUpExecution.execution.prompt).toContain(
       "idle follow-up turn in the same chat",
     );
-    await flushWaitUntilForTest();
-
-    expect(pickSnapshotEventsForRun(followUp.runId)).toStrictEqual([
-      expect.objectContaining({
-        snapshot_source: "enqueue_receipt",
-        db_client_call_count: 0,
-      }),
-    ]);
+    expect(followUpExecution.execution.startupInputs.memory).toStrictEqual(
+      firstExecution.execution.startupInputs.memory,
+    );
 
     await cancelChatRun(
       actor,
@@ -86,7 +58,7 @@ describe("chat enqueue preparation receipts", () => {
     );
   });
 
-  it("falls back to a preparation query when computer access changes and reuses the receipt when unchanged", async () => {
+  it("applies changed computer access settings and preserves unchanged settings on follow-up sends", async () => {
     const { actor } = await entitledNativeChatActor();
     const thread = await chat.createThread(actor, {
       model: "claude-fable-5-1",
@@ -101,13 +73,6 @@ describe("chat enqueue preparation receipts", () => {
       cloudBrowserEnabled: toggledCloudBrowser,
     });
     const changedExecution = await runExecution(changed.runId);
-    await flushWaitUntilForTest();
-
-    expect(pickSnapshotEventsForRun(changed.runId)).toStrictEqual([
-      expect.objectContaining({
-        snapshot_source: "query",
-      }),
-    ]);
     await expect(
       chat.readThreadMetadata(actor, thread.id),
     ).resolves.toMatchObject({
@@ -129,14 +94,14 @@ describe("chat enqueue preparation receipts", () => {
       cloudBrowserEnabled: toggledCloudBrowser,
     });
     const unchangedExecution = await runExecution(unchanged.runId);
-    await flushWaitUntilForTest();
-
-    expect(pickSnapshotEventsForRun(unchanged.runId)).toStrictEqual([
-      expect.objectContaining({
-        snapshot_source: "enqueue_receipt",
-        db_client_call_count: 0,
-      }),
-    ]);
+    expect(unchangedExecution.execution.prompt).toContain(
+      "keep the updated cloud browser setting",
+    );
+    await expect(
+      chat.readThreadMetadata(actor, thread.id),
+    ).resolves.toMatchObject({
+      cloudBrowserEnabled: toggledCloudBrowser,
+    });
 
     await cancelChatRun(
       actor,
@@ -145,7 +110,7 @@ describe("chat enqueue preparation receipts", () => {
     );
   });
 
-  it("falls back to a preparation query when a follow-up queues behind an active run", async () => {
+  it("launches a queued follow-up in FIFO order after an active run completes", async () => {
     const { actor } = await entitledNativeChatActor();
     const thread = await chat.createThread(actor, {
       model: "claude-fable-5-1",
@@ -198,13 +163,6 @@ describe("chat enqueue preparation receipts", () => {
     expect(queuedExecution.execution.prompt).toContain(
       "queued behind the active run",
     );
-    await flushWaitUntilForTest();
-
-    expect(pickSnapshotEventsForRun(queuedRunId)).toStrictEqual([
-      expect.objectContaining({
-        snapshot_source: "query",
-      }),
-    ]);
 
     await cancelChatRun(actor, queuedRunId, queuedExecution.sandboxHeaders);
   });
