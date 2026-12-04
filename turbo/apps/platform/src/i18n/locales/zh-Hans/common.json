@@ -1875,7 +1875,15 @@
       "explore": "探索",
       "exploreWhatsNew": "看看有什么新功能",
       "quickActions": {
-        "title": "快捷操作"
+        "automate": "以后自动做",
+        "connect": "连接",
+        "do": "帮我做",
+        "explore": "看一看",
+        "scrollLeft": "向左滚动工具",
+        "scrollRight": "向右滚动工具",
+        "title": "快捷操作",
+        "tools": "工具",
+        "viewActions": "查看用法"
       },
       "research": {
         "description": "流量、广告、产品、话题",

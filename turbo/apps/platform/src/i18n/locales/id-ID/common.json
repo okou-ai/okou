@@ -1875,7 +1875,15 @@
       "explore": "Jelajahi",
       "exploreWhatsNew": "Lihat yang baru",
       "quickActions": {
-        "title": "Tindakan cepat"
+        "automate": "Otomatiskan",
+        "connect": "Hubungkan",
+        "do": "Kerjakan",
+        "explore": "Jelajahi",
+        "scrollLeft": "Gulir alat ke kiri",
+        "scrollRight": "Gulir alat ke kanan",
+        "title": "Tindakan cepat",
+        "tools": "Alat",
+        "viewActions": "Lihat tindakan"
       },
       "research": {
         "description": "Trafik, iklan, produk, topik",

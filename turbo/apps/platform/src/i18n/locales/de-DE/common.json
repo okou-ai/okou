@@ -1881,7 +1881,15 @@
       "explore": "Entdecken",
       "exploreWhatsNew": "Entdecke, was neu ist",
       "quickActions": {
-        "title": "Schnellaktionen"
+        "automate": "Automatisieren",
+        "connect": "Verbinden",
+        "do": "Erledigen",
+        "explore": "Entdecken",
+        "scrollLeft": "Tools nach links scrollen",
+        "scrollRight": "Tools nach rechts scrollen",
+        "title": "Schnellaktionen",
+        "tools": "Tools",
+        "viewActions": "Aktionen anzeigen"
       },
       "research": {
         "description": "Traffic, Anzeigen, Produkte, Themen",

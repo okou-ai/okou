@@ -371,6 +371,9 @@ const finishConnectorConnect$ = command(
     } else if (surface === "directed-manual-grant-dialog") {
       set(setManualGrantDialogKey$, null, signal);
     }
+    if (plan.kind === "composer" && plan.host.builtinConnected$) {
+      set(plan.host.builtinConnected$, plan.connector.slug);
+    }
   },
 );
 

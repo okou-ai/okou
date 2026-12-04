@@ -1875,7 +1875,15 @@
       "explore": "탐색",
       "exploreWhatsNew": "새로운 소식 보기",
       "quickActions": {
-        "title": "빠른 작업"
+        "automate": "자동화",
+        "connect": "연결",
+        "do": "실행",
+        "explore": "살펴보기",
+        "scrollLeft": "도구를 왼쪽으로 스크롤",
+        "scrollRight": "도구를 오른쪽으로 스크롤",
+        "title": "빠른 작업",
+        "tools": "도구",
+        "viewActions": "작업 보기"
       },
       "research": {
         "description": "트래픽, 광고, 제품, 주제",

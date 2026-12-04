@@ -1911,7 +1911,15 @@
       "explore": "Explorar",
       "exploreWhatsNew": "Veja as novidades",
       "quickActions": {
-        "title": "Ações rápidas"
+        "automate": "Automatizar",
+        "connect": "Conectar",
+        "do": "Fazer",
+        "explore": "Explorar",
+        "scrollLeft": "Rolar ferramentas para a esquerda",
+        "scrollRight": "Rolar ferramentas para a direita",
+        "title": "Ações rápidas",
+        "tools": "Ferramentas",
+        "viewActions": "Ver ações"
       },
       "research": {
         "description": "Tráfego, anúncios, produtos, temas",

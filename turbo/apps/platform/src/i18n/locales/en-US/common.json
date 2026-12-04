@@ -1881,7 +1881,15 @@
       "explore": "Explore",
       "exploreWhatsNew": "Explore what's new",
       "quickActions": {
-        "title": "Quick actions"
+        "automate": "Automate",
+        "connect": "Connect",
+        "do": "Get it done",
+        "explore": "Explore",
+        "scrollLeft": "Scroll tools left",
+        "scrollRight": "Scroll tools right",
+        "title": "Quick actions",
+        "tools": "Tools",
+        "viewActions": "View actions"
       },
       "research": {
         "description": "Traffic, ads, products, topics",

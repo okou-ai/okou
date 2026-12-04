@@ -61,6 +61,12 @@ import {
   useComposerCapabilities,
 } from "./composer-capabilities.ts";
 
+import {
+  QuickActionsBody,
+  QuickActionsToolbar,
+  useQuickActions,
+} from "./composer-quick-actions.tsx";
+
 const PEOPLE_SUGGESTIONS = [
   { id: "customers", Icon: Building2 },
   { id: "creators", Icon: Handshake },
@@ -283,6 +289,7 @@ export function CapabilityTray({
   const open = useSet(signals.taskChips.home.openCapability$);
   const pageSignal = useGet(pageSignal$);
   const group = capabilityGroup(selected);
+  const quickActions = useQuickActions(signals, selected === "quickActions");
   // The shared root and panel carry Base UI's tab semantics and keyboard
   // model; the list and its tabs are drawn here because the shared
   // `TabsList`/`TabsTrigger` are the segment-track skin, and these tabs are
@@ -291,6 +298,9 @@ export function CapabilityTray({
     <Tabs
       value={group}
       onValueChange={(value: HomeCapability) => {
+        if (value === "quickActions") {
+          quickActions.selectTool(null);
+        }
         detach(open(value, pageSignal), Reason.DomCallback);
       }}
       className={cn(
@@ -334,7 +344,9 @@ export function CapabilityTray({
                 brings the other set of types in with the choices under them,
                 while a type switch keeps the control and hands its selected
                 layer over. */}
-            {selected !== "quickActions" && (
+            {selected === "quickActions" ? (
+              <QuickActionsToolbar model={quickActions} />
+            ) : (
               <CapabilityTabs
                 key={group}
                 signals={signals}
@@ -353,10 +365,21 @@ export function CapabilityTray({
             headerAction={closeButton}
           />
         ) : (
-          <CapabilityTrayBody key={selected}>
-            {/* Quick actions lists no actions yet; its window keeps the
-                tray's height. */}
-            {selected === "quickActions" ? null : selected === "workflow" ? (
+          <CapabilityTrayBody
+            key={
+              selected === "quickActions"
+                ? (quickActions.selected ?? selected)
+                : selected
+            }
+          >
+            {selected === "quickActions" ? (
+              quickActions.selected && (
+                <QuickActionsBody
+                  model={quickActions}
+                  tool={quickActions.selected}
+                />
+              )
+            ) : selected === "workflow" ? (
               <HomeWorkflowSuggestions signals={signals} />
             ) : (
               <ComposerTaskTemplates signals={signals} selected={selected} />

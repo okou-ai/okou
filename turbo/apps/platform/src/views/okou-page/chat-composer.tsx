@@ -3793,6 +3793,7 @@ function ComposerConnectorConnectDialogs({
     <>
       {selectedConnector && selectedConnectorAccountOptions ? (
         <ConnectModal
+          key={selectedConnector.slug}
           item={selectedConnector}
           accountOptions={selectedConnectorAccountOptions}
           onClose={onBuiltinClose}
@@ -3950,6 +3951,9 @@ function ComposerConnectorDialogsSlot({
     addDialogCatalogItems,
   );
   const connectorUi = useGet(signals.connector.connectorUiState$);
+  const cancelQuickAction = useSet(
+    signals.connectorCompletion.quickActions.cancel$,
+  );
   const updateConnectorUi = useSet(signals.connector.updateConnectorUiState$);
   const openConnectorPermissions = useSet(
     signals.connector.openConnectorPermissions$,
@@ -4036,6 +4040,7 @@ function ComposerConnectorDialogsSlot({
         }
         connectHostKey={signals.connectorCompletion.connectHostKey}
         onBuiltinClose={() => {
+          cancelQuickAction();
           updateConnectorUi({
             selectedConnectorSlug: null,
             selectedConnector: null,

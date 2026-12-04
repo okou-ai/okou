@@ -1875,7 +1875,15 @@
       "explore": "探索",
       "exploreWhatsNew": "新機能を見る",
       "quickActions": {
-        "title": "クイックアクション"
+        "automate": "自動化",
+        "connect": "接続",
+        "do": "実行",
+        "explore": "調べる",
+        "scrollLeft": "ツールを左にスクロール",
+        "scrollRight": "ツールを右にスクロール",
+        "title": "クイックアクション",
+        "tools": "ツール",
+        "viewActions": "アクションを表示"
       },
       "research": {
         "description": "トラフィック、広告、製品、トピック",
