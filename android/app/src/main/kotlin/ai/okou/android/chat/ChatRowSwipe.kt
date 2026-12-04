@@ -58,6 +58,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.withSign
 
+private val swipeResistanceStart = 40.dp
 private val swipeRevealLimit = 112.dp
 private val swipeActionInset = 12.dp
 private val swipeIconSize = 18.dp
@@ -76,13 +77,11 @@ private data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = fals
 private fun Offset.reachesSwipeThreshold(threshold: Float): Boolean =
     abs(x) >= maxOf(threshold, SwipeHorizontalRatio * abs(y))
 
-private fun resistedSwipeOffset(drag: Float, threshold: Float, limit: Float): Float {
-    val distance = abs(drag)
-    if (distance <= threshold) return drag
-    val remainingReveal = limit - threshold
-    // Over twice the remaining reveal, the slope falls from 1 to 0.
-    val progress = ((distance - threshold) / (2f * remainingReveal)).coerceAtMost(1f)
-    return (threshold + remainingReveal * progress * (2f - progress)).withSign(drag)
+private fun resistedSwipeOffset(drag: Float, start: Float, limit: Float): Float {
+    val extra = abs(drag) - start
+    if (extra <= 0f) return drag
+    val room = limit - start
+    return (start + room * extra / (room + extra)).withSign(drag)
 }
 
 @Composable
@@ -117,6 +116,7 @@ internal fun ChatRowSwipe(
             Modifier.pointerInput(readAction, archiveAction, direction, leftEdge, rightEdge) {
                 val directionSign = if (direction == LayoutDirection.Ltr) 1f else -1f
                 val threshold = 72.dp.toPx()
+                val resistanceStart = swipeResistanceStart.toPx()
                 val limit = swipeRevealLimit.toPx()
                 fun actionOnSide(fromStart: Boolean): ChatRowAction? =
                     if (fromStart) readAction else archiveAction
@@ -127,7 +127,7 @@ internal fun ChatRowSwipe(
                         if (actionOnSide(logicalX > 0f) == null) SwipeReveal()
                         else
                             SwipeReveal(
-                                resistedSwipeOffset(logicalX, threshold, limit),
+                                resistedSwipeOffset(logicalX, resistanceStart, limit),
                                 delta.reachesSwipeThreshold(threshold),
                             )
                     if (next.ready && (!reveal.ready || reveal.fromStart != next.fromStart)) {
