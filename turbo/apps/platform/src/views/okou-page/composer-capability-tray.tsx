@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -22,6 +21,7 @@ import {
 import {
   Button,
   cn,
+  ScrollArea,
   ScrollBar,
   SegmentControl,
   SegmentControlItem,
@@ -392,10 +392,7 @@ export function CapabilityTray({
 function CapabilityTrayBody({ children }: { readonly children: ReactNode }) {
   return (
     <ScrollArea.Root className="relative -mx-4 -mt-1 -mb-10 sm:-mx-5">
-      <ScrollArea.Viewport
-        data-slot="scroll-area-viewport"
-        className="h-71 snap-y snap-proximity scroll-pt-1 overscroll-contain px-4 pt-1 pb-10 focus:outline-none sm:px-5"
-      >
+      <ScrollArea.Viewport className="h-71 snap-y snap-proximity scroll-pt-1 overscroll-contain px-4 pt-1 pb-10 sm:px-5">
         <ScrollArea.Content>{children}</ScrollArea.Content>
       </ScrollArea.Viewport>
       <ScrollBar />

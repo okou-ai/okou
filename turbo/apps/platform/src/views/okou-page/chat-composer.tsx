@@ -15,7 +15,6 @@ import {
 import { ConnectorPermissionsDialog } from "./components/settings/connector-permissions-dialog.tsx";
 import { DocumentTemplatePreviewPage } from "./document-template-preview-page.tsx";
 
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import {
   composerVoiceMessagesEnabled$,
   composerVoiceQuota$,
@@ -58,7 +57,12 @@ import {
   type PresentationTemplateItem,
 } from "@okouai/core/presentation-template-items";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
-import { ElapsedTime, getShortcutLabel, ScrollBar } from "@okouai/ui";
+import {
+  ElapsedTime,
+  getShortcutLabel,
+  ScrollArea,
+  ScrollBar,
+} from "@okouai/ui";
 import { Button } from "@okouai/ui/components/ui/button";
 import { Card, CardContent } from "@okouai/ui/components/ui/card";
 import {
@@ -1641,11 +1645,7 @@ function TemplateDetailThemeList({
       </p>
       <ScrollArea.Root className="group relative mt-2 min-h-0 flex-1">
         <ScrollArea.Viewport
-          data-slot="scroll-area-viewport"
-          className={cn(
-            "h-full focus-visible:outline-none",
-            SCROLL_FADE_Y_WHEN_OVERFLOWING,
-          )}
+          className={cn("h-full", SCROLL_FADE_Y_WHEN_OVERFLOWING)}
         >
           <ScrollArea.Content className="flex flex-col gap-2 pb-1">
             {groups.map(({ group, label }) => {

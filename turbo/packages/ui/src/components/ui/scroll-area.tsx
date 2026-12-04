@@ -1,7 +1,32 @@
 "use client";
 
 import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area";
+import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils";
+
+function ScrollAreaViewport({
+  className,
+  ...props
+}: ComponentProps<typeof ScrollAreaPrimitive.Viewport>) {
+  return (
+    <ScrollAreaPrimitive.Viewport
+      {...props}
+      data-slot="scroll-area-viewport"
+      className={(state) => {
+        return cn(
+          "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          typeof className === "function" ? className(state) : className,
+        );
+      }}
+    />
+  );
+}
+
+export const ScrollArea = {
+  Root: ScrollAreaPrimitive.Root,
+  Viewport: ScrollAreaViewport,
+  Content: ScrollAreaPrimitive.Content,
+};
 
 /**
  * shadcn styling with Base UI's official Scroll Area visibility behavior.

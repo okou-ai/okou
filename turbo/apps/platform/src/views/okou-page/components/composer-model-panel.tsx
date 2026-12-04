@@ -1,6 +1,5 @@
 import { LoadingSkeleton } from "../../components/loading-skeleton.tsx";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import { isMemberRunModelConfigurable } from "@okouai/api-contracts/contracts/member-run-model";
 import type {
   AvailableRunModel,
@@ -13,6 +12,7 @@ import {
   PopoverContent,
   PopoverTrigger,
   RadioGroup,
+  ScrollArea,
   ScrollBar,
   cn,
 } from "@okouai/ui";
@@ -150,9 +150,8 @@ function ComposerModelPanelBody({
        */}
       <ScrollArea.Root className="group relative -mr-1 flex min-h-11 flex-col">
         <ScrollArea.Viewport
-          data-slot="scroll-area-viewport"
           className={cn(
-            "max-h-[284px] min-h-0 overscroll-contain pr-1 focus:outline-none",
+            "max-h-[284px] min-h-0 overscroll-contain pr-1",
             SCROLL_FADE_Y_WHEN_OVERFLOWING,
           )}
         >
