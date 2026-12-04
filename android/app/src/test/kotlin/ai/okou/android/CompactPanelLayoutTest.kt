@@ -72,6 +72,7 @@ class CompactPanelLayoutTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w480dp-h180dp")
     fun shortModelPickerKeepsItsSelectionAndOffersKeyboardBackAtLargeTextSize() = largeText {
         val selected = mutableStateOf<String?>("model-12")
         val open = mutableStateOf(true)
@@ -100,7 +101,7 @@ class CompactPanelLayoutTest {
                 }
             }
             val back = compose.onNodeWithContentDescription("Back")
-            back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
+            back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).assertIsDisplayed()
             compose.onNodeWithText("Model 12").assertIsSelected().assertIsDisplayed()
             compose.onNodeWithText("Model").assertIsDisplayed()
             back

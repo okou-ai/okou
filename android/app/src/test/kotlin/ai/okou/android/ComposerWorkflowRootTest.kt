@@ -1,5 +1,7 @@
 package ai.okou.android
 
+import android.graphics.Insets
+import android.view.WindowInsets
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -11,19 +13,26 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -36,6 +45,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -204,6 +214,43 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             recent.countDown()
             instrumentation.resetInTouchMode()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h320dp")
+    fun workflowCanBeSelectedWithLittleSpaceAboveTheKeyboard() {
+        val app = compose.activity.application as ComposerRootApplication
+        ComposerWorkflowApiFixture(app.fixture)
+        app.contextGate.countDown()
+        compose.onNodeWithText("New chat").performClick()
+        val input = readyInput()
+        compose.onNodeWithTag("chat-options-button").performClick()
+        compose.onNodeWithTag("chat-options-workflows").performScrollTo().performClick()
+        val search = compose.onNodeWithTag("composer-workflow-search")
+        compose.waitUntilExactlyOneExists(hasText("Recently used"), 8_000)
+        val searchBounds = search.getUnclippedBoundsInRoot()
+        compose
+            .onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+            .performScrollToNode(hasText("/weekly-plan"))
+        compose.onNodeWithText("/weekly-plan").assertIsDisplayed()
+        assertEquals(searchBounds, search.getUnclippedBoundsInRoot())
+
+        search.performClick().performTextInput("daily")
+        compose.waitUntilExactlyOneExists(hasText("/daily-digest"), 8_000)
+        compose.runOnIdle {
+            val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+            val keyboardHeight = decor.height - with(compose.density) { 132.dp.roundToPx() }
+            val ime = WindowInsets.Type.ime()
+            decor.dispatchApplyWindowInsets(
+                WindowInsets.Builder()
+                    .setInsets(ime, Insets.of(0, 0, 0, keyboardHeight))
+                    .setVisible(ime, true)
+                    .build(),
+            )
+        }
+        search.performTouchInput { swipeUp() }
+        compose.onNodeWithText("/daily-digest").assertIsDisplayed().performTouchInput { click() }
+        input.assertTextContains("/daily-digest ")
     }
 
     private fun readyInput(): SemanticsNodeInteraction {

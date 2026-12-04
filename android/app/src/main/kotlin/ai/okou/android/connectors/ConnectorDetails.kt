@@ -8,13 +8,13 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ContentReadFeedback
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.updates.updateFocusOutline
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -574,34 +574,23 @@ internal fun ConnectorSheet(
     title: String,
     dismiss: () -> Unit,
     dismissible: Boolean = true,
-    expandInShortWindow: Boolean = true,
-    compactForm: Boolean = false,
     back: (() -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
     feedback: SnackbarHostState? = null,
-    actionFeedback: SnackbarHostState? = null,
-    overlayReadFeedback: Boolean = false,
-    centerCompactContent: Boolean = false,
-    retainedScroll: ScrollState? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val bodySnackbar = actionFeedback ?: feedback.takeIf { overlayReadFeedback }
     SettingsSheet(
         title = title,
         onDismiss = dismiss,
         modifier = Modifier.testTag("connector-sheet"),
         actions = actions,
         pinActions = true,
-        retainedScroll = retainedScroll,
+        scroll = SettingsSheetScroll.Panel,
         animateSize = true,
-        centerCompactContent = centerCompactContent,
         dismissible = dismissible,
-        fullScreenInShortWindow = expandInShortWindow || compactForm,
+        fullScreenInShortWindow = true,
         onBack = back,
-        snackbar = bodySnackbar,
-        outsideSnackbar = feedback.takeIf { bodySnackbar == null },
-        popupSnackbarInBody = overlayReadFeedback && actionFeedback == null,
-        manageSnackbarTimeout = actionFeedback == null,
+        outsideSnackbar = feedback,
         content = content,
     )
 }
