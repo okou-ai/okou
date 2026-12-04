@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.23](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.22...runner-supervisor-v0.31.23) (2026-12-04)
+
+
+### Refactoring
+
+* **runner-supervisor:** share pre-executor failure reporting ([#54360](https://github.com/okou-ai/okou/issues/54360)) ([5878c57](https://github.com/okou-ai/okou/commit/5878c57ec946eb7d4b7919b6847ac88a5a3be2ff))
+
 ## [0.31.22](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.21...runner-supervisor-v0.31.22) (2026-12-04)
 
 ## [0.31.21](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.20...runner-supervisor-v0.31.21) (2026-12-04)

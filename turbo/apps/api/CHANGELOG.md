@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.176.0](https://github.com/okou-ai/okou/compare/api-v2.175.2...api-v2.176.0) (2026-12-04)
+
+
+### Features
+
+* **api:** record pg result row count on query spans ([#54344](https://github.com/okou-ai/okou/issues/54344)) ([80292d7](https://github.com/okou-ai/okou/commit/80292d7d156b58340a62da934ee3b2d1264ebb5d))
+
 ## [2.175.2](https://github.com/okou-ai/okou/compare/api-v2.175.1...api-v2.175.2) (2026-12-04)
 
 

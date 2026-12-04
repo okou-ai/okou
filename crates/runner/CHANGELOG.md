@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.256.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.4...runner-rs-v0.256.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **guest-agent:** fail runs on antigravity executor errors ([#54326](https://github.com/okou-ai/okou/issues/54326)) ([7d944b0](https://github.com/okou-ai/okou/commit/7d944b0489633f79cc806cbd6f12793982a0ef78))
+* **guest-agent:** keep antigravity system prompts scoped to the current run ([#54302](https://github.com/okou-ai/okou/issues/54302)) ([315ac91](https://github.com/okou-ai/okou/commit/315ac91c8aefb98278f21ad51ce24c0780a7b31c))
+
+
+### Refactoring
+
+* **python:** centralize request-body admission handoff ([#54364](https://github.com/okou-ai/okou/issues/54364)) ([7e19eaf](https://github.com/okou-ai/okou/commit/7e19eaf465b3bf044ceb0ccc2f09f53a32d6c7ba))
+* **python:** share pending usage flush selection ([#54340](https://github.com/okou-ai/okou/issues/54340)) ([056aa75](https://github.com/okou-ai/okou/commit/056aa75393f5dff80647647120bad1304de10667))
+* **python:** share retained usage batch logging ([#54321](https://github.com/okou-ai/okou/issues/54321)) ([31bb222](https://github.com/okou-ai/okou/commit/31bb222901956f0a48ddf4fbe63ebe258abe1876))
+* **python:** share usage batch destination ordering ([#54358](https://github.com/okou-ai/okou/issues/54358)) ([2da5ba1](https://github.com/okou-ai/okou/commit/2da5ba1121f487cdefbd70f817837f790416ffa8))
+
 ## [0.256.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.3...runner-rs-v0.256.4) (2026-12-04)
 
 
