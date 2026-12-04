@@ -115,7 +115,12 @@ await set(throttledCatchUp$, signal);
 - `throttleCommand` runs an idle call immediately, serializes executions, and
   keeps at least the specified interval between starts. Calls while busy share
   one trailing execution with the latest arguments. Further calls do not reset
-  its deadline. All callers observe their execution's result or error.
+  its deadline. All callers observe their execution's result or error. Pass an
+  optional bucket key selector `(...args) => key` as the third argument to
+  schedule independently per key (idle buckets are cleared once their cooldown
+  elapses), and an optional owner `AbortSignal` as the fourth argument when
+  shared executions must stay bound to the owner while each caller's signal
+  cancels only its own await.
 - Scheduling state is private to each factory and each Store. Throttled calls
   that share a factory in a Store must use the same lifecycle signal. Create a
   fresh factory at the owning lifecycle boundary when that owner changes, as

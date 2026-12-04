@@ -137,3 +137,135 @@ test("command-scheduling-006 Two independent issuers can complete the same sched
   await expect(second).resolves.toBe("second");
   expect(printed).toStrictEqual(new Set(["first", "second"]));
 });
+
+test("command-scheduling-007 Bucketed throttle runs distinct keys concurrently while coalescing per key", async () => {
+  const startedA = context.mocks.deferred<void>();
+  const finishA = context.mocks.deferred<void>();
+  const startedB = context.mocks.deferred<void>();
+  const finishB = context.mocks.deferred<void>();
+  const starts: string[] = [];
+  const source$ = command(
+    async (_ctx, bucket: string, value: string, signal: AbortSignal) => {
+      starts.push(`${bucket}:${value}`);
+      if (bucket === "a" && value === "first") {
+        startedA.resolve();
+        await finishA.promise;
+      }
+      if (bucket === "b" && value === "first") {
+        startedB.resolve();
+        await finishB.promise;
+      }
+      signal.throwIfAborted();
+      return `${bucket}:${value}`;
+    },
+  );
+  const scheduled = throttleCommand(source$, 0, (bucket) => {
+    return bucket;
+  });
+  const caller = createStore();
+
+  const leadingA = caller.set(scheduled, "a", "first", context.signal);
+  await startedA.promise;
+  const leadingB = caller.set(scheduled, "b", "first", context.signal);
+  await startedB.promise;
+
+  // Both buckets start immediately in parallel.
+  expect(starts).toStrictEqual(["a:first", "b:first"]);
+
+  const queuedA1 = caller.set(scheduled, "a", "discarded", context.signal);
+  const queuedA2 = caller.set(scheduled, "a", "latest", context.signal);
+
+  finishB.resolve();
+  await expect(leadingB).resolves.toBe("b:first");
+  expect(starts).toStrictEqual(["a:first", "b:first"]);
+
+  finishA.resolve();
+  await expect(
+    Promise.all([leadingA, queuedA1, queuedA2]),
+  ).resolves.toStrictEqual(["a:first", "a:latest", "a:latest"]);
+  expect(starts).toStrictEqual(["a:first", "b:first", "a:latest"]);
+
+  // Idle bucket starts immediately again on the next call.
+  await expect(
+    caller.set(scheduled, "a", "after-idle", context.signal),
+  ).resolves.toBe("a:after-idle");
+});
+
+test("command-scheduling-008 Owner signal keeps shared bucket work alive when an individual caller aborts", async () => {
+  const startedLeading = context.mocks.deferred<void>();
+  const finishLeading = context.mocks.deferred<void>();
+  const starts: string[] = [];
+  const source$ = command(
+    async (_ctx, bucket: string, label: string, signal: AbortSignal) => {
+      starts.push(`${bucket}:${label}`);
+      if (label === "leading") {
+        startedLeading.resolve();
+        await finishLeading.promise;
+      }
+      signal.throwIfAborted();
+      return `${bucket}:${label}`;
+    },
+  );
+  const scheduled = throttleCommand(
+    source$,
+    0,
+    (bucket) => {
+      return bucket;
+    },
+    context.signal,
+  );
+  const caller = createStore();
+  const callerA = createTestRuntime(context);
+  const callerB = createTestRuntime(context);
+  const reasonA = new DOMException("Caller A left", "AbortError");
+  const reasonB = new DOMException("Caller B left", "AbortError");
+
+  const leading = caller.set(scheduled, "t1", "leading", callerA.signal);
+  await startedLeading.promise;
+
+  const trailingB = caller.set(scheduled, "t1", "discarded", callerB.signal);
+  const trailingC = caller.set(scheduled, "t1", "final", context.signal);
+
+  // Aborting individual callers only cancels their own waits, not the shared work.
+  callerA.dispose(reasonA);
+  callerB.dispose(reasonB);
+  await expect(leading).rejects.toBe(reasonA);
+  await expect(trailingB).rejects.toBe(reasonB);
+
+  finishLeading.resolve();
+  await expect(trailingC).resolves.toBe("t1:final");
+  expect(starts).toStrictEqual(["t1:leading", "t1:final"]);
+});
+
+test("command-scheduling-009 Bucketed throttle isolates cooldown intervals per key and across Stores", async () => {
+  const starts: string[] = [];
+  const source$ = command(
+    (_ctx, bucket: string, value: string, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      starts.push(`${bucket}:${value}`);
+      return `${bucket}:${value}`;
+    },
+  );
+  const scheduled = throttleCommand(source$, 1000, (bucket) => {
+    return bucket;
+  });
+  const firstStore = createStore();
+  const secondStore = createStore();
+
+  mockNow(8000, context.signal);
+  await expect(
+    firstStore.set(scheduled, "a", "one", context.signal),
+  ).resolves.toBe("a:one");
+
+  // Same key in a separate Store is unaffected by the first Store's cooldown.
+  mockNow(8200, context.signal);
+  await expect(
+    secondStore.set(scheduled, "a", "other-store", context.signal),
+  ).resolves.toBe("a:other-store");
+
+  // A different key in the first Store is also unaffected.
+  await expect(
+    firstStore.set(scheduled, "b", "independent", context.signal),
+  ).resolves.toBe("b:independent");
+  expect(starts).toStrictEqual(["a:one", "a:other-store", "b:independent"]);
+});

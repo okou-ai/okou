@@ -1,3 +1,4 @@
+import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { command, computed, state, type Command } from "ccstate";
 
 import {
@@ -16,6 +17,7 @@ import {
   createDeferredPromise,
   NEVER_RESOLVED_PROMISE,
   resetSignal,
+  throttleCommand,
   waitForToken,
 } from "../utils.ts";
 import { ChatDatabaseRuntime } from "./runtime.ts";
@@ -33,7 +35,17 @@ interface ChatDatabaseSetup {
   readonly aborted: Promise<never>;
 }
 
-const chatDatabaseRuntimeState$ = state<ChatDatabaseRuntime | null>(null);
+type SyncChatEventsCommand = Command<
+  Promise<readonly ChatEventRow[]>,
+  [ChatEventDataKey, AbortSignal]
+>;
+
+interface InstalledChatDatabase {
+  readonly runtime: ChatDatabaseRuntime;
+  readonly syncChatEvents$: SyncChatEventsCommand;
+}
+
+const chatDatabaseRuntimeState$ = state<InstalledChatDatabase | null>(null);
 const internalChatDatabaseSetup$ = state<ChatDatabaseSetup>({
   setup: NEVER_RESOLVED_PROMISE,
   aborted: NEVER_RESOLVED_PROMISE,
@@ -50,13 +62,30 @@ export const chatDatabaseReady$ = computed(async (get): Promise<void> => {
   }
 });
 
-const installedChatDatabaseRuntime$ = computed((get): ChatDatabaseRuntime => {
-  const runtime = get(chatDatabaseRuntimeState$);
-  if (!runtime) {
+const installedChatDatabase$ = computed((get): InstalledChatDatabase => {
+  const installed = get(chatDatabaseRuntimeState$);
+  if (!installed) {
     throw new Error("Chat database runtime is not initialized");
   }
-  return runtime;
+  return installed;
 });
+
+const installedChatDatabaseRuntime$ = computed((get): ChatDatabaseRuntime => {
+  return get(installedChatDatabase$).runtime;
+});
+
+const executeChatEventSyncRound$ = command(
+  async (
+    { get },
+    dataKey: ChatEventDataKey,
+    signal: AbortSignal,
+  ): Promise<readonly ChatEventRow[]> => {
+    return await get(installedChatDatabaseRuntime$).executeChatEventSyncRound(
+      dataKey,
+      signal,
+    );
+  },
+);
 
 export const setProjectRealtimeReady$ = command(
   ({ set }, ready: Promise<void>): void => {
@@ -148,7 +177,15 @@ const initializeChatDatabase$ = command(
       },
       signal,
     );
-    set(chatDatabaseRuntimeState$, runtime);
+    const syncChatEvents$ = throttleCommand(
+      executeChatEventSyncRound$,
+      0,
+      (dataKey) => {
+        return dataKey.threadId;
+      },
+      signal,
+    );
+    set(chatDatabaseRuntimeState$, { runtime, syncChatEvents$ });
     return true;
   },
 );
@@ -221,7 +258,7 @@ type QueryProjectEventDatabaseCommand = Command<
 
 const queryChatDatabaseCommand$ = command(
   async (
-    { get },
+    { get, set },
     query: ChatDatabaseQuery<ChatDatabaseDataKey>,
     signal: AbortSignal,
   ): Promise<ChatDatabaseQueryResult<ChatDatabaseDataKey>> => {
@@ -247,7 +284,10 @@ const queryChatDatabaseCommand$ = command(
           await projectRealtimeReady;
           signal.throwIfAborted();
         }
-        return await get(installedChatDatabaseRuntime$).query(query, signal);
+        const { runtime, syncChatEvents$ } = get(installedChatDatabase$);
+        return await runtime.query(query, signal, (dataKey, syncSignal) => {
+          return set(syncChatEvents$, dataKey, syncSignal);
+        });
       },
     );
   },
