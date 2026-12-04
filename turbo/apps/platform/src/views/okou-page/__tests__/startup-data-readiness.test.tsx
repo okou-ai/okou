@@ -10,7 +10,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { setupPage, startPage } from "../../../__tests__/page-helper.ts";
 import { queryBootstrapSkeleton } from "../../../test/bootstrap-skeleton.ts";
-import { mockNow, now } from "../../../lib/time.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   continuityEventRow,
@@ -325,23 +325,15 @@ test("Thread startup syncs events and thread detail without waiting for realtime
   let eventRowsCalls = 0;
   let threadDetailCalls = 0;
 
-  context.mocks.api(
-    platformRealtimeTokenContract.create,
-    async ({ respond }) => {
-      if (!realtimeTokenStarted.settled()) {
-        realtimeTokenStarted.resolve();
-      }
-      await realtimeTokenGate.promise;
-      return respond(200, {
-        keyName: "test-key",
-        clientId: workspace.pageOptions.auth.user.id,
-        timestamp: now(),
-        nonce: "nonce",
-        mac: "mac",
-        capability: "{}",
-      });
-    },
-  );
+  context.mocks.api(platformRealtimeTokenContract.get, async ({ respond }) => {
+    if (!realtimeTokenStarted.settled()) {
+      realtimeTokenStarted.resolve();
+    }
+    await realtimeTokenGate.promise;
+    return respond(200, {
+      token: "mock-ably-jwt.thread-startup.sig",
+    });
+  });
   context.mocks.api(chatThreadEventsContract.rows, ({ query, respond }) => {
     eventRowsCalls += 1;
     return respond(200, {
@@ -413,23 +405,15 @@ test("Home startup syncs Projects without waiting for realtime and loads the com
   const projectEventsGate = context.mocks.deferred<void>();
   let projectEventsCalls = 0;
 
-  context.mocks.api(
-    platformRealtimeTokenContract.create,
-    async ({ respond }) => {
-      if (!realtimeTokenStarted.settled()) {
-        realtimeTokenStarted.resolve();
-      }
-      await realtimeTokenGate.promise;
-      return respond(200, {
-        keyName: "test-key",
-        clientId: workspace.pageOptions.auth.user.id,
-        timestamp: now(),
-        nonce: "nonce",
-        mac: "mac",
-        capability: "{}",
-      });
-    },
-  );
+  context.mocks.api(platformRealtimeTokenContract.get, async ({ respond }) => {
+    if (!realtimeTokenStarted.settled()) {
+      realtimeTokenStarted.resolve();
+    }
+    await realtimeTokenGate.promise;
+    return respond(200, {
+      token: "mock-ably-jwt.home-startup.sig",
+    });
+  });
   context.mocks.api(projectsContract.events, async ({ respond }) => {
     projectEventsCalls += 1;
     if (!projectEventsStarted.settled()) {
@@ -473,5 +457,51 @@ test("Home startup syncs Projects without waiting for realtime and loads the com
     if (!realtimeTokenGate.settled()) {
       realtimeTokenGate.resolve();
     }
+  }
+});
+
+test("Realtime startup consumes a prefetched Ably JWT without a network request and fetches a fresh JWT on renewal", async () => {
+  const workspace = fixture();
+  const prefetchedJwt = "mock-ably-jwt.prefetched-initial.sig";
+  const renewedJwt = "mock-ably-jwt.network-renewed.sig";
+  const bootstrapScript = document.createElement("script");
+  bootstrapScript.type = "application/json";
+  bootstrapScript.dataset.okouApiBootstrap = "";
+  bootstrapScript.dataset.method = "GET";
+  bootstrapScript.dataset.path = encodeURIComponent(
+    platformRealtimeTokenContract.get.path,
+  );
+  bootstrapScript.dataset.contentType = "application/json";
+  bootstrapScript.textContent = JSON.stringify({ token: prefetchedJwt });
+  document.body.append(bootstrapScript);
+
+  let networkCalls = 0;
+  context.mocks.api(platformRealtimeTokenContract.get, ({ respond }) => {
+    networkCalls += 1;
+    return respond(200, { token: renewedJwt });
+  });
+
+  try {
+    await setupPage({
+      context,
+      ...workspace.pageOptions,
+      path: "/",
+    });
+
+    expect(networkCalls).toBe(0);
+    expect(bootstrapScript.isConnected).toBeFalsy();
+    expect(context.mocks.ably.getAuthTokenHistory()).toStrictEqual([
+      prefetchedJwt,
+    ]);
+
+    const renewed = await context.mocks.ably.triggerReauth(context.signal);
+    expect(networkCalls).toBe(1);
+    expect(renewed).toBe(renewedJwt);
+    expect(context.mocks.ably.getAuthTokenHistory()).toStrictEqual([
+      prefetchedJwt,
+      renewedJwt,
+    ]);
+  } finally {
+    bootstrapScript.remove();
   }
 });

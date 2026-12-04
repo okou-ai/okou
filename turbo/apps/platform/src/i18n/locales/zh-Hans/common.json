@@ -1788,14 +1788,11 @@
       "message": "消息",
       "modelForThisChat": "本次对话使用的模型",
       "placeholder": "让我自动化工作流、管理任务…",
-      "presentationFormatSetup": {
-        "htmlLabel": "网页演示",
-        "openSettings": "打开设置",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "已保存默认演示格式。",
-        "saveFailed": "无法保存默认格式，请重试。",
-        "saving": "正在保存…",
-        "title": "选择你的默认演示格式"
+      "presentationFormat": {
+        "html": "网页演示",
+        "htmlDescription": "快速灵活地制作网页幻灯片。",
+        "pptx": "PowerPoint",
+        "pptxDescription": "原生幻灯片，方便团队改稿和复用。"
       },
       "selectedModelUnavailable": "所选模型当前不可用。配置好之后再发送。",
       "selectedModelUnavailableToast": "所选模型当前不可用",
@@ -2080,14 +2077,6 @@
           "description": "把重复的任务变成可复用的技能",
           "name": "搭一个工作流"
         }
-      },
-      "growth": {
-        "addInSlack": "在 Slack 里添加 {{assistantName}}",
-        "connect": "连接",
-        "credits": "积分",
-        "inSlack": "{{assistantName}} 已在 Slack 里",
-        "inviteMember": "邀请真人 🤝",
-        "otherChannels": "Telegram 和电话"
       },
       "taglines": {
         "anonymous": {
@@ -2761,7 +2750,6 @@
       "unmuted": "已取消静音"
     },
     "voice": {
-      "checkingLimit": "正在检查语音输入额度",
       "cleanupFailed": "文字已添加，但保存的录音没能删除。",
       "confirmRecording": "完成",
       "createRecordingFailed": "无法创建语音草稿。",
@@ -5122,32 +5110,7 @@
     "searchCredentials": "搜索凭据"
   },
   "remoteAccessGuide": {
-    "accessHelp": "访问设置适用于设备的所有连接。选择「{{always}}」可持续允许访问。设为「{{off}}」时，你可以在聊天中批准一小时的访问请求。",
-    "addDevice": "添加设备",
-    "addDeviceHelp": "在「{{devices}}」中选择「{{add}}」，给设备起一个在聊天时容易辨认的名字。",
-    "askInChat": "在聊天中向 Okou 提出请求",
-    "bannerTitle": "如何使用远程访问",
-    "chatHelp": "设置设备的访问权限，然后在请求中提到设备名称。如果 Okou 请求访问，请选择「{{allow}}」。",
-    "chooseConnection": "选择连接方式",
-    "connectionHelp": "打开设备并选择「{{add}}」。用 SSH 运行命令，或用 VNC 控制屏幕。",
-    "connectionTypes": "连接类型",
-    "credentialHelp": "在设置表单中填写 SSH 或 VNC 登录信息。添加兼容的连接时可以复用这些信息。编辑已保存的登录信息会影响所有使用它的连接。",
-    "deviceAccess": "设备访问权限",
-    "done": "完成",
-    "draftSaveFailed": "草稿已打开，但未能保存。",
-    "example": "检查{{device}}的可用磁盘空间。",
-    "exampleDevice": "我的电脑",
-    "exampleLabel": "试着这样问",
-    "intro": "告诉 Okou 你想连接什么。它可以帮你配置设备和连接，以及所需的私有网络和凭据。",
-    "networkHelp": "如果设备通过 Tailscale 或 Cloudflare Access 连接，请在「{{networks}}」中选择「{{add}}」，然后在连接设置中选择保存的网络。对于可直接访问的主机，请选择「{{direct}}」。",
-    "openChatFailed": "未能打开新聊天，请重试。",
-    "openInNewChat": "在新聊天中打开",
-    "quickStart": "快速上手",
-    "reference": "参考",
-    "seeConnections": "查看所有连接类型",
-    "setupPrompt": "帮我通过 SSH 连接办公室的电脑，它在私有网络里。",
-    "setupPromptLabel": "请 Okou 帮忙配置",
-    "title": "远程访问指南"
+    "bannerTitle": "如何使用远程访问"
   },
   "remoteComputerSetup": {
     "addNetwork": "设置 Tailscale",
@@ -5896,16 +5859,6 @@
           "title": "默认模型"
         },
         "description": "设置新聊天的默认项和消息发送方式。",
-        "presentationFormat": {
-          "html": "网页演示",
-          "htmlDescription": "除非你要求其他格式，否则使用网页演示。",
-          "pptx": "PowerPoint",
-          "pptxDescription": "除非你要求其他格式，否则使用 PowerPoint。",
-          "saveFailed": "无法保存默认格式，请重试。",
-          "title": "默认演示格式",
-          "unavailable": "暂时无法读取你的演示格式偏好。",
-          "unsetDescription": "选择你在此工作区的默认演示格式。"
-        },
         "sectionTitle": "聊天"
       },
       "debug": {

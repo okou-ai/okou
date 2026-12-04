@@ -45,7 +45,7 @@ export function OverlayScrollArea({
         ref={setViewportRef}
         data-slot="scroll-area-viewport"
         className={cn(
-          "h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "h-full outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
           viewportClassName,
         )}
         style={style}

@@ -94,12 +94,6 @@ function toastSlackStatusChange(
   );
 }
 
-/** True when the org-scoped Slack installation has outdated bot scopes (admin-only). */
-export const slackOrgScopeMismatch$ = computed(async (get) => {
-  const data = await get(slackOrgData$);
-  return data.scopeMismatch === true;
-});
-
 // ---------------------------------------------------------------------------
 // Uninstall dialog visibility — view-local state managed in signals layer
 // ---------------------------------------------------------------------------

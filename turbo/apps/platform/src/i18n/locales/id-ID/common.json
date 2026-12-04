@@ -1788,14 +1788,11 @@
       "message": "Pesan",
       "modelForThisChat": "Model untuk chat ini",
       "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Slide web",
-        "openSettings": "Buka Pengaturan",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Format presentasi default disimpan.",
-        "saveFailed": "Format default tidak dapat disimpan. Coba lagi.",
-        "saving": "Menyimpan…",
-        "title": "Pilih format presentasi default Anda"
+      "presentationFormat": {
+        "html": "Slide web",
+        "htmlDescription": "Buat slide web dengan cepat dan fleksibel.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "Slide asli PowerPoint yang dapat tim Anda edit dan gunakan kembali."
       },
       "selectedModelUnavailable": "Model yang dipilih tidak tersedia. Konfigurasikan sebelum mengirim.",
       "selectedModelUnavailableToast": "Model yang dipilih tidak tersedia",
@@ -2080,14 +2077,6 @@
           "description": "Ubah tugas berulang jadi skill yang bisa dipakai ulang",
           "name": "Buat workflow"
         }
-      },
-      "growth": {
-        "addInSlack": "Tambahkan {{assistantName}} di Slack",
-        "connect": "Hubungkan",
-        "credits": "Kredit",
-        "inSlack": "{{assistantName}} ada di Slack",
-        "inviteMember": "Undang manusia 🤝",
-        "otherChannels": "Telegram dan telepon"
       },
       "taglines": {
         "anonymous": {
@@ -2761,7 +2750,6 @@
       "unmuted": "Notifikasi chat diaktifkan"
     },
     "voice": {
-      "checkingLimit": "Memeriksa batas input suara",
       "cleanupFailed": "Teks ditambahkan, tetapi rekaman yang tersimpan tidak dapat dihapus.",
       "confirmRecording": "Selesai",
       "createRecordingFailed": "Draf suara tidak dapat dibuat.",
@@ -5122,32 +5110,7 @@
     "searchCredentials": "Cari kredensial"
   },
   "remoteAccessGuide": {
-    "accessHelp": "Pengaturan ini berlaku untuk semua koneksi perangkat. Pilih “{{always}}” untuk akses berkelanjutan. Jika akses diatur ke “{{off}}”, Anda dapat menyetujui permintaan akses satu jam di obrolan.",
-    "addDevice": "Tambahkan perangkat Anda",
-    "addDeviceHelp": "Di “{{devices}}”, pilih “{{add}}” dan beri perangkat nama yang mudah dikenali dalam obrolan.",
-    "askInChat": "Minta bantuan Okou di obrolan",
-    "bannerTitle": "Cara menggunakan akses jarak jauh",
-    "chatHelp": "Atur akses perangkat, lalu sebutkan namanya dalam permintaan Anda. Jika Okou meminta akses, pilih “{{allow}}”.",
-    "chooseConnection": "Pilih koneksi",
-    "connectionHelp": "Buka perangkat dan pilih “{{add}}”. Gunakan SSH untuk menjalankan perintah atau VNC untuk mengendalikan layar.",
-    "connectionTypes": "Jenis koneksi",
-    "credentialHelp": "Masukkan informasi masuk SSH atau VNC di formulir penyiapan. Anda dapat menggunakannya kembali saat menambahkan koneksi yang kompatibel. Perubahan berlaku untuk semua koneksi yang menggunakan informasi tersebut.",
-    "deviceAccess": "Akses perangkat",
-    "done": "Selesai",
-    "draftSaveFailed": "Draf Anda terbuka, tetapi tidak dapat disimpan.",
-    "example": "Periksa ruang disk yang tersedia di {{device}}.",
-    "exampleDevice": "komputer saya",
-    "exampleLabel": "Coba tanyakan",
-    "intro": "Beri tahu Okou apa yang ingin Anda hubungkan. Okou dapat membantu menyiapkan perangkat, koneksi, serta jaringan privat atau kredensial yang diperlukan.",
-    "networkHelp": "Untuk perangkat yang menggunakan Tailscale atau Cloudflare Access, pilih “{{add}}” di “{{networks}}”, lalu pilih jaringan yang disimpan di pengaturan koneksi. Untuk host yang dapat dijangkau langsung, pilih “{{direct}}”.",
-    "openChatFailed": "Chat baru tidak dapat dibuka. Coba lagi.",
-    "openInNewChat": "Buka di chat baru",
-    "quickStart": "Mulai cepat",
-    "reference": "Referensi",
-    "seeConnections": "Lihat semua jenis koneksi",
-    "setupPrompt": "Bantu saya menghubungkan komputer kantor lewat SSH. Komputer itu berada di jaringan privat.",
-    "setupPromptLabel": "Minta bantuan penyiapan",
-    "title": "Panduan akses jarak jauh"
+    "bannerTitle": "Cara menggunakan akses jarak jauh"
   },
   "remoteComputerSetup": {
     "addNetwork": "Siapkan Tailscale",
@@ -5896,16 +5859,6 @@
           "title": "Model default"
         },
         "description": "Pilih default untuk chat baru dan cara pesan dikirim.",
-        "presentationFormat": {
-          "html": "Slide web",
-          "htmlDescription": "Gunakan slide web kecuali Anda meminta format lain.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Gunakan PowerPoint kecuali Anda meminta format lain.",
-          "saveFailed": "Format default tidak dapat disimpan. Coba lagi.",
-          "title": "Format presentasi default",
-          "unavailable": "Preferensi format presentasi Anda tidak tersedia.",
-          "unsetDescription": "Pilih format default untuk presentasi Anda di ruang kerja ini."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {

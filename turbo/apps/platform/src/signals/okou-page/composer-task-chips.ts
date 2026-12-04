@@ -96,7 +96,35 @@ export function createComposerTaskChipsSignals(
       }
     },
   );
+  const selection$ = computed((get) => {
+    return {
+      task: get(task$),
+      home: get(home.task$),
+      menuRevision: get(home.menuRevision$),
+      slides: get(create.presentationSlideCount$),
+      format: get(create.presentationFormat$),
+      visualizationRevision: get(visualization.revision$),
+    };
+  });
+  const clearSubmittedTask$ = command(
+    ({ get, set }, selection: ReturnType<typeof selection$.read>) => {
+      if (
+        get(selection$) !== selection ||
+        (!selection.task && !selection.home)
+      ) {
+        return;
+      }
+      if (selection.task === "visualization") {
+        set(visualization.clearIfUnchanged$, selection.visualizationRevision);
+      }
+      set(internalGeneralTask$, null);
+      set(create.setMode$, null, false);
+      set(home.show$);
+    },
+  );
   return {
+    selection$,
+    clearSubmittedTask$,
     home,
     task$,
     customTemplates$,
