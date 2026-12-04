@@ -5497,9 +5497,7 @@ async fn write_to_cache_rename_error_cleans_staging() {
 
     let staging = staging_dir(&cache_dir);
 
-    let err = write_to_cache(&cache_dir, b"archive bytes")
-        .await
-        .unwrap_err();
+    let err = publish_cache_archive(&cache_dir, b"archive bytes").unwrap_err();
 
     assert!(err.to_string().contains("rename"), "got: {err}");
     assert!(

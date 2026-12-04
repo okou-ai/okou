@@ -916,12 +916,11 @@ impl FreshArchiveDelivery {
                 let cache_dir = home.storage_cache_dir(&target.name, &target.version);
                 let phase_records = self.phase_records.clone();
                 self.publications.spawn(async move {
-                    let _writer = writer;
                     let phase = FreshArchivePhaseGuard::new(
                         &phase_records,
                         STORAGE_CACHE_FRESH_DELIVERY_PUBLICATION,
                     );
-                    let result = write_to_cache(&cache_dir, &bytes)
+                    let result = write_to_cache(cache_dir, bytes.clone(), writer)
                         .await
                         .map(|()| FreshArchivePublished { bytes, permit });
                     phase.finish(result.as_ref().map(|_| ()).map_err(|_| "publication"));
@@ -2741,17 +2740,16 @@ async fn warm_committed_memory_archive(
         CacheFetchOutcome::Skipped => return Ok(BackgroundFillOutcome::Skipped),
     };
     let lock_path = home.storage_lock(&target.name, &target.version);
-    let _writer = match lock::try_acquire_or_busy(lock_path).await? {
+    let writer = match lock::try_acquire_or_busy(lock_path).await? {
         lock::TryLock::Acquired(lock) => lock,
         lock::TryLock::Busy => return Ok(BackgroundFillOutcome::Busy),
     };
     if fs::try_exists(&archive_path).await? {
         return Ok(BackgroundFillOutcome::Skipped);
     }
-    write_to_cache(&cache_dir, &bytes).await?;
-    Ok(BackgroundFillOutcome::Filled {
-        size: bytes.len() as u64,
-    })
+    let size = bytes.len() as u64;
+    write_to_cache(cache_dir, bytes, writer).await?;
+    Ok(BackgroundFillOutcome::Filled { size })
 }
 
 async fn process_group_hit_or_passthrough(
@@ -2811,13 +2809,12 @@ async fn process_one_background_fill(
     let outcome = match fetch_cache_target(target, archive_size, http).await? {
         CacheFetchOutcome::Downloaded(bytes) => {
             let size = bytes.len() as u64;
-            write_to_cache(&cache_dir, &bytes).await?;
+            write_to_cache(cache_dir, bytes, writer).await?;
             BackgroundFillOutcome::Filled { size }
         }
         CacheFetchOutcome::Unavailable => BackgroundFillOutcome::Unavailable,
         CacheFetchOutcome::Skipped => BackgroundFillOutcome::Skipped,
     };
-    drop(writer);
     Ok(outcome)
 }
 
@@ -3382,46 +3379,59 @@ enum CachePublication {
     ExistingArchive,
 }
 
-async fn write_to_cache(cache_dir: &Path, bytes: &[u8]) -> RunnerResult<()> {
+async fn write_to_cache(
+    cache_dir: PathBuf,
+    bytes: Bytes,
+    writer: nix::fcntl::Flock<std::fs::File>,
+) -> RunnerResult<()> {
+    tokio::task::spawn_blocking(move || {
+        // Keep the writer through the entire transaction, including cleanup on
+        // failure, even if the task waiting for the result is dropped.
+        let _writer = writer;
+        publish_cache_archive(&cache_dir, &bytes)
+    })
+    .await
+    .map_err(|error| RunnerError::Internal(format!("publish storage cache task: {error}")))?
+}
+
+fn publish_cache_archive(cache_dir: &Path, bytes: &[u8]) -> RunnerResult<()> {
+    use std::{fs, io::Write};
+
     let staging = staging_dir(cache_dir);
 
     // Best-effort cleanup of stale staging from a prior crashed run.
-    let _ = fs::remove_dir_all(&staging).await;
+    let _ = fs::remove_dir_all(&staging);
     fs::create_dir_all(&staging)
-        .await
         .map_err(|e| RunnerError::Internal(format!("create staging {}: {e}", staging.display())))?;
 
-    let publication: RunnerResult<CachePublication> = async {
+    let publication: RunnerResult<CachePublication> = (|| {
         let archive_staging = staging.join("archive.tar.gz");
-        fs::write(&archive_staging, bytes).await.map_err(|e| {
-            RunnerError::Internal(format!("write {}: {e}", archive_staging.display()))
-        })?;
 
         // fsync before publishing so a crash cannot expose a torn archive.
-        // Retire the handle before any failed-attempt cleanup.
         {
-            let archive = fs::File::open(&archive_staging).await.map_err(|e| {
-                RunnerError::Internal(format!("open for fsync {}: {e}", archive_staging.display()))
+            let mut archive = fs::File::create(&archive_staging).map_err(|e| {
+                RunnerError::Internal(format!("create {}: {e}", archive_staging.display()))
             })?;
-            archive.sync_all().await.map_err(|e| {
+            archive.write_all(bytes).map_err(|e| {
+                RunnerError::Internal(format!("write {}: {e}", archive_staging.display()))
+            })?;
+            archive.sync_all().map_err(|e| {
                 RunnerError::Internal(format!("fsync {}: {e}", archive_staging.display()))
             })?;
         }
 
         // Ensure the `<name>/` parent exists so the rename below has a target.
         if let Some(parent) = cache_dir.parent() {
-            fs::create_dir_all(parent).await.map_err(|e| {
+            fs::create_dir_all(parent).map_err(|e| {
                 RunnerError::Internal(format!("create cache parent {}: {e}", parent.display()))
             })?;
         }
 
-        if let Err(e) = fs::rename(&staging, cache_dir).await {
+        if let Err(e) = fs::rename(&staging, cache_dir) {
             // A sibling runner may have populated the final dir while we were
             // staging. Only accept a collision when the final artifact exists;
             // other errors (EXDEV, ENOSPC, EACCES, ...) must still propagate.
-            if is_rename_collision(&e)
-                && fs::metadata(cache_dir.join("archive.tar.gz")).await.is_ok()
-            {
+            if is_rename_collision(&e) && fs::metadata(cache_dir.join("archive.tar.gz")).is_ok() {
                 return Ok(CachePublication::ExistingArchive);
             }
             return Err(RunnerError::Internal(format!(
@@ -3431,8 +3441,7 @@ async fn write_to_cache(cache_dir: &Path, bytes: &[u8]) -> RunnerResult<()> {
             )));
         }
         Ok(CachePublication::Renamed)
-    }
-    .await;
+    })();
 
     let result = match publication {
         // Rename consumed staging; its old path may already belong to a new attempt.
@@ -3441,7 +3450,7 @@ async fn write_to_cache(cache_dir: &Path, bytes: &[u8]) -> RunnerResult<()> {
         Err(error) => Err(error),
     };
     // Retire failed or superseded staging without replacing the original result.
-    let _ = fs::remove_dir_all(&staging).await;
+    let _ = fs::remove_dir_all(&staging);
     result
 }
 

@@ -38,12 +38,14 @@ async fn committed_memory_download_leaves_foreground_writer_available() {
         };
         let expected = if foreground_wins {
             let winner = b"archive already published by the foreground writer";
-            write_to_cache(&cache_dir, winner).await.unwrap();
+            write_to_cache(cache_dir.clone(), Bytes::from_static(winner), writer)
+                .await
+                .unwrap();
             winner.as_slice()
         } else {
+            drop(writer);
             content.as_slice()
         };
-        drop(writer);
         server.release.add_permits(1);
 
         let records = tokio::time::timeout(Duration::from_secs(5), observations.recv())
@@ -72,7 +74,7 @@ async fn committed_memory_warming_skips_invalid_size_and_resident_versions() {
     let home = home_at(&temp);
     let resident = home.storage_cache_dir("memory", "resident");
     let body = b"complete archive bytes";
-    write_to_cache(&resident, body).await.unwrap();
+    publish_cache_archive(&resident, body).unwrap();
     let (url, server) = raw_http_url(http_response("200 OK", body)).await;
     let coordinator = StorageCacheBackgroundFillCoordinator::new().unwrap();
     let (reports, mut observations) = tokio::sync::mpsc::unbounded_channel();

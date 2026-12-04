@@ -16,6 +16,13 @@ async fn dropped_delivery_keeps_publication_joined_by_runner_shutdown() {
         .next()
         .unwrap();
     let cache_dir = home.storage_cache_dir("fresh-publication", "v1");
+    let lock::TryLock::Acquired(writer) =
+        lock::try_acquire_or_busy(home.storage_lock("fresh-publication", "v1"))
+            .await
+            .unwrap()
+    else {
+        panic!("publication writer must be available");
+    };
     let admission = FreshArchiveDeliveryAdmission::new();
     let permit = admission.try_reserve(1).unwrap();
     let bytes = Bytes::from_static(b"complete original archive");
@@ -37,7 +44,7 @@ async fn dropped_delivery_keeps_publication_joined_by_runner_shutdown() {
     delivery.publications.spawn(async move {
         entered_tx.send(()).unwrap();
         release_rx.await.unwrap();
-        let result = write_to_cache(&destination, &bytes)
+        let result = write_to_cache(destination, bytes.clone(), writer)
             .await
             .map(|()| FreshArchivePublished { bytes, permit });
         FreshArchivePublicationTaskResult { group, result }
