@@ -23,11 +23,6 @@ import {
 } from "../artifacts-page/artifact-catalog-preview.ts";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import {
-  createZipArtifactPreviewScope,
-  type ZipArtifactPreviewScope,
-} from "../zip-artifact-preview.ts";
-import { isZipArtifact } from "../../lib/zip-artifact.ts";
-import {
   createTextPreviewComputed,
   isTextPreviewKind,
   type TextPreviewComputed,
@@ -120,7 +115,6 @@ export type ArtifactRef = {
   readonly text$?: TextPreviewComputed;
   /** The prepared tree for markdown-kind refs, diagram signals embedded. */
   readonly markdownTree$?: MarkdownPreviewTreeComputed;
-  readonly zipPreview?: ZipArtifactPreviewScope;
 };
 
 export type ArtifactFileRef = {
@@ -165,14 +159,12 @@ interface ThreadArtifactPreviewContext {
   readonly threadId: string;
 }
 
-function withContentPreview(
+function withTextPreview(
   ref: AttachmentArtifactRef,
   { openDiagram$, threadId }: ThreadArtifactPreviewContext,
 ): AttachmentArtifactRef {
   if (!isTextPreviewKind(ref.kind)) {
-    return ref.kind === "file" && isZipArtifact(ref.filename, ref.contentType)
-      ? { ...ref, zipPreview: createZipArtifactPreviewScope(ref.resourceUrl$) }
-      : ref;
+    return ref;
   }
   const text$ =
     ref.text$ ?? createTextPreviewComputed(ref.url, ref.resourceUrl$);
@@ -197,7 +189,7 @@ function materializeArtifactRef(
   signal: AbortSignal,
 ): AttachmentArtifactRef {
   if (typeof input === "string") {
-    return withContentPreview(artifactRefFromUrl(input), previewContext);
+    return withTextPreview(artifactRefFromUrl(input), previewContext);
   }
   if (!("file" in input)) {
     const kind = classifyChatAttachment({
@@ -205,7 +197,7 @@ function materializeArtifactRef(
       filename: input.filename,
       url: input.url,
     });
-    return withContentPreview(
+    return withTextPreview(
       {
         url: input.url,
         groupId: input.groupId,
@@ -225,7 +217,7 @@ function materializeArtifactRef(
     );
   }
   const resource = createObjectUrlResource(input.file, signal);
-  return withContentPreview(
+  return withTextPreview(
     {
       url: resource.url,
       ...createAttachmentPreviewSignals(resource.url),
@@ -295,7 +287,6 @@ export interface ThreadSidebarSignals {
   readonly selectedArtifactResourceUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactImageUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactShareUrl$: Computed<Promise<string | null>>;
-  readonly selectedArtifactZipPreview: ZipArtifactPreviewScope;
   readonly close$: Command<void, []>;
   /** Clear presentation before another navigation owns the URL. */
   readonly dismiss$: Command<void, []>;
@@ -567,7 +558,6 @@ function createThreadSidebarPreviewSignals(
     selectedArtifactResourceUrl$: preview.resourceUrl$,
     selectedArtifactImageUrl$: preview.imageUrl$,
     selectedArtifactShareUrl$: preview.shareUrl$,
-    selectedArtifactZipPreview: preview.zipPreview,
   };
 }
 

@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { test, expect } from "vitest";
 import { screen, within, waitFor, fireEvent } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { unzipSync, strFromU8 } from "fflate";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
@@ -84,26 +84,6 @@ test("chat-attachment-artifact-viewer-001 reopening the private text uses the or
   click(open);
   const again = await screen.findByTestId("artifact-sidebar");
   await within(again).findByText("Original field notes");
-});
-test("chat-attachment-artifact-viewer-027 a ZIP attachment opens its file list and previews a selected entry", async () => {
-  const bundle = attachment("field-notes.zip", "application/zip");
-  const archive = zipSync({
-    "logs/notes.txt": strToU8("The field notes are ready."),
-  }).slice();
-  serveUploaded(context, [bundle]);
-  context.mocks.http.get(bundle.url.split("?")[0], () => {
-    return new HttpResponse(archive.buffer, {
-      headers: { "Content-Type": bundle.contentType },
-    });
-  });
-
-  await conversation(context, { chatEvents: [userRow(fileParts([bundle]))] });
-  click(await findAction("button", "Preview " + bundle.filename));
-  const panel = await screen.findByTestId("artifact-sidebar");
-  click(await findAction("button", "logs/notes.txt", panel));
-  await expect(
-    within(panel).findByText("The field notes are ready."),
-  ).resolves.toBeInTheDocument();
 });
 test("chat-attachment-artifact-viewer-002 reselecting the hosted site and then audio reuses the sidebar", async () => {
   const f = attachment("debrief.mp3", "audio/mpeg");
