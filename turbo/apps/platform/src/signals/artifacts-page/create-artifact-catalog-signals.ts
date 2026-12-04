@@ -371,6 +371,60 @@ async function loadFavoriteStatuses(
   return statuses.body.favorites;
 }
 
+function createCatalogPreviewRequest(
+  createClient: ApiClientFactory,
+  artifactIds: readonly string[],
+  cacheProjectPreviews: boolean,
+) {
+  let projectPreviews: readonly ArtifactLibraryPreview[] | undefined;
+  return async (signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (
+      projectPreviews?.every(({ expiresAt }) => {
+        return Date.parse(expiresAt) > now();
+      })
+    ) {
+      return projectPreviews;
+    }
+    const previews = await loadLibraryPreviews(
+      createClient,
+      artifactIds,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (cacheProjectPreviews && previews.length === artifactIds.length) {
+      projectPreviews = previews;
+    }
+    return previews;
+  };
+}
+
+function createScopedFavoritesRead(
+  createClient: ApiClientFactory,
+  query: ArtifactCatalogListClientQuery,
+) {
+  return async (signal: AbortSignal) => {
+    const response = await accept(
+      createClient(artifactFavoritesContract).list({
+        query: {
+          limit: 50,
+          ...(query.cursor ? { cursor: query.cursor } : {}),
+          ...(query.projectId ? { projectId: query.projectId } : {}),
+          ...(query.category ? { category: query.category } : {}),
+          ...(query.keyword ? { keyword: query.keyword } : {}),
+        },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    if (query.projectId && response.body.projectId !== query.projectId) {
+      throw new Error("The API did not apply the artifact project filter");
+    }
+    return response.body;
+  };
+}
+
 function artifactLibraryPageRequest(
   ownerSignal: AbortSignal,
 ): CatalogPageRequest {
@@ -387,26 +441,7 @@ function artifactLibraryPageRequest(
       return active ? active.run(request, ownerSignal) : request(requestSignal);
     };
     if (favoritesEnabled && collection === "favorites") {
-      const readFavorites = async (signal: AbortSignal) => {
-        const response = await accept(
-          createClient(artifactFavoritesContract).list({
-            query: {
-              limit: 50,
-              ...(query.cursor ? { cursor: query.cursor } : {}),
-              ...(query.projectId ? { projectId: query.projectId } : {}),
-              ...(query.category ? { category: query.category } : {}),
-              ...(query.keyword ? { keyword: query.keyword } : {}),
-            },
-            fetchOptions: { signal },
-          }),
-          [200],
-          signal,
-        );
-        if (query.projectId && response.body.projectId !== query.projectId) {
-          throw new Error("The API did not apply the artifact project filter");
-        }
-        return response.body;
-      };
+      const readFavorites = createScopedFavoritesRead(createClient, query);
       const requestedAt = monotonicNow();
       const result = await readFavorites(requestSignal);
       return {
@@ -487,27 +522,11 @@ function artifactLibraryPageRequest(
       .map(({ id }) => {
         return id;
       });
-    let projectPreviews: readonly ArtifactLibraryPreview[] | undefined;
-    const requestPreviews = async (signal: AbortSignal) => {
-      signal.throwIfAborted();
-      if (
-        projectPreviews?.every(({ expiresAt }) => {
-          return Date.parse(expiresAt) > now();
-        })
-      ) {
-        return projectPreviews;
-      }
-      const previews = await loadLibraryPreviews(
-        createClient,
-        artifactIds,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (query.projectId && previews.length === artifactIds.length) {
-        projectPreviews = previews;
-      }
-      return previews;
-    };
+    const requestPreviews = createCatalogPreviewRequest(
+      createClient,
+      artifactIds,
+      Boolean(query.projectId),
+    );
     return {
       ...page,
       // A cached page keeps its metadata and resolves covers for the visible tab.
