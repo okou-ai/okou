@@ -85,6 +85,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -101,6 +102,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -447,15 +449,15 @@ private fun ConnectorDirectory(
             else -> listOfNotNull(catalogRead.notice())
         }
     val restoreFocus = remember { FocusRequester() }
-    val tabFocus = remember { List(2) { FocusRequester() } }
-    val selectedTab = if (route.connected) 1 else 0
+    val scopeFocus = remember { List(2) { FocusRequester() } }
+    val selectedScope = if (route.connected) 1 else 0
     Column(
         modifier.restoreDirectoryFocus(
             returnFocus,
             entries != null || failure != null,
             position,
             restoreFocus,
-            tabFocus[selectedTab],
+            scopeFocus[selectedScope],
             rowEnabled =
                 restoreRow != null && entries?.any { "connector-${it.slug}" == restoreRow } == true,
         ),
@@ -486,7 +488,7 @@ private fun ConnectorDirectory(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ConnectorScopes(selectedTab, tabFocus, Modifier.weight(1f)) {
+                    ConnectorScopes(selectedScope, scopeFocus, Modifier.weight(1f)) {
                         route.connected = it
                     }
                     ConnectorCategoryFilter(
@@ -598,6 +600,9 @@ private fun ConnectorScopes(
     modifier: Modifier,
     select: (Boolean) -> Unit,
 ) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val towardConnected = if (rtl) Key.DirectionLeft else Key.DirectionRight
+    val towardDiscover = if (rtl) Key.DirectionRight else Key.DirectionLeft
     WorkspaceFilterRow(
         listOf(0, 1),
         selected,
@@ -609,11 +614,9 @@ private fun ConnectorScopes(
         },
         modifier = modifier,
         optionModifier = { index ->
+            val direction = if (index == 0) towardConnected else towardDiscover
             Modifier.focusRequester(focus[index]).onPreviewKeyEvent { event ->
-                if (
-                    event.type == KeyEventType.KeyDown &&
-                        event.key in listOf(Key.DirectionLeft, Key.DirectionRight)
-                ) {
+                if (event.type == KeyEventType.KeyDown && event.key == direction) {
                     select(index == 0)
                     focus[1 - index].requestFocus()
                     true

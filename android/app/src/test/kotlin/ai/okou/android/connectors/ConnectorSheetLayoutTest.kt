@@ -93,7 +93,7 @@ class ConnectorSheetLayoutTest {
     @Test
     @Config(qualifiers = "es-rES-w320dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun largeTextConnectorScopesKeepFullLabelsAndKeyboardSelection() {
+    fun largeTextConnectorScopesKeepFullLabelsAndAllowKeyboardNavigationToCategory() {
         val originalScale = RuntimeEnvironment.getFontScale()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
@@ -133,6 +133,17 @@ class ConnectorSheetLayoutTest {
                     discover.performKeyInput { pressKey(Key.DirectionRight) }
                     connected.assertIsSelected().assertIsFocused().assertIsDisplayed()
                     assertFullLabelVisible("Conectados")
+
+                    val category =
+                        compose.onNode(hasContentDescription("Filtrar por categoría de servicio"))
+                    connected.performKeyInput { pressKey(Key.DirectionRight) }
+                    category.assertIsFocused()
+                    connected.assertIsSelected()
+
+                    category.performKeyInput { pressKey(Key.DirectionLeft) }
+                    connected.assertIsSelected().assertIsFocused()
+                    connected.performKeyInput { pressKey(Key.DirectionLeft) }
+                    discover.assertIsSelected().assertIsFocused()
                 }
             }
         } finally {
