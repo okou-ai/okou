@@ -1,5 +1,22 @@
 # Changelog
 
+## [8.910.0](https://github.com/okou-ai/okou/compare/core-v8.909.0...core-v8.910.0) (2026-12-04)
+
+
+### Features
+
+* **app:** enable google drive picker for staff workspaces ([#54136](https://github.com/okou-ai/okou/issues/54136)) ([ee85e9c](https://github.com/okou-ai/okou/commit/ee85e9c8cc602ccbb6d068c45bbc8f57278f0448))
+
+
+### Bug Fixes
+
+* allow lab overrides for four beta switches ([#54134](https://github.com/okou-ai/okou/issues/54134)) ([bcbe280](https://github.com/okou-ai/okou/commit/bcbe2800bf0175a8a513c0c7c4924d4524b3ab81))
+
+
+### Refactoring
+
+* **billing:** retire the gift redemption feature switches ([#54142](https://github.com/okou-ai/okou/issues/54142)) ([ec12d75](https://github.com/okou-ai/okou/commit/ec12d75f965a30b8eda88f1ce71e9bd6e35dfdeb))
+
 ## [8.909.0](https://github.com/okou-ai/okou/compare/core-v8.908.0...core-v8.909.0) (2026-12-04)
 
 

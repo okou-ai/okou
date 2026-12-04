@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.255.25](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.24...runner-rs-v0.255.25) (2026-12-04)
+
+
+### Refactoring
+
+* **python:** share cooperative response inspector lookup ([#54133](https://github.com/okou-ai/okou/issues/54133)) ([1759e88](https://github.com/okou-ai/okou/commit/1759e88dcad96274cb1b225c3ae001613d794f31))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.24](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.23...runner-rs-v0.255.24) (2026-12-04)
 
 

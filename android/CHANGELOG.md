@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.87.1](https://github.com/okou-ai/okou/compare/android-v0.87.0...android-v0.87.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **android:** align chat and composer spacing ([#53739](https://github.com/okou-ai/okou/issues/53739)) ([3374c74](https://github.com/okou-ai/okou/commit/3374c74f952e64e9d53cc00662045648a40b7b32))
+* **android:** unify conversation resources refresh feedback ([#53715](https://github.com/okou-ai/okou/issues/53715)) ([e627819](https://github.com/okou-ai/okou/commit/e627819548e4be6e50b235eafe991b5c8ad2386a))
+
 ## [0.87.0](https://github.com/okou-ai/okou/compare/android-v0.86.0...android-v0.87.0) (2026-12-04)
 
 
