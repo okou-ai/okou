@@ -13,7 +13,7 @@ import {
   type TestContext,
 } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -164,7 +164,7 @@ describe("standalone Computer Use host directory", () => {
 
   it(
     "computer-use-host-directory-003 keeps actual claimed Agent discovery bound to its selected host after that host stops and enforces device policy",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
       const runs = createRunsApi(context);

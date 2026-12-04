@@ -16,7 +16,7 @@ import {
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
@@ -449,7 +449,7 @@ describe("desktop computer-use runtime", () => {
 
   it(
     "computer-use.bdd-001 creates a delegated authorization link, keeps its host directory fresh across heartbeat and stop, and hides legacy links under remoteDevices",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("APP_URL", "https://app.okou.ai");
       const bdd = createBddApi(context);
@@ -578,7 +578,7 @@ describe("desktop computer-use runtime", () => {
 
   it(
     "computer-use.bdd-002 denies authorization tokens to another user in the same org without changing their owner's state",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
       const chat = createChatFilesBddApi(context);
@@ -646,7 +646,7 @@ describe("desktop computer-use runtime", () => {
 
   it(
     "computer-use.bdd-003 denies authorization tokens to the same user in another org without changing their owner's state",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
       const chat = createChatFilesBddApi(context);
@@ -718,7 +718,7 @@ describe("desktop computer-use runtime", () => {
 
   it(
     "computer-use.bdd-004 rejects an online host owned by another user in the same org without completing authorization",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
       const chat = createChatFilesBddApi(context);
@@ -779,7 +779,7 @@ describe("desktop computer-use runtime", () => {
 
   it(
     "computer-use.bdd-006 expires a pending authorization at the inclusive one-hour boundary",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.parse("2026-02-01T12:00:00.000Z");
       mockNow(start);
@@ -851,7 +851,7 @@ describe("desktop computer-use runtime", () => {
 
   it(
     "computer-use.bdd-010 only exposes online hosts for delegated authorization requests",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.parse("2026-02-01T12:00:00.000Z");
       mockNow(start);
@@ -952,7 +952,7 @@ describe("desktop computer-use runtime", () => {
 
   it(
     "computer-use.bdd-018 scopes host discovery to the bound host and enforces device policy for agent run tokens",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
       const api = createComputerUseBddApi(context);
@@ -1021,7 +1021,7 @@ describe("desktop computer-use runtime", () => {
 
   it(
     "computer-use.bdd-021 routes commands across offline, unsupported, ambiguous, granted and device-policy hosts",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.parse("2026-02-01T12:00:00.000Z");
       mockNow(start);

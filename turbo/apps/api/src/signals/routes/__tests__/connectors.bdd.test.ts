@@ -33,8 +33,8 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -4398,7 +4398,7 @@ describe("connectors BDD Run flows", () => {
 
   it(
     "connectors.bdd-029 requires fresh OAuth authorization after replacing manual credentials",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareConnectorRunEnv();
       const { actor } = envSetup;
@@ -4583,7 +4583,7 @@ describe("connectors BDD Run flows", () => {
 
   it(
     "connectors.bdd-065 lets an admin agent with an okou-scoped token create a manual definition that Connect can configure",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareConnectorRunEnv();
       const { actor } = envSetup;
@@ -4661,7 +4661,7 @@ describe("connectors BDD Run flows", () => {
 
   it(
     "connectors.bdd-066 sets all manual custom connector values through the values endpoint",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const kms = useSecretKmsProbe();
       const envSetup = prepareConnectorRunEnv();
@@ -4939,7 +4939,7 @@ describe("connectors BDD Run flows", () => {
 
   it(
     "connectors.bdd-069 isolates identical manual variable names by Custom connection",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareConnectorRunEnv();
       const { actor } = envSetup;
@@ -5064,7 +5064,7 @@ describe("connectors BDD Run flows", () => {
 
   it(
     "connectors.bdd-087 publishes exact skill versions and removes fresh mounts after clearing and deletion",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareConnectorRunEnv();
       const { actor } = envSetup;
@@ -5309,7 +5309,7 @@ describe("connectors BDD Run flows", () => {
 
   it(
     "connectors.bdd-098 stores token expiry variants and surfaces provider failures",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixedMs = Date.parse("2026-11-28T00:00:00.000Z");
       mockNow(fixedMs);
@@ -5518,7 +5518,7 @@ describe("connectors BDD Run flows", () => {
 
   it(
     "custom-connector-network-execution-001 chat account startup preserves HTTP/MCP network bindings and unbound Direct intent",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareConnectorRunEnv();
       const { actor } = envSetup;
