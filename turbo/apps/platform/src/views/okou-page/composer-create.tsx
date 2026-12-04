@@ -1,4 +1,5 @@
 import { ComposerPresentationOptions } from "./composer-presentation-options.tsx";
+import { ComposerImageModelOptions } from "./composer-image-model-options.tsx";
 import { ComposerVisualizationPreferences } from "./composer-visualization-preferences.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -152,8 +153,10 @@ function ComposerSelectedTask({
  */
 export function ComposerTaskControls({
   signals,
+  showImageModel,
 }: {
   readonly signals: ComposerSignals;
+  readonly showImageModel: boolean;
 }) {
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
@@ -168,6 +171,9 @@ export function ComposerTaskControls({
       <ComposerSelectedTask signals={signals} task={task} />
       {task === "presentation" && (
         <ComposerPresentationOptions signals={signals} />
+      )}
+      {task === "image" && showImageModel && (
+        <ComposerImageModelOptions upgrade={signals.imageModelPicker.upgrade} />
       )}
       {task === "visualization" && (
         <ComposerVisualizationPreferences signals={signals} />

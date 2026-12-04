@@ -1,3 +1,4 @@
+import { syncOrgMemberLimit$ } from "./org-member-limit.service";
 import { waitUntil } from "../context/wait-until";
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import {
@@ -124,6 +125,7 @@ type StripeObjectReference = string | { readonly id: string };
 export type UsagePackInvitationPurchaseConflictReason =
   | "billing_period_ending"
   | "billing_state_changed"
+  | "invitation_not_sent"
   | "invitee_unavailable"
   | "no_credits"
   | "payment_method_changed"
@@ -1325,6 +1327,43 @@ function paidInvitationCreationParams(
   };
 }
 
+const refundUndeliveredInvitation$ = command(
+  async (
+    { get, set },
+    purchase: UsagePackInvitationPurchaseRow,
+    invitationId: string | undefined,
+    allowRecovery: boolean,
+    signal: AbortSignal,
+  ) => {
+    const db = set(writeDb$);
+    if (invitationId) {
+      await get(clerk$).organizations.revokeOrganizationInvitation({
+        organizationId: purchase.orgId,
+        invitationId,
+      });
+    }
+    const [refundPending] = await db
+      .update(usagePackInvitationPurchases)
+      .set({
+        status: "refund_pending",
+        ...(invitationId ? { clerkInvitationId: invitationId } : {}),
+        updatedAt: nowDate(),
+      })
+      .where(
+        and(
+          eq(usagePackInvitationPurchases.id, purchase.id),
+          eq(usagePackInvitationPurchases.status, "creating_invitation"),
+          eq(usagePackInvitationPurchases.updatedAt, purchase.updatedAt),
+        ),
+      )
+      .returning({ id: usagePackInvitationPurchases.id });
+    signal.throwIfAborted();
+    if (refundPending) {
+      await set(refundPurchase$, purchase.id, allowRecovery, signal);
+    }
+  },
+);
+
 const ensurePaidInvitationCreated$ = command(
   async (
     { get, set },
@@ -1332,7 +1371,6 @@ const ensurePaidInvitationCreated$ = command(
     allowRecovery: boolean,
     signal: AbortSignal,
   ): Promise<string | undefined> => {
-    const db = set(writeDb$);
     const clerk = get(clerk$);
     signal.throwIfAborted();
     const purchase = await set(
@@ -1395,32 +1433,27 @@ const ensurePaidInvitationCreated$ = command(
     const existing = pending.find((invitation) => {
       return clerkInvitationPurchaseId(invitation) === purchase.id;
     });
-    if (nowDate() >= purchase.currentPeriodEnd) {
-      if (existing) {
-        await clerk.organizations.revokeOrganizationInvitation({
-          organizationId: purchase.orgId,
-          invitationId: existing.id,
-        });
-      }
-      const [expired] = await db
-        .update(usagePackInvitationPurchases)
-        .set({
-          status: "refund_pending",
-          ...(existing ? { clerkInvitationId: existing.id } : {}),
-          updatedAt: nowDate(),
-        })
-        .where(
-          and(
-            eq(usagePackInvitationPurchases.id, purchase.id),
-            eq(usagePackInvitationPurchases.status, "creating_invitation"),
-            eq(usagePackInvitationPurchases.updatedAt, purchase.updatedAt),
-          ),
-        )
-        .returning({ id: usagePackInvitationPurchases.id });
-      signal.throwIfAborted();
-      if (expired) {
-        await set(refundPurchase$, purchase.id, allowRecovery, signal);
-      }
+    // Payment may settle after a downgrade. Only a newly issued invitation
+    // needs today's paid entitlement. Preserve an already-issued paid invitation.
+    const expired = nowDate() >= purchase.currentPeriodEnd;
+    const policy =
+      !existing && !expired
+        ? await set(syncOrgMemberLimit$, purchase.orgId, signal, {
+            invite: "paid",
+          })
+        : null;
+    signal.throwIfAborted();
+    if (
+      expired ||
+      (!existing && (policy?.status !== "active" || policy.limit !== null))
+    ) {
+      await set(
+        refundUndeliveredInvitation$,
+        purchase,
+        existing?.id,
+        allowRecovery,
+        signal,
+      );
       return;
     }
     const rewardClaim = await set(
@@ -1906,11 +1939,26 @@ function invitationPurchaseConfirmState(
     return { status: "resume_invitation", purchase };
   }
   if (
-    purchase.status === "creating_invitation" ||
     purchase.status === "invitation_pending" ||
     ACCEPTED_PURCHASE_STATUSES.has(purchase.status)
   ) {
     return { status: "complete", result: { status: "confirmed" } };
+  }
+  if (
+    purchase.status === "creating_invitation" ||
+    (!purchase.clerkInvitationId && REFUND_STATUSES.has(purchase.status))
+  ) {
+    return {
+      status: "complete",
+      result: {
+        status: "conflict",
+        reason:
+          purchase.status === "creating_invitation"
+            ? "purchase_in_progress"
+            : "invitation_not_sent",
+        diagnostics: { purchaseStatus: purchase.status },
+      },
+    };
   }
   if (
     purchase.status !== "checkout_pending" ||
@@ -1930,6 +1978,30 @@ function invitationPurchaseConfirmState(
   }
   return { status: "ready", purchase };
 }
+
+const invitationDeliveryResult$ = command(
+  async (
+    { set },
+    purchase: UsagePackInvitationPurchaseRow,
+    marketingRewardEventId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<ConfirmUsagePackInvitationPurchaseResult> => {
+    const current = await set(loadPurchase$, purchase.id, signal);
+    signal.throwIfAborted();
+    const state = invitationPurchaseConfirmState(current, purchase.orgId);
+    if (state.status === "complete" && state.result.status === "confirmed") {
+      return { status: "confirmed", marketingRewardEventId };
+    }
+    if (state.status === "complete") {
+      return state.result;
+    }
+    return {
+      status: "conflict",
+      reason: "billing_state_changed",
+      diagnostics: { purchaseStatus: current?.status ?? null },
+    };
+  },
+);
 
 interface StructuredInvitationCharge {
   readonly preview: UsagePackAllocationAdditionChargePreview;
@@ -2274,10 +2346,12 @@ const billUsagePackInvitationPurchase$ = command(
         diagnostics: {},
       };
     }
-    return {
-      status: "confirmed",
-      marketingRewardEventId: handled.marketingRewardEventId,
-    };
+    return await set(
+      invitationDeliveryResult$,
+      purchase,
+      handled.marketingRewardEventId,
+      signal,
+    );
   },
 );
 
@@ -2307,7 +2381,12 @@ export const confirmUsagePackInvitationPurchase$ = command(
         signal,
       );
       signal.throwIfAborted();
-      return { status: "confirmed", marketingRewardEventId };
+      return await set(
+        invitationDeliveryResult$,
+        purchaseState.purchase,
+        marketingRewardEventId,
+        signal,
+      );
     }
     const { purchase } = purchaseState;
     if (await set(expireInvitationPurchasePreviewIfNeeded$, purchase, signal)) {

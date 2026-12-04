@@ -81,6 +81,7 @@ export function captureConnectorExternalState(
     context.mocks.clerk.users.getOrganizationMembershipList,
     context.mocks.clerk.organizations.getOrganizationMembershipList,
     context.mocks.clerk.organizations.getOrganization,
+    context.mocks.clerk.organizations.updateOrganization,
     context.mocks.ably.publish,
   ].map((mock) => {
     const implementation = mock.getMockImplementation();

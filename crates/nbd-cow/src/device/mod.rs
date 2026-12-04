@@ -22,8 +22,8 @@ pub use create_timing::{
 pub use pooled::{DestroyRetryPolicy, KeptCow, PooledDestroyError, PooledNbdCowDevice};
 
 use connection::{
-    ConnectedDevice, DeviceOwnership, OwnedDisconnectState, device_ownership,
-    disconnect_connected_if_owned_result_critical_section,
+    ConnectedDevice, OwnedDisconnectError, OwnedDisconnectState, device_ownership,
+    disconnect_connected_if_owned_result_critical_section, disconnect_if_owned,
 };
 
 /// Moves dispatch tasks and their shutdown signal together from setup to the live device.
@@ -263,12 +263,6 @@ impl NbdCowDevice {
         }
     }
 
-    /// Check if we still own the NBD device by comparing the sysfs backend
-    /// identifier against the UUID recorded at connect time.
-    fn device_ownership(&self) -> DeviceOwnership {
-        device_ownership(self.device_index, self.connection_id)
-    }
-
     fn bitmap_path(&self) -> PathBuf {
         cow::bitmap_path_for(&self.cow_file)
     }
@@ -306,9 +300,15 @@ impl Drop for NbdCowDevice {
         // Only disconnect if shutdown_inner hasn't already done it AND we
         // still own the device. Another runner's cleanup may have already
         // disconnected our index and a third runner may have recycled it.
-        if !self.disconnected
-            && matches!(self.device_ownership(), DeviceOwnership::Ours)
-            && let Err(e) = netlink::disconnect(self.device_index)
+        if self.disconnected {
+            return;
+        }
+        let connected = ConnectedDevice {
+            index: self.device_index,
+            connection_id: self.connection_id,
+        };
+        if let Err(OwnedDisconnectError::Disconnect(e)) =
+            disconnect_if_owned(connected, device_ownership, netlink::disconnect)
         {
             tracing::warn!(
                 device_index = self.device_index,

@@ -58,7 +58,10 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import {
+  createWebhookCallbackApi,
+  deliverOrganizationCreated,
+} from "./helpers/api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 
 import { createRouteMocks } from "./helpers/route-test";
@@ -150,26 +153,6 @@ async function launchedAutomationRunId(
     return event.eventType === "input.prompt" && event.runId;
   });
   return launched?.runId ?? undefined;
-}
-
-async function deliverClerkOrganizationCreated(
-  actor: ApiTestUser,
-  createdAt: Date,
-): Promise<void> {
-  if (!actor.orgId) {
-    throw new Error("Expected organization-scoped actor");
-  }
-  webhooks.configureClerkWebhookSecret();
-  webhooks.verifyNextClerkWebhook({
-    type: "organization.created",
-    data: {
-      id: actor.orgId,
-      created_by: actor.userId,
-      created_at: createdAt.getTime(),
-    },
-  });
-  await webhooks.requestClerkWebhook("{}", {}, [200]);
-  await flushWaitUntilForTest();
 }
 
 async function listMorningBriefInstallations(actor: ApiTestUser) {
@@ -505,7 +488,7 @@ async function prepareBriefMember() {
   const actor = bdd.user();
   const createdAt = new Date("2030-01-01T00:00:00.000Z");
   mockBriefMemberships([{ actor, createdAt }]);
-  await deliverClerkOrganizationCreated(actor, createdAt);
+  await deliverOrganizationCreated(context, actor, createdAt.getTime());
   return { actor };
 }
 

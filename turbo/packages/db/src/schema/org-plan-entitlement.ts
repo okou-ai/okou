@@ -1,6 +1,9 @@
 import { check, index, pgTable, uniqueIndex } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { orgPlanEntitlementColumns } from "../columns/org-plan-entitlement";
+import {
+  orgPlanEntitlementColumns,
+  pendingClerkMemberLimit,
+} from "../columns/org-plan-entitlement";
 
 /**
  * Current org plan capability snapshot.
@@ -36,6 +39,10 @@ export const orgPlanEntitlements = pgTable(
         "chk_org_plan_entitlements_base_concurrency",
         sql`${table.baseConcurrencyLimit} >= 0`,
       ),
+      check("chk_org_free_member_limit", sql`${table.freeMemberLimit} > 0`),
+      index("idx_org_pending_member_limit")
+        .on(table.clerkMemberLimitAttemptedAt.asc().nullsFirst(), table.orgId)
+        .where(pendingClerkMemberLimit(table)),
       check(
         "chk_org_plan_entitlements_member_invitation_lifetime",
         sql`${table.memberInvitationLifetimeLimit} >= 0`,
