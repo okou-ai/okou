@@ -10,13 +10,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
@@ -59,6 +63,16 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             openAttachmentList = false,
             fileName = "Quarterly-financial-and-project-delivery-review-".repeat(4) + "final.txt",
             previewText = (1..24).joinToString("\n") { "Project update $it" },
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h480dp")
+    fun tallPhonePreviewKeepsSaveFeedbackClearOfTheTitleAndActions() = withLargeText {
+        checkSaveConfirmation(
+            openAttachmentList = false,
+            fileName = "notes.txt",
+            previewText = (1..24).joinToString("\n") { "Meeting note $it" },
         )
     }
 
@@ -120,11 +134,17 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             if (previewText != null) compose.waitUntilExactlyOneExists(hasText(previewText), 10_000)
 
             val title = compose.onNodeWithText(fileName)
-            val close = compose.onNodeWithText("Close")
             assertEquals(1, title.textLayout().lineCount)
             val titleBounds = title.screenBounds()
-            val closeBounds = close.screenBounds()
-            compose.onNodeWithText("Save").performClick()
+            val buttons =
+                listOf(
+                        R.string.chat_attachment_save,
+                        R.string.chat_attachment_open,
+                        R.string.updates_close,
+                    )
+                    .map { compose.onNodeWithText(app.getString(it)).assertIsDisplayed() }
+            val buttonBounds = buttons.map { it.screenBounds() }
+            buttons.first().performTouchInput { click() }
             val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
             assertEquals(fileName, launch.intent.getStringExtra(Intent.EXTRA_TITLE))
@@ -141,21 +161,22 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             compose.mainClock.advanceTimeBy(200)
             assertEquals(contents, written.toString(Charsets.UTF_8.name()))
             assertEquals(titleBounds, title.screenBounds())
-            assertEquals(closeBounds, close.screenBounds())
+            assertEquals(buttonBounds, buttons.map { it.screenBounds() })
             val label = compose.onNodeWithText("File saved").assertIsDisplayed()
-            val feedback = label.screenBounds()
+            val feedback =
+                compose.onNode(isPopup() and hasAnyDescendant(hasText("File saved"))).screenBounds()
             val layout = label.textLayout()
             assertTrue(
                 "The save confirmation clips the bottom of its text: $feedback",
                 layout.getLineBottom(layout.lineCount - 1) <= layout.size.height,
             )
             assertTrue(
-                "The save confirmation covers the preview title: $feedback",
+                "Save feedback $feedback covers the preview title $titleBounds",
                 !feedback.overlaps(titleBounds),
             )
             assertTrue(
-                "The save confirmation covers the preview buttons: $feedback",
-                !feedback.overlaps(closeBounds),
+                "Save feedback $feedback covers a preview button $buttonBounds",
+                buttonBounds.none(feedback::overlaps),
             )
         } finally {
             releaseUpload.countDown()

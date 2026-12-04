@@ -584,12 +584,11 @@ private class SettingsModalSnackbarPosition(
         val x = (anchorBounds.left + anchorBounds.right - popupContentSize.width) / 2
         val y =
             when {
-                above -> anchorBounds.top - popupContentSize.height
-                anchorBounds.bottom <= maxY -> anchorBounds.bottom
-                anchorBounds.top >= popupContentSize.height ->
+                !above && anchorBounds.bottom <= maxY -> anchorBounds.bottom
+                anchorBounds.top >= popupContentSize.height || bodyBottom == null ->
                     anchorBounds.top - popupContentSize.height
-                // Neither edge of a tall dialog has room. Keep its header and footer clear.
-                else -> (bodyBottom ?: anchorBounds.top) - popupContentSize.height
+                // An expanded sheet or tall dialog can leave no space outside the panel.
+                else -> bodyBottom - popupContentSize.height
             }
         return IntOffset(x.coerceIn(0, maxX), y.coerceIn(0, maxY))
     }
@@ -675,7 +674,8 @@ internal fun SettingsSheet(
     manageSnackbarTimeout: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val compactHeight = isShortWindowHeight()
+    val window = currentWindowSizeDp()
+    val compactHeight = isShortWindowHeight(window.height)
     val fullScreen = compactHeight && fullScreenInShortWindow
     val hasHeaderBack = showBack || onBack != null
     val headerBackAction = onBack ?: onDismiss
@@ -684,7 +684,10 @@ internal fun SettingsSheet(
         if (scroll == SettingsSheetScroll.None) Modifier
         else Modifier.verticalScroll(retainedScroll ?: key(title) { rememberScrollState() })
     val modalSnackbar = outsideSnackbar.takeIf { !fullScreen && snackbar == null }
-    val snackbarBodyBottom = modalSnackbar?.let { remember { mutableStateOf<Int?>(null) } }
+    val snackbarBodyBottom =
+        if (modalSnackbar != null && (isWidePanelWindow(window.width) || popupSnackbarInBody))
+            remember { mutableStateOf<Int?>(null) }
+        else null
     val panelSnackbar = snackbar ?: outsideSnackbar.takeIf { fullScreen }
     val titleStyle =
         MaterialTheme.typography.titleLarge.copy(
@@ -813,7 +816,7 @@ internal fun SettingsSheet(
                             if (scrollActions) Modifier.fillMaxWidth()
                             else Modifier.weight(1f, fill = fullScreen).fillMaxWidth()
                         BoxWithConstraints(
-                            if (centered && snackbarBodyBottom != null)
+                            if (snackbarBodyBottom != null)
                                 body.onGloballyPositioned {
                                     snackbarBodyBottom.value = it.boundsInWindow().bottom.toInt()
                                 }
