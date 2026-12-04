@@ -11,6 +11,7 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.WorkspaceToolDirectoryControls
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.api.generated.WorkflowAutomation
 import ai.okou.android.api.generated.WorkflowDetail
@@ -717,11 +718,7 @@ private fun WorkflowDirectory(
                 }
             },
         ) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            WorkspaceToolDirectoryControls {
                 if (createError != null) WorkflowNotice(createError)
                 WorkspaceSearchInput(
                     value = query.query,

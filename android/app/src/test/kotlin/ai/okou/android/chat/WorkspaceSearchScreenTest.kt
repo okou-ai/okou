@@ -677,7 +677,9 @@ class WorkspaceSearchScreenTest {
         val firstArtifactHeading = compose.onNode(hasText("Artifacts") and results)
         val firstHeadingBounds = firstArtifactHeading.getUnclippedBoundsInRoot()
         val resultsTop = compose.onNodeWithTag("chat_search_results").getUnclippedBoundsInRoot().top
-        assertEquals(14.dp, firstHeadingBounds.top - resultsTop)
+        val filter = compose.onNodeWithTag("search_type_All").getUnclippedBoundsInRoot()
+        assertEquals(8.dp, resultsTop - filter.bottom)
+        assertEquals(resultsTop, firstHeadingBounds.top)
 
         compose.runOnIdle { chats = listOf(chat) }
         val firstChatHeading = compose.onNode(hasText("Chats") and results)

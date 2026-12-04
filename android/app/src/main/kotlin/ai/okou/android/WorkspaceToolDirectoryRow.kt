@@ -3,11 +3,14 @@ package ai.okou.android
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.updates.updateFocusOutline
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -31,6 +34,19 @@ import androidx.compose.ui.unit.dp
 
 private val mediaShape = RoundedCornerShape(12.dp)
 private val trailingSize = 18.dp
+
+@Composable
+internal fun WorkspaceToolDirectoryControls(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        content()
+    }
+}
 
 @Composable
 internal fun workspaceToolListItemShapes(): androidx.compose.material3.ListItemShapes {

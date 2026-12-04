@@ -162,7 +162,9 @@ and filter controls by 16dp so their outer edges align with the leading tile
 and trailing icon slot. Align group headings with the leading tile.
 The leading icon or thumbnail region
 is 40 × 40dp with 12dp corners, a 20dp symbol, and a 12dp gap to the title.
-Use the shared search bar with an 8dp gap to filters. Filter and query updates
+Place the shared search bar 12dp below the toolbar, then use 8dp from search
+to filters and 8dp from filters to the results area. A leading group heading
+starts at the results edge. Filter and query updates
 replace results in place. In an empty detail pane, center 14/20sp
 `OnSurfaceVariant` guidance within 16dp padding.
 

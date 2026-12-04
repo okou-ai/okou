@@ -9,6 +9,7 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.WorkspaceToolDirectoryControls
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -459,8 +459,7 @@ private fun ConnectorDirectory(
     ) {
         ConnectorTopBar(stringResource(R.string.connector_title), onBack)
         Column(Modifier.fillMaxSize()) directoryContent@{
-            Spacer(Modifier.height(12.dp))
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            WorkspaceToolDirectoryControls {
                 WorkspaceSearchInput(
                     value = route.query,
                     onValueChange = editQuery,
@@ -472,7 +471,6 @@ private fun ConnectorDirectory(
                             .testTag("connector-search"),
                     clearLabel = stringResource(R.string.connector_clear),
                 )
-                Spacer(Modifier.height(8.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -500,11 +498,11 @@ private fun ConnectorDirectory(
                 return@directoryContent
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val bodyHeight = (maxHeight - 24.dp).coerceAtLeast(0.dp)
+                val bodyHeight = (maxHeight - 16.dp).coerceAtLeast(0.dp)
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().testTag("connector-directory"),
                     state = position,
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
                     if (entries.isNullOrEmpty()) {
                         item {
@@ -549,6 +547,7 @@ private fun ConnectorDirectory(
                                 WorkspaceSearchGroupHeading(
                                     stringResource(R.string.connector_recommended),
                                     Modifier.padding(horizontal = 16.dp),
+                                    topPadding = 0.dp,
                                 )
                             }
                         }
@@ -806,6 +805,7 @@ internal fun ConnectorDirectorySkeleton(
             WorkspaceSearchGroupHeading(
                 stringResource(R.string.connector_recommended),
                 Modifier.padding(horizontal = 16.dp),
+                topPadding = 0.dp,
             )
         repeat(3) {
             WorkspaceToolDirectoryRowSkeleton(

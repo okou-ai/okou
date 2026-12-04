@@ -8,6 +8,7 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.WorkspaceToolDirectoryControls
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.chat.ChatSkeletonBlock
@@ -200,12 +201,7 @@ internal fun ArtifactCatalogList(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         ArtifactToolbar(R.string.artifact_title, R.string.artifact_return_workspace, onClose)
-        Column(
-            Modifier.widthIn(max = 730.dp)
-                .fillMaxWidth()
-                .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        WorkspaceToolDirectoryControls(Modifier.widthIn(max = 730.dp)) {
             WorkspaceSearchInput(
                 state = input,
                 label = stringResource(R.string.artifact_search),
@@ -270,13 +266,13 @@ internal fun ArtifactCatalogList(
                         )
                     }
                 }
-                groups.forEach { (day, rows) ->
+                groups.entries.forEachIndexed { index, (day, rows) ->
                     if (day != ArtifactDay.Search) {
                         item(key = day.name) {
                             WorkspaceSearchGroupHeading(
                                 stringResource(day.label),
                                 Modifier.padding(start = rowStartPadding),
-                                topPadding = 8.dp,
+                                topPadding = if (index == 0) 0.dp else 8.dp,
                             )
                         }
                     }
