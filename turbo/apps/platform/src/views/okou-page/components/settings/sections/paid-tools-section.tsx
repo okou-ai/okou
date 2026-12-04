@@ -65,18 +65,16 @@ function ToolToggleRow({
   icon: Icon,
   title,
   description,
-  accessory,
+  extra,
   extraStatus,
-  featured = false,
 }: {
   readonly tool: PaidToolSettings | DataFamilySettings;
   readonly icon: LucideIcon;
   readonly title: string;
   readonly description: string;
-  readonly accessory?: ReactNode;
+  /** Extra controls for this tool, shown under its description. */
+  readonly extra?: ReactNode;
   readonly extraStatus?: ReactNode;
-  /** The lead tool sits in its own card above the shared list. */
-  readonly featured?: boolean;
 }) {
   const { t } = useTranslation();
   const enabled = useLastLoadable(tool.enabled$);
@@ -92,12 +90,7 @@ function ToolToggleRow({
   };
   return (
     <div
-      className={cn(
-        "flex items-center gap-3 bg-card",
-        featured
-          ? "rounded-xl border border-surface-border p-4"
-          : "border-b border-gray-200 px-4 py-3 lg:odd:border-r",
-      )}
+      className="flex items-center gap-3 border-b border-gray-200 bg-card px-4 py-3 lg:odd:border-r"
     >
       <Icon
         size={18}
@@ -116,6 +109,7 @@ function ToolToggleRow({
           {title}
         </div>
         <p className="text-xs text-muted-foreground">{description}</p>
+        {extra}
         {pending ? (
           <p role="status" className="text-xs text-muted-foreground">
             {t(($) => {
@@ -131,7 +125,6 @@ function ToolToggleRow({
         ) : null}
         {extraStatus}
       </div>
-      {accessory}
       <Switch
         size="compact"
         aria-label={title}
@@ -288,7 +281,7 @@ function ImageModelUpgradeDialog({
   );
 }
 
-/** The image model picker sits in the image generation card header; its save status sits under the description. */
+/** The image model picker and its save status sit under the image generation description. */
 function useImageModelControl(
   imageModel: ImageModelSettings,
   toolEnabled: PaidToolSettings["enabled$"],
@@ -369,7 +362,7 @@ function useImageModelControl(
     </div>
   ) : null;
   const picker = (
-    <div className="w-40 shrink-0 sm:w-56">
+    <div className="mt-2 w-full max-w-56">
       <Select
         items={options}
         value={current}
@@ -417,14 +410,13 @@ function ImageGenerationRow({
     <ToolToggleRow
       tool={tool}
       icon={getToolCapabilityIcon(tool.toolId)}
-      featured
       title={t(($) => {
         return $.settings.paidTools.tools[tool.toolId].name;
       })}
       description={t(($) => {
         return $.settings.paidTools.tools[tool.toolId].description;
       })}
-      accessory={model.picker}
+      extra={model.picker}
       extraStatus={model.status}
     />
   );
@@ -469,13 +461,13 @@ function PaidToolsContent({
         <PaidToolsLoadStatus failed={loadable.state === "hasError"} />
       ) : (
         <>
-          <ImageGenerationRow
-            tool={settings.imageGeneration}
-            imageModel={settings.imageModel}
-          />
           {/* The last row's divider tucks under the container border. */}
           <div className="overflow-hidden rounded-xl border border-surface-border bg-card">
             <div className="-mb-px grid grid-cols-1 lg:grid-cols-2">
+              <ImageGenerationRow
+                tool={settings.imageGeneration}
+                imageModel={settings.imageModel}
+              />
               <PaidToolRow tool={settings.webSearch} />
               <DataFamilyRows settings={settings} />
             </div>
