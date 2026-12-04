@@ -29,7 +29,6 @@ import {
   Tabs,
   TabsContent,
 } from "@okouai/ui";
-import { findWorkflowTemplateItem } from "@okouai/core/workflow-template-items";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
   HomeCapability,
@@ -48,7 +47,6 @@ import { TRIGGER_EXAMPLES } from "../../signals/okou-page/composer-trigger-examp
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ComposerTaskTemplates } from "./composer-task-chips.tsx";
-import { localizedWorkflowTemplate } from "./workflow-template-copy.ts";
 import { WorkflowTile } from "./composer-workflow-recommendations.tsx";
 import {
   ComposerRail,
@@ -557,9 +555,10 @@ function HomeWorkflowSuggestions({
         onSelect={() => {
           prepare({
             template: item.templateId
-              ? localizedWorkflowTemplate(
-                  findWorkflowTemplateItem(item.templateId)!,
-                )
+              ? {
+                  id: item.templateId,
+                  title: recommendations[item.id].templateTitle,
+                }
               : null,
             prompt: recommendations[item.id].prompt,
           });

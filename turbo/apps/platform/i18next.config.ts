@@ -28,19 +28,18 @@ export default defineConfig({
     defaultNS: "common",
     functions: ["i18n.t"],
     preservePatterns: [
-      // Shared host review cards select their protocol, states and blockers at runtime.
-      "sshAuthorization.*",
-      "vncAuthorization.*",
+      // Host review cards select effects, states and blockers at runtime.
+      "hostAuthorization.effect.*",
+      "hostAuthorization.status.*",
+      "hostAuthorization.blocked.*",
       // VNC settings select one allow-listed connection failure at runtime.
       "vnc.connectionStatus.reasons.*",
       "activity.network.details.*",
-      "artifacts.templates.workflowCatalog.*",
-      "artifacts.templates.workflowCategories.*",
       // Document purposes are selected from the shared catalog at runtime.
       "documentTemplates.categories.*",
-      // Shared bot views choose the provider at runtime.
-      "connectors.providerSettings.feishu.*",
-      "connectors.providerSettings.lark.*",
+      // The setup wizard selects a step at runtime.
+      "connectors.providerSettings.feishuLark.steps.*",
+      // The connect pages select their provider at runtime.
       "connectors.providerConnect.feishu.*",
       "connectors.providerConnect.lark.*",
       // Source-first onboarding indexes these by industry, source family, or

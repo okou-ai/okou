@@ -1,6 +1,6 @@
 {
   "name": "@okouai/app",
-  "version": "0.1226.0",
+  "version": "0.1227.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -58,7 +58,6 @@
     "@tiptap/markdown": "3.32.2",
     "@tiptap/pm": "3.32.2",
     "@tiptap/react": "3.32.2",
-    "@zip.js/zip.js": "^2.25.0",
     "ably": "^2.28.0",
     "anchorme": "3.0.8",
     "bs58": "6.0.0",
@@ -92,7 +91,6 @@
     "rehype-rewrite": "^4.0.4",
     "rehype-slug": "^6.0.0",
     "signal-timers": "^1.0.5",
-    "tldts": "7.0.28",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.0.0",
     "zod": "^4.3.6"

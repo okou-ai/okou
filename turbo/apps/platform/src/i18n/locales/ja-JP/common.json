@@ -824,210 +824,7 @@
       "visibility": {
         "changeLabel": "テンプレートの公開範囲を変更"
       },
-      "website": "ウェブサイト",
-      "workflowCatalog": {
-        "auto-inbox-label": {
-          "description": "Gmail のラベルが付いたときに実行し、そのメールを処理するワークフローを作成します。",
-          "shortDescription": "Gmail のラベルを付けるとワークフローが動きます。",
-          "title": "受信トレイのラベル自動処理"
-        },
-        "auto-merge-github-prs": {
-          "description": "「マージ準備完了」というラベルが付いた PR を確認し、CI を待ってからマージして Slack にポストします。",
-          "shortDescription": "CI が通った PR を自動でマージします。",
-          "title": "GitHub PR の自動マージ"
-        },
-        "catch-calendar-conflicts": {
-          "description": "カレンダーをスキャンしてダブルブッキングがないか確認し、早めに通知します。",
-          "shortDescription": "カレンダーの二重予約を早めに見つけます。",
-          "title": "Google Calendar の競合を捕捉する"
-        },
-        "catch-leads-gmail": {
-          "description": "新しいメール内の購入シグナルを特定し、見込み客を記録します。",
-          "shortDescription": "購買の兆しを見つけて有望なリードを記録します。",
-          "title": "Gmail からのリードを獲得する"
-        },
-        "chase-overdue-asana-tasks": {
-          "description": "期限を過ぎた Asana タスクを見つけて、その所有者に Slack を指示します。",
-          "shortDescription": "期限切れの Asana タスクの担当者に声をかけます。",
-          "title": "期限を過ぎた Asana タスクを追跡する"
-        },
-        "check-posthog-signup-funnel": {
-          "description": "サインアップ ファネルを追跡し、最大の減少を Slack にポストします。",
-          "shortDescription": "登録フローで最も離脱が多い箇所を知らせます。",
-          "title": "PostHog サインアップ ファネルを確認する"
-        },
-        "compare-google-ads-last-month": {
-          "description": "広告費と ROAS を先月と比較し、異常があれば Slack に通知します。",
-          "shortDescription": "広告費と ROAS を先月と比べます。",
-          "title": "Google 広告と先月の比較"
-        },
-        "creator-shortlist-to-sheets": {
-          "description": "検討中のクリエイターをリーチとエンゲージメントで評価し、1 つのシートに順位付けして並べます。",
-          "shortDescription": "リーチとエンゲージメントで候補を順位付けします。",
-          "title": "クリエイター候補リストを Google スプレッドシートで作る"
-        },
-        "daily-standup-report": {
-          "description": "毎朝プロダクトとエンジニアリングの指標を集めて短いレポートを作成し、Slack に投稿します。",
-          "shortDescription": "毎朝プロダクトと開発の要点を投稿します。",
-          "title": "デイリースタンドアップレポート"
-        },
-        "draft-github-release-notes-notion": {
-          "description": "前回のリリース以降にマージされた PR を Notion のクリーン ノートに変換します。",
-          "shortDescription": "マージ済みの PR を Notion のリリースノートにします。",
-          "title": "Notion で GitHub リリース ノートの草案を作成する"
-        },
-        "draft-newsletter-mailchimp": {
-          "description": "最近の更新をまとめて Mailchimp にニュースレターの下書きを作成します。",
-          "shortDescription": "最近の更新をニュースレターにまとめます。",
-          "title": "Mailchimp でニュースレターの下書きを作成します"
-        },
-        "feedback-router": {
-          "description": "Slack チャンネルを監視し、プロダクトへのフィードバックにラベルと担当者を付けて Notion に振り分けます。",
-          "shortDescription": "Slack のプロダクト意見を Notion に振り分けます。",
-          "title": "フィードバックの振り分け"
-        },
-        "file-gmail-invoices-drive": {
-          "description": "請求書メールをドライブにファイルし、それぞれをシートに記録します。",
-          "shortDescription": "請求書メールを Drive に保存して記録します。",
-          "title": "Gmail 請求書を Google Drive にファイルします"
-        },
-        "file-sentry-crashes-github": {
-          "description": "新しい Sentry エラーをユーザーへの影響別にランク付けし、最悪のものを GitHub Issueとして記録します。",
-          "shortDescription": "深刻な Sentry エラーを GitHub の課題にします。",
-          "title": "SentryのクラッシュをGitHub Issueとして登録"
-        },
-        "flagged-gmail-todoist-tasks": {
-          "description": "フラグを付けたメールは自動的に Todoist タスクに変換されます。",
-          "shortDescription": "スター付きのメールを Todoist のタスクにします。",
-          "title": "フラグが設定された Gmail を Todoist タスクに変換する"
-        },
-        "github-idea-to-notion-spec": {
-          "description": "ラベル付き GitHub のIssueを Notion の構造化された製品仕様に展開します。",
-          "shortDescription": "GitHub の課題を Notion の仕様書に広げます。",
-          "title": "GitHub のアイデアを Notion 仕様に変える"
-        },
-        "github-pr-summarizer": {
-          "description": "マージされたプルリクエストを集めて Notion にレポートとして保存し、必要に応じて Slack にも投稿します。",
-          "shortDescription": "マージ済みの PR をレポートにまとめます。",
-          "title": "GitHub PR の要約"
-        },
-        "gmail-reconnect-reminders": {
-          "description": "しばらくメールを送っていない重要な連絡先を表示します。",
-          "shortDescription": "しばらく連絡していない相手を知らせます。",
-          "title": "Gmail 再接続リマインダーを取得する"
-        },
-        "highlight-key-emails-gmail": {
-          "description": "実際に注意が必要なメールをいくつか洗い出します。",
-          "shortDescription": "対応が必要なメールを拾い上げます。",
-          "title": "Gmail で重要なメールを強調表示する"
-        },
-        "keyword-ranks-to-sheets": {
-          "description": "重要なキーワードでの掲載順位を確認し、変動をシートに記録します。",
-          "shortDescription": "毎週の順位変動をシートに記録します。",
-          "title": "キーワード順位を Google スプレッドシートで追跡する"
-        },
-        "morning-brief": {
-          "description": "Gmail、カレンダー、Notion の更新を短い一日の計画にして Slack に送ります。",
-          "shortDescription": "メールと予定を短い一日の計画にします。",
-          "title": "モーニングブリーフ"
-        },
-        "new-gmail-contacts-hubspot": {
-          "description": "不明なメール送信者を HubSpot 連絡先として追加して強化します。",
-          "shortDescription": "未登録の送信者を HubSpot に追加します。",
-          "title": "新しい Gmail 連絡先を HubSpot に追加します"
-        },
-        "personal-weekly-digest": {
-          "description": "GitHub、Gmail、カレンダーの動きを週次でまとめて Slack に送ります。",
-          "shortDescription": "GitHub と Gmail から一週間を振り返ります。",
-          "title": "個人の週次ダイジェスト"
-        },
-        "post-release-notes-slack": {
-          "description": "最近出荷された作業から変更ログを作成し、Slack に投稿します。",
-          "shortDescription": "変更点をまとめて Slack に投稿します。",
-          "title": "リリース ノートを Slack に投稿します"
-        },
-        "prep-google-calendar-meetings": {
-          "description": "外部出席者を調査し、会議の前に準備概要を送信します。",
-          "shortDescription": "社外ミーティングの前に準備メモを送ります。",
-          "title": "Google Calendar 会議の準備をする"
-        },
-        "research-calendar-meetings": {
-          "description": "カレンダーの各イベントの前に、会う人について調べてください。",
-          "shortDescription": "予定の前に会う相手を調べます。",
-          "title": "カレンダー上の会議を調査する"
-        },
-        "send-bugs-github-slack": {
-          "description": "バグタグを付けたレポートを GitHub Issueとしてファイルし、Slack でチームに警告します。",
-          "shortDescription": "バグ報告を GitHub の課題として登録します。",
-          "title": "バグを GitHub および Slack に送信します。"
-        },
-        "sentry-issue-digest": {
-          "description": "重大度の高い Sentry の課題を毎日まとめて Slack に送ります。",
-          "shortDescription": "重大な Sentry の課題を毎日まとめて送ります。",
-          "title": "Sentry 課題ダイジェスト"
-        },
-        "social-posts-to-sheets": {
-          "description": "追跡しているアカウントの公開投稿とエンゲージメントを 1 つのシートに集めます。",
-          "shortDescription": "公開されている投稿を 1 つのシートにまとめます。",
-          "title": "ソーシャル投稿を Google スプレッドシートに集める"
-        },
-        "sort-gmail-draft-replies": {
-          "description": "受信トレイを分類し、必要なメールへの返信の下書きを作成します。",
-          "shortDescription": "受信トレイを整理して返信を下書きします。",
-          "title": "Gmail と返信の下書きを並べ替える"
-        },
-        "summarize-gmail-newsletters": {
-          "description": "受信トレイ内のニュースレターを 1 つの短い要約に要約します。",
-          "shortDescription": "ニュースレターを一つの要約にまとめます。",
-          "title": "Gmail ニュースレターの要約"
-        },
-        "support-ticket-router": {
-          "description": "サポートメールを分類して Notion に記録し、重大なチケットは Slack に通知します。",
-          "shortDescription": "問い合わせを分類し重要なものを目立たせます。",
-          "title": "サポートチケットの振り分け"
-        },
-        "sync-asana-projects-notion": {
-          "description": "Asana プロジェクトのステータスを Notion の単一ボードにロールアップします。",
-          "shortDescription": "Asana のプロジェクト状況を Notion にまとめます。",
-          "title": "Asana プロジェクトを Notion に同期します"
-        },
-        "sync-linear-roadmap-notion": {
-          "description": "Notion ロードマップと Linear の問題ステータスの同期を維持します。",
-          "shortDescription": "Notion のロードマップを Linear と同期します。",
-          "title": "Linear ロードマップを Notion に同期します"
-        },
-        "track-feature-usage-posthog": {
-          "description": "PostHog からの機能使用量の週ごとの最大の変化を明らかにします。",
-          "shortDescription": "今週いちばん動いた利用状況を知らせます。",
-          "title": "PostHog を使用して機能の使用状況を追跡する"
-        },
-        "vercel-deploy-digest": {
-          "description": "Vercel のデプロイを監視して GitHub のコミットと紐づけ、失敗したら Slack に通知します。",
-          "shortDescription": "Vercel のデプロイ失敗を Slack に通知します。",
-          "title": "Vercel デプロイダイジェスト"
-        },
-        "web-data-to-sheets": {
-          "description": "指定したページ一覧から同じ項目を定期的に取得し、履歴を 1 つのシートに残します。",
-          "shortDescription": "ページ一覧から項目を 1 つのシートに集めます。",
-          "title": "Web ページのデータをスプレッドシートに集める"
-        },
-        "x-brand-monitor": {
-          "description": "X でのブランド言及を追跡し、関連する投稿を Notion に保存して重要な言及を Slack に通知します。",
-          "shortDescription": "X で目立つブランド言及を Slack に通知します。",
-          "title": "X ブランドモニタリング"
-        }
-      },
-      "workflowCategories": {
-        "CEO": "CEO",
-        "Data": "データ",
-        "Engineering": "エンジニアリング",
-        "Everyone": "すべて",
-        "Marketing": "マーケティング",
-        "Operations": "オペレーション",
-        "Product": "プロダクト",
-        "Sales": "セールス",
-        "Support": "サポート"
-      }
+      "website": "ウェブサイト"
     },
     "title": "アーティファクト",
     "toasts": {
@@ -1470,6 +1267,7 @@
     }
   },
   "browserSession": {
+    "addressPlaceholder": "URL を入力",
     "authorizationRequired": "このチャットではクラウドブラウザーが有効になっていません",
     "blankPage": {
       "description": "{{assistantName}} は作業中にここでページを開きます。上で URL を入力して自分で閲覧することもできます。",
@@ -1513,7 +1311,6 @@
     "address": "アドレス",
     "addressOpening": "ページを開いています。少し待ってからもう一度お試しください。",
     "addressPreparing": "ブラウザーの準備ができていません。少し待ってからもう一度お試しください。",
-    "addressSearchPlaceholder": "アドレスまたは検索語を入力",
     "allTabs": "すべてのタブ",
     "automatic": "自動",
     "back": "戻る",
@@ -1538,7 +1335,6 @@
     "liveView": "ブラウザーのライブ画面",
     "newTab": "新しいタブ",
     "noTabs": "開いているタブはありません",
-    "openAddress": "アドレスを開く",
     "operationFailed": "ブラウザーの操作を完了できませんでした。ブラウザーの状態を確認してから再試行してください。",
     "paused": "表示を一時停止中",
     "quality": "画質",
@@ -1553,7 +1349,6 @@
     "remoteInput": "リモートブラウザー入力",
     "resolution": "解像度",
     "retryImage": "ライブ画像を再試行",
-    "searchGoogle": "Google で検索",
     "settings": "ブラウザー設定",
     "sharedTransport": "共有接続",
     "sizeInitial": "接続時",
@@ -1993,14 +1788,11 @@
       "message": "メッセージ",
       "modelForThisChat": "このチャットのモデル",
       "placeholder": "ワークフローの自動化、タスクの管理を依頼してください...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Webスライド",
-        "openSettings": "設定を開く",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "プレゼンテーションの既定の形式を保存しました。",
-        "saveFailed": "既定の形式を保存できませんでした。もう一度お試しください。",
-        "saving": "保存中…",
-        "title": "プレゼンテーションの既定の形式を選択"
+      "presentationFormat": {
+        "html": "Webスライド",
+        "htmlDescription": "スライドをすばやく柔軟に作成。",
+        "pptx": "PowerPoint",
+        "pptxDescription": "チームで編集・再利用しやすい PowerPoint 形式のスライドです。"
       },
       "selectedModelUnavailable": "選択されたモデルは使用できません。送信する前に設定してください。",
       "selectedModelUnavailableToast": "選択したモデルは利用できません",
@@ -2285,14 +2077,6 @@
           "description": "繰り返しの作業を再利用できるスキルに変える",
           "name": "ワークフローを作る"
         }
-      },
-      "growth": {
-        "addInSlack": "Slack に {{assistantName}} を追加",
-        "connect": "接続",
-        "credits": "クレジット",
-        "inSlack": "{{assistantName}} は Slack にいます",
-        "inviteMember": "人間を招待 🤝",
-        "otherChannels": "Telegram、電話"
       },
       "taglines": {
         "anonymous": {
@@ -2867,16 +2651,19 @@
           "inbox": {
             "description": "受信トレイを分類し、必要なメールへの返信の下書きを作成します。",
             "prompt": "次のワークフローの設定を手伝ってください：Gmail と返信の下書きを並べ替える. 指定した受信範囲のメールを読む. 合意したルールで緊急度を分類. 返信案を Gmail の下書きに保存. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。 メールの返信は下書きにとどめ、私が確認して送信します。",
+            "templateTitle": "Gmail と返信の下書きを並べ替える",
             "title": "重要なメールへの対応を進める"
           },
           "invoices": {
             "description": "請求書メールをドライブにファイルし、それぞれをシートに記録します。",
             "prompt": "次のワークフローの設定を手伝ってください：Gmail 請求書を Google Drive にファイルします. 指定の Gmail ラベルから請求書を特定. 添付の請求書を指定の Drive フォルダに保存. 必要に応じて Google Sheets に詳細を記録. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。",
+            "templateTitle": "Gmail 請求書を Google Drive にファイルします",
             "title": "請求書を整理する"
           },
           "meetings": {
             "description": "カレンダーの各イベントの前に、会う人について調べてください。",
             "prompt": "次のワークフローの設定を手伝ってください：カレンダー上の会議を調査する. 新しい予定の参加者と詳細を読む. 仕事や会社に関する背景を調べる. 情報源と話題を含む事前資料を作成. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。",
+            "templateTitle": "カレンダー上の会議を調査する",
             "title": "準備を整えて会議に臨む"
           },
           "metrics": {
@@ -2887,6 +2674,7 @@
           "morning": {
             "description": "Gmail、カレンダー、Notion の更新を短い一日の計画にして Slack に送ります。",
             "prompt": "次のワークフローの設定を手伝ってください：モーニングブリーフ. 重要なメールと今日の予定を読む. 判断事項、フォローアップ、集中時間を優先順に整理. 短い朝の計画を Slack に届ける. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。",
+            "templateTitle": "モーニングブリーフ",
             "title": "明確な計画で一日を始める"
           },
           "recap": {
@@ -2902,6 +2690,7 @@
           "weekly": {
             "description": "GitHub、Gmail、カレンダーの動きを週次でまとめて Slack に送ります。",
             "prompt": "次のワークフローの設定を手伝ってください：個人の週次ダイジェスト. 選んだ情報源から活動を集める. 成果、未決事項、フォローアップを整理. 指定した Slack に週次まとめを届ける. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。",
+            "templateTitle": "個人の週次ダイジェスト",
             "title": "一週間の仕事をすっきり振り返る"
           }
         }
@@ -3649,14 +3438,14 @@
       "errors": {
         "githubAuthorizationWindow": "認証ウィンドウを開けませんでした"
       },
-      "feishu": {
+      "feishuLark": {
         "addBot": "ボットの追加",
-        "addDialogDescription": "Agent タイプのエンタープライズアプリを作成し、Feishu 開発者コンソールで次の手順を完了してください。",
-        "addDialogTitle": "Feishu ボットを追加する",
+        "addDialogDescription": "Agent タイプのエンタープライズアプリを作成し、{{provider}} 開発者コンソールで次の手順を完了してください。",
+        "addDialogTitle": "{{provider}} ボットを追加する",
         "backToIntegrations": "統合に戻る",
-        "botFallback": "Feishu ボット",
+        "botFallback": "{{provider}} ボット",
         "botIconAlt": "{{bot}} ボット アイコン",
-        "bots": "Feishu ボット",
+        "bots": "{{provider}} ボット",
         "callbackStatusVerified": "コールバックが検証されました",
         "callbackStatusWaiting": "コールバックを待っています",
         "configured": "設定済み",
@@ -3669,7 +3458,7 @@
           "iconAlt": "任意の {{brandName}} アプリ アイコン",
           "iconHint": "、またはお好みのアイコンを使用してください。",
           "iconTitle": "任意の {{brandName}} アプリ アイコン",
-          "imageAlt": "Feishu アプリ名、アイコン、および [作成] ボタンが強調表示されたアプリ作成フォーム",
+          "imageAlt": "{{provider}} アプリ名、アイコン、および [作成] ボタンが強調表示されたアプリ作成フォーム",
           "title": "Agent タイプのアプリを作成"
         },
         "credentials": {
@@ -3679,15 +3468,14 @@
           "imageAlt": "Feishu アプリ ID とアプリ シークレットの場所を示すアプリ作成結果",
           "title": "アプリの認証情報を追加する"
         },
-        "developerConsole": "Feishu 開発者コンソール",
-        "dialogAdminRequired": "組織管理者はアプリを構成する必要があります。セットアップが完了したら、Feishu ボット リストから自分のアカウントに接続できます。",
-        "documentTitle": "Feishu",
-        "emptyMember": "Feishu ボットを追加するように組織管理者に依頼します。",
-        "emptyTitle": "Feishu ボットはまだありません",
+        "developerConsole": "{{provider}} 開発者コンソール",
+        "dialogAdminRequired": "組織管理者はアプリを構成する必要があります。セットアップが完了したら、{{provider}} ボット リストから自分のアカウントに接続できます。",
+        "emptyMember": "{{provider}} ボットを追加するように組織管理者に依頼します。",
+        "emptyTitle": "{{provider}} ボットはまだありません",
         "events": {
           "callbackLabel": "コールバック URL",
-          "continue": "Feishu がコールバック URL を検証し、メッセージ イベントがサブスクライブされた後に続行します。",
-          "description": "イベント設定を開きます。サブスクリプション モードで、[開発者のサーバーに通知を送信する] を選択します。次に、「コールバック構成」を開き、コールバック URL を貼り付けます。 Feishu がそれを検証した後、「受信メッセージ v1」イベントを追加します。",
+          "continue": "{{provider}} がコールバック URL を検証し、メッセージ イベントがサブスクライブされた後に続行します。",
+          "description": "イベント設定を開きます。サブスクリプション モードで、[開発者のサーバーに通知を送信する] を選択します。次に、「コールバック構成」を開き、コールバック URL を貼り付けます。 {{provider}} がそれを検証した後、「受信メッセージ v1」イベントを追加します。",
           "requestAlt": "Feishu 「リクエスト URL」フィールドが強調表示された「イベント構成」画面",
           "requestLabel": "コールバックリクエストURLを追加します。",
           "subscriptionAlt": "Feishu サブスクリプション モード編集コントロールが強調表示されたイベント構成画面",
@@ -3695,23 +3483,23 @@
           "title": "イベント配信を構成する"
         },
         "faq": {
-          "approvalAnswer": "可用性が [すべてのメンバー] に設定されている場合、Feishu 管理者はリリースを承認する必要があります。 Feishu は承認リクエストをダイレクト メッセージで管理者に送信し、アプリは管理者がレビューを完了するまで保留状態になります。",
+          "approvalAnswer": "可用性が [すべてのメンバー] に設定されている場合、{{provider}} 管理者はリリースを承認する必要があります。 {{provider}} は承認リクエストをダイレクト メッセージで管理者に送信し、アプリは管理者がレビューを完了するまで保留状態になります。",
           "approvalQuestion": "アプリの公開が承認を待っているのはなぜですか?",
-          "botFeatureAnswer": "Feishu 開発者コンソールで Features → Add Features を開きます。By Feature で Bot 機能を追加してから、このガイドの残りの手順を進め、アプリを公開してください。Agent タイプのアプリには Bot 機能が標準で含まれています。",
+          "botFeatureAnswer": "{{provider}} 開発者コンソールで Features → Add Features を開きます。By Feature で Bot 機能を追加してから、このガイドの残りの手順を進め、アプリを公開してください。Agent タイプのアプリには Bot 機能が標準で含まれています。",
           "botFeatureImageAlt": "Add Features 内の Bot 機能を表示した Lark 開発者コンソール",
           "botFeatureQuestion": "Agent ではなく Custom App を選んだ場合は？",
           "challengeAnswer": "これは通常、トークンのステップ中に保存された暗号化キーまたは検証トークンが正しくないことを意味します。 「トークン」ステップに戻り、「イベント構成」→「暗号化戦略」から両方の値を再度入力し、保存して、リクエスト URL を再試行します。",
-          "challengeQuestion": "Feishu に「チャレンジ コードは応答がありませんでした」と表示されるのはなぜですか?",
+          "challengeQuestion": "{{provider}} に「チャレンジ コードは応答がありませんでした」と表示されるのはなぜですか?",
           "title": "セットアップに関するよくある質問"
         },
-        "loadError": "Feishu 設定を読み込めませんでした。",
+        "loadError": "{{provider}} 設定を読み込めませんでした。",
         "manage": "管理",
-        "manageDialogTitle": "Feishu ボットを管理する",
+        "manageDialogTitle": "{{provider}} ボットを管理する",
         "moreOptions": "{{bot}} のその他のオプション",
         "pageDescription": "このワークスペースのボット ルーティングを管理する",
         "permissions": {
-          "description": "Feishu 開発者コンソールで Permissions & Scopes を開き、Batch Import/Export > Import を選択して、以下の JSON を貼り付けます。ボット用のアプリ ID 権限と、接続済みアカウント用のユーザー ID 権限が含まれています。",
-          "hint": "両方の ID でインポートしたすべての権限を保持し、新しいアプリバージョンを作成して公開してください。Feishu 管理者の承認が必要な場合があります。",
+          "description": "{{provider}} 開発者コンソールで Permissions & Scopes を開き、Batch Import/Export > Import を選択して、以下の JSON を貼り付けます。ボット用のアプリ ID 権限と、接続済みアカウント用のユーザー ID 権限が含まれています。",
+          "hint": "両方の ID でインポートしたすべての権限を保持し、新しいアプリバージョンを作成して公開してください。{{provider}} 管理者の承認が必要な場合があります。",
           "label": "アプリとユーザーのスコープ JSON",
           "menuAlt": "「スコープの一括インポート/エクスポート」メニューが強調表示された Feishu の「権限とスコープ」ページ",
           "menuLabel": "スコープの一括インポート/エクスポートを開く",
@@ -3730,15 +3518,15 @@
           "title": "アプリを公開する"
         },
         "redirect": {
-          "descriptionAfter": "、「開発構成」→「セキュリティ設定」を開きます。 [リダイレクト URL] に以下の URL を追加して、ワークスペース メンバーが Feishu アカウントを {{brandName}} に接続できるようにします。",
+          "descriptionAfter": "、「開発構成」→「セキュリティ設定」を開きます。 [リダイレクト URL] に以下の URL を追加して、ワークスペース メンバーが {{provider}} アカウントを {{brandName}} に接続できるようにします。",
           "descriptionBefore": "で ",
           "imageAlt": "Feishu OAuth リダイレクト URL を追加する場所を示す [セキュリティ設定] ページ",
           "label": "OAuth リダイレクト URL",
           "title": "OAuth リダイレクト URL を構成する"
         },
         "reviewGuide": "レビューガイド",
-        "reviewGuideDescription": "この Feishu ボットの完了したセットアップ手順を確認してください。",
-        "reviewGuideTitle": "Feishu レビュー ガイド",
+        "reviewGuideDescription": "この {{provider}} ボットの完了したセットアップ手順を確認してください。",
+        "reviewGuideTitle": "{{provider}} レビュー ガイド",
         "setupIncomplete": "セットアップが不完全",
         "steps": {
           "back": "戻る",
@@ -3758,10 +3546,10 @@
           "waiting": "コールバックを待っています"
         },
         "toasts": {
-          "botInstalled": "Feishu ボットは正常にインストールされました",
-          "botUninstalled": "Feishu ボットがアンインストールされました",
-          "connected": "Feishu は正常に接続されました",
-          "disconnected": "Feishu から切断されました"
+          "botInstalled": "{{provider}} ボットは正常にインストールされました",
+          "botUninstalled": "{{provider}} ボットがアンインストールされました",
+          "connected": "{{provider}} は正常に接続されました",
+          "disconnected": "{{provider}} から切断されました"
         },
         "tokens": {
           "descriptionAfter": "、作成したばかりのアプリを選択し、その構成ページに入ります。 「イベント構成」→「暗号化戦略」を開き、暗号化キーと検証トークンをコピーします。",
@@ -3773,138 +3561,14 @@
         },
         "uninstallDescription": "これにより、ワークスペースから {{bot}} がアンインストールされ、それを使用しているすべての {{brandName}} アカウントが切断されます。この操作は元に戻すことができません。",
         "uninstallTargetFallback": "このボット",
-        "uninstallTitle": "Feishu ボットをアンインストールしますか?"
+        "uninstallTitle": "{{provider}} ボットをアンインストールしますか?"
       },
       "lark": {
-        "addBot": "ボットの追加",
-        "addDialogDescription": "Agent タイプのエンタープライズアプリを作成し、Lark 開発者コンソールで次の手順を完了してください。",
-        "addDialogTitle": "Lark ボットを追加する",
-        "backToIntegrations": "統合に戻る",
-        "botFallback": "Lark ボット",
-        "botIconAlt": "{{bot}} ボット アイコン",
-        "bots": "Lark ボット",
-        "callbackStatusVerified": "コールバックが検証されました",
-        "callbackStatusWaiting": "コールバックを待っています",
-        "configured": "設定済み",
-        "copied": "{{label}} がコピーされました",
-        "copy": "コピー",
-        "create": {
-          "descriptionAfter": "、エンタープライズアプリを作成し、Agent タイプを選択してください。任意の名前とアイコンを選べます。Agent テンプレートには Bot 機能が含まれています。",
-          "descriptionBefore": "で ",
-          "downloadIcon": "任意の {{brandName}} アイコンをダウンロードします",
-          "iconAlt": "任意の {{brandName}} アプリ アイコン",
-          "iconHint": "、またはお好みのアイコンを使用してください。",
-          "iconTitle": "任意の {{brandName}} アプリ アイコン",
-          "imageAlt": "Lark アプリ名、アイコン、および [作成] ボタンが強調表示されたアプリ作成フォーム",
-          "title": "Agent タイプのアプリを作成"
-        },
-        "credentials": {
-          "appId": "アプリID",
-          "appSecret": "アプリのシークレット",
-          "description": "「資格情報と基本情報」からアプリ ID とアプリ シークレットをコピーします。",
-          "imageAlt": "Feishu アプリ ID とアプリ シークレットの場所を示すアプリ作成結果",
-          "title": "アプリの認証情報を追加する"
-        },
-        "developerConsole": "Lark 開発者コンソール",
-        "dialogAdminRequired": "組織管理者はアプリを構成する必要があります。セットアップが完了したら、Lark ボット リストから自分のアカウントに接続できます。",
-        "documentTitle": "Lark",
-        "emptyMember": "Lark ボットを追加するように組織管理者に依頼します。",
-        "emptyTitle": "Lark ボットはまだありません",
-        "events": {
-          "callbackLabel": "コールバック URL",
-          "continue": "Lark がコールバック URL を検証し、メッセージ イベントがサブスクライブされた後に続行します。",
-          "description": "イベント設定を開きます。サブスクリプション モードで、[開発者のサーバーに通知を送信する] を選択します。次に、「コールバック構成」を開き、コールバック URL を貼り付けます。 Lark がそれを検証した後、「受信メッセージ v1」イベントを追加します。",
-          "requestAlt": "Feishu 「リクエスト URL」フィールドが強調表示された「イベント構成」画面",
-          "requestLabel": "コールバックリクエストURLを追加します。",
-          "subscriptionAlt": "Feishu サブスクリプション モード編集コントロールが強調表示されたイベント構成画面",
-          "subscriptionLabel": "イベントサブスクリプションモードを選択します",
-          "title": "イベント配信を構成する"
-        },
-        "faq": {
-          "approvalAnswer": "可用性が [すべてのメンバー] に設定されている場合、Lark 管理者はリリースを承認する必要があります。 Lark は承認リクエストをダイレクト メッセージで管理者に送信し、アプリは管理者がレビューを完了するまで保留状態になります。",
-          "approvalQuestion": "アプリの公開が承認を待っているのはなぜですか?",
-          "botFeatureAnswer": "Lark 開発者コンソールで Features → Add Features を開きます。By Feature で Bot 機能を追加してから、このガイドの残りの手順を進め、アプリを公開してください。Agent タイプのアプリには Bot 機能が標準で含まれています。",
-          "botFeatureImageAlt": "Add Features 内の Bot 機能を表示した Lark 開発者コンソール",
-          "botFeatureQuestion": "Agent ではなく Custom App を選んだ場合は？",
-          "challengeAnswer": "これは通常、トークンのステップ中に保存された暗号化キーまたは検証トークンが正しくないことを意味します。 「トークン」ステップに戻り、「イベント構成」→「暗号化戦略」から両方の値を再度入力し、保存して、リクエスト URL を再試行します。",
-          "challengeQuestion": "Lark に「チャレンジ コードは応答がありませんでした」と表示されるのはなぜですか?",
-          "title": "セットアップに関するよくある質問"
-        },
         "guideReference": "スクリーンショットは参考用のFeishuコンソールです。操作はLark開発者コンソールで行ってください。",
-        "loadError": "Lark 設定を読み込めませんでした。",
-        "manage": "管理",
-        "manageDialogTitle": "Lark ボットを管理する",
-        "moreOptions": "{{bot}} のその他のオプション",
         "official": {
           "name": "Okou",
           "popupBlocked": "Lark アカウントを接続するには、ポップアップを許可してください。"
-        },
-        "pageDescription": "このワークスペースのボット ルーティングを管理する",
-        "permissions": {
-          "description": "Lark 開発者コンソールで Permissions & Scopes を開き、Batch Import/Export > Import を選択して、以下の JSON を貼り付けます。ボット用のアプリ ID 権限と、接続済みアカウント用のユーザー ID 権限が含まれています。",
-          "hint": "両方の ID でインポートしたすべての権限を保持し、新しいアプリバージョンを作成して公開してください。Lark 管理者の承認が必要な場合があります。",
-          "label": "アプリとユーザーのスコープ JSON",
-          "menuAlt": "「スコープの一括インポート/エクスポート」メニューが強調表示された Feishu の「権限とスコープ」ページ",
-          "menuLabel": "スコープの一括インポート/エクスポートを開く",
-          "reviewAlt": "インポートした JSON と確認ボタンが強調表示された Feishu の「スコープの一括インポート/エクスポート」ダイアログ",
-          "reviewLabel": "JSON を貼り付けて新しいスコープを確認",
-          "title": "アプリとユーザーのスコープをインポート"
-        },
-        "publish": {
-          "allMembersAlt": "すべてのメンバーが選択された場合の Feishu 可用性設定",
-          "allMembersLabel": "すべてのメンバーが利用できるようにする",
-          "createVersionAlt": "Feishu [バージョンの作成] ボタンが強調表示された [バージョン管理] ページ",
-          "createVersionLabel": "アプリのバージョンを作成する",
-          "description": "アプリのバージョンを作成して公開し、その可用性設定を編集して [すべてのメンバー] を選択します。このアプリは、組織内の他のメンバーにアクセスを許可した後でのみ使用できます。",
-          "editAvailabilityAlt": "可用性設定の編集アクションが強調表示された Feishu バージョンの詳細ページ",
-          "editAvailabilityLabel": "可用性設定を編集する",
-          "title": "アプリを公開する"
-        },
-        "redirect": {
-          "descriptionAfter": "、「開発構成」→「セキュリティ設定」を開きます。 [リダイレクト URL] に以下の URL を追加して、ワークスペース メンバーが Lark アカウントを {{brandName}} に接続できるようにします。",
-          "descriptionBefore": "で ",
-          "imageAlt": "Feishu OAuth リダイレクト URL を追加する場所を示す [セキュリティ設定] ページ",
-          "label": "OAuth リダイレクト URL",
-          "title": "OAuth リダイレクト URL を構成する"
-        },
-        "reviewGuide": "レビューガイド",
-        "reviewGuideDescription": "この Lark ボットの完了したセットアップ手順を確認してください。",
-        "reviewGuideTitle": "Lark レビュー ガイド",
-        "setupIncomplete": "セットアップが不完全",
-        "steps": {
-          "back": "戻る",
-          "checking": "確認中…",
-          "close": "閉じる",
-          "create": "作成",
-          "credentials": "資格情報",
-          "done": "完了",
-          "events": "イベント",
-          "next": "次へ",
-          "permissions": "スコープ",
-          "publish": "発行する",
-          "redirect": "リダイレクト",
-          "tokens": "トークン",
-          "verify": "確認して続行",
-          "verifying": "確認中…",
-          "waiting": "コールバックを待っています"
-        },
-        "toasts": {
-          "botInstalled": "Lark ボットは正常にインストールされました",
-          "botUninstalled": "Lark ボットがアンインストールされました",
-          "connected": "Lark は正常に接続されました",
-          "disconnected": "Lark から切断されました"
-        },
-        "tokens": {
-          "descriptionAfter": "、作成したばかりのアプリを選択し、その構成ページに入ります。 「イベント構成」→「暗号化戦略」を開き、暗号化キーと検証トークンをコピーします。",
-          "descriptionBefore": "を開きます ",
-          "encryptKey": "暗号化キー",
-          "imageAlt": "Feishu 暗号化キーと検証トークンを示す暗号化戦略画面",
-          "title": "イベント検証トークンを追加する",
-          "verificationToken": "検証トークン"
-        },
-        "uninstallDescription": "これにより、ワークスペースから {{bot}} がアンインストールされ、それを使用しているすべての {{brandName}} アカウントが切断されます。この操作は元に戻すことができません。",
-        "uninstallTargetFallback": "このボット",
-        "uninstallTitle": "Lark ボットをアンインストールしますか?"
+        }
       },
       "telegram": {
         "loadError": "Telegram 設定を読み込めませんでした。",
@@ -3963,10 +3627,7 @@
     "allowedTitle": "Shell アクセスは許可されています",
     "approved": "許可済み",
     "blocked": {
-      "chatBusy": "このチャットで実行中の Run が終了してから承認してください。",
-      "computerChanged": "承認する前に {{computer}} を選び直してください。",
-      "runActive": "リクエスト元の Run が終了してから承認してください。",
-      "runUnavailable": "リクエスト元の Run は利用できません。このチャットで新しいリクエストを依頼してください。"
+      "computerChanged": "承認する前に {{computer}} を選び直してください。"
     },
     "checkFailed": "アクセスを確認できませんでした。後でもう一度お試しください。",
     "denied": "リクエストを拒否しました",
@@ -4102,6 +3763,36 @@
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "リクエストが失敗しました"
     }
+  },
+  "hostAuthorization": {
+    "allow": "このチャットで許可",
+    "blocked": {
+      "chat_busy": "このチャットで実行中の Run が終了してから承認してください。",
+      "host_changed": "ホスト設定が変更されました。再申請してください。",
+      "permissions_required": "先に関連するコネクタの権限を承認してください。",
+      "run_active": "リクエスト元の Run が終了してから承認してください。",
+      "run_unavailable": "リクエスト元の Run は利用できません。このチャットで新しいリクエストを依頼してください。",
+      "ssh_access_required": "先に必要な SSH ホストを承認してください。"
+    },
+    "continue": "タスクを続行",
+    "dependencies": "必要な SSH ホスト（個別に承認）",
+    "details": "アクセスの詳細",
+    "effect": {
+      "ssh": "アクセスを無効にするまで、このリモートユーザーとしてコマンド実行とファイル転送を許可します。",
+      "vnc": "アクセスを無効にするまで、このデスクトップの表示と操作を許可します。SSH ホストには個別の承認が必要です。"
+    },
+    "failed": "操作を完了できませんでした。再試行して権限を確認し、続行してください。",
+    "retry": "再試行",
+    "scope": "このホスト · このチャットのみ",
+    "status": {
+      "approved": "{{protocol}} アクセスを許可しました",
+      "denied": "{{protocol}} アクセスを拒否しました",
+      "expired": "{{protocol}} リクエストの有効期限切れ",
+      "pending": "{{protocol}} アクセス",
+      "revoked": "{{protocol}} アクセスを取り消しました",
+      "stale": "{{protocol}} リクエストが変更されました"
+    },
+    "unavailable": "このリクエストは利用できません。再申請してください。"
   },
   "ideation": {
     "all": "すべて",
@@ -6194,16 +5885,6 @@
           "title": "デフォルトモデル"
         },
         "description": "新しいチャットの初期設定とメッセージの送信方法を選択します。",
-        "presentationFormat": {
-          "html": "Webスライド",
-          "htmlDescription": "別の形式を指定しない限り、Webスライドを使用します。",
-          "pptx": "PowerPoint",
-          "pptxDescription": "別の形式を指定しない限り、PowerPointを使用します。",
-          "saveFailed": "既定の形式を保存できませんでした。もう一度お試しください。",
-          "title": "プレゼンテーションの既定の形式",
-          "unavailable": "プレゼンテーション形式の設定を取得できません。",
-          "unsetDescription": "このワークスペースであなたが使うプレゼンテーションの既定の形式を選択します。"
-        },
         "sectionTitle": "チャット"
       },
       "debug": {
@@ -6676,33 +6357,6 @@
     "unavailable": "このアカウントでは SSH アクセスを利用できません。",
     "username": "SSH ユーザー名"
   },
-  "sshAuthorization": {
-    "allow": "このチャットで許可",
-    "blocked": {
-      "chat_busy": "このチャットで実行中の Run が終了してから承認してください。",
-      "host_changed": "ホスト設定が変更されました。再申請してください。",
-      "permissions_required": "先に関連するコネクタの権限を承認してください。",
-      "run_active": "リクエスト元の Run が終了してから承認してください。",
-      "run_unavailable": "リクエスト元の Run は利用できません。このチャットで新しいリクエストを依頼してください。",
-      "ssh_access_required": "先に必要な SSH ホストを承認してください。"
-    },
-    "continue": "タスクを続行",
-    "details": "アクセスの詳細",
-    "effect": "アクセスを無効にするまで、このリモートユーザーとしてコマンド実行とファイル転送を許可します。",
-    "failed": "操作を完了できませんでした。再試行して権限を確認し、続行してください。",
-    "retry": "再試行",
-    "scope": "このホスト · このチャットのみ",
-    "status": {
-      "approved": "SSH アクセスを許可しました",
-      "denied": "SSH アクセスを拒否しました",
-      "expired": "SSH リクエストの有効期限切れ",
-      "pending": "SSH アクセス",
-      "revoked": "SSH アクセスを取り消しました",
-      "stale": "SSH リクエストが変更されました"
-    },
-    "title": "SSH アクセス",
-    "unavailable": "このリクエストは利用できません。再申請してください。"
-  },
   "status": {
     "unread": "未読"
   },
@@ -6986,34 +6640,6 @@
       "via": "SSHホスト:"
     },
     "unavailable": "このワークスペースでは VNC を利用できません。"
-  },
-  "vncAuthorization": {
-    "allow": "このチャットで許可",
-    "blocked": {
-      "chat_busy": "このチャットで実行中の Run が終了してから承認してください。",
-      "host_changed": "ホスト設定が変更されました。再申請してください。",
-      "permissions_required": "先に関連するコネクタの権限を承認してください。",
-      "run_active": "リクエスト元の Run が終了してから承認してください。",
-      "run_unavailable": "リクエスト元の Run は利用できません。このチャットで新しいリクエストを依頼してください。",
-      "ssh_access_required": "先に必要な SSH ホストを承認してください。"
-    },
-    "continue": "タスクを続行",
-    "dependencies": "必要な SSH ホスト（個別に承認）",
-    "details": "アクセスの詳細",
-    "effect": "アクセスを無効にするまで、このデスクトップの表示と操作を許可します。SSH ホストには個別の承認が必要です。",
-    "failed": "操作を完了できませんでした。再試行して権限を確認し、続行してください。",
-    "retry": "再試行",
-    "scope": "このホスト · このチャットのみ",
-    "status": {
-      "approved": "VNC アクセスを許可しました",
-      "denied": "VNC アクセスを拒否しました",
-      "expired": "VNC リクエストの有効期限切れ",
-      "pending": "VNC アクセス",
-      "revoked": "VNC アクセスを取り消しました",
-      "stale": "VNC リクエストが変更されました"
-    },
-    "title": "VNC アクセス",
-    "unavailable": "このリクエストは利用できません。再申請してください。"
   },
   "workflows": {
     "automations": {

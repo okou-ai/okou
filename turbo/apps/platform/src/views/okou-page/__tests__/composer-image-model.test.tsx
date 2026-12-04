@@ -34,6 +34,9 @@ function imageModelPicker() {
 
 async function chooseIdeogram() {
   const picker = await imageModelPicker();
+  await waitFor(() => {
+    expect(picker).toBeEnabled();
+  });
   click(picker);
   click(await screen.findByRole("option", { name: /^Ideogram 4 \$$/u }));
   return picker;
@@ -143,7 +146,11 @@ test("Sending waits for the saved image model, which also appears in Settings", 
     expect(chat.runPrompts).toContainEqual(expect.stringContaining(prompt));
     expect(submittedModels).toStrictEqual(["ideogram/v4"]);
   });
-  await expect(imageModelPicker()).resolves.toHaveTextContent("Ideogram 4");
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("combobox", { name: "Image generation" }),
+    ).toBeNull();
+  });
   click(await findFastControl("button", "Test User"));
   const menu = await screen.findByRole("menu");
   click(within(menu).getByText("Settings"));
@@ -230,7 +237,6 @@ async function clickRestrictedImageModel(role: "admin" | "member") {
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.ComposerImageModelPicker]: true,
-      [FeatureSwitchKey.ImageModelPaywall]: true,
     },
   });
   click(await findFastControl("button", "Image"));

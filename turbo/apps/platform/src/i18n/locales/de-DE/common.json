@@ -825,210 +825,7 @@
       "visibility": {
         "changeLabel": "Sichtbarkeit der Vorlage ändern"
       },
-      "website": "Webseite",
-      "workflowCatalog": {
-        "auto-inbox-label": {
-          "description": "Erstellen Sie einen Workflow, der startet, sobald ein Gmail-Label gesetzt wird, und die markierte E-Mail bearbeitet.",
-          "shortDescription": "Workflow starten, sobald Sie ein Gmail-Label setzen.",
-          "title": "Automatisches Posteingang-Label"
-        },
-        "auto-merge-github-prs": {
-          "description": "PRs mit dem Label „Ready-to-Merge“ prüfen, auf CI warten, mergen und das Ergebnis in Slack posten.",
-          "shortDescription": "Fertige PRs mergen, sobald die CI grün ist.",
-          "title": "GitHub-PRs automatisch mergen"
-        },
-        "catch-calendar-conflicts": {
-          "description": "Scannen Sie Ihren Kalender auf Doppelbuchungen und benachrichtigen Sie frühzeitig.",
-          "shortDescription": "Doppelbuchungen im Kalender früh erkennen.",
-          "title": "Google Calendar-Konflikte erkennen"
-        },
-        "catch-leads-gmail": {
-          "description": "Erkennen Sie Kaufsignale in neuen E-Mails und protokollieren Sie die qualifizierten Leads.",
-          "shortDescription": "Kaufsignale erkennen und Leads erfassen.",
-          "title": "Erfassen Sie Leads von Gmail"
-        },
-        "chase-overdue-asana-tasks": {
-          "description": "Finden Sie überfällige Asana-Aufgaben und stoßen Sie deren Besitzer auf Slack an.",
-          "shortDescription": "Zuständige an überfällige Asana-Aufgaben erinnern.",
-          "title": "Verfolgen Sie überfällige Asana-Aufgaben"
-        },
-        "check-posthog-signup-funnel": {
-          "description": "Verfolgen Sie den Anmeldetrichter und posten Sie den größten Drop-off an Slack.",
-          "shortDescription": "Den größten Abbruch im Anmeldefunnel posten.",
-          "title": "Schauen Sie sich den PostHog-Anmeldetrichter an"
-        },
-        "compare-google-ads-last-month": {
-          "description": "Vergleichen Sie Werbeausgaben und ROAS mit dem Vormonat und melden Sie Auffälligkeiten in Slack.",
-          "shortDescription": "Werbeausgaben und ROAS mit dem Vormonat vergleichen.",
-          "title": "Vergleichen Sie Google Ads mit dem letzten Monat"
-        },
-        "creator-shortlist-to-sheets": {
-          "description": "Bewerten Sie infrage kommende Creator nach Reichweite und Interaktion, sortiert in einem Sheet.",
-          "shortDescription": "Creator nach Reichweite und Interaktion sortieren.",
-          "title": "Creator-Shortlist in Google Sheets aufbauen"
-        },
-        "daily-standup-report": {
-          "description": "Sammeln Sie jeden Morgen Produkt- und Engineering-Signale, erstellen Sie einen kurzen Bericht und posten Sie ihn in Slack.",
-          "shortDescription": "Morgens ein Produkt- und Engineering-Briefing posten.",
-          "title": "Täglicher Standup-Bericht"
-        },
-        "draft-github-release-notes-notion": {
-          "description": "Wandeln Sie die seit der letzten Veröffentlichung zusammengeführten PRs in saubere Notizen in Notion um.",
-          "shortDescription": "Gemergte PRs zu Release Notes in Notion machen.",
-          "title": "Entwurf von GitHub-Versionshinweisen in Notion"
-        },
-        "draft-newsletter-mailchimp": {
-          "description": "Fassen Sie die jüngsten Neuigkeiten zu einem Newsletter-Entwurf in Mailchimp zusammen.",
-          "shortDescription": "Neuigkeiten zu einem Newsletter zusammenstellen.",
-          "title": "Entwerfen Sie den Newsletter in Mailchimp"
-        },
-        "feedback-router": {
-          "description": "Beobachten Sie einen Slack-Kanal und leiten Sie Produktfeedback mit Labels und Zuständigen nach Notion weiter.",
-          "shortDescription": "Produktfeedback aus Slack nach Notion leiten.",
-          "title": "Feedback-Verteilung"
-        },
-        "file-gmail-invoices-drive": {
-          "description": "Legen Sie Rechnungs-E-Mails in Google Drive ab und protokollieren Sie jede einzelne in Google Sheets.",
-          "shortDescription": "Rechnungsmails in Drive ablegen und erfassen.",
-          "title": "Reichen Sie Gmail-Rechnungen in Google Drive ein"
-        },
-        "file-sentry-crashes-github": {
-          "description": "Ordnen Sie neue Sentry-Fehler nach ihren Auswirkungen auf Benutzer und erfassen Sie die wichtigsten als GitHub-Issues.",
-          "shortDescription": "Die schwersten Sentry-Fehler als GitHub-Issues anlegen.",
-          "title": "Sentry-Abstürze als GitHub-Issues erfassen"
-        },
-        "flagged-gmail-todoist-tasks": {
-          "description": "Wandeln Sie die E-Mails, die Sie markieren, automatisch in Todoist-Aufgaben um.",
-          "shortDescription": "Markierte E-Mails zu Todoist-Aufgaben machen.",
-          "title": "Verwandle markiertes Gmail in Todoist-Aufgaben"
-        },
-        "github-idea-to-notion-spec": {
-          "description": "Erweitern Sie ein gekennzeichnetes GitHub-Issue in eine strukturierte Produktspezifikation in Notion.",
-          "shortDescription": "Ein GitHub-Issue zu einer Notion-Spec ausbauen.",
-          "title": "Verwandeln Sie eine GitHub-Idee in eine Notion-Spezifikation"
-        },
-        "github-pr-summarizer": {
-          "description": "Sammeln Sie gemergte Pull Requests, speichern Sie einen strukturierten Bericht in Notion und posten Sie ihn optional in Slack.",
-          "shortDescription": "Gemergte Pull Requests zu einem Bericht bündeln.",
-          "title": "GitHub-PR-Zusammenfassung"
-        },
-        "gmail-reconnect-reminders": {
-          "description": "Zeigen Sie wichtige Kontakte an, die Sie schon lange nicht mehr per E-Mail verschickt haben.",
-          "shortDescription": "Kontakte zeigen, denen Sie lange nicht schrieben.",
-          "title": "Erhalten Sie Erinnerungen für die Wiederverbindung mit Gmail"
-        },
-        "highlight-key-emails-gmail": {
-          "description": "Decken Sie die wenigen E-Mails auf, die tatsächlich Ihre Aufmerksamkeit erfordern.",
-          "shortDescription": "Die E-Mails zeigen, die Sie jetzt brauchen.",
-          "title": "Markieren Sie wichtige E-Mails in Gmail"
-        },
-        "keyword-ranks-to-sheets": {
-          "description": "Prüfen Sie, wo Ihre Seiten für wichtige Keywords ranken, und halten Sie Veränderungen fest.",
-          "shortDescription": "Wöchentliche Rankingänderungen im Sheet festhalten.",
-          "title": "Keyword-Rankings in Google Sheets verfolgen"
-        },
-        "morning-brief": {
-          "description": "Machen Sie aus Gmail-, Kalender- und Notion-Updates einen kurzen Tagesplan in Slack.",
-          "shortDescription": "Aus Mails und Terminen einen kurzen Tagesplan machen.",
-          "title": "Morgenbriefing"
-        },
-        "new-gmail-contacts-hubspot": {
-          "description": "Fügen Sie unbekannte E-Mail-Absender als HubSpot-Kontakte hinzu und bereichern Sie sie.",
-          "shortDescription": "Unbekannte Absender in HubSpot anlegen.",
-          "title": "Fügen Sie neue Gmail-Kontakte zu HubSpot hinzu"
-        },
-        "personal-weekly-digest": {
-          "description": "Fassen Sie GitHub-, Gmail- und Kalenderaktivität zu einem wöchentlichen Slack-Update zusammen.",
-          "shortDescription": "Ihre Woche aus GitHub und Gmail zusammenfassen.",
-          "title": "Persönlicher Wochenüberblick"
-        },
-        "post-release-notes-slack": {
-          "description": "Erstellen Sie ein Änderungsprotokoll der kürzlich versendeten Arbeit und veröffentlichen Sie es in Slack.",
-          "shortDescription": "Ein Changelog entwerfen und in Slack posten.",
-          "title": "Veröffentlichen Sie Versionshinweise in Slack"
-        },
-        "prep-google-calendar-meetings": {
-          "description": "Recherchieren Sie externe Teilnehmer und senden Sie vor Besprechungen ein Vorbereitungsbriefing.",
-          "shortDescription": "Vor externen Terminen ein Briefing schicken.",
-          "title": "Auf Google Calendar-Meetings vorbereiten"
-        },
-        "research-calendar-meetings": {
-          "description": "Informieren Sie sich vor jedem Kalenderereignis über die Personen, die Sie treffen.",
-          "shortDescription": "Vor jedem Termin die Teilnehmenden recherchieren.",
-          "title": "Recherchieren Sie Ihre Kalenderbesprechungen"
-        },
-        "send-bugs-github-slack": {
-          "description": "Erfassen Sie als Fehler gekennzeichnete Berichte als GitHub-Issues und benachrichtigen Sie das Team in Slack.",
-          "shortDescription": "Fehlermeldungen als GitHub-Issues anlegen.",
-          "title": "Senden Sie Fehler an GitHub und Slack"
-        },
-        "sentry-issue-digest": {
-          "description": "Senden Sie täglich eine Übersicht der kritischen und schwerwiegenden Sentry-Issues an Slack.",
-          "shortDescription": "Täglich die kritischen Sentry-Issues senden.",
-          "title": "Sentry-Issue-Überblick"
-        },
-        "social-posts-to-sheets": {
-          "description": "Sammeln Sie öffentliche Beiträge und Interaktionen der beobachteten Accounts in einem Sheet.",
-          "shortDescription": "Öffentliche Social-Beiträge in einem Sheet sammeln.",
-          "title": "Social-Beiträge in Google Sheets sammeln"
-        },
-        "sort-gmail-draft-replies": {
-          "description": "Sortieren Sie Ihren Posteingang und entwerfen Sie Antworten auf die E-Mails, die sie benötigen.",
-          "shortDescription": "Posteingang sortieren und Antworten entwerfen.",
-          "title": "Sortieren Sie Gmail- und Antwortentwürfe"
-        },
-        "summarize-gmail-newsletters": {
-          "description": "Fassen Sie die Newsletter in Ihrem Posteingang in einer kurzen Zusammenfassung zusammen.",
-          "shortDescription": "Ihre Newsletter zu einer Zusammenfassung bündeln.",
-          "title": "Fassen Sie Gmail-Newsletter zusammen"
-        },
-        "support-ticket-router": {
-          "description": "Klassifizieren Sie Support-E-Mails, legen Sie Notion-Einträge an und melden Sie kritische Tickets in Slack.",
-          "shortDescription": "Support-Mails einordnen und Kritisches markieren.",
-          "title": "Support-Ticket-Verteilung"
-        },
-        "sync-asana-projects-notion": {
-          "description": "Fassen Sie den Asana-Projektstatus in einem einzigen Board in Notion zusammen.",
-          "shortDescription": "Asana-Projektstatus in Notion zusammenführen.",
-          "title": "Synchronisieren Sie Asana-Projekte mit Notion"
-        },
-        "sync-linear-roadmap-notion": {
-          "description": "Halten Sie eine Notion-Roadmap mit dem Status Ihrer Linear-Issues synchron.",
-          "shortDescription": "Eine Notion-Roadmap mit Linear synchron halten.",
-          "title": "Linear-Roadmap mit Notion synchronisieren"
-        },
-        "track-feature-usage-posthog": {
-          "description": "Entdecken Sie die größten wöchentlichen Veränderungen bei der Funktionsnutzung von PostHog.",
-          "shortDescription": "Die größten Nutzungsänderungen der Woche zeigen.",
-          "title": "Verfolgen Sie die Funktionsnutzung mit PostHog"
-        },
-        "vercel-deploy-digest": {
-          "description": "Überwachen Sie Vercel-Deployments, verknüpfen Sie sie mit GitHub-Commits und melden Sie Fehlschläge in Slack.",
-          "shortDescription": "Slack melden, wenn ein Vercel-Deploy fehlschlägt.",
-          "title": "Vercel-Deploy-Überblick"
-        },
-        "web-data-to-sheets": {
-          "description": "Holen Sie dieselben Felder regelmäßig aus einer Seitenliste und behalten Sie den Verlauf in einem Sheet.",
-          "shortDescription": "Felder aus einer Seitenliste in einem Sheet sammeln.",
-          "title": "Daten von Webseiten in einer Tabelle sammeln"
-        },
-        "x-brand-monitor": {
-          "description": "Verfolgen Sie Markenerwähnungen auf X, sichern Sie relevante Beiträge in Notion und melden Sie wichtige Erwähnungen in Slack.",
-          "shortDescription": "Starke Markenerwähnungen auf X in Slack melden.",
-          "title": "Markenbeobachtung auf X"
-        }
-      },
-      "workflowCategories": {
-        "CEO": "CEO",
-        "Data": "Daten",
-        "Engineering": "Engineering",
-        "Everyone": "Alle",
-        "Marketing": "Marketing",
-        "Operations": "Betrieb",
-        "Product": "Produkt",
-        "Sales": "Vertrieb",
-        "Support": "Support"
-      }
+      "website": "Webseite"
     },
     "title": "Artefakte",
     "toasts": {
@@ -1474,6 +1271,7 @@
     }
   },
   "browserSession": {
+    "addressPlaceholder": "URL eingeben",
     "authorizationRequired": "Cloud-Browser ist für diesen Chat nicht aktiviert",
     "blankPage": {
       "description": "{{assistantName}} öffnet hier Seiten, während es arbeitet. Gib oben eine URL ein, um selbst zu surfen.",
@@ -1517,7 +1315,6 @@
     "address": "Adresse",
     "addressOpening": "Eine Seite wird noch geöffnet. Versuche es gleich noch einmal.",
     "addressPreparing": "Der Browser ist noch nicht bereit. Versuche es gleich noch einmal.",
-    "addressSearchPlaceholder": "Adresse oder Suchbegriff eingeben",
     "allTabs": "Alle Tabs",
     "automatic": "Automatisch",
     "back": "Zurück",
@@ -1542,7 +1339,6 @@
     "liveView": "Live-Browseransicht",
     "newTab": "Neuer Tab",
     "noTabs": "Keine Tabs geöffnet",
-    "openAddress": "Adresse öffnen",
     "operationFailed": "Die Browseraktion konnte nicht abgeschlossen werden. Prüfe den Browser, bevor du es erneut versuchst.",
     "paused": "Ansicht pausiert",
     "quality": "Bildqualität",
@@ -1557,7 +1353,6 @@
     "remoteInput": "Remote-Browsereingabe",
     "resolution": "Auflösung",
     "retryImage": "Live-Bild erneut versuchen",
-    "searchGoogle": "Mit Google suchen",
     "settings": "Browsereinstellungen",
     "sharedTransport": "Gemeinsame Verbindung",
     "sizeInitial": "Beim Verbinden",
@@ -1999,14 +1794,11 @@
       "message": "Nachricht",
       "modelForThisChat": "Modell für diesen Chat",
       "placeholder": "Bitten Sie mich, Workflows zu automatisieren und Aufgaben zu verwalten...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Web-Folien",
-        "openSettings": "Einstellungen öffnen",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Standardformat für Präsentationen gespeichert.",
-        "saveFailed": "Das Standardformat konnte nicht gespeichert werden. Versuche es erneut.",
-        "saving": "Wird gespeichert…",
-        "title": "Wähle dein Standardformat für Präsentationen"
+      "presentationFormat": {
+        "html": "Web-Folien",
+        "htmlDescription": "Webfolien schnell und flexibel erstellen.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "Native Folien, die Ihr Team bearbeiten und wiederverwenden kann."
       },
       "selectedModelUnavailable": "Das ausgewählte Modell ist nicht verfügbar. Konfigurieren Sie es vor dem Senden.",
       "selectedModelUnavailableToast": "Das ausgewählte Modell ist nicht verfügbar",
@@ -2294,14 +2086,6 @@
           "description": "Mach aus einer Routineaufgabe eine wiederverwendbare Fähigkeit",
           "name": "Workflow bauen"
         }
-      },
-      "growth": {
-        "addInSlack": "{{assistantName}} in Slack hinzufügen",
-        "connect": "Verbinden",
-        "credits": "Guthaben",
-        "inSlack": "{{assistantName}} ist in Slack",
-        "inviteMember": "Menschen einladen 🤝",
-        "otherChannels": "Telegram und Telefon"
       },
       "taglines": {
         "anonymous": {
@@ -2886,16 +2670,19 @@
           "inbox": {
             "description": "Sortieren Sie Ihren Posteingang und entwerfen Sie Antworten auf die E-Mails, die sie benötigen.",
             "prompt": "Helfen Sie mir, diesen Workflow einzurichten: Sortieren Sie Gmail- und Antwortentwürfe. Eingehende Nachrichten im gewählten Bereich lesen. Nach Dringlichkeit und vereinbarten Regeln sortieren. Antwortvorschläge als Gmail-Entwürfe speichern. Erstellen Sie zuerst einen Entwurf. Bestätigen Sie Quellen, Umfang, Zeitpunkt und Ziel vor der Aktivierung. E-Mail-Antworten bleiben Entwürfe, die ich selbst prüfe und versende.",
+            "templateTitle": "Sortieren Sie Gmail- und Antwortentwürfe",
             "title": "Wichtige E-Mails voranbringen"
           },
           "invoices": {
             "description": "Legen Sie Rechnungs-E-Mails in Google Drive ab und protokollieren Sie jede einzelne in Google Sheets.",
             "prompt": "Helfen Sie mir, diesen Workflow einzurichten: Reichen Sie Gmail-Rechnungen in Google Drive ein. Rechnungen anhand des gewählten Gmail-Labels erkennen. Rechnungsanhänge im vereinbarten Drive-Ordner ablegen. Details auf Wunsch in Google Sheets protokollieren. Erstellen Sie zuerst einen Entwurf. Bestätigen Sie Quellen, Umfang, Zeitpunkt und Ziel vor der Aktivierung.",
+            "templateTitle": "Reichen Sie Gmail-Rechnungen in Google Drive ein",
             "title": "Rechnungen geordnet ablegen"
           },
           "meetings": {
             "description": "Informieren Sie sich vor jedem Kalenderereignis über die Personen, die Sie treffen.",
             "prompt": "Helfen Sie mir, diesen Workflow einzurichten: Recherchieren Sie Ihre Kalenderbesprechungen. Teilnehmer und Details eines neuen Termins lesen. Beruflichen Kontext und Unternehmen recherchieren. Ein Briefing mit Quellen und Gesprächsthemen vorbereiten. Erstellen Sie zuerst einen Entwurf. Bestätigen Sie Quellen, Umfang, Zeitpunkt und Ziel vor der Aktivierung.",
+            "templateTitle": "Recherchieren Sie Ihre Kalenderbesprechungen",
             "title": "Gut vorbereitet in Meetings gehen"
           },
           "metrics": {
@@ -2906,6 +2693,7 @@
           "morning": {
             "description": "Machen Sie aus Gmail-, Kalender- und Notion-Updates einen kurzen Tagesplan in Slack.",
             "prompt": "Helfen Sie mir, diesen Workflow einzurichten: Morgenbriefing. Wichtige E-Mails und heutige Termine lesen. Entscheidungen, Nachfassaufgaben und Fokuszeit priorisieren. Einen kurzen Morgenplan in Slack bereitstellen. Erstellen Sie zuerst einen Entwurf. Bestätigen Sie Quellen, Umfang, Zeitpunkt und Ziel vor der Aktivierung.",
+            "templateTitle": "Morgenbriefing",
             "title": "Mit einem klaren Plan in den Tag starten"
           },
           "recap": {
@@ -2921,6 +2709,7 @@
           "weekly": {
             "description": "Fassen Sie GitHub-, Gmail- und Kalenderaktivität zu einem wöchentlichen Slack-Update zusammen.",
             "prompt": "Helfen Sie mir, diesen Workflow einzurichten: Persönlicher Wochenüberblick. Aktivitäten aus gewählten Quellen sammeln. Erfolge, offene Entscheidungen und Nachfassaufgaben gliedern. Einen Wochenrückblick im gewählten Slack-Ziel teilen. Erstellen Sie zuerst einen Entwurf. Bestätigen Sie Quellen, Umfang, Zeitpunkt und Ziel vor der Aktivierung.",
+            "templateTitle": "Persönlicher Wochenüberblick",
             "title": "Die Arbeitswoche übersichtlich abschließen"
           }
         }
@@ -3671,14 +3460,14 @@
       "errors": {
         "githubAuthorizationWindow": "Das Autorisierungsfenster konnte nicht geöffnet werden"
       },
-      "feishu": {
+      "feishuLark": {
         "addBot": "Bot hinzufügen",
-        "addDialogDescription": "Erstellen Sie eine Unternehmensanwendung vom Typ Agent und führen Sie dann diese Schritte in der Feishu-Entwicklerkonsole aus.",
-        "addDialogTitle": "Fügen Sie einen Feishu-Bot hinzu",
+        "addDialogDescription": "Erstellen Sie eine Unternehmensanwendung vom Typ Agent und führen Sie dann diese Schritte in der {{provider}}-Entwicklerkonsole aus.",
+        "addDialogTitle": "Fügen Sie einen {{provider}}-Bot hinzu",
         "backToIntegrations": "Zurück zu Integrationen",
-        "botFallback": "Feishu-Bot",
+        "botFallback": "{{provider}}-Bot",
         "botIconAlt": "{{bot}} Bot-Symbol",
-        "bots": "Feishu-Bots",
+        "bots": "{{provider}}-Bots",
         "callbackStatusVerified": "Rückruf bestätigt",
         "callbackStatusWaiting": "Warte auf Rückruf",
         "configured": "Konfiguriert",
@@ -3691,7 +3480,7 @@
           "iconAlt": "Optionales {{brandName}}-App-Symbol",
           "iconHint": ", oder verwenden Sie ein beliebiges Symbol Ihrer Wahl.",
           "iconTitle": "Optionales {{brandName}}-App-Symbol",
-          "imageAlt": "Feishu-App-Erstellungsformular mit hervorgehobenem App-Namen, Symbol und Schaltfläche „Erstellen“.",
+          "imageAlt": "{{provider}}-App-Erstellungsformular mit hervorgehobenem App-Namen, Symbol und Schaltfläche „Erstellen“.",
           "title": "Eine Agent-App erstellen"
         },
         "credentials": {
@@ -3701,15 +3490,14 @@
           "imageAlt": "Ergebnis der Feishu-App-Erstellung mit der Position von App-ID und App-Secret",
           "title": "Fügen Sie die App-Anmeldeinformationen hinzu"
         },
-        "developerConsole": "Feishu-Entwicklerkonsole",
-        "dialogAdminRequired": "Ein Organisationsadministrator muss die App konfigurieren. Sie können Ihr eigenes Konto über die Feishu-Bot-Liste verbinden, nachdem die Einrichtung abgeschlossen ist.",
-        "documentTitle": "Feishu",
-        "emptyMember": "Bitten Sie einen Organisationsadministrator, einen Feishu-Bot hinzuzufügen.",
-        "emptyTitle": "Noch keine Feishu-Bots",
+        "developerConsole": "{{provider}}-Entwicklerkonsole",
+        "dialogAdminRequired": "Ein Organisationsadministrator muss die App konfigurieren. Sie können Ihr eigenes Konto über die {{provider}}-Bot-Liste verbinden, nachdem die Einrichtung abgeschlossen ist.",
+        "emptyMember": "Bitten Sie einen Organisationsadministrator, einen {{provider}}-Bot hinzuzufügen.",
+        "emptyTitle": "Noch keine {{provider}}-Bots",
         "events": {
           "callbackLabel": "Rückruf-URL",
-          "continue": "Fahren Sie fort, nachdem Feishu die Rückruf-URL überprüft und das Nachrichtenereignis abonniert hat.",
-          "description": "Öffnen Sie die Ereigniskonfiguration. Wählen Sie im Abonnementmodus „Benachrichtigungen an den Server des Entwicklers senden“ aus. Öffnen Sie dann die Rückrufkonfiguration und fügen Sie die Rückruf-URL ein. Nachdem Feishu es überprüft hat, fügen Sie das Ereignis „Nachricht v1 empfangen“ hinzu.",
+          "continue": "Fahren Sie fort, nachdem {{provider}} die Rückruf-URL überprüft und das Nachrichtenereignis abonniert hat.",
+          "description": "Öffnen Sie die Ereigniskonfiguration. Wählen Sie im Abonnementmodus „Benachrichtigungen an den Server des Entwicklers senden“ aus. Öffnen Sie dann die Rückrufkonfiguration und fügen Sie die Rückruf-URL ein. Nachdem {{provider}} es überprüft hat, fügen Sie das Ereignis „Nachricht v1 empfangen“ hinzu.",
           "requestAlt": "Bildschirm „Feishu-Ereigniskonfiguration“ mit hervorgehobenem Feld „Anfrage-URL“.",
           "requestLabel": "Fügen Sie die URL der Rückrufanforderung hinzu",
           "subscriptionAlt": "Bildschirm „Feishu-Ereigniskonfiguration“ mit hervorgehobenem Bearbeitungssteuerelement für den Abonnementmodus",
@@ -3717,23 +3505,23 @@
           "title": "Konfigurieren Sie die Ereigniszustellung"
         },
         "faq": {
-          "approvalAnswer": "Wenn die Verfügbarkeit auf „Alle Mitglieder“ eingestellt ist, muss ein Feishu-Administrator die Veröffentlichung genehmigen. Feishu sendet die Genehmigungsanfrage in einer Direktnachricht an einen Administrator und die App bleibt ausstehend, bis ein Administrator die Überprüfung abschließt.",
+          "approvalAnswer": "Wenn die Verfügbarkeit auf „Alle Mitglieder“ eingestellt ist, muss ein {{provider}}-Administrator die Veröffentlichung genehmigen. {{provider}} sendet die Genehmigungsanfrage in einer Direktnachricht an einen Administrator und die App bleibt ausstehend, bis ein Administrator die Überprüfung abschließt.",
           "approvalQuestion": "Warum wartet die Veröffentlichung der App auf die Genehmigung?",
-          "botFeatureAnswer": "Öffnen Sie Features → Add Features in der Feishu-Entwicklerkonsole. Fügen Sie unter By Feature die Bot-Funktion hinzu, folgen Sie dann dieser Anleitung und veröffentlichen Sie die App. Agent-Apps enthalten die Bot-Funktion standardmäßig.",
+          "botFeatureAnswer": "Öffnen Sie Features → Add Features in der {{provider}}-Entwicklerkonsole. Fügen Sie unter By Feature die Bot-Funktion hinzu, folgen Sie dann dieser Anleitung und veröffentlichen Sie die App. Agent-Apps enthalten die Bot-Funktion standardmäßig.",
           "botFeatureImageAlt": "Lark-Entwicklerkonsole mit der Bot-Funktion unter Add Features",
           "botFeatureQuestion": "Was, wenn ich Custom App statt Agent gewählt habe?",
           "challengeAnswer": "Dies bedeutet normalerweise, dass der im Schritt „Tokens“ gespeicherte Verschlüsselungsschlüssel oder Verifizierungstoken falsch ist. Kehren Sie zum Schritt „Tokens“ zurück, geben Sie beide Werte aus „Ereigniskonfiguration“ → „Verschlüsselungsstrategie“ erneut ein, speichern Sie sie und versuchen Sie es erneut mit der Anforderungs-URL.",
-          "challengeQuestion": "Warum zeigt Feishu an, dass der Challenge-Code keine Antwort erhalten hat?",
+          "challengeQuestion": "Warum zeigt {{provider}} an, dass der Challenge-Code keine Antwort erhalten hat?",
           "title": "Häufig gestellte Fragen zur Einrichtung"
         },
-        "loadError": "Die Feishu-Einstellungen konnten nicht geladen werden.",
+        "loadError": "Die {{provider}}-Einstellungen konnten nicht geladen werden.",
         "manage": "Verwalten",
-        "manageDialogTitle": "Verwalten Sie den Feishu-Bot",
+        "manageDialogTitle": "Verwalten Sie den {{provider}}-Bot",
         "moreOptions": "Weitere Optionen für {{bot}}",
         "pageDescription": "Verwalten Sie das Bot-Routing für diesen Arbeitsbereich",
         "permissions": {
-          "description": "Öffnen Sie in der Feishu-Entwicklerkonsole Permissions & Scopes, wählen Sie Batch Import/Export > Import und fügen Sie das folgende JSON ein. Es enthält App-Identitätsberechtigungen für den Bot und Benutzeridentitätsberechtigungen für Ihr verbundenes Konto.",
-          "hint": "Behalten Sie alle importierten Berechtigungen für beide Identitäten bei und erstellen und veröffentlichen Sie anschließend eine neue App-Version. Möglicherweise ist die Genehmigung eines Feishu-Administrators erforderlich.",
+          "description": "Öffnen Sie in der {{provider}}-Entwicklerkonsole Permissions & Scopes, wählen Sie Batch Import/Export > Import und fügen Sie das folgende JSON ein. Es enthält App-Identitätsberechtigungen für den Bot und Benutzeridentitätsberechtigungen für Ihr verbundenes Konto.",
+          "hint": "Behalten Sie alle importierten Berechtigungen für beide Identitäten bei und erstellen und veröffentlichen Sie anschließend eine neue App-Version. Möglicherweise ist die Genehmigung eines {{provider}}-Administrators erforderlich.",
           "label": "JSON für App- und Benutzerberechtigungen",
           "menuAlt": "Feishu-Seite „Berechtigungen & Bereiche“ mit hervorgehobenem Menü „Stapelimport/-export von Bereichen“",
           "menuLabel": "Stapelimport/-export von Bereichen öffnen",
@@ -3752,15 +3540,15 @@
           "title": "Veröffentlichen Sie die App"
         },
         "redirect": {
-          "descriptionAfter": ", öffnen Sie Entwicklungskonfiguration → Sicherheitseinstellungen. Fügen Sie die URL unten unter „Umleitungs-URLs“ hinzu, damit Mitglieder des Arbeitsbereichs ihr Feishu-Konto mit {{brandName}} verbinden können.",
+          "descriptionAfter": ", öffnen Sie Entwicklungskonfiguration → Sicherheitseinstellungen. Fügen Sie die URL unten unter „Umleitungs-URLs“ hinzu, damit Mitglieder des Arbeitsbereichs ihr {{provider}}-Konto mit {{brandName}} verbinden können.",
           "descriptionBefore": "Im ",
           "imageAlt": "Seite mit den Feishu-Sicherheitseinstellungen, die zeigt, wo eine OAuth-Umleitungs-URL hinzugefügt werden kann",
           "label": "OAuth-Umleitungs-URL",
           "title": "Konfigurieren Sie die OAuth-Umleitungs-URL"
         },
         "reviewGuide": "Review-Leitfaden",
-        "reviewGuideDescription": "Sehen Sie sich die abgeschlossenen Einrichtungsschritte für diesen Feishu-Bot an.",
-        "reviewGuideTitle": "Feishu-Review-Leitfaden",
+        "reviewGuideDescription": "Sehen Sie sich die abgeschlossenen Einrichtungsschritte für diesen {{provider}}-Bot an.",
+        "reviewGuideTitle": "{{provider}}-Review-Leitfaden",
         "setupIncomplete": "Einrichtung unvollständig",
         "steps": {
           "back": "Zurück",
@@ -3780,10 +3568,10 @@
           "waiting": "Warte auf Rückruf"
         },
         "toasts": {
-          "botInstalled": "Der Feishu-Bot wurde erfolgreich installiert",
-          "botUninstalled": "Feishu-Bot deinstalliert",
-          "connected": "Feishu hat erfolgreich eine Verbindung hergestellt",
-          "disconnected": "Von Feishu getrennt"
+          "botInstalled": "Der {{provider}}-Bot wurde erfolgreich installiert",
+          "botUninstalled": "{{provider}}-Bot deinstalliert",
+          "connected": "{{provider}} hat erfolgreich eine Verbindung hergestellt",
+          "disconnected": "Von {{provider}} getrennt"
         },
         "tokens": {
           "descriptionAfter": ", wählen Sie die soeben erstellte App aus und rufen Sie deren Konfigurationsseite auf. Öffnen Sie Ereigniskonfiguration → Verschlüsselungsstrategie und kopieren Sie dann den Verschlüsselungsschlüssel und das Verifizierungstoken.",
@@ -3795,138 +3583,14 @@
         },
         "uninstallDescription": "Dadurch wird {{bot}} aus dem Arbeitsbereich deinstalliert und jedes {{brandName}}-Konto, das es verwendet, wird getrennt. Diese Aktion kann nicht rückgängig gemacht werden.",
         "uninstallTargetFallback": "dieser Bot",
-        "uninstallTitle": "Feishu-Bot deinstallieren?"
+        "uninstallTitle": "{{provider}}-Bot deinstallieren?"
       },
       "lark": {
-        "addBot": "Bot hinzufügen",
-        "addDialogDescription": "Erstellen Sie eine Unternehmensanwendung vom Typ Agent und führen Sie dann diese Schritte in der Lark-Entwicklerkonsole aus.",
-        "addDialogTitle": "Fügen Sie einen Lark-Bot hinzu",
-        "backToIntegrations": "Zurück zu Integrationen",
-        "botFallback": "Lark-Bot",
-        "botIconAlt": "{{bot}} Bot-Symbol",
-        "bots": "Lark-Bots",
-        "callbackStatusVerified": "Rückruf bestätigt",
-        "callbackStatusWaiting": "Warte auf Rückruf",
-        "configured": "Konfiguriert",
-        "copied": "{{label}} kopiert",
-        "copy": "Kopieren",
-        "create": {
-          "descriptionAfter": ", erstellen Sie eine Unternehmensanwendung und wählen Sie den Typ Agent. Wählen Sie den gewünschten Namen und das Symbol; die Agent-Vorlage enthält die Bot-Funktion.",
-          "descriptionBefore": "Im ",
-          "downloadIcon": "Laden Sie optional das {{brandName}}-Symbol herunter",
-          "iconAlt": "Optionales {{brandName}}-App-Symbol",
-          "iconHint": ", oder verwenden Sie ein beliebiges Symbol Ihrer Wahl.",
-          "iconTitle": "Optionales {{brandName}}-App-Symbol",
-          "imageAlt": "Lark-App-Erstellungsformular mit hervorgehobenem App-Namen, Symbol und Schaltfläche „Erstellen“.",
-          "title": "Eine Agent-App erstellen"
-        },
-        "credentials": {
-          "appId": "App-ID",
-          "appSecret": "App-Secret",
-          "description": "Kopieren Sie die App-ID und das App-Secret aus den Anmeldeinformationen und Basisinformationen.",
-          "imageAlt": "Ergebnis der Feishu-App-Erstellung mit der Position von App-ID und App-Secret",
-          "title": "Fügen Sie die App-Anmeldeinformationen hinzu"
-        },
-        "developerConsole": "Lark-Entwicklerkonsole",
-        "dialogAdminRequired": "Ein Organisationsadministrator muss die App konfigurieren. Sie können Ihr eigenes Konto über die Lark-Bot-Liste verbinden, nachdem die Einrichtung abgeschlossen ist.",
-        "documentTitle": "Lark",
-        "emptyMember": "Bitten Sie einen Organisationsadministrator, einen Lark-Bot hinzuzufügen.",
-        "emptyTitle": "Noch keine Lark-Bots",
-        "events": {
-          "callbackLabel": "Rückruf-URL",
-          "continue": "Fahren Sie fort, nachdem Lark die Rückruf-URL überprüft und das Nachrichtenereignis abonniert hat.",
-          "description": "Öffnen Sie die Ereigniskonfiguration. Wählen Sie im Abonnementmodus „Benachrichtigungen an den Server des Entwicklers senden“ aus. Öffnen Sie dann die Rückrufkonfiguration und fügen Sie die Rückruf-URL ein. Nachdem Lark es überprüft hat, fügen Sie das Ereignis „Nachricht v1 empfangen“ hinzu.",
-          "requestAlt": "Bildschirm „Feishu-Ereigniskonfiguration“ mit hervorgehobenem Feld „Anfrage-URL“.",
-          "requestLabel": "Fügen Sie die URL der Rückrufanforderung hinzu",
-          "subscriptionAlt": "Bildschirm „Feishu-Ereigniskonfiguration“ mit hervorgehobenem Bearbeitungssteuerelement für den Abonnementmodus",
-          "subscriptionLabel": "Wählen Sie den Ereignisabonnementmodus",
-          "title": "Konfigurieren Sie die Ereigniszustellung"
-        },
-        "faq": {
-          "approvalAnswer": "Wenn die Verfügbarkeit auf „Alle Mitglieder“ eingestellt ist, muss ein Lark-Administrator die Veröffentlichung genehmigen. Lark sendet die Genehmigungsanfrage in einer Direktnachricht an einen Administrator und die App bleibt ausstehend, bis ein Administrator die Überprüfung abschließt.",
-          "approvalQuestion": "Warum wartet die Veröffentlichung der App auf die Genehmigung?",
-          "botFeatureAnswer": "Öffnen Sie Features → Add Features in der Lark-Entwicklerkonsole. Fügen Sie unter By Feature die Bot-Funktion hinzu, folgen Sie dann dieser Anleitung und veröffentlichen Sie die App. Agent-Apps enthalten die Bot-Funktion standardmäßig.",
-          "botFeatureImageAlt": "Lark-Entwicklerkonsole mit der Bot-Funktion unter Add Features",
-          "botFeatureQuestion": "Was, wenn ich Custom App statt Agent gewählt habe?",
-          "challengeAnswer": "Dies bedeutet normalerweise, dass der im Schritt „Tokens“ gespeicherte Verschlüsselungsschlüssel oder Verifizierungstoken falsch ist. Kehren Sie zum Schritt „Tokens“ zurück, geben Sie beide Werte aus „Ereigniskonfiguration“ → „Verschlüsselungsstrategie“ erneut ein, speichern Sie sie und versuchen Sie es erneut mit der Anforderungs-URL.",
-          "challengeQuestion": "Warum zeigt Lark an, dass der Challenge-Code keine Antwort erhalten hat?",
-          "title": "Häufig gestellte Fragen zur Einrichtung"
-        },
         "guideReference": "Die Screenshots zeigen die Feishu-Konsole als Referenz. Führe diese Schritte in der Lark Developer Console aus.",
-        "loadError": "Die Lark-Einstellungen konnten nicht geladen werden.",
-        "manage": "Verwalten",
-        "manageDialogTitle": "Verwalten Sie den Lark-Bot",
-        "moreOptions": "Weitere Optionen für {{bot}}",
         "official": {
           "name": "Okou",
           "popupBlocked": "Erlaube Pop-ups, um dein Lark-Konto zu verbinden."
-        },
-        "pageDescription": "Verwalten Sie das Bot-Routing für diesen Arbeitsbereich",
-        "permissions": {
-          "description": "Öffnen Sie in der Lark-Entwicklerkonsole Permissions & Scopes, wählen Sie Batch Import/Export > Import und fügen Sie das folgende JSON ein. Es enthält App-Identitätsberechtigungen für den Bot und Benutzeridentitätsberechtigungen für Ihr verbundenes Konto.",
-          "hint": "Behalten Sie alle importierten Berechtigungen für beide Identitäten bei und erstellen und veröffentlichen Sie anschließend eine neue App-Version. Möglicherweise ist die Genehmigung eines Lark-Administrators erforderlich.",
-          "label": "JSON für App- und Benutzerberechtigungen",
-          "menuAlt": "Feishu-Seite „Berechtigungen & Bereiche“ mit hervorgehobenem Menü „Stapelimport/-export von Bereichen“",
-          "menuLabel": "Stapelimport/-export von Bereichen öffnen",
-          "reviewAlt": "Feishu-Dialog „Stapelimport/-export von Bereichen“ mit importiertem JSON und hervorgehobener Prüfschaltfläche",
-          "reviewLabel": "JSON einfügen und neue Bereiche prüfen",
-          "title": "App- und Benutzerberechtigungen importieren"
-        },
-        "publish": {
-          "allMembersAlt": "Feishu-Verfügbarkeitseinstellungen mit ausgewählter Option „Alle Mitglieder“.",
-          "allMembersLabel": "Stellen Sie die App allen Mitgliedern zur Verfügung",
-          "createVersionAlt": "Feishu-Versionsverwaltungsseite mit hervorgehobener Schaltfläche „Version erstellen“.",
-          "createVersionLabel": "Erstellen Sie eine App-Version",
-          "description": "Erstellen und veröffentlichen Sie eine App-Version, bearbeiten Sie dann deren Verfügbarkeitseinstellungen und wählen Sie „Alle Mitglieder“ aus. Die App kann von anderen Mitgliedern Ihrer Organisation nur verwendet werden, nachdem Sie ihnen Zugriff gewährt haben.",
-          "editAvailabilityAlt": "Feishu-Versionsdetailseite mit hervorgehobener Aktion zum Bearbeiten der Verfügbarkeitseinstellungen",
-          "editAvailabilityLabel": "Bearbeiten Sie die Verfügbarkeitseinstellungen",
-          "title": "Veröffentlichen Sie die App"
-        },
-        "redirect": {
-          "descriptionAfter": ", öffnen Sie Entwicklungskonfiguration → Sicherheitseinstellungen. Fügen Sie die URL unten unter „Umleitungs-URLs“ hinzu, damit Mitglieder des Arbeitsbereichs ihr Lark-Konto mit {{brandName}} verbinden können.",
-          "descriptionBefore": "Im ",
-          "imageAlt": "Seite mit den Feishu-Sicherheitseinstellungen, die zeigt, wo eine OAuth-Umleitungs-URL hinzugefügt werden kann",
-          "label": "OAuth-Umleitungs-URL",
-          "title": "Konfigurieren Sie die OAuth-Umleitungs-URL"
-        },
-        "reviewGuide": "Review-Leitfaden",
-        "reviewGuideDescription": "Sehen Sie sich die abgeschlossenen Einrichtungsschritte für diesen Lark-Bot an.",
-        "reviewGuideTitle": "Lark-Review-Leitfaden",
-        "setupIncomplete": "Einrichtung unvollständig",
-        "steps": {
-          "back": "Zurück",
-          "checking": "Überprüfung…",
-          "close": "Schließen",
-          "create": "Erstellen",
-          "credentials": "Anmeldeinformationen",
-          "done": "Erledigt",
-          "events": "Veranstaltungen",
-          "next": "Nächste",
-          "permissions": "Bereiche",
-          "publish": "Veröffentlichen",
-          "redirect": "Umleiten",
-          "tokens": "Tokens",
-          "verify": "Überprüfen und fortfahren",
-          "verifying": "Überprüfen…",
-          "waiting": "Warte auf Rückruf"
-        },
-        "toasts": {
-          "botInstalled": "Der Lark-Bot wurde erfolgreich installiert",
-          "botUninstalled": "Lark-Bot deinstalliert",
-          "connected": "Lark hat erfolgreich eine Verbindung hergestellt",
-          "disconnected": "Von Lark getrennt"
-        },
-        "tokens": {
-          "descriptionAfter": ", wählen Sie die soeben erstellte App aus und rufen Sie deren Konfigurationsseite auf. Öffnen Sie Ereigniskonfiguration → Verschlüsselungsstrategie und kopieren Sie dann den Verschlüsselungsschlüssel und das Verifizierungstoken.",
-          "descriptionBefore": "Öffnen Sie die ",
-          "encryptKey": "Schlüssel verschlüsseln",
-          "imageAlt": "Bildschirm „Feishu-Verschlüsselungsstrategie“ mit dem Verschlüsselungsschlüssel und dem Verifizierungstoken",
-          "title": "Fügen Sie die Ereignisüberprüfungstoken hinzu",
-          "verificationToken": "Verifizierungstoken"
-        },
-        "uninstallDescription": "Dadurch wird {{bot}} aus dem Arbeitsbereich deinstalliert und jedes {{brandName}}-Konto, das es verwendet, wird getrennt. Diese Aktion kann nicht rückgängig gemacht werden.",
-        "uninstallTargetFallback": "dieser Bot",
-        "uninstallTitle": "Lark-Bot deinstallieren?"
+        }
       },
       "telegram": {
         "loadError": "Telegram-Einstellungen konnten nicht geladen werden.",
@@ -3985,10 +3649,7 @@
     "allowedTitle": "Shell-Zugriff erlaubt",
     "approved": "Erlaubt",
     "blocked": {
-      "chatBusy": "Warte vor der Genehmigung, bis der aktuelle Run in diesem Chat beendet ist.",
-      "computerChanged": "Wähle vor der Genehmigung erneut {{computer}} aus.",
-      "runActive": "Warte vor der Genehmigung, bis der anfragende Run beendet ist.",
-      "runUnavailable": "Der anfragende Run ist nicht verfügbar. Bitte in diesem Chat um eine neue Anfrage."
+      "computerChanged": "Wähle vor der Genehmigung erneut {{computer}} aus."
     },
     "checkFailed": "Der Zugriff konnte nicht geprüft werden. Versuche es später erneut.",
     "denied": "Anfrage abgelehnt",
@@ -4124,6 +3785,36 @@
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Die Anfrage ist fehlgeschlagen"
     }
+  },
+  "hostAuthorization": {
+    "allow": "In diesem Chat erlauben",
+    "blocked": {
+      "chat_busy": "Warte vor der Genehmigung, bis der aktuelle Run in diesem Chat beendet ist.",
+      "host_changed": "Die Host-Konfiguration hat sich geändert. Fordere eine neue Anfrage an.",
+      "permissions_required": "Genehmige zuerst die zugehörigen Connector-Berechtigungen.",
+      "run_active": "Warte vor der Genehmigung, bis der anfragende Run beendet ist.",
+      "run_unavailable": "Der anfragende Run ist nicht verfügbar. Bitte in diesem Chat um eine neue Anfrage.",
+      "ssh_access_required": "Genehmigen Sie zuerst die erforderlichen SSH-Hosts."
+    },
+    "continue": "Aufgabe fortsetzen",
+    "dependencies": "Erforderliche SSH-Hosts (separat genehmigen)",
+    "details": "Zugriffsdetails",
+    "effect": {
+      "ssh": "Erlaubt Befehle und Dateiübertragungen als dieser entfernte Benutzer, bis der Zugriff deaktiviert wird.",
+      "vnc": "Erlaubt das Anzeigen und Steuern dieses Desktops, bis der Zugriff deaktiviert wird. SSH-Hosts müssen separat genehmigt werden."
+    },
+    "failed": "Die Aktion konnte nicht abgeschlossen werden. Versuche es erneut, um den Zugriff zu prüfen und fortzufahren.",
+    "retry": "Erneut versuchen",
+    "scope": "Dieser Host · Nur dieser Chat",
+    "status": {
+      "approved": "{{protocol}}-Zugriff erlaubt",
+      "denied": "{{protocol}}-Zugriff abgelehnt",
+      "expired": "{{protocol}}-Anfrage abgelaufen",
+      "pending": "{{protocol}}-Zugriff",
+      "revoked": "{{protocol}}-Zugriff widerrufen",
+      "stale": "{{protocol}}-Anfrage geändert"
+    },
+    "unavailable": "Diese Anfrage ist nicht verfügbar. Fordere eine neue Anfrage an."
   },
   "ideation": {
     "all": "Alle",
@@ -6222,16 +5913,6 @@
           "title": "Standardmodell"
         },
         "description": "Lege Standardeinstellungen für neue Chats und die Art des Nachrichtenversands fest.",
-        "presentationFormat": {
-          "html": "Web-Folien",
-          "htmlDescription": "Web-Folien verwenden, sofern du kein anderes Format anforderst.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "PowerPoint verwenden, sofern du kein anderes Format anforderst.",
-          "saveFailed": "Das Standardformat konnte nicht gespeichert werden. Versuche es erneut.",
-          "title": "Standardformat für Präsentationen",
-          "unavailable": "Deine Einstellung für das Präsentationsformat ist nicht verfügbar.",
-          "unsetDescription": "Wähle ein Standardformat für deine Präsentationen in diesem Arbeitsbereich."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {
@@ -6706,33 +6387,6 @@
     "unavailable": "SSH-Zugriff ist für dieses Konto nicht verfügbar.",
     "username": "SSH-Benutzername"
   },
-  "sshAuthorization": {
-    "allow": "In diesem Chat erlauben",
-    "blocked": {
-      "chat_busy": "Warte vor der Genehmigung, bis der aktuelle Run in diesem Chat beendet ist.",
-      "host_changed": "Die Host-Konfiguration hat sich geändert. Fordere eine neue Anfrage an.",
-      "permissions_required": "Genehmige zuerst die zugehörigen Connector-Berechtigungen.",
-      "run_active": "Warte vor der Genehmigung, bis der anfragende Run beendet ist.",
-      "run_unavailable": "Der anfragende Run ist nicht verfügbar. Bitte in diesem Chat um eine neue Anfrage.",
-      "ssh_access_required": "Genehmigen Sie zuerst die erforderlichen SSH-Hosts."
-    },
-    "continue": "Aufgabe fortsetzen",
-    "details": "Zugriffsdetails",
-    "effect": "Erlaubt Befehle und Dateiübertragungen als dieser entfernte Benutzer, bis der Zugriff deaktiviert wird.",
-    "failed": "Die Aktion konnte nicht abgeschlossen werden. Versuche es erneut, um den Zugriff zu prüfen und fortzufahren.",
-    "retry": "Erneut versuchen",
-    "scope": "Dieser Host · Nur dieser Chat",
-    "status": {
-      "approved": "SSH-Zugriff erlaubt",
-      "denied": "SSH-Zugriff abgelehnt",
-      "expired": "SSH-Anfrage abgelaufen",
-      "pending": "SSH-Zugriff",
-      "revoked": "SSH-Zugriff widerrufen",
-      "stale": "SSH-Anfrage geändert"
-    },
-    "title": "SSH-Zugriff",
-    "unavailable": "Diese Anfrage ist nicht verfügbar. Fordere eine neue Anfrage an."
-  },
   "status": {
     "unread": "Ungelesen"
   },
@@ -7017,34 +6671,6 @@
       "via": "SSH-Host:"
     },
     "unavailable": "VNC ist in diesem Workspace nicht verfügbar."
-  },
-  "vncAuthorization": {
-    "allow": "In diesem Chat erlauben",
-    "blocked": {
-      "chat_busy": "Warte vor der Genehmigung, bis der aktuelle Run in diesem Chat beendet ist.",
-      "host_changed": "Die Host-Konfiguration hat sich geändert. Fordere eine neue Anfrage an.",
-      "permissions_required": "Genehmige zuerst die zugehörigen Connector-Berechtigungen.",
-      "run_active": "Warte vor der Genehmigung, bis der anfragende Run beendet ist.",
-      "run_unavailable": "Der anfragende Run ist nicht verfügbar. Bitte in diesem Chat um eine neue Anfrage.",
-      "ssh_access_required": "Genehmigen Sie zuerst die erforderlichen SSH-Hosts."
-    },
-    "continue": "Aufgabe fortsetzen",
-    "dependencies": "Erforderliche SSH-Hosts (separat genehmigen)",
-    "details": "Zugriffsdetails",
-    "effect": "Erlaubt das Anzeigen und Steuern dieses Desktops, bis der Zugriff deaktiviert wird. SSH-Hosts müssen separat genehmigt werden.",
-    "failed": "Die Aktion konnte nicht abgeschlossen werden. Versuche es erneut, um den Zugriff zu prüfen und fortzufahren.",
-    "retry": "Erneut versuchen",
-    "scope": "Dieser Host · Nur dieser Chat",
-    "status": {
-      "approved": "VNC-Zugriff erlaubt",
-      "denied": "VNC-Zugriff abgelehnt",
-      "expired": "VNC-Anfrage abgelaufen",
-      "pending": "VNC-Zugriff",
-      "revoked": "VNC-Zugriff widerrufen",
-      "stale": "VNC-Anfrage geändert"
-    },
-    "title": "VNC-Zugriff",
-    "unavailable": "Diese Anfrage ist nicht verfügbar. Fordere eine neue Anfrage an."
   },
   "workflows": {
     "automations": {

@@ -1508,10 +1508,8 @@ matches a canvas whose gradient is sized to the whole pane.
 ### Chat message bubbles
 
 A Markdown frame inside a bubble asks for the bubble's block treatment by name:
-pass `chatBubble` to `MarkdownEventBody`. Do not respell the treatment at a call
-site, and do not drop an `!` from the class string below — every one of them is
-load-bearing, for the cascade reasons this section records. The bubbles
-themselves are ordinary utilities.
+pass `chatBubble` to `MarkdownEventBody` to reuse the treatment and its spacing
+resets. The bubbles themselves are ordinary utilities.
 
 The user bubble writes `bg-gray-200 text-foreground`; the assistant bubble
 writes `bg-transparent border-none border-current`. The color utility is there
@@ -1533,20 +1531,12 @@ onto the frame it already owns:
 [&_hr:not(:where([data-markdown-ui]_*))]:hidden
 ```
 
-Every margin there is important, and the four resets exist only because of it.
-The competitor for the paragraphs is the App's own unlayered `.wmde-markdown p`
-rule, which a utility in `@layer utilities` cannot outrank without one; a
-layered important declaration does. The card slot carries a `my-1.5` utility of
-its own, which the important declaration outranks from inside the same layer, so
-both halves land on the bubble's 8px. The vendored
-`.wmde-markdown > *:first-child` / `> *:last-child` resets carry `!important`
-and therefore beat every unlayered rule whatever the source order is, so
-restating them at the same tier is what keeps the frame's own edge paragraphs
-flush.
-
-The vendored `blockquote > :first-child` / `:last-child` pair is a different
-case, and source order decides it: the scoped vendor import precedes the App
-adapter in `index.css`, so the App block wins every tie.
+The important paragraph margin overrides the App's unlayered
+`.wmde-markdown p` rule and the card slot's `my-1.5` utility. The vendored
+direct-child resets are also important. Inside the vendor scope they win
+because important declarations reverse the layer order. For embedded cards
+outside that scope, the bubble's own direct-child utilities flush the frame
+edges.
 
 A blockquote here declares `padding: 0 1em` and a left border only, so a first
 or last child's block margin has no block padding or border to stop it and
@@ -1556,12 +1546,10 @@ bubble's top and bottom rather than as spacing inside the quote.
 it is both visible and contained, and `[&_blockquote>*:first-child]:mt-0!` with
 its `mb-0!` sibling keeps the inner margins from adding a second, escaping copy.
 
-The padding needs its important for a sharper reason than the margins do:
-`.wmde-markdown blockquote` declares `padding: 0 1em` unlayered, and an
-unlayered normal declaration outranks a layered one whatever its specificity, so
-a non-important `[&_blockquote]:py-2` compiles and matches but changes nothing.
-`[&_hr]:hidden` needs no important, because nothing unlayered declares `display`
-on a Markdown rule.
+The vendor's normal defaults are in `markdown-vendor`, below `utilities`.
+This lets renderers such as `MarkdownTable` set layout and presentation with
+ordinary utilities. The App's remaining unlayered Markdown rules still take
+precedence over normal utilities.
 
 The card slot is addressed through `data-slot="markdown-card"`. The paragraph,
 quote and rule variants exclude descendants of `data-markdown-ui` so they
@@ -1896,7 +1884,7 @@ Clerk controls for visual parity with an application-owned form.
 Clerk's styles sit between base styles and application components/utilities:
 
 ```css
-@layer theme, base, clerk, components, utilities;
+@layer theme, base, clerk, components, markdown-vendor, utilities;
 ```
 
 This layer order lets Tailwind classes supplied through public Clerk slots win

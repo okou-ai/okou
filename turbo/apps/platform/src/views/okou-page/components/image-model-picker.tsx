@@ -3,7 +3,6 @@ import {
   IMAGE_MODEL_PRICE_TIER,
   isImageModelRestrictedForPlan,
 } from "@okouai/api-contracts/contracts/image-model-price-tiers";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
@@ -25,10 +24,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui/components/ui/select";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { featureSwitches$ } from "../../../signals/external/feature-switch.ts";
 import { billingStatusAsync$ } from "../../../signals/okou-page/billing.ts";
 import type { ImageModelUpgradeDialogSignals } from "../../../signals/okou-page/image-model-picker.ts";
 import {
@@ -110,9 +108,6 @@ export function ImageModelPicker({
   const bindTrigger = useSet(upgrade.bindTrigger$);
   const setShowUpgrade = useSet(upgrade.open$);
   const billing = useLoadable(billingStatusAsync$);
-  const paywallEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ImageModelPaywall] ===
-    true;
   const admin = useLoadable(isOrgAdmin$);
   const openBillingPlans = useSet(openSettingsBillingPlans$);
   const openBillingPlansDialog = useSet(openSettingsBillingPlansDialog$);
@@ -120,15 +115,13 @@ export function ImageModelPicker({
   const planKey =
     billing.state === "hasData" ? (billing.data.planKey ?? null) : null;
   const isRestricted = (model: ImageModel) => {
-    return paywallEnabled && isImageModelRestrictedForPlan(model, planKey);
+    return isImageModelRestrictedForPlan(model, planKey);
   };
   const current =
     preferred && isRestricted(preferred) ? DEFAULT_IMAGE_MODEL : preferred;
   const options = imageModelOptions(current);
   const unavailable =
-    disabled ||
-    current === null ||
-    (paywallEnabled && billing.state !== "hasData");
+    disabled || current === null || billing.state !== "hasData";
   const handleChange = (
     value: string | null,
     details: SelectPrimitive.Root.ChangeEventDetails,

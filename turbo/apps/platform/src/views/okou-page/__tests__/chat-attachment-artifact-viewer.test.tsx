@@ -1,4 +1,5 @@
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   findNamedMenuItem,
   ATTACHMENT_THREAD_ID,
@@ -11,7 +12,7 @@ import { createHash } from "node:crypto";
 import { test, expect } from "vitest";
 import { screen, within, waitFor, fireEvent } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { unzipSync, strFromU8 } from "fflate";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
@@ -85,25 +86,141 @@ test("chat-attachment-artifact-viewer-001 reopening the private text uses the or
   const again = await screen.findByTestId("artifact-sidebar");
   await within(again).findByText("Original field notes");
 });
-test("chat-attachment-artifact-viewer-027 a ZIP attachment opens its file list and previews a selected entry", async () => {
-  const bundle = attachment("field-notes.zip", "application/zip");
-  const archive = zipSync({
-    "logs/notes.txt": strToU8("The field notes are ready."),
-  }).slice();
-  serveUploaded(context, [bundle]);
-  context.mocks.http.get(bundle.url.split("?")[0], () => {
-    return new HttpResponse(archive.buffer, {
-      headers: { "Content-Type": bundle.contentType },
-    });
+test("chat-attachment-artifact-viewer-027 when direct download is off, assistant ZIP cards open the generic sidebar", async () => {
+  const bundle = attachment("release-bundle.zip", "application/zip");
+  const browser = context.mocks.browser.blobDownload();
+  serveReference(context, bundle);
+  await conversation(context, {
+    chatEvents: [assistantRow(`![${bundle.filename}](${bundle.path})`)],
+    artifacts: [
+      artifactFile(bundle.filename, {
+        id: bundle.id,
+        url: bundle.path,
+        contentType: bundle.contentType,
+      }),
+    ],
   });
-
-  await conversation(context, { chatEvents: [userRow(fileParts([bundle]))] });
   click(await findAction("button", "Preview " + bundle.filename));
   const panel = await screen.findByTestId("artifact-sidebar");
-  click(await findAction("button", "logs/notes.txt", panel));
   await expect(
-    within(panel).findByText("The field notes are ready."),
+    within(panel).findByText("No inline preview available for this file."),
   ).resolves.toBeInTheDocument();
+  expect(browser.downloads).toStrictEqual([]);
+});
+test("chat-attachment-artifact-viewer-028 when direct download is on, unsupported file and ZIP cards download directly while Office cards open the sidebar", async () => {
+  const bundle = attachment("release-bundle.zip", "application/zip");
+  const deck = attachment("keynote-deck.key", "application/octet-stream");
+  const proposal = attachment(
+    "proposal.docx",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  );
+  const browser = context.mocks.browser.blobDownload();
+  context.mocks.api(
+    artifactReferencesContract.resolve,
+    ({ params, respond }) => {
+      const file = [bundle, deck, proposal].find((candidate) => {
+        return candidate.path === "/artifacts/" + params.reference;
+      });
+      if (!file) {
+        return respond(404, {
+          error: { code: "NOT_FOUND", message: "Missing reference" },
+        });
+      }
+      return respond(200, {
+        artifactId: file.id,
+        url: file.url,
+        downloadUrl: file.url,
+        filename: file.filename,
+        contentType: file.contentType,
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        target: { kind: "file", id: file.id },
+      });
+    },
+  );
+  mockAttachmentChat(context, {
+    chatEvents: [
+      assistantRow(
+        [
+          `![${bundle.filename}](${bundle.path})`,
+          `![${deck.filename}](${deck.path})`,
+          `![${proposal.filename}](${proposal.path})`,
+        ].join("\n\n"),
+      ),
+    ],
+    artifacts: [bundle, deck, proposal].map((file) => {
+      return artifactFile(file.filename, {
+        id: file.id,
+        url: file.path,
+        contentType: file.contentType,
+      });
+    }),
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + ATTACHMENT_THREAD_ID,
+    host: "app.okou.ai",
+    featureSwitches: {
+      [FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles]: true,
+    },
+  });
+
+  click(await findAction("button", "Download " + bundle.filename));
+  await waitFor(() => {
+    return expect(browser.downloads).toContainEqual({
+      url: bundle.url,
+      filename: bundle.filename,
+      blob: null,
+    });
+  });
+  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+
+  click(await findAction("button", "Download " + deck.filename));
+  await waitFor(() => {
+    return expect(browser.downloads).toContainEqual({
+      url: deck.url,
+      filename: deck.filename,
+      blob: null,
+    });
+  });
+  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+
+  click(await findAction("button", "Preview " + proposal.filename));
+  const panel = await screen.findByTestId("artifact-sidebar");
+  await waitFor(() => {
+    return expect(
+      new URL(panel.querySelector("iframe")!.src).searchParams.get("src"),
+    ).toBe(proposal.url);
+  });
+});
+test("chat-attachment-artifact-viewer-029 when direct download is on, inline ZIP links download directly without opening the sidebar", async () => {
+  const bundle = attachment("field-pack.zip", "application/zip");
+  const browser = context.mocks.browser.blobDownload();
+  serveReference(context, bundle);
+  mockAttachmentChat(context, {
+    chatEvents: [assistantRow("[Field pack](" + bundle.path + ")")],
+    artifacts: [
+      artifactFile(bundle.filename, {
+        id: bundle.id,
+        url: bundle.path,
+        contentType: bundle.contentType,
+      }),
+    ],
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + ATTACHMENT_THREAD_ID,
+    host: "app.okou.ai",
+    featureSwitches: {
+      [FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles]: true,
+    },
+  });
+  click(await findAction("link", "Field pack"));
+  await waitFor(() => {
+    return expect(browser.downloads).toStrictEqual([
+      { url: bundle.url, filename: bundle.filename, blob: null },
+    ]);
+  });
+  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
 });
 test("chat-attachment-artifact-viewer-002 reselecting the hosted site and then audio reuses the sidebar", async () => {
   const f = attachment("debrief.mp3", "audio/mpeg");
