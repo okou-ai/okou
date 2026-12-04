@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { cronProcessUserExportsContract } from "@okouai/api-contracts/contracts/cron";
 import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
 import { createStore } from "ccstate";
 import { strFromU8, unzipSync } from "fflate";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
@@ -19,6 +20,13 @@ import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
+
+beforeEach(() => {
+  context.mocks.resend.send.mockResolvedValue({
+    data: { id: `email-${randomUUID()}` },
+    error: null,
+  });
+});
 const bdd = createBddApi(context);
 const workflows = createWorkflowsBddApi(context);
 const chatFiles = createChatFilesBddApi(context);

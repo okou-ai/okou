@@ -3,7 +3,7 @@ import { createStore } from "ccstate";
 import { strFromU8, unzipSync } from "fflate";
 import { http, HttpResponse } from "msw";
 import { object, string } from "zod";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { cronProcessUserExportsContract } from "@okouai/api-contracts/contracts/cron";
 import { discordOauthContract } from "@okouai/api-contracts/contracts/discord-oauth";
 import { integrationsDiscordContract } from "@okouai/api-contracts/contracts/integrations-discord";
@@ -31,6 +31,13 @@ import {
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
+
+beforeEach(() => {
+  context.mocks.resend.send.mockResolvedValue({
+    data: { id: `email-${randomUUID()}` },
+    error: null,
+  });
+});
 const SESSION = Object.freeze({ authorization: "Bearer clerk-session" });
 const API = "https://discord.com/api/v10";
 const INSTALL_SCOPES = Object.freeze([

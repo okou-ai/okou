@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { cronProcessUserExportsContract } from "@okouai/api-contracts/contracts/cron";
 import { userExportContract } from "@okouai/api-contracts/contracts/user-export";
 import { unzipSync } from "fflate";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
@@ -19,6 +20,13 @@ import {
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
+
+beforeEach(() => {
+  context.mocks.resend.send.mockResolvedValue({
+    data: { id: `email-${randomUUID()}` },
+    error: null,
+  });
+});
 const exportsApi = setupApp({ context, routes: userExportRoutes })(
   userExportContract,
 );

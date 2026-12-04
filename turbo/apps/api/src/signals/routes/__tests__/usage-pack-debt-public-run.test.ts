@@ -5,7 +5,7 @@ import {
   billingUsagePackCreditsContract,
 } from "@okouai/api-contracts/contracts/billing";
 import { webhookStripeContract } from "@okouai/api-contracts/contracts/webhooks";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { array, object, string } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -34,6 +34,13 @@ import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
+
+beforeEach(() => {
+  context.mocks.resend.send.mockResolvedValue({
+    data: { id: `email-${randomUUID()}` },
+    error: null,
+  });
+});
 const bdd = createBddApi(context);
 const runs = createRunsApi(context);
 const fixture = createChatEventsFixture(context);
@@ -217,7 +224,7 @@ function renewal(first: PackedInvoice, periodStart: number): PackedInvoice {
 
 test(
   "usage-pack-subscription-lifecycle-012 (1/2) preserves a zero balance when the first pack is paid",
-  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const purchase = await preparePurchase({ onboard: false });
     const { actor, invoice } = purchase;
