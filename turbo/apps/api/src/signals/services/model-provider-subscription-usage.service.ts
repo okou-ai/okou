@@ -40,13 +40,11 @@ import type {
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import {
-  personalSubscriptionAccountAccessCondition,
   personalSubscriptionAccountsCiphertextsByIdFromRows,
   personalSubscriptionAccountsCiphertextsReadPlan,
   type PersonalSubscriptionAccountCiphertexts,
   type StoredSubscriptionUsageCache,
 } from "./model-provider-account.service";
-import { personalSubscriptionAccountIdentity } from "./execution-model-source.service";
 
 const L = logger("model-provider-subscription-usage.service");
 
@@ -213,7 +211,6 @@ interface RefreshProviderArgs {
   readonly userId: string;
   readonly provider: ModelProviderResponse;
   readonly featureSwitchContext: FeatureSwitchContext;
-  readonly expectedAccountIdentity?: string;
   readonly prefetchedCiphertexts?: PersonalSubscriptionAccountCiphertexts | null;
 }
 
@@ -285,17 +282,6 @@ const refreshCodexProvider$ = command(
     if (!accountId || !accessToken) {
       return { provider: args.provider, cacheSnapshot: null };
     }
-    if (
-      args.expectedAccountIdentity &&
-      personalSubscriptionAccountIdentity({
-        type: args.provider.type,
-        externalAccountId: accountId,
-        accountEmail: null,
-        workspaceName: null,
-      }) !== args.expectedAccountIdentity
-    ) {
-      return { provider: args.provider, cacheSnapshot: null };
-    }
 
     const metadata = await fetchCodexUsageMetadata(
       {
@@ -317,37 +303,6 @@ const refreshCodexProvider$ = command(
         metadata.subscriptionCredits,
       ),
     };
-  },
-);
-
-/** An exact-account refresh only reads usage for the account it named. */
-const accountMatchesExpectedIdentity$ = command(
-  async (
-    { get },
-    args: RefreshProviderArgs,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    if (!args.expectedAccountIdentity) {
-      return true;
-    }
-    const [account] = await get(db$)
-      .select()
-      .from(modelProviderAccounts)
-      .where(
-        and(
-          eq(modelProviderAccounts.id, args.provider.id),
-          personalSubscriptionAccountAccessCondition(),
-          eq(modelProviderAccounts.orgId, args.orgId),
-          eq(modelProviderAccounts.userId, args.userId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return (
-      !!account &&
-      personalSubscriptionAccountIdentity(account) ===
-        args.expectedAccountIdentity
-    );
   },
 );
 
@@ -384,9 +339,6 @@ const refreshClaudeCodeProvider$ = command(
     if (!accessToken) {
       return { provider: args.provider, cacheSnapshot: null };
     }
-    if (!(await set(accountMatchesExpectedIdentity$, args, signal))) {
-      return { provider: args.provider, cacheSnapshot: null };
-    }
 
     const metadata = await fetchClaudeCodeSubscriptionMetadata(
       {
@@ -413,9 +365,6 @@ const refreshAntigravityProvider$ = command(
   ): Promise<RefreshedProviderResult> => {
     // Only a concrete personal account owns the stored Google AI grant.
     if (!args.provider.modelProviderId) {
-      return { provider: args.provider, cacheSnapshot: null };
-    }
-    if (!(await set(accountMatchesExpectedIdentity$, args, signal))) {
       return { provider: args.provider, cacheSnapshot: null };
     }
     const grant = await settle(
@@ -487,7 +436,6 @@ function partitionCachedSubscriptionUsage(args: {
     string,
     StoredSubscriptionUsageCache
   >;
-  readonly expectedAccountIdentity?: string;
   readonly forceRefresh?: boolean;
   readonly nowMs: number;
 }): {
@@ -498,9 +446,7 @@ function partitionCachedSubscriptionUsage(args: {
   const providersToRefresh: ModelProviderResponse[] = [];
   for (const provider of args.modelProviders) {
     const cached =
-      !args.forceRefresh &&
-      !args.expectedAccountIdentity &&
-      !provider.needsReconnect
+      !args.forceRefresh && !provider.needsReconnect
         ? args.usageCacheByAccountId?.get(provider.id)
         : undefined;
     const hydrated = cached
@@ -600,7 +546,6 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly result: ModelProviderListResponse;
-      readonly expectedAccountIdentity?: string;
       readonly usageCacheByAccountId?: ReadonlyMap<
         string,
         StoredSubscriptionUsageCache
@@ -617,7 +562,6 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
       partitionCachedSubscriptionUsage({
         modelProviders: args.result.modelProviders,
         usageCacheByAccountId: args.usageCacheByAccountId,
-        expectedAccountIdentity: args.expectedAccountIdentity,
         forceRefresh: args.forceRefresh,
         nowMs: now(),
       });
@@ -675,7 +619,6 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
                   userId: args.userId,
                   provider,
                   featureSwitchContext,
-                  expectedAccountIdentity: args.expectedAccountIdentity,
                   prefetchedCiphertexts,
                 },
                 signal,
@@ -729,7 +672,6 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
       readonly userId: string;
       readonly idempotencyKey: string;
       readonly modelProviderAccountId?: string;
-      readonly expectedAccountIdentity?: string;
     },
     signal: AbortSignal,
   ): Promise<
@@ -775,17 +717,6 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
     const accountId = accessTokenResult.values.get("CHATGPT_ACCOUNT_ID");
     const accessToken = accessTokenResult.values.get("CHATGPT_ACCESS_TOKEN");
     if (!accountId || !accessToken) {
-      return notFound("Resource not found");
-    }
-    if (
-      args.expectedAccountIdentity &&
-      personalSubscriptionAccountIdentity({
-        type: "codex-oauth-token",
-        externalAccountId: accountId,
-        accountEmail: null,
-        workspaceName: null,
-      }) !== args.expectedAccountIdentity
-    ) {
       return notFound("Resource not found");
     }
 

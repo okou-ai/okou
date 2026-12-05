@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
-import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -11,7 +10,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
-import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -19,10 +17,8 @@ import { runModelsRoutes } from "../run-models";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
-  createAuthDeviceApiActions,
   makeCodexAuthJson,
   mockClaudeCodeTokenEndpoint,
-  mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
@@ -182,7 +178,6 @@ describe("personal subscription run identity", () => {
   const chat = createChatFilesBddApi(context);
   const chatCallbacks = createChatCallbacksApi(context);
   const webhooks = createWebhookCallbackApi(context);
-  const authDevice = createAuthDeviceApiActions(context);
   const authDeviceSupport = createAuthDeviceSupportApi(context);
   const firewall = createFirewallApi(context);
 
@@ -244,121 +239,6 @@ describe("personal subscription run identity", () => {
     const tokens = new Map<string, string>();
     registerRunCleanup(actor, tokens);
     return { actor, entitlement, tokens };
-  }
-
-  async function setupFailedCodexAWithActiveB() {
-    const { actor, tokens } = await setupProMember();
-    const codexA = await runsApi.createPersonalModelProvider(actor, {
-      type: "codex-oauth-token",
-      authMethod: "auth_json",
-      secrets: {
-        CODEX_AUTH_JSON: makeCodexAuthJson({
-          accountId: "identity-a",
-          refreshToken: `rt_a_${randomUUID()}`,
-        }),
-      },
-    });
-    const run = await chat.sendAndLaunch(actor, {
-      prompt: "Run on Codex account A",
-      model: "gpt-6-astra",
-    });
-    const execution = await runsApi.executionInput(run.runId);
-    tokens.set(run.runId, execution.sandboxToken);
-    await webhooks.requestAgentComplete(
-      {
-        runId: run.runId,
-        exitCode: 1,
-        error: "Rate limit exceeded",
-        failureReason: "usage_limit",
-      },
-      { authorization: `Bearer ${execution.sandboxToken}` },
-      [200],
-    );
-    await flushWaitUntilForTest();
-
-    mockCodexDeviceAuthProvider({ accountId: "identity-b" });
-    const startedB = await authDevice.requestCodexStart(
-      actor,
-      "personal",
-      [200],
-      { mode: "add" },
-    );
-    if (startedB.status !== 200) {
-      throw new Error("Expected Codex device auth start for B");
-    }
-    const completedB = await authDevice.requestCodexComplete(
-      actor,
-      startedB.body.sessionToken,
-      [200],
-    );
-    if (
-      !("status" in completedB.body) ||
-      completedB.body.status !== "complete"
-    ) {
-      throw new Error("Expected Codex device auth completion for B");
-    }
-    const accountBId = completedB.body.provider.id;
-    await authDeviceSupport.activatePersonalModelProviderAccount(
-      actor,
-      accountBId,
-    );
-
-    const seenAccountIds: string[] = [];
-    const consumeBodies: string[] = [];
-    let consumeCalls = 0;
-    let totalChatGptCalls = 0;
-
-    server.use(
-      http.get("https://chatgpt.com/backend-api/wham/usage", ({ request }) => {
-        totalChatGptCalls += 1;
-        const accountHeader = request.headers.get("chatgpt-account-id");
-        if (accountHeader) {
-          seenAccountIds.push(accountHeader);
-        }
-        return HttpResponse.json({
-          plan_type: "plus",
-          rate_limit_reset_credits: { available_count: 1 },
-        });
-      }),
-      http.get(
-        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-        ({ request }) => {
-          totalChatGptCalls += 1;
-          const accountHeader = request.headers.get("chatgpt-account-id");
-          if (accountHeader) {
-            seenAccountIds.push(accountHeader);
-          }
-          return HttpResponse.json({ credits: [] });
-        },
-      ),
-      http.post(
-        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
-        async ({ request }) => {
-          totalChatGptCalls += 1;
-          consumeCalls += 1;
-          const accountHeader = request.headers.get("chatgpt-account-id");
-          if (accountHeader) {
-            seenAccountIds.push(accountHeader);
-          }
-          consumeBodies.push(await request.text());
-          return HttpResponse.json({
-            code: consumeCalls === 1 ? "reset" : "already_redeemed",
-          });
-        },
-      ),
-    );
-
-    return {
-      actor,
-      accountAId: codexA.providerId,
-      accountBId,
-      runId: run.runId,
-      seenAccountIds,
-      consumeBodies,
-      getTotalChatGptCalls: () => {
-        return totalChatGptCalls;
-      },
-    };
   }
 
   it(
@@ -466,162 +346,6 @@ describe("personal subscription run identity", () => {
 
       const failed = await runsApi.readRun(actor, launched.runId);
       expect(failed.status).toBe("failed");
-    },
-  );
-
-  it(
-    "personal-subscription-run-identity-006 recovers the captured account and preserves reset idempotency",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const setup = await setupFailedCodexAWithActiveB();
-
-      const run = await runsApi.readRun(setup.actor, setup.runId);
-      expect(run).toMatchObject({
-        modelProvider: "codex-oauth-token",
-        selectedModel: "gpt-6-astra",
-      });
-
-      const accountRead =
-        await authDeviceSupport.readPersonalModelProviderAccount(
-          setup.actor,
-          setup.accountAId,
-          setup.runId,
-          [200],
-        );
-      if (accountRead.status !== 200) {
-        throw new Error("Expected failed-run account read to succeed");
-      }
-      expect(accountRead.body.id).toBe(setup.accountAId);
-      expect(accountRead.body.subscriptionResetCredits).toBe(1);
-
-      const idempotencyKey = randomUUID();
-      const firstReset =
-        await authDeviceSupport.resetPersonalModelProviderAccount(
-          setup.actor,
-          setup.accountAId,
-          idempotencyKey,
-          [200],
-          setup.runId,
-        );
-      const secondReset =
-        await authDeviceSupport.resetPersonalModelProviderAccount(
-          setup.actor,
-          setup.accountAId,
-          idempotencyKey,
-          [200],
-          setup.runId,
-        );
-      if (firstReset.status !== 200 || secondReset.status !== 200) {
-        throw new Error("Expected failed-run subscription resets to succeed");
-      }
-      expect(firstReset.body.outcome).toBe("reset");
-      expect(secondReset.body.outcome).toBe("alreadyRedeemed");
-      expect(setup.consumeBodies.length).toBeGreaterThanOrEqual(1);
-      expect(
-        setup.consumeBodies.every((body) => {
-          return body === setup.consumeBodies[0];
-        }),
-      ).toBeTruthy();
-      expect(setup.seenAccountIds).not.toContain("identity-b");
-    },
-  );
-
-  it(
-    "personal-subscription-run-identity-007 denies another member access to the captured account and reset",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const setup = await setupFailedCodexAWithActiveB();
-      const otherMember = bdd.user({
-        orgId: setup.actor.orgId,
-        orgRole: "org:member",
-      });
-
-      const ownerRead =
-        await authDeviceSupport.readPersonalModelProviderAccount(
-          setup.actor,
-          setup.accountAId,
-          setup.runId,
-          [200],
-        );
-      if (ownerRead.status !== 200) {
-        throw new Error("Expected owner recovery account read to succeed");
-      }
-      expect(ownerRead.body.id).toBe(setup.accountAId);
-      expect(ownerRead.body.subscriptionResetCredits).toBe(1);
-
-      const ownerReset =
-        await authDeviceSupport.resetPersonalModelProviderAccount(
-          setup.actor,
-          setup.accountAId,
-          randomUUID(),
-          [200],
-          setup.runId,
-        );
-      if (ownerReset.status !== 200) {
-        throw new Error("Expected owner recovery reset to succeed");
-      }
-      expect(ownerReset.body.outcome).toBe("reset");
-      expect(setup.seenAccountIds).not.toContain("identity-b");
-
-      const otherRead =
-        await authDeviceSupport.readPersonalModelProviderAccount(
-          otherMember,
-          setup.accountAId,
-          setup.runId,
-          [404],
-        );
-      const otherReset =
-        await authDeviceSupport.resetPersonalModelProviderAccount(
-          otherMember,
-          setup.accountAId,
-          randomUUID(),
-          [404],
-          setup.runId,
-        );
-      expect(otherRead.status).toBe(404);
-      expect(otherReset.status).toBe(404);
-    },
-  );
-
-  it(
-    "personal-subscription-run-identity-009 removes recovery after the captured account is deleted",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const setup = await setupFailedCodexAWithActiveB();
-
-      const beforeDelete =
-        await authDeviceSupport.readPersonalModelProviderAccount(
-          setup.actor,
-          setup.accountAId,
-          setup.runId,
-          [200],
-        );
-      expect(beforeDelete.status).toBe(200);
-
-      await authDeviceSupport.deletePersonalModelProviderAccount(
-        setup.actor,
-        setup.accountAId,
-      );
-      const callsAfterDelete = setup.getTotalChatGptCalls();
-
-      const retryRead =
-        await authDeviceSupport.readPersonalModelProviderAccount(
-          setup.actor,
-          setup.accountAId,
-          setup.runId,
-          [404],
-        );
-      const retryReset =
-        await authDeviceSupport.resetPersonalModelProviderAccount(
-          setup.actor,
-          setup.accountAId,
-          randomUUID(),
-          [404],
-          setup.runId,
-        );
-      expect(retryRead.status).toBe(404);
-      expect(retryReset.status).toBe(404);
-      expect(setup.getTotalChatGptCalls()).toBe(callsAfterDelete);
     },
   );
 

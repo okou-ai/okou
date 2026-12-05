@@ -48,29 +48,19 @@ export const resetPersonalCodexAccountSubscriptionUsage$ = command(
     args: {
       readonly id: string;
       readonly idempotencyKey: string;
-      readonly runId?: string;
     },
     signal: AbortSignal,
   ): Promise<ResetPersonalModelProviderSubscriptionUsageResponse> => {
     const createClient = get(apiClient$);
     const client = createClient(personalModelProviderAccountsByIdContract);
-    const result = args.runId
-      ? await accept(
-          client.resetFailedRunSubscriptionUsage({
-            params: { id: args.id, runId: args.runId },
-            body: { idempotencyKey: args.idempotencyKey },
-            fetchOptions: { signal },
-          }),
-          [200],
-        )
-      : await accept(
-          client.resetSubscriptionUsage({
-            params: { id: args.id },
-            body: { idempotencyKey: args.idempotencyKey },
-            fetchOptions: { signal },
-          }),
-          [200],
-        );
+    const result = await accept(
+      client.resetSubscriptionUsage({
+        params: { id: args.id },
+        body: { idempotencyKey: args.idempotencyKey },
+        fetchOptions: { signal },
+      }),
+      [200],
+    );
     signal.throwIfAborted();
     set(reloadThirdPartySubscriptions$);
     return result.body;
