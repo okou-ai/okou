@@ -320,6 +320,7 @@ class ArtifactImageFilesTest {
                         "complete",
                         files.withFile(url, imageVersion("v1", url)) { it.file.readText() },
                     )
+                    assertTrue(testImageContext().cacheDir.resolve("image_reads").delete())
                     files.withFile(url, imageVersion("v1", url), cachedOnly = true) {
                         assertTrue(
                             checkNotNull(testImageContext().imageLoader.diskCache)

@@ -46,12 +46,9 @@ import okio.Path.Companion.toOkioPath
 open class OkouApplication : Application(), SingletonImageLoader.Factory {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val imageHttp by lazy { OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES).build() }
-    // First accessed from the image transfer IO scope, once per application.
-    internal val imageReadDirectory by lazy {
-        cacheDir.resolve("image_reads").apply {
-            deleteRecursively()
-            mkdirs()
-        }
+    // The first image transfer clears working files left by a previous process.
+    private val imageReadDirectory by lazy {
+        cacheDir.resolve("image_reads").apply { deleteRecursively() }
     }
     private val imageLoader by lazy {
         configureImageLoader(
@@ -75,6 +72,12 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
         builder
 
     override fun newImageLoader(context: Context): ImageLoader = imageLoader
+
+    internal fun createImageReadFile(): File {
+        // Android can reclaim the directory between transfers in the same process.
+        imageReadDirectory.mkdirs()
+        return File.createTempFile("read-", ".image", imageReadDirectory)
+    }
 
     open val updates by lazy {
         val directory = File(filesDir, "updates")

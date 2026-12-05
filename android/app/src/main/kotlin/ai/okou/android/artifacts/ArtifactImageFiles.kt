@@ -121,8 +121,7 @@ internal class ArtifactImageFiles(
             return
         }
         // A working file remains available even if disk pressure evicts Coil's editor.
-        val directory = (context().applicationContext as OkouApplication).imageReadDirectory
-        val file = File.createTempFile("read-", ".image", directory)
+        val file = (context().applicationContext as OkouApplication).createImageReadFile()
         try {
             file.outputStream().use { output ->
                 transfers.download(url, MAX_IMAGE_BYTES) { input -> input.copyTo(output) }
