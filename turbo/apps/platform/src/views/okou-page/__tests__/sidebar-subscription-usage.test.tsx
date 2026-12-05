@@ -378,7 +378,7 @@ test("Connected Google AI remains visible before plan and quota data arrive", as
   expect(within(panel).getByText("Usage unavailable")).toBeInTheDocument();
 });
 
-test("Expired Google AI accounts are omitted from sidebar subscription usage", async () => {
+test("Expired Google AI accounts without live usage are omitted from sidebar subscription usage", async () => {
   context.mocks.data.personalModelProviders([
     account("ChatGPT", { weekly: quota(55, 168), fiveHour: null }),
     account("Google AI", null, {
