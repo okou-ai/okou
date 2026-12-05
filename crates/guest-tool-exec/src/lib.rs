@@ -54,19 +54,13 @@ pub fn run() -> ExitCode {
         return run_pre_tool_use_hook();
     }
 
-    if let Err(error) = place_managed_tool() {
+    if let Err(error) = ensure_current_process_is_runtime() {
         eprintln!("guest tool exec: placement failed: {error}");
         return ExitCode::from(125);
     }
 
-    if let Err(error) = set_tool_oom_priority() {
-        eprintln!("guest tool exec: OOM priority setup failed: {error}");
-        return ExitCode::from(125);
-    }
-
-    if let Err(error) = close_extra_fds_before_exec() {
-        eprintln!("guest tool exec: extra descriptor cleanup failed: {error}");
-        return ExitCode::from(125);
+    if let Err(code) = place_and_prepare_runtime_tool() {
+        return code;
     }
 
     let error = exec_shell();
@@ -88,17 +82,8 @@ fn run_bash_shim(arg0: Option<&OsStr>, arguments: Vec<OsString>) -> ExitCode {
     };
     match classify_cgroup_path(Path::new(&cgroup_path)) {
         CgroupRole::Runtime => {
-            if let Err(error) = place_runtime_process() {
-                eprintln!("guest tool exec: placement failed: {error}");
-                return ExitCode::from(125);
-            }
-            if let Err(error) = set_tool_oom_priority() {
-                eprintln!("guest tool exec: OOM priority setup failed: {error}");
-                return ExitCode::from(125);
-            }
-            if let Err(error) = close_extra_fds_before_exec() {
-                eprintln!("guest tool exec: extra descriptor cleanup failed: {error}");
-                return ExitCode::from(125);
+            if let Err(code) = place_and_prepare_runtime_tool() {
+                return code;
             }
         }
         CgroupRole::Tool => {
@@ -118,6 +103,22 @@ fn run_bash_shim(arg0: Option<&OsStr>, arguments: Vec<OsString>) -> ExitCode {
     let error = exec_bash_shim(arg0, arguments, env::var_os("PATH").as_deref());
     eprintln!("guest tool exec: failed to exec shell: {error}");
     ExitCode::from(126)
+}
+
+fn place_and_prepare_runtime_tool() -> Result<(), ExitCode> {
+    if let Err(error) = place_runtime_process() {
+        eprintln!("guest tool exec: placement failed: {error}");
+        return Err(ExitCode::from(125));
+    }
+    if let Err(error) = set_tool_oom_priority() {
+        eprintln!("guest tool exec: OOM priority setup failed: {error}");
+        return Err(ExitCode::from(125));
+    }
+    if let Err(error) = close_extra_fds_before_exec() {
+        eprintln!("guest tool exec: extra descriptor cleanup failed: {error}");
+        return Err(ExitCode::from(125));
+    }
+    Ok(())
 }
 
 fn set_tool_oom_priority() -> io::Result<()> {
@@ -213,7 +214,7 @@ fn write_hook_denial(output: &mut impl Write, reason: &str) -> io::Result<()> {
     output.write_all(b"\n")
 }
 
-fn place_managed_tool() -> io::Result<()> {
+fn ensure_current_process_is_runtime() -> io::Result<()> {
     let cgroup_path = current_unified_cgroup_path()?;
     if !is_canonical_runtime_path(Path::new(&cgroup_path)) {
         return Err(io::Error::new(
@@ -221,7 +222,7 @@ fn place_managed_tool() -> io::Result<()> {
             "tool executor was not launched from the managed runtime cgroup",
         ));
     }
-    place_runtime_process()
+    Ok(())
 }
 
 fn place_runtime_process() -> io::Result<()> {
