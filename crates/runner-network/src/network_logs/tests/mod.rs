@@ -907,7 +907,8 @@ async fn upload_network_logs_completes_incident_sized_file_within_batch_budget()
     let body = "x".repeat(INCIDENT_BODY_BYTES);
     let mut first_record_bytes = 0;
     let source_bytes = {
-        let mut file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        let mut file =
+            std::io::BufWriter::with_capacity(128 * 1024, std::fs::File::create(&path).unwrap());
         let mut line = String::new();
         let mut source_bytes = 0;
         for sequence in 0..INCIDENT_ENTRY_COUNT {
