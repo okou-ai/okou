@@ -381,6 +381,50 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun pausingDuringHttp403RenewalKeepsPlayerPausedAfterFreshUrlArrives() {
+        val players = FakeMediaPlayerRegistry(autoReady = false)
+        app.mediaPlayerFactory = players.factory()
+        val server = app.fixture.server
+        val grant = AtomicInteger(0)
+        val renewalEntered = CountDownLatch(1)
+        val releaseRenewal = CountDownLatch(1)
+        val fixture = installCatalogVideoReferenceFixture {
+            val n = grant.incrementAndGet()
+            if (n == 2) {
+                renewalEntered.countDown()
+                assertTrue(releaseRenewal.await(10, TimeUnit.SECONDS))
+            }
+            server.url("/artifact-bytes/video?X-Amz-Signature=$n").toString()
+        }
+
+        try {
+            openCatalogVideo(fixture)
+            compose.onNodeWithContentDescription("Play").performClick()
+            val player = checkNotNull(compose.runOnIdle { players.current })
+            compose.runOnIdle {
+                player.emitReady(18_000L)
+                player.seekTo(4_000L)
+                player.emitHttpError(403)
+            }
+            compose.waitUntil(10_000) { renewalEntered.count == 0L }
+            compose.runOnIdle { player.pause() }
+            releaseRenewal.countDown()
+
+            val renewedUrl = server.url("/artifact-bytes/video?X-Amz-Signature=2").toString()
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { player.currentUriString == renewedUrl }
+            }
+            compose.runOnIdle {
+                assertEquals(2, grant.get())
+                assertEquals(4_000L, player.currentPosition)
+                assertTrue(!player.playWhenReady)
+            }
+        } finally {
+            releaseRenewal.countDown()
+        }
+    }
+
+    @Test
     fun http403RenewalRevocationShowsAccessDeniedAndReleasesPlayer() {
         val players = FakeMediaPlayerRegistry()
         app.mediaPlayerFactory = players.factory()

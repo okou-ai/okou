@@ -235,6 +235,7 @@ internal fun rememberArtifactMediaPlayer(
                                         )
                                         mediaPlayer.playWhenReady =
                                             shouldResume &&
+                                                mediaPlayer.playWhenReady &&
                                                 isActive &&
                                                 !isPaging &&
                                                 lifecycle.currentState.isAtLeast(

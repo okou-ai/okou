@@ -31,6 +31,7 @@ internal fun mediaHttpClient(): OkHttpClient =
     OkHttpClient.Builder()
         .cookieJar(CookieJar.NO_COOKIES)
         .cache(null)
+        .followSslRedirects(false)
         .callTimeout(0, TimeUnit.MILLISECONDS)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
