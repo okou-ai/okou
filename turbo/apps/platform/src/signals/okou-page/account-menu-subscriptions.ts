@@ -136,13 +136,11 @@ export function accountMenuSubscriptionUsageRows(
     const provider = providers.find((candidate) => {
       return candidate.type === definition.type;
     });
-    if (!provider) {
+    if (!provider || provider.needsReconnect) {
       return [];
     }
     const usage = fallbackSubscriptionUsage(provider);
-    const credits = provider.needsReconnect
-      ? undefined
-      : provider.subscriptionCredits;
+    const credits = provider.subscriptionCredits;
     if (
       provider.type !== "antigravity" &&
       subscriptionUsageWindows(usage).length === 0 &&

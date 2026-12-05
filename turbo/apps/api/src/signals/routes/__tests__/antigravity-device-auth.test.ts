@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -9,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../lib/env";
+import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
@@ -252,6 +254,9 @@ describe("Antigravity Google sign-in", () => {
       }),
       [400],
     );
+    expect(replay.body.error.code).toBe(
+      ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.SESSION_ENDED,
+    );
     expect(replay.body.error.message).toBe("Sign-in is not pending");
     const relisted = await accept(
       setupApp({ context, routes: meModelProvidersListRoutes })(
@@ -288,6 +293,7 @@ describe("Antigravity Google sign-in", () => {
         }),
         [400],
       );
+      expect(rejected.body.error.code).toBe("BAD_REQUEST");
       expect(rejected.body.error.message).toBe(
         "The pasted address belongs to another sign-in",
       );
@@ -305,6 +311,7 @@ describe("Antigravity Google sign-in", () => {
       }),
       [400],
     );
+    expect(denied.body.error.code).toBe("BAD_REQUEST");
     expect(denied.body.error.message).toBe(
       "Google sign-in was not approved: access_denied",
     );
@@ -356,5 +363,36 @@ describe("Antigravity Google sign-in", () => {
     );
     expect(receipts.exchanges).toHaveLength(1);
     expect(listed.body.modelProviders).toStrictEqual([]);
+  });
+
+  it("reports session_ended when completing an expired sign-in session", async () => {
+    configureClient();
+    await optedInStaffMember();
+    const receipts = googleAccount(`member-${randomUUID()}@gmail.com`);
+    const api = deviceAuthClient();
+    const startTime = Date.parse("2026-12-05T10:00:00Z");
+    mockNow(startTime);
+
+    const started = await accept(api.start({ headers, body: {} }), [200]);
+    const state =
+      new URL(started.body.browserUrl).searchParams.get("state") ?? "";
+    mockNow(startTime + started.body.expiresIn * 1000);
+
+    const expired = await accept(
+      api.complete({
+        headers,
+        body: {
+          sessionToken: started.body.sessionToken,
+          authorizationCode: redirectAddress({ state, code: "auth-code-4" }),
+        },
+      }),
+      [400],
+    );
+
+    expect(expired.body.error.code).toBe(
+      ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.SESSION_ENDED,
+    );
+    expect(expired.body.error.message).toBe("Sign-in expired. Start again.");
+    expect(receipts.exchanges).toHaveLength(0);
   });
 });

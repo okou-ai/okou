@@ -28,6 +28,7 @@ export const antigravityDeviceAuthContract: ClientDescriptor<
       401: true,
       403: true,
       404: true,
+      409: true,
       503: true,
     },
   },

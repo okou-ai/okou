@@ -13,6 +13,7 @@ import {
   PhoneUseSetupDialog,
 } from "./phone-use-connector-menu.tsx";
 
+import { formatChatEffort } from "./components/chat-effort-controls.tsx";
 import { ConnectorPermissionsDialog } from "./components/settings/connector-permissions-dialog.tsx";
 import { DocumentTemplatePreviewPage } from "./document-template-preview-page.tsx";
 
@@ -3575,9 +3576,7 @@ function ComposerTemporaryModelNotice({
   const scopedModelLabel = [
     modelName,
     serviceTierChanged ? runSpeedLabel : undefined,
-    effortChanged && effort
-      ? effort.charAt(0).toUpperCase() + effort.slice(1)
-      : undefined,
+    effortChanged && effort ? formatChatEffort(effort) : undefined,
   ]
     .filter(Boolean)
     .join(" · ");
