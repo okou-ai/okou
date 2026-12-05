@@ -113,6 +113,8 @@ function serviceEnvSchema() {
     WORKFLOW_ATTACHMENT_CLEANUP_ENABLED: zEnum(["true", "false"]).default(
       "true",
     ),
+    // Emergency kill switch for deleting old non-HEAD Memory versions.
+    MEMORY_VERSION_RETENTION_ENABLED: zEnum(["true", "false"]).default("true"),
     R2_ACCESS_KEY_ID: string().min(1),
     R2_ACCOUNT_ID: string().min(1),
     R2_SECRET_ACCESS_KEY: string().min(1),

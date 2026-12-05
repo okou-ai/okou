@@ -663,6 +663,7 @@ export const clientContractImportManifest = [
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
       "cronProjectChatEventSearchContract",
+      "cronPruneMemoryVersionsContract",
       "cronPruneStoragePresignedUrlsContract",
       "cronReconcileBillingEntitlementsContract",
       "cronReconcileImageGenerationsContract",

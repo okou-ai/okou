@@ -438,6 +438,8 @@ case "${1:-}" in
       [ "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "1677167716771677167716771677167716771677" ]; then
       [ "${MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_FLOOR_VALID:-1}" = "1" ]
+    elif [ "${3:-}" = "1688168816881688168816881688168816881688" ]; then
+      [ "${MOCK_MEMORY_VERSION_RETIREMENT_FENCE_FLOOR_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "5151515151515151515151515151515151515151" ]; then
       [ "${MOCK_SSH_NEEDS_REBIND_INDEPENDENT_FLOOR_VALID:-1}" = "1" ]
     elif [ "${3:-}" = "5757575757575757575757575757575757575757" ]; then
@@ -564,6 +566,8 @@ case "${1:-}" in
       printf '%s\n' "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_COMMIT-1660166016601660166016601660166016601660}"
     elif [[ "$*" == *1677_drop_claimed_workflow_attachment_run_fk.sql* ]]; then
       printf '%s\n' "${MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_COMMIT-1677167716771677167716771677167716771677}"
+    elif [[ "$*" == *1688_add_memory_version_retiring_at.sql* ]]; then
+      printf '%s\n' "${MOCK_MEMORY_VERSION_RETIREMENT_FENCE_COMMIT-1688168816881688168816881688168816881688}"
     elif [[ "$*" == *1386_drop_official_result_email_storage.sql* ]]; then
       printf '%s\n' '5050505050505050505050505050505050505050'
     elif [[ "$*" == *.github/rollback-floors/project-wire-contracts* ]]; then
@@ -1818,6 +1822,20 @@ grep -Fq '1677167716771677167716771677167716771677' "${tmp_dir}/failure.err" || 
 [ ! -s "${tmp_dir}/claimed-workflow-attachment-floor.output" ] || fail "API that deletes claimed Workflow attachments must not publish rollback outputs"
 if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
   fail "claimed Workflow attachment floor must fail before artifact or host access"
+fi
+
+: >"${tmp_dir}/boundaries.log"
+assert_failure "Cannot resolve the merged Memory version retirement fence on main" \
+  run_resolver "${tmp_dir}/memory-version-retirement-fence-history.output" MOCK_MEMORY_VERSION_RETIREMENT_FENCE_COMMIT=invalid
+[ ! -s "${tmp_dir}/memory-version-retirement-fence-history.output" ] || fail "invalid Memory version retirement fence history must not publish rollback outputs"
+
+: >"${tmp_dir}/boundaries.log"
+assert_failure "Rollback target predates the Memory version retirement fence" \
+  run_resolver "${tmp_dir}/memory-version-retirement-fence-floor.output" MOCK_MEMORY_VERSION_RETIREMENT_FENCE_FLOOR_VALID=0
+grep -Fq '1688168816881688168816881688168816881688' "${tmp_dir}/failure.err" || fail "Memory version retirement fence rejection must identify the canonical main commit"
+[ ! -s "${tmp_dir}/memory-version-retirement-fence-floor.output" ] || fail "API that ignores the Memory version retirement fence must not publish rollback outputs"
+if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
+  fail "Memory version retirement fence floor must fail before artifact or host access"
 fi
 
 : >"${tmp_dir}/boundaries.log"
