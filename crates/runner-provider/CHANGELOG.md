@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.19...runner-provider-v0.25.0) (2026-12-05)
+
+
+### Features
+
+* **antigravity:** surface personal memory under dedicated mount ([#54335](https://github.com/okou-ai/okou/issues/54335)) ([c5af491](https://github.com/okou-ai/okou/commit/c5af4911be7c45410afe064f6d1a85696fb9d6c3))
+
 ## [0.24.19](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.18...runner-provider-v0.24.19) (2026-12-04)
 
 ## [0.24.18](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.17...runner-provider-v0.24.18) (2026-12-04)
