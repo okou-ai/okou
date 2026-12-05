@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;
 
 use super::types::{ProcessStat, process_stat_is_live};
+use crate::directory_entry::DirectoryEntryReader;
 
 mod handle;
 pub use handle::ProcfsProcessHandle;
@@ -366,47 +367,10 @@ pub(super) struct ProcCmdlineScan {
     pub(super) complete: bool,
 }
 
-struct ProcDirEntryReader {
-    #[cfg(test)]
-    after_entry: Option<Box<dyn FnMut() -> std::io::Result<()> + Send>>,
-}
-
-impl ProcDirEntryReader {
-    const fn new() -> Self {
-        Self {
-            #[cfg(test)]
-            after_entry: None,
-        }
-    }
-
-    #[cfg(test)]
-    fn after_entry(after_entry: impl FnMut() -> std::io::Result<()> + Send + 'static) -> Self {
-        Self {
-            after_entry: Some(Box::new(after_entry)),
-        }
-    }
-
-    fn next_entry(
-        &mut self,
-        entries: &mut std::fs::ReadDir,
-    ) -> std::io::Result<Option<std::fs::DirEntry>> {
-        let entry = entries.next().transpose()?;
-
-        #[cfg(test)]
-        if entry.is_some()
-            && let Some(after_entry) = &mut self.after_entry
-        {
-            after_entry()?;
-        }
-
-        Ok(entry)
-    }
-}
-
 pub(super) async fn scan_proc_cmdlines(proc_root: &Path) -> ProcCmdlineScan {
     scan_proc_cmdlines_with_reader(
         proc_root,
-        ProcDirEntryReader::new(),
+        DirectoryEntryReader::new(),
         CancellationToken::new(),
         #[cfg(test)]
         None,
@@ -416,7 +380,7 @@ pub(super) async fn scan_proc_cmdlines(proc_root: &Path) -> ProcCmdlineScan {
 
 async fn scan_proc_cmdlines_with_reader(
     proc_root: &Path,
-    entry_reader: ProcDirEntryReader,
+    entry_reader: DirectoryEntryReader,
     cancel: CancellationToken,
     #[cfg(test)] task_submissions: Option<&std::sync::atomic::AtomicUsize>,
 ) -> ProcCmdlineScan {
@@ -432,7 +396,7 @@ async fn scan_proc_cmdlines_with_reader(
 
 fn scan_proc_cmdlines_blocking(
     proc_root: &Path,
-    mut entry_reader: ProcDirEntryReader,
+    mut entry_reader: DirectoryEntryReader,
     cancel: &CancellationToken,
 ) -> ProcCmdlineScan {
     let mut result = Vec::new();

@@ -5,6 +5,7 @@ use std::time::SystemTime;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
+use crate::directory_entry::DirectoryEntryReader;
 use crate::error::{HostError, HostResult};
 
 fn warn_next_entry_error(label: &str, dir: &Path, error: &std::io::Error) {
@@ -156,53 +157,6 @@ pub struct DirStats {
     pub root_metadata: Option<std::fs::Metadata>,
 }
 
-struct DirStatsEntryReader {
-    #[cfg(test)]
-    after_entry: Option<Box<dyn FnMut() -> std::io::Result<()> + Send>>,
-}
-
-impl DirStatsEntryReader {
-    const fn new() -> Self {
-        Self {
-            #[cfg(test)]
-            after_entry: None,
-        }
-    }
-
-    #[cfg(test)]
-    fn after_entry(after_entry: impl FnMut() -> std::io::Result<()> + Send + 'static) -> Self {
-        Self {
-            after_entry: Some(Box::new(after_entry)),
-        }
-    }
-
-    fn next_entry_warn(
-        &mut self,
-        entries: &mut std::fs::ReadDir,
-        label: &str,
-        dir: &Path,
-    ) -> std::io::Result<Option<std::fs::DirEntry>> {
-        let entry = match entries.next().transpose() {
-            Ok(entry) => entry,
-            Err(error) => {
-                warn_next_entry_error(label, dir, &error);
-                return Err(error);
-            }
-        };
-
-        #[cfg(test)]
-        if entry.is_some()
-            && let Some(after_entry) = &mut self.after_entry
-            && let Err(error) = after_entry()
-        {
-            warn_next_entry_error(label, dir, &error);
-            return Err(error);
-        }
-
-        Ok(entry)
-    }
-}
-
 /// Compute best-effort directory stats while retaining the root metadata
 /// fetched for the walk.
 ///
@@ -213,7 +167,7 @@ impl DirStatsEntryReader {
 pub async fn collect_dir_stats(dir: &Path) -> DirStats {
     collect_dir_stats_with_reader(
         dir,
-        DirStatsEntryReader::new(),
+        DirectoryEntryReader::new(),
         #[cfg(test)]
         None,
     )
@@ -222,7 +176,7 @@ pub async fn collect_dir_stats(dir: &Path) -> DirStats {
 
 async fn collect_dir_stats_with_reader(
     dir: &Path,
-    entry_reader: DirStatsEntryReader,
+    entry_reader: DirectoryEntryReader,
     #[cfg(test)] task_submissions: Option<&std::sync::atomic::AtomicUsize>,
 ) -> DirStats {
     let cancel = CancellationToken::new();
@@ -238,7 +192,7 @@ async fn collect_dir_stats_with_reader(
 
 async fn collect_dir_stats_with_cancel(
     dir: &Path,
-    entry_reader: DirStatsEntryReader,
+    entry_reader: DirectoryEntryReader,
     cancel: CancellationToken,
     #[cfg(test)] task_submissions: Option<&std::sync::atomic::AtomicUsize>,
 ) -> DirStats {
@@ -254,7 +208,7 @@ async fn collect_dir_stats_with_cancel(
 
 fn collect_dir_stats_blocking(
     dir: &Path,
-    mut entry_reader: DirStatsEntryReader,
+    mut entry_reader: DirectoryEntryReader,
     cancel: &CancellationToken,
 ) -> DirStats {
     const BYTES_PER_BLOCK: u64 = 512;
@@ -325,10 +279,11 @@ fn collect_dir_stats_blocking(
                 break 'walk;
             }
 
-            let entry = match entry_reader.next_entry_warn(&mut entries, "dir_stats", &current) {
+            let entry = match entry_reader.next_entry(&mut entries) {
                 Ok(Some(entry)) => entry,
                 Ok(None) => break,
-                Err(_) => {
+                Err(error) => {
+                    warn_next_entry_error("dir_stats", &current, &error);
                     complete = false;
                     break;
                 }
