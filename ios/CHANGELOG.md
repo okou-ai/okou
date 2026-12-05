@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.7](https://github.com/okou-ai/okou/compare/ios-v0.87.6...ios-v0.87.7) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ios:** show remote device connections and allow rename and delete ([#54388](https://github.com/okou-ai/okou/issues/54388)) ([6555bb2](https://github.com/okou-ai/okou/commit/6555bb2241e585ef302663268898707fc6b4e82d))
+
 ## [0.87.6](https://github.com/okou-ai/okou/compare/ios-v0.87.5...ios-v0.87.6) (2026-12-05)
 
 

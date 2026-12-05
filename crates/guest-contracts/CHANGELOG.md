@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.12...guest-contracts-v0.36.0) (2026-12-05)
+
+
+### Features
+
+* **antigravity:** surface personal memory under dedicated mount ([#54335](https://github.com/okou-ai/okou/issues/54335)) ([c5af491](https://github.com/okou-ai/okou/commit/c5af4911be7c45410afe064f6d1a85696fb9d6c3))
+
 ## [0.35.12](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.11...guest-contracts-v0.35.12) (2026-12-04)
 
 

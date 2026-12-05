@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.88.4](https://github.com/okou-ai/okou/compare/android-v0.88.3...android-v0.88.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **android:** align chat composer editing and attachment previews ([#54351](https://github.com/okou-ai/okou/issues/54351)) ([08c2a88](https://github.com/okou-ai/okou/commit/08c2a887e78d945d813dd40a83895b313f1a80f2))
+
 ## [0.88.3](https://github.com/okou-ai/okou/compare/android-v0.88.2...android-v0.88.3) (2026-12-04)
 
 
