@@ -846,11 +846,12 @@ async fn decodes_high_entropy_6k_zrle_within_the_framebuffer_memory_budget() {
 }
 
 async fn decode_high_entropy_zrle(width: usize, height: usize, memory_limit: usize) {
-    fn color(index: usize) -> u32 {
+    const PIXEL_SALT: u32 = 0x9e37_79b9;
+
+    fn color(mut value: u32) -> u32 {
         // Deterministic avalanche mixing produces incompressible fixture pixels
         // without random seeds or reliance on any production pixel conversion.
         // The low three bytes hold red, green, and blue in wire order.
-        let mut value = (index as u32).wrapping_add(0x9e37_79b9);
         value = (value ^ (value >> 16)).wrapping_mul(0x85eb_ca6b);
         value = (value ^ (value >> 13)).wrapping_mul(0xc2b2_ae35);
         value ^ (value >> 16)
@@ -869,10 +870,11 @@ async fn decode_high_entropy_zrle(width: usize, height: usize, memory_limit: usi
             let tile_width = (width - tile_x).min(64);
             let row = &mut row_pixels[..tile_width];
             for y in tile_y..band_end {
-                let row_start = y * width + tile_x;
-                for (x, pixel) in row.iter_mut().enumerate() {
-                    let [red, green, blue, _] = color(row_start + x).to_le_bytes();
+                let mut seed = ((y * width + tile_x) as u32).wrapping_add(PIXEL_SALT);
+                for pixel in row.iter_mut() {
+                    let [red, green, blue, _] = color(seed).to_le_bytes();
                     *pixel = [red, green, blue];
+                    seed = seed.wrapping_add(1);
                 }
                 tiles.extend_from_slice(row.as_flattened());
             }
@@ -918,10 +920,11 @@ async fn decode_high_entropy_zrle(width: usize, height: usize, memory_limit: usi
     // Compare every independent RGBA value with one reusable expected row.
     let mut expected_row = vec![0; width * 4];
     for (y, row) in output.chunks_exact(width * 4).enumerate() {
-        let row_start = y * width;
-        for (x, pixel) in expected_row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let mut seed = ((y * width) as u32).wrapping_add(PIXEL_SALT);
+        for pixel in expected_row.as_chunks_mut::<4>().0.iter_mut() {
             // Replace the unused high byte with opaque alpha.
-            *pixel = (color(row_start + x) | 0xff00_0000).to_le_bytes();
+            *pixel = (color(seed) | 0xff00_0000).to_le_bytes();
+            seed = seed.wrapping_add(1);
         }
         assert!(
             row == expected_row.as_slice(),
