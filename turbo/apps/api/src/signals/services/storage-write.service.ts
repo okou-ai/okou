@@ -30,7 +30,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { env } from "../../lib/env";
-import { badRequestMessage, notFound } from "../../lib/error";
+import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
@@ -403,14 +403,17 @@ const verifyStorageCommit$ = command(
           registered: false,
         };
       }
+      // Prepare may have reported the version as existing before version
+      // retention removed it. A conflict makes the Guest prepare again, which
+      // then issues upload URLs for a fresh copy.
       case "missing-manifest": {
-        return badRequestMessage(
-          "Manifest not uploaded - upload failed or incomplete",
+        return conflict(
+          `Memory version ${args.input.versionId} has no uploaded manifest; prepare again to upload it.`,
         );
       }
       case "missing-archive": {
-        return badRequestMessage(
-          "Archive not uploaded - upload failed or incomplete",
+        return conflict(
+          `Memory version ${args.input.versionId} has no uploaded archive; prepare again to upload it.`,
         );
       }
       case "invalid-archive-size": {
