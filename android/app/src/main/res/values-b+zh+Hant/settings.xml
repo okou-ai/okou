@@ -19,7 +19,6 @@
     <string name="settings_email_check_address">確認帳號電子郵件</string>
     <string name="settings_email_refresh_failed">暫時無法同步，正在顯示已儲存的訂閱狀態。</string>
     <string name="settings_email_refreshing">正在同步郵件訂閱</string>
-    <string name="settings_email_saving">正在更新郵件訂閱…</string>
     <string name="settings_email_save_failed">未能更新郵件訂閱</string>
     <string name="settings_models">模型</string>
     <string name="settings_tools">工具</string>

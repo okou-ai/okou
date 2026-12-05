@@ -19,7 +19,6 @@
     <string name="settings_email_check_address">アカウントのメールアドレスを確認</string>
     <string name="settings_email_refresh_failed">同期できませんでした。最後に保存した購読設定を表示しています。</string>
     <string name="settings_email_refreshing">メール購読設定を同期中</string>
-    <string name="settings_email_saving">メール購読設定を更新中…</string>
     <string name="settings_email_save_failed">メール購読設定を更新できませんでした。</string>
     <string name="settings_models">モデル</string>
     <string name="settings_tools">ツール</string>

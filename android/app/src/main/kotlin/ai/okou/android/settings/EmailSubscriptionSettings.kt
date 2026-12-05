@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.generated.EmailSubscription
@@ -13,12 +14,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal val EmailSubscription.canReceive: Boolean
     get() = deliveryStatus == EmailSubscriptionDeliveryStatus.AVAILABLE && !email.isNullOrBlank()
@@ -26,13 +28,13 @@ internal val EmailSubscription.canReceive: Boolean
 internal data class EmailSubscriptionState(
     val read: SettingsRead<EmailSubscription> = SettingsRead(),
     val desired: Boolean? = null,
-    val updateFailed: Boolean = false,
+    val saveFailure: FeedbackReceipt<SettingsNotice>? = null,
 ) {
     val checked: Boolean?
         get() = read.value?.let { desired ?: it.subscribed }
 
     val canChange: Boolean
-        get() = read.value?.canReceive == true && desired == null
+        get() = read.value?.canReceive == true
 }
 
 /** The preference belongs to the account. Requests use the active authorized workspace. */
@@ -46,6 +48,18 @@ internal class EmailSubscriptionSettings(
     private val nowMillis: () -> Long,
     private val notice: (SettingsNotice) -> Unit,
 ) {
+    private sealed interface WriteResult {
+        data class Confirmed(val subscribed: Boolean) : WriteResult
+
+        data object Superseded : WriteResult
+
+        data object AccessDenied : WriteResult
+
+        data object Rejected : WriteResult
+
+        data object Unresolved : WriteResult
+    }
+
     private val mutable = MutableStateFlow(EmailSubscriptionState())
     val state = mutable.asStateFlow()
 
@@ -61,7 +75,7 @@ internal class EmailSubscriptionSettings(
         if (!open) {
             val current = mutable.value
             mutable.value =
-                current.copy(updateFailed = false, read = current.read.copy(refreshFailure = null))
+                current.copy(saveFailure = null, read = current.read.copy(refreshFailure = null))
         }
     }
 
@@ -69,6 +83,11 @@ internal class EmailSubscriptionSettings(
         val current = mutable.value
         if (current.read.refreshFailure === failure)
             mutable.value = current.copy(read = current.read.copy(refreshFailure = null))
+    }
+
+    fun dismissSaveFailure(receipt: FeedbackReceipt<SettingsNotice>) {
+        val current = mutable.value
+        if (current.saveFailure === receipt) mutable.value = current.copy(saveFailure = null)
     }
 
     fun visible(active: Boolean) {
@@ -82,7 +101,7 @@ internal class EmailSubscriptionSettings(
     fun subscribe(subscribed: Boolean) {
         val current = mutable.value
         if (!authorized() || !current.canChange || current.checked == subscribed) return
-        mutable.value = current.copy(desired = subscribed, updateFailed = false)
+        mutable.value = current.copy(desired = subscribed, saveFailure = null)
         if (reading && work?.isActive == true) {
             readRequested = visible
             work?.cancel()
@@ -143,7 +162,7 @@ internal class EmailSubscriptionSettings(
                     ),
             )
         try {
-            publish(readWithBoundedRetry(authorized, ::fetchOnce), nowMillis())
+            publishRead(readWithBoundedRetry(authorized, ::fetchOnce), nowMillis())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -181,25 +200,72 @@ internal class EmailSubscriptionSettings(
     }
 
     private suspend fun save() {
-        val current = mutable.value
-        val attempted = checkNotNull(current.desired)
-        val confirmed = checkNotNull(current.read.value)
-        if (attempted == confirmed.subscribed || !confirmed.canReceive) {
-            mutable.value = current.copy(desired = null)
-            return
+        var hasUnresolvedWrite = false
+        while (true) {
+            requireOwner()
+            val current = mutable.value
+            val attempted = current.desired ?: return
+            val confirmed = current.read.value
+            if (confirmed == null || !confirmed.canReceive) {
+                mutable.value = current.copy(desired = null)
+                return
+            }
+            if (!hasUnresolvedWrite && attempted == confirmed.subscribed) {
+                mutable.value = current.copy(desired = null)
+                return
+            }
+            when (val outcome = send(attempted)) {
+                is WriteResult.Confirmed -> {
+                    hasUnresolvedWrite = false
+                    val latest = mutable.value
+                    val latestConfirmed = latest.read.value ?: return
+                    val updated = latestConfirmed.copy(subscribed = outcome.subscribed)
+                    val keepDesired =
+                        latest.desired?.takeIf { it != attempted && it != updated.subscribed }
+                    val mismatched = latest.desired == attempted && outcome.subscribed != attempted
+                    val nextState =
+                        latest.copy(
+                            read = latest.read.copy(value = updated),
+                            desired = keepDesired,
+                        )
+                    if (mismatched) reportSaveFailure(nextState) else mutable.value = nextState
+                    latest.read.readAt?.let {
+                        cache?.saveEmail(identity, ConfirmedSetting(updated, it))
+                    }
+                }
+                WriteResult.Superseded -> Unit
+                WriteResult.AccessDenied -> {
+                    clearInaccessible(writeRejected = true)
+                    return
+                }
+                WriteResult.Rejected,
+                WriteResult.Unresolved -> {
+                    if (outcome == WriteResult.Unresolved) hasUnresolvedWrite = true
+                    val latest = mutable.value
+                    val latestConfirmed = latest.read.value
+                    val followUp =
+                        latest.desired?.takeIf {
+                            it != attempted &&
+                                (hasUnresolvedWrite || it != latestConfirmed?.subscribed)
+                        }
+                    if (followUp != null) continue
+                    val settled = latest.copy(desired = null)
+                    if (latest.desired == attempted) reportSaveFailure(settled)
+                    else mutable.value = settled
+                    return
+                }
+            }
         }
+    }
+
+    private suspend fun send(attempted: Boolean): WriteResult {
         var retries = 0
         while (true) {
             requireOwner()
             try {
                 val result = service.updateEmailSubscription(attempted)
                 requireOwner()
-                if (result.subscribed == attempted) {
-                    publish(confirmed.copy(subscribed = attempted), current.read.readAt)
-                } else {
-                    reject(mutable.value)
-                }
-                return
+                return WriteResult.Confirmed(result.subscribed)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -207,32 +273,26 @@ internal class EmailSubscriptionSettings(
                 onSessionFailure(error)
                 requireOwner()
                 if (error is ApiFailure.Http && error.status == 403) {
-                    clearInaccessible(writeRejected = true)
-                    return
+                    return WriteResult.AccessDenied
                 }
-                val wait =
-                    if (error.canRetryRejectedSettingWrite())
-                        boundedRetryDelayMillis(retries++, error)
-                    else null
-                if (wait != null) {
-                    delay(wait)
-                    continue
+                val retryable = error.canRetryRejectedSettingWrite()
+                val wait = if (retryable) boundedRetryDelayMillis(retries++, error) else null
+                if (wait == null) {
+                    return if (retryable || error.definitivelyRejectedWrite()) WriteResult.Rejected
+                    else WriteResult.Unresolved
                 }
-                reject(mutable.value)
-                return
+                val superseded = withTimeoutOrNull(wait) { state.first { it.desired != attempted } }
+                requireOwner()
+                if (superseded != null || mutable.value.desired != attempted) {
+                    return WriteResult.Superseded
+                }
             }
         }
     }
 
-    private fun publish(value: EmailSubscription, readAt: Long?) {
-        val resolved =
-            mutable.value.copy(
-                read = SettingsRead(value, readAt = readAt),
-                desired = null,
-                updateFailed = false,
-            )
-        mutable.value = resolved
-        if (readAt != null) cache?.saveEmail(identity, ConfirmedSetting(value, readAt))
+    private fun publishRead(value: EmailSubscription, readAt: Long) {
+        mutable.value = mutable.value.copy(read = SettingsRead(value, readAt = readAt))
+        cache?.saveEmail(identity, ConfirmedSetting(value, readAt))
     }
 
     private fun clearInaccessible(writeRejected: Boolean) {
@@ -241,13 +301,19 @@ internal class EmailSubscriptionSettings(
             mutable.value.copy(
                 read = SettingsRead(unavailable = true),
                 desired = null,
+                saveFailure = null,
             )
-        if (writeRejected) reject(cleared) else mutable.value = cleared
+        if (writeRejected) reportSaveFailure(cleared) else mutable.value = cleared
     }
 
-    private fun reject(state: EmailSubscriptionState) {
-        mutable.value = state.copy(desired = null, updateFailed = panelOpen)
-        if (!panelOpen) notice(SettingsNotice.EmailSubscriptionFailed)
+    private fun reportSaveFailure(state: EmailSubscriptionState) {
+        if (panelOpen) {
+            mutable.value =
+                state.copy(saveFailure = FeedbackReceipt(SettingsNotice.EmailSubscriptionFailed))
+        } else {
+            mutable.value = state.copy(saveFailure = null)
+            notice(SettingsNotice.EmailSubscriptionFailed)
+        }
     }
 
     private suspend fun requireOwner() {

@@ -3,6 +3,8 @@ package ai.okou.android.settings
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.PaneFeedback
+import ai.okou.android.PaneFeedbackError
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
@@ -86,6 +88,19 @@ private fun EmailSubscriptionSheet(
                     model::dismissRefreshFailure,
                 )
             },
+            model?.let {
+                state.saveFailure?.let { receipt ->
+                    PaneFeedbackError(receipt.order) {
+                        PaneFeedbackFailure(
+                            snackbar,
+                            receipt,
+                            stringResource(R.string.settings_email_save_failed),
+                        ) {
+                            model.dismissSaveFailure(receipt)
+                        }
+                    }
+                }
+            },
         ),
     )
     fun close() {
@@ -140,7 +155,6 @@ private fun EmailSubscriptionSheet(
                 }
             }
         }
-        EmailSubscriptionFeedback(state, indentation)
         val colors = MaterialTheme.colorScheme
         if (confirmed != null) {
             if (!confirmed.canReceive) {
@@ -175,24 +189,5 @@ private fun EmailSubscriptionSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         supportingText = email,
-    )
-}
-
-@Composable
-private fun EmailSubscriptionFeedback(state: EmailSubscriptionState, modifier: Modifier) {
-    val saving = stringResource(R.string.settings_email_saving)
-    val failed = stringResource(R.string.settings_email_save_failed)
-    val status =
-        when {
-            state.updateFailed -> failed
-            state.desired != null -> saving
-            else -> ""
-        }
-    val colors = MaterialTheme.colorScheme
-    SettingsWriteStatus(
-        status,
-        listOf(saving, failed),
-        modifier,
-        color = if (state.updateFailed) colors.error else colors.onSurfaceVariant,
     )
 }

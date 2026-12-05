@@ -19,7 +19,6 @@
     <string name="settings_email_check_address">Periksa email akun</string>
     <string name="settings_email_refresh_failed">Tidak dapat menyinkronkan. Menampilkan langganan terakhir yang disimpan.</string>
     <string name="settings_email_refreshing">Menyinkronkan langganan email</string>
-    <string name="settings_email_saving">Memperbarui langganan email…</string>
     <string name="settings_email_save_failed">Tidak dapat memperbarui langganan email.</string>
     <string name="settings_models">Model</string>
     <string name="settings_tools">Alat</string>
