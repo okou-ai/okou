@@ -1617,6 +1617,17 @@
       "customAmountError": "Enter between $1 and $10,000",
       "customDollarAmount": "Custom dollar amount",
       "outOfCredits": "You're out of credits",
+      "payAsYouGo": {
+        "continue": "Continue with {{amount}}",
+        "description": "A one-time credit purchase to keep going. No plan to commit to.",
+        "flexibleTitle": "Top up anytime",
+        "neverExpireTitle": "Credits never expire",
+        "noSubscriptionTitle": "No subscription",
+        "oneTime": "One-time",
+        "proHint": "Volume discounts on monthly credit packages, plus Pro-only features.",
+        "proTitle": "Save with Pro",
+        "title": "Pay as you go"
+      },
       "upgradeToContinue": "Upgrade to Pro to keep chatting with {{assistantName}}.",
       "upgradeToPro": "Upgrade to Pro",
       "upgradeToRun": "Upgrade to Pro to run {{assistantName}}",

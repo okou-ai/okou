@@ -16,6 +16,7 @@ import type { SharedThreadVisibilitySignals } from "../../signals/shared-thread-
 import { emptyChatRunUsage$ } from "../../signals/chat-page/chat-run-usage.ts";
 import { ExternalSourceMessageAnnotation } from "./external-source-message-annotation.tsx";
 import { RemoteDeviceApprovalLinkDialog } from "./remote-device-approval-card.tsx";
+import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
 import { ChatResourcesButton } from "./chat-resources.tsx";
 import { ChatPanelEmptyState } from "./chat-panel-empty-state.tsx";
 import { CapabilityHomeContent } from "./capability-home-page.tsx";
@@ -4581,10 +4582,65 @@ function insufficientCreditsCopy(params: {
   };
 }
 
+function TopUpOptionButton({
+  credits,
+  freePlan,
+  preparing,
+  handleCreditClick,
+  handleComparePlans,
+}: {
+  readonly credits: number;
+  readonly freePlan: boolean;
+  readonly preparing: boolean;
+  readonly handleCreditClick: (
+    selection: CreditCheckoutSelection,
+    newTab: boolean,
+  ) => void;
+  readonly handleComparePlans: () => void;
+}) {
+  if (freePlan) {
+    return (
+      <PayAsYouGoDialog
+        credits={credits}
+        onContinue={(newTab) => {
+          handleCreditClick({ credits }, newTab);
+        }}
+        onComparePlans={handleComparePlans}
+        trigger={
+          <Button
+            type="button"
+            disabled={preparing}
+            variant="outline"
+            size="sm"
+            className="disabled:opacity-60"
+          >
+            <CreditsUsd credits={credits} />
+          </Button>
+        }
+      />
+    );
+  }
+  return (
+    <Button
+      type="button"
+      onClick={(event) => {
+        handleCreditClick({ credits }, event.metaKey || event.ctrlKey);
+      }}
+      disabled={preparing}
+      variant="default"
+      size="sm"
+      className="disabled:opacity-60"
+    >
+      <CreditsUsd credits={credits} />
+    </Button>
+  );
+}
+
 function CreditCheckoutActions({
   freePlan,
   preparing,
   handleCreditClick,
+  handleComparePlans,
 }: {
   readonly freePlan: boolean;
   readonly preparing: boolean;
@@ -4592,6 +4648,7 @@ function CreditCheckoutActions({
     selection: CreditCheckoutSelection,
     newTab: boolean,
   ) => void;
+  readonly handleComparePlans: () => void;
 }) {
   const { t } = useTranslation();
   const topUpOptions = freePlan
@@ -4621,19 +4678,14 @@ function CreditCheckoutActions({
       <div className="flex h-9 shrink-0 items-center gap-2">
         {topUpOptions.map((credits) => {
           return (
-            <Button
+            <TopUpOptionButton
               key={credits}
-              type="button"
-              onClick={(event) => {
-                handleCreditClick({ credits }, event.metaKey || event.ctrlKey);
-              }}
-              disabled={preparing}
-              variant={freePlan ? "outline" : "default"}
-              size="sm"
-              className="disabled:opacity-60"
-            >
-              <CreditsUsd credits={credits} />
-            </Button>
+              credits={credits}
+              freePlan={freePlan}
+              preparing={preparing}
+              handleCreditClick={handleCreditClick}
+              handleComparePlans={handleComparePlans}
+            />
           );
         })}
         {!freePlan && (
@@ -4754,6 +4806,7 @@ function CreditRecoveryActions({
           freePlan={freePlan}
           preparing={creditCheckoutPreparing}
           handleCreditClick={handleCreditClick}
+          handleComparePlans={handleUpgradeClick}
         />
       )}
       {showProUpgrade && (

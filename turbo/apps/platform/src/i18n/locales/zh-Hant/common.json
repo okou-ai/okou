@@ -1611,6 +1611,17 @@
       "customAmountError": "請輸入 $1 到 $10,000 之間的金額",
       "customDollarAmount": "自定義金額（美元）",
       "outOfCredits": "你的積分用完了",
+      "payAsYouGo": {
+        "continue": "繼續支付 {{amount}}",
+        "description": "一次性購買積分即可繼續使用，無需訂閱任何方案。",
+        "flexibleTitle": "隨時加值",
+        "neverExpireTitle": "積分永不過期",
+        "noSubscriptionTitle": "無需訂閱",
+        "oneTime": "一次性付款",
+        "proHint": "月度點數方案享用量折扣，還可解鎖 Pro 專屬功能。",
+        "proTitle": "Pro 用量越多越划算",
+        "title": "按量付費"
+      },
       "upgradeToContinue": "升級到 Pro，繼續和 {{assistantName}} 對話。",
       "upgradeToPro": "升級到 Pro",
       "upgradeToRun": "升級到 Pro 才能執行 {{assistantName}}",

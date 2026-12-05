@@ -1647,6 +1647,17 @@
       "customAmountError": "Introduce entre $1 y $10,000",
       "customDollarAmount": "Cantidad personalizada en dólares",
       "outOfCredits": "Se te han acabado los créditos",
+      "payAsYouGo": {
+        "continue": "Continuar con {{amount}}",
+        "description": "Una compra única de créditos para continuar. Sin plan que contratar.",
+        "flexibleTitle": "Recarga cuando quieras",
+        "neverExpireTitle": "Los créditos nunca caducan",
+        "noSubscriptionTitle": "Sin suscripción",
+        "oneTime": "Pago único",
+        "proHint": "Descuentos por volumen en paquetes mensuales de créditos y funciones exclusivas de Pro.",
+        "proTitle": "Ahorra con Pro",
+        "title": "Pago por uso"
+      },
       "upgradeToContinue": "Actualiza a Pro para seguir charlando con {{assistantName}}.",
       "upgradeToPro": "Actualizar a Pro",
       "upgradeToRun": "Actualizar a Pro para ejecutar {{assistantName}}",

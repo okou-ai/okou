@@ -1647,6 +1647,17 @@
       "customAmountError": "Entrez un montant entre 1 $ et 10 000 $",
       "customDollarAmount": "Montant personnalisé en dollars",
       "outOfCredits": "Vous êtes à court de crédits",
+      "payAsYouGo": {
+        "continue": "Continuer avec {{amount}}",
+        "description": "Un achat unique de crédits pour continuer. Aucun forfait à souscrire.",
+        "flexibleTitle": "Rechargez à tout moment",
+        "neverExpireTitle": "Les crédits n'expirent jamais",
+        "noSubscriptionTitle": "Sans abonnement",
+        "oneTime": "Paiement unique",
+        "proHint": "Tarifs dégressifs sur les forfaits mensuels de crédits et fonctionnalités réservées à Pro.",
+        "proTitle": "Économisez avec Pro",
+        "title": "Paiement à l'utilisation"
+      },
       "upgradeToContinue": "Passez à Pro pour continuer à discuter avec {{assistantName}}.",
       "upgradeToPro": "Passer à Pro",
       "upgradeToRun": "Passez à Pro pour exécuter {{assistantName}}",

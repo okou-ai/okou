@@ -139,6 +139,24 @@ test("Let a free workspace admin choose a small top-up or the Pro plans flow", a
   ).toStrictEqual(["$5", "$10", "Upgrade to Pro"]);
   for (const dollars of [5, 10]) {
     click(await findEnabledButton(`$${String(dollars)}`, frame));
+    const payAsYouGo = await screen.findByRole("dialog", {
+      name: "Pay as you go",
+    });
+    expect(
+      within(payAsYouGo).getByText((dollars * 1000).toLocaleString("en-US")),
+    ).toBeInTheDocument();
+    for (const value of [
+      "No subscription",
+      "Credits never expire",
+      "Top up anytime",
+      "Volume discounts on monthly credit packages, plus Pro-only features.",
+    ]) {
+      expect(within(payAsYouGo).getByText(value)).toBeInTheDocument();
+    }
+    expect(checkoutRequests).toHaveLength(dollars === 5 ? 0 : 1);
+    click(
+      await findEnabledButton(`Continue with $${String(dollars)}`, payAsYouGo),
+    );
     const review = await screen.findByRole("dialog", {
       name: "Review credit purchase",
     });
@@ -179,6 +197,23 @@ test("Let a paid workspace admin keep their existing top-up choices", async () =
   await expect(
     screen.findByRole("textbox", { name: "Custom dollar amount" }),
   ).resolves.toBeInTheDocument();
+});
+
+test("A free workspace admin can compare plans from the pay-as-you-go explanation", async () => {
+  arrangeWorkspace("admin", { tier: "limited-free-1", credits: 0 });
+  await openBlockedChat("insufficient_credits");
+  const frame = await screen.findByTestId("assistant-error-card-shell");
+  click(await findEnabledButton("$5", frame));
+  const payAsYouGo = await screen.findByRole("dialog", {
+    name: "Pay as you go",
+  });
+  click(await findEnabledButton("Compare plans", payAsYouGo));
+  await expect(
+    screen.findByRole("dialog", { name: "Choose a plan" }),
+  ).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(payAsYouGo).not.toBeInTheDocument();
+  });
 });
 
 test("A free workspace can recover from a Pro-only rejection even when top-ups are available", async () => {
