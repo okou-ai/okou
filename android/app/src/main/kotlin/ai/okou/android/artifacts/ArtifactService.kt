@@ -81,8 +81,7 @@ internal data class ArtifactPage(val items: List<ArtifactItem>, val nextCursor: 
 
 internal class ArtifactThumbnailRead(
     val originalVersion: String?,
-    val bitmap: Bitmap? = null,
-    val memoryKey: MemoryCache.Key? = null,
+    val image: ArtifactContent.Image? = null,
 )
 
 private val ApiFailure.Http.forbiddenOrMissing: Boolean
@@ -141,7 +140,7 @@ internal sealed interface ArtifactContent {
     data class Text(val rendered: AnnotatedString, val markdown: ArtifactMarkdownDocument? = null) :
         ArtifactContent
 
-    data class Image(val bitmap: Bitmap) : ArtifactContent
+    data class Image(val bitmap: Bitmap, val memoryKey: MemoryCache.Key? = null) : ArtifactContent
 
     data class PreparedImage(val bitmap: Bitmap?) : ArtifactContent
 
@@ -151,7 +150,10 @@ internal sealed interface ArtifactContent {
         val prepared: Boolean = false,
     ) : ArtifactContent
 
-    data class WebsiteCover(val bitmap: Bitmap?) : ArtifactContent
+    data class WebsiteCover(val image: Image?) : ArtifactContent {
+        val bitmap: Bitmap?
+            get() = image?.bitmap
+    }
 
     // A successful authorization can return the same URL as the previous read.
     class HostedPresentation(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent
@@ -424,8 +426,7 @@ internal constructor(
         val type = artifactFileType(access.type, extension)
         return when {
             type.startsWith("image/") && type != "image/svg+xml" ->
-                images.bitmap(url, access.version, 1440)?.let { ArtifactContent.Image(it) }
-                    ?: ArtifactContent.Unsupported
+                readImage(ImageDelivery(url, access.version), 1440) ?: ArtifactContent.Unsupported
             type.startsWith("video/") -> ArtifactContent.Media(url, video = true)
             type.startsWith("audio/") -> ArtifactContent.Media(url, video = false)
             type in documentTypes ||
@@ -442,9 +443,7 @@ internal constructor(
                     else null
                 ArtifactContent.Text(document?.text ?: AnnotatedString(text), document)
             }
-            else ->
-                thumbnail(file.cover, 1440)?.bitmap?.let { ArtifactContent.Image(it) }
-                    ?: ArtifactContent.Unsupported
+            else -> thumbnail(file.cover, 1440)?.image ?: ArtifactContent.Unsupported
         }
     }
 
@@ -467,11 +466,6 @@ internal constructor(
         val version =
             (reference?.target?.id ?: item?.catalogImageIdentity)?.let { imageVersion(it, url) }
         onOriginalVersion(version)
-        suspend fun read(delivery: ImageDelivery): ArtifactThumbnailRead {
-            var key: MemoryCache.Key? = null
-            val bitmap = images.bitmap(delivery.url, delivery.version, edge) { key = it }
-            return ArtifactThumbnailRead(version, bitmap, key)
-        }
         // A catalog row can already point to a separate file. Use that file's granted bytes.
         val poster =
             reference
@@ -484,14 +478,24 @@ internal constructor(
         if (poster != null) {
             try {
                 resolveCover(poster, url, version)?.let {
-                    return read(it)
+                    return ArtifactThumbnailRead(version, readImage(it, edge))
                 }
             } catch (error: ApiFailure.Http) {
                 if (error.forbiddenOrMissing) return ArtifactThumbnailRead(version)
                 throw error
             }
         }
-        return read(ImageDelivery(url, version))
+        return ArtifactThumbnailRead(version, readImage(ImageDelivery(url, version), edge))
+    }
+
+    private suspend fun readImage(
+        delivery: ImageDelivery,
+        edge: Int,
+    ): ArtifactContent.Image? {
+        var key: MemoryCache.Key? = null
+        return images
+            .bitmap(delivery.url, delivery.version, edge) { key = it }
+            ?.let { ArtifactContent.Image(it, key) }
     }
 
     internal fun independentThumbnailUrl(info: ArtifactInfo?, original: HttpUrl?): String? {

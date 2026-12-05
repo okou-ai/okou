@@ -79,15 +79,6 @@ internal data class ArtifactPreviewState(
                 content is ArtifactContent.WebsiteCover
 }
 
-private const val PreviewCacheBytes = 24L * 1024 * 1024
-
-private val ArtifactPreviewState.imageBytes: Long
-    get() {
-        val image = content ?: return 0
-        val bitmap = image.previewBitmap ?: (image as? ArtifactContent.WebsiteCover)?.bitmap
-        return bitmap?.allocationByteCount?.toLong() ?: 0L
-    }
-
 internal enum class ArtifactSaveResult {
     Saving,
     Saved,
@@ -139,7 +130,7 @@ internal data class ArtifactCatalogState(
         get() = saveResult?.second == ArtifactSaveResult.Saving
 }
 
-/** One authorized workspace owns the catalog requests and a small in-memory preview cache. */
+/** One authorized workspace owns catalog reads, recent document content and image cache keys. */
 class ArtifactCatalogModel
 internal constructor(
     private val service: ArtifactService,
@@ -163,7 +154,11 @@ internal constructor(
     private val replacedPreviewImages = mutableStateSetOf<String>()
     private val catalogs = LinkedHashMap<ArtifactQuery, ConfirmedArtifactCatalog>(8, 0.75f, true)
 
-    private data class RecentPreview(val state: ArtifactPreviewState, val fitted: MemoryCache.Key?)
+    private data class RecentPreview(
+        val state: ArtifactPreviewState,
+        val imageKey: MemoryCache.Key?,
+        val isFittedImage: Boolean = false,
+    )
 
     private val previews = LinkedHashMap<String, RecentPreview>(3, 0.75f, true)
 
@@ -430,9 +425,16 @@ internal constructor(
 
     private fun initialPreview(id: String, item: ArtifactItem?): ArtifactPreviewState =
         previews[id]?.let { recent ->
-            val bitmap = recent.fitted?.let { service.images.cachedBitmap(it) }
+            val bitmap = recent.imageKey?.let(service.images::cachedBitmap)
             if (bitmap == null) recent.state
-            else recent.state.copy(content = ArtifactContent.Image(bitmap))
+            else {
+                val image = ArtifactContent.Image(bitmap, recent.imageKey)
+                val content =
+                    if (recent.state.content is ArtifactContent.WebsiteCover)
+                        ArtifactContent.WebsiteCover(image)
+                    else image
+                recent.state.copy(content = content)
+            }
         }
             ?: run {
                 val info = if (item == null) knownMessageSiteInfo(id) else null
@@ -528,19 +530,22 @@ internal constructor(
     }
 
     private fun rememberPreview(preview: ArtifactPreviewState, fitted: MemoryCache.Key? = null) {
-        previews.remove(preview.id)
-        if (preview.imageBytes > PreviewCacheBytes) return
-        previews[preview.id] = RecentPreview(preview, fitted)
+        previews[preview.id] =
+            when (val content = preview.content) {
+                is ArtifactContent.Image ->
+                    RecentPreview(preview.copy(content = null), content.memoryKey)
+                is ArtifactContent.WebsiteCover ->
+                    RecentPreview(
+                        preview.copy(content = ArtifactContent.WebsiteCover(null)),
+                        content.image?.memoryKey,
+                    )
+                else -> RecentPreview(preview, fitted, isFittedImage = fitted != null)
+            }
         if (fitted == null) {
-            val documents = previews.values.filter { it.fitted == null }
+            val documents = previews.values.filterNot { it.isFittedImage }
             if (documents.size > 3) previews.remove(documents.first().state.id)
         }
-        var bytes = previews.values.sumOf { it.state.imageBytes }
-        while (previews.size > 64 || bytes > PreviewCacheBytes) {
-            val oldest = previews.entries.first()
-            bytes -= oldest.value.state.imageBytes
-            previews.remove(oldest.key)
-        }
+        if (previews.size > 64) previews.remove(previews.keys.first())
     }
 
     internal fun retainedExternalImageId(): String? =
@@ -569,17 +574,17 @@ internal constructor(
                 service.thumbnail(url, item = item) { confirmedOriginalVersion = it }
             }
             if (revision != thumbnailRevision) return null
-            if (confirmed?.memoryKey != null) {
+            if (confirmed?.image?.memoryKey != null) {
                 thumbnails.put(
                     key,
                     Thumbnail(
                         confirmed.originalVersion,
-                        confirmed.memoryKey,
+                        confirmed.image.memoryKey,
                         revision,
                     ),
                 )
             } else thumbnails.remove(key)
-            confirmed?.bitmap
+            confirmed?.image?.bitmap
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -1300,8 +1305,12 @@ internal constructor(
                                     ArtifactContent.PreparedImage(
                                         displayed?.previewBitmap
                                             ?: optionalPreviewThumbnail(
-                                                service.independentThumbnailUrl(info, access.url),
-                                            ),
+                                                    service.independentThumbnailUrl(
+                                                        info,
+                                                        access.url,
+                                                    ),
+                                                )
+                                                ?.bitmap,
                                     )
                                 } else {
                                     service.fileContent(resource, access)
@@ -1425,16 +1434,19 @@ internal constructor(
         previous: ArtifactPreviewState,
     ): ArtifactContent.WebsiteCover {
         val retained =
-            (previous.content as? ArtifactContent.WebsiteCover)?.bitmap.takeIf {
+            (previous.content as? ArtifactContent.WebsiteCover)?.image.takeIf {
                 previous.info?.resource == info.resource &&
                     previous.info.thumbnailUrl == info.thumbnailUrl
             }
         return ArtifactContent.WebsiteCover(optionalPreviewThumbnail(info.thumbnailUrl, retained))
     }
 
-    private suspend fun optionalPreviewThumbnail(url: String?, retained: Bitmap? = null): Bitmap? =
+    private suspend fun optionalPreviewThumbnail(
+        url: String?,
+        retained: ArtifactContent.Image? = null,
+    ): ArtifactContent.Image? =
         try {
-            service.thumbnail(url, edge = 1440)?.bitmap
+            service.thumbnail(url, edge = 1440)?.image
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -1450,7 +1462,7 @@ internal constructor(
             // A failed original URL can also mean access was revoked. Recheck the thumbnail path.
             val info = service.info(id)
             if (info.item.kind == ArtifactKind.Image)
-                service.thumbnail(service.independentThumbnailUrl(info, originalUrl))?.bitmap
+                service.thumbnail(service.independentThumbnailUrl(info, originalUrl))?.image?.bitmap
             else null
         } catch (cancelled: CancellationException) {
             throw cancelled
