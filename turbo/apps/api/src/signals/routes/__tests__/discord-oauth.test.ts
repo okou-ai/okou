@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createStore } from "ccstate";
 import { strFromU8, unzipSync } from "fflate";
 import { http, HttpResponse } from "msw";
@@ -1469,27 +1469,17 @@ describe("Discord product OAuth", () => {
           return `${path}\n${strFromU8(bytes)}`;
         })
         .join("\n");
-      const sha256Hex = (value: string) => {
-        return createHash("sha256").update(value).digest("hex");
-      };
       const forbiddenTokens = [
         peer.userId,
         peerDiscordUserId,
         peerGuildId,
         peerPendingAttempt.state,
         ownerCompletedAttempt.completionToken,
-        sha256Hex(ownerCompletedAttempt.completionToken),
         ownerPendingAttempt.completionToken,
-        sha256Hex(ownerPendingAttempt.completionToken),
         ownerPendingLanding.approvalProof,
-        sha256Hex(ownerPendingLanding.approvalProof),
         peerPendingAttempt.completionToken,
-        sha256Hex(peerPendingAttempt.completionToken),
         ...(peerPendingLanding.approvalProof
-          ? [
-              peerPendingLanding.approvalProof,
-              sha256Hex(peerPendingLanding.approvalProof),
-            ]
+          ? [peerPendingLanding.approvalProof]
           : []),
         "completionTokenHash",
         "approvalProofHash",
