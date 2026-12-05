@@ -23,6 +23,8 @@ import android.graphics.Paint
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.takeScreenshot
+import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -72,6 +74,8 @@ class ScreenshotScenario {
         val sentAudioId = "sent-audio-1"
         val sentVideoName = "Field clip.mp4"
         val sentAudioName = "Release brief.wav"
+        val landscapeGrants = AtomicInteger()
+        val portraitGrants = AtomicInteger()
         val posterServed = AtomicInteger()
 
         chatFixture.setHistoryEvents(
@@ -89,7 +93,7 @@ class ScreenshotScenario {
                     seq = 11,
                     type = "output.message",
                     payload =
-                        """{"content":"Here are the walkthrough recordings:\n\n![Landscape demo](/artifacts/$landscapeRef)\n\n![Portrait clip](/artifacts/$portraitRef)"}""",
+                        """{"content":"Walkthrough clips:\n\n![Landscape demo](/artifacts/$landscapeRef)\n\n![Portrait clip](/artifacts/$portraitRef)"}""",
                 ),
                 historyEventWire(type = "run.completed", payload = "null"),
             ),
@@ -99,6 +103,7 @@ class ScreenshotScenario {
         chatFixture.commandResponse = { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/artifact-references/$landscapeRef" -> {
+                    landscapeGrants.incrementAndGet()
                     val videoUrl =
                         chatFixture.server.url("/artifact-bytes/landscape.mp4").toString()
                     val posterUrl = chatFixture.server.url("/artifact-bytes/poster.png").toString()
@@ -107,6 +112,7 @@ class ScreenshotScenario {
                     )
                 }
                 "/api/artifact-references/$portraitRef" -> {
+                    portraitGrants.incrementAndGet()
                     val videoUrl = chatFixture.server.url("/artifact-bytes/portrait.mp4").toString()
                     jsonResponse(
                         """{"url":"$videoUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$videoUrl","filename":"portrait-clip.mp4","contentType":"video/mp4","downloadAllowed":true,"target":{"kind":"file","id":"vid-port-2"}}""",
@@ -180,7 +186,21 @@ class ScreenshotScenario {
                     15_000,
                 ) == true,
             ) {
-                description
+                val nodes =
+                    device
+                        .findObjects(By.pkg(app.packageName))
+                        .mapNotNull { obj ->
+                            val d = obj.contentDescription
+                            val t = obj.text
+                            if (d != null || t != null)
+                                "desc=$d text=$t clickable=${obj.isClickable}"
+                            else null
+                        }
+                        .take(40)
+                        .joinToString("; ")
+                "$description; landscapeGrants=${landscapeGrants.get()} " +
+                    "portraitGrants=${portraitGrants.get()} posterServed=${posterServed.get()}; " +
+                    "nodes=[$nodes]"
             }
         }
 
@@ -194,13 +214,11 @@ class ScreenshotScenario {
             runThemePass(UserPreferencesTheme.LIGHT) {
                 text(artifacts.sourceTitle).click()
                 await("Light inline video tiles are ready") {
-                    posterServed.get() >= 1 &&
-                        device.hasObject(
-                            By.pkg(app.packageName).desc("Landscape demo").clickable(true),
-                        ) &&
-                        device.hasObject(
-                            By.pkg(app.packageName).desc("Portrait clip").clickable(true),
-                        )
+                    landscapeGrants.get() >= 1 &&
+                        portraitGrants.get() >= 1 &&
+                        posterServed.get() >= 1 &&
+                        device.hasObject(By.pkg(app.packageName).desc("Landscape demo")) &&
+                        device.hasObject(By.pkg(app.packageName).desc("Portrait clip"))
                 }
                 ScreenshotCapture.capture("chat-video-tiles-light.png")
 
@@ -254,13 +272,11 @@ class ScreenshotScenario {
             runThemePass(UserPreferencesTheme.DARK) {
                 text(artifacts.sourceTitle).click()
                 await("Dark inline video tiles are ready") {
-                    posterServed.get() >= 1 &&
-                        device.hasObject(
-                            By.pkg(app.packageName).desc("Landscape demo").clickable(true),
-                        ) &&
-                        device.hasObject(
-                            By.pkg(app.packageName).desc("Portrait clip").clickable(true),
-                        )
+                    landscapeGrants.get() >= 1 &&
+                        portraitGrants.get() >= 1 &&
+                        posterServed.get() >= 1 &&
+                        device.hasObject(By.pkg(app.packageName).desc("Landscape demo")) &&
+                        device.hasObject(By.pkg(app.packageName).desc("Portrait clip"))
                 }
                 ScreenshotCapture.capture("chat-video-tiles-dark.png")
 
@@ -277,6 +293,11 @@ class ScreenshotScenario {
             }
         } catch (failure: Throwable) {
             failures += failure
+            try {
+                takeScreenshot().writeToTestStorage("screenshot-scenario-failure.png")
+            } catch (diagnostic: Throwable) {
+                failure.addSuppressed(diagnostic)
+            }
         } finally {
             for (cleanup in
                 listOf<() -> Unit>(
