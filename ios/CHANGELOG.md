@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.6](https://github.com/okou-ai/okou/compare/ios-v0.87.5...ios-v0.87.6) (2026-12-05)
+
+
+### Bug Fixes
+
+* **chat:** keep the member default model when chats send ([#54376](https://github.com/okou-ai/okou/issues/54376)) ([f30d351](https://github.com/okou-ai/okou/commit/f30d3512f7ac35473a295cfdc4ab7482acd524d9)) [#54375](https://github.com/okou-ai/okou/issues/54375)
+
 ## [0.87.5](https://github.com/okou-ai/okou/compare/ios-v0.87.4...ios-v0.87.5) (2026-12-04)
 
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.256.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.5...runner-rs-v0.256.6) (2026-12-05)
+
+
+### Refactoring
+
+* **python:** carry usage batch destinations through delivery ([#54371](https://github.com/okou-ai/okou/issues/54371)) ([4ca29f5](https://github.com/okou-ai/okou/commit/4ca29f57ac59c33c80c2f5bddc7d94b780f62cae))
+* **python:** keep jsonl writer batches typed after dequeue ([#54389](https://github.com/okou-ai/okou/issues/54389)) ([2250d3d](https://github.com/okou-ai/okou/commit/2250d3d82940eeb93829faf59a686f79928cf9d2))
+* **runner:** return completion from the systemd reload coordinator ([#54381](https://github.com/okou-ai/okou/issues/54381)) ([ab2edcd](https://github.com/okou-ai/okou/commit/ab2edcd58f33825a72b3835c32b3130726182f9a))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.256.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.4...runner-rs-v0.256.5) (2026-12-04)
 
 

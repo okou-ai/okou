@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.48](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.47...runner-remote-v0.33.48) (2026-12-05)
+
+
+### Refactoring
+
+* **runner-remote:** share ordinary guest rpc deadlines ([#54366](https://github.com/okou-ai/okou/issues/54366)) ([2e7252b](https://github.com/okou-ai/okou/commit/2e7252b805175e3f212ce1482104d869022b3423))
+
 ## [0.33.47](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.46...runner-remote-v0.33.47) (2026-12-04)
 
 ## [0.33.46](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.45...runner-remote-v0.33.46) (2026-12-04)

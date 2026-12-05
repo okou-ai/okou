@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.177.0](https://github.com/okou-ai/okou/compare/api-v2.176.0...api-v2.177.0) (2026-12-05)
+
+
+### Features
+
+* **api:** fence retiring memory versions from publication reuse ([#54390](https://github.com/okou-ai/okou/issues/54390)) ([1e415a4](https://github.com/okou-ai/okou/commit/1e415a4857a018a57352527194a7f01fc464e404))
+
+
+### Bug Fixes
+
+* **chat:** keep the member default model when chats send ([#54376](https://github.com/okou-ai/okou/issues/54376)) ([f30d351](https://github.com/okou-ai/okou/commit/f30d3512f7ac35473a295cfdc4ab7482acd524d9)) [#54375](https://github.com/okou-ai/okou/issues/54375)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.3
+    * @okouai/core bumped to 8.915.3
+    * @okouai/db bumped to 2.83.0
+    * @okouai/pi-agent-runtime bumped to 1.52.166
+
 ## [2.176.0](https://github.com/okou-ai/okou/compare/api-v2.175.2...api-v2.176.0) (2026-12-04)
 
 
