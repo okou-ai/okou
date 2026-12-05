@@ -225,6 +225,16 @@ androidComponents.onVariants { variant ->
             )
         }
     tasks.matching { it.name == "assemble$variantName" }.configureEach { dependsOn(audit) }
+    if (variant.buildType == "debug") {
+        // Keep in-process K2 UAST lint analysis out of the heap window where Zipflinger allocates
+        // humongous dex buffers during debug APK packaging; leave release-smoke parallel.
+        val packageTask = tasks.matching { it.name == "package$variantName" }
+        tasks
+            .matching { it.name.startsWith("lintAnalyze$variantName") }
+            .configureEach {
+                mustRunAfter(packageTask)
+            }
+    }
 }
 
 dependencies {
