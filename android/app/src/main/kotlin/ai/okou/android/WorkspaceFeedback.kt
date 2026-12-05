@@ -218,6 +218,7 @@ internal fun WorkspaceChatFeedback(
     visibleWorkflowId: String?,
     confirmingProjectDelete: String?,
     dismissProjectDelete: () -> Unit,
+    confirmProjectDelete: (String) -> Unit,
     renameEditor: ChatRenameEditor?,
     dismissRename: (ChatRenameEditor) -> Unit,
 ) {
@@ -233,10 +234,7 @@ internal fun WorkspaceChatFeedback(
             projectName = deleteProject.name,
             enabled = list.canDeleteProject,
             dismiss = dismissProjectDelete,
-            confirm = {
-                dismissProjectDelete()
-                chats.deleteProject(deleteProject.id)
-            },
+            confirm = { confirmProjectDelete(deleteProject.id) },
         )
     } else if (confirmingProjectDelete != null && list.projectsPhase == ChatReadPhase.Ready) {
         LaunchedEffect(confirmingProjectDelete) { dismissProjectDelete() }
