@@ -7,6 +7,7 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { mockEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise } from "../../utils";
 import { cronPruneMemoryVersionsRoutes } from "../cron-prune-memory-versions";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { createPublicRunnerMemory } from "./helpers/public-runner-memory";
@@ -14,15 +15,14 @@ import { createPublicRunnerMemory } from "./helpers/public-runner-memory";
 const context = testContext();
 const CRON_SECRET = "memory-retention-cron-secret";
 const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
-const CHECKLIST = { path: "notes.md", content: "Launch checklist." };
-const ROLLOUT = {
-  path: "notes.md",
-  content: "Launch checklist and rollout owner.",
-};
+const CHECKLIST = "Launch checklist.";
+const ROLLOUT = "Launch checklist and rollout owner.";
 
 type RunnerMemory = ReturnType<typeof createPublicRunnerMemory>;
-const CRON_HEADERS = { authorization: `Bearer ${CRON_SECRET}` };
 
+function notes(content: string) {
+  return [{ path: "notes.md", content }];
+}
 /** Run the operator sweep as it happens two days after the scenario. */
 async function twoDaysLater<T>(sweep: () => Promise<T>): Promise<T> {
   mockEnv("CRON_SECRET", CRON_SECRET);
@@ -40,15 +40,14 @@ function storedObjects(memory: RunnerMemory, versionId: string) {
 /** Remove deleted objects from the fixture's R2, optionally after a gate. */
 function deleteStoredObjects(memory: RunnerMemory, gate?: Promise<void>) {
   const send = context.mocks.s3.send.getMockImplementation();
-  let deletionStarted = () => {};
-  const started = new Promise<void>((resolve) => {
-    deletionStarted = resolve;
-  });
+  const started = createDeferredPromise<void>(context.signal);
   context.mocks.s3.send.mockImplementation(async (command: unknown) => {
     if (!(command instanceof DeleteObjectsCommand)) {
       return await send?.(command);
     }
-    deletionStarted();
+    if (!started.settled()) {
+      started.resolve();
+    }
     await gate;
     for (const entry of command.input.Delete?.Objects ?? []) {
       if (entry.Key) {
@@ -57,7 +56,7 @@ function deleteStoredObjects(memory: RunnerMemory, gate?: Promise<void>) {
     }
     return {};
   });
-  return started;
+  return { started: started.promise };
 }
 
 test(
@@ -73,7 +72,12 @@ test(
     )(cronPruneMemoryVersionsContract);
     const sweep = async () => {
       const swept = await twoDaysLater(() => {
-        return accept(retention.prune({ headers: CRON_HEADERS }), [200]);
+        return accept(
+          retention.prune({
+            headers: { authorization: `Bearer ${CRON_SECRET}` },
+          }),
+          [200],
+        );
       });
       return swept.body;
     };
@@ -81,27 +85,27 @@ test(
     await memory.run(async () => {
       await memory.initializeNative();
       memory.installObjects();
-      void deleteStoredObjects(memory);
+      deleteStoredObjects(memory);
       const first = await memory.startExecution("Write the launch checklist");
-      const checklist = await memory.publish(first, [CHECKLIST]);
+      const checklist = await memory.publish(first, notes(CHECKLIST));
       const holder = await memory.startExecution("Review the launch checklist");
       expect(holder.memory.versionId).toBe(checklist);
       const second = await memory.startExecution("Add the rollout owner");
-      const rollout = await memory.publish(second, [ROLLOUT]);
+      const rollout = await memory.publish(second, notes(ROLLOUT));
       const checklistObjects = storedObjects(memory, checklist);
       const rolloutObjects = storedObjects(memory, rollout);
       expect(checklistObjects).toHaveLength(2);
 
       // Only the initial empty version goes; the running Run keeps its capture.
-      expect(await sweep()).toStrictEqual({ retired: 1 });
+      await expect(sweep()).resolves.toStrictEqual({ retired: 1 });
       expect(storedObjects(memory, checklist)).toStrictEqual(checklistObjects);
 
       await memory.cancel(holder);
       await flushWaitUntilForTest();
-      expect(await sweep()).toStrictEqual({ retired: 1 });
+      await expect(sweep()).resolves.toStrictEqual({ retired: 1 });
       expect(storedObjects(memory, checklist)).toStrictEqual([]);
       expect(storedObjects(memory, rollout)).toStrictEqual(rolloutObjects);
-      expect(await sweep()).toStrictEqual({ retired: 0 });
+      await expect(sweep()).resolves.toStrictEqual({ retired: 0 });
     });
   },
 );
@@ -119,7 +123,12 @@ test(
     )(cronPruneMemoryVersionsContract);
     const sweep = async () => {
       const swept = await twoDaysLater(() => {
-        return accept(retention.prune({ headers: CRON_HEADERS }), [200]);
+        return accept(
+          retention.prune({
+            headers: { authorization: `Bearer ${CRON_SECRET}` },
+          }),
+          [200],
+        );
       });
       return swept.body;
     };
@@ -128,11 +137,11 @@ test(
       await memory.initializeNative();
       memory.installObjects();
       const first = await memory.startExecution("Write the launch checklist");
-      const checklist = await memory.publish(first, [CHECKLIST]);
+      const checklist = await memory.publish(first, notes(CHECKLIST));
       const second = await memory.startExecution("Add the rollout owner");
-      const rollout = await memory.publish(second, [ROLLOUT]);
+      const rollout = await memory.publish(second, notes(ROLLOUT));
       const reviver = await memory.startExecution("Bring back the checklist");
-      const files = [storageTextFile(CHECKLIST.path, CHECKLIST.content)];
+      const files = [storageTextFile("notes.md", CHECKLIST)];
       const writeback = {
         runId: reviver.run.runId,
         storageId: reviver.memory.storageId,
@@ -147,13 +156,10 @@ test(
         existing: true,
       });
 
-      let releaseDeletion = () => {};
-      const deletionGate = new Promise<void>((resolve) => {
-        releaseDeletion = resolve;
-      });
-      const deletionStarted = deleteStoredObjects(memory, deletionGate);
+      const deletionGate = createDeferredPromise<void>(context.signal);
+      const deletion = deleteStoredObjects(memory, deletionGate.promise);
       const sweeping = sweep();
-      await deletionStarted;
+      await deletion.started;
       // The fenced version cannot be reused while its objects are deleted.
       await memory.webhooks.requestAgentStorageCommit(
         {
@@ -165,10 +171,10 @@ test(
         reviver.headers,
         [409],
       );
-      releaseDeletion();
-      expect(await sweeping).toStrictEqual({ retired: 2 });
+      deletionGate.resolve();
+      await expect(sweeping).resolves.toStrictEqual({ retired: 2 });
 
-      const restored = await memory.prepare(reviver, [CHECKLIST]);
+      const restored = await memory.prepare(reviver, notes(CHECKLIST));
       expect(restored.versionId).toBe(checklist);
       const committed = await memory.webhooks.requestAgentStorageCommit(
         {

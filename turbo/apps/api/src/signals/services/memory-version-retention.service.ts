@@ -231,7 +231,7 @@ export const retireMemoryVersions$ = command(
         );
       }
       if (released.size > 0) {
-        L.info("Released fenced Memory HEAD versions", {
+        L.debug("Released fenced Memory HEAD versions", {
           released: released.size,
         });
       }
@@ -240,7 +240,7 @@ export const retireMemoryVersions$ = command(
       }
     }
     if (retired > 0) {
-      L.info("Retired Memory versions", { retired });
+      L.debug("Retired Memory versions", { retired });
     }
     return retired;
   },
