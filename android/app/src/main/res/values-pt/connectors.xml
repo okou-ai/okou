@@ -114,7 +114,6 @@
     <string name="chat_connector_manage">Gerenciar conectores</string>
     <string name="chat_connector_policy_remaining">Tempo restante: %1$s</string>
     <string name="chat_connector_policies_failed">Não foi possível carregar as políticas de acesso.</string>
-    <string name="chat_connector_saving">Salvando a política de acesso…</string>
     <string name="chat_connector_save_failed">Não foi possível salvar a política de acesso.</string>
     <string name="connector_device_denied">O provedor negou a autorização.</string>
     <string name="connector_device_expired">O código do dispositivo expirou. Inicie a autorização novamente.</string>

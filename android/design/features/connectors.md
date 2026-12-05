@@ -54,8 +54,23 @@ An available account panel shows its identifier and the same member access
 policy as the [chat picker](#connectors-in-chat). The policy menu offers
 `Allow always`, `Allow for 1h`, `Allow for 24h`, `Allow for 7d`, and
 `Deny`. The choice applies to this member's chats and drafts throughout
-the active workspace. Keep the confirmed value visible while saving and
-update both surfaces on confirmation. Use the shared editor for account
+the active workspace. Selecting a policy displays the chosen value
+immediately across both service detail and the chat picker, projecting
+remaining duration from the current time for timed grants until server
+confirmation supplies the authoritative expiration. Save silently in the
+background without inline saving text, layout shifts, or locking Rename,
+Disconnect, Back, or panel dismissal. Consecutive selections for the same
+account coalesce and save in order, settling only the submitted write
+while preserving newer choices. Safe recoverable failures follow
+[bounded automatic retries](../shared/state-and-feedback.md#automatic-retries).
+On explicit rejection, retry exhaustion, or a timeout or unknown outcome,
+revert only the unconfirmed policy to the latest confirmed value (applying
+missing-account or denied-access invalidation, and marking an uncertain
+outcome's policy cache for recheck on the next visit) and show one
+`Could not save the access policy.`
+[Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) in the open
+account panel, or in service detail if the panel has closed. Use the
+shared editor for account
 rename. Trim ends and require a nonblank name of at most 255 characters.
 Cancelling rename, authorization, or
 disconnect restores the account panel and source focus.
@@ -120,12 +135,31 @@ scroll body independently, and transition only the affected content.
    targets. Completing or cancelling repair restores the service and account.
 
 Show the effective policy and time remaining, with `Expired` on expiry.
-During a save, keep the confirmed policy visible and allow Back, dismissal
-and Send. A successful save updates that account across chats and drafts.
-Report a failure at the originating account and retain its confirmed policy
-while access is still authorized. If the save outcome is unknown, recheck the
-policy on the next visit. If the account is no longer available, refresh the
-service's account list and the overview.
+Selecting `Allow always`, `Allow for 1h`, `Allow for 24h`, `Allow for 7d`,
+or `Deny` displays the chosen policy immediately (projecting remaining
+duration from the current time for timed grants until confirmation supplies
+the server's expiration) and shares that optimistic state with service
+detail. Save silently in the background without inline saving text, row
+height changes, or disabling other accounts, repair actions,
+`Manage connectors`, Back, dismissal, or Send; execution still uses
+confirmed access and current authorization, as in
+[per-chat settings](composer.md#per-chat-settings). Consecutive selections
+for the same account coalesce and save in order, settling only the
+submitted write while preserving newer choices. A successful save confirms
+that account's policy across chats, drafts, and service detail. Safe
+recoverable failures follow
+[bounded automatic retries](../shared/state-and-feedback.md#automatic-retries).
+When a save is explicitly rejected, exhausts its retries, or ends with a
+timeout or unknown outcome, revert only that unconfirmed change to the
+latest confirmed policy while access remains authorized and show one
+`Could not save the access policy.`
+[Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) in the open
+picker panel, or in the originating conversation or new-chat draft if the
+panel has closed. If the response was uncertain, mark that account's policy
+cache for recheck on the next visit so subsequent reads converge with the
+server. If the account is no longer available, invalidate and refresh the
+service's account list and the overview; if policy access is denied, evict
+that account's cached policy.
 
 Keep the service overview, each service's accounts, and each account's member
 policy in memory for the signed-in account and active workspace. Each entry
@@ -138,8 +172,9 @@ A policy receipt updates only the affected account's policy lifetime. When
 the overview reports a change in access alone, reuse the service's account
 list and recheck the affected policy.
 Connecting, repairing, renaming or disconnecting an account invalidates
-the affected service data. If a change has an unknown outcome or reports a
-missing account, read the affected data on the next visit. Use the refreshed
+the affected service data. After settling the current UI for a policy
+write with an unknown outcome, or when a change reports a missing account,
+read the affected data on the next visit. Use the refreshed
 overview to scope new account reads. A denied read clears the affected cache,
 including cached accounts and policies when service detail loses access.
 Signing out or changing the signed-in account, workspace or membership
@@ -170,7 +205,18 @@ the panel returns directly to the input, restoring draft, caret and keyboard.
   without a loading placeholder or additional requests. Reopen after
   expiry and verify only expired entries reload. Switch workspaces and
   verify the new member's data is loaded.
-- Change an account policy, dismiss the picker and send while the save is
-  pending. Verify the confirmed policy in another chat and in service
-  detail. On failure, verify the previous value and account-level feedback.
-  Verify position and focus across Back and refresh feedback with a visible list.
+- Change an account policy in both the chat picker and service detail,
+  dismiss the picker, and send while the save is pending. Verify the chosen
+  policy (including projected remaining duration for timed grants) displays
+  immediately across chats, drafts, and service detail without inline
+  saving text, row height shifts, or disabled sibling/panel actions
+  (`Rename`, `Disconnect`, `Manage connectors`, Back, dismissal, and Send).
+  Make consecutive selections on the same account while a save is pending
+  and verify they coalesce to the latest choice. On explicit rejection,
+  exhausted safe retries, or timeout/unknown outcome, verify rollback to
+  the confirmed value (with missing-account or denied-access invalidation
+  and next-visit recheck for uncertain outcomes) and one
+  `Could not save the access policy.` Snackbar in the open panel or in the
+  originating conversation, new-chat draft, or service detail after
+  dismissal. Verify position and focus across Back and refresh feedback
+  with a visible list.

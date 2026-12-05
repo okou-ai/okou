@@ -114,7 +114,6 @@
     <string name="chat_connector_manage">Gestisci connettori</string>
     <string name="chat_connector_policy_remaining">Tempo rimanente: %1$s</string>
     <string name="chat_connector_policies_failed">Impossibile caricare i criteri di accesso.</string>
-    <string name="chat_connector_saving">Salvataggio del criterio di accesso…</string>
     <string name="chat_connector_save_failed">Impossibile salvare il criterio di accesso.</string>
     <string name="connector_device_denied">Il fornitore ha negato l’autorizzazione.</string>
     <string name="connector_device_expired">Il codice dispositivo è scaduto. Avvia di nuovo l’autorizzazione.</string>

@@ -80,9 +80,13 @@ internal class ConnectorApiFixture(
     @Volatile var policyReadReplyGate: CountDownLatch? = null
     val policyReadReplyStarted = CountDownLatch(1)
     @Volatile var policyWriteReplyGate: CountDownLatch? = null
+    @Volatile var onPolicyWriteReply: ((String) -> Unit)? = null
     @Volatile var rejectPolicyWrite: Int? = null
+    @Volatile var policyWriteRetryAfterSeconds: Long? = null
+    @Volatile var policyWriteHandler: ((String, String) -> MockResponse?)? = null
     @Volatile var losePolicyReply = false
     val policyWriteReplyStarted = CountDownLatch(1)
+    val policyWriteChoices = CopyOnWriteArrayList<Pair<String, String>>()
     @Volatile var overviewReplyGate: CountDownLatch? = null
     @Volatile var overviewReplyStarted: CountDownLatch? = null
     @Volatile var accountsReplyGate: CountDownLatch? = null
@@ -334,8 +338,10 @@ internal class ConnectorApiFixture(
                             url.pathSegments.getOrNull(1) == "connector-account-access" &&
                             url.pathSegments.last() == "policy"
                     ) {
+                        val id = url.pathSegments[2]
                         policyWriteReplyStarted.countDown()
                         policyWriteReplyGate?.await()
+                        onPolicyWriteReply?.invoke(id)
                     }
                     return response
                 }
@@ -576,10 +582,18 @@ internal class ConnectorApiFixture(
                 val requestBody = body(request)
                 if (request.method != "PUT" || requestBody["target"] != target(account.slug))
                     return rejected(403)
-                rejectPolicyWrite?.let {
-                    return rejected(it)
-                }
                 val choice = requestBody["policy"]?.jsonPrimitive?.contentOrNull
+                if (choice != null) policyWriteChoices.add(id to choice)
+                policyWriteHandler?.invoke(id, choice.orEmpty())?.let {
+                    return it
+                }
+                rejectPolicyWrite?.let {
+                    val response = rejected(it)
+                    policyWriteRetryAfterSeconds?.let { sec ->
+                        response.setHeader("Retry-After", sec)
+                    }
+                    return response
+                }
                 val hours =
                     when (choice) {
                         "deny",

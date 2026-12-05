@@ -106,7 +106,6 @@
     <string name="chat_connector_manage">Kelola konektor</string>
     <string name="chat_connector_policy_remaining">Tersisa %1$s</string>
     <string name="chat_connector_policies_failed">Kebijakan akses tidak dapat dimuat.</string>
-    <string name="chat_connector_saving">Menyimpan kebijakan akses…</string>
     <string name="chat_connector_save_failed">Kebijakan akses tidak dapat disimpan.</string>
     <string name="connector_device_denied">Penyedia menolak otorisasi.</string>
     <string name="connector_device_expired">Kode perangkat telah kedaluwarsa. Mulai otorisasi lagi.</string>

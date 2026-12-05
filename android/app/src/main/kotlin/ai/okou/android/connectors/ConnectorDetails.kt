@@ -5,6 +5,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class ConnectorPanel {
     Account,
@@ -117,6 +119,17 @@ internal fun ConnectorDetails(
     val accounts = accountContent.orEmpty()
     val hasAccountContent = accountContent != null
     val showsAddAccount = hasAccountContent && detail?.methods?.isNotEmpty() == true
+    val optionsState by model.chatOptions.state.collectAsStateWithLifecycle()
+    val policyFailure =
+        optionsState.policyFailures.firstOrNull {
+            val origin = it.value.origin
+            origin is ConnectorPolicyOrigin.Directory && origin.slug == state.slug
+        }
+    val policyFailureErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> =
+        { snackbar ->
+            val shown = rememberShownPolicyFailures(model.chatOptions::dismissPolicyFailure)
+            listOf(connectorPolicyFailureError(policyFailure, snackbar, shown))
+        }
     val renameEditor = model.renameEditor?.takeIf { it.target.slug == state.slug }
     var panel by remember {
         mutableStateOf(if (renameEditor != null) ConnectorPanel.Account else null)
@@ -137,6 +150,10 @@ internal fun ConnectorDetails(
     val primaryAccountFocus = remember { FocusRequester() }
     val disconnectFocus = remember { FocusRequester() }
     val account = accounts.find { it.id == accountId }
+    val displayedAccount = account?.let { saved ->
+        val slug = state.slug ?: return@let saved
+        saved.copy(policy = optionsState.displayedPolicy(slug, saved.id, saved.policy))
+    }
     val disconnectImpact = state.impact?.takeIf { it.accountId == accountId }
     val action = state.action?.takeIf { it.target.slug == state.slug }
     val busy = action?.busy == true
@@ -382,11 +399,12 @@ internal fun ConnectorDetails(
                 ConnectorDetailSkeleton()
             }
         }
-        if (panel == null && entry != null) {
+        if (panel == null && renameEditor == null && entry != null) {
             ConnectorReadFeedbackHost(
                 serviceNotices,
                 announcements,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                extraErrors = policyFailureErrors,
             )
         }
     }
@@ -400,7 +418,8 @@ internal fun ConnectorDetails(
             action = action?.takeIf { it.target == renameEditor.target },
             save = { model.submitRename(renameEditor, it) },
             cancel = { if (!busy) returnFromRename(renameEditor) },
-            readFeedback = rememberConnectorReadFeedback(accountNotice, announcements),
+            readFeedback =
+                rememberConnectorReadFeedback(accountNotice, announcements, policyFailureErrors),
         )
     } else if (panel != null && entry != null) {
         if (panel != ConnectorPanel.Permissions && accountId != null && account == null) {
@@ -409,6 +428,12 @@ internal fun ConnectorDetails(
                 ::dismissPanel,
                 dismissible = !busy,
                 actions = { ConnectorCloseAction(::dismissPanel, enabled = !busy) },
+                feedback =
+                    rememberConnectorReadFeedback(
+                        accountNotice,
+                        announcements,
+                        policyFailureErrors,
+                    ),
             ) {
                 ConnectorStatusBanner(R.string.connector_account_unavailable)
                 ConnectorActionFeedback(action)
@@ -421,31 +446,40 @@ internal fun ConnectorDetails(
                         state.permissions,
                         permissionAnnouncements,
                         ::dismissPanel,
+                        extraErrors = policyFailureErrors,
                     )
                 ConnectorPanel.Account ->
-                    if (account != null) {
+                    if (displayedAccount != null) {
                         ConnectorSheet(
-                            account.label(),
+                            displayedAccount.label(),
                             ::dismissPanel,
                             dismissible = !busy,
-                            back = if (account.id == initialAccountId) ::dismissPanel else null,
+                            back =
+                                if (displayedAccount.id == initialAccountId) ::dismissPanel
+                                else null,
                             feedback =
                                 if (confirmingDisconnect) null
-                                else rememberConnectorReadFeedback(accountNotice, announcements),
+                                else
+                                    rememberConnectorReadFeedback(
+                                        accountNotice,
+                                        announcements,
+                                        policyFailureErrors,
+                                    ),
                         ) {
                             ConnectorAccountActions(
-                                account,
+                                displayedAccount,
                                 canModify,
                                 action?.takeIf {
-                                    !confirmingDisconnect && it.target.connectionId == account.id
+                                    !confirmingDisconnect &&
+                                        it.target.connectionId == displayedAccount.id
                                 },
-                                onPolicy = { model.setMemberPolicy(account.id, it) },
+                                onPolicy = { model.setMemberPolicy(displayedAccount.id, it) },
                                 renameFocus = renameFocus,
                                 primaryAccountFocus = primaryAccountFocus,
                                 disconnectFocus = disconnectFocus,
                                 rename = {
                                     model.dismissAction()
-                                    model.openRename(account.id, unnamedAccount)
+                                    model.openRename(displayedAccount.id, unnamedAccount)
                                 },
                                 reauthorize = {
                                     model.dismissAction()
@@ -453,7 +487,7 @@ internal fun ConnectorDetails(
                                 },
                                 disconnect = {
                                     model.dismissAction()
-                                    model.prepareDisconnect(account.id)
+                                    model.prepareDisconnect(displayedAccount.id)
                                 },
                             )
                             LaunchedEffect(restoreActionFocus, confirmingDisconnect, canModify) {
@@ -461,7 +495,8 @@ internal fun ConnectorDetails(
                                 if (confirmingDisconnect || !canModify) return@LaunchedEffect
                                 restoreActionFocus = null
                                 if (
-                                    target === primaryAccountFocus && !account.status.needsAttention
+                                    target === primaryAccountFocus &&
+                                        !displayedAccount.status.needsAttention
                                 ) {
                                     renameFocus.requestFocus()
                                 } else {
@@ -485,6 +520,7 @@ internal fun ConnectorDetails(
                                 if (detail == null) listOfNotNull(accountNotice)
                                 else serviceNotices,
                                 announcements,
+                                policyFailureErrors,
                             ),
                     )
                 null -> Unit
@@ -599,6 +635,7 @@ private fun ConnectorPermissionSheet(
     permissions: ConnectorRead<List<ConnectorPermission>>,
     announcements: PaneReadAnnouncements,
     close: () -> Unit,
+    extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ) {
     val pendingHeight = if (isShortWindowHeight()) 160.dp else 208.dp
     val pendingBody = Modifier.fillMaxWidth().heightIn(min = pendingHeight)
@@ -610,6 +647,7 @@ private fun ConnectorPermissionSheet(
             rememberConnectorReadFeedback(
                 permissions.notice().takeIf { permissions.data != null },
                 announcements,
+                extraErrors,
             ),
     ) {
         Text(stringResource(R.string.connector_permissions_copy), style = connectorBodyType())

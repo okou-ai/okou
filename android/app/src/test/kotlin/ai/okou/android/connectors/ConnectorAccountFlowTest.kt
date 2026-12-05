@@ -392,21 +392,35 @@ class ConnectorAccountFlowTest {
         }
 
     @Test
-    fun memberPolicyKeepsItsConfirmedValueUntilTheReply() = withCalendar { fixture, _ ->
-        compose.onNodeWithText("工作日历").performClick()
-        val policy = compose.onNodeWithContentDescription("Access for 工作日历, Allow Always")
-        val release = CountDownLatch(1)
-        fixture.policyWriteReplyGate = release
-        try {
-            policy.performClick()
-            compose.onNodeWithText("Deny").performClick()
-            compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
-            policy.assertIsNotEnabled()
-        } finally {
-            release.countDown()
+    fun memberPolicyUpdatesOptimisticallyWithoutLockingAccountActions() =
+        withCalendar { fixture, _ ->
+            compose.onNodeWithText("工作日历").performClick()
+            val policy = compose.onNodeWithContentDescription("Access for 工作日历, Allow Always")
+            val release = CountDownLatch(1)
+            fixture.policyWriteReplyGate = release
+            try {
+                policy.performClick()
+                compose.onNodeWithText("Deny").performClick()
+                compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
+                compose
+                    .onNodeWithContentDescription("Access for 工作日历, Deny")
+                    .assertIsDisplayed()
+                    .assertIsEnabled()
+                compose.onNodeWithText("Submitting…").assertDoesNotExist()
+                compose.onNodeWithText("Rename").assertIsEnabled()
+                compose.onNodeWithText("Disconnect account").assertIsEnabled()
+            } finally {
+                release.countDown()
+            }
+            compose.waitUntilAtLeastOneExists(
+                hasContentDescription("Access for 工作日历, Deny"),
+                10_000,
+            )
+            assertEquals(
+                listOf(CONNECTOR_CALENDAR_PRIMARY to "deny"),
+                fixture.policyWriteChoices.toList(),
+            )
         }
-        compose.waitUntilAtLeastOneExists(hasContentDescription("Access for 工作日历, Deny"), 10_000)
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
