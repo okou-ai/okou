@@ -375,7 +375,9 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
             compose.runOnIdle {
                 val state = model.state.value
                 state.workflows.confirmedIds == setOf(WORKFLOW_RELEASE) &&
+                    !state.workflows.checking &&
                     state.relatedChats.confirmed?.communicating != null &&
+                    !state.relatedChats.checking &&
                     state.reading == null
             }
         }

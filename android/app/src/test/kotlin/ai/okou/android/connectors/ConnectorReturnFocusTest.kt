@@ -78,6 +78,9 @@ class ConnectorReturnFocusTest {
                 slack.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
                 slack.performKeyInput { pressKey(Key.Enter) }
                 compose.waitUntilAtLeastOneExists(hasTestTag("connector-detail"), 10_000)
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle { model.uiState.value.connected.startedAt == null }
+                }
 
                 fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
                 compose.runOnIdle { model.resume() }

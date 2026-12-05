@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.Workflows
+import ai.okou.android.auth.SessionModel
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
@@ -79,6 +81,18 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
 
                 back()
                 row.assertIsDisplayed().assertIsFocused()
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle {
+                        ViewModelProvider(compose.activity)[SessionModel::class.java]
+                            .uiState
+                            .value
+                            .ready
+                            ?.workflows
+                            ?.state
+                            ?.value
+                            ?.catalogRefreshing == false
+                    }
+                }
 
                 row.pressEnter()
                 waitForTag("workflow_detail_title")
