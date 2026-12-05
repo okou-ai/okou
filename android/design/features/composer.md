@@ -14,8 +14,8 @@ horizontal frame bounds and base appearance in new chats, existing chats,
 and [For You](for-you.md#directions-and-send-outcomes) at the same pre-IME
 window size and available pane width. Use `SurfaceContainerLow`, 20dp corners
 and 1dp `Outline` for the input frame. On input focus
-draw a 2dp `Primary` outline inside the same bounds. Use 16/26sp
-`OnSurface` text. For empty text show `Message` with the same size, spacing
+draw a 2dp `Primary` outline inside the same bounds. Use Material 3 default
+`bodyLarge` (16/24sp) `OnSurface` text. For empty text show `Message` with the same size, spacing
 and line height in supporting color. Align the empty cursor and hint
 starts. Draft and selection include only actual input.
 
@@ -50,7 +50,7 @@ through initialization, focus and submission.
 Choose ordinary or compact composer from application window height before
 IME. In compact height below 480dp, use 12dp sides and 8dp bottom before
 insets. Keep one visible text line in a height of at least 48dp or the
-scaled 26sp line height plus 16dp. Replace the inline attachment strip
+scaled 24sp (`bodyLarge`) line height plus 16dp. Replace the inline attachment strip
 with a 48 × 48dp attachment-count entry. Use an 18dp
 `folder_open`, 12/16sp count, 2dp gap, 12dp corners, supporting color and
 `Error` for attachment problems. The attachment panel uses the same cards,
@@ -159,8 +159,8 @@ References, and Chat Settings, in that order. Use 16dp outer panel
 padding. Options use 56dp one-line or 72dp two-line minimums, 12dp
 corners, 16/24sp heading and 14/20sp supporting text. Use 24dp icons,
 16dp horizontal and 8dp vertical row padding, and a 1dp divider with
-8dp on each side between groups. Group labels are supporting 13/20sp,
-aligned to the leading icon and 4dp above the first row.
+8dp on each side between groups. Group labels are supporting `titleSmall`
+(14/20sp, weight 500), aligned to the leading icon and 4dp above the first row.
 
 Use the editor's availability for Chat Options and workflow insertion in
 every chat-style composer, including For You. When editing becomes locked,
@@ -281,12 +281,12 @@ composer and below the app bar. Cap at 240dp and scroll all results
 internally. Show it if a complete candidate and applicable heading fit.
 Use the full-screen Workflow reference picker in a shorter space.
 Follow the IME, using `Surface`, 1dp `OutlineVariant`, 12dp corners,
-4dp padding and overlay elevation. Group headings are 12/16sp supporting
-copy with 8dp side and 4dp vertical insets.
+4dp padding and overlay elevation. Group headings use `labelMedium` (12/16sp,
+weight 500) supporting copy with 8dp side and 4dp vertical insets.
 
 Reuse candidate rows between slash and the Workflow picker. Use at least 56dp high,
 8dp corners and 8dp padding, a 20dp supporting workflow icon with 8dp gap,
-14/20sp command at weight 550 (750 for matches), and 12/16sp supporting
+`labelLarge` (14/20sp, weight 500) command (weight 700 `Bold` for matches), and 12/16sp supporting
 name and purpose joined by “ · ”. The two text lines ellipsize
 independently with complete accessible content. Use the selected theme
 roles and 2dp focus outline for keyboard highlight, and default ripple.

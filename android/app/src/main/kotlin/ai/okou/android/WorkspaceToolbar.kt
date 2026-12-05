@@ -332,12 +332,7 @@ private fun WorkspaceToolEntry(
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style =
-                MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    letterSpacing = 0.sp,
-                ),
+            style = MaterialTheme.typography.labelMedium,
         )
     }
     Box(

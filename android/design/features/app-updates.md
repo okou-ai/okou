@@ -52,7 +52,7 @@ show the entry without a result.
 
 ### Detail panel
 
-Use the shared adaptive panel titled `App updates` with 24/32sp title,
+Use the shared adaptive panel titled `App updates` with `headlineSmall` (24/32sp) title,
 24dp side padding and 14/20sp version, size, state and error text.
 Put installed version first. Place the shared result area 8dp down
 and reserve two 20sp lines with 4dp gap. Put known target version
@@ -70,7 +70,7 @@ changes and preserve scroll and active focus. Use default panel
 transitions and replace progress, outcome and recovery in place.
 
 At available height below 13 base-font units after system bars,
-use 16dp sides, 12dp vertical padding, 20/28sp title, and 12dp
+use 16dp sides, 12dp vertical padding, `titleLarge` (22/28sp) title, and 12dp
 above actions. Condense version and size while retaining units and
 accessible package label. Below nine units, use 8dp vertical padding,
 4dp after title and before results, and 8dp above actions. Keep

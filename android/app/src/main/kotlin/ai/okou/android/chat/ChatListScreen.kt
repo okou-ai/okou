@@ -114,7 +114,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 
@@ -1544,13 +1543,7 @@ private fun ChatRow(
     }
 }
 
-@Composable
-internal fun chatListTitleStyle() =
-    MaterialTheme.typography.bodyLarge.copy(
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.sp,
-    )
+@Composable internal fun chatListTitleStyle() = MaterialTheme.typography.bodyLarge
 
 internal fun ChatRowAction.label(short: Boolean = false): Int =
     when (this) {
@@ -1636,12 +1629,7 @@ internal fun ContentReadFeedback(@StringRes message: Int, modifier: Modifier = M
         stringResource(message),
         modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style =
-            MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                letterSpacing = 0.sp,
-            ),
+        style = MaterialTheme.typography.bodyMedium,
     )
 }
 

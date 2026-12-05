@@ -378,13 +378,8 @@ private fun UpdateSheet(
             val actions = measureUpdateActions(maxWidth, required = false)
             val title = stringResource(R.string.updates_title)
             val headingStyle =
-                (if (compact)
-                        MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 20.sp,
-                            lineHeight = 28.sp,
-                        )
-                    else MaterialTheme.typography.headlineSmall)
-                    .copy(fontWeight = FontWeight.SemiBold)
+                if (compact) MaterialTheme.typography.titleLarge
+                else MaterialTheme.typography.headlineSmall
             val measurer = rememberTextMeasurer(cacheSize = 1)
             val titleHeight =
                 with(LocalDensity.current) {

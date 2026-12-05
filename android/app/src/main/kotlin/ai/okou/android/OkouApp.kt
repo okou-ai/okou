@@ -188,11 +188,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -1783,54 +1781,13 @@ internal fun OkouApp(
     val projectSubtitle = projectId?.let { id ->
         list.projects.firstOrNull { it.id == id }?.name ?: awaitingProjectChildren[id]?.name
     }
-    val detailTitleStyle =
-        MaterialTheme.typography.titleMedium.copy(
-            fontSize = 18.sp,
-            lineHeight = 24.sp,
-            letterSpacing = 0.sp,
-            fontWeight = FontWeight(550),
-        )
-    val projectSubtitleStyle =
-        MaterialTheme.typography.bodySmall.copy(
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            letterSpacing = 0.sp,
-        )
-    val settingsTitleStyle =
-        MaterialTheme.typography.titleLarge.copy(
-            fontSize = 20.sp,
-            lineHeight = 28.sp,
-            letterSpacing = 0.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-    val detailTitle =
-        @Composable {
-            Column {
-                Text(
-                    title,
-                    style = detailTitleStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (projectSubtitle != null) {
-                    Text(
-                        projectSubtitle,
-                        style = projectSubtitleStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+    val titleLineHeight = MaterialTheme.typography.titleLarge.lineHeight
+    val subtitleLineHeight = MaterialTheme.typography.labelMedium.lineHeight
     val appBarHeight =
         with(LocalDensity.current) {
             val textHeight =
-                if (settings != null) settingsTitleStyle.lineHeight.toDp()
-                else
-                    detailTitleStyle.lineHeight.toDp() +
-                        if (projectSubtitle != null) projectSubtitleStyle.lineHeight.toDp()
-                        else 0.dp
+                if (settings != null || projectSubtitle == null) titleLineHeight.toDp()
+                else titleLineHeight.toDp() + subtitleLineHeight.toDp()
             maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + 16.dp)
         }
     val compactForYouEditor =
@@ -2096,30 +2053,32 @@ internal fun OkouApp(
         }
     val detailBar =
         @Composable {
+            val titleStartPadding =
+                if (settings != null) 8.dp
+                else
+                    when (listWidth) {
+                        344 -> 24.dp
+                        320 -> 16.dp
+                        else -> 16.dp
+                    }
             Box {
                 TopAppBar(
                     title = {
-                        if (settings != null) {
+                        Text(
+                            title,
+                            modifier = Modifier.padding(start = titleStartPadding),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    subtitle = {
+                        if (settings == null && projectSubtitle != null) {
                             Text(
-                                title,
-                                modifier = Modifier.padding(start = 8.dp),
-                                style = settingsTitleStyle,
+                                projectSubtitle,
+                                modifier = Modifier.padding(start = titleStartPadding),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
-                            Box(
-                                Modifier.padding(
-                                    start =
-                                        when (listWidth) {
-                                            344 -> 24.dp
-                                            320 -> 16.dp
-                                            else -> 16.dp
-                                        },
-                                ),
-                            ) {
-                                detailTitle()
-                            }
                         }
                     },
                     expandedHeight = appBarHeight,

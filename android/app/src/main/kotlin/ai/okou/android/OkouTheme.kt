@@ -11,8 +11,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
 
 internal val LocalOkouDarkMode = staticCompositionLocalOf { false }
+
+internal val GeistFontFamily =
+    FontFamily(
+        Font(
+            R.font.geist,
+            weight = FontWeight.Normal,
+            variationSettings = FontVariation.Settings(FontVariation.weight(400)),
+        ),
+        Font(
+            R.font.geist,
+            weight = FontWeight.Medium,
+            variationSettings = FontVariation.Settings(FontVariation.weight(500)),
+        ),
+        Font(
+            R.font.geist,
+            weight = FontWeight.SemiBold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(600)),
+        ),
+        Font(
+            R.font.geist,
+            weight = FontWeight.Bold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(700)),
+        ),
+    )
+
+internal val OkouTypography = Typography(fontFamily = GeistFontFamily)
 
 internal fun UserPreferencesTheme.resolveDark(systemDark: Boolean): Boolean =
     when (this) {
@@ -29,28 +57,9 @@ fun OkouTheme(
     content: @Composable () -> Unit,
 ) {
     val colors = remember(dark, palette) { resolvePalette(palette, dark) }
-    val font = remember { FontFamily(Font(R.font.geist)) }
-    val typography = remember { Typography() }
     MaterialTheme(
         colorScheme = colors,
-        typography =
-            Typography(
-                displayLarge = typography.displayLarge.copy(fontFamily = font),
-                displayMedium = typography.displayMedium.copy(fontFamily = font),
-                displaySmall = typography.displaySmall.copy(fontFamily = font),
-                headlineLarge = typography.headlineLarge.copy(fontFamily = font),
-                headlineMedium = typography.headlineMedium.copy(fontFamily = font),
-                headlineSmall = typography.headlineSmall.copy(fontFamily = font),
-                titleLarge = typography.titleLarge.copy(fontFamily = font),
-                titleMedium = typography.titleMedium.copy(fontFamily = font),
-                titleSmall = typography.titleSmall.copy(fontFamily = font),
-                bodyLarge = typography.bodyLarge.copy(fontFamily = font),
-                bodyMedium = typography.bodyMedium.copy(fontFamily = font),
-                bodySmall = typography.bodySmall.copy(fontFamily = font),
-                labelLarge = typography.labelLarge.copy(fontFamily = font),
-                labelMedium = typography.labelMedium.copy(fontFamily = font),
-                labelSmall = typography.labelSmall.copy(fontFamily = font),
-            ),
+        typography = OkouTypography,
         content = {
             CompositionLocalProvider(LocalOkouDarkMode provides dark, content = content)
         },

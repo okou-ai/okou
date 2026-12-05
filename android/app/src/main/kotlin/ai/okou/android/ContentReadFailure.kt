@@ -116,11 +116,7 @@ private fun ContentIllustration(
     val aspectRatio = bitmap.width.toFloat() / bitmap.height
     val title = stringResource(message)
     val summary = supportingText?.let { stringResource(it) }
-    val titleStyle =
-        MaterialTheme.typography.bodyLarge.copy(
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-        )
+    val titleStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center)
     val supportingStyle = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Center)
     val colors = MaterialTheme.colorScheme
     val textMeasurer = if (textOnlyIfNeeded) rememberTextMeasurer(cacheSize = 2) else null

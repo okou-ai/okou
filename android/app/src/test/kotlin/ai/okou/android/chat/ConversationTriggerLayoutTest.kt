@@ -122,7 +122,7 @@ class ConversationTriggerLayoutTest {
             assertEquals(1, layout.lineCount)
             assertTrue(layout.isLineEllipsized(0))
             assertEquals(if (text == label) 14.sp else 16.sp, layout.layoutInput.style.fontSize)
-            assertEquals(if (text == label) 20.sp else 28.sp, layout.layoutInput.style.lineHeight)
+            assertEquals(if (text == label) 20.sp else 24.sp, layout.layoutInput.style.lineHeight)
         }
         source.performTouchInput { down(Offset(right - 2f, centerY)) }
         compose.runOnIdle { assertEquals(null, opened) }

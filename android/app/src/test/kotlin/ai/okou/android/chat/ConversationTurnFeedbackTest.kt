@@ -564,8 +564,8 @@ class ConversationTurnFeedbackTest {
         val layout = layouts.single()
         assertEquals(1, layout.lineCount)
         assertTrue(layout.isLineEllipsized(0))
-        assertEquals(13.sp, layout.layoutInput.style.fontSize)
-        assertEquals(20.sp, layout.layoutInput.style.lineHeight)
+        assertEquals(12.sp, layout.layoutInput.style.fontSize)
+        assertEquals(16.sp, layout.layoutInput.style.lineHeight)
     }
 
     @Test

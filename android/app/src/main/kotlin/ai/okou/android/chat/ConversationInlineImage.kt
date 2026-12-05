@@ -70,7 +70,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -315,12 +314,7 @@ internal fun ConversationInlineImage(
                     if (!hideDescription)
                         Text(
                             description,
-                            style =
-                                MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp,
-                                    fontWeight = FontWeight.Medium,
-                                ),
+                            style = MaterialTheme.typography.titleSmall,
                             color = colors.onSurfaceVariant,
                             maxLines = if (narrow) 1 else 2,
                             overflow = TextOverflow.Ellipsis,
@@ -368,7 +362,7 @@ private data class VisibleImage(
 private fun InlineImageCaption(label: String, isAction: Boolean = false) {
     Text(
         label,
-        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+        style = MaterialTheme.typography.bodySmall,
         color =
             if (isAction) MaterialTheme.colorScheme.onSurface
             else MaterialTheme.colorScheme.onSurfaceVariant,

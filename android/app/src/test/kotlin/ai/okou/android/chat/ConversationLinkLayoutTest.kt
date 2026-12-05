@@ -62,7 +62,7 @@ class ConversationLinkLayoutTest {
                         color = Color.Black,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 16.sp,
-                        lineHeight = 28.sp,
+                        lineHeight = 24.sp,
                     ),
                     "test-link",
                     ConversationLinkActions(open = { _, _ -> }, restoreKey = null, restored = {}),
