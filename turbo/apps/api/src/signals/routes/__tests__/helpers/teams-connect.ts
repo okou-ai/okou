@@ -225,12 +225,20 @@ function teamsBotRemovedActivity(
   };
 }
 
+export function teamsActivityHeadersForTest() {
+  mockEnv("MICROSOFT_TEAMS_BOT_APP_ID", BOT_APP_ID);
+  botFrameworkHandlers();
+  return {
+    authorization: `Bearer ${teamsToken()}`,
+    "content-type": "application/json",
+  };
+}
+
 export async function postTeamsActivityForTest(args: {
   readonly signal: AbortSignal;
   readonly activity: Record<string, unknown>;
 }): Promise<Response> {
-  mockEnv("MICROSOFT_TEAMS_BOT_APP_ID", BOT_APP_ID);
-  botFrameworkHandlers();
+  const headers = teamsActivityHeadersForTest();
   const appSignal = AbortSignal.any([args.signal]);
   const app = createAppWithRoutes({
     signal: appSignal,
@@ -238,10 +246,7 @@ export async function postTeamsActivityForTest(args: {
   });
   return await app.request("https://api.okou.ai/api/webhooks/teams/bot", {
     method: "POST",
-    headers: {
-      authorization: `Bearer ${teamsToken()}`,
-      "content-type": "application/json",
-    },
+    headers,
     body: JSON.stringify(args.activity),
   });
 }

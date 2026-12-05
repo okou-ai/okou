@@ -1,0 +1,573 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
+import { runnersCancellationContract } from "@okouai/api-contracts/contracts/runners";
+import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
+import { Webhook } from "svix";
+import { expect, test, vi } from "vitest";
+import { object, string } from "zod";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import {
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
+import { mockOptionalEnv } from "../../../lib/env";
+import { now } from "../../../lib/time";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
+import { runnerCancellationRoutes } from "../runner-cancellation";
+import { webhooksClerkRoutes } from "../webhooks-clerk";
+import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import {
+  createChatEventsFixture,
+  executionEnvironment,
+  type RunnerExecutionInput,
+} from "./helpers/chat-events-fixture";
+import { publicRunOwner } from "./helpers/public-run-owner";
+import { createRouteMocks } from "./helpers/route-test";
+
+const context = testContext();
+const bdd = createBddApi(context);
+const runs = createRunsApi(context);
+const chat = createChatEventsFixture(context);
+const callbacks = createWebhookCallbackApi(context);
+const cancellation = setupApp({ context, routes: runnerCancellationRoutes })(
+  runnersCancellationContract,
+);
+const clerk = setupApp({ context, routes: webhooksClerkRoutes })(
+  webhookClerkContract,
+);
+
+async function scene(tier: "pro" | "team" = "pro") {
+  chat.chatCallbacks.acceptChatObjectStorage();
+  chat.chatCallbacks.disableVapid();
+  runs.acceptStorageDownloads();
+  runs.acceptTelemetryIngest();
+  context.mocks.ably.publish.mockResolvedValue(undefined);
+  const identity = { runnerId: randomUUID(), heartbeatGeneration: 1 };
+  const runnerGroup = await runs.configureRunnerGroup({
+    runnerIdentity: identity,
+    maxConcurrent: 4,
+  });
+  const funded = new Set<string>();
+  async function launch(actor: ApiTestUser, model?: "claude-sonnet-5-5") {
+    if (!actor.orgId) {
+      throw new Error("Expected a workspace-scoped caller");
+    }
+    const owner = publicRunOwner(context, actor);
+    if (!funded.has(actor.orgId)) {
+      await runs.grantProEntitlement(actor, { tier });
+      funded.add(actor.orgId);
+    }
+    await runs.ensurePersonalSubscriptionModel(actor, { model });
+    const sent = await chat.sendChatRun(actor, {
+      prompt: "Review the deployment plan",
+      model,
+    });
+    const execution = await runs.nextReceivedExecution(runnerGroup);
+    owner.rememberExecution(execution.runId, execution.sandboxToken);
+    expect(execution.runId).toBe(sent.runId);
+    return execution;
+  }
+  function read(
+    execution: RunnerExecutionInput,
+    options: { group?: string; token?: string } = {},
+  ) {
+    return cancellation.get({
+      headers: {
+        authorization: `Bearer ${options.token ?? execution.sandboxToken}`,
+      },
+      params: { runId: execution.runId },
+      query: { runnerGroup: options.group ?? runnerGroup, ...identity },
+    });
+  }
+  return { launch, read };
+}
+
+type Scene = Awaited<ReturnType<typeof scene>>;
+
+async function readMode(owned: Scene, execution: RunnerExecutionInput) {
+  const result = await accept(owned.read(execution), [200]);
+  expect(result.headers.get("cache-control")).toBe("no-store");
+  return result.body;
+}
+
+function present(
+  execution: RunnerExecutionInput,
+  mode: "hard" | "cooperative" | null,
+) {
+  return { protocolVersion: 1, runId: execution.runId, state: "present", mode };
+}
+
+async function acknowledge(execution: RunnerExecutionInput) {
+  await callbacks.requestAgentComplete(
+    { runId: execution.runId, exitCode: 1, error: "Run cancelled" },
+    { authorization: `Bearer ${execution.sandboxToken}` },
+    [200],
+  );
+  await flushWaitUntilForTest();
+}
+
+async function assertActiveRuns(actor: ApiTestUser, expected: number) {
+  const { body } = await runs.readRunQueue(actor);
+  expect(body.concurrency.active).toBe(expected);
+}
+
+test(
+  "chat-activity-summary-032 rejects heartbeats for a cancelled Run that still holds a compute slot",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user();
+    const owned = await scene();
+    const execution = await owned.launch(actor);
+    const body = { runId: execution.runId };
+    const headers = { authorization: `Bearer ${execution.sandboxToken}` };
+    await callbacks.requestAgentHeartbeat(body, headers, [200]);
+    await runs.requestCancelRun(actor, execution.runId, [200]);
+    await callbacks.requestAgentHeartbeat(body, headers, [404]);
+    await expect(runs.readRunQueue(actor)).resolves.toMatchObject({
+      body: { concurrency: { active: 1 } },
+    });
+    await acknowledge(execution);
+    await assertActiveRuns(actor, 0);
+  },
+);
+
+test(
+  "chat-activity-summary-033 keeps cancelled compute until exit and suppresses summaries of late activity",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user();
+    const owned = await scene();
+    const execution = await owned.launch(actor);
+    await assertActiveRuns(actor, 1);
+    await runs.requestCancelRun(actor, execution.runId, [200]);
+    await assertActiveRuns(actor, 1);
+    await callbacks.requestAgentEvents(
+      {
+        runId: execution.runId,
+        events: [
+          {
+            type: "assistant",
+            sequenceNumber: 0,
+            message: {
+              content: [
+                {
+                  type: "tool_use",
+                  id: "late-discovery",
+                  name: "bash",
+                  input: { command: "ls" },
+                },
+              ],
+            },
+          },
+        ],
+      },
+      { authorization: `Bearer ${execution.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+    await assertActiveRuns(actor, 1);
+    const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
+    if (!threadId) {
+      throw new Error("Expected a thread-linked Run");
+    }
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    const summary = await accept(
+      setupApp({ context, routes: chatThreadActivitySummaryRoutes })(
+        chatThreadActivitySummaryContract,
+      ).summarize({
+        headers: { authorization: "Bearer clerk-session" },
+        params: { id: threadId },
+        body: { runId: execution.runId },
+      }),
+      [200],
+    );
+    expect(summary.body).toMatchObject({ status: "ineligible", messages: [] });
+    await acknowledge(execution);
+    await assertActiveRuns(actor, 0);
+  },
+);
+
+async function clerkDelivery() {
+  const secret = `whsec_${randomBytes(32).toString("base64")}`;
+  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", secret);
+  const actual = await vi.importActual<
+    typeof import("@clerk/backend/webhooks")
+  >("@clerk/backend/webhooks");
+  context.mocks.clerk.verifyWebhook.mockImplementation((request, options) => {
+    if (!(request instanceof Request)) {
+      throw new Error("Expected a signed Clerk request");
+    }
+    return actual.verifyWebhook(
+      request,
+      object({ signingSecret: string() }).parse(options),
+    );
+  });
+  return async (
+    type:
+      | "organizationMembership.deleted"
+      | "user.deleted"
+      | "user.banned"
+      | "organization.deleted",
+    data: object,
+  ) => {
+    const body = JSON.stringify({ object: "event", type, data });
+    const id = `msg_${randomUUID()}`;
+    const timestamp = new Date(now());
+    const receipt = await accept(
+      clerk.post({
+        body,
+        extraHeaders: {
+          "svix-id": id,
+          "svix-timestamp": String(Math.floor(timestamp.getTime() / 1000)),
+          "svix-signature": new Webhook(secret).sign(id, timestamp, body),
+        },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+    return receipt.body;
+  };
+}
+
+test(
+  "runner-cancellation-004 keeps the Runner's cooperative cancellation after the realtime notice fails",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user();
+    const owned = await scene();
+    const execution = await owned.launch(actor);
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, null),
+    );
+
+    let realtimeFailed = false;
+    context.mocks.ably.publish.mockImplementation((event, payload) => {
+      if (event === "cancel" && !realtimeFailed) {
+        expect(payload).toStrictEqual({
+          runId: execution.runId,
+          mode: "cooperative",
+        });
+        realtimeFailed = true;
+        return Promise.reject(
+          new Error("Realtime provider is temporarily unavailable"),
+        );
+      }
+      return Promise.resolve(undefined);
+    });
+    await runs.requestCancelRun(actor, execution.runId, [200]);
+    await runs.requestCancelRun(actor, execution.runId, [200]);
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, "cooperative"),
+    );
+    expect(realtimeFailed).toBeTruthy();
+    await acknowledge(execution);
+  },
+);
+
+test(
+  "webhooks-callbacks.bdd-061 stops a banned owner's Run and leaves the paid term set to expire",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user({ orgRole: "org:admin" });
+    const owned = await scene();
+    const execution = await owned.launch(actor);
+    context.mocks.stripe.subscriptions.list.mockResolvedValue({
+      object: "list",
+      url: "/v1/subscriptions",
+      has_more: false,
+      data: [],
+    });
+    const deliver = await clerkDelivery();
+    await expect(deliver("user.banned", { id: actor.userId })).resolves.toBe(
+      "OK",
+    );
+
+    await expect(runs.readRun(actor, execution.runId)).resolves.toMatchObject({
+      status: "cancelled",
+    });
+    await assertActiveRuns(actor, 1);
+    expect(context.mocks.stripe.subscriptions.update).toHaveBeenCalledWith(
+      expect.any(String),
+      { cancel_at_period_end: true },
+    );
+    expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    await callbacks.requestAgentComplete(
+      { runId: execution.runId, exitCode: 137 },
+      { authorization: `Bearer ${execution.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+    await assertActiveRuns(actor, 0);
+    await expect(runs.readRun(actor, execution.runId)).resolves.toMatchObject({
+      status: "cancelled",
+    });
+  },
+);
+
+test(
+  "runner-cancellation-001 reconciles cooperative intent through completion for the original Runner",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user();
+    const owned = await scene();
+    const execution = await owned.launch(actor);
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, null),
+    );
+    const other = await accept(
+      owned.read(execution, {
+        group: `vm0/foreign-${randomUUID().slice(0, 8)}`,
+      }),
+      [200],
+    );
+    expect(other.body).toMatchObject({
+      runId: execution.runId,
+      state: "unavailable",
+    });
+    await runs.requestCancelRun(actor, execution.runId, [200]);
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, "cooperative"),
+    );
+    await acknowledge(execution);
+    await expect(runs.readRun(actor, execution.runId)).resolves.toMatchObject({
+      status: "cancelled",
+    });
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, "cooperative"),
+    );
+  },
+);
+
+test(
+  "runner-cancellation-003 keeps cancellation and original Runner credentials scoped to distinct workspaces",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user();
+    const peer = bdd.user();
+    const owned = await scene();
+    const execution = await owned.launch(actor);
+    const other = await owned.launch(peer);
+    const denied = await accept(
+      owned.read(execution, { token: other.sandboxToken }),
+      [401],
+    );
+    expect(denied.body).toStrictEqual({
+      error: {
+        code: "UNAUTHORIZED",
+        message: "Not authenticated or runId mismatch",
+      },
+    });
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, null),
+    );
+    await runs.requestCancelRun(actor, execution.runId, [200]);
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, "cooperative"),
+    );
+    await acknowledge(execution);
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, "cooperative"),
+    );
+    await expect(runs.readRun(actor, execution.runId)).resolves.toMatchObject({
+      status: "cancelled",
+    });
+    await callbacks.requestAgentComplete(
+      {
+        runId: other.runId,
+        exitCode: 1,
+        error: "test execution failed",
+        failureReason: "provider_overloaded",
+      },
+      { authorization: `Bearer ${other.sandboxToken}` },
+      [200],
+    );
+    await flushWaitUntilForTest();
+    await expect(runs.readRun(peer, other.runId)).resolves.toMatchObject({
+      status: "failed",
+    });
+    await expect(readMode(owned, other)).resolves.toStrictEqual(
+      present(other, null),
+    );
+  },
+);
+
+test(
+  "runner-cancellation-010 retains hard cancellation on the original credential after membership deletion",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user();
+    const owned = await scene();
+    const execution = await owned.launch(actor);
+    const deliver = await clerkDelivery();
+    await deliver("organizationMembership.deleted", {
+      organization: { id: actor.orgId },
+      public_user_data: { user_id: actor.userId },
+    });
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, "hard"),
+    );
+  },
+);
+
+test(
+  "runner-cancellation-011 (1/2) retains hard cancellation in both workspaces of a deleted user",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user();
+    const alternate = bdd.user({ userId: actor.userId });
+    const owned = await scene();
+    const first = await owned.launch(actor);
+    const other = await owned.launch(alternate);
+    const deliver = await clerkDelivery();
+    await deliver("user.deleted", { id: actor.userId });
+    await expect(readMode(owned, first)).resolves.toStrictEqual(
+      present(first, "hard"),
+    );
+    await expect(readMode(owned, other)).resolves.toStrictEqual(
+      present(other, "hard"),
+    );
+    await deliver("user.deleted", { id: actor.userId });
+    await expect(readMode(owned, first)).resolves.toStrictEqual(
+      present(first, "hard"),
+    );
+    await expect(readMode(owned, other)).resolves.toStrictEqual(
+      present(other, "hard"),
+    );
+  },
+);
+
+test(
+  "runner-cancellation-011 (2/2) leaves workspace peers and unrelated Runs healthy after a user is deleted",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const target = bdd.user();
+    const peer = bdd.user({ orgId: target.orgId });
+    const foreign = bdd.user();
+    const owned = await scene("team");
+    const first = await owned.launch(peer);
+    await bdd.completeOnboarding(target);
+    const other = await owned.launch(foreign);
+    const deliver = await clerkDelivery();
+    await deliver("user.deleted", { id: target.userId });
+    await expect(readMode(owned, first)).resolves.toStrictEqual(
+      present(first, null),
+    );
+    await expect(readMode(owned, other)).resolves.toStrictEqual(
+      present(other, null),
+    );
+  },
+);
+
+test(
+  "runner-cancellation-012 (1/2) retains hard cancellation for members of a deleted workspace",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const actor = bdd.user();
+    const peer = bdd.user({ orgId: actor.orgId });
+    const owned = await scene("team");
+    const first = await owned.launch(actor);
+    const second = await owned.launch(peer);
+    const deliver = await clerkDelivery();
+    await deliver("organization.deleted", { id: actor.orgId });
+    await expect(readMode(owned, first)).resolves.toStrictEqual(
+      present(first, "hard"),
+    );
+    await expect(readMode(owned, second)).resolves.toStrictEqual(
+      present(second, "hard"),
+    );
+    await deliver("organization.deleted", { id: actor.orgId });
+    await expect(readMode(owned, first)).resolves.toStrictEqual(
+      present(first, "hard"),
+    );
+    await expect(readMode(owned, second)).resolves.toStrictEqual(
+      present(second, "hard"),
+    );
+  },
+);
+
+test(
+  "webhooks-callbacks.bdd-059 cancels a deleted admin's Run while the peer keeps their Chat, Run and Pro plan",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const admin = bdd.user({ orgRole: "org:admin" });
+    if (!admin.orgId) {
+      throw new Error("Expected the admin's Pro workspace");
+    }
+    const peer = bdd.user({ orgId: admin.orgId, orgRole: "org:member" });
+    const owned = await scene("pro");
+    const adminRun = await owned.launch(admin);
+    await bdd.completeOnboarding(peer);
+    const peerRun = await owned.launch(peer, "claude-sonnet-5-5");
+    const threadId = executionEnvironment(peerRun).OKOU_CHAT_THREAD_ID;
+    if (!threadId) {
+      throw new Error("Expected the peer's Chat");
+    }
+    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+      data: [],
+    });
+    context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
+      {
+        data: [
+          {
+            role: "org:member",
+            organization: { id: admin.orgId },
+            publicUserData: { userId: peer.userId },
+          },
+        ],
+      },
+    );
+    context.mocks.stripe.subscriptions.update.mockClear();
+    context.mocks.stripe.subscriptions.cancel.mockClear();
+    const deliver = await clerkDelivery();
+    await expect(deliver("user.deleted", { id: admin.userId })).resolves.toBe(
+      "OK",
+    );
+
+    expect(context.mocks.stripe.subscriptions.update).not.toHaveBeenCalled();
+    expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    await expect(runs.readBillingStatus(peer)).resolves.toMatchObject({
+      tier: "pro",
+      hasSubscription: true,
+    });
+    const metadata = await chat.chat.readThreadMetadata(peer, threadId);
+    expect(metadata.id).toBe(threadId);
+    await expect(runs.readRun(peer, peerRun.runId)).resolves.toMatchObject({
+      runId: peerRun.runId,
+      status: "running",
+      source: { model: "claude-sonnet-5-5" },
+    });
+    await expect(readMode(owned, adminRun)).resolves.toStrictEqual(
+      present(adminRun, "hard"),
+    );
+  },
+);
+
+test(
+  "runner-cancellation-012 (2/2) preserves the same member's and another user's Runs in a surviving workspace",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const target = bdd.user();
+    const alternate = bdd.user({ userId: target.userId });
+    const foreign = bdd.user({ orgId: alternate.orgId });
+    const owned = await scene("team");
+    await bdd.provisionWorkspace(target);
+    const first = await owned.launch(alternate);
+    const second = await owned.launch(foreign);
+    const deliver = await clerkDelivery();
+    await deliver("organization.deleted", { id: target.orgId });
+    await expect(readMode(owned, first)).resolves.toStrictEqual(
+      present(first, null),
+    );
+    await expect(readMode(owned, second)).resolves.toStrictEqual(
+      present(second, null),
+    );
+  },
+);

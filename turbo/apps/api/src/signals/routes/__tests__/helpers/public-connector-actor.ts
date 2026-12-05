@@ -1,4 +1,4 @@
-import { onTestFinished, type Mock } from "vitest";
+import type { Mock } from "vitest";
 import type { TestContext } from "../../../../__tests__/test-context";
 import {
   env,
@@ -12,11 +12,6 @@ import {
 } from "../../../../lib/secret-kms-client";
 import { mockStripeClient } from "../../../external/stripe-client";
 import { server } from "../../../../mocks/server";
-import { settleIncludingAbort } from "../../../utils";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
-import { createBddApi } from "./api-bdd";
-import { createFixtureOperationOwner } from "./fixture-operation-owner";
-import { deleteFeatureSwitchesForUser } from "./feature-switches";
 import { captureSessionStorageMocks } from "./prepared-session-history";
 
 function captureExternalMock<T extends (...args: never[]) => unknown>(
@@ -114,83 +109,5 @@ export function captureConnectorExternalState(
     for (const restore of restoreIdentity) {
       restore();
     }
-  };
-}
-
-/** Own normal connector requests before the first definition or OAuth write. */
-export function createPublicConnectorActor(
-  context: TestContext,
-  options: {
-    readonly optionalEnvironmentNames?: readonly string[];
-    readonly beforeWorkspaceCleanup?: () => Promise<void>;
-    readonly beforeDrain?: () => void;
-  } = {},
-) {
-  const actor = createBddApi(context).user({ orgRole: "org:admin" });
-  if (!actor.orgId) {
-    throw new Error("Expected a connector workspace owner");
-  }
-  const orgId = actor.orgId;
-  let accepted = captureConnectorExternalState(
-    context,
-    options.optionalEnvironmentNames,
-  );
-  let previous: (() => void) | undefined;
-  let ownsFeatures = false;
-  onTestFinished(() => {
-    previous?.();
-  });
-  const owner = createFixtureOperationOwner(
-    async () => {
-      const drained = await settleIncludingAbort(flushWaitUntilForTest);
-      const features = await settleIncludingAbort(() => {
-        return ownsFeatures
-          ? deleteFeatureSwitchesForUser(context, { ...actor, orgId })
-          : Promise.resolve();
-      });
-      const resources = await settleIncludingAbort(() => {
-        return options.beforeWorkspaceCleanup?.() ?? Promise.resolve();
-      });
-      const errors = [drained, features, resources].flatMap((result) => {
-        return result.ok ? [] : [result.error];
-      });
-      if (errors.length === 1) {
-        throw errors[0];
-      }
-      if (errors.length > 1) {
-        throw new AggregateError(errors, "Connector cleanup failed");
-      }
-    },
-    {
-      beforeDrain: () => {
-        previous ??= captureConnectorExternalState(
-          context,
-          options.optionalEnvironmentNames,
-        );
-        accepted();
-        options.beforeDrain?.();
-      },
-    },
-  );
-  return {
-    actor,
-    run<T>(operation: () => Promise<T>) {
-      return owner.run(() => {
-        const pending = settleIncludingAbort(operation);
-        accepted = captureConnectorExternalState(
-          context,
-          options.optionalEnvironmentNames,
-        );
-        return pending.then((result) => {
-          if (!result.ok) {
-            throw result.error;
-          }
-          return result.value;
-        });
-      });
-    },
-    ownsFeatureSwitches() {
-      ownsFeatures = true;
-    },
   };
 }

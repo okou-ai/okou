@@ -6,7 +6,6 @@ import {
   mockClaudeCodeTokenEndpoint,
   mockCodexDeviceAuthProvider,
 } from "./api-bdd-auth-device";
-import { createAuthDeviceSupportApi } from "./api-bdd-auth-device-support";
 
 /** Add through provider authentication; switching uses the same endpoint as Settings and CLI. */
 export async function addRecoverySubscription(
@@ -61,17 +60,4 @@ export async function addRecoverySubscription(
     throw new Error("Expected subscription authentication to finish");
   }
   return completed.body.provider.id;
-}
-
-export async function switchRecoverySubscription(
-  context: TestContext,
-  actor: ApiTestUser,
-  type:
-    "claude-code-oauth-token" | "codex-oauth-token" = "claude-code-oauth-token",
-) {
-  const id = await addRecoverySubscription(context, actor, type);
-  await createAuthDeviceSupportApi(
-    context,
-  ).activatePersonalModelProviderAccount(actor, id);
-  return id;
 }

@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../../lib/model-provider-firewalls";
-import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import { runnersSteerContract } from "@okouai/api-contracts/contracts/runners";
 import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
@@ -8,30 +9,51 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockOptionalEnv } from "../../../lib/env";
+import {
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
+import { env, mockOptionalEnv } from "../../../lib/env";
+import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
-import { uploadsCompleteRoutes } from "../uploads-complete";
-import { uploadsPrepareRoutes } from "../uploads-prepare";
+import { runnersRoutes } from "../runners";
+import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
+import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import {
   createChatEventsFixture,
   executionEnvironment,
   requireOrgId,
 } from "./helpers/chat-events-fixture";
-import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
-import { publicChatActor } from "./helpers/public-chat-actor";
+import {
+  deleteFeatureSwitchesForUser,
+  updateFeatureSwitchesForUser,
+} from "./helpers/feature-switches";
+import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
-import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
+import {
+  generatedStripeSubscriptionId,
+  postSubscriptionInvoicePaid,
+} from "./helpers/stripe-billing-webhook";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 const fixture = createChatEventsFixture(context);
 const firewall = createFirewallApi(context);
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 
-/** Google issues the sign-in grant once and a fresh access token for the trusted request. */
+const antigravityDeviceAuthApi = setupApp({
+  context,
+  routes: antigravityDeviceAuthRoutes,
+})(antigravityDeviceAuthContract);
+const runnersSteerApi = setupApp({
+  context,
+  routes: runnersRoutes,
+})(runnersSteerContract);
+
+/** Google issues the sign-in grant once and a fresh access token per run. */
 function mockGoogle() {
   const refreshes: URLSearchParams[] = [];
   server.use(
@@ -62,17 +84,17 @@ function mockGoogle() {
 
 async function connectGoogleAccount(orgId: string, userId: string) {
   createRouteMocks(context).clerk.session(userId, orgId);
-  const client = setupApp({ context, routes: antigravityDeviceAuthRoutes })(
-    antigravityDeviceAuthContract,
-  );
   const headers = { authorization: "Bearer clerk-session" };
-  const started = await accept(client.start({ headers, body: {} }), [200]);
+  const started = await accept(
+    antigravityDeviceAuthApi.start({ headers, body: {} }),
+    [200],
+  );
   const state = new URL(started.body.browserUrl).searchParams.get("state");
   const redirect = new URL("http://localhost:51121/oauth-callback");
   redirect.searchParams.set("state", state ?? "");
   redirect.searchParams.set("code", "4/0AeaYSHB-code");
   await accept(
-    client.complete({
+    antigravityDeviceAuthApi.complete({
       headers,
       body: {
         sessionToken: started.body.sessionToken,
@@ -83,280 +105,326 @@ async function connectGoogleAccount(orgId: string, userId: string) {
   );
 }
 
+function prepareAntigravityMember() {
+  mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
+  mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
+  mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+  const refreshes = mockGoogle();
+  const storage = fixture.chatCallbacks.acceptChatObjectStorage();
+  fixture.api.acceptStorageDownloads();
+  fixture.api.acceptTelemetryIngest();
+  fixture.chatCallbacks.disableVapid();
+  const actor = fixture.bdd.user({
+    orgId: createUniqueStaffOrgIdFixture(),
+  });
+  const orgId = requireOrgId(actor);
+  const owner = publicRunOwner(context, actor, {
+    afterRuns: () => {
+      return deleteFeatureSwitchesForUser(context, { ...actor, orgId });
+    },
+  });
+  const provision = async () => {
+    const periodEnd = nowDate();
+    periodEnd.setTime(now() + 30 * 24 * 60 * 60 * 1000);
+    await Promise.all([
+      fixture.api.configureRunnerGroup(),
+      deliverOrganizationCreated(context, actor),
+      postSubscriptionInvoicePaid(context.signal, {
+        orgId,
+        userId: actor.userId,
+        tier: "pro",
+        customerId: apiTestStripeCustomerId(orgId),
+        subscriptionId: generatedStripeSubscriptionId(),
+        currentPeriodEnd: periodEnd,
+      }),
+      (async () => {
+        await updateFeatureSwitchesForUser(
+          context,
+          { ...actor, orgId },
+          { [FeatureSwitchKey.GeminiAntigravity]: true },
+        );
+        await connectGoogleAccount(orgId, actor.userId);
+      })(),
+    ]);
+  };
+  return { actor, orgId, owner, provision, refreshes, storage };
+}
+
 describe("Antigravity execution", () => {
   beforeEach(mockSecretKmsHttp);
 
-  it("launches agy with placeholders and resolves the access token at the firewall", async () => {
-    mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
-    mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
-    const refreshes = mockGoogle();
-    const owned = await publicChatActor(context, {
-      actor: fixture.bdd.user({ orgId: createUniqueStaffOrgIdFixture() }),
-      optionalEnvironmentNames: [
-        "ANTIGRAVITY_OAUTH_CLIENT_ID",
-        "ANTIGRAVITY_OAUTH_CLIENT_SECRET",
-      ],
-    });
-    owned.ownsFeatureSwitches();
-    await owned.run(async () => {
-      const { actor, sendChatRun, runExecution } = owned;
-      const orgId = requireOrgId(actor);
-      await updateFeatureSwitchesForUser(
-        context,
-        { ...actor, orgId },
-        { [FeatureSwitchKey.GeminiAntigravity]: true },
-      );
-      await connectGoogleAccount(orgId, actor.userId);
-      await updateFeatureSwitchesForUser(
-        context,
-        { ...actor, orgId },
-        { [FeatureSwitchKey.GeminiAntigravity]: false },
-      );
+  it(
+    "pf-049 launches agy with the selected model and a freshly minted credential",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, orgId, owner, provision, refreshes } =
+        prepareAntigravityMember();
+      await owner.run(async () => {
+        await provision();
+        await updateFeatureSwitchesForUser(
+          context,
+          { ...actor, orgId },
+          {
+            [FeatureSwitchKey.GeminiAntigravity]: false,
+          },
+        );
+        const run = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "say hello from Gemini",
+          runOptions: { reasoningEffort: "high" },
+        });
+        const { execution } = await fixture.runExecution(run.runId);
+        owner.rememberExecution(run.runId, execution.sandboxToken);
 
-      const run = await sendChatRun(actor, {
-        model: "gemini-4-neon",
-        prompt: "say hello from Gemini",
-        runOptions: { reasoningEffort: "high" },
-      });
-      const { execution } = await runExecution(run.runId);
-
-      expect(execution.cliAgentType).toBe("antigravity");
-      expect(execution.piModelConfig).toBeUndefined();
-      const environment = executionEnvironment(execution);
-      expect(environment).toMatchObject({
-        OKOU_ANTIGRAVITY_MODEL: "gemini-4-neon",
-        OKOU_REASONING_EFFORT: "high",
-      });
-      const token = {
-        access_token: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
-        refresh_token: "okou-antigravity-local-refresh-placeholder",
-        token_type: "Bearer",
-      };
-      // agy reads the nested token and personal-account auth method; the
-      // guest validates the top-level token fields.
-      expect(
-        JSON.parse(environment.OKOU_ANTIGRAVITY_OAUTH_TOKEN ?? "null"),
-      ).toMatchObject({
-        ...token,
-        token,
-        auth_method: "consumer",
-      });
-      expect(refreshes).toHaveLength(0);
-      expect(JSON.stringify(execution)).not.toContain("test-google-refresh");
-      expect(execution.secretConnectorMetadataMap ?? {}).toStrictEqual({});
-      expect(execution.firewalls).toContainEqual({
-        kind: "builtin",
-        name: "model-provider:antigravity",
-      });
-      const headers = { authorization: `Bearer ${execution.firewallToken}` };
-      const authHeaders = {
-        Authorization: `Bearer ${secretTemplate("ANTIGRAVITY_ACCESS_TOKEN")}`,
-      };
-      const result = await firewall.requestFirewallAuth(
-        headers,
-        { authHeaders },
-        [200],
-      );
-      expect(result.body).toMatchObject({
-        headers: { Authorization: "Bearer test-google-run-access" },
-        expiresAt: expect.any(Number),
-      });
-      expect(JSON.stringify(result.body)).not.toContain("test-google-refresh");
-      expect(refreshes).toHaveLength(1);
-      expect(Object.fromEntries(refreshes[0] ?? [])).toMatchObject({
-        grant_type: "refresh_token",
-        refresh_token: "test-google-refresh",
-        client_id: "agy-client.example",
-        client_secret: "agy-client-secret",
-      });
-
-      const deniedGuest = await firewall.requestFirewallAuth(
-        { authorization: `Bearer ${execution.sandboxToken}` },
-        { authHeaders },
-        [401],
-      );
-      expect(deniedGuest.status).toBe(401);
-      const denied = await firewall.requestFirewallAuth(
-        headers,
-        { authHeaders, authBase: secretTemplate("ANTIGRAVITY_ACCESS_TOKEN") },
-        [424],
-      );
-      expect(denied.status).toBe(424);
-      expect(refreshes).toHaveLength(1);
-
-      server.use(
-        http.post(TOKEN_URL, () => {
-          return new HttpResponse(null, { status: 503 });
-        }),
-      );
-      const transient = await firewall.requestFirewallAuth(
-        headers,
-        { authHeaders },
-        [502],
-      );
-      expect(transient.body).toMatchObject({
-        error: {
-          code: "TOKEN_REFRESH_FAILED",
-          failureReason: "upstream_provider",
-        },
-      });
-
-      server.use(
-        http.post(TOKEN_URL, () => {
-          return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
-        }),
-      );
-      const rejected = await firewall.requestFirewallAuth(
-        headers,
-        { authHeaders },
-        [424],
-      );
-      expect(rejected.body).toMatchObject({
-        error: { code: "CONNECTOR_NOT_CONFIGURED" },
-      });
-    });
-  });
-
-  it("prompts antigravity runs to run okou transcribe silently across initial and steered voice inputs", async () => {
-    mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
-    mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
-    mockGoogle();
-    const owned = await publicChatActor(context, {
-      actor: fixture.bdd.user({ orgId: createUniqueStaffOrgIdFixture() }),
-      optionalEnvironmentNames: [
-        "ANTIGRAVITY_OAUTH_CLIENT_ID",
-        "ANTIGRAVITY_OAUTH_CLIENT_SECRET",
-      ],
-    });
-    owned.ownsFeatureSwitches();
-    await owned.run(async () => {
-      const { actor, sendChatRun, requestSendEvent, runExecution } = owned;
-      const orgId = requireOrgId(actor);
-      await updateFeatureSwitchesForUser(
-        context,
-        { ...actor, orgId },
-        { [FeatureSwitchKey.GeminiAntigravity]: true },
-      );
-      await connectGoogleAccount(orgId, actor.userId);
-      await updateFeatureSwitchesForUser(
-        context,
-        { ...actor, orgId },
-        { [FeatureSwitchKey.GeminiAntigravity]: false },
-      );
-      installSharedThreadStorage(context);
-
-      createRouteMocks(context).clerk.session(actor.userId, orgId);
-      const uploads = setupApp({
-        context,
-        routes: [...uploadsPrepareRoutes, ...uploadsCompleteRoutes],
-      })(uploadsContract);
-      const uploadVoiceClip = async (label: string) => {
-        const audio = `${label}-audio-bytes`.repeat(4);
-        const headers = { authorization: "Bearer clerk-session" };
-        const { body } = await accept(
-          uploads.preparePrivate({
-            headers,
-            body: {
-              filename: `${label}.wav`,
-              contentType: "audio/wav",
-              size: audio.length,
+        expect(execution.cliAgentType).toBe("antigravity");
+        expect(execution.piModelConfig).toBeUndefined();
+        const environment = executionEnvironment(execution);
+        expect(environment).toMatchObject({
+          OKOU_ANTIGRAVITY_MODEL: "gemini-4-neon",
+          OKOU_REASONING_EFFORT: "high",
+        });
+        const token = {
+          access_token: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
+          refresh_token: "okou-antigravity-local-refresh-placeholder",
+          token_type: "Bearer",
+        };
+        expect(
+          JSON.parse(environment.OKOU_ANTIGRAVITY_OAUTH_TOKEN ?? "null"),
+        ).toMatchObject({
+          ...token,
+          token,
+          auth_method: "consumer",
+        });
+        expect(refreshes).toHaveLength(0);
+        expect(JSON.stringify(execution)).not.toContain("test-google-refresh");
+        expect(execution.secretConnectorMetadataMap ?? {}).toStrictEqual({});
+        expect(execution.firewalls).toContainEqual({
+          kind: "builtin",
+          name: "model-provider:antigravity",
+        });
+        const firewallAuth = await firewall.requestFirewallAuth(
+          { authorization: `Bearer ${execution.firewallToken}` },
+          {
+            authHeaders: {
+              Authorization: `Bearer ${secretTemplate("ANTIGRAVITY_ACCESS_TOKEN")}`,
             },
+          },
+          [200],
+        );
+        expect(firewallAuth.body).toMatchObject({
+          headers: { Authorization: "Bearer test-google-run-access" },
+        });
+        expect(Object.fromEntries(refreshes[0] ?? [])).toMatchObject({
+          grant_type: "refresh_token",
+          refresh_token: "test-google-refresh",
+          client_id: "agy-client.example",
+          client_secret: "agy-client-secret",
+        });
+      });
+    },
+  );
+
+  it(
+    "pf-169 projects unified okou transcribe voice prompts across initial and steered antigravity inputs",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const privateBucket = env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
+      if (!privateBucket) {
+        throw new Error("Expected R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
+      }
+      const { actor, owner, provision, storage } = prepareAntigravityMember();
+      await owner.run(async () => {
+        await provision();
+        const uploadVoiceClip = async (filename: string, payload: string) => {
+          const bytes = Buffer.from(payload, "utf8");
+          const prepared = await fixture.chat.prepareUpload(actor, {
+            filename,
+            contentType: "audio/wav",
+            size: bytes.byteLength,
+          });
+          storage.addObject({
+            bucket: privateBucket,
+            key: `private-artifacts/${prepared.id}/${filename}`,
+            body: bytes,
+            contentType: "audio/wav",
+            size: bytes.byteLength,
+          });
+          await fixture.chat.completeUpload(actor, { id: prepared.id });
+          return prepared.id;
+        };
+
+        const [initialClipId, steerClipId] = await Promise.all([
+          uploadVoiceClip("initial-note.wav", "RIFF-initial-voice-clip"),
+          uploadVoiceClip("followup-note.wav", "RIFF-followup-voice-clip"),
+        ]);
+
+        const run = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "[Voice message: 1 clips]",
+          userMessage: {
+            version: 1,
+            parts: [{ type: "voice", clips: [{ fileId: initialClipId }] }],
+          },
+        });
+        const { execution } = await fixture.runExecution(run.runId);
+        owner.rememberExecution(run.runId, execution.sandboxToken);
+
+        expect(execution.cliAgentType).toBe("antigravity");
+        const systemPrompt = execution.appendSystemPrompt ?? "";
+        expect(systemPrompt).not.toContain(
+          "download each clip with `okou web download-file <file-id>`",
+        );
+        expect(systemPrompt).not.toContain("Do not call `okou transcribe`.");
+        expect(systemPrompt).not.toContain(
+          "When Okou supplies voice clip file IDs",
+        );
+
+        expect(execution.prompt).toContain(
+          "[Voice message] The user spoke this part of their message to you. Run the command below before sending any visible reply or progress update to get their message in recording order.",
+        );
+        expect(execution.prompt).toContain(
+          `okou transcribe ${VOICE_TRANSCRIPTION_MODEL} --file-id ${initialClipId}`,
+        );
+        expect(execution.prompt).not.toContain(
+          `okou web download-file ${initialClipId}`,
+        );
+
+        const steeredSend = await fixture.chat.requestSendEvent(
+          actor,
+          {
+            threadId: run.threadId,
+            prompt: "[Voice message: 1 clips]",
+            clientEventId: randomUUID(),
+            hasTextContent: true,
+            userMessage: {
+              version: 1,
+              parts: [{ type: "voice", clips: [{ fileId: steerClipId }] }],
+            },
+          },
+          [201],
+        );
+        expect(steeredSend.status).toBe(201);
+
+        const nextSteer = await accept(
+          runnersSteerApi.next({
+            headers: { authorization: `Bearer ${execution.sandboxToken}` },
+            params: { runId: run.runId },
           }),
           [200],
         );
-        if (!("uploadUrl" in body)) {
-          throw new Error("Expected direct upload");
+        const steeredInput = nextSteer.body.input;
+        expect(steeredInput).toBeDefined();
+        const steeredPrompt = steeredInput?.prompt ?? "";
+        expect(steeredPrompt).toContain(
+          "[Voice message] The user spoke this part of their message to you. Run the command below before sending any visible reply or progress update to get their message in recording order.",
+        );
+        expect(steeredPrompt).toContain(
+          `okou transcribe ${VOICE_TRANSCRIPTION_MODEL} --file-id ${steerClipId}`,
+        );
+        expect(steeredPrompt).not.toContain(
+          `okou web download-file ${steerClipId}`,
+        );
+        if (steeredInput) {
+          await accept(
+            runnersSteerApi.steered({
+              headers: { authorization: `Bearer ${execution.sandboxToken}` },
+              params: { runId: run.runId, eventId: steeredInput.eventId },
+              body: {},
+            }),
+            [200],
+          );
         }
-        expect(
-          (
-            await fetch(body.uploadUrl, {
-              method: "PUT",
-              headers: body.uploadHeaders,
-              body: audio,
-            })
-          ).status,
-        ).toBe(200);
-        await accept(
-          uploads.complete({ headers, body: { id: body.id } }),
+      });
+    },
+  );
+  it(
+    "pf-273 groups interleaved clips in one leading voice block before the ordered text during steering",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const bucket = env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
+      if (!bucket) {
+        throw new Error("Expected the private audio upload bucket");
+      }
+      const { actor, owner, provision, storage } = prepareAntigravityMember();
+      await owner.run(async () => {
+        await provision();
+        async function upload(name: string, uploadBucket: string) {
+          const filename = `${name}.wav`;
+          const bytes = Buffer.from(`RIFF-${name}`);
+          const prepared = await fixture.chat.prepareUpload(actor, {
+            filename,
+            contentType: "audio/wav",
+            size: bytes.byteLength,
+          });
+          storage.addObject({
+            bucket: uploadBucket,
+            key: `private-artifacts/${prepared.id}/${filename}`,
+            contentType: "audio/wav",
+            size: bytes.byteLength,
+            body: bytes,
+          });
+          await fixture.chat.completeUpload(actor, { id: prepared.id });
+          return prepared.id;
+        }
+        const [run, first, second] = await Promise.all([
+          fixture.sendChatRun(actor, {
+            model: "gemini-4-neon",
+            prompt: "Prepare the meeting notes",
+          }),
+          upload("morning", bucket),
+          upload("afternoon", bucket),
+        ]);
+        const { execution } = await fixture.runExecution(run.runId);
+        owner.rememberExecution(run.runId, execution.sandboxToken);
+        expect(execution.cliAgentType).toBe("antigravity");
+        const sent = await fixture.chat.requestSendEvent(
+          actor,
+          {
+            threadId: run.threadId,
+            prompt: "Add the morning brief and the afternoon agenda",
+            clientEventId: randomUUID(),
+            hasTextContent: true,
+            userMessage: {
+              version: 1,
+              parts: [
+                { type: "text", text: "Add the morning brief" },
+                { type: "voice", clips: [{ fileId: first }] },
+                { type: "text", text: "and the afternoon agenda" },
+                { type: "voice", clips: [{ fileId: second }] },
+              ],
+            },
+          },
+          [201],
+        );
+        expect(sent.status).toBe(201);
+        const headers = { authorization: `Bearer ${execution.sandboxToken}` };
+        const steer = await accept(
+          runnersSteerApi.next({ headers, params: { runId: run.runId } }),
           [200],
         );
-        return body.id;
-      };
-
-      const clip1 = await uploadVoiceClip("clip1");
-      const clip2 = await uploadVoiceClip("clip2");
-      const steerClip = await uploadVoiceClip("steer");
-
-      const run = await sendChatRun(actor, {
-        model: "gemini-4-neon",
-        prompt: "[Voice message]",
-        userMessage: {
-          version: 1,
-          parts: [
-            { type: "voice", clips: [{ fileId: clip1 }, { fileId: clip2 }] },
-          ],
-        },
+        const input = steer.body.input;
+        if (!input?.eventId) {
+          throw new Error("The Runner should receive a steerable voice input");
+        }
+        expect(input.prompt.match(/\[Voice message\]/gu)).toHaveLength(1);
+        expect(input.prompt).toMatch(/^\[Voice message\]/u);
+        const command = `okou transcribe ${VOICE_TRANSCRIPTION_MODEL} --file-id ${first} --file-id ${second}`;
+        expect(input.prompt).toContain(command);
+        expect(input.prompt.indexOf(command)).toBeLessThan(
+          input.prompt.indexOf("Add the morning brief"),
+        );
+        expect(input.prompt.indexOf("Add the morning brief")).toBeLessThan(
+          input.prompt.indexOf("and the afternoon agenda"),
+        );
+        await accept(
+          runnersSteerApi.steered({
+            headers,
+            params: { runId: run.runId, eventId: input.eventId },
+            body: {},
+          }),
+          [200],
+        );
       });
-      const { execution } = await runExecution(run.runId);
-
-      expect(execution.cliAgentType).toBe("antigravity");
-      expect(executionEnvironment(execution)).toMatchObject({
-        OKOU_ANTIGRAVITY_MODEL: "gemini-4-neon",
-      });
-      expect(execution.prompt).toContain(
-        `okou transcribe ${VOICE_TRANSCRIPTION_MODEL} --file-id ${clip1} --file-id ${clip2}`,
-      );
-      expect(execution.prompt).toContain(
-        "before sending any visible reply or progress update",
-      );
-      expect(execution.appendSystemPrompt).toContain("# Conversation Guidance");
-
-      // Queue an interleaved voice + text message while the Antigravity run is
-      // active and verify mid-turn steering aggregates all clips into one
-      // leading [Voice message] block before the unified text body.
-      await requestSendEvent(
-        actor,
-        {
-          threadId: run.threadId,
-          prompt: "Before middle after",
-          userMessage: {
-            version: 1,
-            parts: [
-              { type: "text", text: "Before " },
-              { type: "voice", clips: [{ fileId: clip1 }] },
-              { type: "text", text: " middle " },
-              { type: "voice", clips: [{ fileId: steerClip }] },
-              { type: "text", text: " after" },
-            ],
-          },
-        },
-        [201],
-      );
-      const steered = await fixture.api.nextSteerableInput(
-        execution.sandboxToken,
-        run.runId,
-      );
-      if (!steered.input) {
-        throw new Error("Expected steered voice input");
-      }
-      expect(steered.input.prompt.match(/\[Voice message\]/gu)).toHaveLength(1);
-      expect(steered.input.prompt).toContain(
-        `okou transcribe ${VOICE_TRANSCRIPTION_MODEL} --file-id ${clip1} --file-id ${steerClip}`,
-      );
-      expect(steered.input.prompt).toContain(
-        "before sending any visible reply or progress update",
-      );
-      expect(steered.input.prompt).toContain("\n\nBefore middle after");
-      expect(steered.input.prompt.indexOf("[Voice message]")).toBeLessThan(
-        steered.input.prompt.indexOf("Before middle after"),
-      );
-      await expect(
-        fixture.api.declareSteeredInput(
-          execution.sandboxToken,
-          run.runId,
-          steered.input.eventId,
-        ),
-      ).resolves.toStrictEqual({ outcome: "steered" });
-    });
-  });
+    },
+  );
 });

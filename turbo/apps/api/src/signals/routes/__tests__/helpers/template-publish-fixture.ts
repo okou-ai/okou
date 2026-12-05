@@ -98,13 +98,6 @@ export function tarGz(
   return gzipSync(tar(files));
 }
 
-/** Keep full random payloads without searching for compression in test input. */
-export function storedTarGz(
-  files: readonly { path: string; content: string | Buffer }[],
-): Buffer {
-  return gzipSync(tar(files), { level: 0 });
-}
-
 export function installS3Fixture(context: TestContext) {
   const objects = new Map<string, StoredObject>();
   const multipartUploads = new Map<

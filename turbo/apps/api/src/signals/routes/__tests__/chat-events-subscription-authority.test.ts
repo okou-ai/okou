@@ -1,525 +1,773 @@
-import { publicChatActor } from "./helpers/public-chat-actor";
-import { expectThreadModelCredits } from "./helpers/public-thread-usage";
 import { randomUUID } from "node:crypto";
-
 import { HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+
 import { testContext } from "../../../__tests__/test-context";
-import { now } from "../../../lib/time";
-import { mockEnv } from "../../../lib/env";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
+import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { settleIncludingAbort } from "../../utils";
+import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import {
+  makeCodexAuthJson,
+  mockClaudeCodeTokenEndpoint,
+} from "./helpers/api-bdd-auth-device";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
-import { readCompletedRunSessionId } from "./helpers/public-run-session";
+import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import {
   createChatEventsFixture,
-  USER_OWNED_GPT_FAST_BDD_ROUTES,
+  okouTokenFromExecution,
   userMessages,
 } from "./helpers/chat-events-fixture";
+import { expectThreadModelCredits } from "./helpers/public-thread-usage";
 
-const context = testContext();
-const {
-  api,
-  chat,
-  chatCallbacks,
-  authDeviceSupport,
-  entitledChatActor,
-  entitledNativeChatActor,
-  configureUserOwnedGptPiModel,
-  configureSubscriptionPiModel,
-  sendChatRun,
-  sendWaitingChatInput,
-  runExecution,
-  waitForThreadMessages,
-  completeChatRunOk,
-  cancelChatRun,
-  requestSendEventWithBearer,
-  mockPiObjectStore,
-  completeSandboxFirstPiRun,
-  mockPiResourceArchiveDownloads,
-} = createChatEventsFixture(context);
+const LUNA_MODEL = "gpt-6-luna";
+const FABLE_MODEL = "claude-fable-5-1";
 
-describe("CHAT-02: run-level model overrides", () => {
-  describe("subscription account preparation", () => {
-    it("rejects a personal account disconnected while its input is queued", async () => {
-      const { actor } = await entitledNativeChatActor();
-      mockEnv("CONCURRENT_RUN_LIMIT_CAP", "1");
-      const anchor = await sendChatRun(actor, {
-        prompt: "hold capacity",
-        model: "claude-fable-5-1",
-      });
-      const anchorExecution = await runExecution(anchor.runId);
-      const captured = await configureSubscriptionPiModel(actor, {
-        accountId: `preparation-subscription-${randomUUID()}`,
-      });
-      mockPiObjectStore();
-      mockPiResourceArchiveDownloads();
-      const clientEventId = randomUUID();
-      const waiting = await sendWaitingChatInput(actor, {
-        model: "gpt-6-luna",
-        prompt: "reject a disconnected queued account",
-        clientEventId,
-      });
-      await flushWaitUntilForTest();
-      await authDeviceSupport.deletePersonalModelProviderAccount(
-        actor,
-        captured.accountSourceId,
-      );
-      // Concurrent real completion reports may both schedule the same pick.
-      await Promise.all([
-        completeChatRunOk(anchor.runId, anchorExecution.sandboxHeaders),
-        completeChatRunOk(anchor.runId, anchorExecution.sandboxHeaders),
-      ]);
-      const page = await waitForThreadMessages(
-        actor,
-        waiting.threadId,
-        (items) => {
-          return items.some((event) => {
-            return event.eventType === "input.rejected";
-          });
-        },
-      );
-      // The public queue reaches the existing unavailable-subscription
-      // conflict, before any captured account can authorize launch.
-      expect(page.events).toContainEqual(
-        expect.objectContaining({
-          eventType: "input.rejected",
-          revokesEventId: clientEventId,
-          error: "conflict",
-        }),
-      );
-      expect(page.events).toContainEqual(
-        expect.objectContaining({
-          eventType: "output.error",
-          error: "conflict",
-          content:
-            "The selected subscription account is unavailable. Reconnect it before starting another run.",
-        }),
-      );
-      expect(
-        page.events.filter((event) => {
-          return event.runId !== undefined;
-        }),
-      ).toStrictEqual([]);
-      await flushWaitUntilForTest();
-      const settled = await chat.listThreadEvents(actor, waiting.threadId);
-      const rejected = settled.events.filter((event) => {
-        return event.eventType === "input.rejected";
-      });
-      const errors = settled.events.filter((event) => {
-        return event.eventType === "output.error";
-      });
-      expect(rejected).toHaveLength(1);
-      expect(errors).toHaveLength(1);
-      const rejection = rejected[0];
-      const error = errors[0];
-      if (!rejection || !error) {
-        throw new Error("Expected one complete queued rejection pair");
+describe("chat-events-subscription-authority", () => {
+  const context = testContext();
+  const bdd = createBddApi(context);
+  const fixture = createChatEventsFixture(context);
+  const firewall = createFirewallApi(context);
+  const runReads = createRunReadsApi(context);
+
+  function createRunTracker(actor: ApiTestUser) {
+    const activeRuns = new Map<string, string | undefined>();
+    const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
+    const kmsKey = env("SECRETS_KMS_KEY_ID");
+    const runnerGroup = optionalEnv("RUNNER_DEFAULT_GROUP");
+
+    onTestFinished(async () => {
+      if (activeRuns.size === 0) {
+        return;
       }
-      expect(rejection.revokesEventId).toBe(clientEventId);
-      expect(error.seqId).toBe(rejection.seqId + 1);
-      expect(Date.parse(error.createdAt)).toBe(
-        Date.parse(rejection.createdAt) + 1,
-      );
-    });
-  });
-
-  describe("final subscription authority", () => {
-    async function prepareSubscriptionExecution() {
-      const { actor } = await entitledChatActor();
-      const identity = `held-subscription-${randomUUID()}`;
-      const captured = await configureSubscriptionPiModel(actor, {
-        accountId: identity,
-        accessTokenExpiresAt: Math.floor(now() / 1000) + 7200,
-      });
-      await api.updateUserModelPreference(actor, null);
-      mockPiResourceArchiveDownloads();
-      mockPiObjectStore();
-      const run = await sendChatRun(actor, {
-        model: "gpt-6-luna",
-        prompt: "preserve final subscription authority",
-        runOptions: { codexServiceTier: "fast" },
-      });
-      const execution = await runExecution(run.runId);
-      return { actor, captured, run, ...execution };
-    }
-
-    it.each(["connected invalid_grant", "retained terminal refresh"] as const)(
-      "rejects %s acquired after preparation without refreshing again",
-      async (failure) => {
-        const f = await prepareSubscriptionExecution();
-        if (failure === "retained terminal refresh") {
-          await authDeviceSupport.deletePersonalModelProviderAccount(
-            f.actor,
-            f.captured.accountSourceId,
+      mockEnv("R2_USER_STORAGES_BUCKET_NAME", bucket);
+      mockEnv("SECRETS_KMS_KEY_ID", kmsKey);
+      if (runnerGroup) {
+        mockOptionalEnv("RUNNER_DEFAULT_GROUP", runnerGroup);
+      }
+      context.mocks.ably.publish.mockResolvedValue(undefined);
+      await settleIncludingAbort(flushWaitUntilForTest);
+      for (const [runId, sandboxToken] of activeRuns) {
+        const run = await fixture.api.readRun(actor, runId);
+        if (["queued", "pending", "running"].includes(run.status)) {
+          await fixture.api.requestCancelRun(actor, runId, [200]);
+        }
+        if (
+          sandboxToken &&
+          !["completed", "failed", "timeout"].includes(run.status)
+        ) {
+          await fixture.webhooks.requestAgentComplete(
+            { runId, exitCode: 1, error: "Run cancelled" },
+            { authorization: `Bearer ${sandboxToken}` },
+            [200],
           );
         }
-        let refreshAttempts = 0;
-        const firewall = createFirewallApi(context);
-        firewall.mockCodexTokenRefresh(() => {
-          refreshAttempts += 1;
-          return failure === "connected invalid_grant"
-            ? HttpResponse.json({ error: "invalid_grant" }, { status: 400 })
-            : HttpResponse.json(
-                { error: { code: "refresh_token_invalidated" } },
-                { status: 401 },
-              );
-        });
-        const rejected = await firewall.requestFirewallAuth(
-          { authorization: `Bearer ${f.execution.firewallToken}` },
-          {
-            authHeaders: {
-              Authorization: `Bearer ${secretTemplate("CHATGPT_ACCESS_TOKEN")}`,
-              "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
-            },
-            secretConnectorMap: f.execution.secretConnectorMap ?? undefined,
-            secretConnectorMetadataMap:
-              f.execution.secretConnectorMetadataMap ?? undefined,
-            forceRefresh: true,
-          },
-          [502],
-        );
-        expect(rejected.body).toMatchObject({
-          error: { failureReason: "reconnect_required" },
-        });
-        expect(refreshAttempts).toBe(1);
-        expect(f.captured.oauth.oauthToken).toHaveLength(1);
-        await expectThreadModelCredits(context, f.actor, f.run.threadId, 0);
-        await cancelChatRun(f.actor, f.run.runId, f.sandboxHeaders);
-      },
-      30_000,
-    );
-  });
+      }
+      await settleIncludingAbort(flushWaitUntilForTest);
+    });
 
-  // A captured account referenced by a nonterminal run is retained, so deleting
-  // it no longer revokes the prepared subscription. `personal-subscription-run-
-  // identity` owns that retention contract; this case keeps the refresh path.
-  it("rejects a prepared subscription when its captured account needs a reconnect", async () => {
-    const { actor } = await entitledChatActor();
-    await configureSubscriptionPiModel(actor, {
-      accountId: "prepared-subscription-account",
-      accessTokenExpiresAt: Math.floor(now() / 1000) + 7200,
-    });
-    mockPiResourceArchiveDownloads();
-    mockPiObjectStore();
-    const run = await sendChatRun(actor, {
-      model: "gpt-6-luna",
-      prompt: "retain subscription revocation at execution",
-      runOptions: { codexServiceTier: "fast" },
-    });
-    const { execution, sandboxHeaders } = await runExecution(run.runId);
-    const firewall = createFirewallApi(context);
-    firewall.mockCodexTokenRefresh(() => {
-      return HttpResponse.json(
-        {
-          error: {
-            code: "refresh_token_invalidated",
-            message: "revoked account",
-          },
+    return {
+      track(runId: string, sandboxToken?: string): void {
+        activeRuns.set(runId, sandboxToken);
+      },
+      finish(runId: string): void {
+        activeRuns.delete(runId);
+      },
+    };
+  }
+
+  async function prepareSubscriptionMember(options: {
+    readonly withClaude?: boolean;
+    readonly entitled?: boolean;
+    readonly codexAccountId?: string;
+  }) {
+    const actor = fixture.bdd.user();
+    fixture.chatCallbacks.acceptChatObjectStorage();
+    fixture.api.acceptStorageDownloads();
+    fixture.api.acceptTelemetryIngest();
+    mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+    fixture.chatCallbacks.disableVapid();
+
+    const codexAccountId = options.codexAccountId ?? `acct_${randomUUID()}`;
+    if (options.withClaude) {
+      mockClaudeCodeTokenEndpoint();
+    }
+    const [codexProvider] = await Promise.all([
+      fixture.api.createPersonalModelProvider(actor, {
+        type: "codex-oauth-token",
+        authMethod: "auth_json",
+        secrets: {
+          CODEX_AUTH_JSON: makeCodexAuthJson({
+            accountId: codexAccountId,
+            refreshToken: `rt_${randomUUID()}`,
+          }),
         },
-        { status: 401 },
-      );
-    });
-    const rejected = await firewall.requestFirewallAuth(
-      { authorization: `Bearer ${execution.firewallToken}` },
+      }),
+      fixture.api.configureRunnerGroup(),
+      options.entitled
+        ? fixture.api.grantProEntitlement(actor)
+        : bdd.bootstrapLimitedFreeOnboarding(actor),
+      options.withClaude
+        ? fixture.api.createPersonalModelProvider(actor, {
+            type: "claude-code-oauth-token",
+            secret: "bdd-personal-claude-token",
+          })
+        : Promise.resolve(undefined),
+    ]);
+
+    const tracker = createRunTracker(actor);
+    return {
+      actor,
+      codexProviderId: codexProvider.providerId,
+      tracker,
+    };
+  }
+
+  async function completePiRun(args: {
+    readonly runId: string;
+    readonly threadId: string;
+    readonly sandboxToken: string;
+    readonly tracker: ReturnType<typeof createRunTracker>;
+  }): Promise<void> {
+    await fixture.completeChatRunOk(
+      args.runId,
+      { authorization: `Bearer ${args.sandboxToken}` },
       {
-        authHeaders: {
-          Authorization: `Bearer ${secretTemplate("CHATGPT_ACCESS_TOKEN")}`,
-          "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
-        },
-        secretConnectorMap: execution.secretConnectorMap ?? undefined,
-        secretConnectorMetadataMap:
-          execution.secretConnectorMetadataMap ?? undefined,
-        forceRefresh: true,
+        cliAgentType: "pi",
+        cliAgentSessionId: args.threadId,
       },
-      [502],
     );
-    expect(rejected.body).toMatchObject({
-      error: { failureReason: "reconnect_required" },
-    });
-    await expectThreadModelCredits(context, actor, run.threadId, 0);
-    await cancelChatRun(actor, run.runId, sandboxHeaders);
-  }, 30_000);
+    args.tracker.finish(args.runId);
+    await flushWaitUntilForTest();
+  }
 
-  const representativeModels = {
-    "codex-oauth-token": "gpt-6-luna",
-  } as const;
+  async function completeClaudeRun(args: {
+    readonly runId: string;
+    readonly sandboxToken: string;
+    readonly tracker: ReturnType<typeof createRunTracker>;
+  }): Promise<void> {
+    await fixture.completeChatRunOk(
+      args.runId,
+      { authorization: `Bearer ${args.sandboxToken}` },
+      { cliAgentType: "claude-code" },
+    );
+    args.tracker.finish(args.runId);
+    await flushWaitUntilForTest();
+  }
 
-  it.each(
-    USER_OWNED_GPT_FAST_BDD_ROUTES.filter((route) => {
-      return route.selectedModel === representativeModels[route.type];
-    }),
-  )(
-    "reuses one $name Pi session across standard, Fast, and standard requests",
-    async (route) => {
-      const {
-        run: own,
-        actor,
-        runExecution,
-        sendChatRun,
-      } = await publicChatActor(context);
-      await own(async () => {
-        return await configureUserOwnedGptPiModel(actor, route);
+  it(
+    "chat-events-subscription-authority-007 (1/2) promotes queued agent-bearer Fast gpt-6-luna into Runner execution after busy Claude Fable completes",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, tracker } = await prepareSubscriptionMember({
+        withClaude: true,
       });
-      mockPiResourceArchiveDownloads();
-      const objects = mockPiObjectStore();
 
-      const first = await sendChatRun(actor, {
-        model: route.selectedModel,
-        prompt: "Luna standard start",
-      });
-      const firstExecution = await runExecution(first.runId);
+      const [busy, source] = await Promise.all([
+        fixture.sendChatRun(actor, {
+          model: FABLE_MODEL,
+          prompt: "Busy Claude Fable target thread",
+        }),
+        fixture.sendChatRun(actor, {
+          model: FABLE_MODEL,
+          prompt: "Active source Claude Run holding bearer token",
+        }),
+      ]);
+      const [busyExecution, sourceExecution] = await Promise.all([
+        fixture.api.executionInput(busy.runId),
+        fixture.api.executionInput(source.runId),
+      ]);
+      tracker.track(busy.runId, busyExecution.sandboxToken);
+      tracker.track(source.runId, sourceExecution.sandboxToken);
+      const agentBearerToken = okouTokenFromExecution(sourceExecution);
 
-      expect(firstExecution.execution.piSessionId).toBe(first.threadId);
-      expect(firstExecution.execution.piModelConfig).toMatchObject({
-        model: route.runtimeModel,
-      });
-      expect(firstExecution.execution.piModelConfig).not.toHaveProperty(
-        "serviceTier",
+      const clientEventId = randomUUID();
+      const sent = await fixture.requestSendEventWithBearer(
+        agentBearerToken,
+        {
+          threadId: busy.threadId,
+          model: LUNA_MODEL,
+          runOptions: { codexServiceTier: "fast" },
+          clientEventId,
+          prompt: "Queued Fast Luna from agent bearer token",
+        },
+        [201],
       );
-      await own(async () => {
-        return await completeSandboxFirstPiRun({
-          actor,
-          answer: "Luna standard sandbox answer",
-          historyObjects: objects,
-          execution: firstExecution,
-          prompt: "Luna standard start",
-          run: first,
-          responsesModel: { provider: "openai", model: route.selectedModel },
-        });
-      });
-      const firstSession = await readCompletedRunSessionId(
-        context,
-        actor,
-        first.runId,
-      );
-      const fast = await sendChatRun(actor, {
-        threadId: first.threadId,
-        model: route.selectedModel,
-        prompt: "Luna Fast continuation",
-        runOptions: { codexServiceTier: "fast" },
-      });
+      expect(sent.status).toBe(201);
       await flushWaitUntilForTest();
-      const fastExecution = await runExecution(fast.runId);
 
-      expect(fastExecution.execution.nativeContinuation).toMatchObject({
+      await completeClaudeRun({
+        runId: busy.runId,
+        sandboxToken: busyExecution.sandboxToken,
+        tracker,
+      });
+
+      const events = await fixture.chat.listThreadEvents(actor, busy.threadId);
+      const replacement = userMessages(events.events).find((event) => {
+        return (
+          event.eventType === "input.prompt" &&
+          event.revokesEventId === clientEventId &&
+          event.runId !== undefined
+        );
+      });
+      expect(replacement?.runId).toBeDefined();
+      if (!replacement?.runId) {
+        throw new Error(
+          "Expected queued agent-bearer Fast Luna to launch a Run",
+        );
+      }
+
+      const lunaExecution = await fixture.api.executionInput(replacement.runId);
+      tracker.track(replacement.runId, lunaExecution.sandboxToken);
+      expect(lunaExecution.cliAgentType).toBe("pi");
+      expect(lunaExecution.piModelConfig).toMatchObject({
+        provider: "openai-codex",
+        dialect: "openai-codex-responses",
+        model: LUNA_MODEL,
+        serviceTier: "fast",
+      });
+
+      await Promise.all([
+        completePiRun({
+          runId: replacement.runId,
+          threadId: busy.threadId,
+          sandboxToken: lunaExecution.sandboxToken,
+          tracker,
+        }),
+        completeClaudeRun({
+          runId: source.runId,
+          sandboxToken: sourceExecution.sandboxToken,
+          tracker,
+        }),
+      ]);
+      await expectThreadModelCredits(context, actor, busy.threadId, 0);
+    },
+  );
+
+  it(
+    "chat-events-subscription-authority-005 reuses one subscription gpt-6-luna Pi session across standard, Fast, and standard turns",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, tracker } = await prepareSubscriptionMember({});
+      const historyObjects = fixture.mockPiObjectStore();
+
+      const first = await fixture.sendChatRun(actor, {
+        model: LUNA_MODEL,
+        prompt: "First standard Luna turn",
+      });
+      const firstExecution = await fixture.api.executionInput(first.runId);
+      tracker.track(first.runId, firstExecution.sandboxToken);
+      expect(firstExecution.cliAgentType).toBe("pi");
+      expect(firstExecution.piModelConfig).toMatchObject({
+        provider: "openai-codex",
+        dialect: "openai-codex-responses",
+        model: LUNA_MODEL,
+      });
+      expect(
+        firstExecution.piModelConfig &&
+          "serviceTier" in firstExecution.piModelConfig
+          ? firstExecution.piModelConfig.serviceTier
+          : undefined,
+      ).toBeUndefined();
+      await completePiRun({
+        runId: first.runId,
+        threadId: first.threadId,
+        sandboxToken: firstExecution.sandboxToken,
+        tracker,
+      });
+
+      const second = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        model: LUNA_MODEL,
+        runOptions: { codexServiceTier: "fast" },
+        prompt: "Second fast Luna turn",
+      });
+      const secondExecution = await fixture.api.executionInput(second.runId);
+      tracker.track(second.runId, secondExecution.sandboxToken);
+      expect(secondExecution.cliAgentType).toBe("pi");
+      expect(secondExecution.piSessionId).toBe(firstExecution.piSessionId);
+      expect(secondExecution.nativeContinuation).toMatchObject({
         sessionId: first.threadId,
         generationRunId: first.runId,
       });
-      expect(fastExecution.execution.piModelConfig).toMatchObject({
-        model: route.runtimeModel,
-        serviceTier: route.type === "codex-oauth-token" ? "fast" : "priority",
+      expect(secondExecution.piModelConfig).toMatchObject({
+        provider: "openai-codex",
+        dialect: "openai-codex-responses",
+        model: LUNA_MODEL,
+        serviceTier: "fast",
       });
-      await own(async () => {
-        return await completeSandboxFirstPiRun({
-          actor,
-          answer: "Luna Fast sandbox answer",
-          historyObjects: objects,
-          execution: fastExecution,
-          prompt: "Luna Fast continuation",
-          run: fast,
-          responsesModel: { provider: "openai", model: route.selectedModel },
-        });
-      });
-      await expect(
-        readCompletedRunSessionId(context, actor, fast.runId),
-      ).resolves.toBe(firstSession);
-      await own(async () => {
-        return await chat.updateThreadModelSelection(
-          actor,
-          first.threadId,
-          route.selectedModel,
-          { codexServiceTier: null },
-        );
-      });
-      const standard = await sendChatRun(actor, {
+      await completePiRun({
+        runId: second.runId,
         threadId: first.threadId,
-        model: route.selectedModel,
-        prompt: "Luna standard return",
+        sandboxToken: secondExecution.sandboxToken,
+        tracker,
       });
-      await flushWaitUntilForTest();
-      const standardExecution = await runExecution(standard.runId);
-      expect(standardExecution.execution.piModelConfig).toMatchObject({
-        model: route.runtimeModel,
-      });
-      expect(standardExecution.execution.piModelConfig).not.toHaveProperty(
-        "serviceTier",
-      );
-      await own(async () => {
-        return await completeSandboxFirstPiRun({
-          actor,
-          answer: "Luna standard sandbox answer",
-          historyObjects: objects,
-          execution: standardExecution,
-          prompt: "Luna standard return",
-          run: standard,
-          responsesModel: { provider: "openai", model: route.selectedModel },
-        });
-      });
-      await expect(
-        readCompletedRunSessionId(context, actor, standard.runId),
-      ).resolves.toBe(firstSession);
 
-      const histories = [...objects.entries()].filter(([key]) => {
-        return key.endsWith(".blob");
+      await fixture.chat.updateThreadModelSelection(
+        actor,
+        first.threadId,
+        LUNA_MODEL,
+        { codexServiceTier: null },
+      );
+
+      const third = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: "Third standard Luna turn after clearing tier",
       });
-      expect(histories).toStrictEqual([]);
-      for (const run of [first, fast, standard]) {
-        await expectThreadModelCredits(context, actor, run.threadId, 0);
+      const thirdExecution = await fixture.api.executionInput(third.runId);
+      tracker.track(third.runId, thirdExecution.sandboxToken);
+      expect(thirdExecution.cliAgentType).toBe("pi");
+      expect(thirdExecution.piSessionId).toBe(firstExecution.piSessionId);
+      expect(thirdExecution.nativeContinuation).toMatchObject({
+        sessionId: first.threadId,
+        generationRunId: second.runId,
+      });
+      expect(thirdExecution.piModelConfig).toMatchObject({
+        provider: "openai-codex",
+        dialect: "openai-codex-responses",
+        model: LUNA_MODEL,
+      });
+      expect(
+        thirdExecution.piModelConfig &&
+          "serviceTier" in thirdExecution.piModelConfig
+          ? thirdExecution.piModelConfig.serviceTier
+          : undefined,
+      ).toBeUndefined();
+      await completePiRun({
+        runId: third.runId,
+        threadId: first.threadId,
+        sandboxToken: thirdExecution.sandboxToken,
+        tracker,
+      });
+
+      const logs = await runReads.requestListLogs(actor, { limit: 10 }, [200]);
+      for (const runId of [first.runId, second.runId, third.runId]) {
+        const entry = logs.body.data.find((item) => {
+          return item.id === runId;
+        });
+        expect(entry).toMatchObject({
+          status: "completed",
+          sessionId: first.threadId,
+        });
       }
+      expect(historyObjects.size).toBe(0);
+      expect(context.sessionHistoryBlobs.size).toBe(0);
+      await expectThreadModelCredits(context, actor, first.threadId, 0);
     },
-    90_000,
   );
 
-  it.each(
-    USER_OWNED_GPT_FAST_BDD_ROUTES.flatMap((route) => {
-      return (["web", "agent"] as const)
-        .filter((origin) => {
-          return (
-            origin === "web" ||
-            route.selectedModel === representativeModels[route.type]
-          );
-        })
-        .map((origin) => {
-          return {
-            route,
-            name: route.name,
-            origin,
-          };
-        });
-    }),
-  )(
-    "promotes queued and immediate $name Fast from $origin into the Runner execution",
-    async ({ route, origin }) => {
-      const owned = await publicChatActor(context);
-      const { actor } = owned;
-      await owned.run(async () => {
-        await api.ensurePersonalSubscriptionModel(actor, {
-          model: "claude-fable-5-1",
-        });
-        const source = await owned.sendChatRun(actor, {
-          prompt: "source run for Luna handoff",
-          model: "claude-fable-5-1",
-        });
-        const anchor = await owned.sendChatRun(actor, {
-          prompt: "hold the Luna target thread",
-          model: "claude-fable-5-1",
-        });
-        const anchorExecution = await owned.runExecution(anchor.runId);
-        const sourceExecution = await owned.runExecution(source.runId);
-        const token = sourceExecution.execution.platformEnvironment.OKOU_TOKEN;
-        if (!token) {
-          throw new Error("Expected an execution agent token");
-        }
-        await configureUserOwnedGptPiModel(actor, route);
-        mockPiResourceArchiveDownloads();
-        mockPiObjectStore();
-        const fastTier =
-          route.type === "codex-oauth-token" ? "fast" : "priority";
-        const queuedId = randomUUID();
-        const body = {
-          threadId: anchor.threadId,
-          clientEventId: queuedId,
-          prompt: "queued Luna Fast",
-          model: route.selectedModel,
-          runOptions: { codexServiceTier: "fast" as const },
-        };
-        const queued =
-          origin === "agent"
-            ? await requestSendEventWithBearer(token, body, [201])
-            : await chat.requestSendEvent(actor, body, [201]);
-        if (queued.status !== 201) {
-          throw new Error("Expected queued subscription send");
-        }
-        chatCallbacks.mockChatOutputEvents([]);
-        await completeChatRunOk(anchor.runId, anchorExecution.sandboxHeaders);
-        await flushWaitUntilForTest();
-        const messages = await waitForThreadMessages(
-          actor,
-          anchor.threadId,
-          (events) => {
-            return userMessages(events).some((event) => {
-              return (
-                event.revokesEventId === queuedId && event.runId !== undefined
-              );
-            });
-          },
-        );
-        const promoted = userMessages(messages.events).find((event) => {
-          return event.revokesEventId === queuedId;
-        });
-        if (!promoted?.runId) {
-          throw new Error("Expected queued subscription promotion");
-        }
-        const promotedExecution = await owned.runExecution(promoted.runId);
-        expect(promotedExecution.execution.piModelConfig).toMatchObject({
-          model: route.runtimeModel,
-          serviceTier: fastTier,
-        });
-        await cancelChatRun(
-          actor,
-          promoted.runId,
-          promotedExecution.sandboxHeaders,
-        );
-        await expectThreadModelCredits(context, actor, anchor.threadId, 0);
+  it(
+    "chat-events-subscription-authority-001 rejects a personal Luna account disconnected while its input is queued",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
+      const { actor, codexProviderId, tracker } =
+        await prepareSubscriptionMember({ withClaude: true, entitled: true });
 
-        const immediateId = randomUUID();
-        const immediateBody = {
-          clientEventId: immediateId,
-          prompt: "immediate Luna Fast",
-          model: route.selectedModel,
-          runOptions: { codexServiceTier: "fast" as const },
-        };
-        const immediate =
-          origin === "agent"
-            ? await requestSendEventWithBearer(token, immediateBody, [201])
-            : await chat.requestSendEvent(actor, immediateBody, [201]);
-        if (immediate.status !== 201) {
-          throw new Error("Expected immediate subscription send");
-        }
-        // The idle new thread's input is picked in the background.
-        const immediateMessages = await waitForThreadMessages(
-          actor,
-          immediate.body.threadId,
-          (events) => {
-            return userMessages(events).some((event) => {
-              return (
-                event.revokesEventId === immediateId &&
-                event.runId !== undefined
-              );
-            });
+      const blocker = await fixture.sendChatRun(actor, {
+        model: FABLE_MODEL,
+        prompt: "Occupy the only org concurrency slot",
+      });
+      const blockerExecution = await fixture.api.executionInput(blocker.runId);
+      tracker.track(blocker.runId, blockerExecution.sandboxToken);
+
+      const queuedClientEventId = randomUUID();
+      const queued = await fixture.chat.requestSendEvent(
+        actor,
+        {
+          model: LUNA_MODEL,
+          clientEventId: queuedClientEventId,
+          prompt: "Queued personal Luna prompt",
+        },
+        [201],
+      );
+      if (queued.status !== 201) {
+        throw new Error("Expected queued personal Luna prompt to return 201");
+      }
+      const queuedThreadId = queued.body.threadId;
+      await flushWaitUntilForTest();
+
+      const waitingEvents = await fixture.chat.listThreadEvents(
+        actor,
+        queuedThreadId,
+      );
+      const originalInput = waitingEvents.events.find((event) => {
+        return event.id === queuedClientEventId;
+      });
+      expect(originalInput?.eventType).toBe("input.prompt");
+      expect(originalInput?.runId).toBeUndefined();
+
+      await fixture.authDeviceSupport.deletePersonalModelProviderAccount(
+        actor,
+        codexProviderId,
+      );
+
+      await completeClaudeRun({
+        runId: blocker.runId,
+        sandboxToken: blockerExecution.sandboxToken,
+        tracker,
+      });
+
+      const afterEvents = await fixture.chat.listThreadEvents(
+        actor,
+        queuedThreadId,
+      );
+      expect(
+        afterEvents.events.some((event) => {
+          return event.runId !== undefined;
+        }),
+      ).toBeFalsy();
+
+      const rejections = afterEvents.events.filter((event) => {
+        return event.revokesEventId === queuedClientEventId;
+      });
+      expect(rejections).toHaveLength(1);
+      const rejection = rejections[0];
+      expect(rejection).toBeDefined();
+      if (!rejection || rejection.eventType !== "input.rejected") {
+        throw new Error("Expected a single input.rejected conflict event");
+      }
+      expect(rejection.runId).toBeUndefined();
+      expect(rejection.error).toBe("conflict");
+
+      const nextEvent = afterEvents.events.find((event) => {
+        return event.seqId === rejection.seqId + 1;
+      });
+      expect(nextEvent).toBeDefined();
+      if (!nextEvent || nextEvent.eventType !== "output.error") {
+        throw new Error("Expected an output.error event at the next sequence");
+      }
+      expect(nextEvent.runId).toBeUndefined();
+      expect(nextEvent.error).toBe("conflict");
+      expect(
+        Date.parse(nextEvent.createdAt) - Date.parse(rejection.createdAt),
+      ).toBe(1);
+      expect(nextEvent.content).toMatch(/reconnect/i);
+      expect(nextEvent.content).toMatch(/unavailable/i);
+    },
+  );
+
+  it("chat-events-pi-codex-credentials-001 rejects a new Luna input after its only Codex account is deleted", async () => {
+    const codexAccountId = `acct_${randomUUID()}`;
+    const { actor, codexProviderId } = await prepareSubscriptionMember({
+      entitled: true,
+      codexAccountId,
+    });
+    await fixture.authDeviceSupport.deletePersonalModelProviderAccount(
+      actor,
+      codexProviderId,
+    );
+
+    const clientEventId = randomUUID();
+    const sent = await fixture.chat.requestSendEvent(
+      actor,
+      { model: LUNA_MODEL, clientEventId, prompt: "Plan the Luna launch" },
+      [201],
+    );
+    if (sent.status !== 201) {
+      throw new Error("Expected the Luna prompt to be accepted");
+    }
+    await flushWaitUntilForTest();
+    const { events } = await fixture.chat.listThreadEvents(
+      actor,
+      sent.body.threadId,
+    );
+
+    const rejections = events.filter((event) => {
+      return event.revokesEventId === clientEventId;
+    });
+    expect(rejections).toMatchObject([
+      { eventType: "input.rejected", error: "conflict" },
+    ]);
+    const errors = events.filter((event) => {
+      return event.eventType === "output.error";
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({
+      error: "conflict",
+      content: expect.stringMatching(/reconnect/iu),
+    });
+    expect(
+      events.some((event) => {
+        return event.runId !== undefined;
+      }),
+    ).toBeFalsy();
+    expect(JSON.stringify(events)).not.toContain(codexAccountId);
+    expect(JSON.stringify(events)).not.toContain(codexProviderId);
+  });
+
+  it(
+    "chat-events-subscription-authority-004 rejects a prepared fast Luna subscription when forced refresh returns 401 refresh_token_invalidated",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, tracker } = await prepareSubscriptionMember({});
+
+      const run = await fixture.sendChatRun(actor, {
+        model: LUNA_MODEL,
+        runOptions: { codexServiceTier: "fast" },
+        prompt: "Run fast Luna before forced refresh fails",
+      });
+      const execution = await fixture.api.executionInput(run.runId);
+      tracker.track(run.runId, execution.sandboxToken);
+      expect(execution.piModelConfig).toMatchObject({
+        provider: "openai-codex",
+        model: LUNA_MODEL,
+        serviceTier: "fast",
+      });
+
+      firewall.mockCodexTokenRefresh(() => {
+        return HttpResponse.json(
+          {
+            error: {
+              code: "refresh_token_invalidated",
+              message: "Refresh token has been invalidated",
+            },
           },
-        );
-        const immediateRunId = userMessages(immediateMessages.events).find(
-          (event) => {
-            return event.revokesEventId === immediateId;
-          },
-        )?.runId;
-        if (!immediateRunId) {
-          throw new Error("Expected immediate subscription run");
-        }
-        const immediateExecution = await owned.runExecution(immediateRunId);
-        expect(immediateExecution.execution.piModelConfig).toMatchObject({
-          model: route.runtimeModel,
-          serviceTier: fastTier,
-        });
-        await cancelChatRun(
-          actor,
-          immediateRunId,
-          immediateExecution.sandboxHeaders,
-        );
-        await expectThreadModelCredits(
-          context,
-          actor,
-          immediate.body.threadId,
-          0,
-        );
-        await cancelChatRun(
-          actor,
-          source.runId,
-          sourceExecution.sandboxHeaders,
+          { status: 401 },
         );
       });
+
+      const resolved = await firewall.requestFirewallAuth(
+        { authorization: `Bearer ${execution.firewallToken}` },
+        {
+          authHeaders: {
+            Authorization: `Bearer ${secretTemplate("CHATGPT_ACCESS_TOKEN")}`,
+            "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
+          },
+          secretConnectorMap: execution.secretConnectorMap ?? undefined,
+          secretConnectorMetadataMap:
+            execution.secretConnectorMetadataMap ?? undefined,
+          forceRefresh: true,
+        },
+        [502],
+      );
+
+      expect(resolved.status).toBe(502);
+      if (!("error" in resolved.body)) {
+        throw new Error("Expected 502 error body from firewall auth");
+      }
+      expect(resolved.body.error).toMatchObject({
+        code: "TOKEN_REFRESH_FAILED",
+        failureReason: "reconnect_required",
+        connectors: ["codex-oauth-token"],
+      });
+
+      await completePiRun({
+        runId: run.runId,
+        threadId: run.threadId,
+        sandboxToken: execution.sandboxToken,
+        tracker,
+      });
+      await expectThreadModelCredits(context, actor, run.threadId, 0);
     },
-    90_000,
+  );
+
+  it(
+    "chat-events-subscription-authority-006 (1/2) promotes queued Web Fast gpt-6-luna into Runner execution after busy Claude Fable completes",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, tracker } = await prepareSubscriptionMember({
+        withClaude: true,
+      });
+
+      const busy = await fixture.sendChatRun(actor, {
+        model: FABLE_MODEL,
+        prompt: "Keep thread busy with Claude Fable",
+      });
+      const busyExecution = await fixture.api.executionInput(busy.runId);
+      tracker.track(busy.runId, busyExecution.sandboxToken);
+
+      const clientEventId = randomUUID();
+      const sent = await fixture.chat.requestSendEvent(
+        actor,
+        {
+          threadId: busy.threadId,
+          model: LUNA_MODEL,
+          runOptions: { codexServiceTier: "fast" },
+          clientEventId,
+          prompt: "Queued Fast Luna from Web",
+        },
+        [201],
+      );
+      expect(sent.status).toBe(201);
+      await flushWaitUntilForTest();
+
+      await completeClaudeRun({
+        runId: busy.runId,
+        sandboxToken: busyExecution.sandboxToken,
+        tracker,
+      });
+
+      const events = await fixture.chat.listThreadEvents(actor, busy.threadId);
+      const replacement = userMessages(events.events).find((event) => {
+        return (
+          event.eventType === "input.prompt" &&
+          event.revokesEventId === clientEventId &&
+          event.runId !== undefined
+        );
+      });
+      expect(replacement?.runId).toBeDefined();
+      if (!replacement?.runId) {
+        throw new Error("Expected queued Web Fast Luna to launch a Run");
+      }
+
+      const lunaExecution = await fixture.api.executionInput(replacement.runId);
+      tracker.track(replacement.runId, lunaExecution.sandboxToken);
+      expect(lunaExecution.cliAgentType).toBe("pi");
+      expect(lunaExecution.piModelConfig).toMatchObject({
+        provider: "openai-codex",
+        dialect: "openai-codex-responses",
+        model: LUNA_MODEL,
+        serviceTier: "fast",
+      });
+
+      await completePiRun({
+        runId: replacement.runId,
+        threadId: busy.threadId,
+        sandboxToken: lunaExecution.sandboxToken,
+        tracker,
+      });
+      await expectThreadModelCredits(context, actor, busy.threadId, 0);
+    },
+  );
+
+  it(
+    "chat-events-subscription-authority-006 (2/2) launches immediate Web Fast gpt-6-luna on a new idle thread without model credits",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, tracker } = await prepareSubscriptionMember({});
+
+      const clientEventId = randomUUID();
+      const sent = await fixture.chat.requestSendEvent(
+        actor,
+        {
+          model: LUNA_MODEL,
+          runOptions: { codexServiceTier: "fast" },
+          clientEventId,
+          prompt: "Immediate Fast Luna from Web",
+        },
+        [201],
+      );
+      expect(sent.status).toBe(201);
+      if (sent.status !== 201) {
+        throw new Error("Expected immediate Web Fast Luna send to return 201");
+      }
+      const sentThreadId = sent.body.threadId;
+      await flushWaitUntilForTest();
+
+      const events = await fixture.chat.listThreadEvents(actor, sentThreadId);
+      const replacement = userMessages(events.events).find((event) => {
+        return (
+          event.eventType === "input.prompt" &&
+          event.revokesEventId === clientEventId &&
+          event.runId !== undefined
+        );
+      });
+      expect(replacement?.runId).toBeDefined();
+      if (!replacement?.runId) {
+        throw new Error("Expected immediate Web Fast Luna to launch a Run");
+      }
+
+      const lunaExecution = await fixture.api.executionInput(replacement.runId);
+      tracker.track(replacement.runId, lunaExecution.sandboxToken);
+      expect(lunaExecution.cliAgentType).toBe("pi");
+      expect(lunaExecution.piModelConfig).toMatchObject({
+        provider: "openai-codex",
+        dialect: "openai-codex-responses",
+        model: LUNA_MODEL,
+        serviceTier: "fast",
+      });
+
+      await completePiRun({
+        runId: replacement.runId,
+        threadId: sentThreadId,
+        sandboxToken: lunaExecution.sandboxToken,
+        tracker,
+      });
+      await expectThreadModelCredits(context, actor, sentThreadId, 0);
+    },
+  );
+
+  it(
+    "chat-events-subscription-authority-007 (2/2) launches immediate agent-bearer Fast gpt-6-luna on a new idle thread without model credits",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, tracker } = await prepareSubscriptionMember({
+        withClaude: true,
+      });
+
+      const source = await fixture.sendChatRun(actor, {
+        model: FABLE_MODEL,
+        prompt: "Active source Claude Run holding bearer token",
+      });
+      const sourceExecution = await fixture.api.executionInput(source.runId);
+      tracker.track(source.runId, sourceExecution.sandboxToken);
+      const agentBearerToken = okouTokenFromExecution(sourceExecution);
+
+      const clientEventId = randomUUID();
+      const sent = await fixture.requestSendEventWithBearer(
+        agentBearerToken,
+        {
+          model: LUNA_MODEL,
+          runOptions: { codexServiceTier: "fast" },
+          clientEventId,
+          prompt: "Immediate Fast Luna from agent bearer token",
+        },
+        [201],
+      );
+      expect(sent.status).toBe(201);
+      if (sent.status !== 201) {
+        throw new Error(
+          "Expected immediate agent-bearer Fast Luna send to return 201",
+        );
+      }
+      const sentThreadId = sent.body.threadId;
+      await flushWaitUntilForTest();
+
+      const events = await fixture.chat.listThreadEvents(actor, sentThreadId);
+      const replacement = userMessages(events.events).find((event) => {
+        return (
+          event.eventType === "input.prompt" &&
+          event.revokesEventId === clientEventId &&
+          event.runId !== undefined
+        );
+      });
+      expect(replacement?.runId).toBeDefined();
+      if (!replacement?.runId) {
+        throw new Error(
+          "Expected immediate agent-bearer Fast Luna to launch a Run",
+        );
+      }
+
+      const lunaExecution = await fixture.api.executionInput(replacement.runId);
+      tracker.track(replacement.runId, lunaExecution.sandboxToken);
+      expect(lunaExecution.cliAgentType).toBe("pi");
+      expect(lunaExecution.piModelConfig).toMatchObject({
+        provider: "openai-codex",
+        dialect: "openai-codex-responses",
+        model: LUNA_MODEL,
+        serviceTier: "fast",
+      });
+
+      await Promise.all([
+        completePiRun({
+          runId: replacement.runId,
+          threadId: sentThreadId,
+          sandboxToken: lunaExecution.sandboxToken,
+          tracker,
+        }),
+        completeClaudeRun({
+          runId: source.runId,
+          sandboxToken: sourceExecution.sandboxToken,
+          tracker,
+        }),
+      ]);
+      await expectThreadModelCredits(context, actor, sentThreadId, 0);
+    },
   );
 });

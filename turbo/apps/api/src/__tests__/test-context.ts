@@ -7,7 +7,6 @@ import {
 } from "vitest";
 import type { IosCompatibilityPolicy } from "@okouai/api-contracts/contracts/ios-client-compatibility";
 import { createStore } from "ccstate";
-
 import { closeDbPool } from "../lib/db";
 import desktopCompatibilityConfig from "../lib/desktop-compatibility.json";
 import { clearMockedEnv } from "../lib/env";

@@ -1,56 +1,66 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "vitest";
-
 import { marketingRewardNotificationContract } from "@okouai/api-contracts/contracts/marketing-reward-notification";
-
+import { describe, expect, it } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
-
+import { env, mockEnv } from "../../../lib/env";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { marketingRewardNotificationRoutes } from "../marketing-reward-notification";
+import { captureAblyPublications } from "./helpers/ably-publications";
 
 const context = testContext();
-const projectionSecret =
-  "projection-notification-service-secret-123456789012345";
-const settlementSecret = "settlement-financial-service-secret-123456789012345";
-const headers = Object.freeze({ authorization: `Bearer ${projectionSecret}` });
+const notifications = setupApp({
+  context,
+  routes: marketingRewardNotificationRoutes,
+})(marketingRewardNotificationContract);
 
-function projectionClient() {
-  mockEnv("MARKETING_REWARDS_PROJECTION_SECRET", projectionSecret);
-  return setupApp({ context, routes: marketingRewardNotificationRoutes })(
-    marketingRewardNotificationContract,
-  );
-}
+describe("POST /api/internal/marketing/get-started/notifications", () => {
+  it("marketing-reward-notification-005 requires a dedicated projection credential and matching environment before resolving a refresh source", async () => {
+    mockEnv("ENV", "development");
+    const secret = `projection-${randomUUID()}`;
+    mockEnv("MARKETING_REWARDS_PROJECTION_SECRET", secret);
+    mockEnv("CRON_SECRET", `cron-${randomUUID()}`);
+    mockEnv(
+      "MARKETING_REWARDS_SETTLEMENT_SECRET",
+      `settlement-${randomUUID()}-${randomUUID()}`,
+    );
+    const publications = captureAblyPublications(context);
+    const headers = { authorization: `Bearer ${secret}` };
+    const body = {
+      kind: "progress" as const,
+      version: 1 as const,
+      environment: "development" as const,
+      source: { kind: "event" as const, eventId: randomUUID() },
+    };
 
-test("authenticates nonfinancial refreshes before resolving source proofs and rejects another environment", async () => {
-  const api = projectionClient();
-  const body = {
-    kind: "progress" as const,
-    version: 1 as const,
-    environment: "development" as const,
-    source: { kind: "event" as const, eventId: randomUUID() },
-  };
-  for (const credential of [
-    "clerk-session",
-    settlementSecret,
-    "source-read-secret",
-  ]) {
-    const response = await api.notify({
-      body,
-      headers: { authorization: `Bearer ${credential}` },
+    const wrongCredentials = await Promise.all(
+      [
+        "Bearer clerk-session",
+        `Bearer ${env("CRON_SECRET")}`,
+        `Bearer ${env("MARKETING_REWARDS_SETTLEMENT_SECRET")}`,
+      ].map((authorization) => {
+        return notifications.notify({
+          headers: { authorization },
+          body,
+        });
+      }),
+    );
+    const missing = await notifications.notify({ headers, body });
+    const wrongEnvironment = await notifications.notify({
+      headers,
+      body: { ...body, environment: "production" },
     });
-    expect(response.status).toBe(401);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-  }
-  expect((await api.notify({ body, headers })).status).toBe(404);
-  expect(
-    (
-      await api.notify({
-        body: { ...body, environment: "production" },
-        headers,
-      })
-    ).status,
-  ).toBe(409);
-  mockEnv("MARKETING_REWARDS_PROJECTION_SECRET", undefined);
-  expect((await api.notify({ body, headers })).status).toBe(503);
+    await flushWaitUntilForTest();
+    mockEnv("MARKETING_REWARDS_PROJECTION_SECRET", undefined);
+    const unconfigured = await notifications.notify({ headers, body });
+
+    for (const response of wrongCredentials) {
+      expect(response.status).toBe(401);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(missing.status).toBe(404);
+    expect(wrongEnvironment.status).toBe(409);
+    expect(publications).toStrictEqual([]);
+    expect(unconfigured.status).toBe(503);
+  });
 });

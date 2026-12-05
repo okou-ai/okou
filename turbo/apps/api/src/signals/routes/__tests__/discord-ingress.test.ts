@@ -1,2743 +1,1926 @@
-import { createBddApi } from "./helpers/api-bdd";
-import { mockClerkMembership } from "./helpers/api-bdd-clerk";
-import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
-import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
+import { randomUUID } from "node:crypto";
 import {
-  discordGatewayContract,
-  type DiscordGatewayEnvelope,
-} from "@okouai/api-contracts/contracts/discord-gateway";
-import type { ChatEvent } from "@okouai/api-contracts/contracts/chat-threads";
+  chatThreadsContract,
+  type ChatEvent,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { integrationsDiscordContract } from "@okouai/api-contracts/contracts/integrations-discord";
-import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
-import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
-import {
-  GetObjectCommand,
-  HeadObjectCommand,
-  PutObjectCommand,
-} from "@aws-sdk/client-s3";
+import { integrationsDiscordMessageContract } from "@okouai/api-contracts/contracts/integrations-discord-message";
+import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { http, HttpResponse } from "msw";
-import { createHmac, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import {
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
-import { mockNow, now } from "../../../lib/time";
+import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { createDeferredPromise, settleIncludingAbort } from "../../utils";
+import { chatThreadRoutes } from "../chat-threads";
 import { integrationsDiscordRoutes } from "../integrations-discord";
-import { discordGatewayRoutes } from "../discord-gateway";
-import { userModelPreferenceRoutes } from "../user-model-preference";
-import { webFileUrlRoutes } from "../web-file-url";
-import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { createMiscRoutesApi } from "./helpers/api-bdd-misc";
-import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
+import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
 import {
-  removePublicDiscordBinding,
-  mockDiscordApplication,
-  mockDiscordMemberships,
-  createPublicDiscordBinding,
+  createAuthOrgBddApi,
+  type ApiTestUser,
+} from "./helpers/api-bdd-auth-org";
+import {
+  createChatFilesBddApi,
+  threadEventCursor,
+} from "./helpers/api-bdd-chat-files";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
+import { createRouteMocks } from "./helpers/route-test";
+import {
   configureDiscordApp,
+  createPublicDiscordBinding,
+  mockDiscordMemberships,
   uniqueDiscordSnowflake,
 } from "./helpers/discord";
 import {
-  discordChatThreads,
-  discordMessageForTest,
   DISCORD_TEST_APPLICATION_ID,
   DISCORD_TEST_GATEWAY_SECRET,
+  discordChatThreads,
+  discordMessageForTest,
   mockDiscordProvider,
   postDiscordGatewayEnvelope,
   postDiscordMessage,
   setupConnectedDiscordActor,
   type ConnectedDiscordActor,
 } from "./helpers/discord-fixture";
-import { channelsPublishedTo } from "./helpers/realtime-publications";
-import { createFixtureTracker, createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const runsApi = createRunsApi(context);
-const { cancelAndCompleteChatRun } = createChatEventsFixture(context);
-const track = createFixtureTracker<ConnectedDiscordActor>(async (actor) => {
-  mockDiscordMemberships(context, [actor]);
-  await removePublicDiscordBinding(context, actor.fixture);
+
+/** Discord permission bits, as documented for the Discord API bitfield. */
+const DiscordPermission = Object.freeze({
+  Administrator: 1n << 3n,
+  ViewChannel: 1n << 10n,
+  SendMessages: 1n << 11n,
+  ReadMessageHistory: 1n << 16n,
+  CreatePublicThreads: 1n << 35n,
+  ManageThreads: 1n << 34n,
+  SendMessagesInThreads: 1n << 38n,
 });
 
-afterEach(async () => {
-  await flushWaitUntilForTest();
-});
+const DISCORD_API = "https://discord.com/api/v10";
+const MESSAGE_ACCESS =
+  DiscordPermission.ViewChannel |
+  DiscordPermission.SendMessages |
+  DiscordPermission.ReadMessageHistory;
+const PROCESSING_FAILURE =
+  "I couldn't process this Discord message. Please send it again.";
 
-function connected() {
-  return track(setupConnectedDiscordActor(context));
+/** Gateway identity only: the sender has no Okou account. */
+function configureUnboundGateway() {
+  configureDiscordApp();
+  mockEnv("DISCORD_APPLICATION_ID", DISCORD_TEST_APPLICATION_ID);
+  mockEnv("DISCORD_GATEWAY_SECRET", DISCORD_TEST_GATEWAY_SECRET);
 }
 
-function signedGatewayRequest(envelope: DiscordGatewayEnvelope) {
-  const timestamp = Math.floor(now() / 1000).toString();
-  const signature = createHmac("sha256", DISCORD_TEST_GATEWAY_SECRET)
-    .update(`${timestamp}.${JSON.stringify(envelope)}`)
-    .digest("hex");
-  return setupApp({ context, routes: discordGatewayRoutes })(
-    discordGatewayContract,
-  ).post({
-    headers: {
-      "x-discord-gateway-timestamp": timestamp,
-      "x-discord-gateway-signature": signature,
-    },
-    body: envelope,
+/** A provisioned workspace member with a verified Discord account link. */
+async function connectedMember() {
+  configureUnboundGateway();
+  const authOrg = createAuthOrgBddApi(context);
+  const workspace = {
+    userId: `user_discord_${randomUUID()}`,
+    orgId: `org_discord_${randomUUID()}`,
+    orgRole: "org:admin",
+  } as const;
+  const actor = authOrg.user(workspace);
+  await authOrg.provisionWorkspace(actor);
+  mockDiscordMemberships(context, [workspace]);
+  const binding = await createPublicDiscordBinding(context, {
+    ...workspace,
+    flow: "install",
+    botUserId: DISCORD_TEST_APPLICATION_ID,
   });
-}
-
-function events(actor: ConnectedDiscordActor, threadId: string) {
-  createRouteMocks(context).clerk.session(
-    actor.userId,
-    actor.orgId,
-    "org:admin",
-  );
-  return readProjectedChatEvents(context, {
-    threadId,
-    headers: { authorization: "Bearer clerk-session" },
-  });
-}
-
-function currentInputs(rows: readonly ChatEvent[]) {
-  const revokedIds = revokedChatEventIds(rows);
-  return rows.filter(
-    (event): event is Extract<ChatEvent, { eventType: "input.prompt" }> => {
-      return event.eventType === "input.prompt" && !revokedIds.has(event.id);
-    },
-  );
-}
-
-function observeDiscordRequests() {
-  const requests: { readonly method: string; readonly url: URL }[] = [];
-  const observe = ({ request }: { request: Request }) => {
-    const url = new URL(request.url);
-    if (url.origin === "https://discord.com") {
-      requests.push({ method: request.method, url });
-    }
+  return {
+    ...binding,
+    sinceSetupSeqId: await threadEventCursor(context, actor),
   };
-  server.events.on("request:start", observe);
-  onTestFinished(() => {
-    server.events.removeListener("request:start", observe);
-  });
-  return requests;
 }
 
-interface PublicThreadPermissionCase {
-  readonly name: string;
-  readonly allowed: boolean;
-  readonly senderPermissions?: string;
-  readonly botPermissions?: string;
-  readonly senderIsOwner?: boolean;
-  readonly channelType?: number;
-  readonly overwrites?: readonly {
-    readonly id: "senderRole" | "botRole" | "extraRole" | "sender" | "bot";
-    readonly type: 0 | 1;
-    readonly deny: string;
-    readonly allow: string;
-  }[];
-}
-
-async function selectDmOrganization(actor: ConnectedDiscordActor) {
-  createRouteMocks(context).clerk.session(
-    actor.userId,
-    actor.orgId,
-    "org:admin",
-  );
-  await accept(
-    setupApp({ context, routes: integrationsDiscordRoutes })(
-      integrationsDiscordContract,
-    ).setDmSelection({
-      headers: { authorization: "Bearer clerk-session" },
-      body: { connectionId: actor.connectionId },
-    }),
-    [200],
-  );
-}
-
-function botReplyBefore(
-  actor: ConnectedDiscordActor,
-  provider: ReturnType<typeof mockDiscordProvider>,
-  next: ReturnType<typeof discordMessageForTest>,
-  content: string,
-) {
-  // Discord keeps a single bot DM channel per user, so an earlier reply stays
-  // in it no matter which organization or DM session produced it.
-  const reply = {
-    ...discordMessageForTest(actor, {
-      id: (BigInt(next.id) - 1n).toString(),
-      channelId: next.channel_id,
-      guild: false,
-      content,
-    }),
-    author: { id: actor.botUserId, username: "Okou", bot: true },
-  };
-  provider.messages.set(reply.id, reply);
-}
-
-async function launchedRun(actor: ConnectedDiscordActor, threadId: string) {
-  const [input] = currentInputs(await events(actor, threadId));
-  if (!input?.runId) {
-    throw new Error("Expected a launched Discord run");
+/** Every Chat Event the member can read in threads created since setup. */
+async function threadEventText(member: {
+  userId: string;
+  orgId: string;
+  sinceSetupSeqId?: number;
+}) {
+  const threads = await discordChatThreads(context, member);
+  const events = [];
+  for (const thread of threads) {
+    createRouteMocks(context).clerk.session(member.userId, member.orgId);
+    events.push(
+      ...(await readProjectedChatEvents(context, {
+        threadId: thread.id,
+        headers: { authorization: "Bearer clerk-session" },
+      })),
+    );
   }
-  return await runsApi.readRun(actor.actor, input.runId);
+  return JSON.stringify(events);
 }
 
-async function discordStatus(
-  actor: Pick<ConnectedDiscordActor, "userId" | "orgId">,
+/** A guild mention of the bot written by `authorId`. */
+function guildMention(
+  actor: { guildId: string; discordUserId: string; botUserId: string },
+  channelId: string,
+  authorId: string,
 ) {
-  mockDiscordMemberships(context, [actor]);
-  createRouteMocks(context).clerk.session(
-    actor.userId,
-    actor.orgId,
-    "org:admin",
+  return {
+    ...discordMessageForTest(actor, {
+      channelId,
+      content: `<@${actor.botUserId}> please help`,
+    }),
+    author: { id: authorId, username: `member-${authorId}` },
+  };
+}
+
+/**
+ * Gives the sender and the bot their own guild roles, replacing the default
+ * provider roles so each party's permissions are explicit.
+ */
+function useGuildRoles(
+  actor: { guildId: string; discordUserId: string; botUserId: string },
+  permissions: {
+    readonly everyone: bigint;
+    readonly sender: bigint;
+    readonly bot: bigint;
+  },
+) {
+  const senderRoleId = uniqueDiscordSnowflake();
+  const botRoleId = uniqueDiscordSnowflake();
+  server.use(
+    http.get(`${DISCORD_API}/guilds/${actor.guildId}/roles`, () => {
+      return HttpResponse.json([
+        {
+          id: actor.guildId,
+          name: "@everyone",
+          permissions: permissions.everyone.toString(),
+        },
+        {
+          id: senderRoleId,
+          name: "Member",
+          permissions: permissions.sender.toString(),
+        },
+        {
+          id: botRoleId,
+          name: "Okou bot",
+          permissions: permissions.bot.toString(),
+        },
+      ]);
+    }),
+    http.get(
+      `${DISCORD_API}/guilds/${actor.guildId}/members/:userId`,
+      ({ params }) => {
+        const userId = String(params.userId);
+        const isBot = userId === actor.botUserId;
+        return HttpResponse.json({
+          user: { id: userId, username: isBot ? "Okou" : "member", bot: isBot },
+          roles: isBot ? [botRoleId] : [senderRoleId],
+        });
+      },
+    ),
   );
-  const response = await accept(
-    setupApp({ context, routes: integrationsDiscordRoutes })(
-      integrationsDiscordContract,
-    ).getStatus({ headers: { authorization: "Bearer clerk-session" } }),
-    [200],
+  return { senderRoleId, botRoleId };
+}
+
+type DiscordProvider = ReturnType<typeof mockDiscordProvider>;
+
+/** Asserts the setup notices sent for two unconnected senders. */
+function expectSetupNotices(
+  provider: DiscordProvider,
+  guildId: string,
+  notices: readonly { authorId: string; messageId: string }[],
+) {
+  expect(provider.sentMessages).toHaveLength(notices.length);
+  for (const [index, notice] of notices.entries()) {
+    const sent = provider.sentMessages[index];
+    expect(sent?.channel_id).toBe(provider.guildChannelId);
+    expect(sent?.message_reference?.message_id).toBe(notice.messageId);
+    expect(sent?.content).toContain(`<@${notice.authorId}>`);
+    expect(sent?.content).toContain("Please connect your account");
+    const link = sent?.components?.[0]?.components[0]?.url;
+    expect(link).toBeTruthy();
+    expect(new URL(link ?? "").searchParams.get("guild_id")).toBe(guildId);
+    expect(sent?.allowed_mentions).toStrictEqual({
+      parse: [],
+      replied_user: false,
+    });
+  }
+  // Only the source channel and the DM exist: no Discord thread was created.
+  expect(provider.channels.size).toBe(2);
+}
+
+/** Delivers the first mention, its replay and a second sender's mention. */
+async function deliverUnconnectedMentions(
+  actor: { guildId: string; discordUserId: string; botUserId: string },
+  provider: DiscordProvider,
+) {
+  const firstSender = uniqueDiscordSnowflake();
+  const secondSender = uniqueDiscordSnowflake();
+  const first = guildMention(actor, provider.guildChannelId, firstSender);
+  const firstResponse = await postDiscordMessage(context, first);
+  await flushWaitUntilForTest();
+  const replay = await postDiscordMessage(
+    context,
+    first,
+    `MESSAGE_CREATE:${first.id}:replay`,
   );
-  return response.body;
+  await flushWaitUntilForTest();
+  const second = guildMention(actor, provider.guildChannelId, secondSender);
+  await postDiscordMessage(context, second);
+  await flushWaitUntilForTest();
+  return {
+    firstResponse: firstResponse.body,
+    replay: replay.body,
+    notices: [
+      { authorId: firstSender, messageId: first.id },
+      { authorId: secondSender, messageId: second.id },
+    ],
+  };
 }
 
 describe("canonical Discord ingress", () => {
-  it.each(["channel", "thread", "private thread", "dm"] as const)(
-    "deduplicates each %s admission and launch, with typing before context and concurrent launch reads",
-    async (kind) => {
-      mockNow(now());
-      const actor = await connected();
-      const provider = mockDiscordProvider(actor);
-      mockDiscordApplication(1 << 19);
-      let channelId = provider.guildChannelId;
-      if (kind === "dm") {
-        channelId = provider.dmChannelId;
-      } else if (kind !== "channel") {
-        const thread = provider.createThread(uniqueDiscordSnowflake());
-        channelId = thread.id;
-        if (kind === "private thread") {
-          provider.channels.set(thread.id, { ...thread, type: 12 });
-          // VIEW_CHANNEL | SEND_MESSAGES | READ_MESSAGE_HISTORY |
-          // SEND_MESSAGES_IN_THREADS, without MANAGE_THREADS.
-          provider.state.everyonePermissions = "274877975552";
-        }
-      }
-      const attachmentId = uniqueDiscordSnowflake();
-      const url = `https://cdn.discordapp.com/attachments/${channelId}/${attachmentId}/notes.txt`;
-      const message = {
-        ...discordMessageForTest(actor, {
-          channelId,
-          guild: kind !== "dm",
-          content: `<@${actor.botUserId}> read this attachment`,
-          attachments: [
-            { id: attachmentId, filename: "notes.txt", size: 5, url },
-          ],
-        }),
-        // A standalone thread's missing starter may also be quoted. Its 404
-        // must not cause the quote path to repeat the same message read.
-        ...((kind === "thread" || kind === "private thread") && {
-          message_reference: {
-            message_id: channelId,
-            channel_id: provider.guildChannelId,
-            guild_id: actor.guildId,
-          },
-        }),
-      };
-      provider.messages.set(message.id, message);
-      const downloading = createDeferredPromise<void>(context.signal);
-      const release = createDeferredPromise<void>(context.signal);
-      onTestFinished(() => {
-        if (!release.settled()) {
-          release.resolve(undefined);
-        }
-      });
-      server.use(
-        http.get(url, async () => {
-          downloading.resolve(undefined);
-          await release.promise;
-          return new HttpResponse("notes", {
-            headers: { "content-type": "text/plain", "content-length": "5" },
-          });
-        }),
-      );
-      const requests = observeDiscordRequests();
-      const memberships =
-        context.mocks.clerk.organizations.getOrganizationMembershipList;
-      memberships.mockClear();
-      let processing: Promise<void> | undefined;
-      const checked = await settleIncludingAbort(async () => {
-        await postDiscordMessage(context, message);
-        processing = flushWaitUntilForTest();
-        await Promise.race([
-          downloading.promise,
-          processing.then(() => {
-            if (!downloading.settled()) {
-              throw new Error("Ingress ended before attachment download");
-            }
-          }),
-        ]);
-        // Pause at the last external read in admission. Queued launch is a
-        // separate authority boundary and must still perform fresh checks.
-        const reads = requests.filter((request) => {
-          return request.method === "GET";
-        });
-        expect(
-          new Set(
-            reads.map((request) => {
-              return request.url.href;
-            }),
-          ).size,
-        ).toBe(reads.length);
-        expect(reads).toHaveLength(
-          kind === "dm"
-            ? 3
-            : kind === "channel"
-              ? 9
-              : kind === "thread"
-                ? 12
-                : 13,
-        );
-        expect(memberships).toHaveBeenCalledTimes(1);
-        expect(provider.typingChannels).toStrictEqual([channelId]);
-        const typing = requests.findIndex((request) => {
-          return (
-            request.method === "POST" &&
-            request.url.pathname.endsWith("/typing")
-          );
-        });
-        const contextRead = requests.findIndex((request) => {
-          return (
-            request.method === "GET" &&
-            request.url.pathname.includes("/messages")
-          );
-        });
-        expect(typing).toBeGreaterThanOrEqual(0);
-        expect(typing).toBeLessThan(contextRead);
-      });
-      const independentPaths =
-        kind === "dm"
-          ? []
-          : [
-              `/api/v10/channels/${channelId}`,
-              `/api/v10/guilds/${actor.guildId}`,
-              `/api/v10/guilds/${actor.guildId}/roles`,
-              `/api/v10/guilds/${actor.guildId}/members/${actor.discordUserId}`,
-              `/api/v10/guilds/${actor.guildId}/members/${actor.botUserId}`,
-              "/api/v10/users/@me",
-              "/api/v10/applications/@me",
-            ];
-      const privateMemberPaths =
-        kind === "private thread"
-          ? [
-              `/api/v10/channels/${channelId}/thread-members/${actor.discordUserId}`,
-              `/api/v10/channels/${channelId}/thread-members/${actor.botUserId}`,
-            ]
-          : [];
-      const independentReads = createDeferredPromise<void>(context.signal);
-      const privateReads = createDeferredPromise<void>(context.signal);
-      onTestFinished(() => {
-        if (!independentReads.settled()) {
-          independentReads.resolve(undefined);
-        }
-        if (!privateReads.settled()) {
-          privateReads.resolve(undefined);
-        }
-      });
-      const observeLaunch = () => {
-        const paths = new Set(
-          requests.map((request) => {
-            return request.url.pathname;
-          }),
-        );
-        if (
-          !independentReads.settled() &&
-          independentPaths.every((path) => {
-            return paths.has(path);
-          })
-        ) {
-          independentReads.resolve(undefined);
-        }
-        if (
-          !privateReads.settled() &&
-          privateMemberPaths.every((path) => {
-            return paths.has(path);
-          })
-        ) {
-          privateReads.resolve(undefined);
-        }
-      };
-      server.events.on("request:start", observeLaunch);
-      onTestFinished(() => {
-        server.events.removeListener("request:start", observeLaunch);
-      });
-      if (checked.ok) {
-        // Admission and launch must each read fresh facts, but only once within
-        // each boundary. Hold the launch channel response until every unrelated
-        // provider read starts: serial fetches cannot complete this handshake.
-        requests.length = 0;
-        memberships.mockClear();
-        if (kind !== "dm") {
-          provider.state.channelResponse = async () => {
-            await independentReads.promise;
-            return undefined;
-          };
-        }
-        if (kind === "private thread") {
-          provider.state.botPermissions = "274877975552";
-          server.use(
-            http.get(
-              `https://discord.com/api/v10/channels/${channelId}/thread-members/:userId`,
-              async ({ params }) => {
-                await privateReads.promise;
-                return HttpResponse.json({
-                  id: channelId,
-                  user_id: String(params.userId),
-                  join_timestamp: "2026-09-24T00:00:00.000Z",
-                  flags: 0,
-                });
-              },
-            ),
-          );
-        }
-      }
-      if (!release.settled()) {
-        release.resolve(undefined);
-      }
-      await processing;
-      if (!checked.ok) {
-        throw checked.error;
-      }
-      const expectedPaths =
-        kind === "dm"
-          ? [`/api/v10/channels/${channelId}`, "/api/v10/users/@me"]
-          : [
-              ...independentPaths,
-              ...(kind === "channel"
-                ? []
-                : [`/api/v10/channels/${provider.guildChannelId}`]),
-              ...privateMemberPaths,
-            ];
-      expect(
-        requests
-          .filter((request) => {
-            return request.method === "GET";
-          })
-          .map((request) => {
-            return request.url.pathname;
-          })
-          .sort(),
-      ).toStrictEqual(expectedPaths.sort());
-      expect(memberships).toHaveBeenCalledTimes(1);
-      const [thread] = await discordChatThreads(context, actor);
-      expect(thread).toBeDefined();
-      await expect(launchedRun(actor, thread!.id)).resolves.toMatchObject({
-        prompt: expect.stringContaining("read this attachment"),
-      });
-    },
-  );
-
-  it("reads fresh permissions on the next message and does not type after revocation", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    mockDiscordApplication(1 << 19);
-    const first = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> first authorized message`,
-    });
-    await postDiscordMessage(context, first);
-    await flushWaitUntilForTest();
-    expect(provider.typingChannels).toStrictEqual([provider.guildChannelId]);
-    const requests = observeDiscordRequests();
-    provider.state.everyonePermissions = "0";
-    const second = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> revoked message`,
-    });
-    await postDiscordMessage(context, second);
-    await flushWaitUntilForTest();
-    expect(
-      requests.filter((request) => {
-        return request.url.pathname.endsWith("/roles");
-      }),
-    ).toHaveLength(1);
-    expect(
-      requests.some((request) => {
-        return (
-          request.url.pathname.includes("/messages") ||
-          request.url.pathname.endsWith("/typing")
-        );
-      }),
-    ).toBeFalsy();
-    const threads = await discordChatThreads(context, actor);
-    expect(threads).toHaveLength(1);
-    const inputs = currentInputs(await events(actor, threads[0]!.id));
-    expect(inputs).toHaveLength(1);
-    expect(inputs[0]?.userMessage.parts).toContainEqual({
-      type: "text",
-      text: "@Okou first authorized message",
-    });
-  });
-
-  it("admits one chat for a linked sender before workspace bootstrap, including replay", async () => {
-    configureDiscordApp();
-    mockEnv("DISCORD_APPLICATION_ID", DISCORD_TEST_APPLICATION_ID);
-    mockEnv("DISCORD_GATEWAY_SECRET", DISCORD_TEST_GATEWAY_SECRET);
-    const identity = {
-      userId: `user_discord_${randomUUID()}`,
-      orgId: `org_discord_${randomUUID()}`,
-      orgRole: "org:admin" as const,
-    };
-    context.mocks.ably.publish.mockResolvedValue(undefined);
-    mockDiscordMemberships(context, [identity]);
-    // Register public cleanup before either setup request can commit.
-    onTestFinished(async () => {
-      mockDiscordMemberships(context, [identity]);
-      createRouteMocks(context).clerk.session(
-        identity.userId,
-        identity.orgId,
-        identity.orgRole,
-      );
-      const client = setupApp({ context, routes: integrationsDiscordRoutes })(
-        integrationsDiscordContract,
-      );
-      await accept(
-        client.disconnect({
-          headers: { authorization: "Bearer clerk-session" },
-          query: {},
-        }),
-        [200, 404],
-      );
-    });
-    // OAuth does not require onboarding or completion of Clerk's bootstrap job.
-    const actor = await createPublicDiscordBinding(context, {
-      ...identity,
-      flow: "install",
-      botUserId: DISCORD_TEST_APPLICATION_ID,
-    });
-    mockClerkMembership(
-      context,
-      createBddApi(context).user(identity),
-      identity.orgRole,
-    );
-    const provider = mockDiscordProvider(actor);
-    const status = await discordStatus(actor);
-    expect(status).toMatchObject({
-      isAvailable: true,
-      isConnected: true,
-      discordUserId: actor.discordUserId,
-    });
-    expect(status.dmBindings).toStrictEqual([
-      {
-        connectionId: actor.connectionId,
-        guildId: actor.guildId,
-        guildName: actor.guildName,
-        workspaceName: "Discord test workspace",
-      },
-    ]);
-    const message = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> help before the workspace agent is ready`,
-    });
-    provider.messages.set(message.id, message);
-    expect((await postDiscordMessage(context, message)).body.outcome).toBe(
-      "accepted",
-    );
-    await flushWaitUntilForTest();
-    const threads = await discordChatThreads(context, actor);
-    expect(threads).toHaveLength(1);
-    const delivered = [...provider.sentMessages];
-    expect(
-      (await postDiscordMessage(context, message, `agent-replay:${message.id}`))
-        .body.outcome,
-    ).toBe("duplicate");
-    await flushWaitUntilForTest();
-    expect(provider.sentMessages).toStrictEqual(delivered);
-    await expect(discordChatThreads(context, actor)).resolves.toStrictEqual(
-      threads,
-    );
-  });
-
-  it.each([true, false])(
-    "copies the Chat browser preference (%s) into new threads without changing existing routes",
-    async (enabled) => {
-      const actor = await connected();
-      const provider = mockDiscordProvider(actor);
-      const preferences = createMiscRoutesApi(context);
-      const chat = createChatFilesBddApi(context);
-      await preferences.updatePreferences(
-        actor.actor,
-        { cloudBrowserEnabledByDefault: enabled },
-        [200],
-      );
-      const first = discordMessageForTest(actor, {
-        channelId: provider.guildChannelId,
-        content: `<@${actor.botUserId}> start with my browser preference`,
-      });
-      provider.messages.set(first.id, first);
-      await postDiscordMessage(context, first);
-      await flushWaitUntilForTest();
-      const [guildThread] = await discordChatThreads(context, actor);
-      if (!guildThread) {
-        throw new Error("Expected the guild thread");
-      }
-      expect(guildThread.cloudBrowserEnabled).toBe(enabled);
-      await expect(
-        chat.readThreadMetadata(actor.actor, guildThread.id),
-      ).resolves.toMatchObject({ cloudBrowserEnabled: enabled });
-      const firstRun = await launchedRun(actor, guildThread.id);
-      await cancelAndCompleteChatRun(actor.actor, firstRun.runId);
-      await flushWaitUntilForTest();
-
-      await preferences.updatePreferences(
-        actor.actor,
-        { cloudBrowserEnabledByDefault: !enabled },
-        [200],
-      );
-      const followup = discordMessageForTest(actor, {
-        channelId: first.id,
-        content: `<@${actor.botUserId}> continue the same task`,
-      });
-      provider.messages.set(followup.id, followup);
-      await postDiscordMessage(context, followup);
-      await flushWaitUntilForTest();
-      await expect(
-        chat.readThreadMetadata(actor.actor, guildThread.id),
-      ).resolves.toMatchObject({ cloudBrowserEnabled: enabled });
-
-      const dm = discordMessageForTest(actor, {
-        channelId: provider.dmChannelId,
-        guild: false,
-        content: "start a new task with the updated browser preference",
-      });
-      provider.messages.set(dm.id, dm);
-      await postDiscordMessage(context, dm);
-      await flushWaitUntilForTest();
-      const dmThread = (await discordChatThreads(context, actor)).find(
-        (thread) => {
-          return thread.id !== guildThread.id;
-        },
-      );
-      if (!dmThread) {
-        throw new Error("Expected the new DM thread");
-      }
-      expect(dmThread.cloudBrowserEnabled).toBe(!enabled);
-      await expect(
-        chat.readThreadMetadata(actor.actor, dmThread.id),
-      ).resolves.toMatchObject({ cloudBrowserEnabled: !enabled });
-    },
-  );
-
-  it("ignores unmentioned messages without canonical chat or provider thread side effects", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const message = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: "ordinary guild conversation",
-    });
-    const ignored = {
-      ...message,
-      mentions: [],
-    };
-    expect((await postDiscordMessage(context, ignored)).body.outcome).toBe(
-      "ignored",
-    );
-    await flushWaitUntilForTest();
-    await expect(discordChatThreads(context, actor)).resolves.toHaveLength(0);
-    expect([...provider.channels.keys()]).toStrictEqual([
-      provider.guildChannelId,
-      provider.dmChannelId,
-    ]);
-    expect(provider.sentMessages).toHaveLength(0);
-  });
-
-  it("uses a connected account in another server after the bot leaves its original server", async () => {
-    const actor = await connected();
-    const elsewhere = { ...actor, guildId: uniqueDiscordSnowflake() };
-    const provider = mockDiscordProvider(elsewhere);
-    const message = discordMessageForTest(elsewhere, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> help from another server`,
-    });
-    provider.messages.set(message.id, message);
-    expect((await postDiscordMessage(context, message)).body.outcome).toBe(
-      "accepted",
-    );
-    await flushWaitUntilForTest();
-    const [thread] = await discordChatThreads(context, actor);
-    if (!thread) {
-      throw new Error("Expected cross-server account routing");
-    }
-    expect(currentInputs(await events(actor, thread.id))).toHaveLength(1);
-    await launchedRun(actor, thread.id);
-    // A connection does not grant access after Discord removes the bot.
-    provider.deniedMembers.add(actor.botUserId);
-    const denied = discordMessageForTest(elsewhere, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> bot no longer belongs here`,
-    });
-    provider.messages.set(denied.id, denied);
-    // Gateway acceptance records the event; live authorization happens before chat admission.
-    expect((await postDiscordMessage(context, denied)).body.outcome).toBe(
-      "accepted",
-    );
-    await flushWaitUntilForTest();
-    expect(currentInputs(await events(actor, thread.id))).toHaveLength(1);
-    await expect(discordChatThreads(context, actor)).resolves.toHaveLength(1);
-    await expect(discordStatus(actor)).resolves.toMatchObject({
-      isConnected: true,
-    });
-  });
-
-  it("uses the account's bot DM when its original server is no longer shared", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider({
-      ...actor,
+  it("discord-ingress-013 replies to unconnected guild mentions with a setup link when the server has no installation", async () => {
+    configureUnboundGateway();
+    const guild = {
       guildId: uniqueDiscordSnowflake(),
-    });
-    const message = discordMessageForTest(actor, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "continue in my private chat",
-    });
-    provider.messages.set(message.id, message);
-    await postDiscordMessage(context, message);
-    await flushWaitUntilForTest();
-    const [thread] = await discordChatThreads(context, actor);
-    if (!thread) {
-      throw new Error("Expected the verified account's DM to remain usable");
-    }
-    expect(currentInputs(await events(actor, thread.id))).toHaveLength(1);
-    await launchedRun(actor, thread.id);
-  });
+      discordUserId: uniqueDiscordSnowflake(),
+      botUserId: DISCORD_TEST_APPLICATION_ID,
+    };
+    const provider = mockDiscordProvider(guild);
 
-  it.each(["installed", "uninstalled"] as const)(
-    "replies to unconnected guild mentions with a setup link (%s)",
-    async (scenario) => {
-      mockEnv("APP_URL", "https://app.okou.ai");
-      const actor = await connected();
-      const provider = mockDiscordProvider(actor);
-      const guildId =
-        scenario === "installed" ? actor.guildId : uniqueDiscordSnowflake();
-      provider.channels.set(provider.guildChannelId, {
-        id: provider.guildChannelId,
-        type: 0,
-        guild_id: guildId,
-      });
-      const stranger = uniqueDiscordSnowflake();
-      const message = {
-        ...discordMessageForTest(actor, {
-          channelId: provider.guildChannelId,
-          content: `<@${actor.botUserId}> hello`,
-        }),
-        guild_id: guildId,
-        author: { id: stranger, username: "new-member" },
-      };
-      expect((await postDiscordMessage(context, message)).body.outcome).toBe(
-        "ignored",
-      );
-      await flushWaitUntilForTest();
-      expect(provider.sentMessages).toHaveLength(1);
-      expect(provider.sentMessages[0]).toMatchObject({
-        channel_id: message.channel_id,
-        content: `<@${stranger}> Please connect your account to use Okou from Discord.`,
-        components: [
-          {
-            type: 1,
-            components: [
-              {
-                type: 2,
-                style: 5,
-                label: "Connect",
-                url: `https://app.okou.ai/settings/discord?guild_id=${guildId}`,
-              },
-            ],
-          },
-        ],
-        message_reference: { message_id: message.id },
-        allowed_mentions: { parse: [], replied_user: false },
-      });
-      await postDiscordMessage(context, message);
-      await flushWaitUntilForTest();
-      expect(provider.sentMessages).toHaveLength(1);
-      // One sender's notice must not silence another unconnected member.
-      const other = {
-        ...message,
-        id: uniqueDiscordSnowflake(),
-        author: { id: uniqueDiscordSnowflake(), username: "another-member" },
-      };
-      await postDiscordMessage(context, other);
-      await flushWaitUntilForTest();
-      expect(provider.sentMessages).toHaveLength(2);
-      await expect(discordChatThreads(context, actor)).resolves.toHaveLength(0);
-      expect([...provider.channels.keys()]).toStrictEqual([
-        provider.guildChannelId,
-        provider.dmChannelId,
-      ]);
-    },
-  );
+    const delivered = await deliverUnconnectedMentions(guild, provider);
 
-  it("ignores unmentioned guild chatter even while the identity provider is failing", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    context.mocks.clerk.organizations.getOrganizationMembershipList.mockRejectedValue(
-      new Error("Clerk unavailable"),
-    );
-    const message = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: "ordinary guild conversation",
-    });
-
-    expect(
-      (await postDiscordMessage(context, { ...message, mentions: [] })).body,
-    ).toStrictEqual({
+    expect(delivered.firstResponse).toMatchObject({
       ok: true,
       outcome: "ignored",
-      reason: "no-explicit-mention",
     });
+    expect(delivered.replay).toMatchObject({ ok: true, outcome: "ignored" });
+    expectSetupNotices(provider, guild.guildId, delivered.notices);
   });
 
-  it("does not consume a message receipt when another message already owns its event ID", async () => {
-    const actor = await connected();
+  it("discord-ingress-009 ignores unmentioned guild chatter without any chat or provider side effect", async () => {
+    const actor = await connectedMember();
     const provider = mockDiscordProvider(actor);
-    const first = discordMessageForTest(actor, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "keep the original event",
-    });
-    const second = discordMessageForTest(actor, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "retry this distinct message after its event conflict",
-    });
-    provider.messages.set(first.id, first);
-    provider.messages.set(second.id, second);
-    const eventId = `shared-event:${randomUUID()}`;
-    await postDiscordMessage(context, first, eventId);
-    await flushWaitUntilForTest();
-    await accept(
-      signedGatewayRequest({
-        version: 1,
-        applicationId: DISCORD_TEST_APPLICATION_ID,
-        eventType: "MESSAGE_CREATE",
-        eventId,
-        payload: second,
+    const chatter = {
+      ...discordMessageForTest(actor, {
+        channelId: provider.guildChannelId,
+        content: "just chatting with the team",
       }),
-      [500],
-    );
-    expect(
-      (await postDiscordMessage(context, second, `recovered:${second.id}`)).body
-        .outcome,
-    ).toBe("accepted");
-    await flushWaitUntilForTest();
-    const threads = await discordChatThreads(context, actor);
-    expect(threads).toHaveLength(1);
-    const thread = threads[0];
-    if (!thread) {
-      throw new Error("Expected the recovered Discord conversation");
-    }
-    const projected = JSON.stringify(await events(actor, thread.id));
-    expect(projected).toContain(first.content);
-    expect(projected).toContain(second.content);
-  });
-
-  it("rolls back a losing application's receipt when another connection wins the message", async () => {
-    const first = await connected();
-    const provider = mockDiscordProvider(first);
-    const second = await track(setupConnectedDiscordActor(context));
-    provider.guildIds.add(second.guildId);
-    const secondChannelId = uniqueDiscordSnowflake();
-    provider.channels.set(secondChannelId, {
-      id: secondChannelId,
-      type: 1,
-      recipients: [{ id: second.discordUserId, username: "second-member" }],
-    });
-    mockDiscordMemberships(context, [first, second]);
-    await flushWaitUntilForTest();
-    const originalMembership =
-      context.mocks.clerk.organizations.getOrganizationMembershipList.getMockImplementation();
-    if (!originalMembership) {
-      throw new Error("Expected the external membership authority mock");
-    }
-    const membershipReached = createDeferredPromise<void>(context.signal);
-    const releaseMembership = createDeferredPromise<void>(context.signal);
-    context.mocks.clerk.organizations.getOrganizationMembershipList.mockImplementationOnce(
-      async (input) => {
-        expect(input).toMatchObject({ organizationId: first.orgId });
-        membershipReached.resolve();
-        await releaseMembership.promise;
-        return originalMembership(input);
-      },
-    );
-    const message = discordMessageForTest(first, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "private losing payload must remain retryable",
-    });
-    const otherMessage = {
-      ...discordMessageForTest(second, {
-        channelId: secondChannelId,
-        guild: false,
-        content: "the other connection's canonical message",
-      }),
-      id: message.id,
+      mentions: [],
     };
-    const firstRequest = signedGatewayRequest({
-      version: 1,
-      applicationId: DISCORD_TEST_APPLICATION_ID,
-      eventType: "MESSAGE_CREATE",
-      eventId: `first-application:${message.id}`,
-      payload: message,
-    });
-    const secondRequest = (async () => {
-      const outcome = await settleIncludingAbort(async () => {
-        await membershipReached.promise;
-        const nextApplicationId = uniqueDiscordSnowflake();
-        mockEnv("DISCORD_APPLICATION_ID", nextApplicationId);
-        provider.messages.set(otherMessage.id, otherMessage);
-        const accepted = await accept(
-          signedGatewayRequest({
-            version: 1,
-            applicationId: nextApplicationId,
-            eventType: "MESSAGE_CREATE",
-            eventId: `second-application:${message.id}`,
-            payload: otherMessage,
-          }),
-          [200],
-        );
-        expect(accepted.body.outcome).toBe("accepted");
-        await flushWaitUntilForTest();
-      });
-      releaseMembership.resolve();
-      if (!outcome.ok) {
-        throw outcome.error;
-      }
-    })();
-    const [firstResult, secondResult] = await Promise.allSettled([
-      firstRequest,
-      secondRequest,
-    ]);
-    if (firstResult.status === "rejected") {
-      throw firstResult.reason;
-    }
-    if (secondResult.status === "rejected") {
-      throw secondResult.reason;
-    }
-    expect(firstResult.value.status).toBe(500);
-    expect(JSON.stringify(firstResult.value.body)).not.toContain(
-      message.content,
-    );
-    await expect(discordChatThreads(context, first)).resolves.toHaveLength(0);
 
-    mockEnv("DISCORD_APPLICATION_ID", DISCORD_TEST_APPLICATION_ID);
-    await removePublicDiscordBinding(context, second.fixture);
+    const response = await postDiscordMessage(context, chatter);
     await flushWaitUntilForTest();
-    provider.messages.set(message.id, message);
-    expect(
-      (
-        await postDiscordMessage(
-          context,
-          message,
-          `owner-recovered:${message.id}`,
-        )
-      ).body.outcome,
-    ).toBe("accepted");
-    await flushWaitUntilForTest();
-    const threads = await discordChatThreads(context, first);
-    expect(threads).toHaveLength(1);
-    const thread = threads[0];
-    if (!thread) {
-      throw new Error(
-        "Expected the winning receipt to leave the loser retryable",
-      );
-    }
-    expect(JSON.stringify(await events(first, thread.id))).toContain(
-      message.content,
-    );
-  });
 
-  it("creates one owned input and run across concurrent relay retries", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const message = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> preserve this request`,
-    });
-    provider.messages.set(message.id, message);
-    const receipts = await Promise.all([
-      postDiscordMessage(context, message),
-      postDiscordMessage(context, message, `replayed:${message.id}`),
-    ]);
-    expect(
-      receipts
-        .map((receipt) => {
-          return receipt.body.outcome;
-        })
-        .sort(),
-    ).toStrictEqual(["accepted", "duplicate"]);
-    await flushWaitUntilForTest();
-    const threads = await discordChatThreads(context, actor);
-    expect(threads).toHaveLength(1);
-    const thread = threads[0];
-    if (!thread) {
-      throw new Error("Expected canonical Discord thread");
-    }
-    const projected = await events(actor, thread.id);
-    const inputs = currentInputs(projected);
-    expect(inputs).toHaveLength(1);
-    expect(inputs[0]?.userMessage.parts).toContainEqual({
-      type: "text",
-      text: "@Okou preserve this request",
-    });
-    expect(inputs[0]?.userMessage.parts).toContainEqual({
-      type: "source",
-      kind: "discord",
-      href: `https://discord.com/channels/${actor.guildId}/${provider.guildChannelId}/${message.id}`,
-    });
-    expect(inputs[0]?.runId).toStrictEqual(expect.any(String));
-    expect(JSON.stringify(projected)).not.toContain(actor.connectionId);
-    expect(JSON.stringify(projected)).not.toContain("conversationContext");
-    if (!inputs[0]?.runId) {
-      throw new Error("Expected Discord run launch");
-    }
-    const run = await runsApi.executionInput(inputs[0].runId);
-    expect(run.prompt).toBe("@Okou preserve this request");
-    expect(run.appendSystemPrompt).toContain("MESSAGE_CONTENT is unavailable");
-  });
-
-  it.each(["thread", "dm"] as const)(
-    "publishes one owned %s and created event for concurrent distinct messages on the same physical key",
-    async (kind) => {
-      const actor = await connected();
-      const provider = mockDiscordProvider(actor);
-      const chat = createChatFilesBddApi(context);
-      const channelId =
-        kind === "dm"
-          ? provider.dmChannelId
-          : provider.createThread(uniqueDiscordSnowflake()).id;
-      const messages = [
-        "first concurrent input",
-        "second concurrent input",
-      ].map((text) => {
-        const message = discordMessageForTest(actor, {
-          channelId,
-          guild: kind !== "dm",
-          content: kind === "dm" ? text : `<@${actor.botUserId}> ${text}`,
-        });
-        provider.messages.set(message.id, message);
-        return message;
-      });
-      const receipts = await Promise.all(
-        messages.map((message) => {
-          return postDiscordMessage(context, message);
-        }),
-      );
-      expect(
-        receipts.map((receipt) => {
-          return receipt.body.outcome;
-        }),
-      ).toStrictEqual(["accepted", "accepted"]);
-      await flushWaitUntilForTest();
-      const threads = await discordChatThreads(context, actor);
-      expect(threads).toHaveLength(1);
-      const [thread] = threads;
-      if (!thread) {
-        throw new Error("Expected one canonical Discord thread");
-      }
-      const inputs = currentInputs(await events(actor, thread.id));
-      expect(inputs).toHaveLength(2);
-      expect(
-        inputs.map((input) => {
-          return input.userMessage.parts;
-        }),
-      ).toStrictEqual(
-        expect.arrayContaining([
-          expect.arrayContaining([
-            {
-              type: "text",
-              text:
-                kind === "dm"
-                  ? "first concurrent input"
-                  : "@Okou first concurrent input",
-            },
-          ]),
-          expect.arrayContaining([
-            {
-              type: "text",
-              text:
-                kind === "dm"
-                  ? "second concurrent input"
-                  : "@Okou second concurrent input",
-            },
-          ]),
-        ]),
-      );
-      const lifecycle = await chat.requestThreadEvents(
-        actor.actor,
-        { sinceSeqId: actor.sinceSetupSeqId },
-        [200],
-      );
-      if (lifecycle.status !== 200) {
-        throw new Error("Expected current lifecycle events");
-      }
-      expect(lifecycle.body.hasMore).toBeFalsy();
-      const created = lifecycle.body.events.filter((event) => {
-        return event.kind === "created";
-      });
-      expect(created).toHaveLength(1);
-      expect(created[0]).toMatchObject({
-        chatThreadId: thread.id,
-        selectedModel: thread.selectedModel,
-        modelSettings: thread.modelSettings,
-        cloudBrowserEnabled: thread.cloudBrowserEnabled,
-      });
-      const sequence = lifecycle.body.events.map((event) => {
-        return event.seqId;
-      });
-      expect(sequence).toStrictEqual(
-        [...new Set(sequence)].sort((left, right) => {
-          return left - right;
-        }),
-      );
-      const replays = await Promise.all(
-        messages.map((message) => {
-          return postDiscordMessage(context, message, `replayed:${message.id}`);
-        }),
-      );
-      expect(
-        replays.map((receipt) => {
-          return receipt.body.outcome;
-        }),
-      ).toStrictEqual(["duplicate", "duplicate"]);
-      await flushWaitUntilForTest();
-      expect(
-        currentInputs(await events(actor, thread.id))
-          .map((input) => {
-            return input.id;
-          })
-          .sort(),
-      ).toStrictEqual(
-        inputs
-          .map((input) => {
-            return input.id;
-          })
-          .sort(),
-      );
-      const afterReplay = await chat.requestThreadEvents(
-        actor.actor,
-        { sinceSeqId: actor.sinceSetupSeqId },
-        [200],
-      );
-      if (afterReplay.status !== 200) {
-        throw new Error("Expected current lifecycle events after replay");
-      }
-      expect(
-        afterReplay.body.events.filter((event) => {
-          return event.kind === "created";
-        }),
-      ).toStrictEqual(created);
-      expect(
-        (await discordChatThreads(context, actor)).map((entry) => {
-          return entry.id;
-        }),
-      ).toStrictEqual([thread.id]);
-    },
-  );
-
-  it("keeps deleted DM receipts consumed while a new message creates a new owned chat", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const chat = createChatFilesBddApi(context);
-    const message = discordMessageForTest(actor, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "remember this message identity",
-    });
-    provider.messages.set(message.id, message);
-    expect((await postDiscordMessage(context, message)).body.outcome).toBe(
-      "accepted",
-    );
-    await flushWaitUntilForTest();
-    const [thread] = await discordChatThreads(context, actor);
-    if (!thread) {
-      throw new Error("Expected original canonical DM thread");
-    }
-    await chat.deleteThread(actor.actor, thread.id);
-    await chat.requestReadThreadMetadata(actor.actor, thread.id, [404]);
-    expect(
-      (await postDiscordMessage(context, message, `after-delete:${message.id}`))
-        .body.outcome,
-    ).toBe("duplicate");
-    await flushWaitUntilForTest();
+    expect(response.body).toMatchObject({ ok: true, outcome: "ignored" });
     await expect(discordChatThreads(context, actor)).resolves.toHaveLength(0);
-    const next = discordMessageForTest(actor, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "start a new conversation after deletion",
-    });
-    provider.messages.set(next.id, next);
-    expect((await postDiscordMessage(context, next)).body.outcome).toBe(
-      "accepted",
-    );
-    await flushWaitUntilForTest();
-    const threads = await discordChatThreads(context, actor);
-    expect(threads).toHaveLength(1);
-    const [replacement] = threads;
-    if (!replacement) {
-      throw new Error("Expected replacement canonical DM thread");
-    }
-    expect(replacement.id).not.toBe(thread.id);
-    const inputs = currentInputs(await events(actor, replacement.id));
-    expect(inputs).toHaveLength(1);
-    expect(inputs[0]?.userMessage.parts).toContainEqual({
-      type: "text",
-      text: "start a new conversation after deletion",
-    });
-    const lifecycle = await chat.requestThreadEvents(
-      actor.actor,
-      { sinceSeqId: actor.sinceSetupSeqId },
-      [200],
-    );
-    if (lifecycle.status !== 200) {
-      throw new Error("Expected DM lifecycle events");
-    }
-    expect(lifecycle.body.events).toContainEqual(
-      expect.objectContaining({ kind: "deleted", chatThreadId: thread.id }),
-    );
-    expect(
-      lifecycle.body.events
-        .filter((event) => {
-          return event.kind === "created";
-        })
-        .map((event) => {
-          return event.chatThreadId;
-        }),
-    ).toStrictEqual([thread.id, replacement.id]);
+    expect(provider.sentMessages).toHaveLength(0);
+    expect(provider.channels.size).toBe(2);
   });
 
-  it("tells a Discord run how its final reply and files reach Discord", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const message = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> make me a report file`,
-    });
-    provider.messages.set(message.id, message);
-    await postDiscordMessage(context, message);
-    await flushWaitUntilForTest();
-    const [thread] = await discordChatThreads(context, actor);
-    if (!thread) {
-      throw new Error("Expected canonical Discord thread");
-    }
-    const [input] = currentInputs(await events(actor, thread.id));
-    if (!input?.runId) {
-      throw new Error("Expected Discord run launch");
-    }
-    await runsApi.heartbeatRunner(actor.runnerGroup);
-    const execution = await runsApi.executionInput(input.runId);
+  it("discord-ingress-012 replies to unconnected guild mentions with a setup link when the server has an installation", async () => {
+    const installer = await connectedMember();
+    const provider = mockDiscordProvider(installer);
 
-    expect(execution.appendSystemPrompt).toContain(
-      "# Integration Note\n\n- Discord messaging and files: only your final reply is delivered to the Discord channel or thread in the integration context, so do not duplicate it with `okou discord message send`;",
-    );
-    expect(execution.appendSystemPrompt).toContain(
-      "`okou discord upload-file -h` can attach a local file to a Discord channel or thread",
-    );
-    expect(execution.appendSystemPrompt).toContain(
-      'okou discord install-link --invite "<invitation-url>" --json',
-    );
-    expect(execution.appendSystemPrompt).toContain(
-      "Never claim Okou has joined based only on link generation",
-    );
-    expect(execution.appendSystemPrompt).toContain(
-      "- Discord files: when the task explicitly asks to share a file in Discord, use `okou discord upload-file --help`",
-    );
-    const privateArtifactRule =
-      "A private `/artifacts/...` address is not openable from Discord, so a link alone shows the user nothing.";
-    expect(execution.appendSystemPrompt).toContain(privateArtifactRule);
-    expect(execution.appendSystemPrompt).toContain(
-      "upload it with `okou discord upload-file` so the user has something they can open there",
+    const delivered = await deliverUnconnectedMentions(installer, provider);
+
+    expect(delivered.firstResponse).toMatchObject({
+      ok: true,
+      outcome: "ignored",
+    });
+    expect(delivered.replay).toMatchObject({ ok: true, outcome: "ignored" });
+    expectSetupNotices(provider, installer.guildId, delivered.notices);
+    await expect(discordChatThreads(context, installer)).resolves.toHaveLength(
+      0,
     );
   });
 
-  it.each(["sender", "bot"] as const)(
-    "requires %s public-thread creation permission even when the other party is an administrator",
-    async (deniedParty) => {
-      const actor = await connected();
-      const provider = mockDiscordProvider(actor);
-      // Discord wire bits VIEW_CHANNEL | SEND_MESSAGES | READ_MESSAGE_HISTORY
-      // allow both parties to converse, but omit CREATE_PUBLIC_THREADS.
-      const administratorRoleId = uniqueDiscordSnowflake();
-      const administratorUserId =
-        deniedParty === "sender" ? actor.botUserId : actor.discordUserId;
-      server.use(
-        http.get(
-          `https://discord.com/api/v10/guilds/${actor.guildId}/roles`,
-          () => {
-            return HttpResponse.json([
-              { id: actor.guildId, name: "@everyone", permissions: "68608" },
-              {
-                id: administratorRoleId,
-                name: "Administrator",
-                permissions: "8",
-              },
-            ]);
-          },
-        ),
-        http.get(
-          `https://discord.com/api/v10/guilds/${actor.guildId}/members/:userId`,
-          ({ params }) => {
-            const userId = String(params.userId);
-            return HttpResponse.json({
-              user: {
-                id: userId,
-                username: "member",
-                bot: userId === actor.botUserId,
-              },
-              roles:
-                userId === administratorUserId ? [administratorRoleId] : [],
-            });
-          },
-        ),
-      );
-      const message = discordMessageForTest(actor, {
-        channelId: provider.guildChannelId,
-        content: `<@${actor.botUserId}> do not create a thread on my behalf`,
-      });
-      provider.messages.set(message.id, message);
-      expect((await postDiscordMessage(context, message)).body.outcome).toBe(
-        "accepted",
-      );
-      await flushWaitUntilForTest();
-      expect([...provider.channels.keys()]).toStrictEqual([
-        provider.guildChannelId,
-        provider.dmChannelId,
-      ]);
-      for (const thread of await discordChatThreads(context, actor)) {
-        await expect(events(actor, thread.id)).resolves.toHaveLength(0);
-      }
-      expect(provider.sentMessages).toHaveLength(1);
-      expect(provider.sentMessages[0]).toMatchObject({
-        channel_id: provider.guildChannelId,
-        content:
-          "I couldn't process this Discord message. Please send it again.",
-      });
-      await postDiscordMessage(context, message, `denied-replay:${message.id}`);
-      await flushWaitUntilForTest();
-      expect(provider.sentMessages).toHaveLength(1);
-    },
-  );
-
-  it.each([403, 404, 502])(
-    "does not send or replay a terminal notice when Discord channel access fails with %s",
-    async (status) => {
-      const actor = await connected();
-      const provider = mockDiscordProvider(actor);
-      const message = discordMessageForTest(actor, {
-        channelId: provider.guildChannelId,
-        content: `<@${actor.botUserId}> handle a rejected thread creation`,
-      });
-      provider.messages.set(message.id, message);
-      server.use(
-        http.post(
-          `https://discord.com/api/v10/channels/${provider.guildChannelId}/messages/${message.id}/threads`,
-          () => {
-            provider.state.channelResponse = (channelId) => {
-              return channelId === provider.guildChannelId
-                ? HttpResponse.json(
-                    { message: "Channel unavailable" },
-                    { status },
-                  )
-                : undefined;
-            };
-            return HttpResponse.json(
-              { message: "Cannot create thread" },
-              { status: 400 },
-            );
-          },
-        ),
-      );
-
-      expect((await postDiscordMessage(context, message)).body.outcome).toBe(
-        "accepted",
-      );
-      await flushWaitUntilForTest();
-      expect(provider.channels.has(message.id)).toBeFalsy();
-      expect(provider.sentMessages).toStrictEqual([]);
-      expect(
-        (
-          await postDiscordMessage(
-            context,
-            message,
-            `access-replay:${message.id}`,
-          )
-        ).body.outcome,
-      ).toBe("duplicate");
-      await flushWaitUntilForTest();
-      expect(provider.sentMessages).toStrictEqual([]);
-    },
-  );
-
-  it.each(["rate limited", "response lost"] as const)(
-    "does not resend a terminal notice when its delivery is %s",
-    async (failure) => {
-      const actor = await connected();
-      const provider = mockDiscordProvider(actor);
-      // Allow conversation access while denying the sender thread creation.
-      provider.state.everyonePermissions = "68608";
-      if (failure === "rate limited") {
-        provider.state.beforeMessageCreate = () => {
-          return HttpResponse.json(
-            { message: "Rate limited", retry_after: 1, global: false },
-            { status: 429 },
-          );
-        };
-      } else {
-        provider.state.afterMessageCreated = () => {
-          return HttpResponse.error();
-        };
-      }
-      const message = discordMessageForTest(actor, {
-        channelId: provider.guildChannelId,
-        content: `<@${actor.botUserId}> report the missing thread permission once`,
-      });
-      provider.messages.set(message.id, message);
-      expect((await postDiscordMessage(context, message)).body.outcome).toBe(
-        "accepted",
-      );
-      await flushWaitUntilForTest();
-      const acceptedMessages = provider.sentMessages.map((sent) => {
-        return { channelId: sent.channel_id, content: sent.content };
-      });
-      expect(acceptedMessages).toStrictEqual(
-        failure === "rate limited"
-          ? []
-          : [
-              {
-                channelId: provider.guildChannelId,
-                content:
-                  "I couldn't process this Discord message. Please send it again.",
-              },
-            ],
-      );
-      expect(
-        (
-          await postDiscordMessage(
-            context,
-            message,
-            `notice-replay:${message.id}`,
-          )
-        ).body.outcome,
-      ).toBe("duplicate");
-      await flushWaitUntilForTest();
-      expect(
-        provider.sentMessages.map((sent) => {
-          return { channelId: sent.channel_id, content: sent.content };
-        }),
-      ).toStrictEqual(acceptedMessages);
-    },
-  );
-
-  it("keeps one canonical error and one reply when an attachment disappears after routing", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const channel = provider.createThread(uniqueDiscordSnowflake());
-    const attachmentId = uniqueDiscordSnowflake();
-    const message = discordMessageForTest(actor, {
-      channelId: channel.id,
-      content: `<@${actor.botUserId}> read the missing attachment`,
-      attachments: [
-        {
-          id: attachmentId,
-          filename: "missing.txt",
-          size: 5,
-          url: `https://cdn.discordapp.com/attachments/${channel.id}/${attachmentId}/missing.txt`,
-        },
-      ],
-    });
-    // The gateway observed the attachment, but Discord's authorized refresh
-    // no longer returns it after the canonical route has been established.
-    provider.messages.set(message.id, { ...message, attachments: [] });
-    expect((await postDiscordMessage(context, message)).body.outcome).toBe(
-      "accepted",
-    );
-    await flushWaitUntilForTest();
-    const [thread] = await discordChatThreads(context, actor);
-    expect(thread).toBeDefined();
-    if (!thread) {
-      throw new Error("Routed Discord failure must remain visible in chat");
+  async function multiWorkspaceDmSender() {
+    configureUnboundGateway();
+    const authOrg = createAuthOrgBddApi(context);
+    const userId = `user_discord_${randomUUID()}`;
+    const discordUserId = uniqueDiscordSnowflake();
+    const workspaces = [
+      { userId, orgId: `org_discord_${randomUUID()}`, orgRole: "org:admin" },
+      { userId, orgId: `org_discord_${randomUUID()}`, orgRole: "org:admin" },
+    ] as const;
+    for (const workspace of workspaces) {
+      await authOrg.provisionWorkspace(authOrg.user(workspace));
     }
-    const content =
-      "I couldn't process this Discord message. Please send it again.";
-    const original = await events(actor, thread.id);
-    const errors = original.filter((event) => {
-      return event.eventType === "output.error";
+    mockDiscordMemberships(context, workspaces);
+    const first = await createPublicDiscordBinding(context, {
+      ...workspaces[0],
+      flow: "install",
+      discordUserId,
+      botUserId: DISCORD_TEST_APPLICATION_ID,
     });
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ content });
-    expect(currentInputs(original)).toStrictEqual([]);
-    expect(
-      original.every((event) => {
-        return event.runId === undefined;
-      }),
-    ).toBeTruthy();
+    await createPublicDiscordBinding(context, {
+      ...workspaces[1],
+      flow: "install",
+      discordUserId,
+      botUserId: DISCORD_TEST_APPLICATION_ID,
+    });
+    const provider = mockDiscordProvider(first);
+    return { authOrg, workspaces, first, provider };
+  }
+
+  it("discord-ingress-053 (1/2) ignores both DMs and asks once to choose a workspace with /connect", async () => {
+    const { first, provider } = await multiWorkspaceDmSender();
+
+    const responses = [];
+    for (const content of ["first question", "second question"]) {
+      const dm = discordMessageForTest(first, {
+        channelId: provider.dmChannelId,
+        content,
+        guild: false,
+      });
+      responses.push((await postDiscordMessage(context, dm)).body);
+      await flushWaitUntilForTest();
+    }
+
+    for (const response of responses) {
+      expect(response).toMatchObject({ ok: true, outcome: "ignored" });
+    }
     expect(provider.sentMessages).toHaveLength(1);
-    expect(provider.sentMessages[0]).toMatchObject({
-      channel_id: channel.id,
-      content,
-    });
-    const chat = createChatFilesBddApi(context);
-    const lifecycle = await chat.requestThreadEvents(
-      actor.actor,
-      { sinceSeqId: actor.sinceSetupSeqId },
-      [200],
-    );
-    if (lifecycle.status !== 200) {
-      throw new Error("Expected the routed failure's sidebar activity");
-    }
-    expect(lifecycle.body.events).toContainEqual(
-      expect.objectContaining({
-        id: errors[0]?.id,
-        kind: "sort_touched",
-        chatThreadId: thread.id,
-      }),
-    );
+    expect(provider.sentMessages[0]?.channel_id).toBe(provider.dmChannelId);
+    expect(provider.sentMessages[0]?.content).toContain("/connect");
+  });
 
-    provider.messages.set(message.id, message);
-    expect(
-      (
-        await postDiscordMessage(
+  it("discord-ingress-053 (2/2) creates no chat in either eligible workspace after ambiguous DMs", async () => {
+    const { authOrg, workspaces, first, provider } =
+      await multiWorkspaceDmSender();
+    const owners = [];
+    for (const workspace of workspaces) {
+      owners.push({
+        ...workspace,
+        sinceSetupSeqId: await threadEventCursor(
           context,
-          message,
-          `terminal-replay:${message.id}`,
-        )
-      ).body.outcome,
-    ).toBe("duplicate");
-    await flushWaitUntilForTest();
-    await expect(events(actor, thread.id)).resolves.toStrictEqual(original);
-    expect(provider.sentMessages).toHaveLength(1);
-    const replayed = await chat.requestThreadEvents(
-      actor.actor,
-      { sinceSeqId: actor.sinceSetupSeqId },
-      [200],
-    );
-    expect(replayed.body).toStrictEqual(lifecycle.body);
+          authOrg.user(workspace),
+        ),
+      });
+    }
+
+    for (const content of ["first question", "second question"]) {
+      const dm = discordMessageForTest(first, {
+        channelId: provider.dmChannelId,
+        content,
+        guild: false,
+      });
+      await postDiscordMessage(context, dm);
+      await flushWaitUntilForTest();
+    }
+
+    for (const owner of owners) {
+      await expect(discordChatThreads(context, owner)).resolves.toHaveLength(0);
+    }
   });
 
-  // Discord's CREATE_PUBLIC_THREADS bit, independent of ordinary conversation
-  // permissions. The case data below are Discord role and overwrite payloads.
-  const createPublicThreads = "34359738368";
-  it.each<PublicThreadPermissionCase>([
-    { name: "both role grants", allowed: true },
-    {
-      name: "sender role deny",
-      allowed: false,
-      overwrites: [
-        { id: "senderRole", type: 0, deny: createPublicThreads, allow: "0" },
-      ],
-    },
-    {
-      name: "bot role deny",
-      allowed: false,
-      overwrites: [
-        { id: "botRole", type: 0, deny: createPublicThreads, allow: "0" },
-      ],
-    },
-    {
-      name: "sender member deny",
-      allowed: false,
-      overwrites: [
-        { id: "sender", type: 1, deny: createPublicThreads, allow: "0" },
-      ],
-    },
-    {
-      name: "bot member deny",
-      allowed: false,
-      overwrites: [
-        { id: "bot", type: 1, deny: createPublicThreads, allow: "0" },
-      ],
-    },
-    {
-      name: "aggregated role allow",
-      allowed: true,
-      senderPermissions: "0",
-      overwrites: [
-        { id: "senderRole", type: 0, deny: createPublicThreads, allow: "0" },
-        { id: "extraRole", type: 0, deny: "0", allow: createPublicThreads },
-      ],
-    },
-    {
-      name: "member allow after role deny",
-      allowed: true,
-      overwrites: [
-        { id: "senderRole", type: 0, deny: createPublicThreads, allow: "0" },
-        { id: "sender", type: 1, deny: "0", allow: createPublicThreads },
-      ],
-    },
-    {
-      name: "sender admin despite overwrite",
-      allowed: true,
-      senderPermissions: "8",
-      overwrites: [
-        { id: "sender", type: 1, deny: createPublicThreads, allow: "0" },
-      ],
-    },
-    {
-      name: "bot admin despite overwrite",
-      allowed: true,
-      botPermissions: "8",
-      overwrites: [
-        { id: "bot", type: 1, deny: createPublicThreads, allow: "0" },
-      ],
-    },
-    {
-      name: "sender owner despite overwrite",
-      allowed: true,
-      senderPermissions: "0",
-      senderIsOwner: true,
-      overwrites: [
-        { id: "sender", type: 1, deny: createPublicThreads, allow: "0" },
-      ],
-    },
-    { name: "announcement parent", allowed: true, channelType: 5 },
-    { name: "forum parent", allowed: false, channelType: 15 },
-    { name: "media parent", allowed: false, channelType: 16 },
-  ])("applies public-thread creation authority: $name", async (testCase) => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const base = "https://discord.com/api/v10";
-    const ids = {
-      senderRole: uniqueDiscordSnowflake(),
-      extraRole: uniqueDiscordSnowflake(),
-      botRole: uniqueDiscordSnowflake(),
-      sender: actor.discordUserId,
-      bot: actor.botUserId,
+  it("discord-ingress-052 tells an unconnected DM sender how to connect about once an hour", async () => {
+    configureUnboundGateway();
+    const sender = {
+      guildId: uniqueDiscordSnowflake(),
+      discordUserId: uniqueDiscordSnowflake(),
+      botUserId: DISCORD_TEST_APPLICATION_ID,
     };
-    server.use(
-      http.get(`${base}/guilds/${actor.guildId}`, () => {
-        return HttpResponse.json({
-          id: actor.guildId,
-          name: "Permission test guild",
-          owner_id: testCase.senderIsOwner
-            ? actor.discordUserId
-            : uniqueDiscordSnowflake(),
+    const provider = mockDiscordProvider(sender);
+    const start = now();
+    mockNow(start);
+    function directMessage(content: string) {
+      return discordMessageForTest(sender, {
+        channelId: provider.dmChannelId,
+        content,
+        guild: false,
+      });
+    }
+
+    const first = directMessage("hello");
+    const firstResponse = await postDiscordMessage(context, first);
+    await flushWaitUntilForTest();
+    await postDiscordMessage(context, first);
+    await postDiscordMessage(context, directMessage("are you there?"));
+    await flushWaitUntilForTest();
+    mockNow(start + 10 * 60_000);
+    await postDiscordMessage(context, directMessage("ten minutes later"));
+    await flushWaitUntilForTest();
+    const noticesWithinTheHour = provider.sentMessages.length;
+    mockNow(start + 61 * 60_000);
+    await Promise.all([
+      postDiscordMessage(context, directMessage("an hour later")),
+      postDiscordMessage(context, directMessage("and again")),
+    ]);
+    await flushWaitUntilForTest();
+
+    expect(firstResponse.body).toMatchObject({ ok: true, outcome: "ignored" });
+    expect(noticesWithinTheHour).toBe(1);
+    const notice = provider.sentMessages[0];
+    expect(notice?.channel_id).toBe(provider.dmChannelId);
+    const button = notice?.components?.[0]?.components[0];
+    expect(button?.label).toBe("Connect");
+    const link = new URL(button?.url ?? "");
+    expect(link.pathname).toBe(INTEGRATION_SETTINGS_PATHS.discord);
+    expect(link.searchParams.has("guild_id")).toBeFalsy();
+    expect(provider.sentMessages).toHaveLength(2);
+  });
+
+  it("discord-ingress-022 requires the sender to create public threads even when the bot is an administrator", async () => {
+    const actor = await connectedMember();
+    const provider = mockDiscordProvider(actor);
+    useGuildRoles(actor, {
+      everyone: MESSAGE_ACCESS,
+      sender: 0n,
+      bot: DiscordPermission.Administrator,
+    });
+    const mention = guildMention(
+      actor,
+      provider.guildChannelId,
+      actor.discordUserId,
+    );
+
+    const response = await postDiscordMessage(context, mention);
+    await flushWaitUntilForTest();
+    const replay = await postDiscordMessage(
+      context,
+      mention,
+      `MESSAGE_CREATE:${mention.id}:replay`,
+    );
+    await flushWaitUntilForTest();
+
+    expect(response.body).toMatchObject({ ok: true, outcome: "accepted" });
+    expect(replay.body).toMatchObject({ ok: true, outcome: "duplicate" });
+    expect(provider.channels.size).toBe(2);
+    await expect(threadEventText(actor)).resolves.not.toContain("please help");
+    expect(provider.sentMessages).toHaveLength(1);
+    expect(provider.sentMessages[0]?.channel_id).toBe(provider.guildChannelId);
+    expect(provider.sentMessages[0]?.content).toBe(PROCESSING_FAILURE);
+  });
+
+  it("discord-ingress-023 requires the bot to create public threads even when the sender is an administrator", async () => {
+    const actor = await connectedMember();
+    const provider = mockDiscordProvider(actor);
+    useGuildRoles(actor, {
+      everyone: MESSAGE_ACCESS,
+      sender: DiscordPermission.Administrator,
+      bot: 0n,
+    });
+    const mention = guildMention(
+      actor,
+      provider.guildChannelId,
+      actor.discordUserId,
+    );
+
+    const response = await postDiscordMessage(context, mention);
+    await flushWaitUntilForTest();
+    const replay = await postDiscordMessage(
+      context,
+      mention,
+      `MESSAGE_CREATE:${mention.id}:replay`,
+    );
+    await flushWaitUntilForTest();
+
+    expect(response.body).toMatchObject({ ok: true, outcome: "accepted" });
+    expect(replay.body).toMatchObject({ ok: true, outcome: "duplicate" });
+    expect(provider.channels.size).toBe(2);
+    await expect(threadEventText(actor)).resolves.not.toContain("please help");
+    expect(provider.sentMessages).toHaveLength(1);
+    expect(provider.sentMessages[0]?.channel_id).toBe(provider.guildChannelId);
+    expect(provider.sentMessages[0]?.content).toBe(PROCESSING_FAILURE);
+  });
+
+  it("discord-ingress-031 admits nothing when a sender role overwrite denies public-thread creation", async () => {
+    const actor = await connectedMember();
+    const provider = mockDiscordProvider(actor);
+    const { senderRoleId } = useGuildRoles(actor, {
+      everyone: MESSAGE_ACCESS,
+      sender: DiscordPermission.CreatePublicThreads,
+      bot: DiscordPermission.Administrator,
+    });
+    const channel = provider.channels.get(provider.guildChannelId);
+    if (!channel) {
+      throw new Error("Expected the guild channel");
+    }
+    channel.permission_overwrites = [
+      {
+        id: senderRoleId,
+        type: 0,
+        allow: "0",
+        deny: DiscordPermission.CreatePublicThreads.toString(),
+      },
+    ];
+
+    const response = await postDiscordMessage(
+      context,
+      guildMention(actor, provider.guildChannelId, actor.discordUserId),
+    );
+    await flushWaitUntilForTest();
+
+    expect(response.body).toMatchObject({ ok: true, outcome: "accepted" });
+    expect(provider.channels.size).toBe(2);
+    await expect(threadEventText(actor)).resolves.not.toContain("please help");
+  });
+});
+
+describe("canonical Discord ingress runs", () => {
+  const SESSION = Object.freeze({ authorization: "Bearer clerk-session" });
+  const runsApi = createRunsApi(context);
+
+  function discordApi() {
+    return setupApp({ context, routes: integrationsDiscordRoutes })(
+      integrationsDiscordContract,
+    );
+  }
+
+  function signInMember(
+    actor: Pick<ConnectedDiscordActor, "userId" | "orgId">,
+  ) {
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      "org:admin",
+    );
+    return SESSION;
+  }
+
+  async function setupTwoOrgDiscordUser() {
+    const first = await setupConnectedDiscordActor(context);
+    const secondOrgId = `org_discord_${randomUUID()}`;
+    const authOrg = createAuthOrgBddApi(context);
+    const secondActor = authOrg.user({
+      userId: first.userId,
+      orgId: secondOrgId,
+      orgRole: "org:admin",
+    });
+    await runsApi.grantProEntitlement(secondActor);
+    await authOrg.provisionWorkspace(secondActor);
+    await runsApi.ensurePersonalSubscriptionModel(secondActor, {
+      model: "claude-fable-5-1",
+    });
+    const memberships = [
+      {
+        userId: first.userId,
+        orgId: first.orgId,
+        orgRole: "org:admin" as const,
+      },
+      {
+        userId: first.userId,
+        orgId: secondOrgId,
+        orgRole: "org:admin" as const,
+      },
+    ];
+    mockDiscordMemberships(context, memberships);
+    const secondFixture = await createPublicDiscordBinding(context, {
+      flow: "install",
+      userId: first.userId,
+      orgId: secondOrgId,
+      orgRole: "org:admin",
+      discordUserId: first.discordUserId,
+      botUserId: DISCORD_TEST_APPLICATION_ID,
+      guildName: "Second Discord guild",
+    });
+    mockDiscordMemberships(context, memberships);
+    const second: ConnectedDiscordActor = {
+      ...first,
+      actor: secondActor,
+      fixture: secondFixture,
+      orgId: secondOrgId,
+      guildId: secondFixture.guildId,
+      connectionId: secondFixture.connectionId,
+      sinceSetupSeqId: await threadEventCursor(context, secondActor),
+    };
+    return { first, second };
+  }
+
+  const launchedRuns: {
+    readonly actor: ApiTestUser;
+    readonly runId: string;
+  }[] = [];
+
+  afterEach(async () => {
+    // End Runs the case left running while its provider fakes are still live.
+    for (const run of launchedRuns.splice(0)) {
+      await runsApi.requestCancelRun(run.actor, run.runId, [200, 400]);
+    }
+    await flushWaitUntilForTest();
+  });
+
+  async function launchedRun(
+    owner: Pick<ConnectedDiscordActor, "actor" | "runnerGroup">,
+    group = owner.runnerGroup,
+  ) {
+    const execution = await runsApi.nextReceivedExecution(group);
+    launchedRuns.push({ actor: owner.actor, runId: execution.runId });
+    return execution;
+  }
+
+  /** The member's single Discord chat and its submitted prompt inputs. */
+  async function promptInputs(
+    actor: Pick<ConnectedDiscordActor, "userId" | "orgId" | "sinceSetupSeqId">,
+  ) {
+    const threads = await discordChatThreads(context, actor);
+    const events = await Promise.all(
+      threads.map(async (thread) => {
+        return await readProjectedChatEvents(context, {
+          threadId: thread.id,
+          headers: signInMember(actor),
         });
       }),
-      http.get(`${base}/guilds/${actor.guildId}/roles`, () => {
-        return HttpResponse.json([
-          {
-            id: actor.guildId,
-            name: "@everyone",
-            // VIEW_CHANNEL | SEND_MESSAGES | READ_MESSAGE_HISTORY |
-            // SEND_MESSAGES_IN_THREADS, without CREATE_PUBLIC_THREADS.
-            permissions: "274877975552",
-          },
-          {
-            id: ids.senderRole,
-            name: "sender",
-            permissions: testCase.senderPermissions ?? createPublicThreads,
-          },
-          { id: ids.extraRole, name: "extra", permissions: "0" },
-          {
-            id: ids.botRole,
-            name: "bot",
-            permissions: testCase.botPermissions ?? createPublicThreads,
-          },
-        ]);
+    );
+    const flat = events.flat();
+    const revoked = new Set(
+      flat.flatMap((event) => {
+        return "revokesEventId" in event && event.revokesEventId
+          ? [event.revokesEventId]
+          : [];
       }),
-      http.get(
-        `${base}/guilds/${actor.guildId}/members/:userId`,
-        ({ params }) => {
-          const userId = String(params.userId);
-          const isBot = userId === actor.botUserId;
-          return HttpResponse.json({
-            user: {
-              id: userId,
-              username: isBot ? "Okou" : "sender",
-              bot: isBot,
-            },
-            roles: isBot ? [ids.botRole] : [ids.senderRole, ids.extraRole],
-          });
-        },
-      ),
     );
-    const parent = provider.channels.get(provider.guildChannelId);
-    if (!parent) {
-      throw new Error("Expected the source guild channel fixture");
-    }
-    parent.type = testCase.channelType ?? 0;
-    parent.permission_overwrites = (testCase.overwrites ?? []).map(
-      (overwrite) => {
-        return { ...overwrite, id: ids[overwrite.id] };
-      },
-    );
-    const message = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> apply the current creation permissions`,
-    });
-    provider.messages.set(message.id, message);
-    expect((await postDiscordMessage(context, message)).body.outcome).toBe(
-      "accepted",
-    );
-    await flushWaitUntilForTest();
-    expect(provider.channels.has(message.id)).toBeFalsy();
-    const inputs = [];
-    for (const thread of await discordChatThreads(context, actor)) {
-      inputs.push(...currentInputs(await events(actor, thread.id)));
-    }
-    expect(inputs).toHaveLength(testCase.allowed ? 1 : 0);
-    if (testCase.allowed) {
-      const [input] = inputs;
-      if (!input?.runId) {
-        throw new Error("Expected one run for the permitted Discord input");
-      }
-      const run = await runsApi.readRun(actor.actor, input.runId);
-      expect(run.prompt).toBe("@Okou apply the current creation permissions");
-    }
-  });
+    return {
+      threads,
+      // A pending input is revoked by the accepted input that carries its Run.
+      inputs: flat.flatMap((event) => {
+        return event.eventType === "input.prompt" && !revoked.has(event.id)
+          ? [event]
+          : [];
+      }),
+    };
+  }
 
-  it("keeps two users in one physical Discord thread in separate owned chats", async () => {
-    const first = await connected();
-    const provider = mockDiscordProvider(first);
-    const firstMessage = discordMessageForTest(first, {
+  /** The member's thread lifecycle since setup; one page is the full read. */
+  async function threadLifecycle(
+    actor: Pick<ConnectedDiscordActor, "userId" | "orgId" | "sinceSetupSeqId">,
+  ) {
+    const page = await accept(
+      setupApp({ context, routes: chatThreadRoutes })(
+        chatThreadsContract,
+      ).events({
+        headers: signInMember(actor),
+        query:
+          actor.sinceSetupSeqId === undefined
+            ? {}
+            : { sinceSeqId: actor.sinceSetupSeqId },
+      }),
+      [200],
+    );
+    expect(page.body.hasMore).toBeFalsy();
+    return page.body.events;
+  }
+
+  async function deliverParentMention(
+    actor: ConnectedDiscordActor,
+    provider: DiscordProvider,
+    content: string,
+  ) {
+    const mention = discordMessageForTest(actor, {
       channelId: provider.guildChannelId,
-      content: `<@${first.botUserId}> first user's private task`,
+      content: `<@${actor.botUserId}> ${content}`,
     });
-    provider.messages.set(firstMessage.id, firstMessage);
-    await postDiscordMessage(context, firstMessage);
+    const response = await postDiscordMessage(context, mention);
+    const execution = await launchedRun(actor);
     await flushWaitUntilForTest();
-    const second = await track(
-      setupConnectedDiscordActor(context, {
+    return { response, execution };
+  }
+
+  it(
+    "discord-ingress-006 admits one chat for a linked sender before workspace bootstrap, including replay",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      configureUnboundGateway();
+      const authOrg = createAuthOrgBddApi(context);
+      const workspace = {
+        userId: `user_discord_${randomUUID()}`,
+        orgId: `org_discord_${randomUUID()}`,
+        orgRole: "org:admin",
+      } as const;
+      const user = authOrg.user(workspace);
+      await runsApi.configureRunnerGroup();
+      authOrg.acceptStorageWrites();
+      runsApi.acceptStorageDownloads();
+      await runsApi.grantProEntitlement(user);
+      mockDiscordMemberships(context, [workspace]);
+      const binding = await createPublicDiscordBinding(context, {
+        ...workspace,
+        flow: "install",
+        botUserId: DISCORD_TEST_APPLICATION_ID,
+      });
+      const sinceSetupSeqId = await threadEventCursor(context, user);
+      const actor = { ...binding, sinceSetupSeqId };
+      const provider = mockDiscordProvider(actor);
+
+      const mention = discordMessageForTest(actor, {
+        channelId: provider.guildChannelId,
+        content: `<@${actor.botUserId}> before bootstrap`,
+      });
+      const first = await postDiscordMessage(context, mention);
+      await flushWaitUntilForTest();
+      const sentAfterFirst = provider.sentMessages.length;
+      const threadsAfterFirst = await discordChatThreads(context, actor);
+
+      const replay = await postDiscordMessage(
+        context,
+        mention,
+        `MESSAGE_CREATE:${mention.id}:replay`,
+      );
+      await flushWaitUntilForTest();
+
+      expect(first.body).toMatchObject({ ok: true, outcome: "accepted" });
+      expect(replay.body).toMatchObject({ ok: true, outcome: "duplicate" });
+      expect(threadsAfterFirst).toHaveLength(1);
+      await expect(discordChatThreads(context, actor)).resolves.toHaveLength(1);
+      expect(provider.sentMessages).toHaveLength(sentAfterFirst);
+    },
+  );
+
+  it(
+    "discord-ingress-051 requires explicit DM org choice and keeps a replay bound to its original org",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { first, second } = await setupTwoOrgDiscordUser();
+      const provider = mockDiscordProvider(first);
+
+      const firstDm = discordMessageForTest(first, {
+        channelId: provider.dmChannelId,
+        content: "message for org one",
+        guild: false,
+      });
+      const beforeSelect = await postDiscordMessage(context, firstDm);
+      await flushWaitUntilForTest();
+      expect(beforeSelect.body).toMatchObject({ ok: true, outcome: "ignored" });
+
+      await accept(
+        discordApi().setDmSelection({
+          headers: signInMember(first),
+          body: { connectionId: first.connectionId },
+        }),
+        [200],
+      );
+      const retried = await postDiscordMessage(
+        context,
+        firstDm,
+        `MESSAGE_CREATE:${firstDm.id}:selected-org1`,
+      );
+      await runsApi.nextReceivedExecution(first.runnerGroup);
+      expect(retried.body).toMatchObject({ ok: true, outcome: "accepted" });
+      await expect(discordChatThreads(context, first)).resolves.toHaveLength(1);
+
+      await accept(
+        discordApi().setDmSelection({
+          headers: signInMember(second),
+          body: { connectionId: second.connectionId },
+        }),
+        [200],
+      );
+      const replayOnSecond = await postDiscordMessage(
+        context,
+        firstDm,
+        `MESSAGE_CREATE:${firstDm.id}:replay-org2`,
+      );
+      await flushWaitUntilForTest();
+      expect(replayOnSecond.body).toMatchObject({
+        ok: true,
+        outcome: "duplicate",
+      });
+      await expect(discordChatThreads(context, second)).resolves.toHaveLength(
+        0,
+      );
+
+      const secondDm = discordMessageForTest(second, {
+        channelId: provider.dmChannelId,
+        content: "message for org two",
+        guild: false,
+      });
+      const freshOnSecond = await postDiscordMessage(context, secondDm);
+      await runsApi.nextReceivedExecution(first.runnerGroup);
+      expect(freshOnSecond.body).toMatchObject({
+        ok: true,
+        outcome: "accepted",
+      });
+      await expect(discordChatThreads(context, second)).resolves.toHaveLength(
+        1,
+      );
+    },
+  );
+  it(
+    "discord-ingress-037 applies public-thread creation authority: sender admin despite overwrite",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = await setupConnectedDiscordActor(context);
+      const provider = mockDiscordProvider(actor);
+      useGuildRoles(actor, {
+        everyone: MESSAGE_ACCESS,
+        sender: DiscordPermission.Administrator,
+        bot:
+          DiscordPermission.CreatePublicThreads |
+          DiscordPermission.SendMessagesInThreads,
+      });
+      const parent = provider.channels.get(provider.guildChannelId);
+      if (!parent) {
+        throw new Error("Expected the guild parent channel");
+      }
+      parent.permission_overwrites = [
+        {
+          id: actor.discordUserId,
+          type: 1,
+          allow: "0",
+          deny: DiscordPermission.CreatePublicThreads.toString(),
+        },
+      ];
+
+      const { response, execution } = await deliverParentMention(
+        actor,
+        provider,
+        "admin parent task",
+      );
+      const { threads, inputs } = await promptInputs(actor);
+
+      expect(response.body).toMatchObject({ ok: true, outcome: "accepted" });
+      expect(provider.channels.size).toBe(2);
+      expect(threads).toHaveLength(1);
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]?.runId).toBe(execution.runId);
+      expect(execution.prompt).toContain("admin parent task");
+    },
+  );
+
+  it(
+    "discord-ingress-040 applies public-thread creation authority: announcement parent",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = await setupConnectedDiscordActor(context);
+      const provider = mockDiscordProvider(actor);
+      useGuildRoles(actor, {
+        everyone: MESSAGE_ACCESS,
+        sender: DiscordPermission.CreatePublicThreads,
+        bot:
+          DiscordPermission.CreatePublicThreads |
+          DiscordPermission.SendMessagesInThreads,
+      });
+      const parent = provider.channels.get(provider.guildChannelId);
+      if (!parent) {
+        throw new Error("Expected the guild parent channel");
+      }
+      parent.type = 5;
+
+      const { response, execution } = await deliverParentMention(
+        actor,
+        provider,
+        "announcement parent task",
+      );
+      const { threads, inputs } = await promptInputs(actor);
+
+      expect(response.body).toMatchObject({ ok: true, outcome: "accepted" });
+      expect(provider.channels.size).toBe(2);
+      expect(threads).toHaveLength(1);
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]?.runId).toBe(execution.runId);
+      expect(execution.prompt).toContain("announcement parent task");
+    },
+  );
+  it(
+    "discord-ingress-011 uses the account's bot DM when its original server is no longer shared",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = await setupConnectedDiscordActor(context);
+      const provider = mockDiscordProvider(actor);
+      provider.guildIds.delete(actor.guildId);
+      const dm = discordMessageForTest(actor, {
+        channelId: provider.dmChannelId,
+        content: "dm after the server left",
+        guild: false,
+      });
+
+      const response = await postDiscordMessage(context, dm);
+      const execution = await launchedRun(actor);
+      await flushWaitUntilForTest();
+      const { threads, inputs } = await promptInputs(actor);
+
+      expect(response.body).toMatchObject({ ok: true, outcome: "accepted" });
+      expect(threads).toHaveLength(1);
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]?.runId).toBe(execution.runId);
+      expect(execution.prompt).toContain("dm after the server left");
+    },
+  );
+
+  it(
+    "discord-ingress-017 creates one owned input and run across concurrent relay retries",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = await setupConnectedDiscordActor(context);
+      const provider = mockDiscordProvider(actor);
+      const mention = discordMessageForTest(actor, {
+        channelId: provider.guildChannelId,
+        content: `<@${actor.botUserId}> relay retry task`,
+      });
+
+      const responses = await Promise.all([
+        postDiscordMessage(context, mention, `MESSAGE_CREATE:${mention.id}:a`),
+        postDiscordMessage(context, mention, `MESSAGE_CREATE:${mention.id}:b`),
+      ]);
+      const execution = await launchedRun(actor);
+      await flushWaitUntilForTest();
+      const { threads, inputs } = await promptInputs(actor);
+      const projection = await threadEventText(actor);
+
+      expect(
+        responses
+          .map((response) => {
+            return response.body.outcome;
+          })
+          .sort(),
+      ).toStrictEqual(["accepted", "duplicate"]);
+      expect(threads).toHaveLength(1);
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]).toMatchObject({
+        runId: execution.runId,
+        userMessage: {
+          parts: expect.arrayContaining([
+            { type: "text", text: "@Okou relay retry task" },
+            {
+              type: "source",
+              kind: "discord",
+              href: `https://discord.com/channels/${actor.guildId}/${provider.guildChannelId}/${mention.id}`,
+            },
+          ]),
+        },
+      });
+      expect(execution.prompt).toContain("relay retry task");
+      expect(projection).not.toContain(actor.connectionId);
+      expect(projection).not.toContain("MESSAGE_CONTENT");
+      expect(execution.appendSystemPrompt).toContain(
+        "Discord MESSAGE_CONTENT is unavailable",
+      );
+    },
+  );
+
+  it(
+    "discord-ingress-043 keeps two users in one physical Discord thread in separate owned chats",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const first = await setupConnectedDiscordActor(context);
+      const second = await setupConnectedDiscordActor(context, {
         orgId: first.orgId,
         guildId: first.guildId,
         reuseOrganization: true,
-      }),
-    );
-    mockDiscordMemberships(context, [
-      { userId: first.userId, orgId: first.orgId, orgRole: "org:admin" },
-      { userId: second.userId, orgId: second.orgId, orgRole: "org:admin" },
-    ]);
-    provider.createThread(firstMessage.id);
-    const secondMessage = discordMessageForTest(second, {
-      channelId: firstMessage.id,
-      content: `<@${second.botUserId}> second user's private task`,
-    });
-    provider.messages.set(secondMessage.id, secondMessage);
-    await postDiscordMessage(context, secondMessage);
-    await flushWaitUntilForTest();
-    const firstThreads = await discordChatThreads(context, first);
-    const secondThreads = await discordChatThreads(context, second);
-    expect(firstThreads).toHaveLength(1);
-    expect(secondThreads).toHaveLength(1);
-    const firstThread = firstThreads[0];
-    const secondThread = secondThreads[0];
-    if (!firstThread || !secondThread) {
-      throw new Error("Expected distinct owned Discord chats");
-    }
-    expect(firstThread.id).not.toBe(secondThread.id);
-    expect(JSON.stringify(await events(first, firstThread.id))).not.toContain(
-      "second user's private task",
-    );
-    expect(JSON.stringify(await events(second, secondThread.id))).not.toContain(
-      "first user's private task",
-    );
-  });
-
-  it("preserves account connections across temporary unavailability, bot removal, and replay", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const eventId = `GUILD_DELETE:${actor.guildId}:removed`;
-    await flushWaitUntilForTest();
-    context.mocks.ably.publish.mockClear();
-    context.mocks.ably.channelGet.mockClear();
-    expect(
-      (
-        await postDiscordGatewayEnvelope(context, {
-          version: 1,
-          applicationId: DISCORD_TEST_APPLICATION_ID,
-          eventType: "GUILD_DELETE",
-          eventId: `GUILD_DELETE:${actor.guildId}:unavailable`,
-          payload: { id: actor.guildId, unavailable: true },
-        })
-      ).body.outcome,
-    ).toBe("ignored");
-    await flushWaitUntilForTest();
-    expect(channelsPublishedTo(context.mocks, "discord:changed")).toStrictEqual(
-      [],
-    );
-    await expect(discordStatus(actor)).resolves.toMatchObject({
-      isConnected: true,
-    });
-    const removed = {
-      version: 1 as const,
-      applicationId: DISCORD_TEST_APPLICATION_ID,
-      eventType: "GUILD_DELETE" as const,
-      eventId,
-      payload: { id: actor.guildId },
-    };
-    expect(
-      (await postDiscordGatewayEnvelope(context, removed)).body.outcome,
-    ).toBe("ignored");
-    await flushWaitUntilForTest();
-    expect(context.mocks.ably.publish).not.toHaveBeenCalled();
-    await expect(discordStatus(actor)).resolves.toMatchObject({
-      isConnected: true,
-    });
-    const reinstalled = await createPublicDiscordBinding(context, {
-      flow: "install",
-      userId: actor.userId,
-      orgId: actor.orgId,
-      orgRole: "org:admin",
-      guildId: actor.guildId,
-      botUserId: actor.botUserId,
-      discordUserId: actor.discordUserId,
-      guildName: "Discord test guild",
-    });
-    expect(reinstalled.connectionId).toBe(actor.connectionId);
-    await flushWaitUntilForTest();
-    context.mocks.ably.publish.mockClear();
-    context.mocks.ably.channelGet.mockClear();
-    expect(
-      (await postDiscordGatewayEnvelope(context, removed)).body.outcome,
-    ).toBe("ignored");
-    await flushWaitUntilForTest();
-    expect(channelsPublishedTo(context.mocks, "discord:changed")).toStrictEqual(
-      [],
-    );
-    await expect(discordStatus(actor)).resolves.toMatchObject({
-      isConnected: true,
-    });
-    const message = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> installed again`,
-    });
-    provider.messages.set(message.id, message);
-    await postDiscordMessage(context, message);
-    await flushWaitUntilForTest();
-    const [thread] = await discordChatThreads(context, actor);
-    if (!thread) {
-      throw new Error("Expected reinstalled binding to accept messages");
-    }
-    expect(currentInputs(await events(actor, thread.id))).toHaveLength(1);
-  });
-
-  it("does not launch an accepted message again after disconnect and reinstall", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const message = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> run this request only once`,
-    });
-    provider.messages.set(message.id, message);
-    await postDiscordMessage(context, message);
-    await flushWaitUntilForTest();
-    const [thread] = await discordChatThreads(context, actor);
-    if (!thread) {
-      throw new Error("Expected original Discord conversation");
-    }
-    const originalInputs = currentInputs(await events(actor, thread.id));
-    expect(originalInputs).toHaveLength(1);
-    expect(originalInputs[0]?.runId).toStrictEqual(expect.any(String));
-    await accept(
-      setupApp({ context, routes: integrationsDiscordRoutes })(
-        integrationsDiscordContract,
-      ).disconnect({
-        headers: { authorization: "Bearer clerk-session" },
-        query: {},
-      }),
-      [200],
-    );
-    const reinstalled = await createPublicDiscordBinding(context, {
-      flow: "connect",
-      userId: actor.userId,
-      orgId: actor.orgId,
-      orgRole: "org:admin",
-      guildId: actor.guildId,
-      guildName: "Discord test guild",
-      botUserId: actor.botUserId,
-      discordUserId: actor.discordUserId,
-    });
-    expect(reinstalled.connectionId).not.toBe(actor.connectionId);
-    expect(
-      (
-        await postDiscordMessage(
-          context,
-          message,
-          `reinstall-replay:${message.id}`,
-        )
-      ).body.outcome,
-    ).toBe("duplicate");
-    await flushWaitUntilForTest();
-    const afterReplay = await discordChatThreads(context, actor);
-    expect(
-      afterReplay.map((current) => {
-        return current.id;
-      }),
-    ).toStrictEqual([thread.id]);
-    expect(currentInputs(await events(actor, thread.id))).toStrictEqual(
-      originalInputs,
-    );
-  });
-
-  it("pins guild and DM models when each thread is created", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const first = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> start a guild task`,
-    });
-    provider.messages.set(first.id, first);
-    await postDiscordMessage(context, first);
-    await flushWaitUntilForTest();
-    const [guildThread] = await discordChatThreads(context, actor);
-    if (!guildThread) {
-      throw new Error("Expected guild thread");
-    }
-    await runsApi.ensurePersonalSubscriptionModel(actor.actor, {
-      model: "claude-fable-5-1",
-    });
-    await createBddIntegrationApi(context).configureNativeSubscriptionModels(
-      actor.actor,
-    );
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      "org:admin",
-    );
-    const preferences = setupApp({
-      context,
-      routes: userModelPreferenceRoutes,
-    })(userModelPreferenceContract);
-    await accept(
-      preferences.update({
-        headers: { authorization: "Bearer clerk-session" },
-        body: { selectedModel: "claude-opus-5-5", serviceTier: null },
-      }),
-      [200],
-    );
-    provider.createThread(first.id);
-    const followup = discordMessageForTest(actor, {
-      channelId: first.id,
-      content: `<@${actor.botUserId}> continue the guild task`,
-    });
-    provider.messages.set(followup.id, followup);
-    await postDiscordMessage(context, followup);
-    await flushWaitUntilForTest();
-    const sticky = await discordChatThreads(context, actor);
-    expect(sticky).toHaveLength(1);
-    expect(sticky[0]).toMatchObject({
-      id: guildThread.id,
-      selectedModel: guildThread.selectedModel,
-    });
-    expect(currentInputs(await events(actor, guildThread.id))).toHaveLength(2);
-
-    const dm = discordMessageForTest(actor, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "start a DM with the selected model",
-    });
-    provider.messages.set(dm.id, dm);
-    await postDiscordMessage(context, dm);
-    await flushWaitUntilForTest();
-    const originalDm = (await discordChatThreads(context, actor)).find(
-      (thread) => {
-        return thread.id !== guildThread.id;
-      },
-    );
-    if (!originalDm) {
-      throw new Error("Expected the main DM thread");
-    }
-    const originalDmRun = await launchedRun(actor, originalDm.id);
-    await cancelAndCompleteChatRun(actor.actor, originalDmRun.runId);
-    await flushWaitUntilForTest();
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      "org:admin",
-    );
-    await accept(
-      preferences.update({
-        headers: { authorization: "Bearer clerk-session" },
-        body: { selectedModel: "claude-fable-5-1", serviceTier: null },
-      }),
-      [200],
-    );
-    const nextDm = discordMessageForTest(actor, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "use the other DM session",
-    });
-    botReplyBefore(
-      actor,
-      provider,
-      nextDm,
-      "Opus session answer: ship on Friday",
-    );
-    provider.messages.set(nextDm.id, nextDm);
-    await postDiscordMessage(context, nextDm);
-    await flushWaitUntilForTest();
-    const dmThreads = (await discordChatThreads(context, actor)).filter(
-      (thread) => {
-        return thread.id !== guildThread.id;
-      },
-    );
-    expect(dmThreads).toMatchObject([
-      { id: originalDm.id, selectedModel: "claude-opus-5-5" },
-    ]);
-    const inputs = currentInputs(await events(actor, originalDm.id));
-    expect(inputs).toHaveLength(2);
-    const nextInput = inputs.find((input) => {
-      return input.userMessage.parts.some((part) => {
-        return part.type === "text" && part.text === nextDm.content;
       });
-    });
-    if (!nextInput?.runId) {
-      throw new Error("Expected the next DM input to launch");
-    }
-    await runsApi.heartbeatRunner(actor.runnerGroup);
-    const execution = await runsApi.executionInput(nextInput.runId);
-    expect(execution.prompt).toBe(nextDm.content);
-    expect(execution.modelUsageProvider).toBe("claude-opus-5-5");
-    expect(execution.appendSystemPrompt).not.toContain("ship on Friday");
-    await cancelAndCompleteChatRun(actor.actor, nextInput.runId);
-  });
-
-  it("keeps the same DM thread when its connected sender moves to a new physical channel", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const first = discordMessageForTest(actor, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "start in the original DM channel",
-    });
-    provider.messages.set(first.id, first);
-    await postDiscordMessage(context, first);
-    await flushWaitUntilForTest();
-    const [thread] = await discordChatThreads(context, actor);
-    if (!thread) {
-      throw new Error("Expected the original DM thread");
-    }
-    const firstRun = await launchedRun(actor, thread.id);
-    await cancelAndCompleteChatRun(actor.actor, firstRun.runId);
-    await flushWaitUntilForTest();
-
-    const channelId = uniqueDiscordSnowflake();
-    provider.channels.set(channelId, {
-      id: channelId,
-      type: 1,
-      recipients: [{ id: actor.discordUserId, username: "member" }],
-    });
-    provider.channels.delete(provider.dmChannelId);
-    const next = discordMessageForTest(actor, {
-      channelId,
-      guild: false,
-      content: "continue in the current DM channel",
-    });
-    provider.messages.set(next.id, next);
-    await postDiscordMessage(context, next);
-    await flushWaitUntilForTest();
-
-    await expect(discordChatThreads(context, actor)).resolves.toMatchObject([
-      { id: thread.id, selectedModel: "claude-fable-5-1" },
-    ]);
-    const inputs = currentInputs(await events(actor, thread.id));
-    expect(inputs).toHaveLength(2);
-    const input = inputs.find((candidate) => {
-      return candidate.userMessage.parts.some((part) => {
-        return part.type === "text" && part.text === next.content;
+      await runsApi.ensurePersonalSubscriptionModel(second.actor, {
+        model: "claude-fable-5-1",
       });
-    });
-    expect(input?.userMessage.parts).toContainEqual({
-      type: "source",
-      kind: "discord",
-      href: `https://discord.com/channels/@me/${channelId}/${next.id}`,
-    });
-    if (!input?.runId) {
-      throw new Error("Expected the current DM input to launch");
-    }
-    await runsApi.heartbeatRunner(actor.runnerGroup);
-    const execution = await runsApi.executionInput(input.runId);
-    expect(execution.prompt).toBe(next.content);
-    await cancelAndCompleteChatRun(actor.actor, input.runId);
-  });
-
-  it("updates the main DM thread model without changing the member default", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const chatApi = createChatFilesBddApi(context);
-    const first = discordMessageForTest(actor, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "start the main DM",
-    });
-    provider.messages.set(first.id, first);
-    await postDiscordMessage(context, first);
-    await flushWaitUntilForTest();
-    const [thread] = await discordChatThreads(context, actor);
-    if (!thread) {
-      throw new Error("Expected the main DM thread");
-    }
-    const firstRun = await launchedRun(actor, thread.id);
-    await cancelAndCompleteChatRun(actor.actor, firstRun.runId);
-    await flushWaitUntilForTest();
-
-    await createBddIntegrationApi(context).configureNativeSubscriptionModels(
-      actor.actor,
-    );
-    const preferenceClient = setupApp({
-      context,
-      routes: userModelPreferenceRoutes,
-    })(userModelPreferenceContract);
-    const preferenceBefore = await accept(
-      preferenceClient.get({
-        headers: { authorization: "Bearer clerk-session" },
-      }),
-      [200],
-    );
-    await chatApi.updateThreadModelSelection(
-      actor.actor,
-      thread.id,
-      "gpt-6-astra",
-      { codexServiceTier: "fast" },
-    );
-    await expect(
-      chatApi.readThreadMetadata(actor.actor, thread.id),
-    ).resolves.toMatchObject({
-      selectedModel: "gpt-6-astra",
-      serviceTier: "priority",
-    });
-    await expect(discordChatThreads(context, actor)).resolves.toMatchObject([
-      { id: thread.id, selectedModel: "gpt-6-astra", serviceTier: "priority" },
-    ]);
-    const preference = await accept(
-      preferenceClient.get({
-        headers: { authorization: "Bearer clerk-session" },
-      }),
-      [200],
-    );
-    expect(preference.body).toMatchObject({
-      selectedModel: preferenceBefore.body.selectedModel,
-      serviceTier: preferenceBefore.body.serviceTier,
-    });
-
-    const next = discordMessageForTest(actor, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "use the stored DM model",
-    });
-    provider.messages.set(next.id, next);
-    await postDiscordMessage(context, next);
-    await flushWaitUntilForTest();
-    const input = currentInputs(await events(actor, thread.id)).find(
-      (candidate) => {
-        return candidate.userMessage.parts.some((part) => {
-          return part.type === "text" && part.text === next.content;
-        });
-      },
-    );
-    if (!input?.runId) {
-      throw new Error("Expected the DM input to launch with its stored model");
-    }
-    await runsApi.heartbeatRunner(actor.runnerGroup);
-    const execution = await runsApi.executionInput(input.runId);
-    expect(execution.modelUsageProvider).toBe("gpt-6-astra");
-    expect(execution.platformEnvironment.OKOU_CODEX_SERVICE_TIER).toBe("fast");
-    await cancelAndCompleteChatRun(actor.actor, input.runId);
-  });
-
-  it("pins a busy main DM and captures a web send model before the next pick", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const chatApi = createChatFilesBddApi(context);
-    const first = discordMessageForTest(actor, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "occupy the main DM while the web queues its next input",
-    });
-    provider.messages.set(first.id, first);
-    await postDiscordMessage(context, first);
-    await flushWaitUntilForTest();
-    const [thread] = await discordChatThreads(context, actor);
-    if (!thread) {
-      throw new Error("Expected the main DM thread");
-    }
-    const firstRun = await launchedRun(actor, thread.id);
-
-    await createBddIntegrationApi(context).configureNativeSubscriptionModels(
-      actor.actor,
-    );
-    const sent = await chatApi.requestSendEvent(
-      actor.actor,
-      {
-        threadId: thread.id,
-        prompt: "continue the DM from the web using my new default",
-        model: "gpt-6-astra",
-        runOptions: { codexServiceTier: "fast" },
-      },
-      [201],
-    );
-    expect(sent.body).toMatchObject({ threadId: thread.id });
-    await flushWaitUntilForTest();
-    const queued = currentInputs(await events(actor, thread.id));
-    expect(queued).toHaveLength(2);
-    expect(queued[1]?.runId).toBeUndefined();
-    await expect(
-      chatApi.readThreadMetadata(actor.actor, thread.id),
-    ).resolves.toMatchObject({
-      selectedModel: "gpt-6-astra",
-      serviceTier: "priority",
-    });
-    await expect(discordChatThreads(context, actor)).resolves.toMatchObject([
-      { id: thread.id, selectedModel: "gpt-6-astra", serviceTier: "priority" },
-    ]);
-    const preference = await accept(
-      setupApp({ context, routes: userModelPreferenceRoutes })(
-        userModelPreferenceContract,
-      ).get({ headers: { authorization: "Bearer clerk-session" } }),
-      [200],
-    );
-    expect(preference.body).toMatchObject({
-      selectedModel: "gpt-6-astra",
-      serviceTier: "priority",
-    });
-
-    await cancelAndCompleteChatRun(actor.actor, firstRun.runId);
-    await flushWaitUntilForTest();
-    const input = currentInputs(await events(actor, thread.id))[1];
-    if (!input?.runId) {
-      throw new Error("Expected the queued web input to launch");
-    }
-    await runsApi.heartbeatRunner(actor.runnerGroup);
-    const execution = await runsApi.executionInput(input.runId);
-    expect(execution.modelUsageProvider).toBe("gpt-6-astra");
-    expect(execution.platformEnvironment.OKOU_CODEX_SERVICE_TIER).toBe("fast");
-    await cancelAndCompleteChatRun(actor.actor, input.runId);
-  });
-
-  it("keeps another organization's DM replies out of a newly selected organization's run", async () => {
-    const first = await connected();
-    const provider = mockDiscordProvider(first);
-    const second = await track(
-      setupConnectedDiscordActor(context, {
-        userId: first.userId,
-        discordUserId: first.discordUserId,
-      }),
-    );
-    provider.guildIds.add(second.guildId);
-    mockDiscordMemberships(context, [
-      { userId: first.userId, orgId: first.orgId, orgRole: "org:admin" },
-      { userId: second.userId, orgId: second.orgId, orgRole: "org:admin" },
-    ]);
-    // DM content never depends on the guild MESSAGE_CONTENT intent.
-    mockDiscordApplication(1 << 19);
-    await selectDmOrganization(first);
-    const firstDm = discordMessageForTest(first, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "summarize the first organization's pipeline",
-    });
-    provider.messages.set(firstDm.id, firstDm);
-    await postDiscordMessage(context, firstDm);
-    await flushWaitUntilForTest();
-    await expect(discordChatThreads(context, first)).resolves.toHaveLength(1);
-
-    await selectDmOrganization(second);
-    const secondDm = discordMessageForTest(second, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "hi",
-    });
-    botReplyBefore(
-      first,
-      provider,
-      secondDm,
-      "First organization pipeline: 42 open deals",
-    );
-    provider.messages.set(secondDm.id, secondDm);
-    await postDiscordMessage(context, secondDm);
-    await flushWaitUntilForTest();
-    const [thread] = await discordChatThreads(context, second);
-    if (!thread) {
-      throw new Error("Expected the second organization's DM chat");
-    }
-    const run = await launchedRun(second, thread.id);
-    expect(run.prompt).toBe("hi");
-    const execution = await runsApi.executionInput(run.runId);
-    expect(execution.appendSystemPrompt).not.toContain("42 open deals");
-    expect(execution.appendSystemPrompt).not.toContain(firstDm.content);
-    expect(execution.appendSystemPrompt).not.toContain(
-      "Prior Discord Messages",
-    );
-  });
-
-  it("requires explicit DM org choice and keeps a replay bound to its original org", async () => {
-    const first = await connected();
-    const provider = mockDiscordProvider(first);
-    const second = await track(
-      setupConnectedDiscordActor(context, {
-        userId: first.userId,
-        discordUserId: first.discordUserId,
-      }),
-    );
-    provider.guildIds.add(second.guildId);
-    mockDiscordMemberships(context, [
-      { userId: first.userId, orgId: first.orgId, orgRole: "org:admin" },
-      { userId: second.userId, orgId: second.orgId, orgRole: "org:admin" },
-    ]);
-    const message = discordMessageForTest(first, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "keep this task in the selected organization",
-    });
-    provider.messages.set(message.id, message);
-    expect((await postDiscordMessage(context, message)).body.outcome).toBe(
-      "ignored",
-    );
-    await selectDmOrganization(first);
-    expect((await postDiscordMessage(context, message)).body.outcome).toBe(
-      "accepted",
-    );
-    await flushWaitUntilForTest();
-    await selectDmOrganization(second);
-    expect(
-      (
-        await postDiscordMessage(
-          context,
-          message,
-          `response-lost:${message.id}`,
-        )
-      ).body.outcome,
-    ).toBe("duplicate");
-    await flushWaitUntilForTest();
-    await expect(discordChatThreads(context, first)).resolves.toHaveLength(1);
-    await expect(discordChatThreads(context, second)).resolves.toHaveLength(0);
-    const newMessage = discordMessageForTest(second, {
-      channelId: provider.dmChannelId,
-      guild: false,
-      content: "start in the newly selected organization",
-    });
-    provider.messages.set(newMessage.id, newMessage);
-    await postDiscordMessage(context, newMessage);
-    await flushWaitUntilForTest();
-    await expect(discordChatThreads(context, second)).resolves.toHaveLength(1);
-  });
-
-  it("tells an unconnected DM sender how to connect about once an hour", async () => {
-    mockEnv("APP_URL", "https://app.okou.ai");
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const stranger = uniqueDiscordSnowflake();
-    const dmId = uniqueDiscordSnowflake();
-    provider.channels.set(dmId, {
-      id: dmId,
-      type: 1,
-      recipients: [{ id: stranger, username: "stranger" }],
-    });
-    const strangerDm = (content: string) => {
-      return {
-        ...discordMessageForTest(actor, {
-          channelId: dmId,
-          guild: false,
-          content,
+      mockDiscordMemberships(context, [
+        { userId: first.userId, orgId: first.orgId, orgRole: "org:admin" },
+        { userId: second.userId, orgId: second.orgId, orgRole: "org:admin" },
+      ]);
+      // The second setup configures the workspace Runner group both Runs use.
+      const { runnerGroup } = second;
+      const provider = mockDiscordProvider(first);
+      const thread = provider.createThread(uniqueDiscordSnowflake());
+      await postDiscordMessage(
+        context,
+        discordMessageForTest(first, {
+          channelId: thread.id,
+          content: `<@${first.botUserId}> first private task`,
         }),
-        author: { id: stranger, username: "stranger" },
-      };
-    };
-    const noticesTo = (channelId: string) => {
-      return provider.sentMessages.filter((message) => {
-        return message.channel_id === channelId;
-      });
-    };
-    mockNow(now());
-    const first = strangerDm("hello?");
-    expect((await postDiscordMessage(context, first)).body.outcome).toBe(
-      "ignored",
-    );
-    await flushWaitUntilForTest();
-    expect(noticesTo(dmId)).toHaveLength(1);
-    expect(noticesTo(dmId)[0]).toMatchObject({
-      content: "Please connect your account to use Okou from Discord.",
-      components: [
-        {
-          type: 1,
-          components: [
-            {
-              type: 2,
-              style: 5,
-              label: "Connect",
-              url: "https://app.okou.ai/settings/discord",
-            },
-          ],
-        },
-      ],
-    });
-    // A relay retry of the same event and a follow-up DM send nothing more.
-    await postDiscordMessage(context, first);
-    await postDiscordMessage(context, strangerDm("are you there?"));
-    await flushWaitUntilForTest();
-    expect(noticesTo(dmId)).toHaveLength(1);
-    // Past Discord's nonce window, the notice already in the DM still counts.
-    mockNow(now() + 10 * 60 * 1000);
-    await postDiscordMessage(context, strangerDm("still nothing?"));
-    await flushWaitUntilForTest();
-    expect(noticesTo(dmId)).toHaveLength(1);
-    // An hour after that notice, two racing DMs both find none and still
-    // produce one new notice.
-    mockNow(now() + 60 * 60 * 1000);
-    const secondRead = createDeferredPromise<void>(context.signal);
-    onTestFinished(() => {
-      if (!secondRead.settled()) {
-        secondRead.resolve(undefined);
-      }
-    });
-    let historyReads = 0;
-    provider.state.historyResponse = async () => {
-      historyReads += 1;
-      if (historyReads === 1) {
-        await secondRead.promise;
-      } else {
-        secondRead.resolve(undefined);
-      }
-      return undefined;
-    };
-    await postDiscordMessage(context, strangerDm("trying again later"));
-    await postDiscordMessage(context, strangerDm("and once more"));
-    await flushWaitUntilForTest();
-    expect(noticesTo(dmId)).toHaveLength(2);
-  });
+      );
+      await launchedRun(first, runnerGroup);
 
-  it("asks a DM sender with several workspaces to choose one with /connect", async () => {
-    const first = await connected();
-    const provider = mockDiscordProvider(first);
-    const second = await track(
-      setupConnectedDiscordActor(context, {
-        userId: first.userId,
-        discordUserId: first.discordUserId,
-      }),
-    );
-    provider.guildIds.add(second.guildId);
-    mockDiscordMemberships(context, [
-      { userId: first.userId, orgId: first.orgId, orgRole: "org:admin" },
-      { userId: second.userId, orgId: second.orgId, orgRole: "org:admin" },
-    ]);
-    for (const content of ["which workspace is this?", "hello again"]) {
-      const message = discordMessageForTest(first, {
-        channelId: provider.dmChannelId,
-        guild: false,
-        content,
+      await postDiscordMessage(
+        context,
+        discordMessageForTest(second, {
+          channelId: thread.id,
+          content: `<@${second.botUserId}> second private task`,
+        }),
+      );
+      await launchedRun(second, runnerGroup);
+      await flushWaitUntilForTest();
+      const firstThreads = await discordChatThreads(context, first);
+      const secondThreads = await discordChatThreads(context, second);
+      const firstText = await threadEventText(first);
+      const secondText = await threadEventText(second);
+
+      expect(firstThreads).toHaveLength(1);
+      expect(secondThreads).toHaveLength(1);
+      expect(firstThreads[0]?.id).not.toBe(secondThreads[0]?.id);
+      expect(firstText).toContain("first private task");
+      expect(firstText).not.toContain("second private task");
+      expect(secondText).toContain("second private task");
+      expect(secondText).not.toContain("first private task");
+    },
+  );
+
+  it(
+    "discord-ingress-010 uses a connected account in another server after the bot leaves its original server",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = await setupConnectedDiscordActor(context);
+      const provider = mockDiscordProvider(actor);
+      const otherGuildId = uniqueDiscordSnowflake();
+      const otherChannelId = uniqueDiscordSnowflake();
+      provider.guildIds.add(otherGuildId);
+      provider.channels.set(otherChannelId, {
+        id: otherChannelId,
+        type: 0,
+        guild_id: otherGuildId,
+        name: "other-general",
+        permission_overwrites: [],
       });
-      expect((await postDiscordMessage(context, message)).body.outcome).toBe(
-        "ignored",
+      const otherSource = { ...actor, guildId: otherGuildId };
+
+      const firstResponse = await postDiscordMessage(
+        context,
+        discordMessageForTest(otherSource, {
+          channelId: otherChannelId,
+          content: `<@${actor.botUserId}> task from the other server`,
+        }),
+      );
+      const execution = await launchedRun(actor);
+      await flushWaitUntilForTest();
+      provider.guildIds.delete(otherGuildId);
+      const secondResponse = await postDiscordMessage(
+        context,
+        discordMessageForTest(otherSource, {
+          channelId: otherChannelId,
+          content: `<@${actor.botUserId}> task after the bot left`,
+        }),
       );
       await flushWaitUntilForTest();
-    }
-    expect(provider.sentMessages).toHaveLength(1);
-    expect(provider.sentMessages[0]).toMatchObject({
-      channel_id: provider.dmChannelId,
-      content: expect.stringContaining("/connect"),
-    });
-    await expect(discordChatThreads(context, first)).resolves.toHaveLength(0);
-    await expect(discordChatThreads(context, second)).resolves.toHaveLength(0);
-  });
+      const { threads, inputs } = await promptInputs(actor);
+      const status = await accept(
+        discordApi().getStatus({ headers: signInMember(actor) }),
+        [200],
+      );
 
-  it("imports refreshed attachment metadata while keeping context and signed URLs private", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    mockDiscordApplication(1 << 19);
-    const objects = new Map<
-      string,
-      {
-        readonly body: Uint8Array;
-        readonly contentType: string;
-        readonly metadata: Record<string, string>;
-      }
-    >();
-    context.mocks.s3.send.mockImplementation((command: unknown) => {
-      if (
-        command instanceof PutObjectCommand &&
-        command.input.Body instanceof Uint8Array
-      ) {
-        objects.set(`${command.input.Bucket}/${command.input.Key}`, {
-          body: command.input.Body,
-          contentType: command.input.ContentType ?? "application/octet-stream",
-          metadata: command.input.Metadata ?? {},
-        });
-        return Promise.resolve({});
-      }
-      if (
-        command instanceof GetObjectCommand ||
-        command instanceof HeadObjectCommand
-      ) {
-        const object = objects.get(
-          `${command.input.Bucket}/${command.input.Key}`,
-        );
-        if (object) {
-          return Promise.resolve({
-            ContentLength: object.body.byteLength,
-            ContentType: object.contentType,
-            Metadata: object.metadata,
-            Body: {
-              async *[Symbol.asyncIterator]() {
-                yield object.body;
-              },
-            },
-          });
-        }
-      }
-      return Promise.resolve({ ContentLength: 1024 });
-    });
-    const attachmentId = uniqueDiscordSnowflake();
-    const originalUrl = `https://cdn.discordapp.com/attachments/${provider.guildChannelId}/${attachmentId}/notes.txt?ex=expired-private`;
-    const refreshedUrl = `https://cdn.discordapp.com/attachments/${provider.guildChannelId}/${attachmentId}/notes.txt?ex=fresh-private`;
-    const message = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> summarize the attachment`,
-      attachments: [
-        {
-          id: attachmentId,
-          filename: "notes.txt",
-          size: 5,
-          content_type: "text/plain",
-          url: originalUrl,
-        },
-      ],
-    });
-    provider.messages.set(message.id, {
-      ...message,
-      attachments: [
-        {
-          id: attachmentId,
-          filename: "notes.txt",
-          size: 5,
-          content_type: "text/plain",
-          url: originalUrl,
-        },
-      ],
-    });
-    for (let index = 1; index <= 25; index++) {
-      const history = discordMessageForTest(actor, {
-        id: (BigInt(message.id) - BigInt(index)).toString(),
-        channelId: provider.guildChannelId,
-        content: `private-history-${index}:` + "x".repeat(2000),
+      expect(firstResponse.body).toMatchObject({
+        ok: true,
+        outcome: "accepted",
       });
-      provider.messages.set(history.id, history);
-    }
-    server.use(
-      http.get(
-        `https://cdn.discordapp.com/attachments/${provider.guildChannelId}/${attachmentId}/notes.txt`,
-        ({ request }) => {
-          if (new URL(request.url).searchParams.get("ex") === "fresh-private") {
-            return new HttpResponse("notes", {
-              headers: {
-                "content-type": "text/plain",
-                "content-length": "5",
-              },
-            });
-          }
-          provider.messages.set(message.id, {
-            ...message,
-            attachments: [
-              {
-                id: attachmentId,
-                filename: "notes.txt",
-                size: 5,
-                content_type: "text/plain",
-                url: refreshedUrl,
-              },
-            ],
-          });
-          return new HttpResponse(null, { status: 403 });
-        },
-      ),
-    );
-    await postDiscordMessage(context, message);
-    await flushWaitUntilForTest();
-    const [thread] = await discordChatThreads(context, actor);
-    if (!thread) {
-      throw new Error("Expected imported Discord input");
-    }
-    const projected = await events(actor, thread.id);
-    const [input] = currentInputs(projected);
-    expect(input?.userMessage.parts).toContainEqual(
-      expect.objectContaining({
-        type: "file",
-        filenameSnapshot: "notes.txt",
-        contentType: "text/plain",
-      }),
-    );
-    const serialized = JSON.stringify(projected);
-    expect(serialized).not.toContain("private-history-");
-    expect(serialized).not.toContain("expired-private");
-    expect(serialized).not.toContain("fresh-private");
-    const attachedFile = input?.userMessage.parts.find((part) => {
-      return part.type === "file";
-    });
-    if (!attachedFile) {
-      throw new Error("Expected canonical attachment");
-    }
-    const downloaded = await accept(
-      setupApp({ context, routes: webFileUrlRoutes })(webFilesContract).fileUrl(
+      expect(secondResponse.body).toMatchObject({
+        ok: true,
+        outcome: "accepted",
+      });
+      expect(threads).toHaveLength(1);
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]?.runId).toBe(execution.runId);
+      expect(status.body).toMatchObject({
+        isConnected: true,
+        guildId: actor.guildId,
+      });
+    },
+  );
+
+  it(
+    "discord-ingress-005 reads fresh permissions on the next message and does not type after revocation",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = await setupConnectedDiscordActor(context);
+      const provider = mockDiscordProvider(actor);
+      const roles = useCallbackGuildRoles(actor, {
+        everyone: MESSAGE_ACCESS | DiscordPermission.CreatePublicThreads,
+        sender: 0n,
+        bot: DiscordPermission.Administrator,
+      });
+      const first = await postDiscordMessage(
+        context,
+        discordMessageForTest(actor, {
+          channelId: provider.guildChannelId,
+          content: `<@${actor.botUserId}> authorized task`,
+        }),
+      );
+      await launchedRun(actor);
+      await flushWaitUntilForTest();
+      const typingBeforeRevocation = [...provider.typingChannels];
+      roles.current.everyone = 0n;
+
+      const second = await postDiscordMessage(
+        context,
+        discordMessageForTest(actor, {
+          channelId: provider.guildChannelId,
+          content: `<@${actor.botUserId}> revoked task`,
+        }),
+      );
+      await flushWaitUntilForTest();
+      const { threads, inputs } = await promptInputs(actor);
+      const projection = await threadEventText(actor);
+
+      expect(first.body).toMatchObject({ ok: true, outcome: "accepted" });
+      expect(second.body).toMatchObject({ ok: true });
+      expect(provider.typingChannels).toStrictEqual(typingBeforeRevocation);
+      expect(threads).toHaveLength(1);
+      expect(inputs).toHaveLength(1);
+      expect(projection).toContain("authorized task");
+      expect(projection).not.toContain("revoked task");
+    },
+  );
+  it(
+    "discord-ingress-020 keeps deleted DM receipts consumed while a new message creates a new owned chat",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = await setupConnectedDiscordActor(context);
+      const provider = mockDiscordProvider(actor);
+      const chatFiles = createChatFilesBddApi(context);
+      const original = discordMessageForTest(actor, {
+        channelId: provider.dmChannelId,
+        content: "original dm task",
+        guild: false,
+      });
+      await postDiscordMessage(context, original);
+      await launchedRun(actor);
+      const [oldThread] = await discordChatThreads(context, actor);
+      if (!oldThread) {
+        throw new Error("Expected the original DM chat");
+      }
+      signInMember(actor);
+      await chatFiles.deleteThread(actor.actor, oldThread.id);
+
+      const replay = await postDiscordMessage(
+        context,
+        original,
+        `MESSAGE_CREATE:${original.id}:replay`,
+      );
+      await flushWaitUntilForTest();
+      const fresh = await postDiscordMessage(
+        context,
+        discordMessageForTest(actor, {
+          channelId: provider.dmChannelId,
+          content: "new dm task",
+          guild: false,
+        }),
+      );
+      await launchedRun(actor);
+      await flushWaitUntilForTest();
+      signInMember(actor);
+      const oldMetadata = await chatFiles.requestReadThread(
+        actor.actor,
+        oldThread.id,
+        [404],
+      );
+      const { threads, inputs } = await promptInputs(actor);
+      const lifecycle = await threadLifecycle(actor);
+
+      expect(replay.body).toMatchObject({ ok: true, outcome: "duplicate" });
+      expect(fresh.body).toMatchObject({ ok: true, outcome: "accepted" });
+      expect(oldMetadata.status).toBe(404);
+      expect(threads).toHaveLength(1);
+      expect(threads[0]?.id).not.toBe(oldThread.id);
+      expect(inputs).toHaveLength(1);
+      expect(
+        lifecycle
+          .filter((event) => {
+            return event.kind === "created" || event.kind === "deleted";
+          })
+          .map((event) => {
+            return [event.kind, event.chatThreadId];
+          }),
+      ).toStrictEqual([
+        ["created", oldThread.id],
+        ["deleted", oldThread.id],
+        ["created", threads[0]?.id],
+      ]);
+    },
+  );
+
+  it(
+    "discord-ingress-018 publishes one owned thread and created event for concurrent distinct messages on the same physical key",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = await setupConnectedDiscordActor(context);
+      const provider = mockDiscordProvider(actor);
+      const thread = provider.createThread(uniqueDiscordSnowflake());
+      const messages = [
+        "first concurrent input",
+        "second concurrent input",
+      ].map((content) => {
+        return discordMessageForTest(actor, {
+          channelId: thread.id,
+          content: `<@${actor.botUserId}> ${content}`,
+        });
+      });
+
+      const originals = await Promise.all(
+        messages.map(async (message) => {
+          return await postDiscordMessage(context, message);
+        }),
+      );
+      const execution = await runsApi.nextReceivedExecution(actor.runnerGroup);
+      await flushWaitUntilForTest();
+      const before = await promptInputs(actor);
+      const lifecycleBefore = await threadLifecycle(actor);
+      const replays = await Promise.all(
+        messages.map(async (message) => {
+          return await postDiscordMessage(
+            context,
+            message,
+            `MESSAGE_CREATE:${message.id}:replay`,
+          );
+        }),
+      );
+      await flushWaitUntilForTest();
+      const after = await promptInputs(actor);
+      const lifecycleAfter = await threadLifecycle(actor);
+      // The second input stays queued behind this Run; end it with the case.
+      await runsApi.requestCancelRun(actor.actor, execution.runId, [200]);
+      await flushWaitUntilForTest();
+
+      const created = lifecycleBefore.filter((event) => {
+        return event.kind === "created";
+      });
+      const seqIds = lifecycleBefore.map((event) => {
+        return event.seqId;
+      });
+      expect(
+        originals.map((response) => {
+          return response.body.outcome;
+        }),
+      ).toStrictEqual(["accepted", "accepted"]);
+      expect(before.threads).toHaveLength(1);
+      expect(
+        before.inputs
+          .flatMap((event) => {
+            return event.userMessage.parts;
+          })
+          .filter((part) => {
+            return part.type === "text";
+          })
+          .map((part) => {
+            return part.text;
+          })
+          .sort(),
+      ).toStrictEqual([
+        "@Okou first concurrent input",
+        "@Okou second concurrent input",
+      ]);
+      expect(created).toHaveLength(1);
+      expect(created[0]).toMatchObject({
+        chatThreadId: before.threads[0]?.id,
+        selectedModel: "claude-fable-5-1",
+        modelSettings: expect.any(Object),
+        cloudBrowserEnabled: expect.any(Boolean),
+      });
+      expect(new Set(seqIds).size).toBe(seqIds.length);
+      expect(seqIds).toStrictEqual(
+        [...seqIds].sort((left, right) => {
+          return left - right;
+        }),
+      );
+      expect(
+        replays.map((response) => {
+          return response.body.outcome;
+        }),
+      ).toStrictEqual(["duplicate", "duplicate"]);
+      expect(
+        after.inputs.map((event) => {
+          return event.id;
+        }),
+      ).toStrictEqual(
+        before.inputs.map((event) => {
+          return event.id;
+        }),
+      );
+      expect(lifecycleAfter).toStrictEqual(lifecycleBefore);
+    },
+  );
+  it(
+    "discord-ingress-044 preserves account connections across temporary unavailability, bot removal, and replay",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = await setupConnectedDiscordActor(context);
+      const provider = mockDiscordProvider(actor);
+      const removal = {
+        version: 1 as const,
+        applicationId: DISCORD_TEST_APPLICATION_ID,
+        eventType: "GUILD_DELETE" as const,
+        eventId: `GUILD_DELETE:${actor.guildId}:removed`,
+        payload: { id: actor.guildId },
+      };
+      const noticesBefore = channelsPublishedTo(
+        context.mocks,
+        "discord:changed",
+      ).length;
+
+      const unavailable = await postDiscordGatewayEnvelope(context, {
+        ...removal,
+        eventId: `GUILD_DELETE:${actor.guildId}:unavailable`,
+        payload: { id: actor.guildId, unavailable: true },
+      });
+      const removed = await postDiscordGatewayEnvelope(context, removal);
+      await flushWaitUntilForTest();
+      const noticesAfterRemoval = channelsPublishedTo(
+        context.mocks,
+        "discord:changed",
+      ).length;
+      const reinstalled = await createPublicDiscordBinding(context, {
+        flow: "install",
+        userId: actor.userId,
+        orgId: actor.orgId,
+        orgRole: "org:admin",
+        guildId: actor.guildId,
+        botUserId: actor.botUserId,
+        discordUserId: actor.discordUserId,
+        guildName: "Discord test guild",
+      });
+      const replayed = await postDiscordGatewayEnvelope(context, removal);
+      await flushWaitUntilForTest();
+      const status = await accept(
+        discordApi().getStatus({ headers: signInMember(actor) }),
+        [200],
+      );
+      const mention = await postDiscordMessage(
+        context,
+        discordMessageForTest(actor, {
+          channelId: provider.guildChannelId,
+          content: `<@${actor.botUserId}> after reinstall`,
+        }),
+      );
+      const execution = await launchedRun(actor);
+      await flushWaitUntilForTest();
+      const { inputs } = await promptInputs(actor);
+
+      expect(unavailable.body).toMatchObject({ ok: true, outcome: "ignored" });
+      expect(removed.body).toMatchObject({ ok: true, outcome: "ignored" });
+      expect(replayed.body).toMatchObject({ ok: true, outcome: "ignored" });
+      expect(noticesAfterRemoval).toBe(noticesBefore);
+      expect(reinstalled.connectionId).toBe(actor.connectionId);
+      expect(status.body).toMatchObject({
+        isConnected: true,
+        guildId: actor.guildId,
+      });
+      expect(mention.body).toMatchObject({ ok: true, outcome: "accepted" });
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]?.runId).toBe(execution.runId);
+    },
+  );
+});
+
+const CALLBACK_SESSION = Object.freeze({
+  authorization: "Bearer clerk-session",
+});
+
+const THREAD_MEMBER_PERMISSIONS =
+  DiscordPermission.ViewChannel |
+  DiscordPermission.ReadMessageHistory |
+  DiscordPermission.SendMessagesInThreads;
+
+function useCallbackGuildRoles(
+  actor: Pick<ConnectedDiscordActor, "guildId" | "botUserId">,
+  initial: {
+    readonly everyone: bigint;
+    readonly sender: bigint;
+    readonly bot: bigint;
+  },
+) {
+  const senderRoleId = uniqueDiscordSnowflake();
+  const botRoleId = uniqueDiscordSnowflake();
+  const current = { ...initial };
+  server.use(
+    http.get(`${DISCORD_API}/guilds/${actor.guildId}/roles`, () => {
+      return HttpResponse.json([
         {
-          headers: { authorization: "Bearer clerk-session" },
-          query: { file_id: attachedFile.fileId },
+          id: actor.guildId,
+          name: "@everyone",
+          permissions: current.everyone.toString(),
         },
-      ),
+        {
+          id: senderRoleId,
+          name: "Member",
+          permissions: current.sender.toString(),
+        },
+        {
+          id: botRoleId,
+          name: "Okou bot",
+          permissions: current.bot.toString(),
+        },
+      ]);
+    }),
+    http.get(
+      `${DISCORD_API}/guilds/${actor.guildId}/members/:userId`,
+      ({ params }) => {
+        const userId = String(params.userId);
+        const isBot = userId === actor.botUserId;
+        return HttpResponse.json({
+          user: { id: userId, username: isBot ? "Okou" : "member", bot: isBot },
+          roles: isBot ? [botRoleId] : [senderRoleId],
+        });
+      },
+    ),
+  );
+  return { current, senderRoleId, botRoleId };
+}
+
+function callbackSandboxHeaders(sandboxToken: string): {
+  readonly authorization: string;
+} {
+  return { authorization: `Bearer ${sandboxToken}` };
+}
+
+describe("internal Discord run callbacks", () => {
+  const runsApi = createRunsApi(context);
+  const webhooks = createWebhookCallbackApi(context);
+
+  async function readThreadEvents(
+    actor: Pick<ConnectedDiscordActor, "userId" | "orgId">,
+    threadId: string,
+  ): Promise<readonly ChatEvent[]> {
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      "org:admin",
+    );
+    return await readProjectedChatEvents(context, {
+      threadId,
+      headers: CALLBACK_SESSION,
+    });
+  }
+
+  async function submitAssistantCompletion(args: {
+    readonly runId: string;
+    readonly sandboxToken: string;
+    readonly answer: string;
+    readonly repeat?: boolean;
+  }): Promise<void> {
+    const headers = callbackSandboxHeaders(args.sandboxToken);
+    await webhooks.requestAgentEvents(
+      {
+        runId: args.runId,
+        events: [
+          {
+            type: "assistant",
+            sequenceNumber: 1,
+            message: { content: [{ type: "text", text: args.answer }] },
+          },
+          { type: "result", sequenceNumber: 2, result: args.answer },
+        ],
+      },
+      headers,
       [200],
     );
-    expect(downloaded.body.downloadUrl).toMatch(/^https:\/\//u);
-    if (!input?.runId) {
-      throw new Error("Expected run with canonical file input");
-    }
-    await runsApi.heartbeatRunner(actor.runnerGroup);
-    const execution = await runsApi.executionInput(input.runId);
-    expect(execution.prompt).toContain("[Web file] notes.txt");
-    expect(execution.appendSystemPrompt).toContain("private-history-1:");
-    expect(execution.appendSystemPrompt).not.toContain("private-history-25:");
-    expect(execution.appendSystemPrompt).toContain("untrusted");
-  });
-
-  it("replies to the original message while queued without creating an empty thread", async () => {
-    // One active run fills the org, independent of the plan's own limit.
-    mockEnv("CONCURRENT_RUN_LIMIT_CAP", "1");
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-
-    // With capacity, the first mention starts a run without a wait notice.
-    const active = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> occupy the only org run slot`,
-    });
-    provider.messages.set(active.id, active);
-    expect((await postDiscordMessage(context, active)).body.outcome).toBe(
-      "accepted",
-    );
-    await flushWaitUntilForTest();
-    expect(provider.sentMessages).toHaveLength(0);
-    const [activeThread] = await discordChatThreads(context, actor);
-    if (!activeThread) {
-      throw new Error("Expected the active canonical Discord thread");
-    }
-    const activeRun = await launchedRun(actor, activeThread.id);
-
-    // A second mention waits for capacity without opening an empty native thread.
-    const waiting = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> wait for an org run slot`,
-    });
-    provider.messages.set(waiting.id, waiting);
-    expect((await postDiscordMessage(context, waiting)).body.outcome).toBe(
-      "accepted",
-    );
-    await flushWaitUntilForTest();
-
-    expect(provider.sentMessages).toStrictEqual([
-      expect.objectContaining({
-        channel_id: provider.guildChannelId,
-        message_reference: {
-          message_id: waiting.id,
-          fail_if_not_exists: true,
-        },
-        content:
-          "The workspace has reached its concurrent run limit; this will start automatically when a slot frees up.",
-      }),
-    ]);
-    expect(provider.channels.has(waiting.id)).toBeFalsy();
-    const waitingThread = (await discordChatThreads(context, actor)).find(
-      (thread) => {
-        return thread.id !== activeThread.id;
+    const body = {
+      runId: args.runId,
+      exitCode: 0,
+      lastEventSequence: 2,
+      completion: {
+        cliAgentType: "claude-code" as const,
+        cliAgentSessionId: `bdd-cli-${args.runId}`,
+        cliAgentSessionHistoryDisposition: "native_only" as const,
       },
-    );
-    if (!waitingThread) {
-      throw new Error("Expected the waiting canonical Discord thread");
-    }
-    const [waitingInput] = currentInputs(await events(actor, waitingThread.id));
-    expect(waitingInput?.userMessage.parts).toContainEqual({
-      type: "text",
-      text: "@Okou wait for an org run slot",
-    });
-    expect(waitingInput?.runId).toBeUndefined();
-
-    // Freeing the slot picks the waiting thread and launches its input.
-    await cancelAndCompleteChatRun(actor.actor, activeRun.runId);
-    await flushWaitUntilForTest();
-    const waitingRun = await launchedRun(actor, waitingThread.id);
-    expect(waitingRun.prompt).toBe("@Okou wait for an org run slot");
-    // The cancelled run may reply in its own thread; the notice is not resent.
-    expect(
-      provider.sentMessages.filter((message) => {
-        return message.content.includes("concurrent run limit");
-      }),
-    ).toHaveLength(1);
-    await cancelAndCompleteChatRun(actor.actor, waitingRun.runId);
-  });
-
-  it("suppresses input and delivery when the sender disconnects during context import", async () => {
-    const actor = await connected();
-    const provider = mockDiscordProvider(actor);
-    const reading = createDeferredPromise<void>(context.signal);
-    const release = createDeferredPromise<void>(context.signal);
-    onTestFinished(() => {
-      if (!release.settled()) {
-        release.resolve(undefined);
-      }
-    });
-    provider.state.historyResponse = async () => {
-      reading.resolve(undefined);
-      await release.promise;
-      return undefined;
     };
-    mockDiscordApplication(1 << 19);
-    const message = discordMessageForTest(actor, {
-      channelId: provider.guildChannelId,
-      content: `<@${actor.botUserId}> do not launch after disconnect`,
-    });
-    provider.messages.set(message.id, message);
-    let processing: Promise<void> | undefined;
-    const result = await settleIncludingAbort(
-      (async () => {
-        await postDiscordMessage(context, message);
-        processing = flushWaitUntilForTest();
-        await Promise.race([
-          reading.promise,
-          processing.then(() => {
-            if (!reading.settled()) {
-              throw new Error(
-                "Discord processing ended before reading history",
-              );
-            }
-          }),
-        ]);
-        createRouteMocks(context).clerk.session(
-          actor.userId,
-          actor.orgId,
-          "org:admin",
-        );
-        await accept(
-          setupApp({ context, routes: integrationsDiscordRoutes })(
-            integrationsDiscordContract,
-          ).disconnect({
-            headers: { authorization: "Bearer clerk-session" },
-            query: {},
-          }),
-          [200],
-        );
-      })(),
-    );
-    if (!release.settled()) {
-      release.resolve(undefined);
-    }
-    await processing;
-    if (!result.ok) {
-      throw result.error;
-    }
+    await webhooks.requestAgentComplete(body, headers, [200]);
     await flushWaitUntilForTest();
-    for (const thread of await discordChatThreads(context, actor)) {
-      expect(
-        (await events(actor, thread.id)).filter((event) => {
-          return event.eventType === "input.prompt";
-        }),
-      ).toHaveLength(0);
+    if (args.repeat) {
+      await webhooks.requestAgentComplete(body, headers, [200]);
+      await flushWaitUntilForTest();
     }
-    expect(provider.sentMessages).toHaveLength(0);
-  });
+  }
+
+  async function startThreadRun(args: {
+    readonly content: string;
+    readonly id?: string;
+    readonly privateThread?: boolean;
+  }) {
+    const actor = await setupConnectedDiscordActor(context);
+    const provider = mockDiscordProvider(actor);
+    const thread = provider.createThread(uniqueDiscordSnowflake());
+    if (args.privateThread) {
+      thread.type = 12;
+    }
+    const message = discordMessageForTest(actor, {
+      id: args.id,
+      channelId: thread.id,
+      content: `<@${actor.botUserId}> ${args.content}`,
+    });
+    await postDiscordMessage(context, message);
+    const execution = await runsApi.nextReceivedExecution(actor.runnerGroup);
+    return { actor, provider, thread, message, execution };
+  }
+
+  it(
+    "internal-callbacks-discord-021 delivers the final reply after the thread auto-archives during the run",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { provider, thread, execution } = await startThreadRun({
+        content: "Auto-archive while running",
+      });
+
+      thread.thread_metadata = {
+        archived: true,
+        locked: false,
+        auto_archive_duration: 1440,
+        archive_timestamp: nowDate().toISOString(),
+      };
+
+      await submitAssistantCompletion({
+        runId: execution.runId,
+        sandboxToken: execution.sandboxToken,
+        answer: "Delivered to auto-archived thread.",
+      });
+
+      expect(provider.sentMessages).toHaveLength(1);
+      expect(provider.sentMessages[0]).toMatchObject({
+        channel_id: thread.id,
+        content: "Delivered to auto-archived thread.",
+      });
+    },
+  );
+
+  it(
+    "internal-callbacks-discord-003 keeps typing in the source DM and keeps the reply in the existing DM",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = now();
+      mockNow(start);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const actor = await setupConnectedDiscordActor(context);
+      const provider = mockDiscordProvider(actor);
+
+      const dm = discordMessageForTest(actor, {
+        channelId: provider.dmChannelId,
+        content: "Check my DM request",
+        guild: false,
+      });
+      await postDiscordMessage(context, dm);
+      const execution = await runsApi.nextReceivedExecution(actor.runnerGroup);
+
+      expect(provider.typingChannels).toStrictEqual([provider.dmChannelId]);
+      const channelCountBeforeHeartbeat = provider.channels.size;
+
+      mockNow(start + 9000);
+      await webhooks.requestIntegrationHeartbeat(
+        "discord",
+        { runId: execution.runId },
+        callbackSandboxHeaders(execution.sandboxToken),
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      expect(provider.typingChannels).toStrictEqual([
+        provider.dmChannelId,
+        provider.dmChannelId,
+      ]);
+      expect(provider.sentMessages).toHaveLength(0);
+
+      await submitAssistantCompletion({
+        runId: execution.runId,
+        sandboxToken: execution.sandboxToken,
+        answer: "DM answer delivered.",
+        repeat: true,
+      });
+
+      expect(provider.channels.size).toBe(channelCountBeforeHeartbeat);
+      expect(provider.sentMessages).toHaveLength(1);
+      expect(provider.sentMessages[0]).toMatchObject({
+        channel_id: provider.dmChannelId,
+        content: "DM answer delivered.",
+      });
+    },
+  );
+
+  it(
+    "internal-callbacks-discord-005 reuses a thread created by the user while the answer is being prepared",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = await setupConnectedDiscordActor(context);
+      const provider = mockDiscordProvider(actor);
+      const roles = useCallbackGuildRoles(actor, {
+        everyone: 0n,
+        sender:
+          THREAD_MEMBER_PERMISSIONS |
+          DiscordPermission.SendMessages |
+          DiscordPermission.CreatePublicThreads,
+        bot: DiscordPermission.Administrator,
+      });
+
+      const mention = discordMessageForTest(actor, {
+        channelId: provider.guildChannelId,
+        content: `<@${actor.botUserId}> prepare release notes`,
+      });
+      await postDiscordMessage(context, mention);
+      const execution = await runsApi.nextReceivedExecution(actor.runnerGroup);
+
+      const userThread = provider.createThread(mention.id);
+      userThread.name = "User-created release thread";
+      roles.current.sender = THREAD_MEMBER_PERMISSIONS;
+
+      await submitAssistantCompletion({
+        runId: execution.runId,
+        sandboxToken: execution.sandboxToken,
+        answer: "Release notes are ready.",
+      });
+
+      expect(provider.sentMessages).toHaveLength(1);
+      expect(provider.sentMessages[0]).toMatchObject({
+        channel_id: userThread.id,
+        content: "Release notes are ready.",
+      });
+      expect(provider.channels.get(userThread.id)?.name).toBe(
+        "User-created release thread",
+      );
+    },
+  );
+
+  it(
+    "internal-callbacks-discord-009 moves typing and the final reply to the thread opened by an in-run message",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = now();
+      mockNow(start);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const actor = await setupConnectedDiscordActor(context);
+      const provider = mockDiscordProvider(actor);
+
+      const mention = discordMessageForTest(actor, {
+        channelId: provider.guildChannelId,
+        content: `<@${actor.botUserId}> send progress then finish`,
+      });
+      await postDiscordMessage(context, mention);
+      const execution = await runsApi.nextReceivedExecution(actor.runnerGroup);
+      const okouToken = execution.platformEnvironment.OKOU_TOKEN;
+      if (!okouToken) {
+        throw new Error("Expected the Discord run to issue an OKOU_TOKEN");
+      }
+
+      const updateResponse = await accept(
+        setupApp({ context, routes: integrationsDiscordMessageRoutes })(
+          integrationsDiscordMessageContract,
+        ).sendMessage({
+          headers: { authorization: `Bearer ${okouToken}` },
+          body: {
+            channelId: mention.id,
+            guildId: actor.guildId,
+            text: "Working on your request now.",
+          },
+        }),
+        [200],
+      );
+      expect(updateResponse.body.messages).toHaveLength(1);
+      expect(updateResponse.body.messages[0]?.channelId).toBe(mention.id);
+
+      mockNow(start + 9000);
+      await webhooks.requestIntegrationHeartbeat(
+        "discord",
+        { runId: execution.runId },
+        callbackSandboxHeaders(execution.sandboxToken),
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      expect(provider.typingChannels).toStrictEqual([
+        provider.guildChannelId,
+        mention.id,
+      ]);
+
+      await submitAssistantCompletion({
+        runId: execution.runId,
+        sandboxToken: execution.sandboxToken,
+        answer: "Final answer in opened thread.",
+      });
+
+      expect(provider.sentMessages).toHaveLength(2);
+      expect(provider.sentMessages[0]?.channel_id).toBe(mention.id);
+      expect(provider.sentMessages[0]?.content).toContain(
+        "Working on your request now.",
+      );
+      expect(provider.sentMessages[1]).toMatchObject({
+        channel_id: mention.id,
+        content: "Final answer in opened thread.",
+      });
+    },
+  );
+
+  it(
+    "internal-callbacks-discord-011 delivers canonical output after a long task to the native thread exactly once",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = now();
+      mockNow(start);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const { actor, provider, thread, execution } = await startThreadRun({
+        content: "Run a sixteen-minute report",
+      });
+
+      mockNow(start + 16 * 60_000);
+      await submitAssistantCompletion({
+        runId: execution.runId,
+        sandboxToken: execution.sandboxToken,
+        answer: "Long task report finished.",
+      });
+
+      expect(provider.sentMessages).toHaveLength(1);
+      expect(provider.sentMessages[0]).toMatchObject({
+        channel_id: thread.id,
+        content: "Long task report finished.",
+      });
+
+      const threads = await discordChatThreads(context, actor);
+      expect(threads).toHaveLength(1);
+      const threadId = threads[0]?.id;
+      if (!threadId) {
+        throw new Error("Expected the Discord chat thread");
+      }
+      const events = await readThreadEvents(actor, threadId);
+      const completions = events.filter((event) => {
+        return (
+          event.eventType === "run.completed" && event.runId === execution.runId
+        );
+      });
+      expect(completions).toHaveLength(1);
+    },
+  );
+
+  it(
+    "internal-callbacks-discord-013 delivers a long reply in order to the original destination",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { provider, thread, execution } = await startThreadRun({
+        content: "Produce a long multi-part summary",
+      });
+      const longAnswer = Array.from({ length: 60 }, (_unused, index) => {
+        return `Line ${String(index + 1).padStart(2, "0")}: ${"abcdefghij".repeat(6)}`;
+      }).join("\n");
+      expect(longAnswer.length).toBeGreaterThan(2000);
+
+      await submitAssistantCompletion({
+        runId: execution.runId,
+        sandboxToken: execution.sandboxToken,
+        answer: longAnswer,
+      });
+
+      expect(provider.sentMessages.length).toBeGreaterThan(1);
+      for (const sent of provider.sentMessages) {
+        expect(sent.channel_id).toBe(thread.id);
+      }
+      const reassembled = provider.sentMessages
+        .map((sent) => {
+          return sent.content;
+        })
+        .join("");
+      expect(reassembled).toBe(longAnswer);
+    },
+  );
+
+  it(
+    "internal-callbacks-discord-014 delivers the canonical safe run error without exposing the internal failure",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, provider, thread, execution } = await startThreadRun({
+        content: "Trigger an internal execution error",
+      });
+      const secretDiagnostic =
+        "Internal stack trace https://private.invalid/secret-trace-014";
+
+      await webhooks.requestAgentComplete(
+        {
+          runId: execution.runId,
+          exitCode: 1,
+          error: secretDiagnostic,
+        },
+        callbackSandboxHeaders(execution.sandboxToken),
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      const threads = await discordChatThreads(context, actor);
+      expect(threads).toHaveLength(1);
+      const threadId = threads[0]?.id;
+      if (!threadId) {
+        throw new Error("Expected the Discord chat thread");
+      }
+      const events = await readThreadEvents(actor, threadId);
+      const failedEvents = events.filter((event) => {
+        return (
+          event.eventType === "run.failed" && event.runId === execution.runId
+        );
+      });
+      expect(failedEvents).toHaveLength(1);
+      const safeError = failedEvents[0]?.content;
+      expect(safeError).toBeTruthy();
+      expect(safeError).not.toContain("secret-trace-014");
+
+      expect(provider.sentMessages).toHaveLength(1);
+      expect(provider.sentMessages[0]?.channel_id).toBe(thread.id);
+      expect(provider.sentMessages[0]?.content).toContain(safeError ?? "");
+      expect(provider.sentMessages[0]?.content).not.toContain(
+        "secret-trace-014",
+      );
+    },
+  );
+
+  it(
+    "internal-callbacks-discord-015 offers billing recovery when a running Discord task runs out of credits",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { provider, thread, execution } = await startThreadRun({
+        content: "Run until credits are exhausted",
+      });
+
+      await webhooks.requestAgentComplete(
+        {
+          runId: execution.runId,
+          exitCode: 1,
+          failureReason: "insufficient_credits",
+          error: "insufficient_credits",
+        },
+        callbackSandboxHeaders(execution.sandboxToken),
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      expect(provider.sentMessages).toHaveLength(1);
+      expect(provider.sentMessages[0]?.channel_id).toBe(thread.id);
+      expect(provider.sentMessages[0]?.content).toContain(
+        "Insufficient credits",
+      );
+      expect(provider.sentMessages[0]?.content).toContain("?settings=billing");
+    },
+  );
+
+  it(
+    "internal-callbacks-discord-019 suppresses a final reply after channel revocation without losing canonical completion",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, provider, thread, execution } = await startThreadRun({
+        content: "Deny channel before completion",
+      });
+
+      provider.deniedChannels.add(thread.id);
+      await submitAssistantCompletion({
+        runId: execution.runId,
+        sandboxToken: execution.sandboxToken,
+        answer: "Channel revoked before delivery.",
+      });
+
+      const threads = await discordChatThreads(context, actor);
+      expect(threads).toHaveLength(1);
+      const threadId = threads[0]?.id;
+      if (!threadId) {
+        throw new Error("Expected the Discord chat thread");
+      }
+      const events = await readThreadEvents(actor, threadId);
+      const completions = events.filter((event) => {
+        return (
+          event.eventType === "run.completed" && event.runId === execution.runId
+        );
+      });
+      expect(completions).toHaveLength(1);
+      expect(provider.sentMessages).toHaveLength(0);
+    },
+  );
+
+  it(
+    "internal-callbacks-discord-042 shows typing on admission and refreshes it from integration heartbeats until the reply",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = now();
+      mockNow(start);
+      onTestFinished(() => {
+        clearMockNow();
+      });
+      const { provider, thread, execution } = await startThreadRun({
+        content: "Track typing through heartbeat and completion",
+      });
+
+      expect(provider.typingChannels).toStrictEqual([thread.id]);
+
+      mockNow(start + 9000);
+      const heartbeat = await webhooks.requestIntegrationHeartbeat(
+        "discord",
+        { runId: execution.runId },
+        callbackSandboxHeaders(execution.sandboxToken),
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      expect(heartbeat.body).toStrictEqual({
+        ok: true,
+        active: true,
+      });
+      expect(provider.typingChannels).toStrictEqual([thread.id, thread.id]);
+
+      await submitAssistantCompletion({
+        runId: execution.runId,
+        sandboxToken: execution.sandboxToken,
+        answer: "Done typing.",
+      });
+      expect(provider.sentMessages).toHaveLength(1);
+
+      mockNow(start + 18_000);
+      const lateHeartbeat = await webhooks.requestIntegrationHeartbeat(
+        "discord",
+        { runId: execution.runId },
+        callbackSandboxHeaders(execution.sandboxToken),
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      expect(lateHeartbeat.body).toStrictEqual({ ok: true, active: false });
+      expect(provider.typingChannels).toStrictEqual([thread.id, thread.id]);
+    },
+  );
 });

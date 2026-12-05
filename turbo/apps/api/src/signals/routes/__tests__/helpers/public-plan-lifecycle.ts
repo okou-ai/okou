@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, onTestFinished } from "vitest";
+import { apiTestStripeCustomerId } from "../../../../__tests__/mocks";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { now } from "../../../../lib/time";
 import { flushWaitUntilForTest } from "../../../context/wait-until";
@@ -14,14 +15,52 @@ export function publicPlanLifecycle(
   tier: "pro" | "team" = "pro",
   existing?: { readonly customerId: string; readonly subscriptionId: string },
 ) {
-  const customerId = existing?.customerId ?? `cus_plan_${randomUUID()}`;
+  // #52077: a workspace owns one Stripe customer from creation.
+  const customerId =
+    existing?.customerId ??
+    (actor.orgId
+      ? apiTestStripeCustomerId(actor.orgId)
+      : `cus_plan_${randomUUID()}`);
   let subscriptionId = existing?.subscriptionId ?? `sub_plan_${randomUUID()}`;
   let created = existing !== undefined;
   let canceled = false;
+  function mockClerkOrgLimit() {
+    if (!actor.orgId) {
+      return;
+    }
+    const clerkOrg = {
+      id: actor.orgId,
+      slug: `plan-${actor.orgId.slice(-8)}`,
+      name: "Public plan lifecycle",
+      createdBy: actor.userId,
+      createdAt: now(),
+      maxAllowedMemberships: 3,
+    };
+    context.mocks.clerk.organizations.getOrganization.mockResolvedValue(
+      clerkOrg,
+    );
+    context.mocks.clerk.organizations.updateOrganization.mockImplementation(
+      (organizationId: unknown, params: unknown) => {
+        const limit =
+          typeof params === "object" &&
+          params !== null &&
+          "maxAllowedMemberships" in params &&
+          typeof params.maxAllowedMemberships === "number"
+            ? params.maxAllowedMemberships
+            : 0;
+        return Promise.resolve({
+          ...clerkOrg,
+          id: typeof organizationId === "string" ? organizationId : clerkOrg.id,
+          maxAllowedMemberships: limit,
+        });
+      },
+    );
+  }
   onTestFinished(async () => {
     if (!created) {
       return;
     }
+    mockClerkOrgLimit();
     const webhooks = createWebhookCallbackApi(context);
     webhooks.configureStripeBillingEnv();
     await webhooks.postStripeEvent(
@@ -73,6 +112,7 @@ export function publicPlanLifecycle(
         id: customerId,
         metadata: { orgId: actor.orgId },
       });
+      mockClerkOrgLimit();
       const subscription = {
         id: subscriptionId,
         customer: customerId,

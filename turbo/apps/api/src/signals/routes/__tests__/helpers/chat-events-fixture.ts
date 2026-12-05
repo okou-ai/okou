@@ -95,8 +95,6 @@ type UserMessage = Extract<
   }
 >;
 
-type AssistantMessage = Exclude<ChatEvent, UserMessage>;
-
 export type PromptMessage = Extract<ChatEvent, { eventType: "input.prompt" }>;
 
 type OutputMessage = Extract<ChatEvent, { eventType: "output.message" }>;
@@ -185,14 +183,6 @@ export interface ChatRunCompletionOptions {
   readonly lastEventSequence?: number;
 }
 
-export function assistantMessages(
-  messages: readonly ChatEvent[],
-): AssistantMessage[] {
-  return messages.filter((message): message is AssistantMessage => {
-    return !isUserMessage(message);
-  });
-}
-
 export function userMessages(messages: readonly ChatEvent[]): UserMessage[] {
   return messages.filter(isUserMessage);
 }
@@ -219,17 +209,6 @@ export function eventBackedContents(
   return messages.filter((message): message is OutputMessage => {
     return message.eventType === "output.message" && message.runId === runId;
   });
-}
-
-export function assistantEvent(
-  sequenceNumber: number,
-  text: string,
-): Record<string, unknown> {
-  return {
-    eventType: "assistant",
-    sequenceNumber,
-    eventData: { message: { content: [{ type: "text", text }] } },
-  };
 }
 
 export function modelProviderSecretPlaceholder(
