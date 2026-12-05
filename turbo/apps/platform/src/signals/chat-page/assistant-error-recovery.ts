@@ -4,10 +4,9 @@ import {
   isAgentExecutionTimeoutRunError,
 } from "@okouai/api-contracts/contracts/errors";
 import type { ModelProviderFramework } from "@okouai/api-contracts/contracts/model-provider-types";
-import {
-  getFrameworkForType,
-  type ModelProviderResponse,
-  type PersonalSubscriptionProviderType,
+import type {
+  ModelProviderResponse,
+  PersonalSubscriptionProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
 import { v2ModelProviderToSubscriptionType } from "@okouai/api-contracts/contracts/v2-model-helpers";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
@@ -53,6 +52,8 @@ type SubscriptionResetWindow = Exclude<
   "model" | "unknown"
 >;
 
+type AssistantErrorRecoveryFramework = ModelProviderFramework | "antigravity";
+
 /**
  * The personal subscription the thread's current model routes through. The
  * card reads the route the next run will take rather than the failed run's
@@ -60,7 +61,7 @@ type SubscriptionResetWindow = Exclude<
  */
 interface CurrentPersonalSubscription {
   readonly providerType: PersonalSubscriptionProviderType;
-  readonly framework: ModelProviderFramework;
+  readonly framework: AssistantErrorRecoveryFramework;
 }
 
 interface ClassifiedAssistantError {
@@ -68,7 +69,7 @@ interface ClassifiedAssistantError {
   readonly failureReason: KnownRunFailureReason | null;
   readonly providerMessage: string;
   readonly kind: AssistantErrorRecoveryKind;
-  readonly framework: ModelProviderFramework | null;
+  readonly framework: AssistantErrorRecoveryFramework | null;
   readonly scope: AssistantErrorRecoveryScope;
   readonly limitWindow: AssistantErrorRecoveryWindow | null;
   readonly retryLabel: string | null;
@@ -417,6 +418,22 @@ function latestKnownResetAt(
   return latest?.value ?? null;
 }
 
+function recoveryFrameworkForProviderType(
+  providerType: PersonalSubscriptionProviderType,
+): AssistantErrorRecoveryFramework {
+  switch (providerType) {
+    case "claude-code-oauth-token": {
+      return "claude-code";
+    }
+    case "codex-oauth-token": {
+      return "codex";
+    }
+    case "antigravity": {
+      return "antigravity";
+    }
+  }
+}
+
 function createCurrentPersonalSubscriptionComputed(
   selectedModel$: Computed<string | null>,
 ): Computed<Promise<CurrentPersonalSubscription | null>> {
@@ -436,7 +453,7 @@ function createCurrentPersonalSubscriptionComputed(
     }
     return {
       providerType,
-      framework: getFrameworkForType(providerType),
+      framework: recoveryFrameworkForProviderType(providerType),
     };
   });
 }

@@ -253,7 +253,9 @@ export function v2ModelProviderIconType(
     case "codex": {
       return "codex-oauth-token";
     }
-    case "antigravity":
+    case "antigravity": {
+      return "antigravity";
+    }
     case "built-in": {
       return "built-in";
     }

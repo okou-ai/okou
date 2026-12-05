@@ -5578,6 +5578,29 @@ function structuredFailureHasActions(reason: KnownRunFailureReason): boolean {
   );
 }
 
+function assistantRecoveryFrameworkLabel(
+  framework: NonNullable<AssistantErrorRecovery["framework"]>,
+  t: TFunction<"common">,
+): string {
+  switch (framework) {
+    case "codex": {
+      return t(($) => {
+        return $.chat.errors.recovery.codex;
+      });
+    }
+    case "claude-code": {
+      return t(($) => {
+        return $.chat.errors.recovery.claudeCode;
+      });
+    }
+    case "antigravity": {
+      return t(($) => {
+        return $.settings.models.antigravity.title;
+      });
+    }
+  }
+}
+
 function assistantRecoveryTitle(
   recovery: AssistantErrorRecovery,
   t: TFunction<"common">,
@@ -5597,19 +5620,11 @@ function assistantRecoveryTitle(
     recovery.failureReason === null &&
     recovery.framework !== null
   ) {
-    const framework =
-      recovery.framework === "codex"
-        ? t(($) => {
-            return $.chat.errors.recovery.codex;
-          })
-        : t(($) => {
-            return $.chat.errors.recovery.claudeCode;
-          });
     return t(
       ($) => {
         return $.chat.errors.recovery.usageTitle;
       },
-      { framework },
+      { framework: assistantRecoveryFrameworkLabel(recovery.framework, t) },
     );
   }
   if (recovery.failureReason) {
