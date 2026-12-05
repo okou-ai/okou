@@ -196,7 +196,10 @@ durable history.
 
 ConversationCollectionView owns native cell reuse, sizing, refresh, and scroll
 callbacks. SwiftUI still renders each message. Before applying a snapshot, it
-prepares Markdown and mounts at most four temporary measurement hosts at a time.
+prepares Markdown and measures rows in temporary hosts, mounting at most four
+per pass and keeping at most twelve alive. A row change during preparation keeps
+running measurements that still cover most of their rows and measures only the
+rows they do not, then publishes the latest rows once all of them are measured.
 It samples settled layout and caches pixel-rounded heights by presentation
 revision, container width, and content-size category. The collection uses those
 sizes with automatic self-sizing disabled. Reused cells keep their settled
