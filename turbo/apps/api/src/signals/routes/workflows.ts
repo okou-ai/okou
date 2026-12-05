@@ -1,4 +1,7 @@
-import { visibleWorkflowCondition } from "../services/workflow-visibility";
+import {
+  readableWorkflows,
+  visibleWorkflowCondition,
+} from "../services/workflow-visibility";
 import { workflowRecencyRoutes } from "./workflow-recency";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
@@ -129,6 +132,28 @@ const workflowWriteAuth = {
   missingOrganizationStatus: 401,
   requiredCapability: "agent:write",
 } as const;
+
+// Installed Android builds still open this page. Runs are not retained for it,
+// so a visible workflow gets an empty page. Remove with the contract once the
+// Android floor excludes builds that show the run history tab.
+const getWorkflowRunHistoryInner$ = computed(async (get) => {
+  const { orgId, userId } = get(organizationAuthContext$);
+  const { workflowId } = get(pathParamsOf(workflowsDetailContract.runHistory));
+  const [visible] = await get(db$)
+    .select({ id: readableWorkflows.id })
+    .from(readableWorkflows)
+    .where(
+      and(
+        eq(readableWorkflows.id, workflowId),
+        eq(readableWorkflows.orgId, orgId),
+        visibleWorkflowCondition(userId, readableWorkflows),
+      ),
+    )
+    .limit(1);
+  return visible
+    ? { status: 200 as const, body: { runs: [], nextCursor: null } }
+    : workflowNotFound(workflowId);
+});
 
 function memberFromAuth(auth: {
   readonly userId: string;
@@ -1708,6 +1733,10 @@ export const workflowsRoutes: readonly RouteEntry[] = [
   {
     route: workflowsDetailContract.get,
     handler: authRoute(workflowReadAuth, getWorkflowDetailInner$),
+  },
+  {
+    route: workflowsDetailContract.runHistory,
+    handler: authRoute(workflowReadAuth, getWorkflowRunHistoryInner$),
   },
   {
     route: workflowsDetailContract.update,
