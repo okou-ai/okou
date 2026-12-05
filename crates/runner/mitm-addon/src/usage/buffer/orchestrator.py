@@ -551,11 +551,12 @@ def _enqueue_batches(
     for index, pending_batch in enumerate(batches):
         batch = pending_batch.batch
         try:
+            destination = batch.destination
             admitted = enqueue_webhook(
-                batch.url,
-                batch.sandbox_token,
+                destination.url,
+                destination.sandbox_token,
                 batch.payload,
-                batch.proxy_log_path,
+                destination.proxy_log_path,
                 "usage_event",
                 delivery_outcome_callback(pending_batch),
             )
