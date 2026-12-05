@@ -98,6 +98,8 @@
     <string name="inline_image_loading">Cargando imagen…</string>
     <string name="inline_image_no_thumbnail">Miniatura no disponible</string>
     <string name="inline_image_unavailable">Imagen no disponible</string>
+    <string name="inline_video_loading">Cargando video…</string>
+    <string name="inline_video_unavailable">Video no disponible</string>
     <string name="inline_image_view_original">Ver original</string>
     <string name="inline_image_open_link">Abrir enlace</string>
     <string name="chat_list_sync_failed">No se pudieron sincronizar los chats.</string>

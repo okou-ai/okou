@@ -101,5 +101,7 @@
     <string name="inline_image_unavailable">Image unavailable</string>
     <string name="inline_image_view_original">View original</string>
     <string name="inline_image_open_link">Open link</string>
+    <string name="inline_video_loading">Loading video…</string>
+    <string name="inline_video_unavailable">Video unavailable</string>
     <string name="chat_list_sync_failed">Could not sync chats.</string>
 </resources>

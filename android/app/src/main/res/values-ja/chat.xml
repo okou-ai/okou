@@ -98,6 +98,8 @@
     <string name="inline_image_loading">画像を読み込み中…</string>
     <string name="inline_image_no_thumbnail">サムネイルを表示できません</string>
     <string name="inline_image_unavailable">画像を表示できません</string>
+    <string name="inline_video_loading">動画を読み込み中…</string>
+    <string name="inline_video_unavailable">動画を表示できません</string>
     <string name="inline_image_view_original">元の画像を表示</string>
     <string name="inline_image_open_link">リンクを開く</string>
     <string name="chat_list_sync_failed">チャットを同期できませんでした。</string>

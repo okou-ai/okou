@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.artifacts.ArtifactMediaCache
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.auth.ClerkAuthentication
@@ -25,6 +26,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.LocaleManagerCompat
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.media3.common.Player
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
@@ -66,6 +68,18 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
                     },
             )
             .build()
+    }
+    private val mediaCacheLazy = lazy { ArtifactMediaCache(this, mediaCacheDirectory()) }
+    internal val mediaCache: ArtifactMediaCache
+        get() = mediaCacheLazy.value
+
+    protected open fun mediaCacheDirectory(): File = cacheDir.resolve("media_cache")
+
+    internal open fun createMediaPlayer(context: Context, video: Boolean): Player =
+        mediaCache.createPlayer(context, video)
+
+    internal fun releaseMediaCacheIfInitialized() {
+        if (mediaCacheLazy.isInitialized()) mediaCacheLazy.value.release()
     }
 
     protected open fun configureImageLoader(builder: ImageLoader.Builder): ImageLoader.Builder =

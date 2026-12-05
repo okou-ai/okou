@@ -11,6 +11,8 @@ import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
+import ai.okou.android.state.rememberArtifactMediaOpened
+import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.app.Activity
@@ -77,6 +79,7 @@ internal fun ArtifactsRoute(
     onSource: (ConfirmedChat) -> Unit,
     searchArtifactId: String? = null,
     searchArtifactIsImage: Boolean = false,
+    searchArtifactIsVideo: Boolean = false,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val modelState = model?.state?.collectAsStateWithLifecycle()
@@ -87,7 +90,7 @@ internal fun ArtifactsRoute(
     val keyboard = LocalSoftwareKeyboardController.current
     val input = rememberTextFieldState()
     val page = rememberArtifactPageState { id ->
-        model?.state?.value?.preview(id)?.info?.item?.let { it.kind == ArtifactKind.Image }
+        model?.state?.value?.preview(id)?.info?.item?.kind
     }
     val returnFocus = remember(searchArtifactId) { DirectoryReturnFocus() }
     val saveLauncher = model?.let { rememberArtifactSaveLauncher(it, page) }
@@ -95,6 +98,10 @@ internal fun ArtifactsRoute(
     val openingIsImage =
         if (searchArtifactId != null) searchArtifactIsImage
         else page.catalogOpening?.isImage == true
+    val openingIsVideo =
+        if (searchArtifactId != null) searchArtifactIsVideo
+        else page.catalogOpening?.isVideo == true
+    val openingFullScreenMedia = openingIsImage || openingIsVideo
     val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
     val startupBackFocus =
         if (previewStartedDuringStartup) remember(selectedId) { ArtifactPreviewBackFocus() }
@@ -223,6 +230,7 @@ internal fun ArtifactsRoute(
                         ArtifactCatalogOpening(
                             visibleQuery,
                             item.kind == ArtifactKind.Image,
+                            item.kind == ArtifactKind.Video,
                         )
                     if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
                     keyboard?.hide()
@@ -275,6 +283,7 @@ internal fun ArtifactsRoute(
                         startupLoading = startupPreviewLoading,
                         startupBackFocus = startupBackFocus,
                         openingIsImage = openingIsImage,
+                        openingIsVideo = openingIsVideo,
                     )
                 } else {
                     ImageViewerToolbar(
@@ -290,13 +299,18 @@ internal fun ArtifactsRoute(
                         links = null,
                         scopeTitle = scopeTitle,
                         imageActions = openingIsImage,
-                        wideDetailInset = !openingIsImage,
+                        wideDetailInset = !openingFullScreenMedia,
                         startupBackFocus = startupBackFocus,
                     )
                     if (previewRecovery != null) {
                         Box(Modifier.padding(horizontal = 16.dp)) { previewRecovery() }
                     } else if (openingIsImage) {
                         ArtifactImageStartupPlaceholder(
+                            startupPreviewLoading == true,
+                            Modifier.weight(1f).fillMaxSize(),
+                        )
+                    } else if (openingIsVideo) {
+                        ArtifactVideoStartupPlaceholder(
                             startupPreviewLoading == true,
                             Modifier.weight(1f).fillMaxSize(),
                         )
@@ -372,6 +386,7 @@ internal fun ArtifactSelectionPreview(
     startupLoading: Boolean? = null,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     openingIsImage: Boolean = false,
+    openingIsVideo: Boolean = false,
 ) {
     val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
     if (gallery != null) {
@@ -450,9 +465,41 @@ internal fun ArtifactSelectionPreview(
                     startupLoading = startupLoading,
                     startupBackFocus = startupBackFocus,
                 )
+            } else if (
+                imagePreview.isVideo ||
+                    isChatAttachmentVideo(id) ||
+                    (preview?.item == null && openingIsVideo)
+            ) {
+                ArtifactVideoViewer(
+                    preview = imagePreview,
+                    model = model,
+                    wide = wide,
+                    backLabel = backLabel,
+                    onBack = onBack,
+                    saveEnabled = export.enabled,
+                    onSave = original?.let { { export.save(it) } },
+                    saveResult = export.result,
+                    onShare = export.share,
+                    sharing = export.sharing,
+                    shareSnackbar = export.snackbar,
+                    links = links,
+                    onSource = source?.let { { openSource(it) } },
+                    restoreSourceFocus = restoreSourceFocus,
+                    onSourceFocusRestored = { page.restoreSourceArtifactId = null },
+                    scopeTitle = scopeTitle,
+                    startupLoading = startupLoading,
+                    startupBackFocus = startupBackFocus,
+                    onRenewMediaAccess = { model.renewMediaAccess(id) },
+                )
             } else {
                 var expanded by rememberImageViewerExpanded()
                 val position = rememberScrollState()
+                val mediaOpened = rememberArtifactMediaOpened()
+                val mediaPosition = rememberArtifactMediaPosition()
+                val mediaState =
+                    remember(mediaOpened, mediaPosition) {
+                        ArtifactPreviewMediaState(mediaOpened, mediaPosition)
+                    }
                 ArtifactDocumentLayers(model, preview, wide, expanded, export.leavePreview) {
                     documentActions ->
                     ImageViewerSurface(
@@ -493,6 +540,8 @@ internal fun ArtifactSelectionPreview(
                             modifier = modifier,
                             documentActions = documentActions,
                             startupLoading = startupLoading,
+                            mediaState = mediaState,
+                            onRenewMediaAccess = { model.renewMediaAccess(id) },
                         )
                     }
                 }

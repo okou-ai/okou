@@ -154,7 +154,7 @@ and show the latest accessible result.
 For direct navigation highlight the matched block for about two seconds
 and move accessibility focus to it. Text uses the selected theme pair
 and a 4dp shape with 2dp matching outer outline. Preserve original type,
-leading and spacing. Image targets use the [image outline](#inline-images).
+leading and spacing. Image targets use the [image outline](#inline-images-and-video).
 Clear the marker without moving the anchor.
 
 Show matching local history immediately. Open, foreground sync, explicit
@@ -526,49 +526,64 @@ Use a type icon with missing art. Play media on user action.
 Recovery cards use their own controls and 8dp spacing. Keep cached
 details available within access scope.
 
-## Inline images
+## Inline images and video
 
-Render complete Markdown image nodes in replies and independent
+Render complete Markdown image nodes (`![...](...)`) in replies and independent
 Markdown readers in their authored order, on a separate row in
 their paragraph, list item or table cell. Angle-bracketed and usual
 destinations use the same rules. Use the same node across streaming
 and history, with incomplete syntax still following streaming-text
-rules. A reply can consist entirely of an image. Collapsed earlier
-replies show their summary and expand to their original images.
+rules. A reply can consist entirely of an image or video. Collapsed earlier
+replies show their summary and expand to their original media.
 In user message text, raw editing, literal code, escaped syntax
-and raw HTML use the applicable text behavior. User image sending
+and raw HTML use the applicable text behavior. User image, video, and audio sending
 uses attachments. Instructions and workflow edit surfaces keep
 source editable, and workflow notes remain plain text in details.
 
-### Image states and access
+### Image and video states and access
 
-Use alt text, then an authorized filename, then `Image` for the
-accessible description. Start thumbnail work on viewport entry,
+Use alt text, then an authorized filename, then `Image` or `Video` for the
+accessible description. Start thumbnail or poster work on viewport entry,
 using the [shared image cache](artifacts-and-sharing.md#shared-image-cache).
 Coalesce concurrent source reads.
-Resolve referenced media for its current immutable file version and retain
-ordinary unavailable states on terminal denial or deletion. These outcomes
-retire the visible resource, not previously cached image bytes. For public HTTP(S)
-images use Android transport policy, size-appropriate decoding and
-credential-free media requests.
+Resolve referenced `/artifacts/...` media (including extensionless references)
+for its current immutable file version and MIME type, and classify public
+HTTPS video URLs by video path extension (such as `.mp4`, `.webm`, `.mov`,
+`.m4v`, `.mkv`, `.3gp`) without downloading original video bytes while
+scrolling. Retain ordinary unavailable states on terminal denial or deletion.
+These outcomes retire the visible resource, not previously cached image or media
+bytes. For public HTTP(S) media use Android transport policy, size-appropriate
+decoding and credential-free media requests.
 
-If a separate thumbnail check fails temporarily, keep the confirmed
+If a separate thumbnail or poster check fails temporarily, keep the confirmed
 thumbnail while the original version still matches. A confirmed new
 original version clears an older thumbnail and keeps the action to open
 the authorized original.
 
-| Status                      | Frame body and action                                                                                                                     |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Waiting                     | Static icon, description and `Loading image…`. Offer original only when authorized.                                                       |
-| Thumbnail ready             | Fit the full image. Clear loading text and semantics. Authorized original is actionable, otherwise use static art.                        |
-| Missing or failed thumbnail | Keep the frame, description and `Thumbnail unavailable`. A later visit can load again. Show `View original` or `Open link` if authorized. |
-| Restricted or invalid       | Retain public description and `Image unavailable`. Hide restricted addresses and file metadata.                                           |
+For inline videos and sent video attachments, load local extracted video frames
+(when a readable local attachment file exists) or independent poster art via the
+persistent image cache; never fetch original remote video bytes during transcript
+scrolling. Render a centered circular Material 3 Play badge over available poster
+art, or a playable fallback video tile (`videocam` / Play badge, description, and
+`Play`) when no poster exists. Tapping Play on an inline conversation/Markdown
+video tile (without an overriding outer link) or a sent video attachment tile
+opens the shared [video viewer](artifacts-and-sharing.md#video-and-audio-playback)
+and starts playback immediately for that initially opened video. Sent video and
+audio attachments with a readable local file play directly from local storage
+without redundant network transfers.
+
+| Status                      | Frame body and action                                                                                                                                             |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting                     | Static icon, description and `Loading image…` or `Loading video…`. Offer original only when authorized.                                                           |
+| Thumbnail or poster ready   | Fit the full image or video poster (with centered Play badge for video). Clear loading text and semantics. Authorized original is actionable, otherwise static.   |
+| Missing or failed thumbnail | For images, keep frame, description, `No thumbnail`, and `View original` or `Open link`. For videos, show a playable fallback tile with description and `Play`.   |
+| Restricted or invalid       | Retain public description and `Image unavailable` or `Video unavailable`. Hide restricted addresses and file metadata.                                            |
 
 The full status, description and operation form one announcement.
 Keep the same position and focus when it changes. An authorized
-outer link owns the whole image target. Direct original opens the
+outer link owns the whole tile target. Direct original opens the
 shared [viewer](artifacts-and-sharing.md#image-viewer). Return to the
-same image, or its reply or transcript if the target is gone.
+same tile, or its reply or transcript if the target is gone.
 Deduplicate an artifact card for the same inline node. Keep multiple
 intentional body references in order and standalone results available
 in resources.

@@ -18,6 +18,7 @@ internal data class InlineImageGrant(
     val previewId: String,
     val filename: String,
     val version: String? = null,
+    val isVideo: Boolean = false,
 ) {
     val originalVersion: String?
         get() = version?.substringBefore('/')
@@ -248,6 +249,16 @@ internal class InlineArtifactImages(
                     slot.value?.state?.status == InlineImageStatus.Unavailable
             }
         }
+
+    fun isKnownVideo(threadId: String, source: String): Boolean =
+        isExternalVideoSource(source) ||
+            isChatAttachmentVideo(source) ||
+            entries.any { (request, slot) ->
+                request.threadId == threadId &&
+                    request.source == source &&
+                    source !in denied.value &&
+                    slot.value?.state?.grant?.isVideo == true
+            }
 
     fun names(threadId: String) =
         entryChanges.map { authorizedNames(threadId) }.distinctUntilChanged()

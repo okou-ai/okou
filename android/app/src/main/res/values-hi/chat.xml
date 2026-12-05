@@ -98,6 +98,8 @@
     <string name="inline_image_loading">इमेज लोड हो रही है…</string>
     <string name="inline_image_no_thumbnail">थंबनेल उपलब्ध नहीं है</string>
     <string name="inline_image_unavailable">इमेज उपलब्ध नहीं है</string>
+    <string name="inline_video_loading">वीडियो लोड हो रहा है…</string>
+    <string name="inline_video_unavailable">वीडियो उपलब्ध नहीं है</string>
     <string name="inline_image_view_original">मूल इमेज देखें</string>
     <string name="inline_image_open_link">लिंक खोलें</string>
     <string name="chat_list_sync_failed">चैट सिंक नहीं हो सकीं।</string>

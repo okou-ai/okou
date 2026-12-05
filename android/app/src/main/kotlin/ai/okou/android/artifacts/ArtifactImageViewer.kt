@@ -690,7 +690,7 @@ private fun ImageViewport(
         if (!hasImage && problem != null) {
             ContentReadFailure(problem, Modifier.fillMaxSize())
         } else if (!hasImage && skeleton) {
-            ImageLoadingSkeleton(skeletonRatio, skeletonAnimationScale, loadingLabel)
+            ViewerLoadingSkeleton(skeletonRatio, skeletonAnimationScale, loadingLabel)
         }
         val feedback =
             if (sharing) R.string.artifact_share_preparing
@@ -738,15 +738,17 @@ internal fun ArtifactImageStartupPlaceholder(loading: Boolean, modifier: Modifie
         contentAlignment = Alignment.Center,
     ) {
         if (loading)
-            ImageLoadingSkeleton(4f / 3f, rememberImageViewerAnimationScale(), announce = true)
+            ViewerLoadingSkeleton(4f / 3f, rememberImageViewerAnimationScale(), announce = true)
     }
 }
 
 @Composable
-private fun BoxWithConstraintsScope.ImageLoadingSkeleton(
+internal fun BoxWithConstraintsScope.ViewerLoadingSkeleton(
     ratio: Float,
     animationScale: Float,
     announce: Boolean,
+    @StringRes loadingLabel: Int = R.string.artifact_image_loading,
+    tag: String = "artifact_image_loading_skeleton",
 ) {
     val width = minOf(260.dp, maxWidth, maxHeight * ratio)
     val fade =
@@ -776,7 +778,7 @@ private fun BoxWithConstraintsScope.ImageLoadingSkeleton(
         }
     val accessibility =
         if (announce) {
-            val label = stringResource(R.string.artifact_image_loading)
+            val label = stringResource(loadingLabel)
             Modifier.semantics {
                 contentDescription = label
                 liveRegion = LiveRegionMode.Polite
@@ -787,7 +789,7 @@ private fun BoxWithConstraintsScope.ImageLoadingSkeleton(
             .then(fade)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
             .then(accessibility)
-            .testTag("artifact_image_loading_skeleton"),
+            .testTag(tag),
     )
 }
 

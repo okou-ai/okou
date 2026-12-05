@@ -7,7 +7,11 @@ import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
+import ai.okou.android.artifacts.VideoPlayBadge
+import ai.okou.android.artifacts.artifactFileType
 import ai.okou.android.artifacts.attachmentPreviewId
+import ai.okou.android.artifacts.fileArtifactKind
+import ai.okou.android.artifacts.localVideoFrameRequest
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +45,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -52,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import java.io.File
+import java.util.Locale
 
 private const val AttachmentImageAspectRatio = 4f / 3
 
@@ -68,6 +74,12 @@ internal fun ChatAttachmentReference.matchesAttachmentFocus(
 private fun ChatAttachmentReference.attachmentFocusKey(messageId: String, index: Int) =
     "chat-attachment/$messageId/$index/$id"
 
+private fun ChatAttachmentReference.artifactKind(): ArtifactKind =
+    fileArtifactKind(contentType, filename)
+
+private fun ChatAttachmentReference.resolvedType(): String =
+    artifactFileType(contentType, filename.substringAfterLast('.', "").lowercase(Locale.ROOT))
+
 @Composable
 internal fun ChatMessageAttachments(
     messageId: String,
@@ -75,33 +87,43 @@ internal fun ChatMessageAttachments(
     actions: ChatArtifactActions?,
     localFiles: Map<String, File>,
 ) {
-    val images = attachments.withIndex().filter { it.value.contentType.isAttachmentImage }
-    val files = attachments.withIndex().filterNot { it.value.contentType.isAttachmentImage }
+    val visuals =
+        attachments.withIndex().filter {
+            val kind = it.value.artifactKind()
+            kind == ArtifactKind.Image || kind == ArtifactKind.Video
+        }
+    val files =
+        attachments.withIndex().filterNot {
+            val kind = it.value.artifactKind()
+            kind == ArtifactKind.Image || kind == ArtifactKind.Video
+        }
     val openPreview = actions?.openPreview
     fun openAttachment(index: Int, key: String) {
         if (actions == null) return
         if (openPreview != null) {
-            val ordered = images + files
+            val ordered = visuals + files
             val start = ordered.indexOfFirst { it.index == index }
+            val tappedKind = ordered[start].value.artifactKind()
             openPreview(
                 ArtifactPreviewVisit(
                     actions.threadId,
                     ordered.map { (_, file) ->
                         val id = file.attachmentPreviewId()
-                        val kind =
-                            when {
-                                file.contentType.isAttachmentImage -> ArtifactKind.Image
-                                file.contentType.isAttachmentVideo -> ArtifactKind.Video
-                                else -> ArtifactKind.File
-                            }
+                        val kind = file.artifactKind()
                         ArtifactPreviewEntry(
                             id,
                             file.filename,
-                            localFile = localFiles[file.id].takeIf { kind == ArtifactKind.Image },
+                            localFile =
+                                localFiles[file.id].takeIf {
+                                    kind == ArtifactKind.Image ||
+                                        kind == ArtifactKind.Video ||
+                                        kind == ArtifactKind.Audio
+                                },
                             item = ArtifactItem(id, file.filename, kind, null),
                         )
                     },
                     start,
+                    autoPlayInitial = tappedKind == ArtifactKind.Video,
                 ),
                 key,
             )
@@ -113,14 +135,14 @@ internal fun ChatMessageAttachments(
         Modifier.fillMaxWidth().testTag("chat-message-attachments"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (images.size == 1) {
-            val (index, image) = images.single()
+        if (visuals.size == 1) {
+            val (index, visual) = visuals.single()
             ChatAttachmentImage(
-                image,
+                visual,
                 actions?.images,
                 actions?.threadId.orEmpty(),
-                localFiles[image.id],
-                Modifier.attachmentAction(messageId, index, image, actions) {
+                localFiles[visual.id],
+                Modifier.attachmentAction(messageId, index, visual, actions) {
                         openAttachment(index, it)
                     }
                     .align(Alignment.CenterHorizontally)
@@ -129,18 +151,18 @@ internal fun ChatMessageAttachments(
                     .aspectRatio(AttachmentImageAspectRatio),
             )
         } else {
-            images.chunked(2).forEach { row ->
+            visuals.chunked(2).forEach { row ->
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    row.forEach { (index, image) ->
+                    row.forEach { (index, visual) ->
                         ChatAttachmentImage(
-                            image,
+                            visual,
                             actions?.images,
                             actions?.threadId.orEmpty(),
-                            localFiles[image.id],
-                            Modifier.attachmentAction(messageId, index, image, actions) {
+                            localFiles[visual.id],
+                            Modifier.attachmentAction(messageId, index, visual, actions) {
                                     openAttachment(index, it)
                                 }
                                 .weight(1f)
@@ -153,6 +175,7 @@ internal fun ChatMessageAttachments(
             }
         }
         files.forEach { (index, file) ->
+            val resolvedType = file.resolvedType()
             Row(
                 Modifier.fillMaxWidth()
                     .clip(shape)
@@ -165,7 +188,7 @@ internal fun ChatMessageAttachments(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    painterResource(attachmentIcon(file.contentType)),
+                    painterResource(attachmentIcon(resolvedType)),
                     null,
                     Modifier.size(20.dp),
                     tint = colors.onSurfaceVariant,
@@ -178,7 +201,7 @@ internal fun ChatMessageAttachments(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        attachmentSummary(file.contentType, file.size),
+                        attachmentSummary(resolvedType, file.size),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
@@ -222,9 +245,18 @@ internal fun ChatAttachmentImage(
     modifier: Modifier,
     describe: Boolean = true,
 ) {
+    val isVideo = file.artifactKind() == ArtifactKind.Video
+    val shape = RoundedCornerShape(8.dp)
+    val colors = MaterialTheme.colorScheme
     var localFailed by remember(localFile) { mutableStateOf(false) }
+    val showLocal = localFile != null && !localFailed
     BoxWithConstraints(
-        Modifier.clip(RoundedCornerShape(8.dp))
+        Modifier.clip(shape)
+            .then(
+                if (isVideo)
+                    Modifier.background(colors.surface).border(1.dp, colors.outlineVariant, shape)
+                else Modifier,
+            )
             .then(modifier)
             .then(
                 if (describe) Modifier.semantics { contentDescription = file.filename }
@@ -232,14 +264,22 @@ internal fun ChatAttachmentImage(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (localFile != null && !localFailed) {
+        if (showLocal) {
+            val context = LocalContext.current
+            val model =
+                if (isVideo)
+                    remember(context, localFile) { localVideoFrameRequest(context, localFile) }
+                else localFile
             AsyncImage(
-                localFile,
+                model,
                 null,
                 Modifier.matchParentSize(),
                 contentScale = ContentScale.Fit,
                 onError = { localFailed = true },
             )
+            if (isVideo) {
+                VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
+            }
             return@BoxWithConstraints
         }
         val image =
@@ -256,18 +296,24 @@ internal fun ChatAttachmentImage(
                         .collectAsStateWithLifecycle(images.get(request))
                 state?.bitmap
             }
-        if (image != null)
+        if (image != null) {
             Image(
                 image.asImageBitmap(),
                 null,
                 Modifier.matchParentSize(),
                 contentScale = ContentScale.Fit,
             )
-        else
+            if (isVideo) {
+                VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
+            }
+        } else if (isVideo) {
+            VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
+        } else {
             Icon(
                 painterResource(R.drawable.ic_image),
                 null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = colors.onSurfaceVariant,
             )
+        }
     }
 }

@@ -98,6 +98,8 @@
     <string name="inline_image_loading">Memuat gambar…</string>
     <string name="inline_image_no_thumbnail">Thumbnail tidak tersedia</string>
     <string name="inline_image_unavailable">Gambar tidak tersedia</string>
+    <string name="inline_video_loading">Memuat video…</string>
+    <string name="inline_video_unavailable">Video tidak tersedia</string>
     <string name="inline_image_view_original">Lihat gambar asli</string>
     <string name="inline_image_open_link">Buka tautan</string>
     <string name="chat_list_sync_failed">Tidak dapat menyinkronkan chat.</string>
