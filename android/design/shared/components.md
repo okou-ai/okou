@@ -69,10 +69,9 @@ mode to the app and system bars.
   decorative card edges, separators and timelines. Outlined buttons in tool
   actions and recovery cards use their default `OutlineVariant` border and
   `OnSurfaceVariant` label, with the label identifying the action.
-- Use the page background under content, reading-edge fades, and transcript
-  feedback rows. Use `OnSurface` for primary text and `OnSurfaceVariant` for
-  supporting copy. Use `Primary` for unread, running, update-available,
-  upload, and loading indicators. Use `Error` for actionable account errors,
+- Use the page background under content and reading-edge fades. Use `OnSurface`
+  for primary text and `OnSurfaceVariant` for supporting copy. Use `Primary`
+  for unread, running, update-available, upload, and loading indicators. Use `Error` for actionable account errors,
   field or upload failure, unavailable originals, system incompatibility, and
   installation error. Run failure and temporary update check/download failure
   use ordinary surfaces and supporting text. Snackbar uses its inverse roles.

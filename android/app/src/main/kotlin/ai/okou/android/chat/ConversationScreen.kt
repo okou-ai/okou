@@ -48,7 +48,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -413,33 +412,21 @@ internal fun ConversationRoute(
                 (currentFeedback?.visuals as? ControlFailureSnackbar)?.kind == RunControlKind.Revoke
         }
         val paneFeedbackVisible = currentFeedback != null && queueFeedback == null
-        var paneFeedbackHeight by remember(feedback, queueFeedback) { mutableIntStateOf(0) }
-        val waitingForFeedbackLayout = paneFeedbackVisible && paneFeedbackHeight == 0
-        val showFeedbackLane = paneFeedbackVisible || paneFeedbackHeight > 0
-        val alignTail = !showFeedbackLane
         val tail = timeline.firstOrNull()
-        val feedbackSpacerHeight =
-            if (paneFeedbackHeight > 0)
-                paneFeedbackHeight + with(density) { ReadingEdgeFadeHeight.roundToPx() }
-            else 0
         // Reserve end space in the stable item so the reverse list's origin stays fixed.
         val endSpacerHeight =
-            with(density) {
-                when {
-                    feedbackSpacerHeight > 0 -> feedbackSpacerHeight
-                    tail is ConversationCompletion ->
-                        (ConversationTaskEndSpace - ConversationCompletionEndInset).roundToPx()
-                    !alignTail -> DefaultTimelineEndClearance.roundToPx()
-                    // Read confirmation requires the end item to be visible at the viewport edge.
-                    tail is ConversationActivityRow && tail.modelNotice != null ->
-                        ConversationTaskEndSpace.roundToPx()
-                    tail is ConversationActivityRow ||
-                        tail is ConversationMessage && tail.message.status == "run.cancelled" ->
-                        ConversationActivityEndInset.roundToPx()
-                    tail is ConversationMessage && tail.message.isTurnFeedback() ->
-                        ConversationTaskEndSpace.roundToPx()
-                    else -> DefaultTimelineEndClearance.roundToPx()
-                }
+            when {
+                tail is ConversationCompletion ->
+                    ConversationTaskEndSpace - ConversationCompletionEndInset
+                // Read confirmation requires the end item to be visible at the viewport edge.
+                tail is ConversationActivityRow && tail.modelNotice != null ->
+                    ConversationTaskEndSpace
+                tail is ConversationActivityRow ||
+                    tail is ConversationMessage && tail.message.status == "run.cancelled" ->
+                    ConversationActivityEndInset
+                tail is ConversationMessage && tail.message.isTurnFeedback() ->
+                    ConversationTaskEndSpace
+                else -> DefaultTimelineEndClearance
             }
         val jumpDistance = with(density) { 80.dp.roundToPx() }
         // Measure the tail and the nearest four rows, including their message spacing.
@@ -622,22 +609,12 @@ internal fun ConversationRoute(
             }
         val completingReply = latestConfirmed?.takeIf { it == completionAnchor }
         val latestAtReadingEdge by
-            remember(
-                position,
-                latestConfirmed,
-                completionAnchor,
-                feedbackSpacerHeight,
-                waitingForFeedbackLayout,
-            ) {
+            remember(position, latestConfirmed, completionAnchor) {
                 derivedStateOf {
                     val laidOut = position.layoutInfo.visibleItemsInfo
                     val latest = laidOut.firstOrNull { it.key == latestConfirmed }
                     when {
-                        waitingForFeedbackLayout -> false
                         latest == null && latestConfirmed != null -> false
-                        latest != null &&
-                            feedbackSpacerHeight > 0 &&
-                            latest.offset < feedbackSpacerHeight -> false
                         atEnd -> laidOut.any { it.key == TimelineEnd }
                         latest != null && latest.key == completionAnchor ->
                             // Suggestions can fill a short viewport below the newest reply.
@@ -820,9 +797,9 @@ internal fun ConversationRoute(
                     // resizes it.
                     item(key = TimelineEnd) {
                         Box(
-                            Modifier.fillMaxWidth()
-                                .height(with(density) { endSpacerHeight.toDp() })
-                                .onSizeChanged { recentSizes[TimelineEnd] = it.height },
+                            Modifier.fillMaxWidth().height(endSpacerHeight).onSizeChanged {
+                                recentSizes[TimelineEnd] = it.height
+                            },
                         )
                     }
                     itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) { index, entry ->
@@ -869,8 +846,7 @@ internal fun ConversationRoute(
                                         controls =
                                             controls.takeIf { it?.currentRunId == entry.runId },
                                         stopPlacement = stopPlacement,
-                                        alignTail =
-                                            index == 0 && alignTail && entry.modelNotice == null,
+                                        alignTail = index == 0 && entry.modelNotice == null,
                                     )
                                     entry.modelNotice?.let {
                                         ConversationModelNotice(
@@ -963,7 +939,7 @@ internal fun ConversationRoute(
                                             )
                                                 position.keepReplyTop(entry.key)
                                         },
-                                        alignStoppedTail = index == 0 && alignTail,
+                                        alignStoppedTail = index == 0,
                                         failureContent = recovery,
                                     )
                                 }
@@ -990,25 +966,18 @@ internal fun ConversationRoute(
                         item(key = TimelineStart) {}
                     }
                 }
-                if (positioned && (showFeedbackLane || !atEnd && position.canScrollBackward)) {
+                if (positioned && !atEnd && position.canScrollBackward) {
                     val background = MaterialTheme.colorScheme.background
-                    Column(contentWidth.align(Alignment.BottomCenter).fillMaxWidth()) {
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .height(ReadingEdgeFadeHeight)
-                                .testTag("conversation_reading_fade")
-                                .background(
-                                    Brush.verticalGradient(listOf(Color.Transparent, background)),
-                                ),
-                        )
-                        if (paneFeedbackHeight > 0) {
-                            Box(
-                                Modifier.fillMaxWidth()
-                                    .height(with(density) { paneFeedbackHeight.toDp() })
-                                    .background(background),
-                            )
-                        }
-                    }
+                    Box(
+                        contentWidth
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(ReadingEdgeFadeHeight)
+                            .testTag("conversation_reading_fade")
+                            .background(
+                                Brush.verticalGradient(listOf(Color.Transparent, background)),
+                            ),
+                    )
                 }
                 // The jump and feedback float over the transcript to preserve its reading viewport.
                 Column(
@@ -1028,10 +997,7 @@ internal fun ConversationRoute(
                             } ?: Modifier
                         Box(
                             Modifier.fillMaxWidth()
-                                .padding(
-                                    bottom = if (showFeedbackLane) 8.dp else 4.dp,
-                                    end = if (compactJump) 12.dp else 0.dp,
-                                ),
+                                .padding(bottom = 4.dp, end = if (compactJump) 12.dp else 0.dp),
                             contentAlignment =
                                 if (compactJump) Alignment.BottomEnd else Alignment.BottomCenter,
                         ) {
@@ -1050,10 +1016,7 @@ internal fun ConversationRoute(
                                                 it.key == completingReply
                                             }
                                             if (replyIndex >= 0)
-                                                position.scrollToItem(
-                                                    replyIndex + 1,
-                                                    -feedbackSpacerHeight,
-                                                )
+                                                position.scrollToItem(replyIndex + 1)
                                         }
                                         timelineFocus.requestFocus()
                                     }
@@ -1071,16 +1034,15 @@ internal fun ConversationRoute(
                                     stopPlacement.reportFeedbackBounds(it.boundsInRoot())
                                 }
                             } else Modifier
-                        Box(Modifier.onSizeChanged { paneFeedbackHeight = it.height }) {
-                            WorkspaceFeedbackHost(
-                                feedback,
-                                Modifier.padding(bottom = feedbackBottomPadding)
-                                    .testTag("conversation_feedback"),
-                                manageTimeout = false,
-                                surfaceModifier = reportBounds,
-                                restorePaneFocus = restorePaneFocus,
-                            )
-                        }
+                        // Adds 4dp to the jump's 4dp bottom inset for an 8dp gap above Snackbar.
+                        WorkspaceFeedbackHost(
+                            feedback,
+                            Modifier.padding(top = 4.dp, bottom = feedbackBottomPadding)
+                                .testTag("conversation_feedback"),
+                            manageTimeout = false,
+                            surfaceModifier = reportBounds,
+                            restorePaneFocus = restorePaneFocus,
+                        )
                     }
                 }
                 if (positioned && findTarget != null && foundIndex < 0) {
