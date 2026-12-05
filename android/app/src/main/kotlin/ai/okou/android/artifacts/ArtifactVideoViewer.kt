@@ -282,7 +282,8 @@ internal fun VideoViewerPage(
     val pagingModifier =
         if (needsViewportFocus) {
             val focus = remember { FocusRequester() }
-            val label = description ?: stringResource(R.string.artifact_video)
+            val label =
+                description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_video)
             val focusOnEntry: (() -> Boolean)? =
                 if (!focusForPaging || remember(adjacent) { preserveEntryFocus() }) null
                 else ({ !preserveEntryFocus() })
@@ -302,6 +303,7 @@ internal fun VideoViewerPage(
             }
         } else Modifier
 
+    val posterDescription = description?.takeIf { it.isNotBlank() && !needsViewportFocus }
     val posterContent: @Composable () -> Unit = {
         Box(
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
@@ -311,14 +313,14 @@ internal fun VideoViewerPage(
                 localPosterPainter != null ->
                     Image(
                         localPosterPainter,
-                        contentDescription = description,
+                        contentDescription = posterDescription,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit,
                     )
                 posterBitmap != null ->
                     Image(
                         remember(posterBitmap) { posterBitmap.asImageBitmap() },
-                        contentDescription = description,
+                        contentDescription = posterDescription,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit,
                     )

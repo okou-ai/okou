@@ -408,12 +408,14 @@ internal constructor(
         val entries = document.images.filterNot { it.second.source in unavailable }
         val start = entries.indexOfFirst { it.first == focus }
         if (start < 0) return false
+        val names = inlineImages.authorizedNames(scope)
         val pages = entries.map { (_, entry) ->
-            if (entry.item == null && inlineImages.isKnownVideo(scope, entry.source)) {
-                entry.copy(
-                    item = ArtifactItem(entry.source, entry.description, ArtifactKind.Video, null),
-                )
-            } else entry
+            val description = entry.description.ifBlank { names[entry.source].orEmpty() }
+            val item =
+                if (entry.item == null && inlineImages.isKnownVideo(scope, entry.source)) {
+                    ArtifactItem(entry.source, description, ArtifactKind.Video, null)
+                } else entry.item
+            entry.copy(description = description, item = item)
         }
         documentImages =
             ArtifactDocumentImages(

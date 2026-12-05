@@ -193,16 +193,26 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         val players = FakeMediaPlayerRegistry()
         app.mediaPlayerFactory = players.factory()
         val ref = "docvid0001.mp4"
+        val secondRef = "docvid0002"
         val docVideoUrl = app.fixture.server.url("/artifact-bytes/doc-video.mp4").toString()
+        val secondVideoUrl = app.fixture.server.url("/artifact-bytes/doc-video-2.mp4").toString()
+        val posterUrl = app.fixture.server.url("/artifact-bytes/image").toString()
         val fixture = ArtifactApiFixture(app.fixture).apply { install() }
         val baseHandler = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
             when (request.requestUrl?.encodedPath) {
                 "/artifact-bytes/summary" ->
-                    MockResponse().setBody("Launch notes\n\n![Doc walkthrough](/artifacts/$ref)")
+                    MockResponse()
+                        .setBody(
+                            "Launch notes\n\n![Doc walkthrough](/artifacts/$ref)\n\n![](/artifacts/$secondRef)",
+                        )
                 "/api/artifact-references/$ref" ->
                     jsonResponse(
                         """{"url":"$docVideoUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$docVideoUrl","filename":"doc.mp4","contentType":"video/mp4","downloadAllowed":true,"target":{"kind":"file","id":"doc-vid-1"}}""",
+                    )
+                "/api/artifact-references/$secondRef" ->
+                    jsonResponse(
+                        """{"url":"$secondVideoUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$secondVideoUrl","previewImageUrl":"$posterUrl","filename":"second-doc.mp4","contentType":"video/mp4","downloadAllowed":true,"target":{"kind":"file","id":"doc-vid-2"}}""",
                     )
                 else -> baseHandler(request)
             }
@@ -213,15 +223,22 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Artifacts").performClick()
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
-        compose.waitUntilExactlyOneExists(
-            hasTestTag("inline_video_play_badge"),
-            10_000,
-            useUnmergedTree = true,
-        )
+        compose.waitUntil(10_000) {
+            compose
+                .onAllNodesWithTag("inline_video_play_badge", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .size == 2
+        }
+        compose.onNodeWithContentDescription("second-doc.mp4").assertIsDisplayed()
         compose.onNodeWithContentDescription("Doc walkthrough").performClick()
 
         compose.waitUntil(10_000) { compose.runOnIdle { players.current?.isPlaying == true } }
         assertEquals(docVideoUrl, compose.runOnIdle { players.current?.currentUriString })
+
+        compose.onNodeWithTag("image_viewer_pager").performTouchInput { swipeLeft() }
+        compose.waitUntilExactlyOneExists(hasContentDescription("second-doc.mp4"), 10_000)
+        assertNull(compose.runOnIdle { players.current })
+
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         compose.waitUntilExactlyOneExists(hasText("Launch notes"), 10_000)
         assertEquals(0, players.activeCount)

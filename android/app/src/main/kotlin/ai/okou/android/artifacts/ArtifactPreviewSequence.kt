@@ -349,7 +349,8 @@ internal fun ArtifactPreviewSequence(
                                 preview,
                                 model,
                                 entry.description.ifBlank {
-                                    preview?.item?.title ?: stringResource(R.string.artifact_image)
+                                    preview?.item?.title?.takeIf { it.isNotBlank() }
+                                        ?: stringResource(R.string.artifact_image)
                                 },
                                 zoom,
                                 viewer,
@@ -383,7 +384,7 @@ internal fun ArtifactPreviewSequence(
                                 model = model,
                                 description =
                                     entry.description.ifBlank {
-                                        preview?.item?.title
+                                        preview?.item?.title?.takeIf { it.isNotBlank() }
                                             ?: stringResource(R.string.artifact_video)
                                     },
                                 modifier = Modifier.fillMaxSize(),

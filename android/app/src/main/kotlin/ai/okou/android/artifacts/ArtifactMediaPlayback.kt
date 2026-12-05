@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -390,7 +391,7 @@ internal fun MediaPlaybackControlBar(
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier.fillMaxWidth().focusProperties { canFocus = active }) {
         val stackControls =
             player != null && controller.hasDuration && maxWidth - 48.dp - 16.dp - timeWidth < 96.dp
         if (stackControls) {
