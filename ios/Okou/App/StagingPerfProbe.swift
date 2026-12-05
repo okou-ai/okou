@@ -54,6 +54,7 @@ enum PerfTrace {
     #if DEBUG || STAGING
       StagingPerfProbe.shared.endSpan(token, extraCount: rowCount)
       StagingPerfProbe.shared.endThreadSwitch(rowCount: rowCount)
+      StagingPerfProbe.shared.logApply(rowCount: rowCount)
     #endif
   }
 
@@ -125,6 +126,8 @@ enum PerfTrace {
     private var activePhase = "launch"
     private var activeTurnStart: CFTimeInterval?
     private var switchWindow: SwitchWindow?
+    /// Measurement-only: stays open after the first apply so later applies can be timed.
+    private var openWindow: SwitchWindow?
     private var switchIndex = 0
     private var frameCount = 0
     private var hitchCount = 0
@@ -176,7 +179,22 @@ enum PerfTrace {
         startTbt16Ms: tbt16Ms,
         startBlocks16: block16Ms
       )
+      openWindow = switchWindow
       activePhase = "thread_switch"
+    }
+
+    /// Measurement-only: logs every snapshot apply since the last thread switch began.
+    func logApply(rowCount: Int) {
+      guard enabled, let window = openWindow else { return }
+      let sinceMs = (CACurrentMediaTime() - window.startTime) * 1000.0
+      let frames = frameCount - window.startFrames
+      let over16 = over16MsFrames - window.startOver16
+      let hitchMs = hitchMsTotal - window.startHitchMs
+      let blocks16 = block16Ms - window.startBlocks16
+      let tbt16 = tbt16Ms - window.startTbt16Ms
+      log.notice(
+        "event=perf.apply idx=\(self.switchIndex, privacy: .public) rows=\(rowCount, privacy: .public) since_switch_ms=\(Self.fmt(sinceMs), privacy: .public) frames=\(frames, privacy: .public) over16=\(over16, privacy: .public) hitch_ms=\(Self.fmt(hitchMs), privacy: .public) blocks16=\(blocks16, privacy: .public) tbt16_ms=\(Self.fmt(tbt16), privacy: .public) max_block_ms=\(Self.fmt(window.maxBlockMs), privacy: .public) max_frame_ms=\(Self.fmt(window.maxFrameMs), privacy: .public)"
+      )
     }
 
     func endThreadSwitch(rowCount: Int) {
@@ -314,6 +332,10 @@ enum PerfTrace {
         window.maxBlockMs = durationMs
         switchWindow = window
       }
+      if var window = openWindow, durationMs > window.maxBlockMs {
+        window.maxBlockMs = durationMs
+        openWindow = window
+      }
       if durationMs >= 8.33 {
         block8Ms += 1
         tbt8Ms += durationMs - 8.33
@@ -349,6 +371,10 @@ enum PerfTrace {
       if var window = switchWindow, deltaMs > window.maxFrameMs {
         window.maxFrameMs = deltaMs
         switchWindow = window
+      }
+      if var window = openWindow, deltaMs > window.maxFrameMs {
+        window.maxFrameMs = deltaMs
+        openWindow = window
       }
       if deltaMs > 8.8 { over8MsFrames += 1 }
       if deltaMs > 17.5 { over16MsFrames += 1 }
