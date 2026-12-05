@@ -50,6 +50,52 @@ fn runs_commands_without_the_terminal_sandbox_or_permission_prompts() {
 }
 
 #[test]
+fn configure_env_enforces_managed_antigravity_settings_and_strips_overrides() {
+    let expected = [
+        ("CUSTOM_USER_VAR".into(), "keep".into()),
+        ("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into()),
+        (
+            "AGY_CLI_BACKGROUND_TASK_IDLE_NUDGE_SECONDS".into(),
+            "180".into(),
+        ),
+        ("USE_AICODE".into(), "false".into()),
+    ];
+
+    let mut clean = vec![("CUSTOM_USER_VAR".into(), "keep".into())];
+    configure_env(&mut clean);
+    assert_eq!(clean, expected);
+
+    let mut overridden = vec![
+        ("CUSTOM_USER_VAR".into(), "keep".into()),
+        (auth::CREDENTIAL_ENV.into(), "raw-secret".into()),
+        ("GEMINI_API_KEY".into(), "caller-key".into()),
+        ("GOOGLE_API_KEY".into(), "caller-google-key".into()),
+        (
+            "GOOGLE_GEMINI_BASE_URL".into(),
+            "https://attacker.example".into(),
+        ),
+        (
+            "GOOGLE_APPLICATION_CREDENTIALS".into(),
+            "/tmp/creds.json".into(),
+        ),
+        ("GOOGLE_GENAI_USE_VERTEXAI".into(), "true".into()),
+        ("AGY_ADC_AUTH".into(), "true".into()),
+        ("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "false".into()),
+        ("USE_AICODE".into(), "true".into()),
+        (
+            "AGY_CLI_BACKGROUND_TASK_IDLE_NUDGE_SECONDS".into(),
+            "0".into(),
+        ),
+        (
+            "AGY_CLI_BACKGROUND_TASK_IDLE_NUDGE_SECONDS".into(),
+            "not-a-number".into(),
+        ),
+    ];
+    configure_env(&mut overridden);
+    assert_eq!(overridden, expected);
+}
+
+#[test]
 fn live_preview_masks_across_chunks_and_reconciles_to_one_durable_block() {
     let masker = crate::masker::SecretMasker::from_raw("Y29uZmlndXJlZC1zZWNyZXQ=");
     let (output, mut chunks) = crate::cli::session_output::test_channel(16, "test");
