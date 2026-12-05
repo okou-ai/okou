@@ -2229,6 +2229,26 @@ const dispatchCanonicalEmailDelivery$ = command(
   },
 );
 
+/** Channel deliveries are attempted once; a failure is only logged. */
+async function logCanonicalDeliveryFailure(
+  target: {
+    readonly name: string;
+    readonly runId: string;
+    readonly callbackId: string;
+  },
+  delivery: Promise<void>,
+  signal: AbortSignal,
+): Promise<void> {
+  const settled = await settle(delivery, signal);
+  if (!settled.ok) {
+    log.error(`Failed to finalize canonical ${target.name} delivery callback`, {
+      runId: target.runId,
+      callbackId: target.callbackId,
+      error: settled.error,
+    });
+  }
+}
+
 const dispatchCanonicalDeliveryCallbacks$ = command(
   async (
     { set },
@@ -2339,10 +2359,11 @@ const dispatchCanonicalDeliveryCallbacks$ = command(
         });
       }
     }
-    if (deliveryReceipts.wechatDeliveryCallbackId) {
-      await set(
-        dispatchWechatChatDelivery$,
-        deliveryReceipts.wechatDeliveryCallbackId,
+    const wechatCallbackId = deliveryReceipts.wechatDeliveryCallbackId;
+    if (wechatCallbackId) {
+      await logCanonicalDeliveryFailure(
+        { name: "WeChat", runId: args.runId, callbackId: wechatCallbackId },
+        set(dispatchWechatChatDelivery$, wechatCallbackId, signal),
         signal,
       );
     }
@@ -2455,7 +2476,7 @@ const finishTerminalChatCallbackAfterProjection$ = command(
     }
 
     // A committed marker must not acknowledge an unfinished automation. Throw
-    // back to the existing callback owner so its failed/pending row can retry.
+    // back to the callback owner, which marks the row failed and logs it.
     await set(
       dispatchConfiguredChatRunFinishedEvent$,
       work.runFinishedEvent,
@@ -2463,11 +2484,8 @@ const finishTerminalChatCallbackAfterProjection$ = command(
     );
     signal.throwIfAborted();
 
-    // Scheduling is the last step, so a replay after an earlier attempt threw
-    // must schedule it. The source callback has no attempt claim: a replay can
-    // also follow an attempt that reached this point but failed its final
-    // acknowledgement, or overlap a concurrent redrive. That residual is
-    // at-least-once for summary, follow-up generation and push.
+    // Scheduling is the last step. The source callback is claimed once and
+    // never retried, so summary, follow-up generation and push run at most once.
     const { deferredSideEffects } = work;
     const backgroundSignal = new AbortController().signal;
     // Use this Run's persisted delivery targets, not thread history or
@@ -2610,8 +2628,8 @@ const processChatInternalCallback$ = command(
       callback: args.callback,
       payload: payload.data,
     };
-    // Keep required terminal work within the persisted source callback's retry
-    // lifetime. Each event, delivery registration and automation commits alone.
+    // Each event, delivery registration and automation commits alone. A failure
+    // marks the source callback failed; it is logged and never retried.
     await set(processTerminalChatCallback$, processingInput, signal);
 
     return { success: true };

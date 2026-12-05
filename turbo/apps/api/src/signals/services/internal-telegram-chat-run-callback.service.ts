@@ -252,28 +252,8 @@ async function waitForTelegramSendDelay(
   signal.throwIfAborted();
 }
 
-function telegramSendRetryDelayMs(attempt: number): number | undefined {
-  switch (attempt) {
-    case 0:
-    case 1: {
-      return 1000;
-    }
-    case 2: {
-      return 2000;
-    }
-    case 3: {
-      return 3000;
-    }
-    case 4: {
-      return 5000;
-    }
-    default: {
-      return undefined;
-    }
-  }
-}
-
-async function sendMessageWithTelegramRateLimitRetry(
+/** One provider request per chunk; a 429 is returned to the caller, not retried. */
+async function sendTelegramReplyMessage(
   args: {
     readonly botToken: string;
     readonly chatId: string;
@@ -284,30 +264,17 @@ async function sendMessageWithTelegramRateLimitRetry(
   },
   signal: AbortSignal,
 ): Promise<SendTelegramMessageResult> {
-  for (let attempt = 0; ; attempt++) {
-    const result = await sendMessage(args.botToken, args.chatId, args.text, {
-      ...(args.replyMarkup ? { replyMarkup: args.replyMarkup } : {}),
-      ...(args.replyToMessageId !== undefined
-        ? { replyToMessageId: args.replyToMessageId }
-        : {}),
-      ...(args.messageThreadId !== undefined
-        ? { messageThreadId: args.messageThreadId }
-        : {}),
-    });
-    signal.throwIfAborted();
-    if (result.kind !== "telegram-error" || result.status !== 429) {
-      return result;
-    }
-    const retryDelayMs = telegramSendRetryDelayMs(attempt);
-    if (retryDelayMs === undefined) {
-      return result;
-    }
-    L.warn("Canonical Telegram sendMessage rate limited; retrying", {
-      attempt: attempt + 1,
-      retryDelayMs,
-    });
-    await waitForTelegramSendDelay(retryDelayMs, signal);
-  }
+  const result = await sendMessage(args.botToken, args.chatId, args.text, {
+    ...(args.replyMarkup ? { replyMarkup: args.replyMarkup } : {}),
+    ...(args.replyToMessageId !== undefined
+      ? { replyToMessageId: args.replyToMessageId }
+      : {}),
+    ...(args.messageThreadId !== undefined
+      ? { messageThreadId: args.messageThreadId }
+      : {}),
+  });
+  signal.throwIfAborted();
+  return result;
 }
 
 async function sendTelegramCompletionMessages(
@@ -331,7 +298,7 @@ async function sendTelegramCompletionMessages(
         signal,
       );
     }
-    const sent = await sendMessageWithTelegramRateLimitRetry(
+    const sent = await sendTelegramReplyMessage(
       {
         botToken: args.botToken,
         chatId: args.target.chatId,

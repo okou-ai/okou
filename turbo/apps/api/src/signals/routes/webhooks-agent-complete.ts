@@ -1,6 +1,5 @@
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { workflowRewardSourceEventId } from "../services/workflow-reward-source-publication";
-import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { command, computed } from "ccstate";
 import { logger } from "../../lib/log";
@@ -15,10 +14,7 @@ import {
   type CompleteSideEffectsInput,
 } from "../services/agent-webhook-complete.service";
 import { createRunPhaseCallback } from "../services/run-phase-callback.service";
-import {
-  createRequiredTerminalChatCallback,
-  type RequiredTerminalChatCallbackResult,
-} from "../services/required-terminal-chat-callback.service";
+import { createTerminalChatCallback } from "../services/terminal-chat-callback.service";
 import { settle, settleIncludingAbort, tapError } from "../utils";
 import {
   getSandboxAuthForRun,
@@ -74,9 +70,7 @@ const completeRequest$ = computed(async (get) => {
   return {
     ...bodyResult,
     authorizedCompletion$: createAuthorizedCompletion(bodyResult.data.runId),
-    requiredChatCallback: createRequiredTerminalChatCallback(
-      bodyResult.data.runId,
-    ),
+    terminalChatCallback: createTerminalChatCallback(bodyResult.data.runId),
   };
 });
 
@@ -134,23 +128,16 @@ const completeAgentRunRoute$ = command(
     signal.throwIfAborted();
 
     if (result.status === 200 && result.sideEffects?.kind === "terminal") {
-      const requiredResult = await settle(
-        set(bodyResult.requiredChatCallback.dispatch$, signal),
+      // Delivery failures are logged, never retried: the completion is still
+      // acknowledged so the runner does not resend it.
+      const chatCallback = await settle(
+        set(bodyResult.terminalChatCallback.dispatch$, signal),
       );
       signal.throwIfAborted();
-      const required: RequiredTerminalChatCallbackResult = requiredResult.ok
-        ? requiredResult.value
-        : {
-            success: false,
-            error:
-              requiredResult.error instanceof Error
-                ? requiredResult.error.message
-                : "Canonical terminal chat callback failed",
-          };
-      if (!requiredResult.ok) {
-        L.error("Required terminal chat callback dispatch threw", {
+      if (!chatCallback.ok) {
+        L.error("Terminal chat callback dispatch threw", {
           runId: result.sideEffects.runId,
-          error: requiredResult.error,
+          error: chatCallback.error,
         });
       }
 
@@ -170,13 +157,6 @@ const completeAgentRunRoute$ = command(
           },
         ),
       );
-
-      if (!required.success) {
-        return createErrorResponse(
-          "INTERNAL_SERVER_ERROR",
-          "Failed to finalize terminal chat callback",
-        );
-      }
     } else if (result.status === 200 && result.sideEffects) {
       waitUntil(
         tapError(
