@@ -334,8 +334,7 @@ if mode in ("cancel-hold-timeout", "cancel-hold-user"):
     assert cancel_msg["method"] == "session/cancel"
     assert cancel_msg["params"] == {"sessionId": session}
     release_sock_path = directory / "r.sock"
-    if release_sock_path.exists():
-        release_sock_path.unlink()
+    release_sock_path.unlink(missing_ok=True)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         listener.bind(str(release_sock_path))
         listener.listen(1)

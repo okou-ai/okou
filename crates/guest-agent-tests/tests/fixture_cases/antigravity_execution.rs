@@ -796,6 +796,14 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
 // FinishTurnAfter) while staying within guest-agent's widened CANCEL_GRACE.
 const PAST_FIVE_SECOND_HOLD: Duration = Duration::from_millis(5_500);
 
+fn read_agent_log_events(runtime: &GuestRuntime) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
+    fs::read_to_string(runtime.paths.agent_log_file())?
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()
+        .map_err(Into::into)
+}
+
 fn assert_cancel_drain_flushed_events(events: &[Value]) {
     assert!(
         events.iter().any(|event| {
@@ -901,10 +909,7 @@ async fn antigravity_acp_execution_timeout_cancels_cleanly_across_five_second_ho
         dir.join("checkpointed-session").exists(),
         "session/cancel settling after >5s hold must shut down cleanly via session/close and EOF"
     );
-    let events: Vec<Value> = fs::read_to_string(runtime.paths.agent_log_file())?
-        .lines()
-        .map(serde_json::from_str)
-        .collect::<Result<_, _>>()?;
+    let events = read_agent_log_events(&runtime)?;
     assert_cancel_drain_flushed_events(&events);
     assert_peer_exited_and_cleaned_agents(&dir)?;
     Ok(())
@@ -920,8 +925,7 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
     let masker = SecretMasker::from_raw("");
 
     let mode = "cancel-hold-user";
-    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let runtime = runtime(root.path(), &server.base_url, mode, None)?;
+    let runtime = runtime(root.path(), "", mode, None)?;
     let dir = root.path().join(mode);
     let cancel_received = dir.join("cancel-received");
     let release_socket = dir.join("r.sock");
@@ -935,12 +939,12 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
     .release_after_advance(&release_socket)];
     let token = CancellationToken::new();
     let execute = common::execute_with_virtual_time_checkpoints(
-        capture_debug_event_payloads(common::execute_cli_with_cancellation_for_runtime(
+        common::execute_cli_with_cancellation_for_runtime(
             &runtime,
             &masker,
             common::spawn_dummy_heartbeat(),
             token.clone(),
-        )),
+        ),
         &checkpoints,
     );
     let cancel = async {
@@ -953,8 +957,7 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
     })
     .await?;
     cancelled?;
-    let (result, debug_payloads) = executed?;
-    let result = result?;
+    let result = executed??;
 
     assert_eq!(result.exit_code, 1);
     assert_eq!(
@@ -962,13 +965,17 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
         CliTerminationReason::UserCancellation
     );
     assert!(
+        result
+            .control_error
+            .unwrap()
+            .to_string()
+            .contains("Run cancelled by user")
+    );
+    assert!(
         dir.join("checkpointed-session").exists(),
         "user cancellation settling after >5s hold must shut down cleanly via session/close and EOF"
     );
-    let events: Vec<Value> = debug_payloads
-        .into_iter()
-        .map(|payload| serde_json::from_slice(&payload))
-        .collect::<Result<_, _>>()?;
+    let events = read_agent_log_events(&runtime)?;
     assert_cancel_drain_flushed_events(&events);
     assert_peer_exited_and_cleaned_agents(&dir)?;
     Ok(())
@@ -1020,6 +1027,13 @@ async fn antigravity_acp_cancel_timeout_past_grace_terminates_child()
     assert_eq!(
         result.cli_termination.unwrap().reason,
         CliTerminationReason::ExecutionTimeout
+    );
+    assert!(
+        result
+            .control_error
+            .unwrap()
+            .to_string()
+            .contains("Agent execution timed out after 10 seconds")
     );
     assert!(
         !dir.join("checkpointed-session").exists(),
