@@ -494,6 +494,24 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
             expected_reason: None,
             expected_message: "Antigravity reported an execution error",
         },
+        PromptErrorCase {
+            chunks: &[
+                "\n⚠ agent executor error: pre-invocation hook: A pre-invocation hook stopped the run:\n",
+                "blocked by private-provider-detail\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "\n⚠ building toolbox: ",
+                "missing private-provider-detail\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
     ];
     let masker = crate::masker::SecretMasker::from_raw("");
     for case in &cases {
@@ -564,6 +582,8 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
         ],
         &["For example:\n⚠ A pre-invocation hook stopped the run:   \n"],
         &["For example:\n⚠ agent executor error:   \n"],
+        &["For example:\n⚠ failed to construct executor:   \n"],
+        &["For example:\n⚠ Error 500, Message:   \n"],
     ];
     let masker = crate::masker::SecretMasker::from_raw("");
     for chunks in cases {

@@ -27,7 +27,9 @@ const OUTPUT_RETRIES_EXHAUSTED_PREFIX: &str = "Output retries exhausted after ";
 const MAX_FAILED_TO_ACTION_BYTES: usize = 64;
 const PROMPT_ERROR_PREFIXES: &[&str] = &[
     EXECUTOR_ERROR_PREFIX,
+    "building toolbox: ",
     "generating and executing: ",
+    "pre-invocation hook: ",
     "A response attempt was discarded ",
     "A response attempt was blocked ",
 ];
@@ -603,9 +605,11 @@ fn is_valid_executor_error_body(body: &str) -> bool {
         Some((first, second)) => {
             !first.trim().is_empty()
                 && !second.contains('\n')
-                && second
+                && (second
                     .strip_prefix(OUTPUT_RETRIES_EXHAUSTED_PREFIX)
                     .is_some_and(|rest| !rest.trim().is_empty())
+                    || (first.ends_with(PRE_INVOCATION_HOOK_STOP_PREFIX)
+                        && !second.trim().is_empty()))
         }
     }
 }
@@ -617,7 +621,8 @@ fn is_valid_executor_error_body_prefix(body: &str) -> bool {
             !first.trim().is_empty()
                 && !second.contains('\n')
                 && (OUTPUT_RETRIES_EXHAUSTED_PREFIX.starts_with(second)
-                    || second.starts_with(OUTPUT_RETRIES_EXHAUSTED_PREFIX))
+                    || second.starts_with(OUTPUT_RETRIES_EXHAUSTED_PREFIX)
+                    || first.ends_with(PRE_INVOCATION_HOOK_STOP_PREFIX))
         }
     }
 }
@@ -668,7 +673,7 @@ fn is_failed_to_prompt_error(detail: &str) -> bool {
     let Some((action, rest)) = after_failed.split_once(": ") else {
         return false;
     };
-    !rest.is_empty() && is_valid_failed_to_action(action)
+    !rest.trim().is_empty() && is_valid_failed_to_action(action)
 }
 
 fn is_failed_to_prompt_error_prefix(after_start: &str) -> bool {
@@ -701,7 +706,9 @@ fn is_http_error_detail(detail: &str) -> bool {
     else {
         return false;
     };
-    status.len() == 3 && status.bytes().all(|byte| byte.is_ascii_digit()) && !message.is_empty()
+    status.len() == 3
+        && status.bytes().all(|byte| byte.is_ascii_digit())
+        && !message.trim().is_empty()
 }
 
 fn is_http_error_detail_prefix(after_start: &str) -> bool {
