@@ -6,12 +6,13 @@ import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.EmailSubscription
 import ai.okou.android.api.generated.EmailSubscriptionDeliveryStatus
+import ai.okou.android.api.generated.EmailSubscriptionUpdate
 import ai.okou.android.auth.WorkspaceSession
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -22,7 +23,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +49,7 @@ class EmailSubscriptionSettingTest {
     private val api = ChatListApiFixture()
     private val read = CompletableDeferred<Unit>()
     private val write = CompletableDeferred<Unit>()
+    private val notices = mutableListOf<SettingsNotice>()
 
     @After
     fun closeOwner() {
@@ -75,32 +76,88 @@ class EmailSubscriptionSettingTest {
     }
 
     @Test
-    fun wrappedWriteFeedbackKeepsTheSwitchInPlaceAndRollsBackOnRejection() {
+    fun optimisticToggleStaysEnabledSilentlyAndShowsPanelSnackbarOnFailure() {
         read.complete(Unit)
         openSheet()
         val row = switch().assertIsOff().assertIsEnabled()
         val before = row.getUnclippedBoundsInRoot()
-        val saving = compose.onNodeWithText(text(R.string.settings_email_saving))
         val failed = compose.onNodeWithText(text(R.string.settings_email_save_failed))
-        saving.assertDoesNotExist()
         failed.assertDoesNotExist()
 
-        row.performClick().assertIsOn().assertIsNotEnabled()
-        saving.assertIsDisplayed()
-        val layout = mutableListOf<TextLayoutResult>()
-        saving.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
-        assertTrue(layout.single().lineCount > 1)
-        assertEquals(before, row.getUnclippedBoundsInRoot())
+        row.performClick().assertIsOn().assertIsEnabled()
+        compose.onNodeWithText("Updating email subscription…").assertDoesNotExist()
+        compose.onNodeWithText("E-Mail-Abonnement wird aktualisiert…").assertDoesNotExist()
         failed.assertDoesNotExist()
+        assertEquals(before, row.getUnclippedBoundsInRoot())
 
         compose.runOnIdle { write.complete(Unit) }
         row.assertIsOff().assertIsEnabled()
         failed.assertIsDisplayed()
         assertEquals(before, row.getUnclippedBoundsInRoot())
-        saving.assertDoesNotExist()
+        assertTrue(notices.isEmpty())
+
+        compose.mainClock.advanceTimeBy(5_400)
+        failed.assertDoesNotExist()
+        row.assertIsOff().assertIsEnabled()
     }
 
-    private fun openSheet() {
+    @Test
+    fun consecutiveTogglesWhileSavingRemainResponsiveAndConfirmLatestChoice() {
+        read.complete(Unit)
+        val writes = mutableListOf<Boolean>()
+        val firstWrite = CompletableDeferred<Unit>()
+        val secondWrite = CompletableDeferred<Unit>()
+        openSheet { subscribed ->
+            writes += subscribed
+            if (writes.size == 1) firstWrite.await() else secondWrite.await()
+            EmailSubscriptionUpdate(subscribed)
+        }
+        val row = switch().assertIsOff().assertIsEnabled()
+
+        row.performClick().assertIsOn().assertIsEnabled()
+        assertEquals(listOf(true), writes)
+
+        row.performClick().assertIsOff().assertIsEnabled()
+        assertEquals(listOf(true), writes)
+
+        compose.runOnIdle { firstWrite.complete(Unit) }
+        row.assertIsOff().assertIsEnabled()
+        assertEquals(listOf(true, false), writes)
+
+        compose.runOnIdle { secondWrite.complete(Unit) }
+        row.assertIsOff().assertIsEnabled()
+        compose.onNodeWithText(text(R.string.settings_email_save_failed)).assertDoesNotExist()
+        assertTrue(notices.isEmpty())
+    }
+
+    @Test
+    fun closingPanelBeforeFailureReportsSettingsNoticeWithoutReplayingOnReopen() {
+        read.complete(Unit)
+        openSheet()
+        val row = switch().assertIsOff().assertIsEnabled()
+        val failed = compose.onNodeWithText(text(R.string.settings_email_save_failed))
+
+        row.performClick().assertIsOn().assertIsEnabled()
+        compose
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        row.assertDoesNotExist()
+
+        compose.runOnIdle { write.complete(Unit) }
+        assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
+
+        compose.onNodeWithText(text(R.string.settings_email_updates)).performClick()
+        switch().assertIsOff().assertIsEnabled()
+        failed.assertDoesNotExist()
+    }
+
+    private fun openSheet(
+        update: suspend (Boolean) -> EmailSubscriptionUpdate = { subscribed ->
+            check(subscribed)
+            write.await()
+            throw ApiFailure.Http(400, null, null, null)
+        },
+    ) {
         RuntimeEnvironment.setFontScale(2f)
         compose.activityRule.scenario.recreate()
         val service =
@@ -114,11 +171,9 @@ class EmailSubscriptionSettingTest {
                     )
                 }
 
-                override suspend fun updateEmailSubscription(subscribed: Boolean): Nothing {
-                    check(subscribed)
-                    write.await()
-                    throw ApiFailure.Http(400, null, null, null)
-                }
+                override suspend fun updateEmailSubscription(
+                    subscribed: Boolean,
+                ): EmailSubscriptionUpdate = update(subscribed)
             }
         val model =
             EmailSubscriptionSettings(
@@ -129,7 +184,7 @@ class EmailSubscriptionSettingTest {
                 authorized = { true },
                 onSessionFailure = {},
                 nowMillis = System::currentTimeMillis,
-                notice = {},
+                notice = notices::add,
             )
         compose.setContent { OkouTheme(dark = false) { EmailSubscriptionSetting(model) {} } }
         compose.onNodeWithText(text(R.string.settings_email_updates)).performClick()

@@ -19,7 +19,6 @@
     <string name="settings_email_check_address">Revisar el correo de la cuenta</string>
     <string name="settings_email_refresh_failed">No se pudo sincronizar. Se muestra la última suscripción guardada.</string>
     <string name="settings_email_refreshing">Sincronizando la suscripción por correo</string>
-    <string name="settings_email_saving">Actualizando la suscripción por correo…</string>
     <string name="settings_email_save_failed">No se pudo actualizar la suscripción por correo.</string>
     <string name="settings_models">Modelos</string>
     <string name="settings_tools">Herramientas</string>

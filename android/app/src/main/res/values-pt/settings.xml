@@ -19,7 +19,6 @@
     <string name="settings_email_check_address">Verificar o e-mail da conta</string>
     <string name="settings_email_refresh_failed">Não foi possível sincronizar. Exibindo a última assinatura salva.</string>
     <string name="settings_email_refreshing">Sincronizando a assinatura por e-mail</string>
-    <string name="settings_email_saving">Atualizando a assinatura por e-mail…</string>
     <string name="settings_email_save_failed">Não foi possível atualizar a assinatura por e-mail.</string>
     <string name="settings_models">Modelos</string>
     <string name="settings_tools">Ferramentas</string>

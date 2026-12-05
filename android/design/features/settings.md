@@ -262,13 +262,18 @@ loading and failure and the line below the panel title for refresh.
 Reserve the layout based on explanation and toggle. Unknown state
 waits for confirmation.
 
-Use a shared switch with stable thumb position reflecting the
-projected value, and the default disabled colors while writing.
-Use a reserved status line for `Updating email subscription…` then
-`Could not update email subscription.` in `Error` when the write fails or remains unclear.
-Restore the original confirmed value. If the panel closed, report one
-Settings Snackbar. Without a deliverable address, use `Email unavailable`
-and direct the user to verify the account email.
+Use the shared optimistic switch and write rules from
+[Synchronization and feedback](#synchronization-and-feedback). Toggle
+changes apply optimistically while keeping normal enabled colors and
+allowing consecutive toggles. Coalesce consecutive changes to the
+latest remaining target value, settling only the submitted write while
+preserving newer edits, and save silently in the background with
+bounded retry for safe failures. On refusal, exhaustion or unknown
+result restore the latest confirmed value and show one
+`Could not update email subscription.` Snackbar in the open panel, or
+one Settings Snackbar if the panel closed. Without a deliverable
+address, use `Email unavailable` and direct the user to verify the
+account email.
 
 ## Acceptance scenarios
 
@@ -293,7 +298,10 @@ and direct the user to verify the account email.
   resolves to GPT Image 2 once the server confirms it as unset.
 - Check valid zero, missing data, and one or two quota windows,
   unauthorized workspace balance, and a timezone with a fractional
-  offset. Verify mail and tool failures in their original slots.
+  offset. Verify tool failures in their original slots, undeliverable
+  email status with its account-verification entry, and email
+  subscription write failure rollback with a panel Snackbar while open
+  or a Settings Snackbar after close.
 - Open Model accounts before any data arrives, with the pilot off and cached
   Google AI accounts, and with the pilot on and no linked Google AI account.
   Verify the Google AI group appears only with both pilot access and linked

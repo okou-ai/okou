@@ -19,7 +19,6 @@
     <string name="settings_email_check_address">계정 이메일 확인</string>
     <string name="settings_email_refresh_failed">동기화하지 못했습니다. 마지막으로 저장된 구독 상태를 표시합니다.</string>
     <string name="settings_email_refreshing">이메일 구독 동기화 중</string>
-    <string name="settings_email_saving">이메일 구독을 업데이트하는 중…</string>
     <string name="settings_email_save_failed">이메일 구독을 업데이트하지 못했습니다.</string>
     <string name="settings_models">모델</string>
     <string name="settings_tools">도구</string>

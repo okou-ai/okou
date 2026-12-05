@@ -19,7 +19,6 @@
     <string name="settings_email_check_address">Check your account email</string>
     <string name="settings_email_refresh_failed">Could not sync. Showing the last saved subscription.</string>
     <string name="settings_email_refreshing">Updating email subscription</string>
-    <string name="settings_email_saving">Updating email subscription…</string>
     <string name="settings_email_save_failed">Could not update email subscription.</string>
     <string name="settings_models">Models</string>
     <string name="settings_tools">Tools</string>

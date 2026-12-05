@@ -19,7 +19,6 @@
     <string name="settings_email_check_address">E-Mail-Adresse des Kontos prüfen</string>
     <string name="settings_email_refresh_failed">Synchronisierung fehlgeschlagen. Das zuletzt gespeicherte Abonnement wird angezeigt.</string>
     <string name="settings_email_refreshing">E-Mail-Abonnement wird synchronisiert</string>
-    <string name="settings_email_saving">E-Mail-Abonnement wird aktualisiert…</string>
     <string name="settings_email_save_failed">Das E-Mail-Abonnement konnte nicht aktualisiert werden.</string>
     <string name="settings_models">Modelle</string>
     <string name="settings_tools">Tools</string>

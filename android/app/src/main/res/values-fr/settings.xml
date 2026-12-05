@@ -19,7 +19,6 @@
     <string name="settings_email_check_address">Vérifier l’adresse e-mail du compte</string>
     <string name="settings_email_refresh_failed">Synchronisation impossible. Le dernier abonnement enregistré est affiché.</string>
     <string name="settings_email_refreshing">Synchronisation de l’abonnement par e-mail</string>
-    <string name="settings_email_saving">Mise à jour de l’abonnement par e-mail…</string>
     <string name="settings_email_save_failed">Impossible de mettre à jour l’abonnement par e-mail.</string>
     <string name="settings_models">Modèles</string>
     <string name="settings_tools">Outils</string>
