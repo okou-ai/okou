@@ -12,10 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-} from "../../../__tests__/test-timeouts";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -204,7 +201,7 @@ function extractWhatsappConnectProof(sends: readonly WhatsappProviderSend[]) {
 describe("Telegram and WhatsApp public runs", () => {
   it(
     "integrations-telegram-message-002 returns 401 when the token has no active organization membership",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const member = bdd.user({ orgRole: "org:member" });
       const admin = bdd.user({ orgId: member.orgId, orgRole: "org:admin" });

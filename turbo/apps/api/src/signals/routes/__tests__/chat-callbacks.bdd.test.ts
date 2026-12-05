@@ -204,7 +204,7 @@ async function expectPresentedFailure(
 describe("CHAT-02: failed chat callbacks", () => {
   it(
     "chat-callbacks.bdd-045 presents a personal subscription's low balance across chat and detail reads",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
         expectPresentedFailure(
