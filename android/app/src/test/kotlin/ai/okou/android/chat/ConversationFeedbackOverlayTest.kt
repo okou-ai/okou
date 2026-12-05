@@ -20,6 +20,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -32,6 +33,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -51,9 +54,11 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ConversationFeedbackOverlayTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
@@ -118,7 +123,12 @@ class ConversationFeedbackOverlayTest {
             }
         }
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_feedback"), 5_000)
-        compose.onNodeWithText(message).assertIsDisplayed()
+        val snackbarMessage = compose.onNodeWithText(message).assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        snackbarMessage.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
+        assertTrue("Expected wrapped Snackbar message", layouts.single().lineCount > 1)
         assertEquals(replyBefore, reply.getUnclippedBoundsInRoot())
         assertEquals(finishBefore, finishMark.getUnclippedBoundsInRoot())
         compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
@@ -165,6 +175,7 @@ class ConversationFeedbackOverlayTest {
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
         assertEquals(24f, (fadeBefore.bottom - fadeBefore.top).value, 1f)
+        assertEquals(viewportBottom.value, fadeBefore.bottom.value, 1f)
         val jumpWithoutSnackbar =
             compose
                 .onNodeWithTag("conversation_jump")
@@ -199,6 +210,7 @@ class ConversationFeedbackOverlayTest {
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
         assertEquals(24f, (fadeWithSnackbar.bottom - fadeWithSnackbar.top).value, 1f)
+        assertEquals(viewportBottom.value, fadeWithSnackbar.bottom.value, 1f)
 
         compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
         compose.waitUntilDoesNotExist(hasTestTag("conversation_feedback"), 5_000)
