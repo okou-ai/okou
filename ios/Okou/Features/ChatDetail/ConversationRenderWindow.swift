@@ -3,7 +3,10 @@ import Foundation
 
 /// A progressively expanded suffix of presentation groups, independent of event replay.
 struct ConversationRenderWindow {
-  private static let groupCount = 10
+  /// Groups shown when a conversation opens and added by each earlier page. A phone screen
+  /// rarely shows more than four, and every row is measured before it appears, so a smaller
+  /// window opens faster than the PWA's ten.
+  private static let groupCount = 4
   // The last input applied to native coordinates, not a second reactive projection.
   private var appliedItems: [ConversationItem] = []
   private var ids: [String] { appliedItems.map(\.id) }
