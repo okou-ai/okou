@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.256.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.8...runner-rs-v0.256.9) (2026-12-05)
+
+
+### Refactoring
+
+* **python:** keep retained usage counts together by log path ([#54407](https://github.com/okou-ai/okou/issues/54407)) ([f187ded](https://github.com/okou-ai/okou/commit/f187ded1f04135154ea01b19a6887ec6b1c2954e))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.256.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.7...runner-rs-v0.256.8) (2026-12-05)
 
 ### Release Dependencies
