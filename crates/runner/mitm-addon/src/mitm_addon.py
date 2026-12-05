@@ -1388,8 +1388,7 @@ async def _try_firewall_request_stream_from_headers(
         # Complete the local error through native framing before upload EOF.
         # The compatibility owner bypasses body buffering and retires the upload.
         managed_openrouter.release_from_flow(flow)
-        aws_sigv4_flow.release_inspection(flow)
-        request_classification.pop_cached_classification(flow)
+        _release_request_probe_state(flow)
         _mark_local_requestheaders_response(flow)
         return
     if result is not FirewallHeaderPhaseAuthResult.APPLIED:
@@ -1656,13 +1655,18 @@ def _unhandled_request_classification(classification: NoReturn) -> NoReturn:
     raise AssertionError(f"Unhandled request classification: {classification!r}")
 
 
+def _release_request_probe_state(flow: http.HTTPFlow) -> None:
+    """Discard the reusable SigV4 inspection and cached request classification."""
+    aws_sigv4_flow.release_inspection(flow)
+    request_classification.pop_cached_classification(flow)
+
+
 def _release_early_request_preparation(flow: http.HTTPFlow) -> None:
     """Release preparation state when the request hook skips normal dispatch."""
     auth_base_forwarder.release_forward_request_admission_from_flow(flow)
     aws_sigv4_body_admission.release_from_flow(flow)
     public_destination_body_admission.release_from_flow(flow)
-    aws_sigv4_flow.release_inspection(flow)
-    request_classification.pop_cached_classification(flow)
+    _release_request_probe_state(flow)
 
 
 async def request(flow: http.HTTPFlow) -> None:
@@ -1877,8 +1881,7 @@ async def request(flow: http.HTTPFlow) -> None:
         terminal_usage.release_tracked_flow(flow)
         raise
     finally:
-        aws_sigv4_flow.release_inspection(flow)
-        request_classification.pop_cached_classification(flow)
+        _release_request_probe_state(flow)
 
 
 # ============================================================================
