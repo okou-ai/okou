@@ -158,7 +158,12 @@ fi
 # Enforced by the `ca_constants_in_sync_across_scripts` test in cmd/build.rs.
 CA_CERT_FILE="mitmproxy-ca-cert.pem"
 CA_ROOTFS_DEST="usr/local/share/ca-certificates/vm0-proxy-ca.crt"
+# [sync:tool-shim-constants] Keep in sync with: crates/runner/scripts/verify-rootfs.sh
+# and crates/guest-contracts/src/guest_binary.rs. Enforced by
+# `rootfs_scripts_install_explicit_runtime_tool_hooks` in cmd/build/scripts/tests/mod.rs.
 TOOL_EXEC_DEST="/usr/local/bin/guest-tool-exec"
+TOOL_EXEC_SHIM_DIR="/usr/local/lib/okou-tool-shim"
+TOOL_EXEC_BASH_SHIM_DEST="/usr/local/lib/okou-tool-shim/bash"
 CLAUDE_TOOL_HOOK_DEST="/etc/claude-code/managed-settings.d/90-tool-containment.json"
 CODEX_TOOL_HOOK_DEST="/etc/codex/requirements.toml"
 # [sync:okou-cli-constants] Keep in sync with: crates/runner/scripts/verify-rootfs.sh
@@ -272,6 +277,29 @@ install_inline_file() {
   install_chroot_file "$tmp_path" "$dest" "$mode"
 }
 
+install_chroot_tool_shim() {
+  local shim_dir="$1"
+  local shim_path="$2"
+  local target="$3"
+  if [[ "${shim_path%/*}" != "$shim_dir" ]]; then
+    echo "error: tool shim path ${shim_path} must live directly under ${shim_dir}" >&2
+    exit 1
+  fi
+  local leaf="${shim_path##*/}"
+  if [[ -z "$leaf" || "$leaf" == "." || "$leaf" == ".." ]]; then
+    echo "error: unsafe tool shim basename in: ${shim_path}" >&2
+    exit 1
+  fi
+  local safe_dir
+  safe_dir="$(resolve_chroot_dest "$shim_dir")"
+  # Replace any pre-existing directory or symlink at shim_dir so the shim
+  # directory is always a fresh root-owned 0755 directory containing only the
+  # immutable symlink to guest-tool-exec.
+  sudo chroot "$MOUNT_DIR" rm -rf -- "$safe_dir"
+  sudo chroot "$MOUNT_DIR" install -d -o 0 -g 0 -m 755 -- "$safe_dir"
+  sudo chroot "$MOUNT_DIR" ln -s -- "$target" "${safe_dir}/${leaf}"
+}
+
 # Install one versioned Okou CLI bundle from its npm pack tarball.
 #
 # The Runner releases its embedded tarball into a private staging directory,
@@ -361,6 +389,8 @@ if ! sudo chroot "$MOUNT_DIR" test -x "$(resolve_chroot_dest "$TOOL_EXEC_DEST")"
   echo "error: tool executor guest destination is required: ${TOOL_EXEC_DEST}" >&2
   exit 1
 fi
+
+install_chroot_tool_shim "$TOOL_EXEC_SHIM_DIR" "$TOOL_EXEC_BASH_SHIM_DEST" "$TOOL_EXEC_DEST"
 
 printf '%s\n' \
   '{' \

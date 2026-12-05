@@ -72,6 +72,19 @@ pub fn is_task_runtime_path(path: &str) -> bool {
         && path.ends_with("/runtime")
 }
 
+/// Recognize exact canonical nested task tool leaves, not task domains or runtime leaves.
+pub fn is_task_tool_path(path: &str) -> bool {
+    let Some((workload, _)) = path.split_once("/tools/task-") else {
+        return false;
+    };
+    let components: Vec<_> = workload.split('/').collect();
+    matches!(components.as_slice(), ["", "vm0-exec", operation, "workload"] if operation.starts_with("exec-") && operation.len() > 5)
+        && owned_task_path(path, workload)
+        && path
+            .rsplit_once("/tools/")
+            .is_some_and(|(_, leaf)| leaf.starts_with("tool-"))
+}
+
 /// Recognize an exact task node/runtime/tools/tool path owned by this workload.
 /// Reject aliases, traversal and malformed identities at every nesting level.
 pub fn owned_task_path(path: &str, workload: &str) -> bool {

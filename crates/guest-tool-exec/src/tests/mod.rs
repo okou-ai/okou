@@ -33,7 +33,296 @@ fn recognizes_only_canonical_runtime_leaf() {
     assert!(!is_canonical_runtime_path(Path::new(
         "/vm0-exec/not-an-operation/workload/runtime"
     )));
+    assert!(!is_canonical_runtime_path(Path::new(
+        "/vm0-exec/exec-/workload/runtime"
+    )));
+    assert!(!is_canonical_runtime_path(Path::new(
+        "/vm0-exec/exec-12-34/workload/runtime/"
+    )));
     assert!(!is_canonical_runtime_path(Path::new("/workload/runtime")));
+}
+
+#[test]
+fn recognizes_only_canonical_tool_leaf_and_classifies_cgroup_roles() {
+    let task = "/vm0-exec/exec-12-34/workload/tools/task-00000000-0000-0000-0000-000000000001";
+    let nested_task = format!("{task}/tools/task-00000000-0000-0000-0000-000000000002");
+
+    for runtime_path in [
+        "/vm0-exec/exec-12-34/workload/runtime".to_string(),
+        format!("{task}/runtime"),
+        format!("{nested_task}/runtime"),
+    ] {
+        assert_eq!(
+            classify_cgroup_path(Path::new(&runtime_path)),
+            CgroupRole::Runtime,
+            "{runtime_path}"
+        );
+    }
+
+    for tool_path in [
+        "/vm0-exec/exec-12-34/workload/tools/tool-1".to_string(),
+        "/vm0-exec/exec-12-34/workload/tools/tool-18446744073709551615".to_string(),
+        format!("{task}/tools/tool-1"),
+        format!("{nested_task}/tools/tool-42"),
+    ] {
+        assert_eq!(
+            classify_cgroup_path(Path::new(&tool_path)),
+            CgroupRole::Tool,
+            "{tool_path}"
+        );
+    }
+
+    for other_path in [
+        "/".to_string(),
+        "/vm0-exec/exec-12-34/control".to_string(),
+        "/vm0-exec/exec-12-34/workload".to_string(),
+        "/vm0-exec/exec-12-34/workload/tools".to_string(),
+        "/vm0-exec/exec-12-34/workload/tools/tool-".to_string(),
+        "/vm0-exec/exec-12-34/workload/tools/tool-abc".to_string(),
+        "/vm0-exec/exec-12-34/workload/tools/tool-1-2".to_string(),
+        "/vm0-exec/exec-12-34/workload/tools/tool-123456789012345678901".to_string(),
+        "/vm0-exec/exec-12-34/workload/tools/tool-1/".to_string(),
+        "/vm0-exec/exec-12-34/workload/tools/tool-1/.".to_string(),
+        "/vm0-exec/exec-12-34/workload/./tools/tool-1".to_string(),
+        "//vm0-exec/exec-12-34/workload/tools/tool-1".to_string(),
+        "/vm0-exec/exec-12-34/workload/./runtime".to_string(),
+        "//vm0-exec/exec-12-34/workload/runtime".to_string(),
+        "/vm0-exec/exec-12-34/workload/tools/tool-1/nested".to_string(),
+        "/vm0-exec/exec-12-34/workload/tools/tool-1/../runtime".to_string(),
+        "/vm0-exec/exec-/workload/tools/tool-1".to_string(),
+        "/other/exec-12-34/workload/tools/tool-1".to_string(),
+        task.to_string(),
+        format!("{task}/tools"),
+        format!("{task}/tools/tool-1/nested"),
+    ] {
+        assert_eq!(
+            classify_cgroup_path(Path::new(&other_path)),
+            CgroupRole::Other,
+            "{other_path}"
+        );
+    }
+}
+
+#[test]
+fn detects_bash_shim_mode_from_arg0_basename() {
+    for shim_arg0 in [
+        "bash",
+        "/usr/local/lib/okou-tool-shim/bash",
+        "/tmp/custom/bash",
+    ] {
+        assert!(
+            is_bash_shim_mode(Some(OsStr::new(shim_arg0))),
+            "{shim_arg0}"
+        );
+    }
+    for explicit_arg0 in [
+        "guest-tool-exec",
+        "/usr/local/bin/guest-tool-exec",
+        "-bash",
+        "bash-custom",
+        "",
+    ] {
+        assert!(
+            !is_bash_shim_mode(Some(OsStr::new(explicit_arg0))),
+            "{explicit_arg0}"
+        );
+    }
+    assert!(!is_bash_shim_mode(None));
+    assert_eq!(
+        bash_shim_exec_arg0(Some(OsStr::new("bash"))),
+        OsStr::new("bash")
+    );
+    assert_eq!(
+        bash_shim_exec_arg0(Some(OsStr::new("/usr/local/lib/okou-tool-shim/bash"))),
+        OsStr::new(BASH_PATH)
+    );
+}
+
+#[test]
+fn strips_only_target_shim_directory_from_path() {
+    let shim = Path::new(TOOL_EXEC_SHIM_DIR);
+    let cases = [
+        (
+            format!("{TOOL_EXEC_SHIM_DIR}:/usr/bin:/bin"),
+            "/usr/bin:/bin",
+        ),
+        (
+            format!(
+                "/home/user/.gemini/antigravity-cli/bin:{TOOL_EXEC_SHIM_DIR}:/usr/local/bin:/usr/bin"
+            ),
+            "/home/user/.gemini/antigravity-cli/bin:/usr/local/bin:/usr/bin",
+        ),
+        (
+            format!("{TOOL_EXEC_SHIM_DIR}/:/usr/bin:{TOOL_EXEC_SHIM_DIR}"),
+            "/usr/bin",
+        ),
+        (TOOL_EXEC_SHIM_DIR.to_string(), ""),
+        (format!(":{TOOL_EXEC_SHIM_DIR}:/usr/bin"), ":/usr/bin"),
+        (
+            "/usr/local/bin:/usr/bin".to_string(),
+            "/usr/local/bin:/usr/bin",
+        ),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(
+            strip_path_entry(OsStr::new(&input), shim).unwrap(),
+            OsStr::new(expected),
+            "{input}"
+        );
+    }
+
+    let mut non_utf8 = TOOL_EXEC_SHIM_DIR.as_bytes().to_vec();
+    non_utf8.extend_from_slice(b":/tmp/\xff/bin");
+    let stripped = strip_path_entry(&OsString::from_vec(non_utf8), shim).unwrap();
+    assert_eq!(stripped, OsString::from_vec(b"/tmp/\xff/bin".to_vec()));
+}
+
+#[test]
+fn bash_shim_command_forwards_arguments_verbatim_and_strips_shim_path() {
+    let path_value =
+        format!("/home/user/.gemini/antigravity-cli/bin:{TOOL_EXEC_SHIM_DIR}:/usr/bin:/bin");
+    // Without an explicit command_name after `-c`, bash sets `$0` from `argv[0]`.
+    let output = prepare_bash_shim_command(
+        Some(OsStr::new("bash")),
+        vec![
+            OsString::from("-c"),
+            OsString::from("printf '%s|%s' \"$0\" \"$PATH\""),
+        ],
+        Some(OsStr::new(&path_value)),
+    )
+    .unwrap()
+    .output()
+    .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "bash|/home/user/.gemini/antigravity-cli/bin:/usr/bin:/bin"
+    );
+
+    // Positional arguments after `-c` are also forwarded verbatim.
+    let positional = prepare_bash_shim_command(
+        Some(OsStr::new("bash")),
+        vec![
+            OsString::from("-c"),
+            OsString::from("printf '%s|%s' \"$0\" \"$1\""),
+            OsString::from("cmd-name"),
+            OsString::from("payload"),
+        ],
+        Some(OsStr::new(&path_value)),
+    )
+    .unwrap()
+    .output()
+    .unwrap();
+    assert!(positional.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&positional.stdout),
+        "cmd-name|payload"
+    );
+
+    let full_path_output = prepare_bash_shim_command(
+        Some(OsStr::new("/usr/local/lib/okou-tool-shim/bash")),
+        vec![OsString::from("-c"), OsString::from("printf '%s' \"$0\"")],
+        Some(OsStr::new(&path_value)),
+    )
+    .unwrap()
+    .output()
+    .unwrap();
+    assert!(full_path_output.status.success());
+    assert_eq!(String::from_utf8_lossy(&full_path_output.stdout), BASH_PATH);
+
+    // `bash hook` must execute a script named `hook`, not enter PreToolUse hook mode.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("hook"), "printf 'script-hook-ran'\n").unwrap();
+    let hook_script_output = prepare_bash_shim_command(
+        Some(OsStr::new("bash")),
+        vec![OsString::from("hook")],
+        Some(OsStr::new(&path_value)),
+    )
+    .unwrap()
+    .current_dir(dir.path())
+    .output()
+    .unwrap();
+    assert!(hook_script_output.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&hook_script_output.stdout),
+        "script-hook-ran"
+    );
+
+    // `--shell` and `--command-envelope=` are forwarded to /bin/bash unchanged.
+    for flag in ["--shell", "--command-envelope=invalid"] {
+        let output = prepare_bash_shim_command(
+            Some(OsStr::new("bash")),
+            vec![OsString::from(flag)],
+            Some(OsStr::new(&path_value)),
+        )
+        .unwrap()
+        .output()
+        .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{flag}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("invalid option"),
+            "{flag}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn close_extra_fds_before_exec_closes_inherited_descriptors_while_keeping_stdio() {
+    use std::os::fd::AsRawFd;
+
+    const FD_TEST_MODE_ENV: &str = "VM0_TEST_CLOSE_EXTRA_FDS_MODE";
+    const FD_TEST_OUT_ENV: &str = "VM0_TEST_CLOSE_EXTRA_FDS_OUT";
+    if let Some(mode) = env::var_os(FD_TEST_MODE_ENV) {
+        let out_path = env::var_os(FD_TEST_OUT_ENV).expect("fd test output path");
+        let leaked = tempfile::tempfile().unwrap();
+        let leaked_fd = leaked.as_raw_fd();
+        assert!(leaked_fd >= 3, "expected descriptor >= 3, got {leaked_fd}");
+        // SAFETY: clearing FD_CLOEXEC on our owned test file simulates a
+        // runtime-leaked descriptor inherited across execve.
+        assert_eq!(unsafe { libc::fcntl(leaked_fd, libc::F_SETFD, 0) }, 0);
+        if mode == OsStr::new("close") {
+            close_extra_fds_before_exec().unwrap();
+        }
+        let script = format!(
+            "test -e /proc/self/fd/0 && test -e /proc/self/fd/1 && test -e /proc/self/fd/2; \
+             if [ -e /proc/self/fd/{leaked_fd} ]; then printf open > \"$1\"; else printf closed > \"$1\"; fi"
+        );
+        let error = Command::new(BASH_PATH)
+            .args([
+                OsStr::new("-c"),
+                OsStr::new(&script),
+                OsStr::new("bash"),
+                out_path.as_os_str(),
+            ])
+            .exec();
+        panic!("failed to exec bash in FD test helper: {error}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    for (mode, expected) in [("close", "closed"), ("preserve", "open")] {
+        let out_path = dir.path().join(format!("fd-{mode}.txt"));
+        let output = Command::new(env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::close_extra_fds_before_exec_closes_inherited_descriptors_while_keeping_stdio",
+                "--nocapture",
+            ])
+            .env(FD_TEST_MODE_ENV, mode)
+            .env(FD_TEST_OUT_ENV, &out_path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "mode={mode} failed: stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            std::fs::read_to_string(&out_path).unwrap(),
+            expected,
+            "mode={mode}"
+        );
+    }
 }
 
 #[test]

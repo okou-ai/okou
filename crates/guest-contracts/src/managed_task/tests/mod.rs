@@ -52,4 +52,30 @@ fn nested_paths_are_exact_and_operation_owned() {
         "/vm0-exec/exec-1/workload/tools/tool-1/runtime"
     ));
     assert!(!is_task_runtime_path(&format!("{task}/tools/tool-1")));
+
+    assert!(is_task_tool_path(&format!("{task}/tools/tool-1")));
+    for parent in [&child, &grandchild] {
+        assert!(is_task_tool_path(&format!(
+            "{parent}/tools/tool-18446744073709551615"
+        )));
+        assert!(!is_task_tool_path(parent));
+        assert!(!is_task_tool_path(&format!("{parent}/runtime")));
+        assert!(!is_task_tool_path(&format!("{parent}/tools")));
+    }
+    for invalid in [
+        format!("{w}/tools/tool-1"),
+        task.clone(),
+        format!("{task}/runtime"),
+        format!("{task}/tools"),
+        format!("{task}/tools/tool-"),
+        format!("{task}/tools/tool-1-2"),
+        format!("{task}/tools/tool-1/nested"),
+        format!("{task}/tools/tool-1/../tools/tool-2"),
+        format!(
+            "/vm0-exec/exec-/workload/tools/task-{}/tools/tool-1",
+            TaskHandle::generate().as_str()
+        ),
+    ] {
+        assert!(!is_task_tool_path(&invalid), "{invalid}");
+    }
 }

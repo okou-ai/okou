@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use guest_contracts::diagnostics::{CliObservedExitDiagnostic, FailureDetailSource};
@@ -693,13 +693,11 @@ fn build_acp_config(
         .argv
         .split_first()
         .ok_or_else(|| AgentError::Execution("empty antigravity command".into()))?;
-    let mut child_env_values = child_env::values_for_runtime(runtime);
-    configure_env(&mut child_env_values);
-    if let Some(containment) = workload_containment.as_ref() {
-        let (key, value) = containment.tool_placement_env();
-        child_env_values.push((key.to_string(), value));
-    }
-    let child_env_values = child_env::normalize_values(child_env_values);
+    let tool_placement_env = workload_containment
+        .as_ref()
+        .map(crate::workload_containment::WorkloadContainment::tool_placement_env);
+    let child_env_values =
+        build_child_env_values(child_env::values_for_runtime(runtime), tool_placement_env)?;
     Ok(AntigravityAcpConfig {
         binary: PathBuf::from(binary),
         args: args.to_vec(),
@@ -707,6 +705,48 @@ fn build_acp_config(
         current_dir: PathBuf::from(paths::CANONICAL_WORKING_DIR),
         workload_containment,
     })
+}
+
+pub(super) fn build_child_env_values(
+    mut child_env_values: Vec<(String, String)>,
+    tool_placement_env: Option<(&'static str, String)>,
+) -> Result<Vec<(String, String)>, AgentError> {
+    configure_env(&mut child_env_values);
+    let prepend_tool_shim = if let Some((key, value)) = tool_placement_env {
+        child_env_values.push((key.to_string(), value));
+        true
+    } else {
+        false
+    };
+    let mut child_env_values = child_env::normalize_values(child_env_values);
+    if prepend_tool_shim {
+        prepend_tool_shim_to_path(&mut child_env_values)?;
+    }
+    Ok(child_env_values)
+}
+
+fn prepend_tool_shim_to_path(values: &mut [(String, String)]) -> Result<(), AgentError> {
+    let shim_dir = guest_contracts::guest_binary::TOOL_EXEC_SHIM_DIR;
+    let shim_path = Path::new(shim_dir);
+    let Some((_, existing)) = values.iter_mut().find(|(key, _)| key == "PATH") else {
+        return Err(AgentError::Execution(
+            "Antigravity child environment is missing PATH".into(),
+        ));
+    };
+    if existing.is_empty() {
+        *existing = shim_dir.to_string();
+    } else {
+        let remaining: Vec<&str> = existing
+            .split(':')
+            .filter(|entry| Path::new(entry) != shim_path)
+            .collect();
+        *existing = if remaining.is_empty() {
+            shim_dir.to_string()
+        } else {
+            format!("{shim_dir}:{}", remaining.join(":"))
+        };
+    }
+    Ok(())
 }
 
 async fn start_or_resume_session(

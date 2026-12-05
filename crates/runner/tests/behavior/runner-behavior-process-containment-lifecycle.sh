@@ -152,6 +152,11 @@ test "$bash_executable" != "$tool_executor" \
   || { echo "distribution Bash was replaced by the tool executor" >&2; exit 1; }
 test "$current_executable" = "$bash_executable" \
   || { echo "tool executor did not hand off to distribution Bash" >&2; exit 1; }
+test ! -L /usr/local/lib/okou-tool-shim
+test -d /usr/local/lib/okou-tool-shim
+test "$(stat -c%u:%g:%a /usr/local/lib/okou-tool-shim)" = "0:0:755"
+test -L /usr/local/lib/okou-tool-shim/bash
+test "$(readlink /usr/local/lib/okou-tool-shim/bash)" = /usr/local/bin/guest-tool-exec
 tools=${relative%/*}
 workload=${tools%/tools}
 operation=${workload%/workload}
@@ -198,10 +203,49 @@ done
 # before the production launcher authenticates with the placement broker.
 test_uid=$(id -u)
 test_gid=$(id -g)
-for setup_mode in hook shell; do
+sudo -n --preserve-env=OKOU_TOOL_CGROUP_PROCS_ENDPOINT \
+  bash -s -- "$parent/workload/runtime/cgroup.procs" \
+  "$test_uid" "$test_gid" "$relative" "$bash_executable" "$PATH" <<'SHIM_RUNTIME'
+set -eu
+printf 0 > "$1"
+exec 7</dev/null
+exec setpriv --reuid="$2" --regid="$3" --clear-groups \
+  env OUTER_TOOL_CGROUP="$4" EXPECTED_BASH_EXE="$5" PATH="/usr/local/lib/okou-tool-shim:$6" \
+  bash -c '
+    set -eu
+    test "$0" = bash
+    test "$(readlink -f /proc/$$/exe)" = "$EXPECTED_BASH_EXE"
+    shim_relative=$(awk -F: '\''$1 == "0" { print $3 }'\'' /proc/self/cgroup)
+    case "$shim_relative" in
+      /vm0-exec/exec-*/workload/tools/tool-*) ;;
+      *) echo "Bash shim tool is outside its tool cgroup: $shim_relative" >&2; exit 1 ;;
+    esac
+    test "$shim_relative" != "$OUTER_TOOL_CGROUP"
+    test "$(cat "/sys/fs/cgroup$shim_relative/memory.oom.group")" = 1
+    test "$(cat "/sys/fs/cgroup$shim_relative/memory.min")" = 0
+    test "$(cat /proc/self/oom_score_adj)" = 1000
+    test -e /proc/self/fd/0 && test -e /proc/self/fd/1 && test -e /proc/self/fd/2
+    test ! -e /proc/self/fd/7
+    case ":$PATH:" in
+      *:/usr/local/lib/okou-tool-shim:*)
+        echo "Bash shim left its directory in PATH: $PATH" >&2
+        exit 1
+        ;;
+    esac
+    test "$(readlink -f "$(command -v bash)")" = "$EXPECTED_BASH_EXE"
+    nested_out=$(PATH="/usr/local/lib/okou-tool-shim:$PATH" /usr/local/lib/okou-tool-shim/bash -c '\''
+      set -eu
+      read -r fd3_val <&3
+      printf "%s|%s|%s" "$0" "$fd3_val" "$(awk -F: "\$1 == \"0\" { print \$3 }" /proc/self/cgroup)"
+    '\'' 3<<<"preserved-fd3")
+    test "$nested_out" = "/bin/bash|preserved-fd3|$shim_relative"
+  '
+SHIM_RUNTIME
+
+for setup_mode in hook shell bash_shim; do
 if sudo -n --preserve-env=OKOU_TOOL_CGROUP_PROCS_ENDPOINT \
   unshare --mount bash -s -- "$parent/workload/runtime/cgroup.procs" \
-  "$test_uid" "$test_gid" "$setup_mode" \
+  "$test_uid" "$test_gid" "$setup_mode" "$PATH" \
   >"$marker/oom-priority-$setup_mode.stdout" \
   2>"$marker/oom-priority-$setup_mode.stderr" <<'SETUP'
 set -eu
@@ -216,6 +260,11 @@ if [ "$4" = hook ]; then
 {"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"true"}}
 HOOK
 fi
+if [ "$4" = bash_shim ]; then
+  exec setpriv --reuid="$2" --regid="$3" --clear-groups \
+    env PATH="/usr/local/lib/okou-tool-shim:$5" \
+    bash -c 'touch /tmp/vm0-process-containment/unsafe-command-ran'
+fi
 exec setpriv --reuid="$2" --regid="$3" --clear-groups \
   /usr/local/bin/guest-tool-exec -c 'touch /tmp/vm0-process-containment/unsafe-command-ran'
 SETUP
@@ -223,12 +272,13 @@ then
   test "$setup_mode" = hook
 else
   test "$?" = 125
-  test "$setup_mode" = shell
+  test "$setup_mode" != hook
 fi
 done
 test ! -e "$marker/unsafe-command-ran"
 grep -Fq '"permissionDecision":"allow"' "$marker/oom-priority-hook.stdout"
 grep -Fq 'OOM priority setup failed:' "$marker/oom-priority-shell.stderr"
+grep -Fq 'OOM priority setup failed:' "$marker/oom-priority-bash_shim.stderr"
 
 test -z "${OKOU_WORKLOAD_CGROUP_PROCS_ENDPOINT+x}"
 test "${OKOU_TOOL_CGROUP_PROCS_ENDPOINT+x}" = x

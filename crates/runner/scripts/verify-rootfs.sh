@@ -89,6 +89,12 @@ fi
 # Enforced by the `ca_constants_in_sync_across_scripts`
 # test in cmd/build.rs at compile time.
 CA_ROOTFS_DEST="usr/local/share/ca-certificates/vm0-proxy-ca.crt"
+# [sync:tool-shim-constants] Keep in sync with: crates/runner/scripts/customize-rootfs.sh
+# and crates/guest-contracts/src/guest_binary.rs. Enforced by
+# `rootfs_scripts_install_explicit_runtime_tool_hooks` in cmd/build/scripts/tests/mod.rs.
+TOOL_EXEC_DEST="/usr/local/bin/guest-tool-exec"
+TOOL_EXEC_SHIM_DIR="/usr/local/lib/okou-tool-shim"
+TOOL_EXEC_BASH_SHIM_DEST="/usr/local/lib/okou-tool-shim/bash"
 CLAUDE_TOOL_HOOK_DEST="/etc/claude-code/managed-settings.d/90-tool-containment.json"
 CLAUDE_CLI_DEST="/usr/local/bin/claude"
 CODEX_TOOL_HOOK_DEST="/etc/codex/requirements.toml"
@@ -279,6 +285,53 @@ check_required_file_matches() {
   fi
 }
 
+check_required_tool_shim_symlink() {
+  local shim_dir="$1" shim_path="$2" expected_target="$3" expected_owner_mode="$4" name="$5"
+  if [[ "${shim_path%/*}" != "$shim_dir" ]]; then
+    errors+=("${name} shim path ${shim_path} is outside shim directory ${shim_dir}")
+    return
+  fi
+  local parent_dir="${shim_dir%/*}"
+  local dir_leaf="${shim_dir##*/}"
+  if [[ -z "$parent_dir" ]]; then
+    parent_dir="/"
+  fi
+  local resolved_parent
+  if ! resolved_parent="$(resolve_rootfs_path "$parent_dir")"; then
+    errors+=("${name} cannot resolve shim parent directory at ${parent_dir}")
+    return
+  fi
+  local dir_entry
+  if [[ "$resolved_parent" == "/" ]]; then
+    dir_entry="/${dir_leaf}"
+  else
+    dir_entry="${resolved_parent}/${dir_leaf}"
+  fi
+  if [[ -L "${MOUNT_DIR}${dir_entry}" || ! -d "${MOUNT_DIR}${dir_entry}" ]]; then
+    errors+=("${name} shim directory is missing or symlinked at ${shim_dir}")
+    return
+  fi
+  local dir_meta
+  dir_meta="$(stat -c%u:%g:%a "${MOUNT_DIR}${dir_entry}")"
+  if [[ "$dir_meta" != "$expected_owner_mode" ]]; then
+    errors+=("${name} shim directory ${shim_dir} has owner:mode ${dir_meta}, expected ${expected_owner_mode}")
+    return
+  fi
+  local leaf="${shim_path##*/}"
+  local link_host_path="${MOUNT_DIR}${dir_entry}/${leaf}"
+  if [[ ! -L "$link_host_path" ]]; then
+    errors+=("${name} symlink not found at ${shim_path}")
+    return
+  fi
+  local actual_target
+  actual_target="$(readlink -- "$link_host_path")"
+  if [[ "$actual_target" != "$expected_target" ]]; then
+    errors+=("${name} symlink at ${shim_path} targets ${actual_target}, expected ${expected_target}")
+    return
+  fi
+  check_required_executable "$shim_path" "$name"
+}
+
 check_okou_cli_absent() {
   local contamination=0
   local path
@@ -332,6 +385,12 @@ if [[ "$MODE" == "rootfs" ]]; then
   check_required_file_contains "$CODEX_TOOL_HOOK_DEST" \
     'command = "/usr/local/bin/guest-tool-exec hook"' \
     "Codex tool-containment hook"
+  check_required_tool_shim_symlink \
+    "$TOOL_EXEC_SHIM_DIR" \
+    "$TOOL_EXEC_BASH_SHIM_DEST" \
+    "$TOOL_EXEC_DEST" \
+    "0:0:755" \
+    "Antigravity tool-containment bash shim"
   if [[ -n "$OKOU_CLI_VERSION" ]]; then
     okou_cli_install_dir="${OKOU_CLI_LIB_ROOT}/${OKOU_CLI_VERSION}"
     check_required_file_contains "${okou_cli_install_dir}/okou.js" \
