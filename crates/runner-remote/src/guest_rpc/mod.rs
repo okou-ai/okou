@@ -22,6 +22,17 @@ use crate::{native, run_usage, ssh, vnc};
 const RUN_REQUEST_CAPACITY: usize = 8;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Calculate the total deadline for ordinary RPCs with an explicit client budget.
+/// Each caller applies its own work and terminal response timing.
+pub(crate) fn standard_request_deadline(
+    remaining_ms: Option<u64>,
+    started: Instant,
+    transport_deadline: Instant,
+) -> Option<Instant> {
+    let remaining_ms = remaining_ms.filter(|&ms| ms > 1_000)?;
+    Some(transport_deadline.min(started + Duration::from_millis(remaining_ms.min(60_000))))
+}
+
 /// Read claims from a token already supplied by the authenticated API publication.
 /// This decodes metadata and does not verify a token presented by a guest.
 pub(crate) fn decode_published_token_claims<T: serde::de::DeserializeOwned>(

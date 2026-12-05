@@ -2,6 +2,7 @@
 
 use super::{Scope, protocol, sessions::Run};
 use crate::diagnostics::trace::Progress;
+use crate::guest_rpc::standard_request_deadline;
 use runner_rpc_proto::{Delivery, ErrorCode, Response, ResponseWriter};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -26,7 +27,9 @@ impl Run {
             deadline,
         };
         let mut writer = ResponseWriter::new(input);
-        let Some(remaining) = request.remaining_ms.filter(|ms| *ms > 1000) else {
+        let Some(request_deadline) =
+            standard_request_deadline(request.remaining_ms, started, deadline)
+        else {
             let _ = scope
                 .wait(writer.send(&Response::error(
                     ErrorCode::InvalidRequest,
@@ -44,8 +47,7 @@ impl Run {
                 .await;
             return;
         };
-        scope.deadline = deadline.min(started + Duration::from_millis(remaining.min(60_000)))
-            - Duration::from_secs(1);
+        scope.deadline = request_deadline - Duration::from_secs(1);
         let Some(parent) = self.diagnostics_handle() else {
             let _ = scope
                 .wait(writer.send(&Response::error(
