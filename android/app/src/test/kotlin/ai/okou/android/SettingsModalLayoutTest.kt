@@ -342,4 +342,61 @@ class SettingsModalLayoutTest {
             firstBounds.bottom <= secondBounds.top && secondBounds.bottom <= noticeBounds.top,
         )
     }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun returningFromShorterSubpageWithActiveFeedbackDisplaysOptionsClearOfNotice() {
+        val snackbar = SnackbarHostState()
+        val showingConnectors = mutableStateOf(false)
+        lateinit var triggerNotice: () -> Unit
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                triggerNotice = {
+                    scope.launch { snackbar.showFeedbackFailure("Could not send message.") }
+                }
+            }
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = if (showingConnectors.value) "Connectors" else "Chat options",
+                    onDismiss = {},
+                    pinActions = true,
+                    onBack =
+                        if (showingConnectors.value) ({ showingConnectors.value = false })
+                        else null,
+                    snackbar = snackbar.takeUnless { showingConnectors.value },
+                    manageSnackbarTimeout = false,
+                ) {
+                    if (showingConnectors.value) {
+                        Text("Google Calendar", Modifier.height(72.dp))
+                    } else {
+                        Text("Add photos", Modifier.height(56.dp))
+                        Text("Add files", Modifier.height(56.dp))
+                        Text("Workflows", Modifier.height(56.dp))
+                        Text("Connectors", Modifier.height(56.dp))
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithText("Connectors").assertIsDisplayed()
+        compose.runOnIdle { showingConnectors.value = true }
+        compose.onNodeWithText("Google Calendar").assertIsDisplayed()
+        compose.runOnIdle { triggerNotice() }
+        compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
+        compose.runOnIdle { showingConnectors.value = false }
+
+        val lastOptionBounds =
+            compose.onNodeWithText("Connectors").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val noticeBounds =
+            compose
+                .onNodeWithText("Could not send message.")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Feedback $noticeBounds covers restored options ($lastOptionBounds)",
+            lastOptionBounds.bottom <= noticeBounds.top,
+        )
+    }
 }

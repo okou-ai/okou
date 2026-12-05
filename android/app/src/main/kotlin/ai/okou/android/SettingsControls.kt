@@ -837,6 +837,7 @@ internal fun SettingsSheet(
                             val bodyHeight = if (scrollActions) 0.dp else maxHeight
                             val bodyScroll = if (scrollActions) Modifier else scrollModifier
                             SettingsSheetFeedbackBody(
+                                contentKey = title,
                                 snackbar = panelSnackbar,
                                 popupSnackbar = popupSnackbarInBody,
                                 modifier = bodyScroll,
@@ -996,6 +997,7 @@ internal fun SettingsSheet(
 
 @Composable
 private fun SettingsSheetFeedbackBody(
+    contentKey: Any,
     snackbar: SnackbarHostState?,
     popupSnackbar: Boolean,
     modifier: Modifier,
@@ -1010,8 +1012,8 @@ private fun SettingsSheetFeedbackBody(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
-    val latestContentHeight = remember { IntArray(1) }
-    var restingContentHeight by remember { mutableIntStateOf(0) }
+    val latestContentHeight = remember(contentKey) { IntArray(1) }
+    var restingContentHeight by remember(contentKey) { mutableIntStateOf(0) }
     var feedbackHeight by remember { mutableIntStateOf(0) }
     val showInlineFeedback = snackbar != null && !popupSnackbar
     if (!showInlineFeedback && feedbackHeight != 0) {
@@ -1050,7 +1052,7 @@ private fun SettingsSheetFeedbackBody(
     val appliedClearance = if (scrollNotice) 0.dp else clearance
     val currentAppliedClearancePx =
         rememberUpdatedState(with(density) { appliedClearance.roundToPx() })
-    val settledClearancePx = remember { IntArray(1) }
+    val settledClearancePx = remember(contentKey) { IntArray(1) }
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
     val feedbackBringIntoViewSpec =
         remember(defaultBringIntoViewSpec) {
