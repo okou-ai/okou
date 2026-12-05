@@ -1,7 +1,7 @@
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { command } from "ccstate";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -33,7 +33,6 @@ export interface PreloadedTerminalChatCallback {
 
 interface DispatchRunCallbacksInput {
   readonly runId: string;
-  readonly redriveChatCallbackId?: string;
   readonly preloadedChatCallback?: PreloadedTerminalChatCallback;
   readonly skipChatCallback?: boolean;
 }
@@ -70,9 +69,31 @@ const dispatchInternalCallback$ = command(
 );
 
 type InternalCallbackDeliveryStage =
-  | { readonly stage: "attempt-started" }
   | { readonly stage: "delivered" }
   | { readonly stage: "failed"; readonly error: string };
+
+/** Each callback gets one attempt; a lost or failed attempt is never retried. */
+const claimInternalCallbackAttempt$ = command(
+  async (
+    { set },
+    callbackId: string,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const claimed = await set(writeDb$)
+      .update(agentRunCallbacks)
+      .set({ attempts: 1, lastAttemptAt: nowDate() })
+      .where(
+        and(
+          eq(agentRunCallbacks.id, callbackId),
+          eq(agentRunCallbacks.status, "pending"),
+          eq(agentRunCallbacks.attempts, 0),
+        ),
+      )
+      .returning({ id: agentRunCallbacks.id });
+    signal.throwIfAborted();
+    return claimed.length > 0;
+  },
+);
 
 const recordInternalCallbackDelivery$ = command(
   async (
@@ -83,14 +104,6 @@ const recordInternalCallbackDelivery$ = command(
   ): Promise<void> => {
     const db = set(writeDb$);
     switch (delivery.stage) {
-      case "attempt-started": {
-        await db
-          .update(agentRunCallbacks)
-          .set({ attempts: 1, lastAttemptAt: nowDate() })
-          .where(eq(agentRunCallbacks.id, callbackId));
-        signal.throwIfAborted();
-        break;
-      }
       case "delivered": {
         await db
           .update(agentRunCallbacks)
@@ -116,15 +129,17 @@ const dispatchSingleInternalCallback$ = command(
     { set },
     callback: TerminalRunCallback,
     signal: AbortSignal,
-  ): Promise<DispatchResult> => {
+  ): Promise<DispatchResult | null> => {
     const { callbackId, runId } = callback.envelope;
-    await set(
-      recordInternalCallbackDelivery$,
+    const claimed = await set(
+      claimInternalCallbackAttempt$,
       callbackId,
-      { stage: "attempt-started" },
       signal,
     );
     signal.throwIfAborted();
+    if (!claimed) {
+      return null;
+    }
 
     const responseResult = await settle(
       set(dispatchInternalCallback$, callback, signal),
@@ -205,12 +220,41 @@ export const failPendingInlineOnlyDeliveryCallbacksForDeletedThread$ = command(
   },
 );
 
+/**
+ * A claimed attempt that never recorded an outcome was interrupted. It is
+ * closed as failed, never resent, so the quiet Run can still be deleted.
+ */
+export const failInterruptedCallbackAttempts$ = command(
+  async ({ set }, runId: string, signal: AbortSignal): Promise<void> => {
+    const interrupted = await set(writeDb$)
+      .update(agentRunCallbacks)
+      .set({
+        status: "failed",
+        lastError: "Callback delivery attempt was interrupted",
+      })
+      .where(
+        and(
+          eq(agentRunCallbacks.runId, runId),
+          eq(agentRunCallbacks.status, "pending"),
+          gt(agentRunCallbacks.attempts, 0),
+        ),
+      )
+      .returning({ id: agentRunCallbacks.id });
+    signal.throwIfAborted();
+    if (interrupted.length > 0) {
+      L.warn("Closed interrupted callback attempts", {
+        runId,
+        interruptedAttempts: interrupted.length,
+      });
+    }
+  },
+);
+
 export const dispatchRunCallbacks$ = command(
   async (
     { get, set },
     {
       runId,
-      redriveChatCallbackId,
       preloadedChatCallback,
       skipChatCallback,
     }: DispatchRunCallbacksInput,
@@ -237,19 +281,13 @@ export const dispatchRunCallbacks$ = command(
           .where(
             and(
               eq(agentRunCallbacks.runId, runId),
-              inArray(agentRunCallbacks.status, ["pending", "failed"]),
+              eq(agentRunCallbacks.status, "pending"),
               inArray(
                 agentRunCallbacks.internalKind,
                 skipChatCallback
                   ? workflowAutomationRunCallbackKinds
                   : terminalRunCallbackKinds,
               ),
-              redriveChatCallbackId === undefined
-                ? undefined
-                : and(
-                    eq(agentRunCallbacks.id, redriveChatCallbackId),
-                    eq(agentRunCallbacks.internalKind, "chat"),
-                  ),
             ),
           );
     signal.throwIfAborted();
@@ -278,7 +316,9 @@ export const dispatchRunCallbacks$ = command(
         signal,
       );
       signal.throwIfAborted();
-      results.push(result);
+      if (result) {
+        results.push(result);
+      }
     }
     return results;
   },

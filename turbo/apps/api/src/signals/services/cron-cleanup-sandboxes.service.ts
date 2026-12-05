@@ -43,7 +43,10 @@ import {
   type ThreadlessRunCandidate,
 } from "./threadless-run-cleanup.service";
 
-import { failPendingInlineOnlyDeliveryCallbacksForDeletedThread$ } from "./agent-run-callback.service";
+import {
+  failInterruptedCallbackAttempts$,
+  failPendingInlineOnlyDeliveryCallbacksForDeletedThread$,
+} from "./agent-run-callback.service";
 import { dispatchCancelSideEffects$ } from "./run-cancel.service";
 import { cleanupExpiredOnboardingDrafts$ } from "./onboarding-draft.service";
 import { cleanupExpiredExportJobs$ } from "./user-export-cleanup.service";
@@ -393,6 +396,9 @@ const redriveTerminalLifecycle$ = command(
       candidate.runId,
       signal,
     );
+    signal.throwIfAborted();
+
+    await set(failInterruptedCallbackAttempts$, candidate.runId, signal);
     signal.throwIfAborted();
   },
 );

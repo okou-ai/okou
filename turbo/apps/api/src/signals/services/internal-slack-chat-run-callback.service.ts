@@ -294,34 +294,33 @@ const postSlackChatMessage$ = command(
       readonly modelRecoveryEventId?: string;
     },
   ): Promise<"delivered"> => {
-    const result = await createSlackClient(args.botToken).postMessage(
-      args.channelId,
-      args.content,
-      {
-        threadTs: args.threadTs,
-        blocks: [
-          ...buildAgentResponseMessage(args.content, args.footerText),
-          ...(args.modelRecoveryEventId
-            ? [
-                {
-                  type: "actions" as const,
-                  elements: [
-                    {
-                      type: "button" as const,
-                      action_id: MODEL_RECOVERY_ACTION,
-                      text: {
-                        type: "plain_text" as const,
-                        text: "Switch model",
-                      },
-                      value: args.modelRecoveryEventId,
+    // Disable the SDK's automatic retries: a failed reply is logged, not resent.
+    const result = await createSlackClient(args.botToken, {
+      automaticRetries: false,
+    }).postMessage(args.channelId, args.content, {
+      threadTs: args.threadTs,
+      blocks: [
+        ...buildAgentResponseMessage(args.content, args.footerText),
+        ...(args.modelRecoveryEventId
+          ? [
+              {
+                type: "actions" as const,
+                elements: [
+                  {
+                    type: "button" as const,
+                    action_id: MODEL_RECOVERY_ACTION,
+                    text: {
+                      type: "plain_text" as const,
+                      text: "Switch model",
                     },
-                  ],
-                },
-              ]
-            : []),
-        ],
-      },
-    );
+                    value: args.modelRecoveryEventId,
+                  },
+                ],
+              },
+            ]
+          : []),
+      ],
+    });
     if (result.kind === "slack_error") {
       throw new Error(`Slack API error: ${result.error}`);
     }

@@ -1,8 +1,5 @@
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { command } from "ccstate";
-import { and, eq, inArray } from "drizzle-orm";
 import { logger } from "../../lib/log";
-import { writeDb$ } from "../external/db";
 import {
   publishCancelToRunnerGroup,
   publishChatThreadDetailChangedSafely,
@@ -99,9 +96,6 @@ export const dispatchCancelSideEffects$ = command(
     if (!shouldDispatchCancelSideEffects(result)) {
       return;
     }
-    const recoveryRedrive = result.alreadyCancelled;
-    const db = set(writeDb$);
-
     // Independent realtime/phone-use notifications run concurrently.
     await Promise.all([
       set(notifyPhoneUseOwner$, result, signal),
@@ -114,64 +108,21 @@ export const dispatchCancelSideEffects$ = command(
     ]);
     signal.throwIfAborted();
 
-    // A hard upgrade must not revive legacy terminal effects that were already suppressed.
-    if (
-      result.alreadyCancelled &&
-      result.cancellationRecoveryCompleted === null
-    ) {
+    // Terminal callbacks are dispatched once by the first cancellation. A
+    // repeated cancellation never redrives an undelivered callback.
+    if (result.alreadyCancelled) {
       return;
     }
 
-    // An undelivered source callback still owns its post-marker work: delivery
-    // registration and chat-run-finished automation admission commit after the
-    // lifecycle marker, and its replay is idempotent. An acknowledged callback
-    // already committed that work and is never replayed.
-    const redriveCallbackId = recoveryRedrive
-      ? await (async () => {
-          const runId = result.runId;
-          const [callback] = await db
-            .select({ id: agentRunCallbacks.id })
-            .from(agentRunCallbacks)
-            .where(
-              and(
-                eq(agentRunCallbacks.runId, runId),
-                eq(agentRunCallbacks.internalKind, "chat"),
-                inArray(agentRunCallbacks.status, ["pending", "failed"]),
-              ),
-            )
-            .limit(1);
-          return callback?.id;
-        })()
-      : undefined;
-    signal.throwIfAborted();
-
-    const dispatchCallbacksTask =
-      !recoveryRedrive || redriveCallbackId !== undefined
-        ? tapError(
-            set(
-              dispatchRunCallbacks$,
-              {
-                runId: result.runId,
-                ...(redriveCallbackId !== undefined
-                  ? { redriveChatCallbackId: redriveCallbackId }
-                  : {}),
-              },
-              signal,
-            ),
-            (error) => {
-              L.error("Failed to dispatch cancel callbacks", {
-                runId: result.runId,
-                error,
-              });
-            },
-          )
-        : Promise.resolve();
-
-    if (recoveryRedrive) {
-      await dispatchCallbacksTask;
-      signal.throwIfAborted();
-      return;
-    }
+    const dispatchCallbacksTask = tapError(
+      set(dispatchRunCallbacks$, { runId: result.runId }, signal),
+      (error) => {
+        L.error("Failed to dispatch cancel callbacks", {
+          runId: result.runId,
+          error,
+        });
+      },
+    );
 
     // A fresh cancellation always came from pending or running, so the
     // cancelled run may have accumulated usage events. Billing reconciliation
