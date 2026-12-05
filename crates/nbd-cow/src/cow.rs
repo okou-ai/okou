@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, IoSlice};
+use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
@@ -28,6 +29,15 @@ const MAX_WRITE_IOVECS: usize = libc::UIO_MAXIOV as usize;
 #[cfg(test)]
 pub(crate) use bitmap::bitmap_tmp_path_for;
 pub use bitmap::{bitmap_path_for, validate_bitmap, validate_bitmap_cow_coverage};
+
+fn checked_block_size(block_size: usize) -> Result<NonZeroUsize> {
+    NonZeroUsize::new(block_size).ok_or_else(|| {
+        NbdCowError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "block_size must be positive",
+        ))
+    })
+}
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum FileReadSource {
@@ -258,26 +268,21 @@ impl CowLayer {
         flush_threshold: usize,
         require_bitmap: bool,
     ) -> Result<Self> {
-        if block_size == 0 {
-            return Err(NbdCowError::Io(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "block_size must be positive",
-            )));
-        }
+        let block_size = checked_block_size(block_size)?;
         if size == 0 {
             return Err(NbdCowError::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "device size must be positive",
             )));
         }
-        if !size.is_multiple_of(block_size as u64) {
+        if !size.is_multiple_of(block_size.get() as u64) {
             return Err(NbdCowError::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 format!("device size ({size}) must be a multiple of block_size ({block_size})"),
             )));
         }
         let base_fd = File::open(base_path)?;
-        let num_blocks = (size as usize).div_ceil(block_size);
+        let num_blocks = (size as usize).div_ceil(block_size.get());
 
         let bitmap_path = bitmap_path_for(cow_path);
         let restore = require_bitmap
@@ -323,7 +328,7 @@ impl CowLayer {
             dirty,
             write_buffer: BTreeMap::new(),
             flush_threshold,
-            block_size,
+            block_size: block_size.get(),
             size,
             #[cfg(test)]
             read_call_counts: ReadCallCounts::default(),

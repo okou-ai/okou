@@ -546,6 +546,20 @@ fn bitmap_load_ignores_extra_tail_bytes() {
 }
 
 #[test]
+fn bitmap_cow_coverage_rejects_zero_block_size_before_loading_bitmap() {
+    let directory = tempfile::tempdir().unwrap();
+    let bitmap_path = directory.path().join("missing.bitmap");
+
+    let error = validate_bitmap_cow_coverage(&bitmap_path, 4096, 0, 2).unwrap_err();
+
+    let NbdCowError::Io(error) = error else {
+        panic!("expected I/O error, got {error:?}");
+    };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    assert_eq!(error.to_string(), "block_size must be positive");
+}
+
+#[test]
 fn bitmap_cow_coverage_rejects_truncated_dirty_block() {
     let bitmap_file = NamedTempFile::new().unwrap();
     write_bitmap_file(bitmap_file.path(), 2, 0b10);
