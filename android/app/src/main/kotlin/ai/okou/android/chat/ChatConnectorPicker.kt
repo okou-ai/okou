@@ -114,6 +114,7 @@ internal fun ChatConnectorOptionsButton(
     selectWorkflow: ((ComposerWorkflowsItem) -> Unit)? = null,
     buttonFocus: FocusRequester = remember { FocusRequester() },
     workspacePreparing: Boolean = false,
+    editAvailable: Boolean = true,
     onOpen: () -> Unit,
     onRestoreEditor: () -> Unit,
 ) {
@@ -131,7 +132,7 @@ internal fun ChatConnectorOptionsButton(
     var sheetGeneration by remember { mutableIntStateOf(0) }
     val overviewScroll = rememberScrollState()
     val readAnnouncements = remember(options, target.key) { PaneReadAnnouncements() }
-    val page = presentation.page
+    val page = if (editAvailable) presentation.page else ComposerOptionsPage.Closed
     val open = page != ComposerOptionsPage.Closed
     val feedbackInOptions =
         conversationSnackbar != null &&
@@ -147,9 +148,17 @@ internal fun ChatConnectorOptionsButton(
         if (open) defaultModel?.showComposerOptions(true)
         onDispose { if (open) defaultModel?.showComposerOptions(false) }
     }
-    LaunchedEffect(page, restoreTrigger, attachmentPickerActive) {
+    LaunchedEffect(editAvailable) {
+        if (!editAvailable) {
+            presentation = ComposerOptionsPresentation()
+            restoreTrigger = false
+            restoreEntry = null
+        }
+    }
+    LaunchedEffect(page, restoreTrigger, attachmentPickerActive, editAvailable) {
         if (
-            page == ComposerOptionsPage.Closed &&
+            editAvailable &&
+                page == ComposerOptionsPage.Closed &&
                 (restoreTrigger || presentation.restoreEditor) &&
                 !attachmentPickerActive
         ) {
@@ -201,7 +210,9 @@ internal fun ChatConnectorOptionsButton(
             focus.clearFocus()
             keyboard?.hide()
         },
-        enabled = canPickAttachments || canBrowseWorkflows || modelEnabled || options != null,
+        enabled =
+            editAvailable &&
+                (canPickAttachments || canBrowseWorkflows || modelEnabled || options != null),
         colors =
             IconButtonDefaults.iconButtonColors(
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
