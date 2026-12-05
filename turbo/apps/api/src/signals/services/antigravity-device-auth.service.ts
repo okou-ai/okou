@@ -34,6 +34,10 @@ import {
   type PersonalProviderAccountErrorResponse,
   type PersonalProviderAccountMutation,
 } from "./model-provider-account.service";
+import {
+  subscriptionSwitchRecoveries,
+  type SubscriptionRecovery,
+} from "./subscription-switch-recovery.service";
 
 // Google OAuth for the official Antigravity desktop client, as used by
 // NoeFabris/opencode-antigravity-auth. Internal staff pilot only.
@@ -107,6 +111,7 @@ type CompleteResult =
         readonly provider: ModelProviderResponse;
         readonly created: boolean;
       };
+      readonly recoveries: readonly SubscriptionRecovery[];
     }
   | { readonly status: "invalid_token"; readonly message: string }
   | { readonly status: "forbidden"; readonly message: string }
@@ -425,6 +430,7 @@ const importClaimedSession$ = command(
       readonly session: Session;
       readonly providerState: ProviderState;
       readonly code: string;
+      readonly recoveries: readonly SubscriptionRecovery[];
     },
     signal: AbortSignal,
   ): Promise<CompleteResult> => {
@@ -511,7 +517,11 @@ const importClaimedSession$ = command(
       );
       return { status: "auth_error", response: imported.value };
     }
-    return { status: "complete", body: imported.value };
+    return {
+      status: "complete",
+      body: imported.value,
+      recoveries: args.recoveries,
+    };
   },
 );
 
@@ -535,7 +545,7 @@ const loadSession$ = command(
 
 export const completeAntigravityDeviceAuth$ = command(
   async (
-    { set },
+    { get, set },
     args: Owner & {
       readonly sessionToken: string;
       readonly authorizationCode: string;
@@ -582,6 +592,15 @@ export const completeAntigravityDeviceAuth$ = command(
         message: errorMessage(code.error, "Invalid authorization code"),
       };
     }
+    // Capture the active account before claiming the session or exchanging its one-time code.
+    const recoveries = await get(
+      subscriptionSwitchRecoveries({
+        orgId: args.orgId,
+        userId: args.userId,
+        type: CONNECTOR_TYPE,
+      }),
+    );
+    signal.throwIfAborted();
     // Claim the one-time code before exchanging it.
     const [claimed] = await set(writeDb$)
       .update(modelProviderAuthSessions)
@@ -602,7 +621,7 @@ export const completeAntigravityDeviceAuth$ = command(
     }
     return await set(
       importClaimedSession$,
-      { ...args, session, providerState, code: code.ok },
+      { ...args, session, providerState, code: code.ok, recoveries },
       signal,
     );
   },

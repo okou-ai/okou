@@ -435,13 +435,13 @@ const refreshAntigravityProvider$ = command(
     if (!grant.ok) {
       if (
         grant.error instanceof AntigravityAccountUnavailable &&
-        grant.error.lastRefreshErrorCode !== undefined
+        grant.error.reason === "reconnect_required"
       ) {
         return {
           provider: {
             ...args.provider,
             needsReconnect: true,
-            lastRefreshErrorCode: grant.error.lastRefreshErrorCode,
+            lastRefreshErrorCode: grant.error.lastRefreshErrorCode ?? null,
           },
           cacheSnapshot: null,
         };

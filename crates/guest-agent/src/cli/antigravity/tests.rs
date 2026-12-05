@@ -243,6 +243,24 @@ fn rpc_error_classification_maps_auth_and_rate_limit() {
     assert_eq!(events[0]["subtype"], "error");
     assert_eq!(diag.failure_reason, Some(FailureReason::InvalidCredentials));
 
+    let (_events, expired_diag) = projector.finish_rpc_error(&JsonRpcError {
+        code: -32000,
+        message: "Authentication expired. Please sign in again.".into(),
+        data: None,
+    });
+    assert_eq!(
+        expired_diag.failure_reason,
+        Some(FailureReason::ReconnectRequired)
+    );
+    assert!(expired_diag.message.contains("signed-in Google account"));
+
+    let (_events, unknown_model_diag) = projector.finish_rpc_error(&JsonRpcError {
+        code: -32602,
+        message: "Unknown model ID: gemini-4-neon".into(),
+        data: None,
+    });
+    assert_eq!(unknown_model_diag.failure_reason, None);
+
     let (_events, rate_diag) = projector.finish_rpc_error(&JsonRpcError {
         code: -32000,
         message: "RESOURCE_EXHAUSTED: quota".into(),
@@ -273,6 +291,10 @@ fn terminal_executor_notices_use_existing_failure_reasons_and_safe_messages() {
         (
             "Error 401, Message: {\"error\":\"auth_failed\"}, Status: 401 Unauthorized, Details: []",
             Some(FailureReason::InvalidCredentials),
+        ),
+        (
+            "Authentication expired. Please sign in again.",
+            Some(FailureReason::ReconnectRequired),
         ),
         (
             "Error 429, Message: quota exceeded, Status: RESOURCE_EXHAUSTED, Details: []",

@@ -805,7 +805,15 @@ fn classify_executor_error(detail: &str) -> (Option<FailureReason>, &'static str
             _ => (None, EXECUTION_ERROR_MESSAGE),
         };
     }
-    if cause.starts_with(
+    if cause
+        .to_ascii_lowercase()
+        .starts_with("authentication expired")
+    {
+        (
+            Some(FailureReason::ReconnectRequired),
+            AUTHENTICATION_ERROR_MESSAGE,
+        )
+    } else if cause.starts_with(
         "A response attempt was discarded because its combined reasoning and output exceeded the output token limit",
     ) {
         (
@@ -824,7 +832,12 @@ fn classify_executor_error(detail: &str) -> (Option<FailureReason>, &'static str
 
 fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static str) {
     let msg_lower = error.message.to_ascii_lowercase();
-    if msg_lower.starts_with("authentication required")
+    if msg_lower.starts_with("authentication expired") {
+        (
+            Some(FailureReason::ReconnectRequired),
+            AUTHENTICATION_ERROR_MESSAGE,
+        )
+    } else if msg_lower.starts_with("authentication required")
         || msg_lower.starts_with("authentication failed")
     {
         (

@@ -5823,7 +5823,9 @@ const resolveAntigravityFirewallAuthMaterial$ = command(
         ok: false,
         response:
           grant.error instanceof AntigravityAccountUnavailable
-            ? connectorNotConfigured()
+            ? grant.error.reason === "reconnect_required"
+              ? connectorReconnectRequired(["antigravity"])
+              : connectorNotConfigured()
             : tokenRefreshFailed(["antigravity"], "upstream_provider"),
       };
     }
