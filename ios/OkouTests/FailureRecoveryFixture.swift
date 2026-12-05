@@ -140,9 +140,8 @@ final class FailureRecoveryFixture: Sendable {
         if path.hasSuffix("/subscription-reset") {
           return try await Self.resetResponse(request, state: state)
         }
-        let response = state.value.withLock { $0.modelResponses[path] }
-        return try XCTUnwrap(
-          response ?? ModelHTTPFixtures.response(path), "Unhandled request: \(path)")
+        let response = try ModelHTTPFixtures.response(request)
+        return state.value.withLock { $0.modelResponses[path] } ?? response
       }
     }
   }

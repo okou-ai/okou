@@ -280,7 +280,7 @@ private final class RealtimeResourceHarness {
         guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         let path = request.url!.path
         metadata.requests.withLock { $0[path, default: 0] += 1 }
-        guard var result = ModelHTTPFixtures.response(path) else { throw URLError(.unsupportedURL) }
+        var result = try ModelHTTPFixtures.response(request)
         if path == "/api/feature-switches/enabled" {
           let onRequest = metadata.nextFeatureSwitchRequest.withLock { handler in
             defer { handler = nil }

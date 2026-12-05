@@ -22,8 +22,14 @@ public enum ModelHTTPFixtures {
   public static let subscriptions = """
     {"subscriptions":[{"id":"\(accountID)","type":"codex-oauth-token","isActive":true,"accountEmail":"sample@example.invalid","planType":"pro","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetCredits":2,"subscriptionResetSupported":true,"subscriptionResetCreditsNextExpiresAt":"2030-12-01T00:00:00Z","subscriptionUsage":{"fiveHour":{"usedPercent":20,"remainingPercent":80,"resetAt":"2030-10-20T08:00:00Z","windowSeconds":18000},"weekly":{"usedPercent":70,"remainingPercent":30,"resetAt":"2030-10-25T00:00:00Z","windowSeconds":604800}}}]}
     """
-  public static func response(_ path: String) -> ChatHTTPResponse? {
-    switch path {
+  public static func response(_ request: URLRequest) throws -> ChatHTTPResponse {
+    guard let response = matchingResponse(request) else { throw URLError(.unsupportedURL) }
+    return response
+  }
+
+  public static func matchingResponse(_ request: URLRequest) -> ChatHTTPResponse? {
+    guard request.httpMethod == "GET" else { return nil }
+    return switch request.url?.path {
     case "/api/v2/models": ChatHTTPResponse(body: userModels)
     case "/api/feature-switches/enabled": ChatHTTPResponse(body: features)
     case "/api/me/3rd-party-subscriptions": ChatHTTPResponse(body: subscriptions)

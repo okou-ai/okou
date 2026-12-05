@@ -126,7 +126,7 @@ final class VoiceComposerFixture: Sendable {
         }
         let data = try JSONEncoder().encode(state.value.withLock { $0.remote })
         return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
-      case "/api/feature-switches/enabled":
+      case "/api/feature-switches/enabled" where request.httpMethod == "GET":
         let enabled = state.value.withLock { $0.recordAsMessage }
         return try ChatHTTPResponse(json: [
           "enabled": enabled ? ["composerVoiceMessages"] : []

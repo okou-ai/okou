@@ -255,7 +255,7 @@ final class ChatLinkFixture: Sendable {
       let path = request.url?.path ?? ""
       switch path {
       case "/api/v2/models", "/api/feature-switches/enabled":
-        return try XCTUnwrap(ModelHTTPFixtures.response(path))
+        return try ModelHTTPFixtures.response(request)
       case "/api/workflows/\(Self.workflowID)":
         if let workflow { return try await workflow(request) }
         return ChatHTTPResponse(

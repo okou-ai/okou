@@ -39,7 +39,7 @@ final class ChatModelResourceTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
       requests.withLock { $0[path, default: 0] += 1 }
-      return try XCTUnwrap(ModelHTTPFixtures.response(path))
+      return try ModelHTTPFixtures.response(request)
     }
     let workspace = WorkspaceStore(
       client: fixture.client, webURL: fixture.baseURL,
@@ -84,7 +84,7 @@ final class ChatModelResourceTests: XCTestCase {
         }
         if count == 1 { began.fulfill() }
         if path == "/api/v2/models" { await gate.wait() }
-        var result = try XCTUnwrap(ModelHTTPFixtures.response(path))
+        var result = try ModelHTTPFixtures.response(request)
         if reconnects && path == "/api/v2/models" && count > 1 {
           // This change happened before subscription restoration, so no notification arrives.
           result.body = result.body.replacingOccurrences(
@@ -130,7 +130,7 @@ final class ChatModelResourceTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
       requests.withLock { $0[path, default: 0] += 1 }
-      var result = try XCTUnwrap(ModelHTTPFixtures.response(path))
+      var result = try ModelHTTPFixtures.response(request)
       if changed.withLock({ $0 }) && path == "/api/v2/models" {
         result.body = result.body.replacingOccurrences(
           of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
@@ -166,7 +166,7 @@ final class ChatModelResourceTests: XCTestCase {
       if path == "/api/v2/models" && count == 1 {
         return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Try again\"}}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(path))
+      return try ModelHTTPFixtures.response(request)
     }
     let models = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, readRetrySleep: { _ in }, didFail: { _ in })
@@ -189,7 +189,7 @@ final class ChatModelResourceTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
       requests.withLock { $0[path, default: 0] += 1 }
-      return try XCTUnwrap(ModelHTTPFixtures.response(path))
+      return try ModelHTTPFixtures.response(request)
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
     defer { workspace.close() }

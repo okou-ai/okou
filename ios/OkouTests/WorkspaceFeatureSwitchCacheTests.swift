@@ -15,7 +15,7 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
     let began = expectation(description: "The reopened workspace requested fresh switches")
     let fixture = ChatHTTPFixture { request in
       guard request.url?.path == "/api/feature-switches/enabled" else {
-        return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+        return try ModelHTTPFixtures.response(request)
       }
       let read = reads.withLock {
         $0 += 1

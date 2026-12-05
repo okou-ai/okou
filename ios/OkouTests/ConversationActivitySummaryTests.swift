@@ -423,7 +423,7 @@ private final class ActivityScenario: Sendable {
     fixture = ChatHTTPFixture { request in
       let path = "/api/chat-threads/\(Self.thread)"
       switch request.url?.path {
-      case "/api/feature-switches/enabled":
+      case "/api/feature-switches/enabled" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"enabled\":[]}")
       case "/api/chat-threads/snapshot":
         return ChatHTTPResponse(

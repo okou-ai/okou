@@ -69,7 +69,7 @@ final class WorkspaceNewChatTests: XCTestCase {
     defer { releaseCreateResponse.open() }
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/v2/models": return userModelsResponse()
+      case "/api/v2/models" where request.httpMethod == "GET": return userModelsResponse()
       case "/api/chat-threads":
         guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
         createStarted.fulfill()
