@@ -169,8 +169,7 @@ class EmailSubscriptionSettingsTest {
         ChatListApiFixture().use { api ->
             val writes = mutableListOf<Boolean>()
             var firstRelease = CompletableDeferred<Unit>()
-            var secondRelease = CompletableDeferred<Unit>()
-            var failSecond = true
+            val secondRelease = CompletableDeferred<Unit>()
             val service =
                 object : WorkspaceSession by api.service {
                     override suspend fun emailSubscription() = initial
@@ -186,8 +185,7 @@ class EmailSubscriptionSettingsTest {
                             }
                             2 -> {
                                 secondRelease.await()
-                                if (failSecond) throw ApiFailure.Http(400, null, null, null)
-                                return EmailSubscriptionUpdate(subscribed)
+                                throw ApiFailure.Http(400, null, null, null)
                             }
                             else -> {
                                 firstRelease.await()
@@ -230,7 +228,6 @@ class EmailSubscriptionSettingsTest {
 
             // OFF -> ON -> OFF while OFF is in flight settles in a single write when OFF confirms.
             firstRelease = CompletableDeferred()
-            failSecond = false
             model.subscribe(false)
             runCurrent()
             assertNull(model.state.value.saveFailure)
