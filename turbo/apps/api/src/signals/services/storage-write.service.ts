@@ -47,6 +47,7 @@ import {
 } from "./member-memory";
 import {
   sandboxStorageRunIsActive,
+  storageCommitOmittedVersion,
   storageCommitPublicationStatement,
   storageCommitPublicationRow,
   storageCommitPublicationResult,
@@ -382,6 +383,7 @@ const verifyStorageCommit$ = command(
       return {
         archiveSize: args.version.archiveSize,
         s3Key: args.version.s3Key,
+        registered: true,
       };
     }
 
@@ -398,6 +400,7 @@ const verifyStorageCommit$ = command(
         return {
           archiveSize: verification.archiveSize,
           s3Key,
+          registered: false,
         };
       }
       case "missing-manifest": {
@@ -416,6 +419,39 @@ const verifyStorageCommit$ = command(
         );
       }
     }
+  },
+);
+
+/**
+ * Read the version again after publication omitted it. A missing or retiring
+ * row belongs to version retention; only a live row with another locator is a
+ * metadata conflict.
+ */
+const omittedStorageVersionConflicts$ = command(
+  async (
+    { get },
+    args: {
+      readonly input: CommitStorageForStorageInput;
+      readonly verification: VerifiedStorageCommit;
+    },
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const [version] = await get(db$)
+      .select({
+        memoryId: memoryVersions.memoryId,
+        objectPrefix: memoryVersions.objectPrefix,
+        retiringAt: memoryVersions.retiringAt,
+      })
+      .from(memoryVersions)
+      .where(eq(memoryVersions.id, args.input.versionId))
+      .limit(1);
+    signal.throwIfAborted();
+    return Boolean(
+      version &&
+      version.retiringAt === null &&
+      (version.memoryId !== args.input.storageId ||
+        version.objectPrefix !== args.verification.s3Key),
+    );
   },
 );
 
@@ -442,7 +478,15 @@ const commitVerifiedStorageVersion$ = command(
     // A submitted statement can commit before cancellation is observed. A SQL
     // error still rolls back every dependent write and remains the primary error.
     signal.throwIfAborted();
-    return storageCommitPublicationResult(row, args.input);
+    const omittedVersionConflicts = storageCommitOmittedVersion(row)
+      ? await set(omittedStorageVersionConflicts$, args, signal)
+      : false;
+    signal.throwIfAborted();
+    return storageCommitPublicationResult(
+      row,
+      args.input,
+      omittedVersionConflicts,
+    );
   },
 );
 
