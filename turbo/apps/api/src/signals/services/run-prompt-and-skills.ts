@@ -16,6 +16,7 @@ export interface SystemPromptVariables {
   readonly codexImageUpload?: string;
   readonly builtInImageModel?: string;
   readonly presentationPreference?: string;
+  readonly antigravityRuntimeOverrides?: string;
   readonly restrictedExplicitContent?: string;
 }
 
@@ -85,6 +86,7 @@ export function renderRunPrompts(part: RunPrompt): RenderedRunPrompts {
       variables.codexImageUpload,
       variables.builtInImageModel,
       variables.presentationPreference,
+      variables.antigravityRuntimeOverrides,
       // Keep the product policy last, after all caller and integration text.
       variables.restrictedExplicitContent,
     ]

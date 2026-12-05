@@ -230,6 +230,9 @@ describe("chat-events-pi-activity", () => {
       expect(execution.appendSystemPrompt).toContain(
         CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET,
       );
+      expect(execution.appendSystemPrompt).not.toContain(
+        "# Antigravity Runtime Overrides",
+      );
       const selectedMemory = execution.startupInputs.memory;
       expect(selectedMemory).toMatchObject({
         missingRootPolicy: "preserveParentVersion",

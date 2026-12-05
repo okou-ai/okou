@@ -607,7 +607,7 @@ fn tool_policy_always_denies_swarm_and_maps_disallowed_tools() {
 }
 
 #[test]
-fn custom_agent_definition_sets_okou_identity_overrides_and_tool_allowlist() {
+fn custom_agent_definition_sets_okou_identity_and_tool_allowlist() {
     let dir = tempfile::tempdir().unwrap();
     super::write_custom_agent(dir.path()).unwrap();
     let content = fs::read_to_string(dir.path().join("agents/okou.md")).unwrap();
@@ -645,9 +645,14 @@ fn custom_agent_definition_sets_okou_identity_overrides_and_tool_allowlist() {
             "unexpected tool {disallowed}"
         );
     }
-    assert!(content.contains("file://"));
-    assert!(content.contains("/artifact"));
-    assert!(content.contains("~/.gemini/antigravity-cli/brain/"));
+    let body = content
+        .split_once("\n---\n")
+        .map(|(_, rest)| rest.trim())
+        .expect("custom agent frontmatter delimiter");
+    assert_eq!(
+        body,
+        "# Identity\nYou are Okou, the user's personal AI assistant in this workspace."
+    );
 }
 
 #[test]
