@@ -81,11 +81,16 @@ overrides:
   "axios>follow-redirects": ^1.16.2
   # readdir-glob requires minimatch 10, vulnerable to globparts amplification
   # (GHSA-g3hv-75wg-m249). Its named APIs are compatible with v11.
-  # Remove when upstream requires >=11.0.1.
-  "readdir-glob>minimatch": ^11.0.3
+  # Remove when upstream requires >=11.0.10 (GHSA-3924-r96c-gp9w).
+  "readdir-glob>minimatch": ^11.0.10
   # Pi pins an affected minimatch release. Remove when it ships the fix for
-  # GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, and GHSA-hqmv-qgp3-jx75.
-  "@earendil-works/pi-coding-agent@1.5.2>minimatch": 11.0.9
+  # GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75, and
+  # GHSA-3924-r96c-gp9w.
+  "@earendil-works/pi-coding-agent@1.5.2>minimatch": 11.0.10
+  # minimatch 11.0.6-11.0.9 lets a `__proto__` options key bypass the shared
+  # matcher cache weighting (GHSA-3924-r96c-gp9w). Sentry's glob 14 still
+  # permits those releases. Remove when it requires >=11.0.10.
+  "minimatch@>=11.0.6 <11.0.10": ^11.0.10
   tmp: ">=0.2.6"
   ws: ^8.23.0
   # Solana's browser RPC client accepts this version. jayson 4.2/4.3 add
