@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.defaultImageToolModel
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
@@ -371,7 +372,7 @@ internal class BuiltInToolsSettings(
                 currentCoroutineContext().ensureActive()
                 if (authorized()) onSessionFailure(error)
                 if (!authorized()) return null
-                val retryableRejection = error.canRetryRejectedSettingWrite()
+                val retryableRejection = error.canRetryUnexecutedWrite()
                 val wait =
                     if (retryableRejection) boundedRetryDelayMillis(retries++, error) else null
                 if (wait == null) {

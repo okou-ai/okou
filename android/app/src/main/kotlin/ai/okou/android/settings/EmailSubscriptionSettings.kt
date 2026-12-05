@@ -3,6 +3,7 @@ package ai.okou.android.settings
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.EmailSubscription
 import ai.okou.android.api.generated.EmailSubscriptionDeliveryStatus
 import ai.okou.android.api.readWithBoundedRetry
@@ -275,7 +276,7 @@ internal class EmailSubscriptionSettings(
                 if (error is ApiFailure.Http && error.status == 403) {
                     return WriteResult.AccessDenied
                 }
-                val retryable = error.canRetryRejectedSettingWrite()
+                val retryable = error.canRetryUnexecutedWrite()
                 val wait = if (retryable) boundedRetryDelayMillis(retries++, error) else null
                 if (wait == null) {
                     return if (retryable || error.definitivelyRejectedWrite()) WriteResult.Rejected
