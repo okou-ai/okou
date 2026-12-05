@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_model_changed">모델을 %1$s로 변경했습니다</string>
+    <string name="conversation_next_model">선택한 %1$s 모델은 이번 실행 후에 적용됩니다</string>
+    <string name="conversation_speed_changed">속도가 %1$s(으)로 변경되었습니다</string>
+    <string name="conversation_fast_on">Fast 모드 켜짐</string>
+    <string name="conversation_fast_off">Fast 모드 꺼짐</string>
+    <string name="conversation_fast_will_be_on">Fast 모드가 켜집니다</string>
+    <string name="conversation_fast_will_be_off">Fast 모드가 꺼집니다</string>
+    <string name="conversation_model_fast">%1$s Fast</string>
+    <string name="conversation_model_ultrafast">%1$s · Ultrafast</string>
+    <string name="conversation_speed_ultrafast">Ultrafast</string>
+    <string name="conversation_speed_fast">빠름</string>
+    <string name="conversation_speed_standard">표준</string>
+</resources>

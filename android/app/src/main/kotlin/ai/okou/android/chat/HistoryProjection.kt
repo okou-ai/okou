@@ -56,6 +56,8 @@ data class HistoryMessage(
     val sourceSeqId: Long? = null,
     val occurredAtMillis: Long? = null,
     val trigger: HistoryTrigger? = null,
+    val runModel: HistoryModelSelection? = null,
+    val modelChange: HistoryModelChange? = null,
 )
 
 data class QueuedWorkflow(val name: String?, val triggerBrief: String?)
@@ -178,9 +180,13 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     val ordered =
         turns.values.filter { it.none { row -> row.id in queued } }.flatten() +
             visible.filter { it.id in queued }
+    var previousModelRun: String? = null
+    var previousModel: HistoryModelSelection? = null
     val messages = ordered.mapNotNull { row ->
         val blocks = mutableListOf<HistoryBlock>()
         var trigger: HistoryTrigger? = null
+        var runModel: HistoryModelSelection? = null
+        var modelChange: HistoryModelChange? = null
         var queuedWorkflow: QueuedWorkflow? = null
         val legacyReason =
             if (row.type == "output.error") row.outputError?.let(::legacyFailureReason) else null
@@ -191,6 +197,14 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 "input.automation" -> {
                     val document = row.userMessage
                     val parts = document.messageParts()
+                    if (row.runId != null && row.type != "input.rejected") {
+                        runModel = historyModelSelection(parts)
+                        if (row.runId != previousModelRun) {
+                            modelChange = historyModelChange(previousModel, runModel)
+                            previousModelRun = row.runId
+                            previousModel = runModel
+                        }
+                    }
                     val automation = row.type == "input.automation"
                     if (
                         automation &&
@@ -274,6 +288,8 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                     row.timeMillis()
                 else null,
             trigger = trigger,
+            runModel = runModel,
+            modelChange = modelChange,
         )
     }
     val endedRuns = terminals + interrupted

@@ -9,6 +9,7 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -107,6 +108,7 @@ private data class ConversationActivityRow(
     @StringRes val label: Int,
     val showHeader: Boolean,
     val runId: String?,
+    val modelNotice: String?,
 ) : ConversationTimelineRow {
     override val key = TimelineActivity
 }
@@ -141,6 +143,7 @@ internal fun ConversationRoute(
     searchMessageAnchor: SearchMessageAnchor? = null,
     onSearchMessageResolved: (SearchMessageAnchor, Boolean) -> Unit = { _, _ -> },
     onFollowup: ((String) -> Unit)? = null,
+    modelOptions: DefaultModelOptions? = null,
     recovery: @Composable (HistoryMessage) -> Unit = { AssistantFailureCard(it.failureReason) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
@@ -215,6 +218,17 @@ internal fun ConversationRoute(
         visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
             it.runId == summarizeRun
         }
+    val selectedChat =
+        remember(list.threads, threadId) { list.threads.firstOrNull { it.id == threadId } }
+            ?: thread
+    val modelEdits = list.conversationModelEdits[threadId]
+    val nextModelChange =
+        remember(transcript, selectedChat, modelEdits) {
+            selectedChat?.let { transcript?.activeModelChange(it.withModelEdits(modelEdits)) }
+        }
+    val nextModelNotice = nextModelChange?.let {
+        conversationModelNoticeLabel(it, modelOptions, preview = true)
+    }
     val completion = presentation.completion.takeIf { !missing && activity == null }
     // Request a follow-up only where it can be inserted, and show it only for the current key.
     val followupKey = completion?.followupKey?.takeIf { onFollowup != null }
@@ -224,7 +238,7 @@ internal fun ConversationRoute(
         visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf { it.key == followupKey }
             ?: followupKey?.let { model.cachedFollowup(threadId, state.generation, it) }
     val incomingTimeline =
-        remember(content, activity, activeMessage, completion, activeRun) {
+        remember(content, activity, activeMessage, completion, activeRun, nextModelNotice) {
             val messages = content.asReversed()
             buildList<ConversationTimelineRow> {
                 addAll(messages)
@@ -247,6 +261,7 @@ internal fun ConversationRoute(
                             !replying &&
                                 messages.getOrNull(anchorIndex)?.feedbackHeaderPhase == null,
                             activeRun,
+                            nextModelNotice,
                         ),
                     )
                 }
@@ -416,6 +431,8 @@ internal fun ConversationRoute(
                         (ConversationTaskEndSpace - ConversationCompletionEndInset).roundToPx()
                     !alignTail -> DefaultTimelineEndClearance.roundToPx()
                     // Read confirmation requires the end item to be visible at the viewport edge.
+                    tail is ConversationActivityRow && tail.modelNotice != null ->
+                        ConversationTaskEndSpace.roundToPx()
                     tail is ConversationActivityRow ||
                         tail is ConversationMessage && tail.message.status == "run.cancelled" ->
                         ConversationActivityEndInset.roundToPx()
@@ -852,8 +869,16 @@ internal fun ConversationRoute(
                                         controls =
                                             controls.takeIf { it?.currentRunId == entry.runId },
                                         stopPlacement = stopPlacement,
-                                        alignTail = index == 0 && alignTail,
+                                        alignTail =
+                                            index == 0 && alignTail && entry.modelNotice == null,
                                     )
+                                    entry.modelNotice?.let {
+                                        ConversationModelNotice(
+                                            it,
+                                            Modifier.padding(top = 8.dp),
+                                            preview = true,
+                                        )
+                                    }
                                 }
                             is ConversationMessage -> {
                                 val highlight =
@@ -892,6 +917,16 @@ internal fun ConversationRoute(
                                             else Modifier,
                                         ),
                                 ) {
+                                    entry.message.modelChange?.let {
+                                        ConversationModelNotice(
+                                            conversationModelNoticeLabel(
+                                                it,
+                                                modelOptions,
+                                                preview = false,
+                                            ),
+                                            Modifier.padding(bottom = 12.dp),
+                                        )
+                                    }
                                     ConversationMessageRow(
                                         entry,
                                         artifactActions = visibleArtifacts,
@@ -1087,6 +1122,9 @@ internal fun ConversationRoute(
 private val TimelineFixedKeys =
     setOf(TimelineEnd, TimelineStart, TimelineInitial, TimelineActivity, ConversationCompletionKey)
 
+private fun List<ConversationTimelineRow>.activeModelNotice(): String? =
+    (firstOrNull { it.key == TimelineActivity } as? ConversationActivityRow)?.modelNotice
+
 private data class ReadingPosition(val anchor: ConversationAnchor?)
 
 private fun LazyListState.keepReplyTop(key: String) {
@@ -1136,7 +1174,12 @@ private fun LazyListState.keepMessageWhenStatusMoves(
     if (finishChanged) {
         // A finish can add or remove space below a trailing frame. Keep the reply's top fixed.
         requestScrollToItem(newIndex + 1, -(message.offset + message.size))
-    } else if (keepOffset || newIndex != message.index) {
+    } else if (
+        keepOffset ||
+            newIndex != message.index ||
+            previousTimeline !== timeline &&
+                previousTimeline.activeModelNotice() != timeline.activeModelNotice()
+    ) {
         requestScrollToItem(newIndex, -message.offset)
     }
 }

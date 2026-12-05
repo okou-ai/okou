@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
@@ -318,6 +319,90 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         assertEquals(
             label,
             slider.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
+    }
+
+    @Test
+    @Config(application = DraftModelRootApplication::class)
+    fun effortEditsPreserveUltrafastOnlyWhileTheSelectedModelOffersIt() {
+        val app = compose.activity.application as DraftModelRootApplication
+        app.contextGate.countDown()
+        app.modelFixture.gptFastAvailable = false
+        app.modelFixture.gptUltrafastAvailable = true
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
+        val ready = compose.runOnIdle {
+            checkNotNull(
+                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
+            )
+        }
+        val tail = app.fixture.chats.rowEventTail()
+        fun addChange(seq: Long, kind: String, field: String, value: String) {
+            val event = chatEventWire(id = UUID.randomUUID().toString(), seq = seq, kind = kind)
+            val fields = Json.parseToJsonElement(event).jsonObject
+            tail += seq to JsonObject(fields + (field to JsonPrimitive(value))).toString()
+        }
+        addChange(24, "model_selection_updated", "selectedModel", "gpt-test")
+        addChange(25, "service_tier_updated", "serviceTier", "ultrafast")
+        compose.runOnIdle { ready.chats.refresh() }
+        awaitConversation {
+            ready.chats.uiState.value.confirmedThreads
+                .firstOrNull { it.id == CHAT_PERSONAL }
+                ?.serviceTier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
+        }
+
+        val writes = ConcurrentLinkedQueue<JsonObject>()
+        val previous = app.fixture.chats.commandResponse
+        app.fixture.chats.commandResponse = { request ->
+            if (
+                request.requestUrl?.encodedPath ==
+                    "/api/chat-threads/$CHAT_PERSONAL/model-selection"
+            ) {
+                writes += Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                MockResponse().setResponseCode(204)
+            } else previous(request)
+        }
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-button") and isEnabled(), 8_000)
+        compose.onNodeWithTag("chat-options-button").performClick()
+        val modelRow = hasTestTag("chat-options-model") and isEnabled()
+        compose.waitUntilExactlyOneExists(modelRow, 8_000)
+        compose.onNode(modelRow).performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Reasoning effort"), 8_000)
+        compose.waitUntilDoesNotExist(hasText("Fast mode"), 8_000)
+        setReasoningEffort(0.05f)
+        awaitConversation { writes.size == 1 }
+        assertEquals("high", writes.first().getValue("reasoningEffort").jsonPrimitive.content)
+        assertTrue(
+            "Eligible Ultrafast was cleared: ${writes.first()}",
+            "codexServiceTier" !in writes.first(),
+        )
+
+        fun offerOnly(tier: ChatArchiveChatThreadsItemServiceTier) {
+            val ultrafast = tier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
+            compose.runOnIdle {
+                ready.settings.defaultModel.foreground(false)
+                app.modelFixture.gptUltrafastAvailable = ultrafast
+                app.modelFixture.gptFastAvailable = !ultrafast
+                ready.settings.defaultModel.foreground(true)
+            }
+            val fast = hasText("Fast mode")
+            if (ultrafast) compose.waitUntilDoesNotExist(fast, 8_000)
+            else compose.waitUntilExactlyOneExists(fast, 8_000)
+        }
+        offerOnly(ChatArchiveChatThreadsItemServiceTier.PRIORITY)
+        setReasoningEffort(0.95f)
+        awaitConversation { writes.size == 2 }
+        assertEquals("medium", writes.last().getValue("reasoningEffort").jsonPrimitive.content)
+        assertEquals(JsonNull, writes.last().getValue("codexServiceTier"))
+
+        // The server can have a newer speed while Android still shows Standard.
+        offerOnly(ChatArchiveChatThreadsItemServiceTier.ULTRAFAST)
+        setReasoningEffort(0.05f)
+        awaitConversation { writes.size == 3 }
+        assertEquals("high", writes.last().getValue("reasoningEffort").jsonPrimitive.content)
+        assertTrue(
+            "An effort edit from Standard sent a speed: ${writes.last()}",
+            "codexServiceTier" !in writes.last(),
         )
     }
 
