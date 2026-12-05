@@ -38,7 +38,7 @@ final class MessageTableBodyTests: XCTestCase {
     XCTAssertTrue(html.contains("href=\"\(link)\""), html)
   }
 
-  func testNestedTableRequestsItsImageAndProvidesACopyableCaption() async throws {
+  func testNestedTableRequestsItsImageAndCopiesTheCaptionWithListContext() async throws {
     let image = "chart00001.png"
     let fixture = ConversationHistoryFixture(
       rows: [],
@@ -82,8 +82,12 @@ final class MessageTableBodyTests: XCTestCase {
     try await eventually(message: "The table did not request its image") {
       fixture.requests.values.withLock { $0.contains("GET /api/artifact-references/\(image)") }
     }
-    copy(try XCTUnwrap(passage(in: window, from: "Read chart", through: "notes")))
-    XCTAssertEqual(try clipboardText(.plainText), "Read chart notes")
+    let selection = try XCTUnwrap(passage(in: window, from: "Read chart", through: "notes"))
+    let (input, range) = selection
+    XCTAssertEqual(input.text(in: range), "Read chart notes")
+    copy(selection)
+    let copied = try clipboardText(.plainText)
+    XCTAssertEqual(copied.trimmingCharacters(in: .whitespaces), "• Read chart notes")
   }
 
   private func passage(in window: UIWindow, from first: String, through last: String)
@@ -120,6 +124,6 @@ final class MessageTableBodyTests: XCTestCase {
     let pasteboard = UIPasteboard.general
     if let value = pasteboard.value(forPasteboardType: type.identifier) as? String { return value }
     let data = try XCTUnwrap(pasteboard.data(forPasteboardType: type.identifier))
-    return String(decoding: data, as: UTF8.self)
+    return try XCTUnwrap(String(data: data, encoding: .utf8))
   }
 }

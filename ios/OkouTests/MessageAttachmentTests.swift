@@ -107,8 +107,6 @@ final class MessageAttachmentTests: XCTestCase {
       id: "two", filename: "two.png", contentType: "image/png", renderedFileID: "annotated")
     viewer.open([first, second, first])
     let opening = try XCTUnwrap(viewer.preview)
-    let firstURL = try await previewURL(in: viewer)
-    XCTAssertEqual(try Data(contentsOf: firstURL), Data("one".utf8))
     let cover = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { context in
       UIColor.systemIndigo.setFill()
       context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))

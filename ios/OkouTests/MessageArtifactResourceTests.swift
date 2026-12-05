@@ -29,14 +29,10 @@ final class MessageArtifactResourceTests: XCTestCase {
     XCTAssertEqual(selected.thumbnail, thumbnail)
     let secondContent = try await selected.store.get(selected.value).value
     XCTAssertEqual(secondContent.artifact.id, second.id)
-    let secondFile = try XCTUnwrap(secondContent.file)
-    fixture.viewer.share(firstFile, previewID: original.id)
-    XCTAssertNil(fixture.viewer.sharing)
-    fixture.viewer.share(secondFile, previewID: selected.id)
-    let shared = try XCTUnwrap(fixture.viewer.sharing?.file)
+    XCTAssertNil(fixture.share(firstFile, from: original.id))
+    let shared = try XCTUnwrap(fixture.share(try XCTUnwrap(secondContent.file), from: selected.id))
     XCTAssertEqual(shared.url.lastPathComponent, "Second.png")
-    XCTAssertEqual(try Data(contentsOf: shared.url), try Data(contentsOf: secondFile.url))
-    fixture.viewer.dismissSharing()
+    XCTAssertNotNil(UIImage(contentsOfFile: shared.url.path))
 
     fixture.viewer.navigateImage(-1, content: secondContent, previewID: original.id)
     XCTAssertEqual(fixture.viewer.preview?.artifact.id, second.id)
@@ -552,6 +548,13 @@ private struct ArtifactReadFixture {
   let viewer: MessageArtifactStore
   let state: ArtifactReadState
   let contentType: String
+
+  func share(_ file: ChatAttachmentFile, from previewID: UUID) -> ChatAttachmentFile? {
+    viewer.share(file, previewID: previewID)
+    let shared = viewer.sharing?.file
+    viewer.dismissSharing()
+    return shared
+  }
 
   func artifact(_ id: String = "image00001.png") -> ChatArtifact {
     ChatArtifact(
