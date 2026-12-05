@@ -20,10 +20,11 @@ struct MessageTableView: View {
 
   var body: some View {
     let columns = table.alignments.count
-    let minimums = minimumWidths()
+    let chips = chipWidths()
+    let minimums = minimumWidths(chips: chips)
     Overflow { state in
       MessageTableLayout(
-        columns: columns, minimums: minimums, containerWidth: state.containerWidth
+        columns: columns, minimums: minimums, chips: chips, containerWidth: state.containerWidth
       ) {
         ForEach(table.rows.indices, id: \.self) { row in
           Rectangle().fill(background(row))
@@ -52,7 +53,9 @@ struct MessageTableView: View {
     let content = table.rows[row][column]
     let alignment = table.alignments[column]
     return Group {
-      if !voiceOver && content.hasInlineCodeChips {
+      if !voiceOver
+        && content.hasInlineCodeChips(maximumLength: OkouInlineCodeChip.maximumTableLength)
+      {
         InlineText(String(content.characters), parser: MessageTableCellParser(content: content))
           .textual.textSelection(.disabled)
       } else {
@@ -68,32 +71,50 @@ struct MessageTableView: View {
   }
 
   /// The widest word of each column at the reader's body size, so narrow columns break between
-  /// words where they can. Unspaced scripts fall back to the capped minimum.
-  private func minimumWidths() -> [CGFloat] {
+  /// words where they can. Unspaced scripts fall back to the capped minimum. A column with a
+  /// chip keeps at least that chip's width.
+  private func minimumWidths(chips: [CGFloat]) -> [CGFloat] {
     let traits = UITraitCollection(
       preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
     let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traits)
     let attributes: [NSAttributedString.Key: Any] = [
       .font: OkouTypography.font(ofSize: size, weight: .semibold)
     ]
-    return table.words.map { words in
+    return table.words.indices.map { column in
       var widest: CGFloat = 0
-      for word in words {
+      for word in table.words[column] {
         widest = max(widest, ceil((word as NSString).size(withAttributes: attributes).width))
       }
-      return min(widest, MessageTableLayout.maximumMinimum)
-        + MessageTableLayout.horizontalPadding * 2
+      let word = min(widest, MessageTableLayout.maximumMinimum)
+      return max(word + MessageTableLayout.horizontalPadding * 2, chips[column])
+    }
+  }
+
+  /// The widest inline code chip each column draws, with the cell's padding, or 0. A chip cannot
+  /// wrap, so its column always keeps this width, as Web keeps unbreakable code whole and
+  /// scrolls the table; a narrower cell would squeeze the chip's drawing. VoiceOver cells draw
+  /// code as text.
+  private func chipWidths() -> [CGFloat] {
+    table.chips.map { codes -> CGFloat in
+      guard !voiceOver, !codes.isEmpty else { return 0 }
+      var widest: CGFloat = 0
+      for code in codes {
+        let metrics = OkouInlineCodeChip.Metrics(code: code, dynamicTypeSize: dynamicTypeSize)
+        widest = max(widest, metrics.size.width)
+      }
+      return widest + MessageTableLayout.horizontalPadding * 2
     }
   }
 }
 
 /// A chip cell's prepared content. Lifted tables carry no local times, so only the chips differ
-/// from `PreparedMessageParser`.
+/// from `PreparedMessageParser`: a cell draws only the short spans as chips, and longer code
+/// stays text that wraps in a narrow column.
 private struct MessageTableCellParser: MarkupParser {
   let content: AttributedString
 
   func attributedString(for input: String) throws -> AttributedString {
-    content.withInlineCodeChips()
+    content.withInlineCodeChips(maximumLength: OkouInlineCodeChip.maximumTableLength)
   }
 }
 
@@ -117,7 +138,8 @@ extension MessageTable.Alignment {
 
 /// Lays out row backgrounds followed by the row-major cells. Column widths follow each column's
 /// natural width; a table wider than its container shares up to 1.5 container widths in
-/// proportion to how much each column would need beyond its longest word, then scrolls.
+/// proportion to how much each column would need beyond its minimum (its longest word or
+/// chip), then scrolls. No column is narrower than its minimum unless its content is.
 struct MessageTableLayout: Layout {
   static let horizontalPadding: CGFloat = 13
   static let verticalPadding: CGFloat = 6
@@ -127,6 +149,9 @@ struct MessageTableLayout: Layout {
 
   let columns: Int
   let minimums: [CGFloat]
+  /// Each column's widest chip with its padding, or 0. A column's natural width never falls
+  /// below it, even when measured before a chip cell's text has arrived.
+  let chips: [CGFloat]
   let containerWidth: CGFloat?
 
   struct Cache {
@@ -179,8 +204,9 @@ struct MessageTableLayout: Layout {
     }
     let natural =
       cache.natural
-      ?? (0..<columns).map { column in
-        (0..<rows).reduce(CGFloat(0)) { widest, row in
+      ?? (0..<columns).map { column -> CGFloat in
+        let chip = chips.indices.contains(column) ? chips[column] : 0
+        return (0..<rows).reduce(chip) { widest, row in
           let size = subviews[rows + row * columns + column].sizeThatFits(.unspecified)
           return max(widest, ceil(size.width))
         }
@@ -202,12 +228,16 @@ struct MessageTableLayout: Layout {
   static func columnWidths(
     natural: [CGFloat], minimums: [CGFloat], available: CGFloat?
   ) -> [CGFloat] {
-    guard let available else { return natural.map { min($0, provisionalMaximum) } }
-    let total = natural.reduce(0, +)
-    guard total > available else { return natural }
     let floors = natural.indices.map { column in
       min(natural[column], minimums.indices.contains(column) ? minimums[column] : natural[column])
     }
+    guard let available else {
+      return natural.indices.map { column in
+        max(min(natural[column], provisionalMaximum), floors[column])
+      }
+    }
+    let total = natural.reduce(0, +)
+    guard total > available else { return natural }
     let floorTotal = floors.reduce(0, +)
     let target = min(total, max(available * 1.5, floorTotal))
     let slack = natural.indices.map { natural[$0] - floors[$0] }

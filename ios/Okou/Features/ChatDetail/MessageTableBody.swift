@@ -14,6 +14,10 @@ struct MessageTable: Hashable, Sendable {
   /// Per column, its distinct whitespace-separated words. The view measures them so a column
   /// is never narrower than its widest word, which character counts cannot predict.
   let words: [[String]]
+  /// Per column, the distinct code of its inline code chips, which are at most
+  /// `OkouInlineCodeChip.maximumTableLength` characters. A chip cannot wrap, so the view keeps a
+  /// column at least as wide as its widest chip.
+  let chips: [[String]]
 }
 
 enum MessageTableBody {
@@ -88,6 +92,9 @@ enum MessageTableBody {
     let words: [[String]] = columns.indices.map { column in
       distinctWords(in: rows.map { row in row[column] })
     }
+    let chips: [[String]] = columns.indices.map { column in
+      distinctChips(in: rows.map { row in row[column] })
+    }
     return MessageTable(
       alignments: columns.map { column -> MessageTable.Alignment in
         switch column.alignment {
@@ -96,7 +103,7 @@ enum MessageTableBody {
         default: .leading
         }
       },
-      rows: rows, words: words)
+      rows: rows, words: words, chips: chips)
   }
 
   private static func distinctWords(in cells: [AttributedString]) -> [String] {
@@ -109,5 +116,17 @@ enum MessageTableBody {
       }
     }
     return words
+  }
+
+  private static func distinctChips(in cells: [AttributedString]) -> [String] {
+    var seen = Set<String>()
+    var chips: [String] = []
+    for cell in cells {
+      for code in cell.inlineCodeChips(maximumLength: OkouInlineCodeChip.maximumTableLength)
+      where seen.insert(code).inserted {
+        chips.append(code)
+      }
+    }
+    return chips
   }
 }
