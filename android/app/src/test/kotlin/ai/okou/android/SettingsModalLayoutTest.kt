@@ -284,4 +284,57 @@ class SettingsModalLayoutTest {
             firstBounds.bottom <= secondBounds.top && secondBounds.bottom <= noticeBounds.top,
         )
     }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun choiceSheetOpeningWithActiveFeedbackDisplaysChoicesClearOfNotice() {
+        val snackbar = SnackbarHostState()
+        val open = mutableStateOf(false)
+        val options = listOf("Standard", "Vivid")
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                if (snackbar.currentSnackbarData == null) {
+                    scope.launch { snackbar.showFeedbackFailure("Could not save image model.") }
+                }
+            }
+            OkouTheme(false) {
+                if (open.value) {
+                    SettingsChoiceSheet(
+                        title = "Image model",
+                        dismiss = {},
+                        options = options,
+                        selectedIndex = 0,
+                        optionKey = { it },
+                        snackbar = snackbar,
+                    ) { option, position ->
+                        SettingsChoiceRow(
+                            option,
+                            selected = option == "Standard",
+                            enabled = true,
+                            onClick = {},
+                            modifier = position,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
+        compose.runOnIdle { open.value = true }
+        val firstBounds =
+            compose.onNodeWithText("Standard").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val secondBounds =
+            compose.onNodeWithText("Vivid").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val noticeBounds =
+            compose
+                .onNodeWithText("Could not save image model.")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Feedback $noticeBounds covers choice rows ($firstBounds, $secondBounds)",
+            firstBounds.bottom <= secondBounds.top && secondBounds.bottom <= noticeBounds.top,
+        )
+    }
 }

@@ -865,12 +865,24 @@ internal fun SettingsSheet(
             var panelBottom by remember { mutableFloatStateOf(0f) }
             var actionTop by remember { mutableStateOf<Float?>(null) }
             var headerHeight by remember { mutableIntStateOf(0) }
+            val latestBodyHeight = remember { IntArray(1) }
             var restingBodyHeight by remember { mutableIntStateOf(0) }
             var feedbackHeight by remember { mutableIntStateOf(0) }
             if (panelSnackbar == null && feedbackHeight != 0) {
                 SideEffect { feedbackHeight = 0 }
             }
             val effectiveFeedbackHeight = if (panelSnackbar == null) 0 else feedbackHeight
+            val hasActivePanelFeedback =
+                panelSnackbar != null &&
+                    (panelSnackbar.currentSnackbarData != null || effectiveFeedbackHeight > 0)
+            if (!hasActivePanelFeedback) {
+                SideEffect {
+                    if (restingBodyHeight != latestBodyHeight[0]) {
+                        restingBodyHeight = latestBodyHeight[0]
+                    }
+                }
+            }
+            val currentHasActivePanelFeedback = rememberUpdatedState(hasActivePanelFeedback)
             val bottomPadding = if (compactHeight) 12.dp else 22.dp
             val snackbarClearance =
                 if (effectiveFeedbackHeight == 0 || actions != null) 0.dp
@@ -917,7 +929,10 @@ internal fun SettingsSheet(
                         } else Modifier
                     val body =
                         Modifier.fillMaxWidth().then(lockedBodyHeight).onSizeChanged {
-                            if (effectiveFeedbackHeight == 0) restingBodyHeight = it.height
+                            latestBodyHeight[0] = it.height
+                            if (!currentHasActivePanelFeedback.value) {
+                                restingBodyHeight = it.height
+                            }
                         }
                     val bodyModifier =
                         if (scrollWholePanel) body
