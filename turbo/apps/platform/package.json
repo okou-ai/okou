@@ -42,7 +42,7 @@
     "@tiptap/core": "3.32.2",
     "@tiptap/extension-blockquote": "3.32.2",
     "@tiptap/extension-bold": "3.32.2",
-    "@tiptap/extension-code": "3.32.2",
+    "@tiptap/extension-code": "3.35.1",
     "@tiptap/extension-code-block": "3.32.2",
     "@tiptap/extension-document": "3.32.2",
     "@tiptap/extension-hard-break": "3.32.2",
