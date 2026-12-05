@@ -95,6 +95,7 @@ test(
       const checklistObjects = storedObjects(memory, checklist);
       const rolloutObjects = storedObjects(memory, rollout);
       expect(checklistObjects).toHaveLength(2);
+      await flushWaitUntilForTest();
 
       // Only the initial empty version goes; the running Run keeps its capture.
       await expect(sweep()).resolves.toStrictEqual({ retired: 1 });
@@ -156,6 +157,7 @@ test(
         existing: true,
       });
 
+      await flushWaitUntilForTest();
       const deletionGate = createDeferredPromise<void>(context.signal);
       const deletion = deleteStoredObjects(memory, deletionGate.promise);
       const sweeping = sweep();

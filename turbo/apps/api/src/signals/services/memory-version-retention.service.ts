@@ -69,11 +69,12 @@ function lineageSince(column: PgColumn, cutoff: Date) {
 /** A pending or running Run may still mount or merge from its captured version. */
 function capturedByActiveRun() {
   const mounts = sql`CASE WHEN jsonb_typeof(${agentRuns.storageMounts}) = 'array' THEN ${agentRuns.storageMounts} ELSE '[]'::jsonb END`;
-  return sql`SELECT 1 FROM ${agentRuns}
+  // Raw SQL is not parenthesized by NOT EXISTS, unlike a query builder.
+  return sql`(SELECT 1 FROM ${agentRuns}
     CROSS JOIN LATERAL jsonb_array_elements(${mounts}) AS mount(value)
     WHERE ${inArray(agentRuns.status, ["pending", "running"])}
     AND mount.value->>'storageId' = ${memoryVersions.memoryId}::text
-    AND mount.value->>'version' = ${memoryVersions.id}`;
+    AND mount.value->>'version' = ${memoryVersions.id})`;
 }
 
 interface FencedVersion {
