@@ -345,14 +345,21 @@ internal fun ChatArtifactResources(
                             when {
                                 key.startsWith("workflow:") ->
                                     model.state.value.workflows.confirmed?.items?.any { item ->
-                                        "workflow:${item.id}" == key
+                                        item.id in workflowIds && "workflow:${item.id}" == key
                                     } == true
                                 key.startsWith("related:") -> {
                                     val relatedId = key.substringAfter(':')
-                                    forwarded?.threadId == relatedId ||
-                                        model.state.value.relatedChats.confirmed?.rows()?.any { peer
-                                            ->
-                                            peer.threadId == relatedId
+                                    val latestRelated = model.state.value.relatedChats
+                                    val forwardedStillPresent =
+                                        forwarded?.threadId == relatedId &&
+                                            relatedId in availableRelatedChats &&
+                                            latestRelated.failure !=
+                                                RelatedChatReadFailure.AccessLost &&
+                                            latestRelated.confirmed?.unavailable(relatedId) != true
+                                    forwardedStillPresent ||
+                                        latestRelated.confirmed?.rows()?.any { peer ->
+                                            peer.threadId in availableRelatedChats &&
+                                                peer.threadId == relatedId
                                         } == true
                                 }
                                 else -> true

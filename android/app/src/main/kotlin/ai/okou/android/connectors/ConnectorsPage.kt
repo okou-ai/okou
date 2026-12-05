@@ -260,23 +260,15 @@ internal fun ConnectorsPage(
                 returnFocus = returnFocus,
                 rowStillPresent = { slug ->
                     val latest = model?.uiState?.value
-                    if (latest == null) true
-                    else if (route.connected) {
-                        latest.connected.data?.containsKey(slug) == true &&
-                            (filter == null ||
-                                latest.matches
-                                    ?.takeIf { it.filter == filter }
-                                    ?.entries
-                                    ?.data
-                                    ?.entries
-                                    ?.any { it.slug == slug } == true)
-                    } else {
-                        val latestRead =
-                            if (filter != null)
-                                latest.matches?.takeIf { it.filter == filter }?.entries
-                            else latest.browse
-                        latestRead?.data?.entries?.any { it.slug == slug } == true
-                    }
+                    latest == null ||
+                        connectorDirectoryEntries(
+                                state = latest,
+                                connectedTab = route.connected,
+                                category = route.category,
+                                filter = filter,
+                                query = route.committedQuery.text.trim(),
+                            )
+                            ?.any { it.slug == slug } == true
                 },
                 onBack = ::back,
                 editQuery = ::setQuery,
@@ -445,6 +437,7 @@ private fun ConnectorDirectory(
         remember(
             route.connected,
             route.category,
+            filter,
             query,
             recommended,
             serviceEntries,
@@ -452,33 +445,7 @@ private fun ConnectorDirectory(
             directory.slug,
             directory.accounts.data,
         ) {
-            when {
-                route.connected -> {
-                    if (filtered != null && serviceEntries == null) return@remember null
-                    val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
-                    connected
-                        ?.mapNotNull { (slug, service) ->
-                            val entry =
-                                bySlug[slug]?.copy(icon = service.entry.icon)
-                                    ?: if (filtered != null) return@mapNotNull null
-                                    else service.entry
-                            if (
-                                entry.matches(query) ||
-                                    directory.accountsFor(slug).any { account ->
-                                        account.displayName?.contains(query, ignoreCase = true) ==
-                                            true ||
-                                            account.identity?.contains(query, ignoreCase = true) ==
-                                                true
-                                    }
-                            )
-                                entry
-                            else null
-                        }
-                        ?.sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
-                }
-                recommended -> serviceEntries?.let(::recommendedConnectors)
-                else -> serviceEntries?.filter { route.category == null || it.matches(query) }
-            }
+            connectorDirectoryEntries(directory, route.connected, route.category, filter, query)
         }
 
     val startedAt =
@@ -689,6 +656,51 @@ private fun ConnectorDirectory(
                 }
             }
         }
+    }
+}
+
+private fun connectorDirectoryEntries(
+    state: ConnectorUiState,
+    connectedTab: Boolean,
+    category: String?,
+    filter: ConnectorBrowseFilter?,
+    query: String,
+): List<ConnectorEntry>? {
+    val recommended = !connectedTab && filter == null
+    val connected = state.connected.data
+    val filtered =
+        filter
+            ?.takeUnless { connectedTab && connected?.isEmpty() == true }
+            ?.let { current ->
+                state.matches?.takeIf { it.filter == current }?.entries ?: ConnectorRead()
+            }
+    val serviceEntries = (filtered ?: state.browse).data?.entries
+    return when {
+        connectedTab -> {
+            if (filtered != null && serviceEntries == null) null
+            else {
+                val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
+                connected
+                    ?.mapNotNull { (slug, service) ->
+                        val entry =
+                            bySlug[slug]?.copy(icon = service.entry.icon)
+                                ?: if (filtered != null) return@mapNotNull null else service.entry
+                        if (
+                            entry.matches(query) ||
+                                state.accountsFor(slug).any { account ->
+                                    account.displayName?.contains(query, ignoreCase = true) ==
+                                        true ||
+                                        account.identity?.contains(query, ignoreCase = true) == true
+                                }
+                        )
+                            entry
+                        else null
+                    }
+                    ?.sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
+            }
+        }
+        recommended -> serviceEntries?.let(::recommendedConnectors)
+        else -> serviceEntries?.filter { category == null || it.matches(query) }
     }
 }
 
