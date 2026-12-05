@@ -155,12 +155,26 @@ internal fun ComposerWorkflowPopup(
     }
 }
 
+internal class ComposerWorkflowPickerState(
+    val input: TextFieldState,
+    val position: LazyListState,
+)
+
+@Composable
+internal fun rememberComposerWorkflowPickerState(): ComposerWorkflowPickerState {
+    val input = remember { TextFieldState() }
+    val position = rememberLazyListState()
+    return remember(input, position) { ComposerWorkflowPickerState(input, position) }
+}
+
 @Composable
 internal fun ComposerWorkflowPickerContent(
     catalog: ComposerWorkflowCatalog,
+    pickerState: ComposerWorkflowPickerState,
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
-    val input = remember { TextFieldState() }
+    val input = pickerState.input
+    val position = pickerState.position
     val query = retainSearchResultsWhileComposing(input.text.toString(), input.composition != null)
     val searchFocus = remember { FocusRequester() }
     val state by catalog.state.collectAsStateWithLifecycle()
@@ -168,7 +182,6 @@ internal fun ComposerWorkflowPickerContent(
         remember(state.snapshot, query) {
             state.snapshot?.candidates(query) ?: WorkflowCandidates()
         }
-    val position = rememberLazyListState()
     LaunchedEffect(catalog) { catalog.refresh() }
     LaunchedEffect(query) { position.requestScrollToItem(0) }
     val bodyHeight = currentSettingsSheetBodyHeight()

@@ -37,6 +37,7 @@ import ai.okou.android.settings.ModelPickerContent
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.rememberComposerOptions
+import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -403,6 +404,8 @@ internal fun ChatConnectorOptionsButton(
                 }
             }
         } else null
+    val workflowPickerState = if (showingWorkflow) rememberComposerWorkflowPickerState() else null
+    val modelChoiceFocus = if (showingModel) rememberSettingsChoiceFocus() else null
     val actionFeedback = conversationSnackbar.takeIf { feedbackInOptions }
     SettingsSheet(
         title = title,
@@ -426,7 +429,10 @@ internal fun ChatConnectorOptionsButton(
         manageSnackbarTimeout = actionFeedback == null,
     ) {
         if (showingWorkflow) {
-            ComposerWorkflowPickerContent(checkNotNull(workflowCatalog)) { workflow ->
+            ComposerWorkflowPickerContent(
+                checkNotNull(workflowCatalog),
+                checkNotNull(workflowPickerState),
+            ) { workflow ->
                 checkNotNull(selectWorkflow)(workflow)
                 restoreEntry = null
                 presentation =
@@ -509,6 +515,7 @@ internal fun ChatConnectorOptionsButton(
                             )
                     }
                 },
+                focusedModel = checkNotNull(modelChoiceFocus),
                 backFocus = modelBackFocus,
                 catalogUnavailable = catalog == null && modelState?.catalogUnavailable == true,
                 catalogReadStartedAt = modelState?.catalogReadStartedAt,

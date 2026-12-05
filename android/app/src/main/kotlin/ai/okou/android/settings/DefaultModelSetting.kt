@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -190,6 +191,7 @@ internal fun ModelPickerSheet(
     catalogReadStartedAt: TimeMark? = null,
     snackbar: SnackbarHostState? = null,
 ) {
+    val focusedModel = rememberSettingsChoiceFocus()
     val backFocus = remember { FocusRequester() }
     SettingsSheet(
         title = title,
@@ -210,6 +212,7 @@ internal fun ModelPickerSheet(
             select = select,
             selectEffort = selectEffort,
             selectFast = selectFast,
+            focusedModel = focusedModel,
             backFocus = backFocus,
             catalogUnavailable = catalogUnavailable,
             catalogReadStartedAt = catalogReadStartedAt,
@@ -226,11 +229,11 @@ internal fun ModelPickerContent(
     select: (String?) -> Unit,
     selectEffort: (ModelEffort) -> Unit,
     selectFast: (Boolean) -> Unit,
+    focusedModel: MutableState<String?>,
     backFocus: FocusRequester,
     catalogUnavailable: Boolean = false,
     catalogReadStartedAt: TimeMark? = null,
 ) {
-    val focusedModel = rememberSettingsChoiceFocus()
     val selected = choices?.firstOrNull { it.id == selectedId }
     val advancedModel = selected?.takeIf { it.canSelect }
     val showEffort = advancedModel != null && advancedModel.efforts.isNotEmpty()
