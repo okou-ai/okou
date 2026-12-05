@@ -1,4 +1,5 @@
 import ChatDomain
+import OSLog
 import SwiftUI
 import Textual
 
@@ -242,6 +243,21 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     if requestedEnvironment != environment {
       content.clearPrefetchedContent()
     }
+    #if DEBUG || STAGING
+      // Measurement-only probe: record why a preparation starts.
+      do {
+        let old = requestedRows
+        let new = source.rows
+        var firstDiff = "-"
+        if old.count == new.count, let index = old.indices.first(where: { old[$0] != new[$0] }) {
+          let sameLayout = old[index].hasSameMeasuredLayout(as: new[index])
+          firstDiff = "\(index):\(new[index].id.prefix(8)):sameLayout=\(sameLayout)"
+        }
+        Logger(subsystem: "ai.okou.ios", category: "Performance").notice(
+          "event=perf.prepare_start inflight=\(self.preparations.runningCount > 0, privacy: .public) running=\(self.preparations.runningCount, privacy: .public) rows_changed=\(old != new, privacy: .public) rows=\(old.count, privacy: .public)->\(new.count, privacy: .public) first_diff=\(firstDiff, privacy: .public) width=\(Double(self.requestedWidth), privacy: .public)->\(Double(width), privacy: .public) category_changed=\(self.requestedCategory != category, privacy: .public) env_changed=\(self.requestedEnvironment != environment, privacy: .public) children=\(self.children.count, privacy: .public)"
+        )
+      }
+    #endif
     if requestedWidth != width || requestedCategory != category
       || requestedEnvironment != environment
     {
@@ -268,6 +284,11 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     if !missing.isEmpty {
       guard let immediate = measurer.immediateMeasurements(for: missing, layout: layout) else {
         let uncovered = preparations.keep(covering: missing)
+        #if DEBUG || STAGING
+          Logger(subsystem: "ai.okou.ios", category: "Performance").notice(
+            "event=perf.prepare_plan rows=\(rows.count, privacy: .public) missing=\(missing.count, privacy: .public) uncovered=\(uncovered.count, privacy: .public) running_after=\(self.preparations.runningCount, privacy: .public)"
+          )
+        #endif
         if !uncovered.isEmpty { startPreparation(uncovered, layout: layout) }
         return
       }
@@ -284,6 +305,8 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     preparations.start(missing) { id in
       Task { [weak self] in
         guard let self else { return }
+        let measureToken = PerfTrace.begin("conversation.measure")
+        defer { PerfTrace.end(measureToken, count: missing.count) }
         guard
           let result = await measurer.prepareMissingRows(
             missing, source: source, layout: layout, preparedMeasurements: [:],
@@ -362,6 +385,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     snapshot.appendSections([0])
     snapshot.appendItems(rows.map(\.id))
     snapshot.reconfigureItems(changed)
+    let snapshotToken = PerfTrace.begin("conversation.snapshot_apply")
     dataSource.apply(snapshot, animatingDifferences: false) { [weak self] in
       guard let self, !stopped else { return }
       appliesRows = false
@@ -371,6 +395,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
         setSharingTrailingSpace(0)
       }
       collection.layoutIfNeeded()
+      PerfTrace.finishSnapshot(snapshotToken, rowCount: rows.count)
       loading.update()
       let firstItemID = rows.first(where: { $0.readingContentTopSpacing != nil })?.id
       DispatchQueue.main.async { [weak self] in

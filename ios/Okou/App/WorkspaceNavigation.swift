@@ -32,6 +32,8 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
   }
 
   private func updatePages(_ coordinator: Coordinator, environment: EnvironmentValues) {
+    let perfToken = PerfTrace.begin("navigation.update_pages")
+    defer { PerfTrace.end(perfToken) }
     coordinator.list.rootView = AnyView(list().environment(\.self, environment))
     coordinator.forYou.rootView = AnyView(forYou().environment(\.self, environment))
     coordinator.chat.rootView = AnyView(
@@ -58,6 +60,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
     let chat: WorkspaceChatHostingController
     private weak var navigation: WorkspaceNavigationController?
     private var pathAtTransitionStart: [WorkspacePage]?
+    private var transitionPerfToken: PerfTrace.Token?
 
     init(sidebar: SidebarInteraction) {
       let presentation = WorkspaceChatPresentation()
@@ -115,6 +118,11 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       pathAtTransitionStart = sidebar.path
       sidebar.setTransitioning(true)
       let showsChat = viewController === chat
+      let targetPhase =
+        showsChat ? "transition_to_chat"
+        : (viewController === forYou ? "transition_to_for_you" : "transition_to_sidebar")
+      PerfTrace.setPhase(targetPhase)
+      transitionPerfToken = PerfTrace.begin("navigation.transition")
       presentation.beginTransition(showsChat: showsChat)
       let transition = navigationController.transitionCoordinator
       transition?.notifyWhenInteractionChanges { [weak self] context in
@@ -136,6 +144,11 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       pathAtTransitionStart = nil
       presentation.finishTransition(showsChat: viewController === chat)
       sidebar.setTransitioning(false)
+      let settledPhase =
+        viewController === chat ? "chat_detail"
+        : (viewController === forYou ? "for_you" : "sidebar")
+      PerfTrace.finishNavigation(transitionPerfToken, phase: settledPhase)
+      transitionPerfToken = nil
       navigationController.view.setNeedsLayout()
     }
   }

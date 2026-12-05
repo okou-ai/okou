@@ -93,6 +93,8 @@ final class ConversationCollectionContent<Content: View> {
     _ cell: MessageSelectionCell, row: ConversationCollectionRow,
     measurement: ConversationMeasurementCache.Measurement
   ) {
+    let cellToken = PerfTrace.begin("conversation.cell_configure")
+    defer { PerfTrace.end(cellToken) }
     guard let input = input() else { return }
     let source = input.source
     cell.representedRowID = row.id
