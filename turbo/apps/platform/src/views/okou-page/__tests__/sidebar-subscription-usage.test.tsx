@@ -4,6 +4,7 @@ import { expect, test, vi } from "vitest";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { personalModelProvidersByTypeContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -376,3 +377,71 @@ test("Connected Google AI remains visible before plan and quota data arrive", as
   expect(rail).toHaveAccessibleDescription("Google AI: —");
   expect(within(panel).getByText("Usage unavailable")).toBeInTheDocument();
 });
+
+test("Expired Google AI accounts without live usage are omitted from sidebar subscription usage", async () => {
+  context.mocks.data.personalModelProviders([
+    account("ChatGPT", { weekly: quota(55, 168), fiveHour: null }),
+    account("Google AI", null, {
+      needsReconnect: true,
+      subscriptionResetPeriod: "weekly",
+      subscriptionNextResetAt: "2026-03-17T00:00:00Z",
+    }),
+  ]);
+  await visit();
+  const { rail, panel } = await preview(ordinary);
+  expect(rail).toHaveAccessibleDescription("ChatGPT: 55% left");
+  expect(
+    within(panel).queryByRole("region", { name: /Google AI/i }),
+  ).toBeNull();
+  expect(within(panel).queryByText("Usage unavailable")).toBeNull();
+});
+
+test.each([
+  { antigravityEnabled: false, expectedCards: 2 },
+  { antigravityEnabled: true, expectedCards: 3 },
+])(
+  "Account menu subscription skeleton renders $expectedCards rows when GeminiAntigravity is $antigravityEnabled",
+  async ({ antigravityEnabled, expectedCards }) => {
+    const staffOrg = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+    context.mocks.data.onboardingStatus({
+      needsOnboarding: true,
+      onboardingComplete: false,
+    });
+    const pendingList = context.mocks.deferred<void>();
+    context.mocks.api(
+      thirdPartySubscriptionsMainContract.list,
+      async ({ respond }) => {
+        await pendingList.promise;
+        return respond(200, { subscriptions: [] });
+      },
+    );
+    await setupPage({
+      context,
+      path: "/onboarding",
+      featureSwitches: {
+        [FeatureSwitchKey.GeminiAntigravity]: antigravityEnabled,
+      },
+      auth: {
+        user: { id: "user_antigravity_pilot", fullName: "Test User" },
+        organization: {
+          activeOrg: { id: staffOrg, name: "Staff" },
+          memberships: [{ id: staffOrg }],
+        },
+      },
+    });
+    click(await action("Test User"));
+    const menu = await screen.findByRole("menu");
+    const container = await within(menu).findByTestId(
+      "account-menu-subscriptions",
+    );
+    const skeletonList = container.firstElementChild;
+    expect(skeletonList).toHaveAttribute("aria-hidden", "true");
+    expect(skeletonList?.children).toHaveLength(expectedCards);
+    pendingList.resolve();
+    await waitFor(() => {
+      return expect(
+        within(menu).queryByTestId("account-menu-subscriptions"),
+      ).toBeNull();
+    });
+  },
+);

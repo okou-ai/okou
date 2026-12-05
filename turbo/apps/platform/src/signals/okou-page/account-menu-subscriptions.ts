@@ -144,7 +144,7 @@ export function accountMenuSubscriptionUsageRows(
       ? undefined
       : provider.subscriptionCredits;
     if (
-      provider.type !== "antigravity" &&
+      (provider.type !== "antigravity" || provider.needsReconnect) &&
       subscriptionUsageWindows(usage).length === 0 &&
       credits === undefined
     ) {
@@ -176,6 +176,9 @@ function fallbackSubscriptionUsage(
 ): AccountMenuSubscriptionUsage | null {
   if (subscriptionUsageWindows(provider.subscriptionUsage).length > 0) {
     return provider.subscriptionUsage ?? null;
+  }
+  if (provider.needsReconnect) {
+    return null;
   }
 
   const resetAt = provider.subscriptionNextResetAt?.trim();
