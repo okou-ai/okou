@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.ComposerWorkflowsItem
@@ -66,7 +67,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -87,8 +87,12 @@ internal fun workflowPanelHeight(anchor: IntRect, appBarHeight: Dp, grouped: Boo
 }
 
 private fun Density.workflowMinimumHeight(grouped: Boolean): Int =
-    maxOf(56.dp.roundToPx(), 20.sp.roundToPx() + 16.sp.roundToPx() + 16.dp.roundToPx()) +
-        if (grouped) 16.sp.roundToPx() + 8.dp.roundToPx() else 0
+    maxOf(
+        56.dp.roundToPx(),
+        OkouTypography.labelLarge.lineHeight.roundToPx() +
+            OkouTypography.bodySmall.lineHeight.roundToPx() +
+            16.dp.roundToPx(),
+    ) + if (grouped) OkouTypography.labelMedium.lineHeight.roundToPx() + 8.dp.roundToPx() else 0
 
 @Composable
 internal fun ComposerWorkflowPopup(
@@ -280,7 +284,7 @@ private fun WorkflowHeading(label: Int) {
         stringResource(label),
         Modifier.padding(horizontal = 8.dp, vertical = 4.dp).semantics { heading() },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.labelMedium,
     )
 }
 
@@ -309,7 +313,7 @@ private fun WorkflowCandidate(
                 var offset = 0
                 for (range in match.ranges) {
                     append(item.name.substring(offset, range.first))
-                    withStyle(SpanStyle(fontWeight = FontWeight(750))) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
                         append(item.name.substring(range.first, range.last + 1))
                     }
                     offset = range.last + 1
@@ -343,12 +347,7 @@ private fun WorkflowCandidate(
             androidx.compose.foundation.layout.Column {
                 Text(
                     command,
-                    style =
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            fontWeight = FontWeight(550),
-                        ),
+                    style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

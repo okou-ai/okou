@@ -148,7 +148,7 @@ internal fun SettingsSection(title: String, content: @Composable ColumnScope.() 
             title,
             Modifier.padding(horizontal = 8.dp).semantics { heading() },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 20.sp),
+            style = MaterialTheme.typography.titleSmall,
         )
         content()
     }
@@ -220,18 +220,13 @@ internal fun SettingsRow(
             Text(
                 title,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (supportingText == null) null else FontWeight(550),
             )
             if (supportingText != null) {
                 Text(
                     supportingText,
                     Modifier.padding(top = 2.dp),
                     color = muted,
-                    style =
-                        MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                        ),
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
             if (valueBelowTitle && (value != null || reserveValueSpace)) {
@@ -711,13 +706,7 @@ internal fun SettingsSheet(
     val snackbarBodyBottom =
         if (modalSnackbar != null) remember { mutableStateOf<Int?>(null) } else null
     val panelSnackbar = snackbar ?: outsideSnackbar.takeIf { fullScreen }
-    val titleStyle =
-        MaterialTheme.typography.titleLarge.copy(
-            fontSize = 22.sp,
-            lineHeight = 28.sp,
-            letterSpacing = 0.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
+    val titleStyle = MaterialTheme.typography.titleLarge
     SettingsModal(
         onDismiss,
         dismissible = dismissible,
@@ -806,10 +795,11 @@ internal fun SettingsSheet(
                     .padding(settingsPanelContentPadding(compactHeight))
                     .padding(top = if (centered && !fullScreen) 16.dp else 0.dp),
             ) {
+                val actionLineHeight = MaterialTheme.typography.labelLarge.lineHeight
                 val minimumControlsHeight =
                     with(LocalDensity.current) {
                         titleStyle.lineHeight.toDp() * 2 +
-                            maxOf(48.dp, 20.sp.toDp() + 16.dp) * 2 +
+                            maxOf(48.dp, actionLineHeight.toDp() + 16.dp) * 2 +
                             16.dp
                     }
                 val scrollActions =
@@ -1153,7 +1143,7 @@ internal fun SettingsSheetDescription(text: String) {
         text,
         Modifier.padding(horizontal = 8.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 20.sp),
+        style = MaterialTheme.typography.bodyMedium,
     )
 }
 
@@ -1231,8 +1221,7 @@ internal fun OkouConfirmationDialog(
             val titleGap = if (compact) 8.dp else 16.dp
             val actionGap = if (compact) 12.dp else 24.dp
             val titleStyle =
-                if (compact)
-                    MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 28.sp)
+                if (compact) MaterialTheme.typography.titleLarge
                 else MaterialTheme.typography.headlineSmall
             val bodyStyle = MaterialTheme.typography.bodyMedium
             val colors = MaterialTheme.colorScheme

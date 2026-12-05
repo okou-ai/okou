@@ -53,7 +53,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -225,12 +224,7 @@ private fun ChatSwipeAction(
     }
     val foreground = lerp(colors.onSecondaryContainer, colors.onPrimary, feedback.value)
     val label = stringResource(action.label(short = true))
-    val style =
-        MaterialTheme.typography.labelMedium.copy(
-            fontSize = 13.sp,
-            lineHeight = 20.sp,
-            letterSpacing = 0.sp,
-        )
+    val style = MaterialTheme.typography.labelMedium
     val icon: @Composable () -> Unit = {
         Icon(
             painterResource(action.icon()),

@@ -64,7 +64,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -694,12 +693,7 @@ private fun CreditCard(balance: Number, breakdown: List<Pair<String, Number>>) {
                 Text(
                     formatBalance(balance),
                     Modifier.weight(1f, fill = false),
-                    style =
-                        typography.headlineSmall.copy(
-                            fontSize = 24.sp,
-                            lineHeight = 32.sp,
-                            fontFeatureSettings = "tnum",
-                        ),
+                    style = typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Medium,
                 )
                 Text(

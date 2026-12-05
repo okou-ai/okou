@@ -95,7 +95,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -264,12 +263,7 @@ internal fun ChatComposerField(
     val editorDescription =
         destination?.let { stringResource(R.string.composer_project_destination, label, it.name) }
             ?: label
-    val textStyle =
-        MaterialTheme.typography.bodyLarge.copy(
-            color = colors.onSurface,
-            fontSize = 16.sp,
-            lineHeight = 26.sp,
-        )
+    val textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
     val lineHeight = with(LocalDensity.current) { textStyle.lineHeight.toDp() }
     val textPadding =
         when {

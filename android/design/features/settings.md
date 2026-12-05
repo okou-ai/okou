@@ -20,13 +20,14 @@ workspace page, draft or conversation.
 | This device | App Update, using the same state as the Home entry and update detail.                                                                |
 
 Use 720dp maximum content, 24dp side insets, scrollable body and shared
-20/28sp subpage title. Group cards use `SurfaceContainerLow`, 1dp
-`OutlineVariant`, 16dp corners, 24dp between groups, and 13/20sp group
-labels 8dp before their card. Workspace row has a 40dp avatar, 12dp icon
-gap, 16/24sp name and 12/16sp scope. Standard rows have 56dp one-line or
-72dp supporting-text minimum height, 16dp horizontal and 12dp vertical
-padding, 20dp leading icon and 18dp trailing chevron. Title is 16/24sp,
-value and supporting text 14/20sp. Align value at end or below title
+`TopAppBar` `titleLarge` (22/28sp) subpage title. Group cards use
+`SurfaceContainerLow`, 1dp `OutlineVariant`, 16dp corners, 24dp between groups,
+and `titleSmall` (14/20sp, weight 500) group labels 8dp before their card.
+Workspace row has a 40dp avatar, 12dp icon gap, `bodyLarge` (16/24sp) name and
+`bodyMedium` (14/20sp) scope. Standard rows have 56dp one-line or 72dp
+supporting-text minimum height, 16dp horizontal and 12dp vertical padding, 20dp
+leading icon and 18dp trailing chevron. Title is `bodyLarge` (16/24sp, weight
+400), value and supporting text `bodyMedium` (14/20sp). Align value at end or below title
 at narrow widths and large text sizes. Preserve disabled value and position.
 
 Use 20dp Material Symbols Outlined. Use `memory` for default and image
@@ -90,7 +91,8 @@ on final failure. Expiry while editing preserves the open content.
 Use a state-based multiline Material 3 `OutlinedTextField` with
 `TextFieldState`. Its minimum height is the larger of 112dp and two
 scaled lines of 24sp body height plus frame, outline and padding.
-Style headings in 25–20sp bold by Markdown level and apply emphasis,
+Style H1 headings in `titleLarge` (22sp) bold and H2–H6 headings in `bodyLarge`
+(16sp) bold and apply emphasis,
 quote, monospace code and underlined links over the original text
 through `OutputTransformation`. Preserve all characters, line breaks,
 spaces and offsets. Image syntax remains editable text without media

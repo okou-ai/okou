@@ -82,7 +82,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -813,7 +812,7 @@ internal fun ConversationRoute(
                                     followupResult
                                         ?.takeIf { it.key == entry.followupKey }
                                         ?.followup,
-                                    trackSize.padding(top = 14.dp),
+                                    trackSize.padding(top = 16.dp),
                                     completedAtMillis = entry.completedAtMillis,
                                     onFollowup = onFollowup,
                                 )
@@ -1231,11 +1230,7 @@ private fun ConversationJump(labelId: Int, modifier: Modifier, onClick: () -> Un
             if (!iconOnly)
                 Text(
                     label,
-                    style =
-                        MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                        ),
+                    style = MaterialTheme.typography.labelMedium,
                 )
         }
     }

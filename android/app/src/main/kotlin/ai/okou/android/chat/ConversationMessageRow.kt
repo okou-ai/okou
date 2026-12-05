@@ -80,7 +80,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
@@ -453,7 +452,6 @@ private suspend fun HistoryMessage.copyText(
 }
 
 private val ActivityIndicatorSize = 16.dp
-private val ConversationMetaFontSize = 13.sp
 
 @Composable
 internal fun ConversationActivity(
@@ -467,6 +465,7 @@ internal fun ConversationActivity(
     alignTail: Boolean = false,
 ) {
     val color = MaterialTheme.colorScheme.primary
+    val metaFontSize = MaterialTheme.typography.bodySmall.fontSize
     val endSpace =
         if (alignTail) {
             // The circular Material symbols paint 800 of their 960 viewport units.
@@ -480,7 +479,7 @@ internal fun ConversationActivity(
                 }
             Modifier.layout { measurable, constraints ->
                 val row = measurable.measure(constraints)
-                val visibleHeight = maxOf(artworkHeight.toPx(), ConversationMetaFontSize.toPx())
+                val visibleHeight = maxOf(artworkHeight.toPx(), metaFontSize.toPx())
                 val belowContent = ((row.height - visibleHeight) / 2).roundToInt()
                 val space =
                     (ConversationTaskEndSpace.roundToPx() -
@@ -549,11 +548,7 @@ private fun ConversationMeta(
     Text(
         text,
         modifier,
-        style =
-            MaterialTheme.typography.bodySmall.copy(
-                fontSize = ConversationMetaFontSize,
-                lineHeight = 20.sp,
-            ),
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
@@ -677,20 +672,9 @@ private fun MessageBody(
         }
     val style =
         when {
-            earlierReply ->
-                typography.bodyMedium.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    letterSpacing = 0.sp,
-                    color = colors.onSurfaceVariant,
-                )
+            earlierReply -> typography.bodyMedium.copy(color = colors.onSurfaceVariant)
             compact -> typography.bodyMedium
-            else ->
-                typography.bodyLarge.copy(
-                    fontSize = 16.sp,
-                    lineHeight = 28.sp,
-                    letterSpacing = 0.sp,
-                )
+            else -> typography.bodyLarge
         }
     SelectionContainer {
         Column(

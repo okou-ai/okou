@@ -35,9 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -299,22 +297,13 @@ internal fun FailureFeedbackCard(
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(
                 stringResource(title),
-                style =
-                    MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 16.sp,
-                        lineHeight = 24.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
+                style = MaterialTheme.typography.titleMedium,
             )
             if (description != null)
                 Text(
                     stringResource(description),
                     modifier = Modifier.padding(top = 4.dp),
-                    style =
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                        ),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             content()
@@ -332,7 +321,7 @@ private fun RecoveryNote(text: String, error: Boolean = false, announced: Boolea
                     if (announced) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     else Modifier,
                 ),
-        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+        style = MaterialTheme.typography.bodyMedium,
         color =
             if (error) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant,

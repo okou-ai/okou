@@ -17,24 +17,39 @@ when upgrading.
 
 ## Type, shape, and accessibility
 
-Use Geist with Android system fallback for missing glyphs. Use sp and Android
-font conversion for text and line height, dp for geometry. For a threshold
-expressed in multiples of the base font size, use the dp corresponding to
-scaled 16sp. Support 200% text sizing. Give long text room to wrap, let rows
-grow, and allow eligible filter strips to scroll. TalkBack reads complete
-labels, titles, and status, including text ellipsized on screen.
+Use Geist with Android system fallback for missing glyphs. Register `Geist.ttf`'s
+`wght` variable axis explicitly for the four standard weights — Normal (400),
+Medium (500), SemiBold (600), and Bold (700) — and inherit Compose Material 3's
+default Type Scale sizes, line heights, letter spacing, and default weights
+across all 15 roles (injecting only `fontFamily`). Do not use non-standard
+weights (such as 550, 650, or 750) or ad-hoc font-size/line-height overrides.
+Use sp and Android font conversion for text and line height, dp for geometry.
+For a threshold expressed in multiples of the base font size, use the dp
+corresponding to scaled 16sp. Support 200% text sizing. Give long text room to
+wrap, let rows grow, and allow eligible filter strips to scroll. TalkBack reads
+complete labels, titles, and status, including text ellipsized on screen.
 
-| Role                                                           | Size / line height                         |
-| -------------------------------------------------------------- | ------------------------------------------ |
-| Confirmation and app update detail titles                      | 24/32sp                                    |
-| Panel and compact full-screen panel titles                     | `titleLarge`, 22/28sp                      |
-| Settings, tools, preview bars, and compact confirmation titles | 20/28sp                                    |
-| Main body, default list title, and setting choice              | `bodyLarge`, 16/24sp                       |
-| Standard supporting copy and Snackbar                          | `bodyMedium`, 14/20sp                      |
-| Scope and type filter chips                                    | `labelLarge`, 14/20sp                      |
-| Compact supporting text and activity labels                    | 13/20sp                                    |
-| Field supporting text and compact label                        | 12/16sp                                    |
-| Conversation text, composer text, and search                   | 16/28sp, 16/26sp, and 16/24sp respectively |
+| Material 3 role | Size / line height / default weight | Primary uses |
+| --- | --- | --- |
+| `headlineLarge` | 32/40sp, 400 | Full-screen entry brand title |
+| `headlineMedium` | 28/36sp, 400 (`600` on entry/welcome titles) | Full-screen entry and new-chat welcome titles (regular height) |
+| `headlineSmall` | 24/32sp, 400 (`500` on Credits balance, `600` on detail titles) | Confirmation and app update detail titles, workflow/connector detail titles, Credits balance |
+| `titleLarge` | 22/28sp, 400 (`600` on compact entry/welcome, `700` on Markdown H1) | Small `TopAppBar` titles, adaptive panel titles, compact confirmation/update/entry/welcome titles, monospace device codes, Markdown H1 |
+| `titleMedium` | 16/24sp, 500 (`700` on Markdown H2–H6) | Markdown H2–H6 headings, failure/recovery card headings, empty/load-failure titles |
+| `titleSmall` | 14/20sp, 500 | Section and group headings across Settings, catalogs, workspace search, conversation Find, resources, and Chat Options |
+| `bodyLarge` | 16/24sp, 400 (`600` for unread chat rows and detail section headings) | Conversation replies and user bubbles, composer and form inputs, search fields, default list/settings row titles, setting choices |
+| `bodyMedium` | 14/20sp, 400 | Standard supporting copy, list/settings/account subtitles, sheet explanations, collapsed earlier replies, trigger sources, Snackbar copy, monospace code blocks |
+| `bodySmall` | 12/16sp, 400 | Field `supportingText`, above-field labels, activity status (`Working…`), turn summaries, completion timestamps, model notices, status/workflow metadata, code headers/footers |
+| `labelLarge` | 14/20sp, 500 (`700` for matched characters) | Buttons, `FilterChip`, `SuggestionChip`, `ExtendedFAB`, `PrimaryTabRow`, `DropdownMenuItem`, viewer scope labels, slash command names |
+| `labelMedium` | 12/16sp, 500 | Conversation `TopAppBar` Project subtitle, home tool shortcuts, swipe action labels, reading jump pill, compact slash-popup headings |
+| `labelSmall` | 11/16sp, 500 | Numeric `Badge` counts (For You unread and queue count) |
+
+Two deliberate geometric text-size exceptions apply where fixed circular bounds
+govern legibility: the home toolbar update download percentage (`12sp` Bold
+tabular cap with `0sp` tracking inside the 48dp button, see
+[app updates](../features/app-updates.md#entry-and-presentation)) and the
+circular workspace avatar monogram (`44%`/`50%` of tile diameter, SemiBold,
+`0sp` tracking, matching Web and iOS).
 
 Common compact gaps are 4, 6, and 8dp. Content and group spacing use 12, 16,
 24, and 32dp. Use 1dp for separators and thin borders, and 2dp for an independent
@@ -150,9 +165,9 @@ focus. Update results once IME composition commits. Give the field a localized
 name that includes the search scope. In a reference panel, keep the field
 under the title and 8dp above the independently scrolling results.
 
-Use [list rows](#list-rows) for results. Group headers use 13/20sp with 0dp
-bottom padding above `ListItem` rows, 8dp top padding on a leading group, and
-12dp top padding on subsequent groups. “View all” and “Search all types” use
+Use [list rows](#list-rows) for results. Group headers use `titleSmall`
+(14/20sp, weight 500) with 0dp bottom padding above `ListItem` rows, 8dp top
+padding on a leading group, and 12dp top padding on subsequent groups. “View all” and “Search all types” use
 `TextButton` defaults, offsetting a trailing “View all” button by 4dp from the
 pane edge so its label aligns with the 16dp content inset. “Search all types”
 returns focus to All. Horizontal scope and type filters use Material 3
@@ -269,7 +284,7 @@ for its two-line variant.
   unless the feature specifies another size. Panel options are 16/24sp,
   at least 56dp high, with 12dp corners. Leading icons on options
   such as Move to Project are 20dp, with 12dp horizontal padding and gap.
-  Panel explanations use 13/20sp supporting text unless specified.
+  Panel explanations use `bodyMedium` (14/20sp) supporting text unless specified.
 - Use the shared centered Material 3 confirmation dialog for delete, discard,
   disconnect, sign-out, usage reset, skipping unuploaded attachments, and
   install-source explanation. Use `SurfaceContainerHigh`, 28dp corners, a
@@ -279,7 +294,7 @@ for its two-line variant.
   title to body and 24dp to the action row. Actions are default `TextButton`
   with 48dp touch height and 8dp gaps. See [destructive color](#color-exceptions).
 - When usable dialog height is below 12 base-font units, use 12dp outer
-  margin, 16dp padding, 20/28sp title, 8dp between title and body, 12dp
+  margin, 16dp padding, `titleLarge` (22/28sp) title, 8dp between title and body, 12dp
   between body and actions, and 8dp button side padding. Leave at least
   two readable body lines. At smaller height, allow the entire dialog to
   scroll through all actions. System permission, settings, and installer

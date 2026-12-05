@@ -23,7 +23,6 @@ import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.workspaceSearchControlHeight
 import ai.okou.android.workspaceSearchFocusOutline
-import ai.okou.android.workspaceSearchSecondaryStyle
 import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -95,7 +94,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.time.TimeMark
 
-private val searchMatchWeight = FontWeight(650)
+private val searchMatchWeight = FontWeight.Bold
 
 private data class SearchSources(
     val chats: ChatListUiState,
@@ -884,7 +883,7 @@ private fun SearchResults(
                             stringResource(R.string.chat_search_enter_keyword),
                             Modifier.padding(16.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = workspaceSearchSecondaryStyle(),
+                            style = MaterialTheme.typography.bodyMedium,
                         )
                     } else {
                         SearchEmpty(

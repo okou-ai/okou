@@ -62,7 +62,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class ConnectorPanel {
@@ -281,9 +280,6 @@ internal fun ConnectorDetails(
                             entry.name,
                             style =
                                 MaterialTheme.typography.headlineSmall.copy(
-                                    fontSize = 24.sp,
-                                    lineHeight = 32.sp,
-                                    letterSpacing = 0.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 ),
                             modifier = Modifier.semantics { heading() },
@@ -574,7 +570,7 @@ private fun ConnectorAccountRow(
                 if (identity != null) {
                     Text(
                         identity,
-                        style = connectorSmallType(),
+                        style = connectorFeedbackType(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -590,7 +586,7 @@ private fun ConnectorAccountRow(
 private fun ConnectorAccountStatusText(account: ConnectorSavedAccount) {
     Text(
         connectorAccountStatus(account),
-        style = connectorSmallType(),
+        style = connectorFeedbackType(),
         color =
             if (account.status.needsAttention) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -694,7 +690,7 @@ private fun ConnectorPermissionSheet(
                             if (!permission.description.isNullOrBlank()) {
                                 Text(
                                     permission.description,
-                                    style = connectorSmallType(),
+                                    style = connectorFeedbackType(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -724,7 +720,7 @@ private fun ConnectorAccountActions(
             account.identity != null &&
             account.displayName != account.identity
     ) {
-        Text(account.identity, color = color.onSurfaceVariant, style = connectorSmallType())
+        Text(account.identity, color = color.onSurfaceVariant, style = connectorFeedbackType())
     }
     ConnectorAccountStatusText(account)
     Column(Modifier.fillMaxWidth()) {
@@ -732,7 +728,7 @@ private fun ConnectorAccountActions(
             Text(
                 stringResource(R.string.connector_access_scope),
                 color = color.onSurfaceVariant,
-                style = connectorSmallType(),
+                style = connectorFeedbackType(),
             )
             ConnectorAccountPolicyMenu(account, policy, canModify, onPolicy)
         }

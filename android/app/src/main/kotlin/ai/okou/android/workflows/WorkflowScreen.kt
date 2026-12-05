@@ -125,7 +125,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 private const val SECTION_EDITOR_FOCUS = "section"
 private const val RULE_EDITOR_FOCUS_PREFIX = "rule:"
@@ -459,11 +458,7 @@ private fun WorkflowToolbar(
                 Text(
                     title,
                     Modifier.semantics { heading() },
-                    style =
-                        MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
+                    style = MaterialTheme.typography.titleLarge,
                 )
                 action?.invoke()
             },
@@ -1398,8 +1393,7 @@ internal fun WorkflowSecondary(text: String, small: Boolean = false) {
         text,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style =
-            if (small) workflowSmallStyle()
-            else MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp),
+            if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
     )
 }
 
@@ -1410,7 +1404,7 @@ private fun WorkflowPlaceholder(label: Int) {
             stringResource(label),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp),
+            style = MaterialTheme.typography.bodyMedium,
         )
     }
 }
@@ -1448,7 +1442,7 @@ internal fun WorkflowNotice(label: Int, padding: PaddingValues = PaddingValues(v
         stringResource(label),
         Modifier.padding(padding).semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp),
+        style = MaterialTheme.typography.bodyMedium,
     )
 }
 
@@ -1471,9 +1465,4 @@ internal fun WorkflowStatus(
     }
 }
 
-@Composable
-internal fun workflowBodyStyle() = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp)
-
-@Composable
-internal fun workflowSmallStyle() =
-    MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, letterSpacing = 0.sp)
+@Composable internal fun workflowBodyStyle() = MaterialTheme.typography.bodyLarge

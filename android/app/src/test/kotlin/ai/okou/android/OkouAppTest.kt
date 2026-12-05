@@ -765,7 +765,7 @@ class OkouAppTest {
         val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
         input.performTextReplacement("First line\nSecond line")
 
-        val scaledLineHeight = with(Density(density, fontScale = 2f)) { 26.sp.toDp() }
+        val scaledLineHeight = with(Density(density, fontScale = 2f)) { 24.sp.toDp() }
         input.assertHeightIsEqualTo(scaledLineHeight + 16.dp)
         val layouts = mutableListOf<TextLayoutResult>()
         input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }

@@ -25,7 +25,6 @@ import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.connectorBodyType
 import ai.okou.android.connectors.connectorFeedbackType
 import ai.okou.android.connectors.connectorPolicyFailureError
-import ai.okou.android.connectors.connectorSmallType
 import ai.okou.android.connectors.label
 import ai.okou.android.connectors.needsAttention
 import ai.okou.android.connectors.notice
@@ -769,7 +768,7 @@ private fun ChatOptionsHeading(label: Int) {
     Text(
         stringResource(label),
         modifier = Modifier.padding(start = 12.dp).semantics { heading() },
-        style = connectorSmallType(),
+        style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

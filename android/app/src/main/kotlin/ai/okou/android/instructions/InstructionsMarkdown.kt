@@ -1,5 +1,6 @@
 package ai.okou.android.instructions
 
+import ai.okou.android.OkouTypography
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
@@ -11,7 +12,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.commonmark.node.AbstractVisitor
@@ -57,7 +57,12 @@ internal fun styleInstructionsMarkdown(source: String): AnnotatedString = buildA
         .accept(
             object : AbstractVisitor() {
                 override fun visit(node: Heading) =
-                    style(node, bold.copy(fontSize = (26 - node.level).sp))
+                    style(
+                        node,
+                        if (node.level == 1)
+                            bold.copy(fontSize = OkouTypography.titleLarge.fontSize)
+                        else bold,
+                    )
 
                 override fun visit(node: StrongEmphasis) = style(node, bold)
 

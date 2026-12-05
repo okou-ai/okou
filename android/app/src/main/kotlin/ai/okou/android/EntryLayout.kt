@@ -39,7 +39,7 @@ internal fun entryTopPadding(windowHeight: Int) =
 @Composable
 internal fun entryTitleStyle(compact: Boolean) =
     (if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium)
-        .copy(fontWeight = FontWeight(650))
+        .copy(fontWeight = FontWeight.SemiBold)
 
 @Composable
 internal fun entryBrandNameStyle(compact: Boolean) =

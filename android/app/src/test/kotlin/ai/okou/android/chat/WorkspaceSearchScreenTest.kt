@@ -240,7 +240,7 @@ class WorkspaceSearchScreenTest {
         val style = text.spanStyles.single()
         assertEquals(match, style.start)
         assertEquals(match + keyword.length, style.end)
-        assertEquals(FontWeight(650), style.item.fontWeight)
+        assertEquals(FontWeight.Bold, style.item.fontWeight)
         assertEquals(
             resolvePalette(UserPreferencesColorTheme.DEFAULT, false).onSurface,
             style.item.color,

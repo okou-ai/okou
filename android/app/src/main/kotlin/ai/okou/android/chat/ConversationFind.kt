@@ -13,7 +13,6 @@ import ai.okou.android.searchClearAction
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.workspaceSearchControlHeight
 import ai.okou.android.workspaceSearchFocusOutline
-import ai.okou.android.workspaceSearchSecondaryStyle
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -553,7 +552,6 @@ private fun HistoryBlock.isFindAttachment(): Boolean {
 internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit) {
     val cacheDirectory = LocalContext.current.cacheDir
     val colors = MaterialTheme.colorScheme
-    val summaryStyle = workspaceSearchSecondaryStyle()
     val label = stringResource(R.string.conversation_find)
     val keyboard = LocalSoftwareKeyboardController.current
     val inputFocus = remember { FocusRequester() }
@@ -674,12 +672,12 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                                         )
                                 },
                                 Modifier.semantics { heading() },
-                                style = summaryStyle.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.titleSmall,
                                 color = colors.onSurfaceVariant,
                             )
                             Text(
                                 stringResource(R.string.conversation_find_loaded_scope),
-                                style = summaryStyle,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = colors.onSurfaceVariant,
                             )
                         }
