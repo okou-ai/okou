@@ -1586,8 +1586,7 @@ export const workflowsDetailContract = c.router({
       403: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary:
-      "List the caller's retained automation runs for a visible workflow",
+    summary: "Return an empty run history page for installed Android builds",
   },
   update: {
     method: "PATCH",

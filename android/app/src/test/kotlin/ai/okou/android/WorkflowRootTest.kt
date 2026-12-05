@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.generated.WorkflowAutomationVariant11Warning
 import ai.okou.android.api.generated.Workflows
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import android.app.TimePickerDialog
 import android.os.Looper
@@ -68,6 +69,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -2232,6 +2234,143 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
 
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h800dp")
+    fun rejectedDeletionOfAWorkflowChatWaitsForReadFeedbackInTheWorkflow() {
+        val requested = CountDownLatch(1)
+        val releaseDelete = CountDownLatch(1)
+        val failDetailRefresh = AtomicBoolean(false)
+        val started = holdStartedChatDeletion(requested, releaseDelete, failDetailRefresh)
+        try {
+            val chats = startChatFromWorkflow(started)
+            val chat = checkNotNull(started.get())
+            failDetailRefresh.set(true)
+            confirmChatDeletion()
+
+            compose.waitUntil(10_000) { requested.count == 0L }
+            compose.onNodeWithTag("workflow_tab_instructions").assertIsSelected()
+            compose.onNodeWithTag("conversation").assertDoesNotExist()
+
+            val readMessage = app.getString(R.string.workflow_refresh_failed)
+            waitFor(readMessage)
+            val readFeedback = compose.onNodeWithText(readMessage).assertIsDisplayed()
+            val feedback = compose.onNodeWithText("Could not finish changing the chat.")
+
+            compose.mainClock.autoAdvance = false
+            try {
+                releaseDelete.countDown()
+                compose.waitUntil(10_000) {
+                    compose.mainClock.advanceTimeByFrame()
+                    chat !in chats.uiState.value.pendingRowActions
+                }
+                readFeedback.assertIsDisplayed()
+                feedback.assertDoesNotExist()
+
+                compose.mainClock.advanceTimeBy(5_300)
+                readFeedback.assertDoesNotExist()
+                feedback.assertIsDisplayed()
+
+                compose.mainClock.advanceTimeBy(3_000)
+                feedback.assertIsDisplayed()
+                val automations = compose.onNodeWithTag("workflow_tab_automations")
+                automations.performClick()
+                compose.mainClock.advanceTimeBy(250)
+                automations.assertIsSelected()
+                feedback.assertIsDisplayed()
+
+                compose.mainClock.advanceTimeBy(2_250)
+                feedback.assertDoesNotExist()
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+        } finally {
+            releaseDelete.countDown()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h800dp")
+    fun rejectedDeletionOfAWorkflowChatStaysInItsOriginatingWorkflow() {
+        val requested = CountDownLatch(1)
+        val releaseDelete = CountDownLatch(1)
+        val started = holdStartedChatDeletion(requested, releaseDelete)
+        try {
+            val chats = startChatFromWorkflow(started)
+            val chat = checkNotNull(started.get())
+            confirmChatDeletion()
+            compose.waitUntil(10_000) { requested.count == 0L }
+
+            compose.onNodeWithTag("workflow_row_$WORKFLOW_SHARED").performClick().assertIsSelected()
+            compose.runOnIdle { assertTrue(chat in chats.uiState.value.pendingRowActions) }
+            releaseDelete.countDown()
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { chat !in chats.uiState.value.pendingRowActions }
+            }
+            compose.onNodeWithText("Could not finish changing the chat.").assertDoesNotExist()
+        } finally {
+            releaseDelete.countDown()
+        }
+    }
+
+    /** Records the chat that Use in chat creates, then holds and rejects its deletion. */
+    private fun holdStartedChatDeletion(
+        requested: CountDownLatch,
+        releaseDelete: CountDownLatch,
+        failDetailRefresh: AtomicBoolean = AtomicBoolean(false),
+    ): AtomicReference<String?> {
+        val started = AtomicReference<String?>(null)
+        val workflowResponse = app.fixture.chats.commandResponse
+        app.fixture.chats.commandResponse = { request ->
+            val path = request.requestUrl?.encodedPath
+            if (
+                request.method == "POST" && path in setOf("/api/chat/events", "/api/chat-threads")
+            ) {
+                val wire = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                if (path == "/api/chat-threads" || wire["destination"] != null)
+                    wire["clientThreadId"]?.let {
+                        started.compareAndSet(null, it.jsonPrimitive.content)
+                    }
+            }
+            when {
+                request.method == "DELETE" &&
+                    started.get()?.let { path == "/api/chat-threads/$it" } == true -> {
+                    requested.countDown()
+                    releaseDelete.await()
+                    MockResponse().setResponseCode(400)
+                }
+                request.method == "GET" &&
+                    path == "/api/workflows/$WORKFLOW_RELEASE" &&
+                    failDetailRefresh.get() -> MockResponse().setResponseCode(400)
+                else -> workflowResponse(request)
+            }
+        }
+        return started
+    }
+
+    /** Sends the Use in chat draft and waits until its new chat is confirmed in the list. */
+    private fun startChatFromWorkflow(started: AtomicReference<String?>): ChatListModel {
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_use").performClick()
+        waitForTag("message_input")
+        compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
+        val chats = compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            checkNotNull(session.uiState.value.ready).chats
+        }
+        compose.waitUntil(10_000) {
+            val id = started.get()
+            id != null && compose.runOnIdle { chats.uiState.value.threads.any { it.id == id } }
+        }
+        waitForTag("conversation")
+        return chats
+    }
+
+    private fun confirmChatDeletion() {
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Delete chat").performClick()
+        compose.onNodeWithText("Delete chat").performClick()
     }
 }
 
