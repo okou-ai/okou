@@ -1,7 +1,7 @@
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { command } from "ccstate";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -217,6 +217,36 @@ export const failPendingInlineOnlyDeliveryCallbacksForDeletedThread$ = command(
         ),
       );
     signal.throwIfAborted();
+  },
+);
+
+/**
+ * A claimed attempt that never recorded an outcome was interrupted. It is
+ * closed as failed, never resent, so the quiet Run can still be deleted.
+ */
+export const failInterruptedCallbackAttempts$ = command(
+  async ({ set }, runId: string, signal: AbortSignal): Promise<void> => {
+    const interrupted = await set(writeDb$)
+      .update(agentRunCallbacks)
+      .set({
+        status: "failed",
+        lastError: "Callback delivery attempt was interrupted",
+      })
+      .where(
+        and(
+          eq(agentRunCallbacks.runId, runId),
+          eq(agentRunCallbacks.status, "pending"),
+          gt(agentRunCallbacks.attempts, 0),
+        ),
+      )
+      .returning({ id: agentRunCallbacks.id });
+    signal.throwIfAborted();
+    if (interrupted.length > 0) {
+      L.warn("Closed interrupted callback attempts", {
+        runId,
+        interruptedAttempts: interrupted.length,
+      });
+    }
   },
 );
 
