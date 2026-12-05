@@ -44,12 +44,104 @@ describe("chat enqueue preparation receipts", () => {
       prompt: "idle follow-up turn in the same chat",
     });
     const followUpExecution = await runExecution(followUp.runId);
+    expect(followUpExecution.execution.isFirstRun).toBeFalsy();
     expect(followUpExecution.execution.prompt).toContain(
       "idle follow-up turn in the same chat",
+    );
+    expect(followUpExecution.execution.appendSystemPrompt ?? "").not.toContain(
+      "# Incomplete Rounds Context",
     );
     expect(followUpExecution.execution.startupInputs.memory).toStrictEqual(
       firstExecution.execution.startupInputs.memory,
     );
+
+    await cancelChatRun(
+      actor,
+      followUp.runId,
+      followUpExecution.sandboxHeaders,
+    );
+  });
+
+  it("recovers incomplete-round context on an idle follow-up after a cancelled run", async () => {
+    const { actor } = await entitledNativeChatActor();
+    const thread = await chat.createThread(actor, {
+      model: "claude-fable-5-1",
+    });
+
+    const cancelled = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      prompt: "unfinished turn before cancellation",
+    });
+    const cancelledExecution = await runExecution(cancelled.runId);
+    await cancelChatRun(
+      actor,
+      cancelled.runId,
+      cancelledExecution.sandboxHeaders,
+    );
+    await flushWaitUntilForTest();
+
+    const followUp = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      prompt: "continue after cancelled turn",
+    });
+    const followUpExecution = await runExecution(followUp.runId);
+    expect(followUpExecution.execution.prompt).toContain(
+      "continue after cancelled turn",
+    );
+    expect(followUpExecution.execution.appendSystemPrompt ?? "").toContain(
+      "# Incomplete Rounds Context",
+    );
+    expect(followUpExecution.execution.appendSystemPrompt ?? "").toContain(
+      "unfinished turn before cancellation",
+    );
+
+    await cancelChatRun(
+      actor,
+      followUp.runId,
+      followUpExecution.sandboxHeaders,
+    );
+  });
+
+  it("applies effort-only thread updates without losing memory or access settings on idle follow-ups", async () => {
+    const { actor } = await entitledNativeChatActor();
+    const thread = await chat.createThread(actor, {
+      model: "claude-fable-5-1",
+    });
+    const initial = await chat.readThreadMetadata(actor, thread.id);
+
+    const first = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      prompt: "initial turn before effort update",
+    });
+    const firstExecution = await runExecution(first.runId);
+    chatCallbacks.mockChatOutputEvents([assistantEvent(0, "initial reply")]);
+    await completeChatRunOk(first.runId, firstExecution.sandboxHeaders, {
+      lastEventSequence: 0,
+    });
+    await flushWaitUntilForTest();
+
+    const followUp = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      runOptions: { reasoningEffort: "high" },
+      prompt: "raise effort without changing computer access",
+    });
+    const followUpExecution = await runExecution(followUp.runId);
+    expect(followUpExecution.execution.prompt).toContain(
+      "raise effort without changing computer access",
+    );
+    expect(followUpExecution.execution.startupInputs.memory).toStrictEqual(
+      firstExecution.execution.startupInputs.memory,
+    );
+    await expect(
+      chat.readThreadMetadata(actor, thread.id),
+    ).resolves.toMatchObject({
+      cloudBrowserEnabled: initial.cloudBrowserEnabled,
+      modelSettings: { "claude-fable-5-1": { effort: "high" } },
+    });
 
     await cancelChatRun(
       actor,

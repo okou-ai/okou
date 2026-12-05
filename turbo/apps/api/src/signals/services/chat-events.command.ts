@@ -1329,6 +1329,17 @@ function withCapturedModelReplacement(
     },
   };
 }
+function existingSendAccessChanged(
+  thread: Extract<SendThread, { readonly kind: "existing" }>,
+): boolean {
+  return (
+    thread.computerAccess.computerUseHostId !==
+      thread.current.computerUseHostId ||
+    thread.computerAccess.cloudBrowserEnabled !==
+      thread.current.cloudBrowserEnabled
+  );
+}
+
 /**
  * Prepare the send's changed thread selections and their projection events.
  * A send without `model` that rewrites a replaced stored selection writes its
@@ -1352,9 +1363,7 @@ function existingSendThreadUpdatePlan(
     (patch !== undefined &&
       current.modelSettings[patch.model]?.effort !== patch.effort);
   const tierChanged = codexServiceTier !== current.codexServiceTier;
-  const accessChanged =
-    computerAccess.computerUseHostId !== current.computerUseHostId ||
-    computerAccess.cloudBrowserEnabled !== current.cloudBrowserEnabled;
+  const accessChanged = existingSendAccessChanged(thread);
   if (!modelChanged && !tierChanged && !accessChanged) {
     return null;
   }
@@ -2081,15 +2090,9 @@ function normalSendPreparedPublication(
       : undefined;
   const prompt = base.prepared.ok ? base.prepared.value.row : undefined;
   const contextType = prompt?.contextType;
-  const accessChanged =
-    thread.kind === "existing" &&
-    (thread.computerAccess.computerUseHostId !==
-      thread.current.computerUseHostId ||
-      thread.computerAccess.cloudBrowserEnabled !==
-        thread.current.cloudBrowserEnabled);
   const enqueuedPreparation =
     thread.kind === "existing" &&
-    !accessChanged &&
+    !existingSendAccessChanged(thread) &&
     target === null &&
     prompt !== undefined &&
     (contextType === "web" ||

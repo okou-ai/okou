@@ -332,6 +332,21 @@ function currentProjectOwner(needed?: SQL) {
   );
 }
 
+const computerUseHostGrantColumns = Object.freeze({
+  hostId: computerUseHosts.id,
+  displayName: computerUseHosts.displayName,
+});
+
+function computerUseHostGrantJoin(needed?: SQL) {
+  return and(
+    needed,
+    eq(computerUseHosts.id, chatThreads.computerUseHostId),
+    eq(computerUseHosts.orgId, chatThreads.orgId),
+    eq(computerUseHosts.userId, chatThreads.userId),
+    isNull(computerUseHosts.revokedAt),
+  );
+}
+
 const currentProjectColumns = Object.freeze({
   id: projects.id,
   name: projects.name,
@@ -432,10 +447,7 @@ function preparationSnapshotQuery(
       archiveCache: memberMemoryHeadFields.archiveCache,
       thread: pickedThreadColumns,
       titled: threadTitled,
-      computerUseHostGrant: {
-        hostId: computerUseHosts.id,
-        displayName: computerUseHosts.displayName,
-      },
+      computerUseHostGrant: computerUseHostGrantColumns,
       phoneUseGrant: {
         deviceId: phoneGrant.deviceId,
         grantId: phoneGrant.grantId,
@@ -464,16 +476,7 @@ function preparationSnapshotQuery(
         eq(chatThreads.orgId, owner.orgId),
       ),
     )
-    .leftJoin(
-      computerUseHosts,
-      and(
-        hasCapacity,
-        eq(computerUseHosts.id, chatThreads.computerUseHostId),
-        eq(computerUseHosts.orgId, chatThreads.orgId),
-        eq(computerUseHosts.userId, chatThreads.userId),
-        isNull(computerUseHosts.revokedAt),
-      ),
-    )
+    .leftJoin(computerUseHosts, computerUseHostGrantJoin(hasCapacity))
     .leftJoinLateral(phoneGrant, sql`true`)
     .leftJoin(projects, pickedProjectJoin(head, hasCapacity, requestInput))
     .leftJoin(
@@ -544,11 +547,6 @@ function materializePreparationSnapshot(
   };
   return { ...snapshot, pickedEvent };
 }
-
-const computerUseHostGrantColumns = Object.freeze({
-  hostId: computerUseHosts.id,
-  displayName: computerUseHosts.displayName,
-});
 
 const memoryRevisionColumns = Object.freeze({
   versionId: memberMemoryHeadFields.revision.versionId,
@@ -625,15 +623,7 @@ export function enqueuedChatPreparationSql(
       )`.mapWith(zodDriverValueDecoder(enqueuedChatPreparationSchema)),
     })
     .from(chatThreads)
-    .leftJoin(
-      computerUseHosts,
-      and(
-        eq(computerUseHosts.id, chatThreads.computerUseHostId),
-        eq(computerUseHosts.orgId, chatThreads.orgId),
-        eq(computerUseHosts.userId, chatThreads.userId),
-        isNull(computerUseHosts.revokedAt),
-      ),
-    )
+    .leftJoin(computerUseHosts, computerUseHostGrantJoin())
     .leftJoinLateral(phoneGrant, sql`true`)
     .leftJoin(
       projects,
@@ -652,11 +642,11 @@ export function enqueuedChatPreparationSql(
       ),
     );
   // The sequence reservation observes concurrent appends even when this
-  // statement's snapshot cannot see them. Matching snapshot last_seq_id + 1
-  // with the winning idle lease proves no concurrent append or earlier head
-  // was hidden by that snapshot.
-  return sql`CASE WHEN COALESCE((${snapshotLastSeqId}), 0) + 1 = (SELECT seq_id FROM inserted)
-    AND (SELECT claim_id FROM normal_send_queue) = ${claimId}::uuid
+  // statement's snapshot cannot see them. Winning the idle lease and matching
+  // snapshot last_seq_id + 1 proves no concurrent append or earlier head was
+  // hidden by that snapshot.
+  return sql`CASE WHEN (SELECT claim_id FROM normal_send_queue) = ${claimId}::uuid
+    AND COALESCE((${snapshotLastSeqId}), 0) + 1 = (SELECT seq_id FROM inserted)
     THEN (${facts}) END`;
 }
 
