@@ -11,8 +11,6 @@ import {
 import { normalizeRunModelId } from "../../lib/model-provider-config";
 import type { ModelProviderFramework } from "@okouai/api-contracts/contracts/model-provider-types";
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { eq } from "drizzle-orm";
 
 import { env } from "../../lib/env";
 import { db$ } from "../external/db";
@@ -31,12 +29,10 @@ interface RunErrorProviderContext {
 }
 
 interface FormatRunErrorLikeWebMessageParams {
-  readonly chatThreadId?: string | null;
-  readonly runId: string;
   readonly failureReason?: RunFailureReasonToken;
-  readonly framework?: ModelProviderFramework | null;
-  readonly modelProviderType?: ModelProviderType | null;
-  readonly selectedModel?: string | null;
+  readonly framework: ModelProviderFramework | null;
+  readonly modelProviderType: ModelProviderType | null;
+  readonly selectedModel: string | null;
 }
 
 function buildModelProvidersUrl(): string {
@@ -83,30 +79,6 @@ function buildRunErrorProviderContext(
   };
 }
 
-function runErrorProviderContext(
-  runId: string,
-): Computed<Promise<RunErrorProviderContext | undefined>> {
-  return computed(async (get): Promise<RunErrorProviderContext | undefined> => {
-    const [run] = await get(db$)
-      .select({
-        status: agentRuns.status,
-        modelProvider: agentRuns.modelProvider,
-        modelRuntimeProvider: agentRuns.modelRuntimeProvider,
-        failureReason: agentRuns.failureReason,
-        selectedModel: agentRuns.selectedModel,
-      })
-      .from(agentRuns)
-      .where(eq(agentRuns.id, runId))
-      .limit(1);
-
-    if (!run) {
-      return undefined;
-    }
-
-    return buildRunErrorProviderContext(run);
-  });
-}
-
 /**
  * User-facing name of a run's model: the catalog display name of the model
  * the run actually used. Retired catalog rows keep their own display name, so
@@ -125,19 +97,7 @@ function formatRunErrorLikeWebMessage(
   params: FormatRunErrorLikeWebMessageParams,
 ): Computed<Promise<string>> {
   return computed(async (get): Promise<string> => {
-    const providerContext =
-      params.modelProviderType !== undefined &&
-      params.selectedModel !== undefined
-        ? undefined
-        : await get(runErrorProviderContext(params.runId));
-    const modelProviderType =
-      params.modelProviderType !== undefined
-        ? params.modelProviderType
-        : providerContext?.modelProviderType;
-    const selectedModel =
-      params.selectedModel !== undefined
-        ? params.selectedModel
-        : providerContext?.selectedModel;
+    const { modelProviderType, selectedModel } = params;
     let selectedModelLabel: string | null = null;
     if (selectedModel?.trim()) {
       const catalog = await get(modelCatalog$);
@@ -164,33 +124,26 @@ function formatRunErrorLikeWebMessage(
 export const formatRunErrorForRunOwner$ = command(
   async (
     { get },
-    params: Omit<
-      FormatRunErrorLikeWebMessageParams,
-      "failureReason" | "framework" | "modelProviderType"
-    > & {
-      readonly externalSurface?: boolean;
-      readonly runSnapshot?: RunErrorRunSnapshot;
+    params: {
+      readonly externalSurface: boolean;
+      readonly runSnapshot: RunErrorRunSnapshot;
     },
     signal: AbortSignal,
   ): Promise<string> => {
-    const providerContext = params.runSnapshot
-      ? buildRunErrorProviderContext(params.runSnapshot)
-      : await get(runErrorProviderContext(params.runId));
-    signal.throwIfAborted();
-    if (providerContext?.status === "cancelled") {
+    const providerContext = buildRunErrorProviderContext(params.runSnapshot);
+    if (providerContext.status === "cancelled") {
       return "Run cancelled";
     }
-    if (providerContext?.status === "timeout") {
+    if (providerContext.status === "timeout") {
       return "Run timed out";
     }
 
     const message = await get(
       formatRunErrorLikeWebMessage({
-        ...params,
-        failureReason: providerContext?.failureReason ?? undefined,
-        framework: providerContext?.framework ?? null,
-        modelProviderType: providerContext?.modelProviderType ?? null,
-        selectedModel: providerContext?.selectedModel ?? null,
+        failureReason: providerContext.failureReason ?? undefined,
+        framework: providerContext.framework,
+        modelProviderType: providerContext.modelProviderType,
+        selectedModel: providerContext.selectedModel,
       }),
     );
     signal.throwIfAborted();
@@ -199,8 +152,8 @@ export const formatRunErrorForRunOwner$ = command(
     }
     return (
       formatPersonalSubscriptionUsageLimitForExternalSurface({
-        failureReason: providerContext?.failureReason,
-        modelProviderType: providerContext?.modelProviderType,
+        failureReason: providerContext.failureReason,
+        modelProviderType: providerContext.modelProviderType,
         modelProvidersUrl: buildModelProvidersUrl(),
       }) ?? message
     );

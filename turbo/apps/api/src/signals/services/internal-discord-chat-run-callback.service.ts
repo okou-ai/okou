@@ -17,7 +17,7 @@ import {
 } from "../external/discord-client";
 import { settle } from "../utils";
 import {
-  canonicalChatEventContent,
+  canonicalChatEventDeliveryContent,
   canonicalChatEventError,
   canonicalChatEventRunFailureId,
 } from "./canonical-chat-event-read.service";
@@ -256,7 +256,7 @@ export const sendDiscordChatReply$ = command(
       (async (): Promise<void> => {
         const [event] = await db
           .select({
-            content: canonicalChatEventContent(),
+            content: canonicalChatEventDeliveryContent(),
             error: canonicalChatEventError(),
             runFailureId: canonicalChatEventRunFailureId(),
             runId: chatEvents.runId,

@@ -22,7 +22,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { writeDb$ } from "../external/db";
 import {
-  canonicalChatEventContent,
+  canonicalChatEventDeliveryContent,
   canonicalChatEventError,
   canonicalChatEventRunFailureId,
 } from "./canonical-chat-event-read.service";
@@ -77,7 +77,7 @@ export const sendWechatChatReply$ = command(
     const db = set(writeDb$);
     const [reply] = await db
       .select({
-        content: canonicalChatEventContent(),
+        content: canonicalChatEventDeliveryContent(),
         error: canonicalChatEventError(),
         runFailureId: canonicalChatEventRunFailureId(),
         runId: chatEvents.runId,

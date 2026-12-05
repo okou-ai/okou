@@ -32,6 +32,7 @@ import { command } from "ccstate";
 import { chatEventTypeIn } from "./chat-event-type.service";
 import {
   canonicalChatEventContent,
+  canonicalChatEventDeliveryContent,
   canonicalChatEventError,
   canonicalChatEventRunFailureId,
 } from "./canonical-chat-event-read.service";
@@ -152,7 +153,7 @@ const loadSlackChatDeliveryContext$ = command(
 
     const [event] = await db
       .select({
-        content: canonicalChatEventContent(),
+        content: canonicalChatEventDeliveryContent(),
         error: canonicalChatEventError(),
         runFailureId: canonicalChatEventRunFailureId(),
       })
@@ -168,7 +169,7 @@ const loadSlackChatDeliveryContext$ = command(
             "run.failed",
             "run.cancelled",
           ]),
-          isNotNull(canonicalChatEventContent()),
+          isNotNull(canonicalChatEventDeliveryContent()),
         ),
       )
       .limit(1);

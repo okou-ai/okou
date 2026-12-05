@@ -41,6 +41,7 @@ import {
 import { chatEventTypeIn } from "./chat-event-type.service";
 import {
   canonicalChatEventContent,
+  canonicalChatEventDeliveryContent,
   canonicalChatEventError,
   canonicalChatEventRunFailureId,
 } from "./canonical-chat-event-read.service";
@@ -255,7 +256,7 @@ const loadAgentPhoneChatDeliveryContext$ = command(
 
     const [event] = await get(db$)
       .select({
-        content: canonicalChatEventContent(),
+        content: canonicalChatEventDeliveryContent(),
         error: canonicalChatEventError(),
         runFailureId: canonicalChatEventRunFailureId(),
         failureReason: chatEvents.failureReason,
@@ -272,7 +273,7 @@ const loadAgentPhoneChatDeliveryContext$ = command(
             "run.failed",
             "run.cancelled",
           ]),
-          isNotNull(canonicalChatEventContent()),
+          isNotNull(canonicalChatEventDeliveryContent()),
         ),
       )
       .limit(1);
