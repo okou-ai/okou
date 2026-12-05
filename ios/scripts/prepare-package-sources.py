@@ -4,6 +4,8 @@
 Usage: prepare-package-sources.py Package.resolved BUILD_ROOT [PREPARED_SOURCES]
 Writes BUILD_ROOT/package-sources.gitconfig only after every fetch succeeds.
 The caller includes that file in Git's runtime configuration for SwiftPM.
+A failed or timed-out fetch is retried in a fresh repository; each retry is
+reported on stderr, and the last attempt's error fails the script.
 Prints the source directory for transfer to another job. Prepared sources are
 checked against every locked revision before publishing a relocated config.
 """
@@ -11,10 +13,17 @@ checked against every locked revision before publishing a relocated config.
 import concurrent.futures
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
+
+# All attempts for one package must finish inside the five-minute CI job.
+FETCH_TIMEOUT_SECONDS = 60
+# Seconds to wait before each retry; 0 ends the attempts.
+FETCH_RETRY_DELAYS = (2, 4, 0)
 
 
 def prepare(resolved, build_root, prepared_sources=None):
@@ -27,23 +36,42 @@ def prepare(resolved, build_root, prepared_sources=None):
         index, pin = indexed_pin
         repo = sources / str(index)
         revision = pin["state"]["revision"]
-        subprocess.run(["git", "init", "--quiet", "--bare", str(repo)], check=True)
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(repo),
-                "fetch",
-                "--quiet",
-                "--depth=1",
-                "--no-tags",
-                "--",
-                pin["location"],
-                f"{revision}:refs/heads/pinned",
-            ],
-            check=True,
-            timeout=120,
-        )
+        for attempt, delay in enumerate(FETCH_RETRY_DELAYS, start=1):
+            subprocess.run(["git", "init", "--quiet", "--bare", str(repo)], check=True)
+            try:
+                subprocess.run(
+                    [
+                        "git",
+                        "-C",
+                        str(repo),
+                        "fetch",
+                        "--quiet",
+                        "--depth=1",
+                        "--no-tags",
+                        "--",
+                        pin["location"],
+                        f"{revision}:refs/heads/pinned",
+                    ],
+                    check=True,
+                    timeout=FETCH_TIMEOUT_SECONDS,
+                )
+                break
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                if not delay:
+                    raise
+                reason = (
+                    f"timed out after {FETCH_TIMEOUT_SECONDS}s"
+                    if isinstance(error, subprocess.TimeoutExpired)
+                    else f"exited with status {error.returncode}"
+                )
+                print(
+                    f"Fetch attempt {attempt}/{len(FETCH_RETRY_DELAYS)} for "
+                    f"{pin['location']} {reason}; retrying in {delay}s",
+                    file=sys.stderr,
+                )
+            time.sleep(delay)
+            # A killed fetch can leave lock files, so retry in a new repository.
+            shutil.rmtree(repo)
         subprocess.run(
             ["git", "-C", str(repo), "symbolic-ref", "HEAD", "refs/heads/pinned"],
             check=True,
