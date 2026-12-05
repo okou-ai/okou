@@ -560,10 +560,6 @@ async fn rejects_unknown_messages_encodings_and_out_of_bounds_rectangles() {
             update_message(&[rectangle(65535, 0, 1, 1, 0, &[])]),
             "rectangle",
         ),
-        (
-            update_message(&[rectangle(0, 0, 2, 1, 0, &[])]),
-            "rectangle",
-        ),
         (update_message(&[copy_rect(0, 0, 1, 1, 1, 0)]), "rectangle"),
         (
             update_message(&[rectangle(0, 0, 8193, 1, -223, &[])]),
@@ -596,6 +592,20 @@ async fn rejects_unknown_messages_encodings_and_out_of_bounds_rectangles() {
                 Error::InvalidFramebuffer | Error::ResourceLimit
             )),
         }
+        disconnected(&mut peer).await;
+    }
+}
+
+#[tokio::test]
+async fn rejects_invalid_desktop_rectangles_before_reading_the_payload() {
+    for encoding in [0, 1, 16] {
+        let (client, mut peer) = initialized(1, 1).await;
+        let header_only = update_message(&[rectangle(0, 0, 2, 1, encoding, &[])]);
+        let failure = error(apply_bytes(client, &mut peer, false, &header_only).await);
+        assert!(
+            matches!(failure, Error::InvalidFramebuffer),
+            "encoding {encoding}: {failure:?}"
+        );
         disconnected(&mut peer).await;
     }
 }
