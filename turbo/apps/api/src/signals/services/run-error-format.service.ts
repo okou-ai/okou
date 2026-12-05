@@ -4,16 +4,18 @@ import {
   formatPersonalSubscriptionUsageLimitForExternalSurface,
 } from "@okouai/api-contracts/contracts/errors";
 import {
-  getFrameworkForType,
   modelProviderTypeSchema,
   type ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
 import { normalizeRunModelId } from "../../lib/model-provider-config";
-import type { ModelProviderFramework } from "@okouai/api-contracts/contracts/model-provider-types";
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 
 import { env } from "../../lib/env";
 import { db$ } from "../external/db";
+import {
+  launchFrameworkForProviderType,
+  type LaunchFramework,
+} from "./launch-framework";
 import {
   catalogDisplayName,
   modelCatalog$,
@@ -24,13 +26,13 @@ interface RunErrorProviderContext {
   readonly status: string;
   readonly modelProviderType: ModelProviderType | null;
   readonly failureReason: RunFailureReasonToken | null;
-  readonly framework: ModelProviderFramework | null;
+  readonly framework: LaunchFramework | null;
   readonly selectedModel: string | null;
 }
 
 interface FormatRunErrorLikeWebMessageParams {
   readonly failureReason?: RunFailureReasonToken;
-  readonly framework: ModelProviderFramework | null;
+  readonly framework: LaunchFramework | null;
   readonly modelProviderType: ModelProviderType | null;
   readonly selectedModel: string | null;
 }
@@ -74,7 +76,7 @@ function buildRunErrorProviderContext(
     framework:
       frameworkProviderType === null
         ? null
-        : getFrameworkForType(frameworkProviderType),
+        : launchFrameworkForProviderType(frameworkProviderType),
     selectedModel: run.selectedModel,
   };
 }

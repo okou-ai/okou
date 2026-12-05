@@ -23,9 +23,19 @@ import {
   type PersonalSubscriptionAccountCiphertexts,
 } from "./model-provider-account.service";
 
+type AntigravityAccountUnavailableReason = "reconnect_required" | "missing";
+
 export class AntigravityAccountUnavailable extends Error {
-  constructor(readonly lastRefreshErrorCode?: string | null) {
+  readonly reason: AntigravityAccountUnavailableReason;
+  readonly lastRefreshErrorCode?: string | null;
+
+  constructor(
+    reason: AntigravityAccountUnavailableReason,
+    lastRefreshErrorCode?: string | null,
+  ) {
     super("The Google AI account is unavailable. Connect it again.");
+    this.reason = reason;
+    this.lastRefreshErrorCode = lastRefreshErrorCode;
   }
 }
 
@@ -125,6 +135,7 @@ export const refreshAntigravityAccessToken$ = command(
           })();
     if (ciphertexts?.account.needsReconnect) {
       throw new AntigravityAccountUnavailable(
+        "reconnect_required",
         ciphertexts.account.lastRefreshErrorCode,
       );
     }
@@ -132,7 +143,7 @@ export const refreshAntigravityAccessToken$ = command(
       return row.name === REFRESH_TOKEN_SECRET;
     });
     if (!ciphertexts || !secret) {
-      throw new AntigravityAccountUnavailable();
+      throw new AntigravityAccountUnavailable("missing");
     }
     const values = await personalSubscriptionCredentialValues(
       [secret],
@@ -141,7 +152,7 @@ export const refreshAntigravityAccessToken$ = command(
     signal.throwIfAborted();
     const refreshToken = values.get(REFRESH_TOKEN_SECRET);
     if (!refreshToken) {
-      throw new AntigravityAccountUnavailable();
+      throw new AntigravityAccountUnavailable("missing");
     }
     const startedAt = nowDate().getTime();
     const refreshed = await refreshAccessToken(refreshToken, signal);
@@ -200,7 +211,10 @@ export const refreshAntigravityAccessToken$ = command(
       }
       await publishPersonalModelProvidersChangedSafely(args.userId);
       signal.throwIfAborted();
-      throw new AntigravityAccountUnavailable(refreshed.errorCode);
+      throw new AntigravityAccountUnavailable(
+        "reconnect_required",
+        refreshed.errorCode,
+      );
     }
     return {
       accessToken: refreshed.data.access_token,

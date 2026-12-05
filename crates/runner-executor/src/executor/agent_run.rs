@@ -25,7 +25,7 @@ use super::diagnostics::{
     AgentBootstrapAbnormalExitLogContext, AgentEnvDiagnostics, AgentStdoutStreamDiagnostics,
     StdoutDrainReport, build_agent_env_diagnostics, build_agent_env_key_diagnostics,
     check_host_oom, collect_agent_abnormal_exit_diagnostics, drain_stdout_to_file,
-    enrich_codex_workspace_reconnect, explicit_enospc_evidence, host_oom_evidence_since_now,
+    enrich_provider_oauth_reconnect, explicit_enospc_evidence, host_oom_evidence_since_now,
     log_agent_abnormal_exit_env_diagnostics, log_agent_bootstrap_abnormal_exit_diagnostics,
     log_agent_process_exit_summary, process_exit_code, read_guest_error_file,
     read_guest_failure_diagnostic_file, should_collect_agent_abnormal_exit_diagnostics,
@@ -2912,7 +2912,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
     };
 
     if let Some(failure) = failure.as_mut() {
-        enrich_codex_workspace_reconnect(failure, &config.log_paths.network_log(context.run_id))
+        enrich_provider_oauth_reconnect(failure, &config.log_paths.network_log(context.run_id))
             .await;
     }
 

@@ -148,7 +148,7 @@ const loadIntegrationModelRecovery$ = command(
         "CODEX_AUTH_JSON_SHAPE_INVALID",
         "CODEX_FREE_PLAN_REJECTED",
       ].includes(event.payload?.error ?? "") ||
-        /(?:personal subscription|selected subscription account is unavailable|model.*(?:unavailable|not available|no longer available|replaced|retired)|reconnect (?:Claude|ChatGPT|Codex))/iu.test(
+        /(?:personal subscription|selected subscription account is unavailable|model.*(?:unavailable|not available|no longer available|replaced|retired)|reconnect (?:Claude|ChatGPT|Codex|Google AI))/iu.test(
           event.payload?.content ?? "",
         ));
     if (
@@ -265,7 +265,9 @@ export const loadIntegrationModelChoices$ = command(
                 description:
                   subscription.providerType === "codex-oauth-token"
                     ? "Your ChatGPT subscription"
-                    : "Your Claude subscription",
+                    : subscription.providerType === "antigravity"
+                      ? "Your Google AI subscription"
+                      : "Your Claude subscription",
               };
             });
         }),

@@ -1,16 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
+import { GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE } from "@okouai/api-contracts/contracts/errors";
+import {
+  personalModelProviderAccountsByIdContract,
+  personalModelProvidersMainContract,
+} from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
   CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   runnersSteerContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-events";
+import { slackInteractiveContract } from "@okouai/api-contracts/contracts/slack-interactive";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
+import { array, object, string, unknown as zUnknown } from "zod";
 import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../../lib/model-provider-firewalls";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -23,14 +30,19 @@ import { env, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
+import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
+import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { runnersRoutes } from "../runners";
 import { slackEventsRoutes } from "../slack-events";
+import { slackInteractiveRoutes } from "../slack-interactive";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
+import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import {
   CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET,
   createChatEventsFixture,
@@ -94,18 +106,33 @@ function mockGoogle() {
   return refreshes;
 }
 
-async function connectGoogleAccount(orgId: string, userId: string) {
+async function connectGoogleAccount(
+  orgId: string,
+  userId: string,
+  options: {
+    readonly mode?: "add" | "reconnect";
+    readonly modelProviderId?: string;
+  } = {},
+): Promise<string> {
   createRouteMocks(context).clerk.session(userId, orgId);
   const headers = { authorization: "Bearer clerk-session" };
   const started = await accept(
-    antigravityDeviceAuthApi.start({ headers, body: {} }),
+    antigravityDeviceAuthApi.start({
+      headers,
+      body: {
+        ...(options.mode ? { mode: options.mode } : {}),
+        ...(options.modelProviderId
+          ? { modelProviderId: options.modelProviderId }
+          : {}),
+      },
+    }),
     [200],
   );
   const state = new URL(started.body.browserUrl).searchParams.get("state");
   const redirect = new URL("http://localhost:51121/oauth-callback");
   redirect.searchParams.set("state", state ?? "");
   redirect.searchParams.set("code", "4/0AeaYSHB-code");
-  await accept(
+  const completed = await accept(
     antigravityDeviceAuthApi.complete({
       headers,
       body: {
@@ -115,6 +142,7 @@ async function connectGoogleAccount(orgId: string, userId: string) {
     }),
     [200],
   );
+  return completed.body.provider.id;
 }
 
 function prepareAntigravityMember(
@@ -138,6 +166,7 @@ function prepareAntigravityMember(
       await deleteFeatureSwitchesForUser(context, { ...actor, orgId });
     },
   });
+  let connectedAccountId = "";
   const provision = async () => {
     const periodEnd = nowDate();
     periodEnd.setTime(now() + 30 * 24 * 60 * 60 * 1000);
@@ -158,12 +187,27 @@ function prepareAntigravityMember(
           { ...actor, orgId },
           { [FeatureSwitchKey.GeminiAntigravity]: true },
         );
-        await connectGoogleAccount(orgId, actor.userId);
+        connectedAccountId = await connectGoogleAccount(orgId, actor.userId);
       })(),
     ]);
     return runnerGroup;
   };
-  return { actor, orgId, owner, provision, refreshes, storage };
+  return {
+    actor,
+    orgId,
+    owner,
+    provision,
+    refreshes,
+    storage,
+    accountId: () => {
+      if (!connectedAccountId) {
+        throw new Error(
+          "Expected provision() to connect the Google AI account",
+        );
+      }
+      return connectedAccountId;
+    },
+  };
 }
 
 describe("Antigravity execution", () => {
@@ -597,6 +641,419 @@ describe("Antigravity execution", () => {
         expect(nonAntigravityExecution.cliAgentType).not.toBe("antigravity");
         expect(nonAntigravityExecution.appendSystemPrompt ?? "").not.toContain(
           "# Antigravity Runtime Overrides",
+        );
+      });
+    },
+  );
+
+  it(
+    "returns reconnect_required on invalid_grant and persisted needsReconnect, upstream_provider on 503, and 424 after disconnect",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, orgId, owner, provision } = prepareAntigravityMember();
+      await owner.run(async () => {
+        await provision();
+        const run = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "check reconnect handling",
+        });
+        const { execution } = await fixture.runExecution(run.runId);
+        owner.rememberExecution(run.runId, execution.sandboxToken);
+
+        let refreshBehavior: "503" | "invalid_grant" = "503";
+        let refreshCalls = 0;
+        server.use(
+          http.post(TOKEN_URL, async ({ request }) => {
+            const form = new URLSearchParams(await request.text());
+            if (form.get("grant_type") !== "refresh_token") {
+              return new HttpResponse(null, { status: 400 });
+            }
+            refreshCalls += 1;
+            if (refreshBehavior === "503") {
+              return new HttpResponse("service unavailable", { status: 503 });
+            }
+            return HttpResponse.json(
+              { error: "invalid_grant" },
+              { status: 400 },
+            );
+          }),
+        );
+
+        const firewallHeaders = {
+          authorization: `Bearer ${execution.firewallToken}`,
+        };
+        const firewallBody = {
+          authHeaders: {
+            Authorization: `Bearer ${secretTemplate("ANTIGRAVITY_ACCESS_TOKEN")}`,
+          },
+        };
+
+        const transient = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          firewallBody,
+          [502],
+        );
+        expect(transient.body).toMatchObject({
+          error: {
+            code: "TOKEN_REFRESH_FAILED",
+            connectors: ["antigravity"],
+            failureReason: "upstream_provider",
+          },
+        });
+        expect(refreshCalls).toBe(1);
+
+        refreshBehavior = "invalid_grant";
+        const rejected = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          firewallBody,
+          [502],
+        );
+        expect(rejected.body).toMatchObject({
+          error: {
+            code: "TOKEN_REFRESH_FAILED",
+            connectors: ["antigravity"],
+            failureReason: "reconnect_required",
+          },
+        });
+        expect(refreshCalls).toBe(2);
+
+        createRouteMocks(context).clerk.session(actor.userId, orgId);
+        const sessionHeaders = { authorization: "Bearer clerk-session" };
+        const listed = await accept(
+          setupApp({ context, routes: meModelProvidersListRoutes })(
+            personalModelProvidersMainContract,
+          ).list({ headers: sessionHeaders }),
+          [200],
+        );
+        const account = listed.body.modelProviders.find((provider) => {
+          return provider.type === "antigravity";
+        });
+        expect(account).toMatchObject({
+          type: "antigravity",
+          needsReconnect: true,
+          lastRefreshErrorCode: "invalid_grant",
+        });
+
+        const persistedReconnect = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          firewallBody,
+          [502],
+        );
+        expect(persistedReconnect.body).toMatchObject({
+          error: {
+            code: "TOKEN_REFRESH_FAILED",
+            connectors: ["antigravity"],
+            failureReason: "reconnect_required",
+          },
+        });
+        expect(refreshCalls).toBe(2);
+
+        if (!account) {
+          throw new Error("Expected connected Antigravity account");
+        }
+        createRouteMocks(context).clerk.session(actor.userId, orgId);
+        await accept(
+          setupApp({ context, routes: meModelProviderAccountRoutes })(
+            personalModelProviderAccountsByIdContract,
+          ).delete({ params: { id: account.id }, headers: sessionHeaders }),
+          [204],
+        );
+
+        const missing = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          firewallBody,
+          [424],
+        );
+        expect(missing.body).toMatchObject({
+          error: { code: "CONNECTOR_NOT_CONFIGURED" },
+        });
+      });
+    },
+  );
+
+  it(
+    "auto-resumes a blocked Slack Antigravity conversation after reconnect or account replacement and labels Google AI in the model picker",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const slack = createPublicSlackOrgApi(context);
+      const installedWorkspaceIds = new Set<string>();
+      const { actor, orgId, owner, provision, accountId } =
+        prepareAntigravityMember({
+          afterRuns: async () => {
+            for (const workspaceId of installedWorkspaceIds) {
+              await slack.uninstallWorkspace(workspaceId);
+            }
+          },
+        });
+      const slackRepliesSince = (startIndex: number) => {
+        return context.mocks.slack.chat.postMessage.mock.calls
+          .slice(startIndex)
+          .map(([message]) => {
+            return (
+              object({ text: string().optional() }).parse(message).text ?? ""
+            );
+          })
+          .join("\n");
+      };
+      await owner.run(async () => {
+        const runnerGroup = await provision();
+        const installed = await slack.installOrg({
+          actor,
+          withConnection: true,
+        });
+        installedWorkspaceIds.add(installed.slackWorkspaceId);
+        context.mocks.slack.apiCall.mockResolvedValue({ ok: true });
+        context.mocks.slack.chat.postMessage.mockResolvedValue({
+          ok: true,
+          ts: "1710000000.000001",
+          channel: "C012AGYRECOVER",
+        });
+        context.mocks.slack.chat.getPermalink.mockResolvedValue({
+          ok: true,
+          permalink:
+            "https://workspace.slack.com/archives/C012AGYRECOVER/p1710000000000001",
+        });
+        context.mocks.slack.views.open.mockResolvedValue({
+          ok: true,
+          view: { id: "V_AGY_MODEL_RECOVERY" },
+        });
+        context.mocks.slack.views.update.mockResolvedValue({ ok: true });
+        server.use(
+          http.get("https://slack.com/api/conversations.members", () => {
+            return HttpResponse.json({
+              ok: true,
+              members: [installed.slackUserId, "UBOT"],
+            });
+          }),
+          http.get("https://slack.com/api/conversations.info", () => {
+            return HttpResponse.json({
+              ok: true,
+              channel: { id: "C012AGYRECOVER", is_im: false },
+            });
+          }),
+          http.get("https://slack.com/api/users.conversations", () => {
+            return HttpResponse.json({ ok: true, channels: [] });
+          }),
+        );
+
+        const connectedId = accountId();
+        const sessionHeaders = { authorization: "Bearer clerk-session" };
+        createRouteMocks(context).clerk.session(actor.userId, orgId);
+        await accept(
+          setupApp({ context, routes: userModelPreferenceRoutes })(
+            userModelPreferenceContract,
+          ).update({
+            headers: sessionHeaders,
+            body: { selectedModel: "gemini-4-neon", serviceTier: null },
+          }),
+          [200],
+        );
+
+        const timestamp = String(Math.floor(now() / 1000));
+        const body = JSON.stringify({
+          type: "event_callback",
+          team_id: installed.slackWorkspaceId,
+          event_id: `Ev${randomUUID().replaceAll("-", "")}`,
+          event: {
+            type: "app_mention",
+            user: installed.slackUserId,
+            channel: "C012AGYRECOVER",
+            ts: `${timestamp}.000001`,
+            text: "<@UBOT> Summarize the quarterly plan",
+          },
+        });
+        await accept(
+          setupApp({ context, routes: slackEventsRoutes })(
+            slackEventsContract,
+          ).post({
+            body,
+            extraHeaders: {
+              "content-type": "application/json",
+              ...createBddIntegrationApi(context).signedSlackIngressHeaders(
+                body,
+                timestamp,
+              ),
+            },
+          }),
+          [200],
+        );
+        await flushWaitUntilForTest();
+
+        const runsApi = createRunsApi(context);
+        const first = await runsApi.nextReceivedExecution(runnerGroup);
+        owner.rememberExecution(first.runId, first.sandboxToken);
+        expect(first.cliAgentType).toBe("antigravity");
+        const threadId = executionEnvironment(first).OKOU_CHAT_THREAD_ID;
+        if (!threadId) {
+          throw new Error("Expected Slack thread ID on Antigravity run");
+        }
+
+        const beforeReconnectFailure =
+          context.mocks.slack.chat.postMessage.mock.calls.length;
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: first.runId,
+            exitCode: 1,
+            failureReason: "reconnect_required",
+          },
+          { authorization: `Bearer ${first.sandboxToken}` },
+          [200],
+        );
+        await flushWaitUntilForTest();
+        const reconnectReplies = slackRepliesSince(beforeReconnectFailure);
+        expect(reconnectReplies).toContain(
+          GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE,
+        );
+        expect(reconnectReplies).toContain("Reconnect Google AI:");
+
+        const reconnectedId = await connectGoogleAccount(orgId, actor.userId, {
+          mode: "reconnect",
+          modelProviderId: connectedId,
+        });
+        await flushWaitUntilForTest();
+        expect(reconnectedId).toBe(connectedId);
+
+        const continued = await runsApi.nextReceivedExecution(runnerGroup);
+        owner.rememberExecution(continued.runId, continued.sandboxToken);
+        expect(continued.cliAgentType).toBe("antigravity");
+        expect(continued.prompt).toContain("continue");
+        expect(executionEnvironment(continued).OKOU_CHAT_THREAD_ID).toBe(
+          threadId,
+        );
+
+        const beforeUsageLimitFailure =
+          context.mocks.slack.chat.postMessage.mock.calls.length;
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: continued.runId,
+            exitCode: 1,
+            failureReason: "usage_limit",
+          },
+          { authorization: `Bearer ${continued.sandboxToken}` },
+          [200],
+        );
+        await flushWaitUntilForTest();
+        const usageLimitReplies = slackRepliesSince(beforeUsageLimitFailure);
+        expect(usageLimitReplies).toContain(
+          "Your Google AI subscription has reached its usage limit.",
+        );
+        expect(usageLimitReplies).toContain("?settings=model");
+
+        await connectGoogleAccount(orgId, actor.userId, {
+          mode: "reconnect",
+          modelProviderId: connectedId,
+        });
+        await flushWaitUntilForTest();
+
+        const readThreadRunIds = async () => {
+          createRouteMocks(context).clerk.session(actor.userId, orgId);
+          const events = await readProjectedChatEvents(context, {
+            threadId,
+            headers: sessionHeaders,
+          });
+          return [
+            ...new Set(
+              events.flatMap((row) => {
+                return row.eventType === "input.prompt" && row.runId
+                  ? [row.runId]
+                  : [];
+              }),
+            ),
+          ].sort();
+        };
+        await expect(readThreadRunIds()).resolves.toStrictEqual(
+          [first.runId, continued.runId].sort(),
+        );
+
+        const buttons = array(object({ action_id: string(), value: string() }));
+        const messageSchema = object({
+          blocks: array(object({ elements: zUnknown().optional() })).optional(),
+        });
+        const switchAction = context.mocks.slack.chat.postMessage.mock.calls
+          .slice(beforeUsageLimitFailure)
+          .flatMap(([message]) => {
+            const parsed = messageSchema.safeParse(message);
+            return parsed.success ? (parsed.data.blocks ?? []) : [];
+          })
+          .flatMap((block) => {
+            const parsed = buttons.safeParse(block.elements);
+            return parsed.success ? parsed.data : [];
+          })
+          .find((button) => {
+            return button.action_id === "switch_model";
+          });
+        if (!switchAction) {
+          throw new Error(
+            "Expected Slack usage_limit reply to include a switch_model action",
+          );
+        }
+        const interactiveBody = new URLSearchParams({
+          payload: JSON.stringify({
+            type: "block_actions",
+            trigger_id: "slack-antigravity-recovery-trigger",
+            team: { id: installed.slackWorkspaceId },
+            user: { id: installed.slackUserId },
+            channel: { id: "C012AGYRECOVER" },
+            actions: [switchAction],
+          }),
+        }).toString();
+        await accept(
+          setupApp({ context, routes: slackInteractiveRoutes })(
+            slackInteractiveContract,
+          ).post({
+            body: interactiveBody,
+            extraHeaders: {
+              "content-type": "application/x-www-form-urlencoded",
+              ...createBddIntegrationApi(context).signedSlackIngressHeaders(
+                interactiveBody,
+                timestamp,
+              ),
+            },
+          }),
+          [200],
+        );
+        await flushWaitUntilForTest();
+        const modalJson = JSON.stringify(
+          context.mocks.slack.views.update.mock.lastCall?.[0],
+        );
+        expect(modalJson).toContain("Your Google AI subscription");
+        expect(modalJson).not.toContain("Your Claude subscription");
+
+        server.use(
+          http.get("https://www.googleapis.com/oauth2/v1/userinfo", () => {
+            return HttpResponse.json({
+              id: "9999",
+              email: "second@gmail.com",
+            });
+          }),
+        );
+        const replacementId = await connectGoogleAccount(orgId, actor.userId);
+        await flushWaitUntilForTest();
+        expect(replacementId).not.toBe(connectedId);
+
+        const replaced = await runsApi.nextReceivedExecution(runnerGroup);
+        owner.rememberExecution(replaced.runId, replaced.sandboxToken);
+        expect(replaced.cliAgentType).toBe("antigravity");
+        expect(replaced.prompt).toContain("continue");
+        expect(executionEnvironment(replaced).OKOU_CHAT_THREAD_ID).toBe(
+          threadId,
+        );
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: replaced.runId,
+            exitCode: 0,
+            completion: {
+              cliAgentType: "antigravity",
+              cliAgentSessionId: `antigravity-recovered-${replaced.runId}`,
+              cliAgentSessionHistoryDisposition: "native_only",
+            },
+          },
+          { authorization: `Bearer ${replaced.sandboxToken}` },
+          [200],
+        );
+        await flushWaitUntilForTest();
+        await expect(readThreadRunIds()).resolves.toStrictEqual(
+          [first.runId, continued.runId, replaced.runId].sort(),
         );
       });
     },

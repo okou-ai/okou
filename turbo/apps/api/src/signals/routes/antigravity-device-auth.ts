@@ -5,6 +5,7 @@ import { badRequestMessage, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
+import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import {
   antigravityDeviceAuthUnavailable,
@@ -13,6 +14,8 @@ import {
   startAntigravityDeviceAuth$,
 } from "../services/antigravity-device-auth.service";
 import { canAddAntigravitySubscription$ } from "../services/feature-switches.service";
+import { continueIntegrationRecovery$ } from "../services/integration-recovery-continuation.service";
+import { enqueueSubscriptionRecovery$ } from "../services/subscription-switch-recovery.service";
 
 const modelProviderWriteAuth = {
   requireOrganization: true,
@@ -90,6 +93,21 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   switch (result.status) {
     case "complete": {
+      for (const recovery of result.recoveries) {
+        const input = await set(
+          enqueueSubscriptionRecovery$,
+          {
+            ...auth,
+            recovery,
+            account: result.body.provider,
+            change: "credentials",
+          },
+          signal,
+        );
+        if (input) {
+          waitUntil(set(continueIntegrationRecovery$, input, signal));
+        }
+      }
       return {
         status: 200 as const,
         body: {

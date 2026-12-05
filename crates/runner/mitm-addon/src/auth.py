@@ -108,6 +108,10 @@ _HTTP_STATUS_UNAUTHORIZED = 401
 _HTTP_STATUS_CLIENT_ERROR_MIN = 400
 _HTTP_STATUS_SERVER_ERROR_MIN = 500
 _HTTP_STATUS_BAD_GATEWAY = 502
+_PERSONAL_PROVIDER_RECONNECT_DIAGNOSTICS: dict[tuple[str, str], str] = {
+    ("codex-oauth-token", "model-provider:codex-oauth-token"): "codex_oauth_reconnect_required",
+    ("antigravity", "model-provider:antigravity"): "antigravity_oauth_reconnect_required",
+}
 AUTH_BASE_FORWARDING_SATURATED_ERROR = "auth_base_forwarding_saturated"
 FIREWALL_AUTH_FETCH_SATURATED_ERROR = "firewall_auth_fetch_saturated"
 AWS_SIGV4_REQUEST_BODY_ADMISSION_SATURATED_ERROR = "aws_sigv4_request_body_admission_saturated"
@@ -1301,6 +1305,22 @@ def _preflight_firewall_auth(
     return None
 
 
+def _personal_provider_reconnect_diagnostic(
+    exc: FirewallAuthApiError,
+    firewall_name: str | None,
+) -> str | None:
+    if (
+        exc.status != _HTTP_STATUS_BAD_GATEWAY
+        or exc.code != "TOKEN_REFRESH_FAILED"
+        or exc.failure_reason != "reconnect_required"
+        or exc.connectors is None
+        or len(exc.connectors) != 1
+        or firewall_name is None
+    ):
+        return None
+    return _PERSONAL_PROVIDER_RECONNECT_DIAGNOSTICS.get((exc.connectors[0], firewall_name))
+
+
 def _set_firewall_auth_resolution_failure(
     flow: http.HTTPFlow,
     context: _FirewallAuthContext,
@@ -1397,16 +1417,12 @@ def _set_firewall_auth_resolution_failure(
         return FirewallAuthHandlingResult.LOCAL_RESPONSE
 
     if isinstance(exc, FirewallAuthApiError):
-        codex_reconnect_required = (
-            exc.status == _HTTP_STATUS_BAD_GATEWAY
-            and exc.code == "TOKEN_REFRESH_FAILED"
-            and exc.failure_reason == "reconnect_required"
-            and exc.connectors == ["codex-oauth-token"]
-            and flow_metadata.firewall_name(flow.metadata) == "model-provider:codex-oauth-token"
+        reconnect_diagnostic = _personal_provider_reconnect_diagnostic(
+            exc, flow_metadata.firewall_name(flow.metadata)
         )
         log_proxy_entry(
             context.proxy_log_path,
-            "info" if codex_reconnect_required else "error",
+            "info" if reconnect_diagnostic is not None else "error",
             f"Firewall auth API failed for {context.firewall_base}: {exc.code}",
             type="firewall",
             firewall_base=context.firewall_base,
@@ -1425,11 +1441,10 @@ def _set_firewall_auth_resolution_failure(
             permission=context.allow.name,
             connectors=exc.connectors,
             failure_reason=exc.failure_reason,
-            # Codex drops the structured response during workspace discovery.
-            # Preserve the API-confirmed reconnect outcome in host diagnostics.
-            diagnostic_error_code=(
-                "codex_oauth_reconnect_required" if codex_reconnect_required else None
-            ),
+            # Personal provider CLIs can drop the structured response during
+            # discovery or bootstrap. Preserve the API-confirmed reconnect
+            # outcome in host diagnostics.
+            diagnostic_error_code=reconnect_diagnostic,
         )
         return FirewallAuthHandlingResult.LOCAL_RESPONSE
 
