@@ -9,7 +9,7 @@ import {
   userFeatureSwitchRowCondition,
 } from "./feature-switch-scope";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";

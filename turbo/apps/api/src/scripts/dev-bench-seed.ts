@@ -11,7 +11,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import {
   chatEvents,

@@ -70,7 +70,7 @@ import {
 } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { serializeError } from "@okouai/core/log-utils";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
 import { eq } from "drizzle-orm";

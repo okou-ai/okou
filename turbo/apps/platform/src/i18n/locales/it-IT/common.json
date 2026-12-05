@@ -127,8 +127,7 @@
         "startupSandboxDescription": "La sandbox e il relativo spazio di lavoro sono stati riutilizzati.",
         "startupUnknown": "Sconosciuto",
         "startupUnknownDescription": "I dettagli sul riutilizzo all'avvio non sono disponibili.",
-        "unavailable": "Non disponibile",
-        "version": "Versione"
+        "unavailable": "Non disponibile"
       },
       "steps": {
         "matched": "({{matched}}/{{total}} corrispondenti)",

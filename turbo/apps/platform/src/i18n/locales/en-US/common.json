@@ -125,8 +125,7 @@
         "startupSandboxDescription": "The sandbox and its workspace were reused.",
         "startupUnknown": "Unknown",
         "startupUnknownDescription": "Startup reuse details are unavailable.",
-        "unavailable": "Unavailable",
-        "version": "Version"
+        "unavailable": "Unavailable"
       },
       "steps": {
         "matched": "({{matched}}/{{total}} matched)",

@@ -1,26 +1,17 @@
-import type { AgentRunCallbackPayload } from "@okouai/db/jsonb-contracts/agent-run-callback";
 import { sql } from "drizzle-orm";
-import {
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  text,
-  timestamp,
-  uuid,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { agentRunCallbackColumns } from "../columns/agent-run-callback";
 import { agentRuns } from "./agent-run";
 
 /**
  * Agent Run Callbacks table
- * Stores webhook callbacks to be invoked when an agent run completes.
+ * Stores callbacks to be invoked when an agent run completes.
  * Used for event-driven notifications (e.g., Slack replies) instead of polling.
  */
 export const agentRunCallbacks = pgTable(
   "agent_run_callbacks",
   {
-    id: uuid("id").defaultRandom().primaryKey(),
+    ...agentRunCallbackColumns(),
     runId: uuid("run_id")
       .notNull()
       .references(
@@ -29,20 +20,10 @@ export const agentRunCallbacks = pgTable(
         },
         { onDelete: "no action" },
       ),
+    // Retired HTTP callback storage. Retained for API versions that still name
+    // these columns in INSERT projections; drop them in a later release.
     url: text("url"),
-    internalKind: varchar("internal_kind", { length: 64 }),
-    // HTTP callback secret encrypted with the persistent-secret KMS envelope.
-    // Direct internal callbacks do not use HTTP authentication.
     encryptedSecret: text("encrypted_secret"),
-    // Arbitrary JSON payload to include in callback (e.g., Slack context)
-    payload: jsonb("payload").$type<AgentRunCallbackPayload>(),
-    // pending | delivered | failed
-    status: varchar("status", { length: 20 }).notNull().default("pending"),
-    attempts: integer("attempts").notNull().default(0),
-    lastAttemptAt: timestamp("last_attempt_at"),
-    lastError: text("last_error"),
-    deliveredAt: timestamp("delivered_at"),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => {
     return [

@@ -165,7 +165,6 @@ interface RunnerFixture {
   readonly framework: string;
   readonly sandboxStartupPath: SandboxStartupPath | null;
   readonly runnerHostname: string;
-  readonly runnerVersion?: string;
   readonly runnerId?: string;
   readonly runnerHeartbeatGeneration?: number;
 }
@@ -204,7 +203,6 @@ function mockActivities(runs: Readonly<Record<string, RunnerFixture>>): void {
     return respond(200, {
       sandboxStartupPath: run.sandboxStartupPath,
       runnerHostname: run.runnerHostname,
-      runnerVersion: run.runnerVersion ?? null,
       runnerId: run.runnerId ?? null,
       runnerHeartbeatGeneration: run.runnerHeartbeatGeneration ?? null,
     });
@@ -267,7 +265,6 @@ test("Runner diagnostics identify the exact environment used for an activity", a
       framework: "claude-code",
       sandboxStartupPath: null,
       runnerHostname: "prod-1.aws.vm3.ai",
-      runnerVersion: "0.168.14",
       runnerId: "b0000000-0000-4000-a000-000000000001",
       runnerHeartbeatGeneration: 7,
     },
@@ -275,7 +272,6 @@ test("Runner diagnostics identify the exact environment used for an activity", a
       framework: "codex",
       sandboxStartupPath: null,
       runnerHostname: "prod-2.aws.vm3.ai",
-      runnerVersion: "0.168.14",
       runnerId: "b0000000-0000-4000-a000-000000000002",
       runnerHeartbeatGeneration: 8,
     },
@@ -288,7 +284,6 @@ test("Runner diagnostics identify the exact environment used for an activity", a
   await openRunner(CLAUDE_RUN);
   await findHostname("prod-1.aws.vm3.ai");
   expect(runnerField("Framework")).toBe("Claude Code");
-  expect(runnerField("Version")).toBe("0.168.14");
   expect(runnerField("Runner ID")).toBe("b0000000-0000-4000-a000-000000000001");
   expect(runnerField("Generation")).toBe("7");
 
@@ -296,7 +291,6 @@ test("Runner diagnostics identify the exact environment used for an activity", a
 
   await findHostname("prod-2.aws.vm3.ai");
   expect(runnerField("Framework")).toBe("Codex");
-  expect(runnerField("Version")).toBe("0.168.14");
   expect(runnerField("Runner ID")).toBe("b0000000-0000-4000-a000-000000000002");
   expect(runnerField("Generation")).toBe("8");
   expect(screen.queryByText("prod-1.aws.vm3.ai")).not.toBeInTheDocument();

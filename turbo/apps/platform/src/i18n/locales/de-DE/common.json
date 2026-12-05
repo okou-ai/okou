@@ -125,8 +125,7 @@
         "startupSandboxDescription": "Die Sandbox und ihr Arbeitsbereich wurden wiederverwendet.",
         "startupUnknown": "Unbekannt",
         "startupUnknownDescription": "Details zur Wiederverwendung beim Start sind nicht verfügbar.",
-        "unavailable": "Nicht verfügbar",
-        "version": "Version"
+        "unavailable": "Nicht verfügbar"
       },
       "steps": {
         "matched": "({{matched}}/{{total}} stimmt überein)",

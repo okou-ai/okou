@@ -4,7 +4,7 @@ import { teamsDeliveryAccess$ } from "./teams-delivery-access.service";
 import { db$, writeDb$ } from "../external/db";
 import { teamsModelRecoveryCard } from "./teams-model-recovery-card";
 import { teamsAccountOwnerCondition } from "./teams-workspace-identity.service";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";

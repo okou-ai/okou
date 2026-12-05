@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import { and, asc, eq, inArray, isNull, lt, or } from "drizzle-orm";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { wechatChatThreadRoutes } from "@okouai/db/schema/wechat";
 import { nowDate } from "../../lib/time";

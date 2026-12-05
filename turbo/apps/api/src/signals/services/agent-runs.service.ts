@@ -311,7 +311,6 @@ export function agentRunRunner(args: {
   Promise<{
     readonly sandboxStartupPath: SandboxStartupPath | null;
     readonly runnerHostname: string | null;
-    readonly runnerVersion: string | null;
     readonly runnerId: string | null;
     readonly runnerHeartbeatGeneration: number | null;
   } | null>
@@ -321,7 +320,6 @@ export function agentRunRunner(args: {
       .select({
         sandboxStartupPath: agentRuns.sandboxStartupPath,
         runnerHostname: agentRuns.runnerHostname,
-        runnerVersion: agentRuns.runnerVersion,
         runnerId: agentRuns.runnerId,
         runnerHeartbeatGeneration: agentRuns.runnerHeartbeatGeneration,
       })
@@ -344,7 +342,6 @@ export function agentRunRunner(args: {
         .nullable()
         .parse(row.sandboxStartupPath),
       runnerHostname: row.runnerHostname,
-      runnerVersion: row.runnerVersion,
       runnerId: row.runnerId,
       runnerHeartbeatGeneration: row.runnerHeartbeatGeneration,
     };

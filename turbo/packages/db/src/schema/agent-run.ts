@@ -18,6 +18,7 @@ const migrationColumns = {
   homeReuseResult: varchar("workspace_reuse_result", { length: 50 }),
   activeInputEnabled: boolean("active_input_enabled").default(false).notNull(),
   triggerBrief: text("trigger_brief"),
+  runnerVersion: varchar("runner_version", { length: 128 }),
 };
 
 /**

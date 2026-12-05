@@ -125,8 +125,7 @@
         "startupSandboxDescription": "Sandbox dan workspace-nya digunakan kembali.",
         "startupUnknown": "Tidak diketahui",
         "startupUnknownDescription": "Detail penggunaan kembali saat startup tidak tersedia.",
-        "unavailable": "Tidak tersedia",
-        "version": "Versi"
+        "unavailable": "Tidak tersedia"
       },
       "steps": {
         "matched": "({{matched}}/{{total}} cocok)",
