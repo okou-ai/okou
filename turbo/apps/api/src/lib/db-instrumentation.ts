@@ -38,7 +38,7 @@ const RESULT_COMMAND_ATTRIBUTE = "vm0.db.result.command";
 const RESULT_ROW_COUNT_ATTRIBUTE = "vm0.db.result.row_count";
 
 const scopedRuntimePoolQuerySpan = singleton(() => {
-  return new AsyncLocalStorage<RequestQuerySpan>();
+  return new AsyncLocalStorage<RequestQuerySpan | undefined>();
 });
 
 type AnyArgs = readonly unknown[];
@@ -52,11 +52,34 @@ export interface PgPoolAcquisition {
 
 export interface PgPoolAcquisitionCapture {
   readonly acquisitions: PgPoolAcquisition[];
+  readonly onAcquire?: () => void;
 }
 
 const scopedPgPoolAcquisitionCapture = singleton(() => {
-  return new AsyncLocalStorage<PgPoolAcquisitionCapture>();
+  return new AsyncLocalStorage<PgPoolAcquisitionCapture | undefined>();
 });
+
+export function availableIdlePoolConnections(
+  pool: Pick<Pool, "idleCount" | "waitingCount">,
+): number {
+  return Math.max(0, pool.idleCount - pool.waitingCount);
+}
+
+function runOutsidePoolQueryInstrumentation(onAcquire: () => void): void {
+  // Clear per-query instrumentation scopes before firing onAcquire so work
+  // launched from this hook does not inherit the parent's acquisition capture,
+  // execution capture, or active query span marker.
+  const activeContext = context.active().deleteValue(POOL_QUERY_SPAN_KEY);
+  context.with(activeContext, () => {
+    scopedPgPoolAcquisitionCapture().run(undefined, () => {
+      scopedPgQueryExecutionCapture().run(undefined, () => {
+        scopedRuntimePoolQuerySpan().run(undefined, () => {
+          safeSync(onAcquire);
+        });
+      });
+    });
+  });
+}
 
 export async function withPgPoolAcquisitionCapture<T>(
   capture: PgPoolAcquisitionCapture,
@@ -448,6 +471,9 @@ export function instrumentPgPool(pool: Pool, tracer: Tracer): Pool {
         queryCaptureStorage.run(queryCapture, () => {
           callback(error, client, release);
         });
+        if (!error && client && capture?.onAcquire) {
+          runOutsidePoolQueryInstrumentation(capture.onAcquire);
+        }
       };
       const wrappedArgs = [...args.slice(0, -1), wrappedCallback] as const;
       return Reflect.apply(originalConnect, pool, wrappedArgs);
@@ -475,7 +501,11 @@ export function instrumentPgPool(pool: Pool, tracer: Tracer): Pool {
     return promise.then(
       (client) => {
         recordAcquisition();
-        return instrumentClient(client);
+        const instrumented = instrumentClient(client);
+        if (capture?.onAcquire) {
+          runOutsidePoolQueryInstrumentation(capture.onAcquire);
+        }
+        return instrumented;
       },
       (error: unknown) => {
         recordAcquisition();

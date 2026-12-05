@@ -280,4 +280,31 @@ describe("chat enqueue preparation receipts", () => {
 
     await cancelChatRun(actor, queuedRunId, queuedExecution.sandboxHeaders);
   });
+
+  it("launches a new-thread send with deferred admit prefetches and preserves pre-publication 404 rejection precedence", async () => {
+    const { actor } = await entitledNativeChatActor();
+
+    const sent = await sendChatRun(actor, {
+      model: "claude-fable-5-1",
+      prompt: "start a brand new thread with deferred admit prefetch",
+    });
+    const execution = await runExecution(sent.runId);
+    expect(execution.execution.isFirstRun).toBeTruthy();
+    expect(execution.execution.prompt).toContain(
+      "start a brand new thread with deferred admit prefetch",
+    );
+    expect(execution.execution.startupInputs.memory).toBeDefined();
+
+    await chat.requestSendEvent(
+      actor,
+      {
+        threadId: "00000000-0000-4000-8000-000000000000",
+        model: "unknown-model-after-missing-thread",
+        prompt: "missing thread should reject before publication",
+      },
+      [404],
+    );
+
+    await cancelChatRun(actor, sent.runId, execution.sandboxHeaders);
+  });
 });

@@ -15,7 +15,8 @@ import {
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { apiStartTime$, route$ } from "../context/hono";
-import { db$, writeDb$ } from "../external/db";
+import { availableIdleDbConnections, db$, writeDb$ } from "../external/db";
+import { withPgPoolAcquisitionCapture } from "../../lib/db-instrumentation";
 import { cancelRun$ } from "./agent-run-cancellation.service";
 import { notifyBrowserUserActionCallback$ } from "./browser-user-action-callback.service";
 import { touchSentChatThreadSort$ } from "./chat-event-shared.service";
@@ -2156,14 +2157,86 @@ function normalSendPublicationQuery(
   };
 }
 
+const preloadNormalSendAdmitContext$ = command(
+  (
+    { get, set },
+    context: AgentRunContextSignals,
+    signal: AbortSignal,
+  ): void => {
+    signal.throwIfAborted();
+    waitUntil(settle(get(context.executionPackageSources$)));
+    set(preloadAgentRunContext$, context, signal);
+  },
+);
+
+const executeNormalSendPublication$ = command(
+  async (
+    { set },
+    args: {
+      readonly enqueueTiming?: ChatEnqueueTimingCollector;
+      readonly query: SQL;
+      readonly failures: readonly NormalSendPublicationFailure[];
+      readonly context: AgentRunContextSignals;
+      readonly admitPrefetch: NormalSendAdmitPrefetch;
+    },
+    signal: AbortSignal,
+  ) => {
+    const db = set(writeDb$);
+    const preloaded = args.admitPrefetch.claimForPublication();
+    let admitPrefetchStartedOnAcquire = false;
+    const onAcquire = preloaded
+      ? undefined
+      : () => {
+          if (admitPrefetchStartedOnAcquire || signal.aborted) {
+            return;
+          }
+          admitPrefetchStartedOnAcquire = true;
+          args.enqueueTiming?.setPublicationAdmitPrefetchStart("on_acquire");
+          set(preloadNormalSendAdmitContext$, args.context, signal);
+        };
+    if (preloaded) {
+      args.enqueueTiming?.setPublicationAdmitPrefetchStart("spare_idle");
+    }
+    const executePublication = async () => {
+      return parseRawRows(
+        normalSendPublicationRowSchema,
+        await db.execute(args.query),
+      );
+    };
+    const result = await settle(
+      args.enqueueTiming
+        ? args.enqueueTiming.observePublicationQuery(
+            executePublication,
+            onAcquire ? { onAcquire } : undefined,
+          )
+        : onAcquire
+          ? withPgPoolAcquisitionCapture(
+              { acquisitions: [], onAcquire },
+              executePublication,
+            )
+          : executePublication(),
+    );
+    signal.throwIfAborted();
+    if (!result.ok) {
+      throw normalSendPublicationFailure(result.error, args.failures);
+    }
+    return result.value;
+  },
+);
+
 const appendNormalSendInput$ = command(
   async (
     { get, set },
     args: NormalSendArgs,
-    input: NormalInputPlan,
-    requestInput: EnqueuedChatInputFacts,
+    plan: {
+      readonly input: NormalInputPlan;
+      readonly requestInput: EnqueuedChatInputFacts;
+      readonly context: AgentRunContextSignals;
+      readonly admitPrefetch: NormalSendAdmitPrefetch;
+    },
     signal: AbortSignal,
   ) => {
+    const { input, requestInput, context, admitPrefetch } = plan;
     const db = set(writeDb$);
     // An existing thread's follow-up was captured by its revocation check and
     // chat events are immutable, so only a new thread's revocation reads here.
@@ -2200,20 +2273,17 @@ const appendNormalSendInput$ = command(
       claimId,
       project,
     );
-    const rows = await (async () => {
-      const result = await settle(
-        (async () => {
-          return parseRawRows(
-            normalSendPublicationRowSchema,
-            await db.execute(query),
-          );
-        })(),
-      );
-      if (!result.ok) {
-        throw normalSendPublicationFailure(result.error, failures);
-      }
-      return result.value;
-    })();
+    const rows = await set(
+      executeNormalSendPublication$,
+      {
+        enqueueTiming: args.enqueueTiming,
+        query,
+        failures,
+        context,
+        admitPrefetch,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     const row = rows[0];
     if (!row) {
@@ -2651,10 +2721,15 @@ const startNormalSendRevocation$ = command(
   },
 );
 
+interface NormalSendAdmitPrefetch {
+  readonly claimForPublication: () => boolean;
+}
+
 interface NormalSendBootstrap {
   readonly context: AgentRunContextSignals;
   readonly existingThread: Promise<ExistingSendThreadRow | null> | undefined;
   readonly inputId: string;
+  readonly admitPrefetch: NormalSendAdmitPrefetch;
   readonly authorize: ReturnType<
     (typeof prepareNormalSendAuthorization$)["write"]
   >;
@@ -2787,6 +2862,141 @@ const startNormalSendAttachmentPreparation$ = command(
   },
 );
 
+const startNormalSendHostAccess$ = command(
+  (
+    { set },
+    args: {
+      readonly auth: OrganizationAuthContext;
+      readonly body: NormalSendBody;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { auth, body } = args;
+    if (!body.computerUseHostId || body.cloudBrowserEnabled === true) {
+      return undefined;
+    }
+    const host = settleIncludingAbort(() => {
+      return set(
+        requestedThreadComputerAccess$,
+        {
+          orgId: auth.orgId,
+          userId: auth.userId,
+          body,
+          current: {
+            computerUseHostId: null,
+            cloudBrowserEnabled: false,
+          },
+        },
+        signal,
+      );
+    });
+    waitUntil(host);
+    return host;
+  },
+);
+
+function mandatoryNormalSendEnqueueReads(args: {
+  readonly concurrentEnqueueReads?: number;
+  readonly hasAttachments: boolean;
+  readonly hasHostLookup: boolean;
+  readonly sourceRunId?: string;
+  readonly tokenType: OrganizationAuthContext["tokenType"];
+}): number {
+  return (
+    1 +
+    (args.concurrentEnqueueReads ?? 0) +
+    (args.hasAttachments ? 1 : 0) +
+    (args.hasHostLookup ? 1 : 0) +
+    (args.sourceRunId !== undefined || args.tokenType === "agent" ? 1 : 0)
+  );
+}
+
+const startSpareIdleAdmitPrefetches$ = command(
+  (
+    { get, set },
+    args: {
+      readonly context: AgentRunContextSignals;
+      readonly existingThread:
+        Promise<ExistingSendThreadRow | null> | undefined;
+      readonly hasRequestTemplates: boolean;
+      readonly mandatoryEnqueueReads: number;
+    },
+    signal: AbortSignal,
+  ): NormalSendAdmitPrefetch => {
+    const {
+      context,
+      existingThread,
+      hasRequestTemplates,
+      mandatoryEnqueueReads,
+    } = args;
+    let packageStarted = false;
+    let templateStarted = !hasRequestTemplates;
+    let catalogStarted = false;
+    let allPreloaded = false;
+    let publicationStarted = false;
+
+    // Drizzle queries invoke pool.connect() inside a thenable microtask, so
+    // subtract mandatory enqueue reads started in this turn explicitly.
+    let initialSpare = availableIdleDbConnections() - mandatoryEnqueueReads;
+    if (initialSpare >= 1) {
+      waitUntil(settle(get(context.executionPackageSources$)));
+      packageStarted = true;
+      initialSpare -= 1;
+    }
+    if (!templateStarted && initialSpare >= 1) {
+      waitUntil(settle(get(context.requestTemplateSources$)));
+      templateStarted = true;
+      initialSpare -= 1;
+    }
+    if (existingThread === undefined && initialSpare >= 1) {
+      set(preloadAgentRunContext$, context, signal);
+      catalogStarted = true;
+      templateStarted = true;
+      allPreloaded = packageStarted;
+    }
+    if (!allPreloaded) {
+      waitUntil(
+        settle(
+          (async () => {
+            const snapshotReady = existingThread
+              ? Boolean(await existingThread)
+              : Boolean(await get(context.modelFacts$));
+            signal.throwIfAborted();
+            if (!snapshotReady || allPreloaded || publicationStarted) {
+              return;
+            }
+            // Reserve one idle client for sequential pre-publication reads and
+            // appendNormalSendInput$.
+            let spare = availableIdleDbConnections() - 1;
+            if (!packageStarted && spare >= 1) {
+              waitUntil(settle(get(context.executionPackageSources$)));
+              packageStarted = true;
+              spare -= 1;
+            }
+            const neededForPreload =
+              (catalogStarted ? 0 : 1) + (templateStarted ? 0 : 1);
+            if (spare >= neededForPreload) {
+              set(preloadAgentRunContext$, context, signal);
+              catalogStarted = true;
+              templateStarted = true;
+              allPreloaded = packageStarted;
+            } else if (!catalogStarted && spare >= 1) {
+              catalogStarted = true;
+              waitUntil(settle(get(context.catalog$)));
+            }
+          })(),
+        ),
+      );
+    }
+    return {
+      claimForPublication() {
+        publicationStarted = true;
+        return allPreloaded;
+      },
+    };
+  },
+);
+
 const startNormalSendReads$ = command(
   (
     { get, set },
@@ -2796,6 +3006,7 @@ const startNormalSendReads$ = command(
       readonly requireVisibleThread?: boolean;
       readonly enqueueTiming?: ChatEnqueueTimingCollector;
       readonly requiredOfficialWorkflowIds?: readonly string[];
+      readonly concurrentEnqueueReads?: number;
     },
     signal: AbortSignal,
   ): NormalSendBootstrap => {
@@ -2839,21 +3050,6 @@ const startNormalSendReads$ = command(
       "model_catalog",
       get(graph.globalModelCatalog$),
     );
-    waitUntil(settle(get(context.executionPackageSources$)));
-    waitUntil(
-      settle(
-        (async () => {
-          if (existingThread && !(await existingThread)) {
-            return;
-          }
-          signal.throwIfAborted();
-          await get(context.catalog$);
-        })(),
-      ),
-    );
-    if (presentationIds.length || userTemplateIds.length) {
-      waitUntil(settle(get(context.requestTemplateSources$)));
-    }
     // A forwarded or agent-token send also awaits its source Run. The read is
     // scoped to the caller's user and organization, and its outcome is used
     // only after authorization.
@@ -2875,27 +3071,7 @@ const startNormalSendReads$ = command(
       { ...args, context, existingThread, chatRunSource },
       signal,
     );
-    const host =
-      body.computerUseHostId && body.cloudBrowserEnabled !== true
-        ? settleIncludingAbort(() => {
-            return set(
-              requestedThreadComputerAccess$,
-              {
-                orgId: auth.orgId,
-                userId: auth.userId,
-                body,
-                current: {
-                  computerUseHostId: null,
-                  cloudBrowserEnabled: false,
-                },
-              },
-              signal,
-            );
-          })
-        : undefined;
-    if (host) {
-      waitUntil(host);
-    }
+    const host = set(startNormalSendHostAccess$, { auth, body }, signal);
     const revocation =
       existingThread && body.revokesEventId
         ? set(
@@ -2911,10 +3087,28 @@ const startNormalSendReads$ = command(
     if (revocation) {
       waitUntil(revocation);
     }
+    const admitPrefetch = set(
+      startSpareIdleAdmitPrefetches$,
+      {
+        context,
+        existingThread,
+        hasRequestTemplates:
+          presentationIds.length > 0 || userTemplateIds.length > 0,
+        mandatoryEnqueueReads: mandatoryNormalSendEnqueueReads({
+          concurrentEnqueueReads: args.concurrentEnqueueReads,
+          hasAttachments: Boolean(attachmentPreparation.attachments),
+          hasHostLookup: Boolean(host),
+          sourceRunId: body.sourceRunId,
+          tokenType: auth.tokenType,
+        }),
+      },
+      signal,
+    );
     return {
       context,
       existingThread,
       inputId,
+      admitPrefetch,
       ...attachmentPreparation,
       host,
       revocation,
@@ -2930,6 +3124,7 @@ export const startNormalSendBootstrap$ = command(
       readonly body: SendBody;
       readonly requireVisibleThread?: boolean;
       readonly enqueueTiming?: ChatEnqueueTimingCollector;
+      readonly concurrentEnqueueReads?: number;
     },
     signal: AbortSignal,
   ) => {
@@ -2956,6 +3151,7 @@ const prepareNormalSendContext$ = command(
       context,
       existingThread,
       inputId,
+      admitPrefetch,
       authorize,
       attachments,
       host,
@@ -2967,9 +3163,6 @@ const prepareNormalSendContext$ = command(
     waitUntil(models);
     const existing = await existingThread;
     signal.throwIfAborted();
-    if (request.body.threadId === undefined || existing) {
-      set(preloadAgentRunContext$, context, signal);
-    }
     const authorization = await authorize;
     signal.throwIfAborted();
     if (!authorization.ok) {
@@ -2986,6 +3179,7 @@ const prepareNormalSendContext$ = command(
       context,
       existing,
       inputId,
+      admitPrefetch,
       attachments: attachments?.result,
       revocation,
       host,
@@ -3030,11 +3224,12 @@ const publishPreparedNormalSend$ = command(
     publication: {
       readonly input: NormalSendInput;
       readonly context: AgentRunContextSignals;
+      readonly admitPrefetch: NormalSendAdmitPrefetch;
     },
     signal: AbortSignal,
   ) => {
     const { thread, event } = publication.input;
-    const { context } = publication;
+    const { context, admitPrefetch } = publication;
     const requestInput = normalSendInputFacts(
       args,
       thread.threadId,
@@ -3046,8 +3241,12 @@ const publishPreparedNormalSend$ = command(
     const committed = await set(
       appendNormalSendInput$,
       args,
-      normalSendInputPlan(args, publication.input),
-      requestInput,
+      {
+        input: normalSendInputPlan(args, publication.input),
+        requestInput,
+        context,
+        admitPrefetch,
+      },
       signal,
     );
     if (committed === null) {
@@ -3118,6 +3317,39 @@ const resolveFailedNormalSend$ = command(
     throw error;
   },
 );
+
+function preparedNormalSendPublication(
+  args: NormalSendArgs,
+  thread: SendThread,
+  prepared: Pick<
+    AuthorizedNormalSendContext,
+    "context" | "admitPrefetch" | "chatRunSource" | "sourceAutonomyBudget"
+  >,
+  input: {
+    readonly event: ReturnType<typeof preparedNormalSendEvent>;
+    readonly attachFileMetadata: NormalSendInput["attachFileMetadata"];
+    readonly replacementTarget?: zInfer<
+      typeof chatEventReplacementTargetSchema
+    >;
+  },
+) {
+  return {
+    args,
+    thread,
+    publication: {
+      input: {
+        thread,
+        event: input.event,
+        attachFileMetadata: input.attachFileMetadata,
+        chatRunSource: prepared.chatRunSource,
+        sourceAutonomyBudget: prepared.sourceAutonomyBudget,
+        replacementTarget: input.replacementTarget,
+      },
+      context: prepared.context,
+      admitPrefetch: prepared.admitPrefetch,
+    },
+  };
+}
 
 const prepareNormalSendPublicationInput$ = command(
   async ({ set }, request: NormalSendRequest, signal: AbortSignal) => {
@@ -3221,21 +3453,11 @@ const prepareNormalSendPublicationInput$ = command(
         prepared.chatRunSource,
         prepared,
       );
-      return {
-        args,
-        thread,
-        publication: {
-          input: {
-            thread,
-            event,
-            attachFileMetadata,
-            chatRunSource: prepared.chatRunSource,
-            sourceAutonomyBudget: prepared.sourceAutonomyBudget,
-            replacementTarget: revocation?.replacementTarget,
-          },
-          context,
-        },
-      };
+      return preparedNormalSendPublication(args, thread, prepared, {
+        event,
+        attachFileMetadata,
+        replacementTarget: revocation?.replacementTarget,
+      });
     });
     const result = await (request.bootstrap
       ? preparation
