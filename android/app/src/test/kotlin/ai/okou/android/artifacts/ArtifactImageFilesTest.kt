@@ -321,13 +321,16 @@ class ArtifactImageFilesTest {
                         files.withFile(url, imageVersion("v1", url)) { it.file.readText() },
                     )
                     assertTrue(testImageContext().cacheDir.resolve("image_reads").delete())
-                    files.withFile(url, imageVersion("v1", url), cachedOnly = true) {
-                        assertTrue(
-                            checkNotNull(testImageContext().imageLoader.diskCache)
-                                .remove(it.cacheKey),
-                        )
-                        assertEquals("complete", it.file.readText())
-                    }
+                    assertEquals(
+                        "complete",
+                        files.withFile(url, imageVersion("v1", url), cachedOnly = true) {
+                            assertTrue(
+                                checkNotNull(testImageContext().imageLoader.diskCache)
+                                    .remove(it.cacheKey),
+                            )
+                            it.file.readText()
+                        },
+                    )
                     assertEquals(
                         "after eviction",
                         files.withFile(url, imageVersion("v1", url)) { it.file.readText() },
