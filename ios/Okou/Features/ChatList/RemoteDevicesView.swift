@@ -232,7 +232,11 @@ private struct RemoteDeviceDetailView: View {
           name = device.displayName
           renaming = true
         }
-        Button("Delete device", role: .destructive) { confirmsDelete = true }
+        Button(role: .destructive) {
+          confirmsDelete = true
+        } label: {
+          Text("Delete device").foregroundStyle(OkouColor.destructive)
+        }
       }
       .disabled(write?.saving == true)
       if let error = write?.error { Text(error).foregroundStyle(OkouColor.destructive) }
