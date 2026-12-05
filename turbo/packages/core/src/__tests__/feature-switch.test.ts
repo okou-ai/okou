@@ -55,6 +55,7 @@ describe("isFeatureEnabled", () => {
     ).toBe(false);
   });
   it.each([
+    FeatureSwitchKey.ComposerQuickActions,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.ProjectArtifactMentions,
   ])("enables %s for staff and the pilot account", (key) => {
@@ -102,6 +103,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.ComposerImageModelPicker,
+    FeatureSwitchKey.ComposerQuickActions,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
