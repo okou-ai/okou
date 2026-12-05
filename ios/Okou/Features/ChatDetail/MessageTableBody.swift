@@ -14,8 +14,9 @@ struct MessageTable: Hashable, Sendable {
   /// Per column, its distinct whitespace-separated words. The view measures them so a column
   /// is never narrower than its widest word, which character counts cannot predict.
   let words: [[String]]
-  /// Per column, the distinct code of its inline code chips. A chip cannot wrap, so the view
-  /// keeps a column at least as wide as its widest chip.
+  /// Per column, the distinct code of its inline code chips, which are at most
+  /// `OkouInlineCodeChip.maximumTableLength` characters. A chip cannot wrap, so the view keeps a
+  /// column at least as wide as its widest chip.
   let chips: [[String]]
 }
 
@@ -121,7 +122,8 @@ enum MessageTableBody {
     var seen = Set<String>()
     var chips: [String] = []
     for cell in cells {
-      for code in cell.inlineCodeChips where seen.insert(code).inserted {
+      for code in cell.inlineCodeChips(maximumLength: OkouInlineCodeChip.maximumTableLength)
+      where seen.insert(code).inserted {
         chips.append(code)
       }
     }

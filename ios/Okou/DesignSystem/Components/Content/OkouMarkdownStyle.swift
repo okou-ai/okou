@@ -94,6 +94,10 @@ private struct OkouMarkdownTableStyle: StructuredText.TableStyle {
 struct OkouInlineCodeChip: Attachment {
   /// Longer spans (paths, commands) stay text so they can wrap across lines.
   static let maximumLength = 40
+  /// A table column keeps at most 160 pt for its widest word. At the default text size a chip of
+  /// up to 17 characters fits within that, so it does not widen its column; longer spans in a
+  /// cell stay text and wrap.
+  static let maximumTableLength = 17
 
   let code: String
 
@@ -169,10 +173,15 @@ private struct OkouInlineCodeChipView: View {
 
 extension AttributedString {
   /// Short inline code spans drawn as `OkouInlineCodeChip`s. A span inside a link stays text so
-  /// it keeps the link's colour and tap; a long one stays text so it can wrap.
-  func withInlineCodeChips() -> AttributedString {
+  /// it keeps the link's colour and tap; a span longer than `maximumLength` stays text so it can
+  /// wrap.
+  func withInlineCodeChips(
+    maximumLength: Int = OkouInlineCodeChip.maximumLength
+  ) -> AttributedString {
     var result = self
-    let spans = runs.compactMap { run in inlineCodeChip(run).map { (run.range, $0) } }
+    let spans = runs.compactMap { run in
+      inlineCodeChip(run, maximumLength: maximumLength).map { (run.range, $0) }
+    }
     // Attributes only: the characters, and so every collected range, stay put.
     for (range, code) in spans {
       result[range].textual.attachment = AnyAttachment(OkouInlineCodeChip(code: code))
@@ -180,23 +189,23 @@ extension AttributedString {
     return result
   }
 
-  /// Whether `withInlineCodeChips()` draws any span of this text as a chip.
-  var hasInlineCodeChips: Bool {
-    runs.contains { inlineCodeChip($0) != nil }
+  /// Whether `withInlineCodeChips(maximumLength:)` draws any span of this text as a chip.
+  func hasInlineCodeChips(maximumLength: Int = OkouInlineCodeChip.maximumLength) -> Bool {
+    runs.contains { inlineCodeChip($0, maximumLength: maximumLength) != nil }
   }
 
-  /// The code of every span that `withInlineCodeChips()` draws as a chip.
-  var inlineCodeChips: [String] {
-    runs.compactMap { inlineCodeChip($0) }
+  /// The code of every span that `withInlineCodeChips(maximumLength:)` draws as a chip.
+  func inlineCodeChips(maximumLength: Int = OkouInlineCodeChip.maximumLength) -> [String] {
+    runs.compactMap { inlineCodeChip($0, maximumLength: maximumLength) }
   }
 
   /// The code a run's chip shows, or `nil` when the run stays text.
-  private func inlineCodeChip(_ run: Runs.Run) -> String? {
+  private func inlineCodeChip(_ run: Runs.Run, maximumLength: Int) -> String? {
     guard run.inlinePresentationIntent?.contains(.code) == true, run.link == nil,
       run.textual.attachment == nil
     else { return nil }
     let code = String(self[run.range].characters)
-    if code.count > OkouInlineCodeChip.maximumLength || code.contains("\n") { return nil }
+    if code.count > maximumLength || code.contains("\n") { return nil }
     return code
   }
 }

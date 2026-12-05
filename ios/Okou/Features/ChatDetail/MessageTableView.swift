@@ -53,7 +53,9 @@ struct MessageTableView: View {
     let content = table.rows[row][column]
     let alignment = table.alignments[column]
     return Group {
-      if !voiceOver && content.hasInlineCodeChips {
+      if !voiceOver
+        && content.hasInlineCodeChips(maximumLength: OkouInlineCodeChip.maximumTableLength)
+      {
         InlineText(String(content.characters), parser: MessageTableCellParser(content: content))
           .textual.textSelection(.disabled)
       } else {
@@ -106,12 +108,13 @@ struct MessageTableView: View {
 }
 
 /// A chip cell's prepared content. Lifted tables carry no local times, so only the chips differ
-/// from `PreparedMessageParser`.
+/// from `PreparedMessageParser`: a cell draws only the short spans as chips, and longer code
+/// stays text that wraps in a narrow column.
 private struct MessageTableCellParser: MarkupParser {
   let content: AttributedString
 
   func attributedString(for input: String) throws -> AttributedString {
-    content.withInlineCodeChips()
+    content.withInlineCodeChips(maximumLength: OkouInlineCodeChip.maximumTableLength)
   }
 }
 
