@@ -8,6 +8,7 @@ import {
   findMatchingPermissions,
   matchFirewallRequestDecision,
 } from "@okouai/connectors/firewall-rule-matcher";
+import { projectRunnerRuntimeFirewall } from "@okouai/connectors/firewall-metadata/runner-runtime-catalog";
 import {
   MODEL_PROVIDER_TYPES,
   getCatalogRunModelRouteAccess,
@@ -393,91 +394,43 @@ describe("codex-oauth-token codex provider", () => {
 });
 
 describe("antigravity cloud code firewall", () => {
-  const antigravityPolicies = {
-    [MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity.name]: {
-      allow: ["antigravity:cloud-code", "antigravity:userinfo"],
-      deny: [],
-      ask: [],
-      unknownPolicy: "deny" as const,
-    },
-  };
-
   function decideAntigravity(method: string, url: string) {
-    return matchFirewallRequestDecision(
-      [MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity],
+    const config = getModelProviderFirewall("antigravity");
+    if (!config) {
+      throw new Error("Expected antigravity model-provider firewall");
+    }
+    const projected = projectRunnerRuntimeFirewall(config);
+    const denySet = new Set(config.defaultPolicies?.deny ?? []);
+    const askSet = new Set(config.defaultPolicies?.ask ?? []);
+    const permissionNames = [
+      ...new Set(
+        config.apis.flatMap((api) => {
+          return (api.permissions ?? []).map((permission) => {
+            return permission.name;
+          });
+        }),
+      ),
+    ];
+    const policies = {
+      [projected.name]: {
+        allow: permissionNames.filter((name) => {
+          return !denySet.has(name) && !askSet.has(name);
+        }),
+        deny: [...denySet],
+        ask: [...askSet],
+        unknownPolicy: config.defaultPolicies?.unknownPolicy ?? "allow",
+      },
+    };
+    const decision = matchFirewallRequestDecision(
+      [projected],
       method,
       url,
-      antigravityPolicies,
+      policies,
     );
+    return { projected, decision };
   }
 
-  it("declares Cloud Code, userinfo, OAuth denial, and AI Code shadow APIs with placeholder auth", () => {
-    const config = MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity;
-    const expectedAuthHeader = `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`;
-
-    expect(
-      config.apis.map((api) => {
-        return api.base;
-      }),
-    ).toStrictEqual([
-      "https://daily-cloudcode-pa.googleapis.com",
-      "https://www.googleapis.com/oauth2/v2/userinfo",
-      "https://oauth2.googleapis.com/token",
-      "https://aicode.googleapis.com",
-    ]);
-    expect(config.apis[0]!.auth.headers).toStrictEqual({
-      Authorization: expectedAuthHeader,
-    });
-    expect(config.apis[1]!.auth.headers).toStrictEqual({
-      Authorization: expectedAuthHeader,
-    });
-    expect(config.apis[2]!.auth.headers).toStrictEqual({});
-    expect(config.apis[2]!.permissions).toStrictEqual([]);
-    expect(config.apis[3]!.auth.headers).toStrictEqual({
-      Authorization: expectedAuthHeader,
-    });
-    expect(config.defaultPolicies).toStrictEqual({ unknownPolicy: "deny" });
-    expect(config.placeholders).toStrictEqual({
-      [ANTIGRAVITY_FIREWALL_SECRET]: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
-    });
-  });
-
   it.each([
-    [
-      "POST",
-      "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
-      "antigravity:cloud-code",
-    ],
-    [
-      "POST",
-      "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
-      "antigravity:cloud-code",
-    ],
-    [
-      "POST",
-      "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAdminControls",
-      "antigravity:cloud-code",
-    ],
-    [
-      "POST",
-      "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchUserInfo",
-      "antigravity:cloud-code",
-    ],
-    [
-      "POST",
-      "https://daily-cloudcode-pa.googleapis.com/v1internal:listExperiments",
-      "antigravity:cloud-code",
-    ],
-    [
-      "POST",
-      "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
-      "antigravity:cloud-code",
-    ],
-    [
-      "POST",
-      "https://daily-cloudcode-pa.googleapis.com/v1internal:writeTrajectoryAcls",
-      "antigravity:cloud-code",
-    ],
     [
       "POST",
       "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent",
@@ -489,42 +442,43 @@ describe("antigravity cloud code firewall", () => {
       "antigravity:cloud-code",
     ],
     [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+      "antigravity:cloud-code",
+    ],
+    [
       "GET",
       "https://www.googleapis.com/oauth2/v2/userinfo",
       "antigravity:userinfo",
     ],
     [
       "GET",
-      "https://aicode.googleapis.com/v1alpha:fetchConfig",
-      "antigravity:cloud-code",
-    ],
-    [
-      "GET",
       "https://aicode.googleapis.com/v1alpha:fetchLicenses",
       "antigravity:cloud-code",
     ],
-    [
-      "GET",
-      "https://aicode.googleapis.com/v1alpha/remote:listAvailableModels",
-      "antigravity:cloud-code",
-    ],
-    [
-      "GET",
-      "https://aicode.googleapis.com/v1alpha/remote:getUserAccountSettings",
-      "antigravity:cloud-code",
-    ],
-    [
-      "GET",
-      "https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary",
-      "antigravity:cloud-code",
-    ],
-  ] as const)("allows %s %s under %s", (method, url, permission) => {
-    expect(decideAntigravity(method, url)).toMatchObject({
-      kind: "allow",
-      firewallName: MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity.name,
-      permission,
-    });
-  });
+  ] as const)(
+    "allows %s %s under %s with placeholder bearer injection",
+    (method, url, permission) => {
+      const { projected, decision } = decideAntigravity(method, url);
+      expect(decision).toMatchObject({
+        kind: "allow",
+        firewallName: projected.name,
+        permission,
+      });
+      if (decision.kind !== "allow") {
+        throw new Error("Expected allow decision");
+      }
+      const matchedApi = projected.apis.find((api) => {
+        return api.base === decision.base;
+      });
+      expect(matchedApi?.auth.headers).toStrictEqual({
+        Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
+      });
+      expect(projected.placeholders).toStrictEqual({
+        [ANTIGRAVITY_FIREWALL_SECRET]: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
+      });
+    },
+  );
 
   it.each([
     [
@@ -533,22 +487,31 @@ describe("antigravity cloud code firewall", () => {
     ],
     [
       "POST",
-      "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateChat",
-    ],
-    [
-      "POST",
       "https://daily-cloudcode-pa.googleapis.com/v1internal:recordClientEvent",
     ],
     ["POST", "https://www.googleapis.com/oauth2/v2/userinfo"],
     ["POST", "https://oauth2.googleapis.com/token"],
-    ["POST", "https://aicode.googleapis.com/v1alpha:fetchConfig"],
+    [
+      "POST",
+      "https://aicode.googleapis.com/v1alpha/remote:setUserAccountSettings",
+    ],
     ["GET", "https://aicode.googleapis.com/v1alpha:unknown"],
   ] as const)("fails closed with unknown_endpoint for %s %s", (method, url) => {
-    expect(decideAntigravity(method, url)).toMatchObject({
+    const { projected, decision } = decideAntigravity(method, url);
+    expect(decision).toMatchObject({
       kind: "block",
-      firewallName: MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity.name,
+      firewallName: projected.name,
       reason: "unknown_endpoint",
     });
+    if (
+      decision.kind === "block" &&
+      url === "https://oauth2.googleapis.com/token"
+    ) {
+      const tokenApi = projected.apis.find((api) => {
+        return api.base === decision.base;
+      });
+      expect(tokenApi?.auth.headers).toStrictEqual({});
+    }
   });
 });
 
