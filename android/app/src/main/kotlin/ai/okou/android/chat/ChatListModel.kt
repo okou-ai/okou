@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.boundedUnexecutedWriteRetryDelayMillis
 import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.Indicators
@@ -16,7 +16,6 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.settings.ModelEffort
-import ai.okou.android.settings.canRetryRejectedSettingWrite
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -1588,8 +1587,7 @@ class ChatListModel(
                 requireCurrent()
                 onFailure(error)
                 requireCurrent()
-                if (!error.canRetryRejectedSettingWrite()) return false
-                val wait = boundedRetryDelayMillis(retries++, error) ?: return false
+                val wait = error.boundedUnexecutedWriteRetryDelayMillis(retries++) ?: return false
                 delay(wait)
             }
         }

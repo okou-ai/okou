@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.UsagePackCredits
+import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.contentReadCacheIsStale
@@ -369,7 +370,10 @@ internal constructor(
         }
         viewModelScope.launch {
             try {
-                val reply = service.activateModelAccount(accountId)
+                val reply =
+                    retryUnexecutedWrite(canWrite = authorized) {
+                        service.activateModelAccount(accountId)
+                    }
                 currentCoroutineContext().ensureActive()
                 if (!authorized()) return@launch
                 if (reply.id != accountId || reply.isActive != true)

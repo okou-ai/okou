@@ -39,7 +39,6 @@ internal data class ForYouDirection(val cardId: String, val chat: ChatThreadMeta
 
 internal data class ForYouNotice(
     val message: Int,
-    val retry: ForYouAction? = null,
     val inPanel: Boolean = false,
     val isFailure: Boolean = false,
     val cardId: String? = null,
@@ -331,12 +330,6 @@ internal constructor(
         mutable.update { if (it.refreshFailure === failure) it.copy(refreshFailure = null) else it }
     }
 
-    internal fun retry(notice: FeedbackReceipt<ForYouNotice>) {
-        val action = notice.value.retry ?: return
-        val cardId = notice.value.cardId ?: return
-        if (mutable.value.notice === notice) act(cardId, action)
-    }
-
     internal fun takeOpenChat(id: String) {
         mutable.update { if (it.openChat == id) it.copy(openChat = null) else it }
     }
@@ -466,7 +459,6 @@ internal constructor(
                         }
                     announce(
                         message,
-                        retry = action.takeUnless { creditAcknowledgement },
                         inPanel = action is ForYouAction.Respond && action.inPanel,
                         cardId = card.id,
                     )
@@ -645,7 +637,6 @@ internal constructor(
 
     private fun announce(
         message: Int,
-        retry: ForYouAction? = null,
         inPanel: Boolean = false,
         cardId: String? = null,
     ) {
@@ -656,8 +647,7 @@ internal constructor(
                         FeedbackReceipt(
                             ForYouNotice(
                                 message,
-                                retry,
-                                inPanel,
+                                inPanel = inPanel,
                                 isFailure = true,
                                 cardId = cardId,
                             ),
