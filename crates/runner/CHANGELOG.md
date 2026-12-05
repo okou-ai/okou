@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.256.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.9...runner-rs-v0.256.10) (2026-12-05)
+
+
+### Bug Fixes
+
+* **api,guest-agent:** move antigravity runtime overrides into api prompts ([#54415](https://github.com/okou-ai/okou/issues/54415)) ([4c690de](https://github.com/okou-ai/okou/commit/4c690def8f02efa7ffa0b06ec2e4c9e11f46629e))
+* **runner:** record antigravity cloud code token usage ([#54412](https://github.com/okou-ai/okou/issues/54412)) ([e9021c3](https://github.com/okou-ai/okou/commit/e9021c3ee9474e0218d2b877abe0cfd957d778ad))
+
+
+### Refactoring
+
+* **python:** resolve the generatecontent envelope once per input ([#54431](https://github.com/okou-ai/okou/issues/54431)) ([b6d1e07](https://github.com/okou-ai/okou/commit/b6d1e07842e7ab65e1b111952a3181f073659e72))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.256.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.8...runner-rs-v0.256.9) (2026-12-05)
 
 

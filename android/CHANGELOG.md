@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.89.1](https://github.com/okou-ai/okou/compare/android-v0.89.0...android-v0.89.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **android:** unify conversation trigger sources with inline text actions ([#54421](https://github.com/okou-ai/okou/issues/54421)) ([aec773b](https://github.com/okou-ai/okou/commit/aec773be65b9de04b2543db0000848f5d32c7917))
+
+
+### Refactoring
+
+* **android:** persist shared coil image caches ([#54354](https://github.com/okou-ai/okou/issues/54354)) ([5cf72bf](https://github.com/okou-ai/okou/commit/5cf72bf053acc37b3781610ecf7e4cc039db3f11))
+* **android:** unify adaptive panel chrome, compact full-screen insets, and overlay snackbars ([#54282](https://github.com/okou-ai/okou/issues/54282)) ([a1d534b](https://github.com/okou-ai/okou/commit/a1d534b6e570213195134e977a216c726d4bbc42))
+
 ## [0.89.0](https://github.com/okou-ai/okou/compare/android-v0.88.4...android-v0.89.0) (2026-12-05)
 
 
