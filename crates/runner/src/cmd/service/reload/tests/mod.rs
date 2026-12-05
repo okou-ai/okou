@@ -142,17 +142,15 @@ async fn query_failure_falls_back_to_daemon_reload() {
     let mut ops = fake_ops(false);
     ops.query_error = true;
 
-    assert!(
-        coordinate_systemd_reload_with_ops(
-            &unit,
-            &home,
-            SystemdReloadRequirement::dirty(),
-            None,
-            &mut ops,
-        )
-        .await
-        .unwrap()
-    );
+    coordinate_systemd_reload_with_ops(
+        &unit,
+        &home,
+        SystemdReloadRequirement::dirty(),
+        None,
+        &mut ops,
+    )
+    .await
+    .unwrap();
     assert_eq!(ops.reload_count.load(Ordering::SeqCst), 1);
 }
 
@@ -165,17 +163,15 @@ async fn stale_loaded_drain_override_reloads_with_bounded_and_unbounded_lock_mod
         let mut ops = fake_ops(false);
         ops.drain_override_loaded = true;
 
-        assert!(
-            coordinate_systemd_reload_with_ops(
-                &unit,
-                &home,
-                SystemdReloadRequirement::dirty().with_drain_override(false),
-                lock_timeout,
-                &mut ops,
-            )
-            .await
-            .unwrap()
-        );
+        coordinate_systemd_reload_with_ops(
+            &unit,
+            &home,
+            SystemdReloadRequirement::dirty().with_drain_override(false),
+            lock_timeout,
+            &mut ops,
+        )
+        .await
+        .unwrap();
         assert_eq!(ops.reload_count.load(Ordering::SeqCst), 1);
     }
 }
@@ -285,8 +281,8 @@ async fn different_units_coalesce_one_dirty_generation_under_real_flock() {
     .await
     .expect("lock-sensitive reload rendezvous should complete");
 
-    assert!(leader_result.unwrap());
-    assert!(!follower_result.unwrap());
+    leader_result.unwrap();
+    follower_result.unwrap();
     assert_eq!(ops.read_count.load(Ordering::SeqCst), 2);
     assert_eq!(ops.reload_count.load(Ordering::SeqCst), 1);
 }

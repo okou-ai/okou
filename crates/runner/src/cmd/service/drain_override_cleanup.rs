@@ -70,11 +70,7 @@ impl DrainOverrideCleanupOps for RealDrainOverrideCleanupOps {
         requirement: SystemdReloadRequirement,
         policy: SystemdReloadPolicy,
     ) -> ServiceFuture<'a, ()> {
-        Box::pin(async move {
-            coordinate_systemd_reload(unit, requirement, policy)
-                .await
-                .map(|_| ())
-        })
+        Box::pin(coordinate_systemd_reload(unit, requirement, policy))
     }
 }
 

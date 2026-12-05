@@ -70,11 +70,11 @@ impl ServiceInstallOps for RealServiceInstallOps {
         unit: &'a RunnerServiceUnit,
         requirement: SystemdReloadRequirement,
     ) -> ServiceFuture<'a, ()> {
-        Box::pin(async move {
-            coordinate_systemd_reload(unit, requirement, SystemdReloadPolicy::Unbounded)
-                .await
-                .map(|_| ())
-        })
+        Box::pin(coordinate_systemd_reload(
+            unit,
+            requirement,
+            SystemdReloadPolicy::Unbounded,
+        ))
     }
 }
 
