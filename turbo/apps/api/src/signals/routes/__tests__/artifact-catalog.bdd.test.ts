@@ -435,8 +435,9 @@ describe("GET /api/artifacts/catalog", () => {
     }
 
     const query = { projectId: source.id, limit: 1 };
+    const catalogQuery = { ...query, direction: "desc" as const };
     const [listed, starred] = await Promise.all([
-      accept(catalog.list({ headers, query }), [200]),
+      accept(catalog.list({ headers, query: catalogQuery }), [200]),
       accept(favorites.list({ headers, query }), [200]),
     ]);
     expect(listed.body.projectId).toBe(source.id);
@@ -448,7 +449,7 @@ describe("GET /api/artifacts/catalog", () => {
       accept(
         catalog.list({
           headers,
-          query: { ...query, cursor: listed.body.nextCursor! },
+          query: { ...catalogQuery, cursor: listed.body.nextCursor! },
         }),
         [200],
       ),
@@ -463,7 +464,7 @@ describe("GET /api/artifacts/catalog", () => {
         catalog.list({
           headers,
           query: {
-            ...query,
+            ...catalogQuery,
             projectId: destination.id,
             cursor: listed.body.nextCursor!,
           },
@@ -489,6 +490,19 @@ describe("GET /api/artifacts/catalog", () => {
         })
         .sort(),
     ).toStrictEqual([...insideIds].sort());
+    const ascending = await accept(
+      catalog.list({
+        headers,
+        query: { ...catalogQuery, direction: "asc", limit: 2 },
+      }),
+      [200],
+    );
+    expect(ascending.body.artifacts).toStrictEqual([
+      ...listNext.body.artifacts,
+      ...listed.body.artifacts,
+    ]);
+    expect(ascending.body.nextCursor).toBeNull();
+
     expect(
       [...starred.body.favorites, ...starsNext.body.favorites]
         .map(({ artifactId }) => {
