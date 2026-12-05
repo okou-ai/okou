@@ -2263,8 +2263,9 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                 releaseDelete.countDown()
                 compose.waitUntil(10_000) {
                     compose.mainClock.advanceTimeByFrame()
-                    chat !in chats.uiState.value.pendingRowActions
+                    compose.runOnIdle { chat !in chats.uiState.value.pendingRowActions }
                 }
+                compose.mainClock.advanceTimeByFrame()
                 readFeedback.assertIsDisplayed()
                 feedback.assertDoesNotExist()
 
