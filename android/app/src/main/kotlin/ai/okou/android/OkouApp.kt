@@ -1499,6 +1499,65 @@ internal fun OkouApp(
             },
         )
     }
+    val selectedDestination by
+        remember(composerInput, newTarget) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                newTarget?.let { composerInput?.value?.entry(it)?.sendDestination }
+            }
+        }
+    val awaitingProjectChildren by
+        remember(composerInput) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                composerInput?.value?.journal?.awaitingProjectChildren.orEmpty()
+            }
+        }
+    val composerJournalReady by
+        remember(composerInput) { derivedStateOf { composerInput?.value?.journal != null } }
+    val newTargetDestinationUnavailable by
+        remember(composerInput, newTarget) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                newTarget?.let { composerInput?.value?.entry(it)?.destinationUnavailable } == true
+            }
+        }
+    fun isDeletedNewChatProject(id: String): Boolean =
+        id !in awaitingProjectChildren &&
+            (id in list.deletingProjectIds ||
+                (list.projectsSource == ChatListSource.Network &&
+                    list.projectsPhase == ChatReadPhase.Ready &&
+                    list.projects.none { it.id == id }))
+    val unsentRouteProjectId = newChat?.projectId
+    val unsentEffectiveProjectId =
+        if (selectedDestination != null) selectedDestination?.projectId else unsentRouteProjectId
+    fun recoverUnsentProjectNewChat(deletedId: String) {
+        if (
+            !composerJournalReady ||
+                newTarget == null ||
+                provisionalId != null ||
+                newTargetDestinationUnavailable ||
+                deletedId in awaitingProjectChildren ||
+                (unsentEffectiveProjectId != deletedId && unsentRouteProjectId != deletedId)
+        )
+            return
+        composer?.recoverDeletedProjectNewChat(newTarget, deletedId)
+        if (newChat?.projectId != null && navigation.target == newChat) {
+            conversations.handOffNewChat(newTarget.key)
+            navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
+        }
+    }
+    val deletedUnsentProjectId =
+        if (
+            !composerJournalReady ||
+                newTarget == null ||
+                provisionalId != null ||
+                newTargetDestinationUnavailable
+        )
+            null
+        else
+            unsentEffectiveProjectId?.takeIf(::isDeletedNewChatProject)
+                ?: unsentRouteProjectId?.takeIf(::isDeletedNewChatProject)
+    LaunchedEffect(composer, newTarget, newChat, deletedUnsentProjectId) {
+        deletedUnsentProjectId?.let(::recoverUnsentProjectNewChat)
+    }
     // Workflow history also shows feedback from chat operations.
     if (chats != null) {
         val creation = projectCreation
@@ -1555,6 +1614,13 @@ internal fun OkouApp(
             visibleWorkflowId = workflowRoute.id.takeIf { showWorkflows },
             confirmingProjectDelete = confirmingProjectDelete,
             dismissProjectDelete = { confirmingProjectDelete = null },
+            confirmProjectDelete = { id ->
+                confirmingProjectDelete = null
+                chats.deleteProject(id)
+                if (id in chats.uiState.value.projectList.deletingProjectIds) {
+                    recoverUnsentProjectNewChat(id)
+                }
+            },
             renameEditor = renameEditor,
             dismissRename = { namePresentation?.dismiss(it) },
         )
@@ -1724,55 +1790,6 @@ internal fun OkouApp(
                     is WorkspaceTarget.NewChat -> stringResource(R.string.composer_new)
                 }
         }
-    val selectedDestination by
-        remember(composerInput, newTarget) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                newTarget?.let { composerInput?.value?.entry(it)?.sendDestination }
-            }
-        }
-    val awaitingProjectChildren by
-        remember(composerInput) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                composerInput?.value?.journal?.awaitingProjectChildren.orEmpty()
-            }
-        }
-    val composerJournalReady by
-        remember(composerInput) { derivedStateOf { composerInput?.value?.journal != null } }
-    val newTargetDestinationUnavailable by
-        remember(composerInput, newTarget) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                newTarget?.let { composerInput?.value?.entry(it)?.destinationUnavailable } == true
-            }
-        }
-    fun isDeletedNewChatProject(id: String): Boolean =
-        id !in awaitingProjectChildren &&
-            (id in list.deletingProjectIds ||
-                (list.projectsSource == ChatListSource.Network &&
-                    list.projectsPhase == ChatReadPhase.Ready &&
-                    list.projects.none { it.id == id }))
-    val unsentRouteProjectId = newChat?.projectId
-    val unsentEffectiveProjectId =
-        if (selectedDestination != null) selectedDestination?.projectId else unsentRouteProjectId
-    val deletedUnsentProjectId =
-        if (
-            !composerJournalReady ||
-                newTarget == null ||
-                provisionalId != null ||
-                newTargetDestinationUnavailable
-        )
-            null
-        else
-            unsentEffectiveProjectId?.takeIf(::isDeletedNewChatProject)
-                ?: unsentRouteProjectId?.takeIf(::isDeletedNewChatProject)
-    LaunchedEffect(composer, newTarget, newChat, deletedUnsentProjectId) {
-        val deletedId = deletedUnsentProjectId ?: return@LaunchedEffect
-        val targetForDraft = newTarget ?: return@LaunchedEffect
-        composer?.recoverDeletedProjectNewChat(targetForDraft, deletedId)
-        if (newChat?.projectId != null && navigation.target == newChat) {
-            conversations.handOffNewChat(targetForDraft.key)
-            navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
-        }
-    }
     val projectId =
         when {
             createdId != null && provisionalChat != null -> provisionalChat.projectId

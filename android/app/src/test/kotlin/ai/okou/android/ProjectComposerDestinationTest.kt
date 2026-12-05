@@ -20,7 +20,6 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -587,16 +586,10 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                 .performSemanticsAction(SemanticsActions.OnLongClick)
             compose.onNodeWithText("Delete Project").performClick()
             compose.onNodeWithText("Delete Project").performClick()
-            compose.waitUntil(10_000) { deleteStarted.count == 0L }
             compose.onNodeWithText("Delete Project?").assertDoesNotExist()
             compose
                 .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
                 .assertDoesNotExist()
-            compose.waitUntilExactlyOneExists(
-                hasTestTag("composer_destination") and
-                    hasContentDescription("Send to Outside Projects"),
-                10_000,
-            )
             assertDestination("Outside Projects")
             input.assertTextContains(draft)
             assertEquals(editorId, input.fetchSemanticsNode().id)
@@ -604,6 +597,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                 selection,
                 input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
             )
+            compose.waitUntil(10_000) { deleteStarted.count == 0L }
         } finally {
             releaseDelete.countDown()
         }
@@ -636,11 +630,6 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             .performSemanticsAction(SemanticsActions.OnLongClick)
         compose.onNodeWithText("Delete Project").performClick()
         compose.onNodeWithText("Delete Project").performClick()
-        compose.waitUntilExactlyOneExists(
-            hasTestTag("composer_destination") and
-                hasContentDescription("Send to Outside Projects"),
-            10_000,
-        )
         assertDestination("Outside Projects")
         input.assertTextContains(draft)
         assertEquals(secondEditorId, input.fetchSemanticsNode().id)
