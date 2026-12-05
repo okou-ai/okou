@@ -267,6 +267,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
     @Test
     fun keepsTheThumbnailOnForegroundUntilTheServerRevokesAccess() {
         val fixture = InlineImageFixture(app.fixture)
+        val source = "/artifacts/${fixture.readyReference}"
         fixture.install(earlier = false)
         openConversation()
         val image = hasContentDescription(fixture.readyAlt)
@@ -276,12 +277,23 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
                 SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
         compose.waitUntilExactlyOneExists(loaded, 8_000)
         val frame = compose.onNode(loaded).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val images = ready.chatArtifacts.inlineImages
+        val smallRequest = InlineImageRequest(CHAT_PERSONAL, source, 80)
+        val smallRead = compose.runOnIdle {
+            compose.activity.lifecycleScope.launch {
+                images.observe(smallRequest).first { it?.bitmap != null }
+            }
+        }
+        compose.waitUntil(8_000) { compose.runOnIdle { smallRead.isCompleted } }
+        val previousReads = fixture.references.count { it == fixture.readyReference }
         val allowResponse = CountDownLatch(1)
         fixture.beforeReadyReference = { check(allowResponse.await(10, TimeUnit.SECONDS)) }
 
         try {
             resumeArtifactRoute()
-            compose.waitUntil(5_000) { fixture.references.size >= 2 }
+            compose.waitUntil(5_000) {
+                fixture.references.count { it == fixture.readyReference } > previousReads
+            }
             assertEquals(
                 frame,
                 compose.onNode(loaded).assertIsDisplayed().getUnclippedBoundsInRoot(),
@@ -302,6 +314,11 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
         compose.onNode(unavailable).assert(!hasClickAction())
         assertEquals(frame, compose.onNode(unavailable).getUnclippedBoundsInRoot())
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
+        compose.runOnIdle {
+            images.revisit(CHAT_PERSONAL)
+            assertNull(images.get(smallRequest)?.bitmap)
+            assertNull(images.authorizedNames(CHAT_PERSONAL)[source])
+        }
     }
 
     @Test

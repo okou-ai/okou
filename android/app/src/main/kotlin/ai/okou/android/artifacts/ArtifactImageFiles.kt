@@ -41,6 +41,7 @@ internal class ArtifactImageFile(
     val file: File,
     val cacheKey: String,
     val pin: () -> Closeable?,
+    val discardUnreadable: suspend () -> Unit,
 )
 
 /** Session-owned transfers and pins; the application-owned Coil cache outlives this owner. */
@@ -57,7 +58,6 @@ internal class ArtifactImageFiles(
         val ready = CompletableDeferred<ArtifactImageFile?>()
         lateinit var job: Job
         var readers = 0
-        var unreadable = false
     }
 
     suspend fun <T> withFile(
@@ -139,16 +139,20 @@ internal class ArtifactImageFiles(
     }
 
     private suspend fun hold(read: Read, key: String, file: File): Nothing {
-        synchronized(reads) {
-            if (read.unreadable) throw CancellationException("Unreadable image discarded")
-            read.ready.complete(ArtifactImageFile(file, key) { pin(read) })
-        }
+        read.ready.complete(
+            ArtifactImageFile(
+                file,
+                key,
+                pin = { pin(key, read) },
+                discardUnreadable = { discardUnreadable(key, read) },
+            ),
+        )
         awaitCancellation()
     }
 
-    private fun pin(read: Read): Closeable? =
+    private fun pin(key: String, read: Read): Closeable? =
         synchronized(reads) {
-            if (read.unreadable || read.readers == 0 || !read.job.isActive) return null
+            if (reads[key] !== read || read.readers == 0 || !read.job.isActive) return null
             read.readers++
             val closed = AtomicBoolean()
             Closeable { if (closed.compareAndSet(false, true)) release(read) }
@@ -200,7 +204,7 @@ internal class ArtifactImageFiles(
                     .build()
             val result = app.imageLoader.execute(request) as? SuccessResult
             val bitmap = (result?.image as? BitmapImage)?.bitmap
-            if (bitmap == null) discardUnreadable(source.cacheKey)
+            if (bitmap == null) source.discardUnreadable()
             result?.memoryCacheKey?.let(onCached)
             bitmap
         }
@@ -213,18 +217,16 @@ internal class ArtifactImageFiles(
         (context().imageLoader.memoryCache?.get(key)?.image as? BitmapImage)?.bitmap
 
     /** Corrupt bytes may be retried. Permission changes never evict local media. */
-    suspend fun discardUnreadable(cacheKey: String) {
+    private suspend fun discardUnreadable(key: String, read: Read) {
         withContext(Dispatchers.IO) {
-            // Existing viewers keep their snapshot pinned; new readers must fetch fresh bytes.
             synchronized(reads) {
-                reads.remove(cacheKey)?.let { read ->
-                    read.unreadable = true
-                    if (!read.ready.isCompleted) read.job.cancel()
+                // A late decoder failure must not evict a replacement for this snapshot.
+                if (reads[key] !== read || !read.job.isActive) return@withContext
+                disk.remove(key)
+                context().imageLoader.memoryCache?.let { cache ->
+                    cache.keys.filter { it.key == key }.forEach(cache::remove)
                 }
-                disk.remove(cacheKey)
-            }
-            context().imageLoader.memoryCache?.let { cache ->
-                cache.keys.filter { it.key == cacheKey }.forEach(cache::remove)
+                reads.remove(key)
             }
         }
     }

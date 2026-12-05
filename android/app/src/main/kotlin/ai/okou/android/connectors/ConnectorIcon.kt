@@ -64,12 +64,13 @@ internal fun ConnectorMark(icon: ConnectorBrandIcon?, size: Dp, modifier: Modifi
                 val edge = with(LocalDensity.current) { 72.dp.roundToPx() }
                 val request =
                     remember(context, icon.url, edge) {
+                        val cacheKey = imageVersion("connector", icon.url)
                         ImageRequest.Builder(context)
                             .data(icon.url.toString())
                             .size(edge)
                             .decoderFactory(connectorSvgDecoder)
-                            .diskCacheKey(imageVersion("connector", icon.url))
-                            .memoryCacheKey(imageVersion("connector", icon.url))
+                            .diskCacheKey(cacheKey)
+                            .memoryCacheKey(cacheKey)
                             .build()
                     }
                 val painter = rememberAsyncImagePainter(request)

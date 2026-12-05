@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.testImageContext
 import android.util.Base64
@@ -31,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = ArtifactImageFilesApplication::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 class ArtifactImageFilesTest {
     @get:Rule val temporary = TemporaryFolder()
 
@@ -114,11 +115,13 @@ class ArtifactImageFilesTest {
                     files.withFile(url, version) { old ->
                         val pin = checkNotNull(old.pin())
                         try {
-                            files.discardUnreadable(old.cacheKey)
-                            assertEquals(
-                                "healthy",
-                                files.withFile(url, version) { it.file.readText() },
-                            )
+                            old.discardUnreadable()
+                            files.withFile(url, version) { fresh ->
+                                old.discardUnreadable()
+                                checkNotNull(fresh.pin()).use {
+                                    assertEquals("healthy", fresh.file.readText())
+                                }
+                            }
                             assertEquals("corrupt", old.file.readText())
                         } finally {
                             pin.close()
@@ -341,5 +344,3 @@ class ArtifactImageFilesTest {
         }
     }
 }
-
-class ArtifactImageFilesApplication : ai.okou.android.TestOkouApplication()

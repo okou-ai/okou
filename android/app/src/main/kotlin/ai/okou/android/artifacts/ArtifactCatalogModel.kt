@@ -524,7 +524,7 @@ internal constructor(
     internal suspend fun discardUnreadableImage(id: String, file: ArtifactImageFile) {
         val preview = mutable.value.preview(id) ?: return
         if ((preview.content as? ArtifactContent.OriginalImage)?.source === file)
-            service.images.discardUnreadable(file.cacheKey)
+            file.discardUnreadable()
     }
 
     private fun rememberPreview(preview: ArtifactPreviewState, fitted: MemoryCache.Key? = null) {
