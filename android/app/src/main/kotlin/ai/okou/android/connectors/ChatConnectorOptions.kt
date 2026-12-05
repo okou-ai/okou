@@ -48,6 +48,9 @@ internal data class ChatConnectorDetails(
 internal data class ConnectorAccountKey(val slug: String, val connectionId: String)
 
 internal sealed interface ConnectorPolicyOrigin {
+    val composerTargetKey: String?
+        get() = (this as? Composer)?.targetKey
+
     data class Composer(val targetKey: String) : ConnectorPolicyOrigin
 
     data class Directory(val slug: String) : ConnectorPolicyOrigin
@@ -133,17 +136,28 @@ internal class ChatConnectorOptions(
             if (cancelPendingPolicy) {
                 val key = ConnectorAccountKey(slug, id)
                 policyJobs.remove(key)?.cancel()
-                clearPendingPolicy(key)
             }
         }
         cancelDetails(slug)
         overviewRequest?.cancel()
         overviewRequest = null
         mutable.update { previous ->
+            val pending =
+                if (cancelPendingPolicy && changedConnection != null) {
+                    previous.pendingPolicies - ConnectorAccountKey(slug, changedConnection)
+                } else previous.pendingPolicies
+            val failures =
+                if (cancelPendingPolicy && changedConnection != null) {
+                    previous.policyFailures.filterNot {
+                        it.value.slug == slug && it.value.connectionId == changedConnection
+                    }
+                } else previous.policyFailures
             previous.copy(
                 overview = previous.overview.copy(confirmedAt = null),
                 details = previous.details - slug,
                 revision = previous.revision + 1,
+                pendingPolicies = pending,
+                policyFailures = failures,
             )
         }
     }
@@ -154,13 +168,21 @@ internal class ChatConnectorOptions(
         cancelPendingPoliciesFor(slug)
         mutable.update { previous ->
             val pending = previous.pendingPolicies.filterKeys { it.slug != slug }
-            if (slug !in previous.details && pending.size == previous.pendingPolicies.size) previous
-            else
+            val failures = previous.policyFailures.filterNot { it.value.slug == slug }
+            if (
+                slug !in previous.details &&
+                    pending.size == previous.pendingPolicies.size &&
+                    failures.size == previous.policyFailures.size
+            ) {
+                previous
+            } else {
                 previous.copy(
                     details = previous.details - slug,
                     revision = previous.revision + 1,
                     pendingPolicies = pending,
+                    policyFailures = failures,
                 )
+            }
         }
     }
 
@@ -430,23 +452,33 @@ internal class ChatConnectorOptions(
         if (fromTargetKey == toTargetKey) return
         val from = ConnectorPolicyOrigin.Composer(fromTargetKey)
         val to = ConnectorPolicyOrigin.Composer(toTargetKey)
-        mutable.update { state ->
-            var changed = false
+        while (true) {
+            val state = mutable.value
+            val hasPending = state.pendingPolicies.values.any { it.origin == from }
+            val hasFailures = state.policyFailures.any { it.value.origin == from }
+            if (!hasPending && !hasFailures) return
             val pending =
-                state.pendingPolicies.mapValues { (_, entry) ->
-                    if (entry.origin == from) {
-                        changed = true
-                        entry.copy(origin = to)
-                    } else entry
-                }
+                if (!hasPending) state.pendingPolicies
+                else
+                    state.pendingPolicies.mapValues { (_, entry) ->
+                        if (entry.origin == from) entry.copy(origin = to) else entry
+                    }
             val failures =
-                state.policyFailures.map { receipt ->
-                    if (receipt.value.origin == from) {
-                        changed = true
-                        FeedbackReceipt(receipt.value.copy(origin = to))
-                    } else receipt
-                }
-            if (changed) state.copy(pendingPolicies = pending, policyFailures = failures) else state
+                if (!hasFailures) state.policyFailures
+                else
+                    state.policyFailures.map { receipt ->
+                        if (receipt.value.origin == from) {
+                            FeedbackReceipt(receipt.value.copy(origin = to))
+                        } else receipt
+                    }
+            if (
+                mutable.compareAndSet(
+                    state,
+                    state.copy(pendingPolicies = pending, policyFailures = failures),
+                )
+            ) {
+                return
+            }
         }
     }
 
@@ -501,6 +533,20 @@ internal class ChatConnectorOptions(
         if (existing == null) {
             if (confirmed != null && confirmed.matchesPermanentChoice(choice)) return
         } else if (existing.choice == choice) {
+            val updated =
+                existing.copy(
+                    projected =
+                        if (choice.isTimedGrant()) choice.optimisticPolicy(wallClock.now())
+                        else existing.projected,
+                    origin = origin,
+                )
+            if (updated != existing) {
+                mutable.update { state ->
+                    if (state.pendingPolicies[key]?.version == existing.version) {
+                        state.copy(pendingPolicies = state.pendingPolicies + (key to updated))
+                    } else state
+                }
+            }
             return
         }
         val pending =
@@ -585,38 +631,7 @@ internal class ChatConnectorOptions(
                         }
                         continue
                     }
-                    var settled = false
-                    mutable.update { state ->
-                        val currentPending = state.pendingPolicies[key]
-                        if (
-                            !fatalAccessOrMissing &&
-                                currentPending != null &&
-                                currentPending.version != latest.version
-                        ) {
-                            settled = false
-                            state
-                        } else {
-                            settled = true
-                            val resolvedOrigin = currentPending?.origin ?: latest.origin
-                            val failure =
-                                if (authorized() && canReportPolicyFailure(resolvedOrigin)) {
-                                    FeedbackReceipt(
-                                        ConnectorPolicyFailure(
-                                            resolvedOrigin,
-                                            key.slug,
-                                            key.connectionId,
-                                        ),
-                                    )
-                                } else null
-                            state.copy(
-                                pendingPolicies = state.pendingPolicies - key,
-                                policyFailures =
-                                    if (failure != null) state.policyFailures + failure
-                                    else state.policyFailures,
-                            )
-                        }
-                    }
-                    if (settled) return
+                    if (settleFailedPolicyWrite(key, latest, fatalAccessOrMissing)) return
                 }
             }
         }
@@ -675,19 +690,51 @@ internal class ChatConnectorOptions(
     }
 
     private fun tryClearPendingPolicy(key: ConnectorAccountKey, version: Long): Boolean {
-        var cleared = false
-        mutable.update { state ->
-            val current = state.pendingPolicies[key]
-            if (current == null || current.version == version) {
-                cleared = true
-                if (current == null) state
-                else state.copy(pendingPolicies = state.pendingPolicies - key)
-            } else {
-                cleared = false
-                state
-            }
+        while (true) {
+            val state = mutable.value
+            val current = state.pendingPolicies[key] ?: return true
+            if (current.version != version) return false
+            if (
+                mutable.compareAndSet(
+                    state,
+                    state.copy(pendingPolicies = state.pendingPolicies - key),
+                )
+            )
+                return true
         }
-        return cleared
+    }
+
+    private fun settleFailedPolicyWrite(
+        key: ConnectorAccountKey,
+        latest: PendingMemberPolicy,
+        fatalAccessOrMissing: Boolean,
+    ): Boolean {
+        while (true) {
+            val state = mutable.value
+            val currentPending = state.pendingPolicies[key]
+            if (
+                !fatalAccessOrMissing &&
+                    currentPending != null &&
+                    currentPending.version != latest.version
+            ) {
+                return false
+            }
+            val resolvedOrigin = currentPending?.origin ?: latest.origin
+            val failure =
+                if (authorized() && canReportPolicyFailure(resolvedOrigin)) {
+                    FeedbackReceipt(
+                        ConnectorPolicyFailure(resolvedOrigin, key.slug, key.connectionId),
+                    )
+                } else null
+            val next =
+                state.copy(
+                    pendingPolicies = state.pendingPolicies - key,
+                    policyFailures =
+                        if (failure != null) state.policyFailures + failure
+                        else state.policyFailures,
+                )
+            if (mutable.compareAndSet(state, next)) return true
+        }
     }
 
     private fun cancelPendingPoliciesFor(slug: String) {
@@ -806,6 +853,15 @@ internal fun ConnectorAccountPolicyRequestPolicy.optimisticPolicy(
             ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = now + 7.days)
         ConnectorAccountPolicyRequestPolicy.DENY ->
             ConnectorMemberPolicy(allowed = false, enabled = false, expiresAt = null)
+    }
+
+private fun ConnectorAccountPolicyRequestPolicy.isTimedGrant(): Boolean =
+    when (this) {
+        ConnectorAccountPolicyRequestPolicy.ALLOW_1H,
+        ConnectorAccountPolicyRequestPolicy.ALLOW_24H,
+        ConnectorAccountPolicyRequestPolicy.ALLOW_7D -> true
+        ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS,
+        ConnectorAccountPolicyRequestPolicy.DENY -> false
     }
 
 private fun ConnectorMemberPolicy.matchesPermanentChoice(

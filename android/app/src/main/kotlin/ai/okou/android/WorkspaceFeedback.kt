@@ -26,7 +26,6 @@ import ai.okou.android.chat.needsProjectsToConfirmEmptyInbox
 import ai.okou.android.chat.recoversInBackground
 import ai.okou.android.chat.rowActions
 import ai.okou.android.connectors.ChatConnectorOptions
-import ai.okou.android.connectors.ConnectorPolicyOrigin
 import ai.okou.android.connectors.connectorPolicyFailureError
 import ai.okou.android.updates.updateFocusOutline
 import android.os.SystemClock
@@ -314,10 +313,10 @@ internal fun WorkspaceChatFeedback(
         visibleConversationId?.let { ComposerTarget(threadId = it).key } ?: firstSendFeedbackTarget
     val composerPolicyFailures =
         connectorOptionsState?.policyFailures.orEmpty().filter {
-            it.value.origin is ConnectorPolicyOrigin.Composer
+            it.value.origin.composerTargetKey != null
         }
     val hiddenConnectorPolicyErrors = composerPolicyFailures.filter {
-        (it.value.origin as ConnectorPolicyOrigin.Composer).targetKey != activeComposerKey
+        it.value.origin.composerTargetKey != activeComposerKey
     }
     LaunchedEffect(connectorOptions, hiddenConnectorPolicyErrors) {
         if (connectorOptions != null) {
@@ -328,7 +327,7 @@ internal fun WorkspaceChatFeedback(
         if (connectorFeedbackInSheet || activeComposerKey == null) null
         else
             composerPolicyFailures.firstOrNull {
-                (it.value.origin as ConnectorPolicyOrigin.Composer).targetKey == activeComposerKey
+                it.value.origin.composerTargetKey == activeComposerKey
             }
     val copyError = copyFeedback.firstOrNull { it.value == R.string.conversation_code_copy_failed }
     val copyResult = copyFeedback.firstOrNull { it.value != R.string.conversation_code_copy_failed }

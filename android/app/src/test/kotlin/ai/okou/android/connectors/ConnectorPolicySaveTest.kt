@@ -595,6 +595,136 @@ class ConnectorPolicySaveTest {
         }
     }
 
+    @Test
+    fun reselectingPendingChoiceFromAnotherSurfaceUpdatesFailureOriginWithoutDuplicateRequest() =
+        runBlocking {
+            ConnectorApiFixture().use { fixture ->
+                val owner = SupervisorJob(coroutineContext.job)
+                val options =
+                    ChatConnectorOptions(
+                        fixture.service,
+                        CoroutineScope(coroutineContext + owner),
+                        { true },
+                        TestTimeSource(),
+                    ) {}
+                val key = ConnectorAccountKey(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+                val gate = CountDownLatch(1)
+                fixture.rejectPolicyWrite = 400
+                fixture.policyWriteReplyGate = gate
+                try {
+                    options.openCalendar()
+                    options.awaitCalendar { it.policies.confirmedAt != null }
+                    options.savePolicy(
+                        ComposerTarget(threadId = "chat-a"),
+                        CONNECTOR_CALENDAR,
+                        CONNECTOR_CALENDAR_PRIMARY,
+                        ConnectorAccountPolicyRequestPolicy.DENY,
+                    )
+                    withContext(Dispatchers.IO) {
+                        assertTrue(fixture.policyWriteReplyStarted.await(10, TimeUnit.SECONDS))
+                    }
+                    options.saveDirectoryPolicy(
+                        CONNECTOR_CALENDAR,
+                        CONNECTOR_CALENDAR_PRIMARY,
+                        ConnectorAccountPolicyRequestPolicy.DENY,
+                    )
+                    assertEquals(
+                        ConnectorPolicyOrigin.Directory(CONNECTOR_CALENDAR),
+                        options.state.value.pendingPolicies[key]?.origin,
+                    )
+                } finally {
+                    gate.countDown()
+                }
+                val failure =
+                    withTimeout(10.seconds) {
+                        options.state
+                            .first { key !in it.pendingPolicies && it.policyFailures.isNotEmpty() }
+                            .policyFailures
+                            .single()
+                    }
+                assertEquals(
+                    ConnectorPolicyOrigin.Directory(CONNECTOR_CALENDAR),
+                    failure.value.origin,
+                )
+                assertEquals(
+                    listOf(CONNECTOR_CALENDAR_PRIMARY to "deny"),
+                    fixture.policyWriteChoices.toList(),
+                )
+                owner.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun invalidatingAccountOrDiscardingServiceCancelsPendingWritesAndClearsStaleFailures() =
+        runBlocking {
+            ConnectorApiFixture().use { fixture ->
+                val owner = SupervisorJob(coroutineContext.job)
+                val options =
+                    ChatConnectorOptions(
+                        fixture.service,
+                        CoroutineScope(coroutineContext + owner),
+                        { true },
+                        TestTimeSource(),
+                    ) {}
+                val key = ConnectorAccountKey(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+                try {
+                    options.openCalendar()
+                    options.awaitCalendar { it.policies.confirmedAt != null }
+                    fixture.rejectPolicyWrite = 400
+                    options.saveDirectoryPolicy(
+                        CONNECTOR_CALENDAR,
+                        CONNECTOR_CALENDAR_PRIMARY,
+                        ConnectorAccountPolicyRequestPolicy.DENY,
+                    )
+                    withTimeout(10.seconds) {
+                        options.state.first {
+                            key !in it.pendingPolicies && it.policyFailures.size == 1
+                        }
+                    }
+
+                    // Queue a long retry wait, then invalidate the account (as on disconnect).
+                    fixture.rejectPolicyWrite = 429
+                    fixture.policyWriteRetryAfterSeconds = 60
+                    val retryQueued = CountDownLatch(1)
+                    fixture.onPolicyWriteReply = { retryQueued.countDown() }
+                    options.saveDirectoryPolicy(
+                        CONNECTOR_CALENDAR,
+                        CONNECTOR_CALENDAR_PRIMARY,
+                        ConnectorAccountPolicyRequestPolicy.DENY,
+                    )
+                    withContext(Dispatchers.IO) {
+                        assertTrue(retryQueued.await(10, TimeUnit.SECONDS))
+                    }
+                    assertTrue(key in options.state.value.pendingPolicies)
+                    assertEquals(1, options.state.value.policyFailures.size)
+
+                    options.invalidate(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+                    assertTrue(options.state.value.pendingPolicies.isEmpty())
+                    assertTrue(options.state.value.policyFailures.isEmpty())
+
+                    // Service-wide discard also cancels pending writes and purges service failures.
+                    fixture.onPolicyWriteReply = null
+                    fixture.rejectPolicyWrite = 400
+                    options.saveDirectoryPolicy(
+                        CONNECTOR_CALENDAR,
+                        CONNECTOR_CALENDAR_PRIMARY,
+                        ConnectorAccountPolicyRequestPolicy.DENY,
+                        ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = null),
+                    )
+                    withTimeout(10.seconds) {
+                        options.state.first {
+                            key !in it.pendingPolicies && it.policyFailures.size == 1
+                        }
+                    }
+                    options.discardServiceAccounts(CONNECTOR_CALENDAR)
+                    assertTrue(options.state.value.pendingPolicies.isEmpty())
+                    assertTrue(options.state.value.policyFailures.isEmpty())
+                } finally {
+                    owner.cancelAndJoin()
+                }
+            }
+        }
+
     private suspend fun ChatConnectorOptions.openCalendar() {
         showOverview(opening = true)
         withTimeout(10.seconds) { state.first { it.overview.data != null } }

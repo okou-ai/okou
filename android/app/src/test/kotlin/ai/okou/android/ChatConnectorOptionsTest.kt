@@ -432,9 +432,8 @@ class ChatConnectorOptionsTest {
             compose.onNodeWithContentDescription(primaryPolicy).performClick()
             compose.onNodeWithText("Deny").performClick()
             compose.waitUntil(10_000) { application.connectors.policyWriteReplyStarted.count == 0L }
-            // Optimistic update shows Deny immediately with no inline saving copy or locking.
+            // Optimistic update shows Deny immediately with no layout shift or sibling locking.
             compose.onNodeWithContentDescription(deniedPolicy).assertIsDisplayed().assertIsEnabled()
-            compose.onNodeWithText("Saving access policy…").assertDoesNotExist()
             compose.onNodeWithTag(repairTag).assertIsEnabled()
             assertEquals(repairBefore, compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot())
             assertEquals(
@@ -445,7 +444,6 @@ class ChatConnectorOptionsTest {
             closeOptions()
             openProjectDraftFromComposer()
             openPicker(deniedPolicy)
-            compose.onNodeWithText("Saving access policy…").assertDoesNotExist()
         } finally {
             save.countDown()
         }
@@ -582,7 +580,6 @@ class ChatConnectorOptionsTest {
             compose.onNodeWithText("Deny").performClick()
             compose.waitUntil(10_000) { application.connectors.policyWriteReplyStarted.count == 0L }
             compose.onNodeWithContentDescription(deniedPolicy).assertIsDisplayed()
-            compose.onNodeWithText("Saving access policy…").assertDoesNotExist()
             inSheet(hasContentDescription("Back")).performClick()
             waitTag(calendarTag)
             compose.onNodeWithTag("chat-connector-manage").assertIsEnabled()

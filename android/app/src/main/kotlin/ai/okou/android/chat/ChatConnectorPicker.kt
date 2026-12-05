@@ -18,7 +18,6 @@ import ai.okou.android.connectors.ConnectorButtonTreatment
 import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorDirectoryRow
 import ai.okou.android.connectors.ConnectorDirectorySkeleton
-import ai.okou.android.connectors.ConnectorPolicyOrigin
 import ai.okou.android.connectors.ConnectorReadFailure
 import ai.okou.android.connectors.ConnectorReadFailureContent
 import ai.okou.android.connectors.ConnectorSavedAccount
@@ -272,10 +271,7 @@ internal fun ChatConnectorOptionsButton(
             else -> null
         }
     val policyFailure =
-        state?.policyFailures?.firstOrNull {
-            val origin = it.value.origin
-            origin is ConnectorPolicyOrigin.Composer && origin.targetKey == target.key
-        }
+        state?.policyFailures?.firstOrNull { it.value.origin.composerTargetKey == target.key }
     if (showingConnectors) {
         key(page, slug.takeIf { showingAccounts }) {
             readAnnouncements.RetireOnExit(listOfNotNull(readNotice?.round))

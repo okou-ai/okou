@@ -2,10 +2,10 @@ package ai.okou.android.connectors
 
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.FeedbackReceipt
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -124,6 +124,16 @@ internal fun ConnectorDetails(
         optionsState.policyFailures.firstOrNull {
             val origin = it.value.origin
             origin is ConnectorPolicyOrigin.Directory && origin.slug == state.slug
+        }
+    val policyFailureErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> =
+        { snackbar ->
+            listOf(
+                connectorPolicyFailureError(
+                    policyFailure,
+                    snackbar,
+                    model.chatOptions::dismissPolicyFailure,
+                ),
+            )
         }
     val renameEditor = model.renameEditor?.takeIf { it.target.slug == state.slug }
     var panel by remember {
@@ -399,15 +409,8 @@ internal fun ConnectorDetails(
                 serviceNotices,
                 announcements,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
-            ) { snackbar ->
-                listOf(
-                    connectorPolicyFailureError(
-                        policyFailure,
-                        snackbar,
-                        model.chatOptions::dismissPolicyFailure,
-                    ),
-                )
-            }
+                extraErrors = policyFailureErrors,
+            )
         }
     }
 
@@ -421,15 +424,7 @@ internal fun ConnectorDetails(
             save = { model.submitRename(renameEditor, it) },
             cancel = { if (!busy) returnFromRename(renameEditor) },
             readFeedback =
-                rememberConnectorReadFeedback(accountNotice, announcements) { snackbar ->
-                    listOf(
-                        connectorPolicyFailureError(
-                            policyFailure,
-                            snackbar,
-                            model.chatOptions::dismissPolicyFailure,
-                        ),
-                    )
-                },
+                rememberConnectorReadFeedback(accountNotice, announcements, policyFailureErrors),
         )
     } else if (panel != null && entry != null) {
         if (panel != ConnectorPanel.Permissions && accountId != null && account == null) {
@@ -439,15 +434,11 @@ internal fun ConnectorDetails(
                 dismissible = !busy,
                 actions = { ConnectorCloseAction(::dismissPanel, enabled = !busy) },
                 feedback =
-                    rememberConnectorReadFeedback(accountNotice, announcements) { snackbar ->
-                        listOf(
-                            connectorPolicyFailureError(
-                                policyFailure,
-                                snackbar,
-                                model.chatOptions::dismissPolicyFailure,
-                            ),
-                        )
-                    },
+                    rememberConnectorReadFeedback(
+                        accountNotice,
+                        announcements,
+                        policyFailureErrors,
+                    ),
             ) {
                 ConnectorStatusBanner(R.string.connector_account_unavailable)
                 ConnectorActionFeedback(action)
@@ -460,8 +451,7 @@ internal fun ConnectorDetails(
                         state.permissions,
                         permissionAnnouncements,
                         ::dismissPanel,
-                        policyFailure = policyFailure,
-                        onDismissPolicyFailure = model.chatOptions::dismissPolicyFailure,
+                        extraErrors = policyFailureErrors,
                     )
                 ConnectorPanel.Account ->
                     if (displayedAccount != null) {
@@ -475,16 +465,11 @@ internal fun ConnectorDetails(
                             feedback =
                                 if (confirmingDisconnect) null
                                 else
-                                    rememberConnectorReadFeedback(accountNotice, announcements) {
-                                        snackbar ->
-                                        listOf(
-                                            connectorPolicyFailureError(
-                                                policyFailure,
-                                                snackbar,
-                                                model.chatOptions::dismissPolicyFailure,
-                                            ),
-                                        )
-                                    },
+                                    rememberConnectorReadFeedback(
+                                        accountNotice,
+                                        announcements,
+                                        policyFailureErrors,
+                                    ),
                         ) {
                             ConnectorAccountActions(
                                 displayedAccount,
@@ -540,15 +525,8 @@ internal fun ConnectorDetails(
                                 if (detail == null) listOfNotNull(accountNotice)
                                 else serviceNotices,
                                 announcements,
-                            ) { snackbar ->
-                                listOf(
-                                    connectorPolicyFailureError(
-                                        policyFailure,
-                                        snackbar,
-                                        model.chatOptions::dismissPolicyFailure,
-                                    ),
-                                )
-                            },
+                                policyFailureErrors,
+                            ),
                     )
                 null -> Unit
             }
@@ -662,8 +640,7 @@ private fun ConnectorPermissionSheet(
     permissions: ConnectorRead<List<ConnectorPermission>>,
     announcements: PaneReadAnnouncements,
     close: () -> Unit,
-    policyFailure: FeedbackReceipt<ConnectorPolicyFailure>? = null,
-    onDismissPolicyFailure: (FeedbackReceipt<ConnectorPolicyFailure>) -> Unit = {},
+    extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ) {
     val pendingHeight = if (isShortWindowHeight()) 160.dp else 208.dp
     val pendingBody = Modifier.fillMaxWidth().heightIn(min = pendingHeight)
@@ -675,15 +652,8 @@ private fun ConnectorPermissionSheet(
             rememberConnectorReadFeedback(
                 permissions.notice().takeIf { permissions.data != null },
                 announcements,
-            ) { snackbar ->
-                listOf(
-                    connectorPolicyFailureError(
-                        policyFailure,
-                        snackbar,
-                        onDismissPolicyFailure,
-                    ),
-                )
-            },
+                extraErrors,
+            ),
     ) {
         Text(stringResource(R.string.connector_permissions_copy), style = connectorBodyType())
         when {
