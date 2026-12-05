@@ -59,25 +59,344 @@ pub(crate) struct ResolvedSessionHistory {
     path: PathBuf,
     file: File,
     is_zstd: bool,
+    is_sqlite: bool,
     location: SessionHistoryLocation,
 }
 
 const SQLITE_HEADER_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 const SQLITE_MIN_DATABASE_BYTES: u64 = 100;
+#[cfg(target_os = "linux")]
+const SQLITE_WAL_HEADER_BYTES: usize = 32;
+#[cfg(target_os = "linux")]
+const SQLITE_WAL_MAGIC_LE: u32 = 0x377f_0682;
+#[cfg(target_os = "linux")]
+const SQLITE_WAL_MAGIC_BE: u32 = 0x377f_0683;
+#[cfg(target_os = "linux")]
+const SQLITE_WAL_FORMAT_VERSION: u32 = 3_007_000;
+#[cfg(target_os = "linux")]
+const SQLITE_RETAINED_DIGEST_DOMAIN: &[u8] = b"okou-sqlite-retained-v1\0";
+
+fn read_sqlite_db_header(file: &mut File) -> Option<u32> {
+    let metadata = file.metadata().ok()?;
+    if metadata.len() < SQLITE_MIN_DATABASE_BYTES {
+        return None;
+    }
+    file.rewind().ok()?;
+    let mut header = [0u8; SQLITE_MIN_DATABASE_BYTES as usize];
+    file.read_exact(&mut header).ok()?;
+    file.rewind().ok()?;
+    if header.get(..SQLITE_HEADER_MAGIC.len()) != Some(SQLITE_HEADER_MAGIC.as_slice()) {
+        return None;
+    }
+    let page_size_bytes: [u8; 2] = header.get(16..18)?.try_into().ok()?;
+    match u16::from_be_bytes(page_size_bytes) {
+        1 => Some(65_536),
+        page_size if page_size >= 512 && page_size.is_power_of_two() => Some(u32::from(page_size)),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn is_valid_sqlite_wal_header(file: &mut File, db_page_size: u32) -> bool {
+    let Ok(metadata) = file.metadata() else {
+        return false;
+    };
+    if metadata.len() == 0 {
+        return true;
+    }
+    if metadata.len() < SQLITE_WAL_HEADER_BYTES as u64 {
+        return false;
+    }
+    if file.rewind().is_err() {
+        return false;
+    }
+    let mut header = [0u8; SQLITE_WAL_HEADER_BYTES];
+    if file.read_exact(&mut header).is_err() || file.rewind().is_err() {
+        return false;
+    }
+    let [
+        m0,
+        m1,
+        m2,
+        m3,
+        v0,
+        v1,
+        v2,
+        v3,
+        p0,
+        p1,
+        p2,
+        p3,
+        c0,
+        c1,
+        c2,
+        c3,
+        s1_0,
+        s1_1,
+        s1_2,
+        s1_3,
+        s2_0,
+        s2_1,
+        s2_2,
+        s2_3,
+        k0_0,
+        k0_1,
+        k0_2,
+        k0_3,
+        k1_0,
+        k1_1,
+        k1_2,
+        k1_3,
+    ] = header;
+    let magic = u32::from_be_bytes([m0, m1, m2, m3]);
+    let little_endian = match magic {
+        SQLITE_WAL_MAGIC_LE => true,
+        SQLITE_WAL_MAGIC_BE => false,
+        _ => return false,
+    };
+    let format_version = u32::from_be_bytes([v0, v1, v2, v3]);
+    if format_version != SQLITE_WAL_FORMAT_VERSION {
+        return false;
+    }
+    let wal_page_size = u32::from_be_bytes([p0, p1, p2, p3]);
+    if !(512..=65_536).contains(&wal_page_size) || !wal_page_size.is_power_of_two() {
+        return false;
+    }
+    if wal_page_size != db_page_size {
+        return false;
+    }
+    let words = [
+        ([m0, m1, m2, m3], [v0, v1, v2, v3]),
+        ([p0, p1, p2, p3], [c0, c1, c2, c3]),
+        ([s1_0, s1_1, s1_2, s1_3], [s2_0, s2_1, s2_2, s2_3]),
+    ];
+    let (mut s0, mut s1) = (0u32, 0u32);
+    for (w0, w1) in words {
+        let (x0, x1) = if little_endian {
+            (u32::from_le_bytes(w0), u32::from_le_bytes(w1))
+        } else {
+            (u32::from_be_bytes(w0), u32::from_be_bytes(w1))
+        };
+        s0 = s0.wrapping_add(x0).wrapping_add(s1);
+        s1 = s1.wrapping_add(x1).wrapping_add(s0);
+    }
+    let expected_s0 = u32::from_be_bytes([k0_0, k0_1, k0_2, k0_3]);
+    let expected_s1 = u32::from_be_bytes([k1_0, k1_1, k1_2, k1_3]);
+    s0 == expected_s0 && s1 == expected_s1
+}
+
+#[cfg(target_os = "linux")]
+struct OpenedSqliteSidecar {
+    file: File,
+    identity: crate::nofollow_fs::FileIdentity,
+    metadata: std::fs::Metadata,
+}
+
+#[cfg(target_os = "linux")]
+fn sqlite_sidecar_leaf_name(leaf_name: &OsStr, suffix: &str) -> OsString {
+    let mut name = leaf_name.to_os_string();
+    name.push(suffix);
+    name
+}
+
+#[cfg(target_os = "linux")]
+fn open_optional_sqlite_sidecar(
+    parent: &Dir,
+    leaf_name: &OsStr,
+    suffix: &str,
+    expected_mount: crate::nofollow_fs::FileIdentity,
+    db_path: &Path,
+) -> Result<Option<OpenedSqliteSidecar>, AgentError> {
+    use crate::nofollow_fs::file_identity;
+
+    let name = sqlite_sidecar_leaf_name(leaf_name, suffix);
+    let sidecar_path = db_path
+        .parent()
+        .map_or_else(|| PathBuf::from(&name), |dir| dir.join(&name));
+    let file = match parent.open_child_file(&name) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(read_history_error(&sidecar_path, error)),
+    };
+    let metadata = file
+        .metadata()
+        .map_err(|error| read_history_error(&sidecar_path, error))?;
+    if !metadata.file_type().is_file() {
+        return Err(AgentError::SessionHistoryNotRegular { path: sidecar_path });
+    }
+    let identity =
+        file_identity(&file).map_err(|error| read_history_error(&sidecar_path, error))?;
+    identity
+        .ensure_same_mount(expected_mount)
+        .map_err(|error| read_history_error(&sidecar_path, error))?;
+    Ok(Some(OpenedSqliteSidecar {
+        file,
+        identity,
+        metadata,
+    }))
+}
+
+#[cfg(target_os = "linux")]
+fn metadata_matches_snapshot(before: &std::fs::Metadata, after: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+
+    before.len() == after.len()
+        && before.mtime() == after.mtime()
+        && before.mtime_nsec() == after.mtime_nsec()
+        && before.ctime() == after.ctime()
+        && before.ctime_nsec() == after.ctime_nsec()
+}
+
+#[cfg(target_os = "linux")]
+fn verify_sqlite_sidecar_unchanged(
+    current_parent: &Dir,
+    leaf_name: &OsStr,
+    suffix: &str,
+    before: Option<&OpenedSqliteSidecar>,
+    db_path: &Path,
+) -> Result<(), SessionHistoryDigestError> {
+    use crate::nofollow_fs::file_identity;
+
+    let name = sqlite_sidecar_leaf_name(leaf_name, suffix);
+    let current = match current_parent.open_child_file(&name) {
+        Ok(file) => Some(file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(read_history_error(db_path, error).into()),
+    };
+    match (before, current) {
+        (None, None) => Ok(()),
+        (Some(before), Some(after_file)) => {
+            let after_meta = after_file
+                .metadata()
+                .map_err(|error| read_history_error(db_path, error))?;
+            let after_identity =
+                file_identity(&after_file).map_err(|error| read_history_error(db_path, error))?;
+            if !after_meta.file_type().is_file()
+                || after_identity != before.identity
+                || !metadata_matches_snapshot(&before.metadata, &after_meta)
+            {
+                return Err(SessionHistoryDigestError::Read(AgentError::Finalization(
+                    "retained home history changed during verification".into(),
+                )));
+            }
+            Ok(())
+        }
+        _ => Err(SessionHistoryDigestError::Read(AgentError::Finalization(
+            "retained home history changed during verification".into(),
+        ))),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn hash_exact_file(
+    file: &mut File,
+    expected_len: u64,
+    path: &Path,
+    hasher: &mut Sha256,
+) -> Result<(), SessionHistoryDigestError> {
+    file.rewind()
+        .map_err(|error| read_history_error(path, error))?;
+    let mut read_total = 0u64;
+    let mut buffer = [0u8; 8192];
+    loop {
+        let bytes_read = file
+            .read(&mut buffer)
+            .map_err(|error| SessionHistoryDigestError::Read(read_history_error(path, error)))?;
+        if bytes_read == 0 {
+            break;
+        }
+        read_total = read_total
+            .checked_add(bytes_read as u64)
+            .ok_or(SessionHistoryDigestError::ExceedsMaxBytes)?;
+        if read_total > expected_len {
+            return Err(SessionHistoryDigestError::Read(AgentError::Finalization(
+                "retained home history changed during verification".into(),
+            )));
+        }
+        let chunk = buffer.get(..bytes_read).ok_or_else(|| {
+            SessionHistoryDigestError::Read(read_history_error(
+                path,
+                io::Error::other(
+                    "session history reader returned more bytes than the provided buffer",
+                ),
+            ))
+        })?;
+        hasher.update(chunk);
+    }
+    if read_total != expected_len {
+        return Err(SessionHistoryDigestError::Read(AgentError::Finalization(
+            "retained home history changed during verification".into(),
+        )));
+    }
+    Ok(())
+}
 
 impl ResolvedSessionHistory {
-    pub(crate) fn is_valid_sqlite_database(&mut self) -> bool {
-        let Ok(metadata) = self.file.metadata() else {
+    pub(crate) fn is_valid_sqlite_database(&mut self, max_bytes: u64) -> bool {
+        let Some(db_page_size) = read_sqlite_db_header(&mut self.file) else {
             return false;
         };
-        if metadata.len() < SQLITE_MIN_DATABASE_BYTES {
+        let Ok(db_meta) = self.file.metadata() else {
             return false;
+        };
+        #[cfg(target_os = "linux")]
+        {
+            let Ok(parent_identity) = self.location.parent.identity() else {
+                return false;
+            };
+            let Ok(mut wal) = open_optional_sqlite_sidecar(
+                &self.location.parent,
+                &self.location.leaf_name,
+                "-wal",
+                parent_identity,
+                &self.path,
+            ) else {
+                return false;
+            };
+            let Ok(journal) = open_optional_sqlite_sidecar(
+                &self.location.parent,
+                &self.location.leaf_name,
+                "-journal",
+                parent_identity,
+                &self.path,
+            ) else {
+                return false;
+            };
+            if open_optional_sqlite_sidecar(
+                &self.location.parent,
+                &self.location.leaf_name,
+                "-shm",
+                parent_identity,
+                &self.path,
+            )
+            .is_err()
+            {
+                return false;
+            }
+            let wal_len = wal.as_ref().map_or(0, |sidecar| sidecar.metadata.len());
+            let journal_len = journal.as_ref().map_or(0, |sidecar| sidecar.metadata.len());
+            let Some(total_len) = db_meta
+                .len()
+                .checked_add(wal_len)
+                .and_then(|total| total.checked_add(journal_len))
+            else {
+                return false;
+            };
+            if total_len > max_bytes {
+                return false;
+            }
+            if let Some(ref mut wal_sidecar) = wal
+                && !is_valid_sqlite_wal_header(&mut wal_sidecar.file, db_page_size)
+            {
+                return false;
+            }
+            self.file.rewind().is_ok()
         }
-        if self.file.rewind().is_err() {
-            return false;
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = db_page_size;
+            db_meta.len() <= max_bytes && self.file.rewind().is_ok()
         }
-        let mut header = [0u8; 16];
-        self.file.read_exact(&mut header).is_ok() && &header == SQLITE_HEADER_MAGIC
     }
 
     pub(crate) fn into_content_bounded(
@@ -95,59 +414,163 @@ impl ResolvedSessionHistory {
         #[cfg(target_os = "linux")]
         {
             use crate::nofollow_fs::file_identity;
-            use std::os::unix::fs::MetadataExt;
+            let mut this = self;
             let home = Dir::open_absolute(Path::new("/home/user"))
-                .map_err(|error| read_history_error(&self.path, error))?;
+                .map_err(|error| read_history_error(&this.path, error))?;
             let home_identity = home
                 .identity()
-                .map_err(|error| read_history_error(&self.path, error))?;
+                .map_err(|error| read_history_error(&this.path, error))?;
             let identity =
-                file_identity(&self.file).map_err(|error| read_history_error(&self.path, error))?;
+                file_identity(&this.file).map_err(|error| read_history_error(&this.path, error))?;
             identity
                 .ensure_same_mount(home_identity)
-                .map_err(|error| read_history_error(&self.path, error))?;
-            self.location
+                .map_err(|error| read_history_error(&this.path, error))?;
+            let parent_identity = this
+                .location
                 .parent
                 .identity()
-                .and_then(|parent| parent.ensure_same_mount(home_identity))
-                .map_err(|error| read_history_error(&self.path, error))?;
-            let before = self
+                .map_err(|error| read_history_error(&this.path, error))?;
+            parent_identity
+                .ensure_same_mount(home_identity)
+                .map_err(|error| read_history_error(&this.path, error))?;
+            let before = this
                 .file
                 .metadata()
-                .map_err(|error| read_history_error(&self.path, error))?;
-            let file = self
-                .file
-                .try_clone()
-                .map_err(|error| read_history_error(&self.path, error))?;
-            let digest = DecodedSessionHistoryReader::open(self.path.clone(), file, max_bytes)?
-                .digest(max_bytes)?;
-            let current_parent = Dir::open_absolute(&self.location.parent_path)
-                .map_err(|error| read_history_error(&self.path, error))?;
+                .map_err(|error| read_history_error(&this.path, error))?;
+
+            let (digest, sqlite_sidecars) = if this.is_sqlite {
+                let Some(db_page_size) = read_sqlite_db_header(&mut this.file) else {
+                    return Err(SessionHistoryDigestError::Read(AgentError::Finalization(
+                        "retained Antigravity SQLite session history header is invalid".into(),
+                    )));
+                };
+                let mut wal = open_optional_sqlite_sidecar(
+                    &this.location.parent,
+                    &this.location.leaf_name,
+                    "-wal",
+                    home_identity,
+                    &this.path,
+                )?;
+                let mut journal = open_optional_sqlite_sidecar(
+                    &this.location.parent,
+                    &this.location.leaf_name,
+                    "-journal",
+                    home_identity,
+                    &this.path,
+                )?;
+                let shm = open_optional_sqlite_sidecar(
+                    &this.location.parent,
+                    &this.location.leaf_name,
+                    "-shm",
+                    home_identity,
+                    &this.path,
+                )?;
+                if let Some(ref mut wal_sidecar) = wal
+                    && !is_valid_sqlite_wal_header(&mut wal_sidecar.file, db_page_size)
+                {
+                    return Err(SessionHistoryDigestError::Read(AgentError::Finalization(
+                        "retained Antigravity SQLite WAL header is invalid".into(),
+                    )));
+                }
+                let db_len = before.len();
+                let wal_len = wal.as_ref().map_or(0, |sidecar| sidecar.metadata.len());
+                let journal_len = journal.as_ref().map_or(0, |sidecar| sidecar.metadata.len());
+                let total_len = db_len
+                    .checked_add(wal_len)
+                    .and_then(|total| total.checked_add(journal_len))
+                    .ok_or(SessionHistoryDigestError::ExceedsMaxBytes)?;
+                if total_len > max_bytes {
+                    return Err(SessionHistoryDigestError::ExceedsMaxBytes);
+                }
+                let digest = if wal_len == 0 && journal_len == 0 {
+                    let mut hasher = Sha256::new();
+                    hash_exact_file(&mut this.file, db_len, &this.path, &mut hasher)?;
+                    SessionHistoryDigest {
+                        size_bytes: db_len,
+                        sha256_hex: hex::encode(hasher.finalize()),
+                    }
+                } else {
+                    let mut hasher = Sha256::new();
+                    hasher.update(SQLITE_RETAINED_DIGEST_DOMAIN);
+                    hasher.update(db_len.to_le_bytes());
+                    hash_exact_file(&mut this.file, db_len, &this.path, &mut hasher)?;
+                    hasher.update(b"-wal\0");
+                    hasher.update(wal_len.to_le_bytes());
+                    if let Some(ref mut wal_sidecar) = wal
+                        && wal_len > 0
+                    {
+                        hash_exact_file(&mut wal_sidecar.file, wal_len, &this.path, &mut hasher)?;
+                    }
+                    hasher.update(b"-journal\0");
+                    hasher.update(journal_len.to_le_bytes());
+                    if let Some(ref mut journal_sidecar) = journal
+                        && journal_len > 0
+                    {
+                        hash_exact_file(
+                            &mut journal_sidecar.file,
+                            journal_len,
+                            &this.path,
+                            &mut hasher,
+                        )?;
+                    }
+                    SessionHistoryDigest {
+                        size_bytes: total_len,
+                        sha256_hex: hex::encode(hasher.finalize()),
+                    }
+                };
+                (digest, Some((wal, journal, shm)))
+            } else {
+                let file = this
+                    .file
+                    .try_clone()
+                    .map_err(|error| read_history_error(&this.path, error))?;
+                let digest = DecodedSessionHistoryReader::open(this.path.clone(), file, max_bytes)?
+                    .digest(max_bytes)?;
+                (digest, None)
+            };
+
+            let current_parent = Dir::open_absolute(&this.location.parent_path)
+                .map_err(|error| read_history_error(&this.path, error))?;
             let named = current_parent
-                .open_child_file(&self.location.leaf_name)
-                .map_err(|error| read_history_error(&self.path, error))?;
+                .open_child_file(&this.location.leaf_name)
+                .map_err(|error| read_history_error(&this.path, error))?;
             let after = named
                 .metadata()
-                .map_err(|error| read_history_error(&self.path, error))?;
+                .map_err(|error| read_history_error(&this.path, error))?;
             if current_parent
                 .identity()
-                .map_err(|error| read_history_error(&self.path, error))?
-                != self
-                    .location
-                    .parent
-                    .identity()
-                    .map_err(|error| read_history_error(&self.path, error))?
-                || file_identity(&named).map_err(|error| read_history_error(&self.path, error))?
+                .map_err(|error| read_history_error(&this.path, error))?
+                != parent_identity
+                || file_identity(&named).map_err(|error| read_history_error(&this.path, error))?
                     != identity
-                || before.len() != after.len()
-                || before.mtime() != after.mtime()
-                || before.mtime_nsec() != after.mtime_nsec()
-                || before.ctime() != after.ctime()
-                || before.ctime_nsec() != after.ctime_nsec()
+                || !metadata_matches_snapshot(&before, &after)
             {
                 return Err(SessionHistoryDigestError::Read(AgentError::Finalization(
                     "retained home history changed during verification".into(),
                 )));
+            }
+            if let Some((wal, journal, shm)) = sqlite_sidecars {
+                verify_sqlite_sidecar_unchanged(
+                    &current_parent,
+                    &this.location.leaf_name,
+                    "-wal",
+                    wal.as_ref(),
+                    &this.path,
+                )?;
+                verify_sqlite_sidecar_unchanged(
+                    &current_parent,
+                    &this.location.leaf_name,
+                    "-journal",
+                    journal.as_ref(),
+                    &this.path,
+                )?;
+                verify_sqlite_sidecar_unchanged(
+                    &current_parent,
+                    &this.location.leaf_name,
+                    "-shm",
+                    shm.as_ref(),
+                    &this.path,
+                )?;
             }
             Ok(digest)
         }
@@ -247,7 +670,10 @@ pub(crate) fn resolve_session_history_from_source(
             }
             let conversations_dir = validated_absolute_source_path(conversations_dir)?;
             let leaf = format!("{session_id}.db");
-            open_exact_session_history(&conversations_dir, &[], OsStr::new(&leaf))
+            let mut resolved =
+                open_exact_session_history(&conversations_dir, &[], OsStr::new(&leaf))?;
+            resolved.is_sqlite = true;
+            Ok(resolved)
         }
     }
 }
@@ -302,6 +728,7 @@ fn open_exact_session_history(
         path,
         file,
         is_zstd: false,
+        is_sqlite: false,
     })
 }
 
@@ -635,6 +1062,7 @@ impl ResolvedCodexSession {
             path,
             file,
             is_zstd,
+            is_sqlite: false,
         }
     }
 }
@@ -902,3 +1330,6 @@ fn digest_history_reader(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use tests::{test_sqlite_db_bytes, test_sqlite_wal_bytes};

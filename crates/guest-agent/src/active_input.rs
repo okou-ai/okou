@@ -144,6 +144,12 @@ impl ActiveInputState {
             .any(|input| !input.backend_acknowledged)
     }
 
+    fn has_writing_delivery(&self) -> bool {
+        self.deliveries_by_id
+            .values()
+            .any(|delivery| delivery.state == DeliveryState::Writing)
+    }
+
     fn insert_pending(&mut self, uuid: String, input: PendingInput) {
         self.pending_uuid_order.push_back(uuid.clone());
         self.pending_by_uuid.insert(uuid, input);
@@ -603,11 +609,12 @@ impl ActiveInputController {
         } else {
             state.remove_pending_by_uuid(&frame.uuid);
         }
+        let still_writing = state.has_writing_delivery();
         drop(state);
         if newly_accepted {
             self.inner.declarations.declare(event_id);
         }
-        self.inner.sink_in_flight_tx.send_replace(false);
+        self.inner.sink_in_flight_tx.send_replace(still_writing);
         Ok(())
     }
 
@@ -622,8 +629,9 @@ impl ActiveInputController {
             delivery.state = DeliveryState::Failed;
         }
         state.remove_pending_by_uuid(&frame.uuid);
+        let still_writing = state.has_writing_delivery();
         drop(state);
-        self.inner.sink_in_flight_tx.send_replace(false);
+        self.inner.sink_in_flight_tx.send_replace(still_writing);
     }
 
     /// Marks a writer-owned frame as actively being delivered.

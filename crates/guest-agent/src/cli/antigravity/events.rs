@@ -89,6 +89,14 @@ impl UsageTotals {
     }
 }
 
+pub(super) struct ProjectedNotification {
+    pub(super) events: Vec<Value>,
+    /// True when the notification carries active non-error turn progress
+    /// (visible assistant text appended outside candidate error notices, or
+    /// non-duplicate tool activity). Async session metadata updates stay false.
+    pub(super) turn_progress: bool,
+}
+
 struct ActiveText<'a> {
     text: String,
     preview: Option<AssistantTextStream<'a>>,
@@ -152,11 +160,25 @@ impl<'a> EventProjector<'a> {
         &mut self,
         notification: &AcpNotification,
     ) -> Result<Vec<Value>, AgentError> {
+        self.project_notification_with_progress(notification)
+            .map(|projected| projected.events)
+    }
+
+    pub(super) fn project_notification_with_progress(
+        &mut self,
+        notification: &AcpNotification,
+    ) -> Result<ProjectedNotification, AgentError> {
         if notification.method != "session/update" {
-            return Ok(Vec::new());
+            return Ok(ProjectedNotification {
+                events: Vec::new(),
+                turn_progress: false,
+            });
         }
         let Some(params) = notification.params.as_ref().and_then(Value::as_object) else {
-            return Ok(Vec::new());
+            return Ok(ProjectedNotification {
+                events: Vec::new(),
+                turn_progress: false,
+            });
         };
         if let Some(expected) = self.session_id.as_deref()
             && let Some(actual) = params.get("sessionId").and_then(Value::as_str)
@@ -167,22 +189,53 @@ impl<'a> EventProjector<'a> {
             ));
         }
         let Some(update) = params.get("update").and_then(Value::as_object) else {
-            return Ok(Vec::new());
+            return Ok(ProjectedNotification {
+                events: Vec::new(),
+                turn_progress: false,
+            });
         };
         let Some(kind) = update.get("sessionUpdate").and_then(Value::as_str) else {
-            return Ok(Vec::new());
+            return Ok(ProjectedNotification {
+                events: Vec::new(),
+                turn_progress: false,
+            });
         };
 
         match kind {
             "agent_message_chunk" => {
+                let before_len = self.active_text.as_ref().map_or(0, |a| a.text.len());
                 if let Some(delta) = extract_text_chunk(update) {
                     self.project_text_delta(delta)?;
                 }
-                Ok(Vec::new())
+                let turn_progress = self.active_text.as_ref().is_some_and(|active| {
+                    active.text.len() > before_len && !is_quota_notice_candidate(&active.text)
+                });
+                if turn_progress {
+                    self.ends_with_quota_notice = false;
+                }
+                Ok(ProjectedNotification {
+                    events: Vec::new(),
+                    turn_progress,
+                })
             }
-            "tool_call" => self.handle_tool_call(update),
-            "tool_call_update" => self.handle_tool_call_update(update),
-            _ => Ok(Vec::new()),
+            "tool_call" => {
+                let (events, turn_progress) = self.handle_tool_call(update)?;
+                Ok(ProjectedNotification {
+                    events,
+                    turn_progress,
+                })
+            }
+            "tool_call_update" => {
+                let (events, turn_progress) = self.handle_tool_call_update(update)?;
+                Ok(ProjectedNotification {
+                    events,
+                    turn_progress,
+                })
+            }
+            _ => Ok(ProjectedNotification {
+                events: Vec::new(),
+                turn_progress: false,
+            }),
         }
     }
 
@@ -209,8 +262,8 @@ impl<'a> EventProjector<'a> {
         events
     }
 
-    pub(super) fn has_executor_failure(&self) -> bool {
-        self.settled_executor_failure.is_some()
+    pub(super) fn has_terminal_prompt_failure(&self) -> bool {
+        self.settled_executor_failure.is_some() || self.ends_with_quota_notice
     }
 
     /// Finish after every prompt settled, accounting for failures that ACP
@@ -244,19 +297,22 @@ impl<'a> EventProjector<'a> {
         (events, None)
     }
 
-    pub(super) fn finish_rpc_error(
-        &mut self,
-        error: &JsonRpcError,
-    ) -> (Vec<Value>, CliFailureDiagnostic) {
+    /// Flush safe partial assistant text after a prompt JSON-RPC error, dropping
+    /// any complete terminal notice so raw provider details do not leak.
+    pub(super) fn flush_after_rpc_error(&mut self) -> Vec<Value> {
         if terminal_notice_detail(&self.pending_notice).is_some() {
             self.pending_notice.clear();
         } else {
             self.release_pending_notice();
         }
-        let mut events = Vec::new();
-        if let Some(text_event) = self.flush_active_text() {
-            events.push(text_event);
-        }
+        self.flush_active_text().into_iter().collect()
+    }
+
+    pub(super) fn finish_rpc_error(
+        &mut self,
+        error: &JsonRpcError,
+    ) -> (Vec<Value>, CliFailureDiagnostic) {
+        let mut events = self.flush_after_rpc_error();
         let (reason, safe_message) = classify_rpc_error(error);
         let (result, diagnostic) = self.error_result(reason, safe_message);
         events.push(result);
@@ -362,7 +418,10 @@ impl<'a> EventProjector<'a> {
         }
     }
 
-    fn handle_tool_call(&mut self, update: &Map<String, Value>) -> Result<Vec<Value>, AgentError> {
+    fn handle_tool_call(
+        &mut self,
+        update: &Map<String, Value>,
+    ) -> Result<(Vec<Value>, bool), AgentError> {
         let Some(tool_call_id) = update.get("toolCallId").and_then(Value::as_str) else {
             return Err(AgentError::Execution(
                 "Missing Antigravity toolCallId".into(),
@@ -378,30 +437,30 @@ impl<'a> EventProjector<'a> {
             events.push(text_event);
         }
         if duplicate {
-            return Ok(events);
+            return Ok((events, false));
         }
         let tool_use = self.project_new_tool_use(tool_call_id, update)?;
         self.active_tools.insert(tool_call_id.to_owned());
         self.ends_with_quota_notice = false;
         events.push(tool_use);
-        Ok(events)
+        Ok((events, true))
     }
 
     fn handle_tool_call_update(
         &mut self,
         update: &Map<String, Value>,
-    ) -> Result<Vec<Value>, AgentError> {
+    ) -> Result<(Vec<Value>, bool), AgentError> {
         let Some(tool_call_id) = update.get("toolCallId").and_then(Value::as_str) else {
             return Err(AgentError::Execution(
                 "Missing Antigravity toolCallId".into(),
             ));
         };
+        if self.completed_tools.contains(tool_call_id) {
+            return Ok((Vec::new(), false));
+        }
         let status = update.get("status").and_then(Value::as_str);
         if !matches!(status, Some("completed" | "failed")) {
-            return Ok(Vec::new());
-        }
-        if self.completed_tools.contains(tool_call_id) {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), true));
         }
 
         self.release_pending_notice();
@@ -434,7 +493,7 @@ impl<'a> EventProjector<'a> {
                 }]
             }
         }));
-        Ok(events)
+        Ok((events, true))
     }
 
     fn project_new_tool_use(
@@ -525,6 +584,31 @@ fn is_quota_notice(text: &str) -> bool {
         .strip_prefix(QUOTA_NOTICE_PREFIX)
         .and_then(|reset| reset.strip_suffix('.'))
         .is_some_and(is_reset_duration)
+}
+
+/// True while `text` can still end as Antigravity's standalone quota notice.
+fn is_quota_notice_candidate(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if QUOTA_NOTICE_PREFIX.starts_with(trimmed) {
+        return true;
+    }
+    let Some(rest) = trimmed.strip_prefix(QUOTA_NOTICE_PREFIX) else {
+        return false;
+    };
+    let rest = rest.trim_end();
+    if rest.is_empty() {
+        return true;
+    }
+    if let Some(duration) = rest.strip_suffix('.') {
+        return is_reset_duration(duration);
+    }
+    rest.len() <= 32
+        && rest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'h' | b'm' | b's'))
 }
 
 /// Descending whole hour, minute and second fields such as `68h12m36s`.

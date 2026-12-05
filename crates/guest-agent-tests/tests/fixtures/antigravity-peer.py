@@ -280,6 +280,34 @@ if mode == "cancel":
     finish(session)
     sys.exit(0)
 
+if mode == "cancel-drain-rpc-error":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": (
+                    "Partial before cancel.\n"
+                    "⚠ agent executor error: generating and executing: "
+                    "Error 500, Message: provider-private-marker, Status: INTERNAL, Details: []\n"
+                ),
+            },
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    cancel_msg = read_msg()
+    assert cancel_msg["method"] == "session/cancel"
+    assert cancel_msg["params"] == {"sessionId": session}
+    send_error(prompt_req["id"], -32603, "cancel failed: provider-private-marker")
+    # If the Guest erroneously attempts a clean session/close after an RPC error
+    # during cancellation drain, record it so the test fails loudly.
+    next_msg = read_msg()
+    if next_msg is not None and next_msg.get("method") == "session/close":
+        send_result(next_msg["id"], {})
+        (directory / "checkpointed-session").write_text(session)
+    sys.exit(0)
+
 if mode == "quota":
     # Antigravity reports an exhausted subscription quota as assistant text.
     send_update(
@@ -401,6 +429,263 @@ if mode == "steer":
         },
     )
     finish(session)
+    sys.exit(0)
+
+if mode == "steer-rpc-error":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-steer-err",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    send_update(
+        session,
+        {
+            "sessionUpdate": "session_info_update",
+            "title": "Async metadata must not confirm steer",
+        },
+    )
+    send_error(steer_req["id"], -32002, "Session not found")
+    assert read_msg() is None
+    (directory / "eof-observed").write_text("1")
+    sys.exit(0)
+
+if mode == "steer-early-exit":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-steer-exit",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    sys.exit(17)
+
+if mode == "steer-natural-finish-then-rpc-error":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-race",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-race",
+            "name": "run_command",
+            "status": "completed",
+            "rawOutput": {"output": "done", "exit_code": 0},
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Original answer"},
+        },
+    )
+    send_result(
+        prompt_req["id"],
+        {
+            "stopReason": "end_turn",
+            "usage": {"inputTokens": 10, "outputTokens": 5, "totalTokens": 15},
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "usage_update",
+            "used": 15,
+            "size": 1048576,
+        },
+    )
+    send_error(steer_req["id"], -32602, "Invalid steer prompt")
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-executor-not-idle":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-busy",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "\n⚠ executor is not idle\n"},
+        },
+    )
+    send_result(steer_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-quota":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-quota-steer",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 68h12m36s.\n",
+            },
+        },
+    )
+    send_result(steer_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-cancelled-response":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-cancel-steer",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_result(steer_req["id"], {"stopReason": "cancelled"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-response-only":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-resp-only",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    send_result(
+        prompt_req["id"],
+        {
+            "stopReason": "end_turn",
+            "usage": {"inputTokens": 12, "outputTokens": 4, "totalTokens": 16},
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "config_option_update",
+            "configOptions": [],
+        },
+    )
+    send_result(
+        steer_req["id"],
+        {
+            "stopReason": "end_turn",
+            "usage": {"inputTokens": 8, "outputTokens": 2, "totalTokens": 10},
+        },
+    )
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-concurrent-two":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-two",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_1 = read_msg()
+    steer_2 = read_msg()
+    assert steer_1["method"] == "session/prompt"
+    assert steer_2["method"] == "session/prompt"
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_result(steer_1["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Both steers handled"},
+        },
+    )
+    send_result(steer_2["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-session-change-error":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-sess-change",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    send_update(
+        "11111111-1111-4111-8111-111111111111",
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Wrong session"},
+        },
+    )
+    read_msg()
     sys.exit(0)
 
 # Default "success" scenario

@@ -87,7 +87,7 @@ pub(crate) fn retained_session_is_usable(
                 Ok(file) => file,
                 Err(error) => return unavailable_native_source(error),
             };
-            return Ok(file.is_valid_sqlite_database());
+            return Ok(file.is_valid_sqlite_database(MAX_NATIVE_BYTES));
         }
         Framework::Pi => {
             let mut sources = match pi_sources(session_id) {

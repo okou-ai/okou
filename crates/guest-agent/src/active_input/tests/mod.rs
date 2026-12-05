@@ -996,3 +996,39 @@ fn replay_filter_does_not_unlock_uuidless_match_from_non_initial_prompt_like_eve
     );
     assert!(controller.close_for_result_if_idle());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn sink_in_flight_remains_true_until_all_overlapping_writing_frames_settle() {
+    let runtime = enabled_runtime();
+    let controller = runtime.controller();
+    let mut writer = runtime.into_writer();
+
+    assert_eq!(
+        controller.handle_control_payload(&active_input_payload(1, "first")),
+        ActiveInputControlOutcome::Accepted
+    );
+    assert_eq!(
+        controller.handle_control_payload(&active_input_payload(2, "second")),
+        ActiveInputControlOutcome::Accepted
+    );
+    let first = writer.next_frame().await.expect("first frame queued");
+    let second = writer.next_frame().await.expect("second frame queued");
+
+    writer.mark_writing(&first.uuid);
+    writer.mark_writing(&second.uuid);
+    assert!(controller.sink_in_flight());
+
+    writer
+        .mark_backend_accepted_without_replay(&first)
+        .expect("first frame acceptance recorded");
+    assert!(
+        controller.sink_in_flight(),
+        "second writing frame must keep sink_in_flight active"
+    );
+
+    writer.mark_backend_failed(&second);
+    assert!(
+        !controller.sink_in_flight(),
+        "sink_in_flight must clear once every writing frame settles"
+    );
+}

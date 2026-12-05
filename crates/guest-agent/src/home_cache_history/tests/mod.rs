@@ -212,3 +212,109 @@ fn captured_live_bytes_and_surviving_proof_are_both_required() {
     );
     assert!(!proof_path.exists());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn retained_antigravity_proof_covers_wal_and_clears_on_sidecar_tampering() {
+    use crate::session_history::{
+        resolve_session_history_from_source, test_sqlite_db_bytes, test_sqlite_wal_bytes,
+    };
+
+    let dir = owned_home_fixture();
+    let conversations = Path::new("/home/user/.gemini/antigravity-cli/conversations");
+    std::fs::create_dir_all(conversations).unwrap();
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let db_path = conversations.join(format!("{session_id}.db"));
+    let wal_path = conversations.join(format!("{session_id}.db-wal"));
+    let shm_path = conversations.join(format!("{session_id}.db-shm"));
+    let journal_path = conversations.join(format!("{session_id}.db-journal"));
+    struct OwnedFiles(Vec<PathBuf>);
+    impl Drop for OwnedFiles {
+        fn drop(&mut self) {
+            for path in &self.0 {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    let _owned = OwnedFiles(vec![
+        db_path.clone(),
+        wal_path.clone(),
+        shm_path.clone(),
+        journal_path,
+    ]);
+    let source = SessionHistorySourceRef::Antigravity {
+        conversations_dir: conversations.to_string_lossy().into_owned(),
+        session_id: session_id.clone(),
+    };
+
+    let db_bytes = test_sqlite_db_bytes(32_768, 512);
+    let wal_bytes = test_sqlite_wal_bytes(32_768, true, b"turn-2-wal-payload");
+    std::fs::write(&db_path, &db_bytes).unwrap();
+    std::fs::write(&wal_path, &wal_bytes).unwrap();
+    std::fs::write(&shm_path, vec![0u8; 4096]).unwrap();
+
+    let digest = resolve_session_history_from_source(&source)
+        .unwrap()
+        .digest_retained_home(64 * 1024 * 1024)
+        .unwrap();
+    let identity = SessionHistoryIdentity::new(
+        SessionHistoryFramework::Antigravity,
+        hex::encode(Sha256::digest(session_id.as_bytes())),
+        SessionHistoryRefKind::LocalHome,
+        digest.sha256_hex,
+        digest.size_bytes,
+        source,
+    )
+    .unwrap();
+
+    let runtime = dir.path().join("runtime/current");
+    let metadata = guest_contracts::runtime_paths::final_session_history_identity_file(&runtime);
+    guest_contracts::runtime_paths::write_private(&metadata, identity.to_json_vec().unwrap())
+        .unwrap();
+    let proof_path = dir.path().join("cache/proof.json");
+
+    let binding = capture_at_path(
+        Some(&runtime),
+        None,
+        "74b68da0-6e0a-4adc-a68e-65a04c4885c4",
+        &proof_path,
+    )
+    .persist()
+    .unwrap()
+    .unwrap();
+    let request = HomeCacheHistoryVerifyRequest {
+        expected: SessionHistoryIdentityExpectation::new(
+            identity.framework,
+            identity.session_id_hash.clone(),
+            identity.history_ref_kind,
+            identity.history_hash.clone(),
+            identity.history_size_bytes,
+        )
+        .unwrap(),
+        source: identity.history_source.clone(),
+        binding,
+    };
+
+    assert!(verify_at_path(&request, &proof_path));
+
+    // Removing volatile -shm preserves proof validity.
+    std::fs::remove_file(&shm_path).unwrap();
+    assert!(verify_at_path(&request, &proof_path));
+
+    // Tampering with -wal invalidates verification and makes capture clear the surviving proof.
+    let tampered_wal = test_sqlite_wal_bytes(32_768, true, b"turn-2-wal-TAMPERD");
+    std::fs::write(&wal_path, &tampered_wal).unwrap();
+    assert!(!verify_at_path(&request, &proof_path));
+    assert!(
+        capture_at_path(
+            Some(&runtime),
+            None,
+            "74b68da0-6e0a-4adc-a68e-65a04c4885c4",
+            &proof_path,
+        )
+        .persist()
+        .unwrap()
+        .is_none()
+    );
+    assert!(!proof_path.exists());
+}

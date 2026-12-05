@@ -30,6 +30,7 @@ const RUN: &str = "cc8ec675-4a68-4bf1-af0d-a3be79807935";
 const THREAD: &str = "61795dd2-782c-420a-9a17-7fe8773aa34d";
 const RESUMED_SESSION: &str = "ec30d0a7-1690-4e41-9da9-34dbca47bb8a";
 const STEER_EVENT_ID: &str = "6bd71939-58df-48f2-81d4-468da3c788a5";
+const STEER_EVENT_ID_2: &str = "7ce82a4a-69e0-49a3-92e5-579eb4d899b6";
 const RULE: &str = "Use the run-specific system rule.";
 const PROMPT: &str = "First line\n\"Second\" line.";
 
@@ -48,6 +49,8 @@ fn runtime(
         let conversations = home.join(".gemini/antigravity-cli/conversations");
         fs::create_dir_all(&conversations)?;
         let mut valid_db = b"SQLite format 3\0".to_vec();
+        valid_db.extend_from_slice(&32_768u16.to_be_bytes());
+        valid_db.extend_from_slice(&[2, 2]);
         valid_db.resize(512, 0);
         fs::write(
             conversations.join(format!("{RESUMED_SESSION}.db")),
@@ -145,6 +148,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "malformed",
         "nonzero",
         "cancel",
+        "cancel-drain-rpc-error",
         "recovery",
         "resume",
         "resume-missing",
@@ -163,7 +167,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                 token.clone(),
             ));
         let cancel = async {
-            if mode == "cancel" {
+            if matches!(mode, "cancel" | "cancel-drain-rpc-error") {
                 common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
                 token.cancel();
             }
@@ -395,6 +399,30 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                     let pid = fs::read_to_string(dir.join("ready"))?;
                     assert!(!Path::new("/proc").join(pid.trim()).exists());
                 }
+                "cancel-drain-rpc-error" => {
+                    assert!(
+                        !dir.join("checkpointed-session").exists(),
+                        "cancellation RPC failure must terminate child instead of clean close"
+                    );
+                    assert_eq!(
+                        result.cli_termination.unwrap().reason,
+                        CliTerminationReason::UserCancellation
+                    );
+                    let pid = fs::read_to_string(dir.join("ready"))?;
+                    assert!(!Path::new("/proc").join(pid.trim()).exists());
+                    assert!(debug_payloads.iter().any(|payload| {
+                        String::from_utf8_lossy(payload).contains("Partial before cancel.")
+                    }));
+                    assert!(debug_payloads.iter().all(|payload| {
+                        !String::from_utf8_lossy(payload).contains("provider-private-marker")
+                    }));
+                    assert!(
+                        server
+                            .requests()?
+                            .iter()
+                            .all(|request| !request.body.contains("provider-private-marker"))
+                    );
+                }
                 _ => return Err(format!("Unknown Antigravity fixture scenario: {mode}").into()),
             }
         }
@@ -570,6 +598,174 @@ async fn antigravity_acp_steers_active_input_into_active_turn()
     assert_eq!(events[2]["usage"]["input_tokens"], 32);
     assert_eq!(events[2]["usage"]["output_tokens"], 10);
     assert_eq!(events[2]["usage"]["total_tokens"], 42);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+    let masker = SecretMasker::from_raw("");
+
+    for (mode, steers, expected_steered, expected_exit_code, expected_checkpointed) in [
+        (
+            "steer-rpc-error",
+            vec![(STEER_EVENT_ID, "Rejected steer.")],
+            vec![],
+            Some(1),
+            false,
+        ),
+        (
+            "steer-early-exit",
+            vec![(STEER_EVENT_ID, "Child exits before reading.")],
+            vec![],
+            Some(17),
+            false,
+        ),
+        (
+            "steer-natural-finish-then-rpc-error",
+            vec![(STEER_EVENT_ID, "Race against prompt #1 completion.")],
+            vec![],
+            Some(1),
+            true,
+        ),
+        (
+            "steer-executor-not-idle",
+            vec![(STEER_EVENT_ID, "Executor not idle rejection.")],
+            vec![],
+            Some(1),
+            true,
+        ),
+        (
+            "steer-quota",
+            vec![(STEER_EVENT_ID, "Quota exhausted on steer.")],
+            vec![],
+            Some(1),
+            true,
+        ),
+        (
+            "steer-cancelled-response",
+            vec![(STEER_EVENT_ID, "Cancelled steer response.")],
+            vec![],
+            Some(0),
+            true,
+        ),
+        (
+            "steer-response-only",
+            vec![(STEER_EVENT_ID, "Confirmed by Ok(result) only.")],
+            vec![STEER_EVENT_ID],
+            Some(0),
+            true,
+        ),
+        (
+            "steer-concurrent-two",
+            vec![
+                (STEER_EVENT_ID, "First concurrent steer."),
+                (STEER_EVENT_ID_2, "Second concurrent steer."),
+            ],
+            vec![STEER_EVENT_ID, STEER_EVENT_ID_2],
+            Some(0),
+            true,
+        ),
+        (
+            "steer-session-change-error",
+            vec![(STEER_EVENT_ID, "Orphaned by early protocol error.")],
+            vec![],
+            None,
+            false,
+        ),
+    ] {
+        let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+        let runtime = runtime(root.path(), &server.base_url, mode, None)?;
+        let dir = root.path().join(mode);
+
+        let active_input = ActiveInputRuntime::new(
+            &runtime.config.run_id,
+            &runtime.config.prompt,
+            runtime.http.clone(),
+        );
+        let controller = active_input.controller();
+        let payloads: Vec<Vec<u8>> = steers
+            .iter()
+            .map(|(id, text)| guest_contracts::active_input::encode_active_input(id, text))
+            .collect::<Result<_, _>>()?;
+
+        let execute = common::execute_cli_with_active_input_for_runtime(
+            &runtime,
+            &masker,
+            common::spawn_dummy_heartbeat(),
+            active_input.into_writer(),
+        );
+        let steer = async {
+            common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
+            for payload in &payloads {
+                assert_eq!(
+                    controller.handle_control_payload(payload),
+                    ActiveInputControlOutcome::Accepted,
+                    "{mode}"
+                );
+            }
+            Ok::<_, std::io::Error>(())
+        };
+        let (result, steered) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(execute, steer)
+        })
+        .await?;
+        steered?;
+
+        match expected_exit_code {
+            Some(code) => {
+                let result = result?;
+                assert_eq!(result.exit_code, code, "{mode}");
+                assert!(
+                    result.control_error.is_none(),
+                    "{mode}: {:?}",
+                    result.control_error
+                );
+                if mode == "steer-quota" {
+                    assert_eq!(
+                        result.failure_diagnostic.unwrap().failure_reason,
+                        Some(FailureReason::UsageLimit)
+                    );
+                }
+            }
+            None => {
+                let err = result.expect_err(mode);
+                assert!(
+                    err.to_string().contains("changed sessions"),
+                    "{mode}: {err}"
+                );
+            }
+        }
+        assert_eq!(
+            dir.join("checkpointed-session").exists(),
+            expected_checkpointed,
+            "{mode}"
+        );
+        if mode == "steer-rpc-error" {
+            assert!(dir.join("eof-observed").exists(), "{mode}");
+        }
+        assert!(
+            !controller.sink_in_flight(),
+            "{mode}: pending steer must not remain in Writing after execution"
+        );
+
+        let requests = server.requests()?;
+        for (event_id, _) in &steers {
+            let expected_count = usize::from(expected_steered.contains(event_id));
+            let actual_count = requests
+                .iter()
+                .filter(|r| {
+                    r.path == format!("/api/runners/runs/{RUN}/steerable-inputs/{event_id}/steered")
+                })
+                .count();
+            assert_eq!(actual_count, expected_count, "{mode} {event_id}");
+        }
+    }
 
     Ok(())
 }
