@@ -2574,7 +2574,6 @@
         "useTemplate": "使用模板 {{title}}"
       },
       "temporarilySwitchTo": "临时切换到",
-      "threadSuggestions": "聊天会话",
       "useForFutureChats": "以后的对话都用这个",
       "useSuggestion": "使用这条建议",
       "workflows": {
