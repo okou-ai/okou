@@ -181,14 +181,29 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun deniedDownloadKeepsAnAuthorizedChatImageVisible() {
         val fixture = openConversation()
-        compose.onNodeWithContentDescription(fixture.first).performClick()
-        awaitImage(fixture.first)
-        compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
-        compose.onNodeWithContentDescription("Image actions").performClick()
+        val releaseOriginal = CountDownLatch(1)
+        fixture.beforeOriginal = { filename ->
+            if (filename == fixture.first) releaseOriginal.await()
+        }
+        try {
+            compose.onNodeWithContentDescription(fixture.first).performClick()
+            awaitImage(fixture.first)
+            compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
+            compose.onNodeWithContentDescription("Image actions").performClick()
 
-        fixture.downloadDenied = fixture.first
-        compose.onNodeWithText("Share image").performClick()
-        awaitText("Unable to share this file")
+            fixture.downloadDenied = fixture.first
+            compose.onNodeWithText("Share image").performClick()
+            awaitText("Unable to share this file")
+            compose.waitUntilDoesNotExist(hasContentDescription("Image actions"), 10_000)
+        } finally {
+            releaseOriginal.countDown()
+        }
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                ready.chatArtifacts.state.value.preview?.content is ArtifactContent.OriginalImage
+            }
+        }
+        compose.runOnIdle { assertNull(ready.chatArtifacts.state.value.preview?.access?.save) }
         awaitImage(fixture.first)
         compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
         assertNull(shadowOf(compose.activity).nextStartedActivity)

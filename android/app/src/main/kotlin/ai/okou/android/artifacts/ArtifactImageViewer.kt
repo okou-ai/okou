@@ -85,7 +85,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.BitmapImage
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.github.panpf.zoomimage.ZoomImage
 import com.github.panpf.zoomimage.compose.ZoomState
@@ -625,13 +624,11 @@ private fun rememberDecodedViewerImage(
                 .data(data)
                 .size(size.width, size.height)
                 .apply {
-                    if (cacheKey == null) memoryCachePolicy(CachePolicy.DISABLED)
-                    else {
+                    if (cacheKey != null) {
                         memoryCacheKey(cacheKey)
                         memoryCacheKeyExtra("viewport", "${size.width}x${size.height}")
                     }
                 }
-                .diskCachePolicy(CachePolicy.DISABLED)
                 .build()
         }
     // A reused Coil painter can restart during composition and race its background completion.

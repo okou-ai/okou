@@ -1,6 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.LocalOkouDarkMode
+import ai.okou.android.artifacts.imageVersion
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -29,7 +30,6 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
 import coil3.decode.DataSource
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 
 private val connectorIconEaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
@@ -64,11 +64,13 @@ internal fun ConnectorMark(icon: ConnectorBrandIcon?, size: Dp, modifier: Modifi
                 val edge = with(LocalDensity.current) { 72.dp.roundToPx() }
                 val request =
                     remember(context, icon.url, edge) {
+                        val cacheKey = imageVersion("connector", icon.url)
                         ImageRequest.Builder(context)
                             .data(icon.url.toString())
                             .size(edge)
                             .decoderFactory(connectorSvgDecoder)
-                            .diskCachePolicy(CachePolicy.DISABLED)
+                            .diskCacheKey(cacheKey)
+                            .memoryCacheKey(cacheKey)
                             .build()
                     }
                 val painter = rememberAsyncImagePainter(request)

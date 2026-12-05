@@ -34,15 +34,52 @@ import ai.okou.android.updates.UpdateRecord
 import ai.okou.android.updates.UpdateService
 import ai.okou.android.updates.UpdateStore
 import ai.okou.android.workflows.WorkflowService
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import coil3.disk.DiskCache
+import coil3.imageDecoderEnabled
+import coil3.request.allowHardware
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
+import okio.Path.Companion.toOkioPath
 
 internal fun testImageContext(): android.content.Context =
     androidx.test.core.app.ApplicationProvider.getApplicationContext()
 
 /** Compiled only into host/device tests. Production has no authentication bypass switch. */
 open class TestOkouApplication : OkouApplication() {
+    private var ownedImageLoader: coil3.ImageLoader? = null
+
+    @OptIn(DelicateCoilApi::class)
+    override fun onCreate() {
+        // Robolectric recreates applications within a JVM; Coil's singleton is process-global.
+        SingletonImageLoader.reset()
+        super.onCreate()
+    }
+
+    override fun newImageLoader(context: android.content.Context): coil3.ImageLoader =
+        super.newImageLoader(context).also { ownedImageLoader = it }
+
+    @OptIn(DelicateCoilApi::class)
+    override fun onTerminate() {
+        ownedImageLoader?.shutdown()
+        ownedImageLoader?.diskCache?.shutdown()
+        SingletonImageLoader.reset()
+        super.onTerminate()
+    }
+
+    override fun configureImageLoader(
+        builder: coil3.ImageLoader.Builder,
+    ): coil3.ImageLoader.Builder =
+        builder.imageDecoderEnabled(false).allowHardware(false).diskCache {
+            DiskCache.Builder()
+                .directory(cacheDir.resolve("test-images-${UUID.randomUUID()}").toOkioPath())
+                .maxSizeBytes(256L * 1024 * 1024)
+                .build()
+        }
+
     override fun startCrashReporting() = Unit
 
     var updateService: UpdateService? = null

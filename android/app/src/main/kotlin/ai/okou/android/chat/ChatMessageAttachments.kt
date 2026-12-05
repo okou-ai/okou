@@ -28,8 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -256,13 +254,6 @@ internal fun ChatAttachmentImage(
                 val state by
                     remember(images, request) { images.observe(request) }
                         .collectAsStateWithLifecycle(images.get(request))
-                DisposableEffect(images, request) {
-                    images.retainVisible(request)
-                    onDispose { images.releaseVisible(request) }
-                }
-                LaunchedEffect(images, request, state == null) {
-                    if (state == null) images.request(request)
-                }
                 state?.bitmap
             }
         if (image != null)

@@ -7,7 +7,6 @@ import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.ProjectDeleteStatus
-import android.content.Context
 import android.os.Looper
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.mutableFloatStateOf
@@ -78,9 +77,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
-import coil3.ImageLoader
-import coil3.SingletonImageLoader
-import coil3.imageDecoderEnabled
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -116,13 +112,7 @@ import org.robolectric.shadows.ShadowSystemClock
 
 private const val FEEDBACK_TIMEOUT_MILLIS = 5_000L
 
-open class ChatListApplication : TestOkouApplication(), SingletonImageLoader.Factory {
-    override fun newImageLoader(context: Context): ImageLoader =
-        ImageLoader.Builder(context)
-            // Robolectric's file-backed ImageDecoder cannot switch between graphics sandboxes.
-            .imageDecoderEnabled(false)
-            .build()
-
+open class ChatListApplication : TestOkouApplication() {
     lateinit var fixture: ChatListApiFixture
     lateinit var cacheSnapshot: ChatCacheSnapshot
     val responseGate = CountDownLatch(1)

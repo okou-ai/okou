@@ -6,6 +6,7 @@ import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -75,6 +77,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.video.VideoFrameDecoder
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +86,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class ChatAttachmentFileProvider : FileProvider()
+
+internal fun draftVideoFrameRequest(context: Context, file: File): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(file)
+        // Staged attachments use extensionless UUID filenames; their kind is already known.
+        .decoderFactory { result, options, _ -> VideoFrameDecoder(result.source, options) }
+        .build()
 
 @Composable
 internal fun ChatDraftAttachments(
@@ -369,7 +380,9 @@ private fun ChatDraftAttachmentCard(
             AttachmentProgress(percent, Modifier.align(Alignment.BottomCenter))
         }
     } else {
-        val labelWidth = width - 4.dp * 2 - 48.dp - 8.dp - 20.dp - 8.dp
+        val videoFrame = attachment.contentType.isAttachmentVideo && local != null
+        val leadingWidth = if (videoFrame) 40.dp else 20.dp
+        val labelWidth = width - 4.dp * 2 - 48.dp - 8.dp - leadingWidth - 8.dp
         val statusStyle = MaterialTheme.typography.bodySmall
         val measurer = rememberTextMeasurer()
         val recoveryWidth =
@@ -395,12 +408,41 @@ private fun ChatDraftAttachmentCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        painterResource(attachmentIcon(attachment.contentType)),
-                        null,
-                        Modifier.size(20.dp),
-                        tint = colors.onSurfaceVariant,
-                    )
+                    if (videoFrame) {
+                        val context = LocalContext.current
+                        val frameRequest =
+                            remember(context, local) { draftVideoFrameRequest(context, local) }
+                        var failedFrame by remember(local) { mutableStateOf(false) }
+                        var frameReady by remember(local) { mutableStateOf(false) }
+                        Box(
+                            Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (!failedFrame)
+                                AsyncImage(
+                                    model = frameRequest,
+                                    contentDescription = null,
+                                    modifier =
+                                        Modifier.fillMaxSize().testTag("chat-draft-video-frame"),
+                                    contentScale = ContentScale.Fit,
+                                    onError = { failedFrame = true },
+                                    onSuccess = { frameReady = true },
+                                )
+                            if (!frameReady)
+                                Icon(
+                                    painterResource(R.drawable.ic_videocam),
+                                    null,
+                                    Modifier.size(20.dp),
+                                    tint = colors.onSurfaceVariant,
+                                )
+                        }
+                    } else
+                        Icon(
+                            painterResource(attachmentIcon(attachment.contentType)),
+                            null,
+                            Modifier.size(20.dp),
+                            tint = colors.onSurfaceVariant,
+                        )
                     Column(Modifier.weight(1f)) {
                         Text(
                             attachment.filename,
