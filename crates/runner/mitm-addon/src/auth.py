@@ -113,6 +113,8 @@ FIREWALL_AUTH_FETCH_SATURATED_ERROR = "firewall_auth_fetch_saturated"
 AWS_SIGV4_REQUEST_BODY_ADMISSION_SATURATED_ERROR = "aws_sigv4_request_body_admission_saturated"
 AWS_SIGV4_REQUEST_BODY_LENGTH_REQUIRED_ERROR = "aws_sigv4_request_body_length_required"
 AWS_SIGV4_REQUEST_BODY_TOO_LARGE_ERROR = "aws_sigv4_request_body_too_large"
+_AUTH_BASE_REQUEST_BODY_TOO_LARGE_MESSAGE = "auth.base request body too large"
+_AWS_SIGV4_REQUEST_BODY_TOO_LARGE_MESSAGE = "AWS SigV4 request body too large"
 # Auth-base uses a separately named request-target policy because its forwarding
 # behavior can evolve independently, while the shared 64 KiB scale remains well
 # above ordinary connector request targets.
@@ -998,13 +1000,16 @@ def _set_query_auth_limit_response(
     )
 
 
-def _log_auth_base_request_too_large(
+def _log_request_body_too_large(
     flow: http.HTTPFlow,
     *,
     proxy_log_path: str,
     firewall_base: str,
+    message: str,
+    limit_bytes: int,
     observed_size: int | None = None,
 ) -> None:
+    """Suppress body capture and record an oversized matched firewall request."""
     if observed_size is None:
         body = flow.request.raw_content
         observed_size = len(body) if body is not None else 0
@@ -1012,11 +1017,11 @@ def _log_auth_base_request_too_large(
     log_proxy_entry(
         proxy_log_path,
         "warn",
-        "auth.base request body too large",
+        message,
         type="firewall",
         firewall_base=firewall_base,
         request_body_size_bytes=observed_size,
-        request_body_limit_bytes=MAX_AUTH_BASE_REQUEST_BODY_BYTES,
+        request_body_limit_bytes=limit_bytes,
     )
 
 
@@ -1028,10 +1033,12 @@ def _set_auth_base_request_too_large(
     firewall_base: str,
     observed_size: int | None = None,
 ) -> None:
-    _log_auth_base_request_too_large(
+    _log_request_body_too_large(
         flow,
         proxy_log_path=proxy_log_path,
         firewall_base=firewall_base,
+        message=_AUTH_BASE_REQUEST_BODY_TOO_LARGE_MESSAGE,
+        limit_bytes=MAX_AUTH_BASE_REQUEST_BODY_BYTES,
         observed_size=observed_size,
     )
     _set_matched_firewall_failure_response(
@@ -1039,7 +1046,7 @@ def _set_auth_base_request_too_large(
         status=413,
         action="ALLOW",
         error_code="auth_base_request_body_too_large",
-        message="auth.base request body too large",
+        message=_AUTH_BASE_REQUEST_BODY_TOO_LARGE_MESSAGE,
         permission=allow.name,
     )
 
@@ -1052,10 +1059,12 @@ def mark_auth_base_request_too_large(
     observed_size: int,
 ) -> None:
     """Record an auth.base oversized-body failure before killing the flow."""
-    _log_auth_base_request_too_large(
+    _log_request_body_too_large(
         flow,
         proxy_log_path=proxy_log_path,
         firewall_base=firewall_base,
+        message=_AUTH_BASE_REQUEST_BODY_TOO_LARGE_MESSAGE,
+        limit_bytes=MAX_AUTH_BASE_REQUEST_BODY_BYTES,
         observed_size=observed_size,
     )
     _mark_matched_firewall_failure(
@@ -1090,28 +1099,6 @@ def mark_auth_base_request_length_required(
     )
 
 
-def _log_aws_sigv4_request_too_large(
-    flow: http.HTTPFlow,
-    *,
-    proxy_log_path: str,
-    firewall_base: str,
-    observed_size: int | None = None,
-) -> None:
-    if observed_size is None:
-        body = flow.request.raw_content
-        observed_size = len(body) if body is not None else 0
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
-    log_proxy_entry(
-        proxy_log_path,
-        "warn",
-        "AWS SigV4 request body too large",
-        type="firewall",
-        firewall_base=firewall_base,
-        request_body_size_bytes=observed_size,
-        request_body_limit_bytes=aws_sigv4_body_admission.MAX_AWS_SIGV4_REQUEST_BODY_BYTES,
-    )
-
-
 def _set_aws_sigv4_request_too_large(
     flow: http.HTTPFlow,
     *,
@@ -1119,17 +1106,19 @@ def _set_aws_sigv4_request_too_large(
     proxy_log_path: str,
     firewall_base: str,
 ) -> None:
-    _log_aws_sigv4_request_too_large(
+    _log_request_body_too_large(
         flow,
         proxy_log_path=proxy_log_path,
         firewall_base=firewall_base,
+        message=_AWS_SIGV4_REQUEST_BODY_TOO_LARGE_MESSAGE,
+        limit_bytes=aws_sigv4_body_admission.MAX_AWS_SIGV4_REQUEST_BODY_BYTES,
     )
     _set_matched_firewall_failure_response(
         flow,
         status=413,
         action="ALLOW",
         error_code=AWS_SIGV4_REQUEST_BODY_TOO_LARGE_ERROR,
-        message="AWS SigV4 request body too large",
+        message=_AWS_SIGV4_REQUEST_BODY_TOO_LARGE_MESSAGE,
         permission=allow.name,
     )
 
@@ -1143,10 +1132,12 @@ def mark_aws_sigv4_request_too_large(
     action: Literal["ALLOW", "BLOCK"] = "ALLOW",
 ) -> None:
     """Record an oversized body-dependent SigV4 request before killing it."""
-    _log_aws_sigv4_request_too_large(
+    _log_request_body_too_large(
         flow,
         proxy_log_path=proxy_log_path,
         firewall_base=firewall_base,
+        message=_AWS_SIGV4_REQUEST_BODY_TOO_LARGE_MESSAGE,
+        limit_bytes=aws_sigv4_body_admission.MAX_AWS_SIGV4_REQUEST_BODY_BYTES,
         observed_size=observed_size,
     )
     _mark_matched_firewall_failure(
