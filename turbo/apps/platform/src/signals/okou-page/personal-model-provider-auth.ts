@@ -5,6 +5,7 @@ import {
   personalModelProvider$,
   reloadPersonalModelProvider$,
 } from "./model-first-personal-oauth.ts";
+import { openAntigravitySignIn$ } from "./settings/antigravity-device-auth.ts";
 import { openClaudeCodeDeviceAuthDialogPersonal$ } from "./settings/claude-code-device-auth.ts";
 import { openCodexDeviceAuthDialogPersonal$ } from "./settings/codex-device-auth.ts";
 
@@ -51,11 +52,20 @@ export function createPersonalModelProviderAuthSignals(
               modelProviderId: status.credentialId,
             }
           : { mode: "connect" as const };
-      if (status.providerType === "claude-code-oauth-token") {
-        await set(openClaudeCodeDeviceAuthDialogPersonal$, authArgs, signal);
-        return;
+      switch (status.providerType) {
+        case "claude-code-oauth-token": {
+          await set(openClaudeCodeDeviceAuthDialogPersonal$, authArgs, signal);
+          return;
+        }
+        case "codex-oauth-token": {
+          await set(openCodexDeviceAuthDialogPersonal$, authArgs, signal);
+          return;
+        }
+        case "antigravity": {
+          await set(openAntigravitySignIn$, authArgs, signal);
+          return;
+        }
       }
-      await set(openCodexDeviceAuthDialogPersonal$, authArgs, signal);
     },
   );
 

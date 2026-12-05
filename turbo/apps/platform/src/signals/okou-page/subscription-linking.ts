@@ -24,6 +24,10 @@ export const SUBSCRIPTION_PROVIDERS: readonly LinkableSubscriptionProvider[] = [
   "claude-code-oauth-token",
 ];
 
+/** All personal subscriptions shown in composer model groups and quota headers. */
+export const PERSONAL_SUBSCRIPTION_PROVIDERS: readonly PersonalSubscriptionProviderType[] =
+  [...SUBSCRIPTION_PROVIDERS, "antigravity"];
+
 interface SubscriptionPlanUsage {
   readonly type: PersonalSubscriptionProviderType;
   /** The tighter usage window of the active account, when it is reported. */
@@ -49,7 +53,7 @@ export const subscriptionLinkingUnlinked$ = computed(async (get) => {
 /** Usage is read only by the model panel's quota leaves, never its structure. */
 export const subscriptionPlanUsage$ = computed(async (get) => {
   const { subscriptions } = await get(thirdPartySubscriptions$);
-  return SUBSCRIPTION_PROVIDERS.map((type): SubscriptionPlanUsage => {
+  return PERSONAL_SUBSCRIPTION_PROVIDERS.map((type): SubscriptionPlanUsage => {
     const active = subscriptions.find((account) => {
       return account.type === type && account.isActive !== false;
     });

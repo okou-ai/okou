@@ -13,12 +13,17 @@ import {
   sendText,
   createChatRunFixtures,
   findEnabledButton,
+  promptEvent,
   RUN_PATH,
 } from "./chat-run-test-fixtures.ts";
 import {
   chatThreadMetadataContract,
   chatThreadModelSelectionContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 
 const context = testContext();
 
@@ -315,4 +320,98 @@ test("chat-capability-model-recovery-001 opens model subscription settings from 
   await expect(
     within(settings).findByRole("heading", { name: "Use more models" }),
   ).resolves.toBeInTheDocument();
+});
+
+async function antigravityRecoveryPage(failureEvent: MockChatEventInput) {
+  const thread = crypto.randomUUID();
+  const run = failureEvent.runId ?? crypto.randomUUID();
+  const model = "gemini-4-neon";
+  const account: ModelProviderResponse = {
+    id: "da000062-0000-4000-8000-000000000071",
+    type: "antigravity",
+    framework: "claude-code",
+    accountEmail: "pilot@gmail.com",
+    isActive: true,
+    needsReconnect: false,
+    lastRefreshErrorCode: null,
+    createdAt: "2026-08-01T00:00:00.000Z",
+    updatedAt: "2026-08-01T00:00:00.000Z",
+    subscriptionUsage: {
+      fiveHour: {
+        usedPercent: 100,
+        remainingPercent: 0,
+        windowSeconds: 18_000,
+        resetAt: "2026-08-01T12:00:00.000Z",
+      },
+      weekly: null,
+    },
+  };
+  context.mocks.data.personalModelProviders([account]);
+  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+    return respond(200, {
+      preference: {
+        selectedModel: model,
+        serviceTier: null,
+        modelSettings: {},
+        selectedImageModel: null,
+      },
+      models: [
+        { id: "auto", name: "Auto", provider: "built-in" },
+        { id: model, name: "Gemini 4 Neon", provider: "antigravity" },
+      ],
+    });
+  });
+  mockChatLifecycle(context, {
+    threadId: thread,
+    selectedModel: model,
+    chatEvents: [
+      promptEvent({
+        id: crypto.randomUUID(),
+        runId: run,
+        seqId: 1,
+        text: "Summarize the draft",
+        model,
+      }),
+      { ...failureEvent, runId: run },
+    ],
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+}
+
+test("usage_limit on an Antigravity model surfaces the active Google AI account and exhausted reset window", async () => {
+  await antigravityRecoveryPage({
+    id: crypto.randomUUID(),
+    role: "assistant",
+    eventType: "run.failed",
+    content: "Google reported an Antigravity usage limit",
+    runLifecycleEvent: "failed",
+    failureReason: "usage_limit",
+    seqId: 2,
+    createdAt: "2026-08-01T10:00:02.000Z",
+  });
+  const recovery = await card();
+  expect(recovery).toHaveTextContent("Model provider limit reached");
+  expect(recovery).toHaveTextContent("pilot@gmail.com");
+  expect(recovery).toHaveTextContent(/Aug(?:ust)? 1,? 2026/i);
+  expect(queryFastControl("button", /Reset/, recovery)).toBeNull();
+  await expect(
+    findFastControl("button", "Try again", recovery),
+  ).resolves.toBeEnabled();
+});
+
+test("Claude Code text usage-limit does not attribute the active Google AI account when an Antigravity model is selected", async () => {
+  await antigravityRecoveryPage({
+    id: crypto.randomUUID(),
+    role: "assistant",
+    eventType: "output.error",
+    content: null,
+    error: "You've hit your session limit. Resets 4pm",
+    seqId: 2,
+    createdAt: "2026-08-01T10:00:02.000Z",
+  });
+  const recovery = await card();
+  expect(recovery).toHaveTextContent("Claude Code limit reached");
+  expect(recovery).toHaveTextContent("Resets 4pm");
+  expect(recovery).not.toHaveTextContent("pilot@gmail.com");
+  expect(recovery).not.toHaveTextContent(/Aug(?:ust)? 1,? 2026/i);
 });

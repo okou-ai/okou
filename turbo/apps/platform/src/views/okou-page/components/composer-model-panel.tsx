@@ -39,6 +39,7 @@ import {
 import { isRunModelFastModeAvailable } from "../../../signals/okou-page/model-default-selection.ts";
 import {
   openSubscriptionLinkingSettings$,
+  PERSONAL_SUBSCRIPTION_PROVIDERS,
   SUBSCRIPTION_PROVIDERS,
   subscriptionLinkingEnabled$,
   subscriptionPlanUsage$,
@@ -300,20 +301,18 @@ function groupModelsByProvider(
       }),
     },
     // Antigravity models reach only staff members with a connected account.
-    ...[...SUBSCRIPTION_PROVIDERS, "antigravity" as const].map(
-      (providerType) => {
-        return {
-          providerType,
-          models: models.filter((runModel) => {
-            return (
-              !isAutoSelectedModel(runModel.id) &&
-              v2ModelProviderToSubscriptionType(runModel.provider) ===
-                providerType
-            );
-          }),
-        };
-      },
-    ),
+    ...PERSONAL_SUBSCRIPTION_PROVIDERS.map((providerType) => {
+      return {
+        providerType,
+        models: models.filter((runModel) => {
+          return (
+            !isAutoSelectedModel(runModel.id) &&
+            v2ModelProviderToSubscriptionType(runModel.provider) ===
+              providerType
+          );
+        }),
+      };
+    }),
   ].filter((group) => {
     return group.models.length > 0;
   });
