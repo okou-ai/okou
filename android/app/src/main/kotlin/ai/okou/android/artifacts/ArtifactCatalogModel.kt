@@ -1259,6 +1259,8 @@ internal constructor(
                                 fileAccessAuthorized = !externalImage
                                 val image = info.item.kind == ArtifactKind.Image
                                 val prepareImage = image && mutable.value.preview?.id != id
+                                val initialAccess =
+                                    if (prepareImage) access.copy(save = null) else access
                                 val previous = mutable.value.preview(id)
                                 val sameFile = access.pointsToSameImage(previous?.access)
                                 val replaced = previous?.access?.url != null && !sameFile
@@ -1270,8 +1272,7 @@ internal constructor(
                                         if (replaced) forgetImage(this)
                                     }
                                     copy(
-                                        access =
-                                            if (prepareImage) access.copy(save = null) else access,
+                                        access = initialAccess,
                                         content = content.takeIf { !image || sameFile },
                                     )
                                 }
@@ -1284,9 +1285,14 @@ internal constructor(
                                         val neighboring = mutable.value.preview?.id != id
                                         updatePreview(id) {
                                             copy(
+                                                // Finishing the file read cannot restore withdrawn
+                                                // export access.
                                                 access =
-                                                    if (neighboring) access.copy(save = null)
-                                                    else access,
+                                                    when {
+                                                        this.access !== initialAccess -> this.access
+                                                        neighboring -> access.copy(save = null)
+                                                        else -> access
+                                                    },
                                                 content =
                                                     ArtifactContent.OriginalImage(
                                                         file,
