@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.178.3](https://github.com/okou-ai/okou/compare/api-v2.178.2...api-v2.178.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **api:** bind memory completion to captured writable identity ([#54410](https://github.com/okou-ai/okou/issues/54410)) ([dde0c7d](https://github.com/okou-ai/okou/commit/dde0c7df2a546101cd6f69bbcaf7e6916c9244c8))
+
 ## [2.178.2](https://github.com/okou-ai/okou/compare/api-v2.178.1...api-v2.178.2) (2026-12-05)
 
 

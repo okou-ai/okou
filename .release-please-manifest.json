@@ -4,7 +4,7 @@
   "turbo/packages/browser-extension-client": "0.4.5",
   "turbo/packages/core": "8.915.5",
   "turbo/apps/cli": "10.56.2",
-  "turbo/apps/api": "2.178.2",
+  "turbo/apps/api": "2.178.3",
   "turbo/apps/platform": "0.1229.3",
   "turbo/apps/app-worker": "1.15.22",
   "turbo/apps/host-worker": "1.11.18",
