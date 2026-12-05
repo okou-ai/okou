@@ -129,8 +129,8 @@ reply or the nearest remaining row if the entry disappeared.
 
 ## Shared image cache
 
-Catalog rows, website covers, inline chat and document images, connector
-icons and the image viewer share the application-level Coil image loader,
+Catalog rows, website covers, chat and document images, connector icons
+and the image viewer share the application-level Coil image loader,
 using Coil's default memory cache and a 256 MiB raw-byte disk LRU under
 Android's disposable app cache. Cached bytes survive app restarts,
 sign-out and workspace changes. Stable file and delivery identities
