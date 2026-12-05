@@ -8,6 +8,8 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -36,10 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -67,10 +71,13 @@ internal class ArtifactMediaController(
     val player: Player?,
     val opened: Boolean,
     val preparing: Boolean,
-    val hasDuration: Boolean,
+    val durationMs: Long,
     val requestPlay: () -> Unit,
     val savePosition: () -> Unit,
-)
+) {
+    val hasDuration: Boolean
+        get() = durationMs != C.TIME_UNSET && durationMs > 0L
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -304,7 +311,7 @@ internal fun rememberArtifactMediaPlayer(
         player = player,
         opened = opened,
         preparing = preparing,
-        hasDuration = durationMs != C.TIME_UNSET && durationMs > 0L,
+        durationMs = durationMs,
         requestPlay = {
             if (active && !paging && mediaKey != null && !failed) {
                 val ready = player
@@ -331,65 +338,113 @@ internal fun MediaPlaybackControlBar(
     val playbackLabel = stringResource(R.string.artifact_play_media)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = controller.player
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (player == null) {
-            IconButton(
-                onClick = controller.requestPlay,
-                enabled = active && !controller.preparing,
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_play_arrow),
-                    stringResource(R.string.artifact_play),
-                )
+    val timeStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val sampleTime =
+        if (controller.durationMs >= 3_600_000L) "00:00:00 / 00:00:00" else "00:00 / 00:00"
+    val timeWidth =
+        if (player == null || !controller.hasDuration) 0.dp
+        else
+            remember(measurer, density, timeStyle, sampleTime) {
+                with(density) {
+                    measurer.measure(sampleTime, timeStyle, softWrap = false).size.width.toDp()
+                }
             }
-            val idleSlider = remember { SliderState(trackRange = 0f..1f) }
-            Slider(
-                state = idleSlider,
-                onValueChange = {},
-                enabled = false,
-                modifier = Modifier.weight(1f).semantics { contentDescription = playbackLabel },
-            )
-        } else {
-            PlayPauseButton(
-                player = player,
-                painter = {
-                    painterResource(
-                        if (showPlay) R.drawable.ic_play_arrow else R.drawable.ic_pause,
-                    )
-                },
-                contentDescription = {
-                    stringResource(
-                        if (showPlay) R.string.artifact_play else R.string.artifact_pause,
-                    )
-                },
-                onClick = {
-                    if (active) {
-                        if (!showPlay) {
-                            controller.savePosition()
-                            onClick()
-                        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                            onClick()
-                        }
+
+    @Composable
+    fun playPauseControl(readyPlayer: Player) {
+        PlayPauseButton(
+            player = readyPlayer,
+            painter = {
+                painterResource(
+                    if (showPlay) R.drawable.ic_play_arrow else R.drawable.ic_pause,
+                )
+            },
+            contentDescription = {
+                stringResource(
+                    if (showPlay) R.string.artifact_play else R.string.artifact_pause,
+                )
+            },
+            onClick = {
+                if (active) {
+                    if (!showPlay) {
+                        controller.savePosition()
+                        onClick()
+                    } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        onClick()
                     }
-                },
+                }
+            },
+        )
+    }
+
+    @Composable
+    fun durationControl(readyPlayer: Player) {
+        ProvideTextStyle(timeStyle) {
+            PositionAndDurationText(
+                player = readyPlayer,
+                separator = " / ",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            ProgressSlider(
-                player = player,
-                modifier = Modifier.weight(1f).semantics { contentDescription = playbackLabel },
-            )
-            if (controller.hasDuration) {
-                ProvideTextStyle(
-                    MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+        }
+    }
+
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val stackControls =
+            player != null && controller.hasDuration && maxWidth - 48.dp - 16.dp - timeWidth < 96.dp
+        if (stackControls) {
+            Column(Modifier.fillMaxWidth()) {
+                ProgressSlider(
+                    player = player,
+                    modifier =
+                        Modifier.fillMaxWidth().semantics { contentDescription = playbackLabel },
+                )
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PositionAndDurationText(
-                        player = player,
-                        separator = " / ",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    playPauseControl(player)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        durationControl(player)
+                    }
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (player == null) {
+                    IconButton(
+                        onClick = controller.requestPlay,
+                        enabled = active && !controller.preparing,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_play_arrow),
+                            stringResource(R.string.artifact_play),
+                        )
+                    }
+                    val idleSlider = remember { SliderState(trackRange = 0f..1f) }
+                    Slider(
+                        state = idleSlider,
+                        onValueChange = {},
+                        enabled = false,
+                        modifier =
+                            Modifier.weight(1f).semantics { contentDescription = playbackLabel },
                     )
+                } else {
+                    playPauseControl(player)
+                    ProgressSlider(
+                        player = player,
+                        modifier =
+                            Modifier.weight(1f).semantics { contentDescription = playbackLabel },
+                    )
+                    if (controller.hasDuration) {
+                        durationControl(player)
+                    }
                 }
             }
         }

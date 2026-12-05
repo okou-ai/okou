@@ -9,6 +9,7 @@ import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.EditableComposerDraft
 import ai.okou.android.chat.TextDisposition
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -21,6 +22,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import java.io.File
 import java.nio.file.Files
@@ -715,6 +718,54 @@ internal class ArtifactVideoWidePaneRootTest : ArtifactCatalogRootTestFixture() 
         compose.waitUntil(10_000) { compose.runOnIdle { players.current != null } }
         assertEquals(4_500L, compose.runOnIdle { players.current?.currentPosition })
         assertEquals(1, players.maxActiveCount)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w320dp-h640dp",
+    fontScale = 2.0f,
+    application = ChatListApplication::class,
+)
+internal class ArtifactVideoNarrowLargeFontRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun narrowWindowAt200PercentFontScaleKeepsSliderScrubbableAndControlsUnclipped() {
+        val players = FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L)
+        app.mediaPlayerFactory = players.factory()
+        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
+
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Files").performClick()
+        awaitText(fixture.video.title)
+        compose.onNodeWithText(fixture.video.title).performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
+        compose.onNodeWithContentDescription("Play").performClick()
+
+        val pauseLabel = app.getString(R.string.artifact_pause)
+        val sliderLabel = app.getString(R.string.artifact_play_media)
+        compose.waitUntilExactlyOneExists(hasContentDescription(pauseLabel), 10_000)
+        awaitText("1:02:03", partial = true)
+
+        val controlsBounds =
+            compose.onNodeWithTag("artifact_video_controls").getUnclippedBoundsInRoot()
+        val sliderBounds =
+            compose.onNodeWithContentDescription(sliderLabel).getUnclippedBoundsInRoot()
+        val durationBounds =
+            compose.onNodeWithText("1:02:03", substring = true).getUnclippedBoundsInRoot()
+
+        assertTrue(
+            "Expected scrubbable slider width, got $sliderBounds",
+            sliderBounds.width >= 96.dp,
+        )
+        assertToolbarButtonSize(pauseLabel)
+        assertTrue(
+            "Expected duration text inside controls bar ($durationBounds vs $controlsBounds)",
+            durationBounds.bottom <= controlsBounds.bottom + 1.dp &&
+                durationBounds.right <= controlsBounds.right + 1.dp,
+        )
     }
 }
 

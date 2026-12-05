@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -423,9 +423,9 @@ internal fun VideoViewerPage(
 
         Box(
             Modifier.fillMaxWidth()
-                .height(VideoControlsBarHeight)
+                .heightIn(min = VideoControlsBarHeight)
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .testTag("artifact_video_controls"),
             contentAlignment = Alignment.Center,
         ) {
