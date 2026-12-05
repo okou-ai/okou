@@ -537,6 +537,12 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
             "⚠ failed to construct executor: quoted\n",
             "That was only an example.",
         ],
+        &["For example:\n⚠ agent executor error: quoted\nThis is only an example.\n"],
+        &["For example:\n⚠ failed to construct executor: demo\nThis is only an example.\n"],
+        &[
+            "For example:\n⚠ failed to construct executor: demo",
+            "\nThis is only an example.\n",
+        ],
     ];
     let masker = crate::masker::SecretMasker::from_raw("");
     for chunks in cases {

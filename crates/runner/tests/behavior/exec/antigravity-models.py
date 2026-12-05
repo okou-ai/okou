@@ -517,28 +517,30 @@ async def check_tool_policy(server, endpoint):
             },
         ]
         server.reply = "Subagent policy checked."
-        _, result, updates = await run_turn(
-            "gemini-4-neon",
-            "medium",
-            home,
-            endpoint,
-            "--agent",
-            "okou",
-            "--dangerously-skip-permissions",
-            "--include-default-customizations=false",
-            "--add-dir",
-            str(runtime),
-            "--add-dir",
-            str(workspace),
-            workspace=workspace,
-            settings={
-                "toolPermission": "always-proceed",
-                "enableTerminalSandbox": False,
-                "allowNonWorkspaceAccess": True,
-            },
-        )
-        server.tool_script = None
-        server.subagent_tool_script = None
+        try:
+            _, result, updates = await run_turn(
+                "gemini-4-neon",
+                "medium",
+                home,
+                endpoint,
+                "--agent",
+                "okou",
+                "--dangerously-skip-permissions",
+                "--include-default-customizations=false",
+                "--add-dir",
+                str(runtime),
+                "--add-dir",
+                str(workspace),
+                workspace=workspace,
+                settings={
+                    "toolPermission": "always-proceed",
+                    "enableTerminalSandbox": False,
+                    "allowNonWorkspaceAccess": True,
+                },
+            )
+        finally:
+            server.tool_script = None
+            server.subagent_tool_script = None
         assert result["stopReason"] == "end_turn", (result, updates)
         subagent_responses = [
             part["functionResponse"]

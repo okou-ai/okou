@@ -22,13 +22,14 @@ const EXECUTOR_ERROR_PREFIX: &str = "agent executor error: ";
 const EXECUTION_ERROR_MESSAGE: &str = "Antigravity reported an execution error";
 const AUTHENTICATION_ERROR_MESSAGE: &str = "Antigravity requires a signed-in Google account";
 const OVERLOADED_ERROR_MESSAGE: &str = "Antigravity's model provider is overloaded";
+const PRE_INVOCATION_HOOK_STOP_PREFIX: &str = "A pre-invocation hook stopped the run:";
+const OUTPUT_RETRIES_EXHAUSTED_PREFIX: &str = "Output retries exhausted after ";
 const MAX_FAILED_TO_ACTION_BYTES: usize = 64;
 const PROMPT_ERROR_PREFIXES: &[&str] = &[
     EXECUTOR_ERROR_PREFIX,
     "generating and executing: ",
     "A response attempt was discarded ",
     "A response attempt was blocked ",
-    "A pre-invocation hook stopped the run:",
 ];
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -580,24 +581,63 @@ fn is_recognized_prompt_error(detail: &str) -> bool {
     if detail == "executor is not idle" {
         return true;
     }
+    if let Some(rest) = detail.strip_prefix(PRE_INVOCATION_HOOK_STOP_PREFIX) {
+        let rest = rest.strip_prefix('\n').unwrap_or(rest);
+        return !rest.is_empty() && !rest.contains('\n');
+    }
     if PROMPT_ERROR_PREFIXES.iter().any(|prefix| {
         detail
             .strip_prefix(prefix)
-            .is_some_and(|rest| !rest.is_empty())
+            .is_some_and(is_valid_executor_error_body)
     }) {
         return true;
     }
     is_failed_to_prompt_error(detail) || is_http_error_detail(detail)
 }
 
+fn is_valid_executor_error_body(body: &str) -> bool {
+    if body.is_empty() {
+        return false;
+    }
+    match body.split_once('\n') {
+        None => true,
+        Some((first, second)) => {
+            !first.is_empty()
+                && !second.contains('\n')
+                && second.starts_with(OUTPUT_RETRIES_EXHAUSTED_PREFIX)
+        }
+    }
+}
+
+fn is_valid_executor_error_body_prefix(body: &str) -> bool {
+    match body.split_once('\n') {
+        None => true,
+        Some((first, second)) => {
+            !first.is_empty()
+                && !second.contains('\n')
+                && (OUTPUT_RETRIES_EXHAUSTED_PREFIX.starts_with(second)
+                    || second.starts_with(OUTPUT_RETRIES_EXHAUSTED_PREFIX))
+        }
+    }
+}
+
 fn is_recognized_prompt_error_prefix(after_start: &str) -> bool {
     if "executor is not idle".starts_with(after_start) {
         return true;
     }
-    if PROMPT_ERROR_PREFIXES
-        .iter()
-        .any(|prefix| prefix.starts_with(after_start) || after_start.starts_with(prefix))
-    {
+    if let Some(rest) = after_start.strip_prefix(PRE_INVOCATION_HOOK_STOP_PREFIX) {
+        let rest = rest.strip_prefix('\n').unwrap_or(rest);
+        return !rest.contains('\n');
+    }
+    if PRE_INVOCATION_HOOK_STOP_PREFIX.starts_with(after_start) {
+        return true;
+    }
+    if PROMPT_ERROR_PREFIXES.iter().any(|prefix| {
+        prefix.starts_with(after_start)
+            || after_start
+                .strip_prefix(prefix)
+                .is_some_and(is_valid_executor_error_body_prefix)
+    }) {
         return true;
     }
     if is_failed_to_prompt_error_prefix(after_start) {
@@ -618,6 +658,9 @@ fn is_valid_failed_to_action(action: &str) -> bool {
 }
 
 fn is_failed_to_prompt_error(detail: &str) -> bool {
+    if detail.contains('\n') {
+        return false;
+    }
     let Some(after_failed) = detail.strip_prefix("failed to ") else {
         return false;
     };
@@ -628,6 +671,9 @@ fn is_failed_to_prompt_error(detail: &str) -> bool {
 }
 
 fn is_failed_to_prompt_error_prefix(after_start: &str) -> bool {
+    if after_start.contains('\n') {
+        return false;
+    }
     if "failed to ".starts_with(after_start) {
         return true;
     }
@@ -645,6 +691,9 @@ fn is_failed_to_prompt_error_prefix(after_start: &str) -> bool {
 }
 
 fn is_http_error_detail(detail: &str) -> bool {
+    if detail.contains('\n') {
+        return false;
+    }
     let Some((status, message)) = detail
         .strip_prefix("Error ")
         .and_then(|http| http.split_once(", Message: "))
@@ -655,6 +704,9 @@ fn is_http_error_detail(detail: &str) -> bool {
 }
 
 fn is_http_error_detail_prefix(after_start: &str) -> bool {
+    if after_start.contains('\n') {
+        return false;
+    }
     if "Error ".starts_with(after_start) {
         return true;
     }
