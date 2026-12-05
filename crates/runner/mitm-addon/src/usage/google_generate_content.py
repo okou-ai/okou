@@ -81,9 +81,8 @@ def _envelope_prefix(result: JsonExtractionResult) -> tuple[str, ...]:
 
 
 def _extract_usage_snapshot(
-    result: JsonExtractionResult,
+    result: JsonExtractionResult, prefix: tuple[str, ...]
 ) -> tuple[dict | None, str | None]:
-    prefix = _envelope_prefix(result)
     usage_path = (*prefix, "usageMetadata")
     if usage_path not in result.object_present:
         return None, None
@@ -145,8 +144,7 @@ def _extract_usage_snapshot(
     return snapshot, None
 
 
-def _is_terminal_event(result: JsonExtractionResult) -> bool:
-    prefix = _envelope_prefix(result)
+def _is_terminal_event(result: JsonExtractionResult, prefix: tuple[str, ...]) -> bool:
     finish_reason = result.values.get((*prefix, "candidates", FIRST_ARRAY_ELEMENT, "finishReason"))
     if (
         isinstance(finish_reason, str)
@@ -219,8 +217,8 @@ class _GoogleGenerateContentSseUsageHandler:
             and chunk_response_id is not None
             and chunk_response_id != self._observed_message_id
         )
-        terminal = _is_terminal_event(result)
-        snapshot, error = _extract_usage_snapshot(result)
+        terminal = _is_terminal_event(result, prefix)
+        snapshot, error = _extract_usage_snapshot(result, prefix)
         if error is not None:
             if self._on_parse_error is not None:
                 self._on_parse_error(event_name or "eventless", error)
@@ -311,4 +309,4 @@ def model_json_inspect_result(
     result: JsonExtractionResult,
 ) -> tuple[dict | None, str | None]:
     """Map one complete shared JSON extraction into usage and optional error."""
-    return _extract_usage_snapshot(result)
+    return _extract_usage_snapshot(result, _envelope_prefix(result))
