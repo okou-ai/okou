@@ -11,6 +11,34 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.178.4](https://github.com/okou-ai/okou/compare/api-v2.178.3...api-v2.178.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **api,guest-agent:** move antigravity runtime overrides into api prompts ([#54415](https://github.com/okou-ai/okou/issues/54415)) ([4c690de](https://github.com/okou-ai/okou/commit/4c690def8f02efa7ffa0b06ec2e4c9e11f46629e))
+
+
+### Refactoring
+
+* **api:** deliver channel replies at most once without retries ([#54422](https://github.com/okou-ai/okou/issues/54422)) ([5bfccf6](https://github.com/okou-ai/okou/commit/5bfccf6c3159b40122a7f73171afa115f29994ee))
+* **api:** remove unused run list and run detail routes ([#54425](https://github.com/okou-ai/okou/issues/54425)) ([b72b925](https://github.com/okou-ai/okou/commit/b72b92522b05eab38ffeb69e70e0f30a845db652))
+
+
+### Performance Improvements
+
+* **api:** warm runner dispatch https connections ahead of post handoff ([#54397](https://github.com/okou-ai/okou/issues/54397)) ([f424e51](https://github.com/okou-ai/okou/commit/f424e514fa571a80830dcbcbf38c60129a835bbd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.2
+    * @okouai/core bumped to 8.915.6
+    * @okouai/db bumped to 2.83.3
+    * @okouai/pi-agent-runtime bumped to 1.52.169
+
 ## [2.178.3](https://github.com/okou-ai/okou/compare/api-v2.178.2...api-v2.178.3) (2026-12-05)
 
 

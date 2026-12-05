@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.117.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.0...guest-agent-v0.117.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **api,guest-agent:** move antigravity runtime overrides into api prompts ([#54415](https://github.com/okou-ai/okou/issues/54415)) ([4c690de](https://github.com/okou-ai/okou/commit/4c690def8f02efa7ffa0b06ec2e4c9e11f46629e))
+
 ## [0.117.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.22...guest-agent-v0.117.0) (2026-12-05)
 
 

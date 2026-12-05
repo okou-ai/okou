@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1229.4](https://github.com/okou-ai/okou/compare/app-v0.1229.3...app-v0.1229.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **platform:** complete google ai icon, quota, reconnect, and usage-limit handling ([#54432](https://github.com/okou-ai/okou/issues/54432)) ([aeff830](https://github.com/okou-ai/okou/commit/aeff830e3a2658d9398da4b8ec6e082ae91df3e8))
+
+
+### Refactoring
+
+* **api:** remove unused run list and run detail routes ([#54425](https://github.com/okou-ai/okou/issues/54425)) ([b72b925](https://github.com/okou-ai/okou/commit/b72b92522b05eab38ffeb69e70e0f30a845db652))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.2
+    * @okouai/core bumped to 8.915.6
+    * @okouai/ui bumped to 1.25.14
+
 ## [0.1229.3](https://github.com/okou-ai/okou/compare/app-v0.1229.2...app-v0.1229.3) (2026-12-05)
 
 

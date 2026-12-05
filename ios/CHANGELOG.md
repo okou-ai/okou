@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.87.8](https://github.com/okou-ai/okou/compare/ios-v0.87.7...ios-v0.87.8) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** retry transient ios package source fetches ([#54239](https://github.com/okou-ai/okou/issues/54239)) ([bca284f](https://github.com/okou-ai/okou/commit/bca284f00c3f70cfda0908a2665425c08b3bb061))
+
+
+### Performance Improvements
+
+* **ios:** open conversations with four render groups ([#54417](https://github.com/okou-ai/okou/issues/54417)) ([9307d1b](https://github.com/okou-ai/okou/commit/9307d1bd441f28ead0bd5c680ad5940503c1c561))
+* **ios:** pipeline row measurement and keep it across late row changes ([#54385](https://github.com/okou-ai/okou/issues/54385)) ([51663bc](https://github.com/okou-ai/okou/commit/51663bccf0ba9a2a31965e873aad660007158607))
+
 ## [0.87.7](https://github.com/okou-ai/okou/compare/ios-v0.87.6...ios-v0.87.7) (2026-12-05)
 
 

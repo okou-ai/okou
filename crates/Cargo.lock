@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.117.0"
+version = "0.117.1"
 dependencies = [
  "aho-corasick",
  "api-contracts",
@@ -2084,7 +2084,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -4021,7 +4021,7 @@ dependencies = [
 
 [[package]]
 name = "rfb-client"
-version = "0.25.11"
+version = "0.25.12"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -4163,7 +4163,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.256.9"
+version = "0.256.10"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4237,7 +4237,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.28.25"
+version = "0.28.26"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4419,7 +4419,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.33.49"
+version = "0.33.50"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4564,7 +4564,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.31.25"
+version = "0.31.26"
 dependencies = [
  "api-contracts",
  "async-trait",

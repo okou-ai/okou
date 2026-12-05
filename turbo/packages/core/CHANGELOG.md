@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.915.6](https://github.com/okou-ai/okou/compare/core-v8.915.5...core-v8.915.6) (2026-12-05)
+
+
+### Refactoring
+
+* **api:** remove unused run list and run detail routes ([#54425](https://github.com/okou-ai/okou/issues/54425)) ([b72b925](https://github.com/okou-ai/okou/commit/b72b92522b05eab38ffeb69e70e0f30a845db652))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.2
+
 ## [8.915.5](https://github.com/okou-ai/okou/compare/core-v8.915.4...core-v8.915.5) (2026-12-05)
 
 
