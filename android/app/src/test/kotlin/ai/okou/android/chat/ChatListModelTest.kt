@@ -348,7 +348,7 @@ internal abstract class ChatListModelTestFixture {
         }
 
         override suspend fun deleteProject(projectId: String, eventId: String) {
-            assertEquals(CHAT_PROJECT, projectId)
+            assertTrue(projectId == CHAT_PROJECT || projectId == additionalProjectId)
             deleteIds += eventId
             deleteResponse(eventId)
         }
@@ -399,17 +399,19 @@ internal abstract class ChatListModelTestFixture {
                 )
         }
 
-        fun publishDeletion(event: String) {
+        fun publishDeletion(event: String, projectId: String = CHAT_PROJECT) {
             projectEvents +=
                 ProjectEventsEventsItem(
                     id = event,
                     seqId = projectEvents.size.toLong() + 1,
-                    projectId = CHAT_PROJECT,
+                    projectId = projectId,
                     kind = ProjectEventsEventsItemKind.DELETED,
                     name = null,
                     createdAt = CHAT_DATE,
                 )
-            publishMembership(CHAT_IN_PROJECT, null, "00000021-0000-4000-8000-000000000000")
+            if (projectId == CHAT_PROJECT) {
+                publishMembership(CHAT_IN_PROJECT, null, "00000021-0000-4000-8000-000000000000")
+            }
         }
     }
 
@@ -3653,6 +3655,12 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertFalse(synced.projectList.isDeleting(CHAT_PROJECT))
             assertEquals(1, source.deleteIds.size)
             assertEquals(rejection, synced.projectRenameRejection)
+
+            source.deleteResponse = { event -> source.publishDeletion(event, otherProject) }
+            model.deleteProject(otherProject)
+            advanceUntilIdle()
+            assertTrue(model.uiState.value.projects.isEmpty())
+            assertNull(model.uiState.value.projectRenameRejection)
         }
     }
 

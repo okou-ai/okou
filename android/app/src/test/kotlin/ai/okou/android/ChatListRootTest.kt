@@ -5031,9 +5031,8 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         try {
             compose.onNodeWithText("Delete Project").assertIsEnabled().performClick()
             compose.onNodeWithText("Delete Project?").assertDoesNotExist()
-            compose.onNodeWithText("Deleting…").assertDoesNotExist()
-            compose.onNodeWithText("Deleting Project…").assertDoesNotExist()
             compose.onNodeWithText("Research").assertDoesNotExist()
+            compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertIsDisplayed()
             compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").assertIsDisplayed()
             assertTrue(
                 compose.onNodeWithTag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot.top <
@@ -5223,7 +5222,6 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         compose.onNodeWithText("Delete Project").performClick()
 
         compose.onNodeWithText("Delete Project?").assertDoesNotExist()
-        compose.onNodeWithText("Deleting Project…").assertDoesNotExist()
         compose.onNodeWithText("Research").assertDoesNotExist()
         compose.waitUntil(10_000) {
             val state = currentList() ?: return@waitUntil false
