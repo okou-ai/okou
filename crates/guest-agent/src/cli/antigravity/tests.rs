@@ -296,6 +296,7 @@ fn terminal_executor_notices_use_existing_failure_reasons_and_safe_messages() {
             "Authentication expired. Please sign in again.",
             Some(FailureReason::ReconnectRequired),
         ),
+        ("Authentication expiredness check failed", None),
         (
             "Error 429, Message: quota exceeded, Status: RESOURCE_EXHAUSTED, Details: []",
             Some(FailureReason::ProviderRateLimited),
@@ -534,6 +535,24 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
             expected_reason: None,
             expected_message: "Antigravity reported an execution error",
         },
+        PromptErrorCase {
+            chunks: &[
+                "Partial answer.\n⚠ Auth",
+                "entication expired. Please sign in again. (private-provider-detail)\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::ReconnectRequired),
+            expected_message: "Antigravity requires a signed-in Google account",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "\n⚠ failed to refresh token: ",
+                "Authentication expired (private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ReconnectRequired),
+            expected_message: "Antigravity requires a signed-in Google account",
+        },
     ];
     let masker = crate::masker::SecretMasker::from_raw("");
     for case in &cases {
@@ -606,6 +625,7 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
         &["For example:\n⚠ agent executor error:   \n"],
         &["For example:\n⚠ failed to construct executor:   \n"],
         &["For example:\n⚠ Error 500, Message:   \n"],
+        &["Summary:\n⚠ Auth", "orization check passed.\n"],
     ];
     let masker = crate::masker::SecretMasker::from_raw("");
     for chunks in cases {

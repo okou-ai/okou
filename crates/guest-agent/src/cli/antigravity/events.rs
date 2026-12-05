@@ -21,6 +21,7 @@ const TERMINAL_NOTICE_START: &str = "\n⚠ ";
 const EXECUTOR_ERROR_PREFIX: &str = "agent executor error: ";
 const EXECUTION_ERROR_MESSAGE: &str = "Antigravity reported an execution error";
 const AUTHENTICATION_ERROR_MESSAGE: &str = "Antigravity requires a signed-in Google account";
+const AUTH_EXPIRED_PREFIX_LOWER: &str = "authentication expired";
 const OVERLOADED_ERROR_MESSAGE: &str = "Antigravity's model provider is overloaded";
 const PRE_INVOCATION_HOOK_STOP_PREFIX: &str = "A pre-invocation hook stopped the run:";
 const OUTPUT_RETRIES_EXHAUSTED_PREFIX: &str = "Output retries exhausted after ";
@@ -593,7 +594,9 @@ fn is_recognized_prompt_error(detail: &str) -> bool {
     }) {
         return true;
     }
-    is_failed_to_prompt_error(detail) || is_http_error_detail(detail)
+    is_failed_to_prompt_error(detail)
+        || is_http_error_detail(detail)
+        || is_auth_expired_detail(detail)
 }
 
 fn is_valid_executor_error_body(body: &str) -> bool {
@@ -649,7 +652,33 @@ fn is_recognized_prompt_error_prefix(after_start: &str) -> bool {
     if is_failed_to_prompt_error_prefix(after_start) {
         return true;
     }
-    is_http_error_detail_prefix(after_start)
+    is_http_error_detail_prefix(after_start) || is_auth_expired_detail_prefix(after_start)
+}
+
+fn starts_with_auth_expired(value: &str) -> bool {
+    value
+        .get(..AUTH_EXPIRED_PREFIX_LOWER.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(AUTH_EXPIRED_PREFIX_LOWER))
+        && value
+            .as_bytes()
+            .get(AUTH_EXPIRED_PREFIX_LOWER.len())
+            .is_none_or(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_')
+}
+
+fn is_auth_expired_detail(detail: &str) -> bool {
+    !detail.contains('\n') && starts_with_auth_expired(detail)
+}
+
+fn is_auth_expired_detail_prefix(after_start: &str) -> bool {
+    if after_start.contains('\n') {
+        return false;
+    }
+    if after_start.len() < AUTH_EXPIRED_PREFIX_LOWER.len() {
+        return AUTH_EXPIRED_PREFIX_LOWER
+            .get(..after_start.len())
+            .is_some_and(|expected| after_start.eq_ignore_ascii_case(expected));
+    }
+    is_auth_expired_detail(after_start)
 }
 
 fn is_failed_to_action_byte(byte: u8) -> bool {
@@ -805,9 +834,13 @@ fn classify_executor_error(detail: &str) -> (Option<FailureReason>, &'static str
             _ => (None, EXECUTION_ERROR_MESSAGE),
         };
     }
-    if cause
-        .to_ascii_lowercase()
-        .starts_with("authentication expired")
+    if starts_with_auth_expired(cause)
+        || cause
+            .strip_prefix("failed to ")
+            .and_then(|after_failed| after_failed.split_once(": "))
+            .is_some_and(|(action, rest)| {
+                is_valid_failed_to_action(action) && starts_with_auth_expired(rest)
+            })
     {
         (
             Some(FailureReason::ReconnectRequired),
@@ -832,7 +865,7 @@ fn classify_executor_error(detail: &str) -> (Option<FailureReason>, &'static str
 
 fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static str) {
     let msg_lower = error.message.to_ascii_lowercase();
-    if msg_lower.starts_with("authentication expired") {
+    if starts_with_auth_expired(&error.message) {
         (
             Some(FailureReason::ReconnectRequired),
             AUTHENTICATION_ERROR_MESSAGE,
