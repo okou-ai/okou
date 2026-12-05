@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import socket
 import tempfile
 import threading
@@ -54,7 +55,8 @@ class InferenceHandler(BaseHTTPRequestHandler):
                             {"functionCall": self.server.subagent_tool_script.pop(0)}
                         ]
                 elif self.server.tool_script:
-                    parts = [{"functionCall": self.server.tool_script.pop(0)}]
+                    step = self.server.tool_script.pop(0)
+                    parts = step(body) if callable(step) else [{"functionCall": step}]
         response = {
             "candidates": [
                 {
@@ -118,6 +120,7 @@ class AcpClient:
                     update = notification["update"]
                     if update["sessionUpdate"] in (
                         "agent_message_chunk",
+                        "user_message_chunk",
                         "tool_call",
                         "tool_call_update",
                     ):
@@ -209,6 +212,7 @@ async def run_turn(
     append_system_prompt="",
     prompt="Reply briefly.",
     settings=None,
+    extra_env=None,
     reject_effort=False,
 ):
     config = home / ".gemini/antigravity-cli/settings.json"
@@ -225,6 +229,7 @@ async def run_turn(
         "HTTP_PROXY": endpoint,
         "HTTPS_PROXY": endpoint,
         "NO_PROXY": "127.0.0.1",
+        **(extra_env or {}),
     }
     workspace = workspace or home
     with tempfile.TemporaryFile() as stderr:
@@ -773,6 +778,74 @@ async def check_skills(server, endpoint):
         assert body in contents and resource_text in contents
 
 
+async def check_idle_nudge(server, endpoint):
+    with tempfile.TemporaryDirectory(prefix="agy-idle-nudge-") as root:
+        home = Path(root, "home")
+        workspace = Path(root, "workspace")
+        workspace.mkdir()
+
+        def kill_after_idle_wakeup(body):
+            serialized = json.dumps(body.get("contents", []))
+            assert "The conversation has been idle" in serialized, serialized
+            match = re.search(r"task id: ([^\s\\]+)", serialized)
+            assert match is not None, serialized
+            return [
+                {
+                    "functionCall": {
+                        "name": "manage_task",
+                        "args": {"Action": "kill", "TaskId": match.group(1)},
+                    }
+                }
+            ]
+
+        server.agent_requests.clear()
+        server.tool_script = [
+            {
+                "name": "run_command",
+                "args": {
+                    "CommandLine": "sleep 30",
+                    "WaitMsBeforeAsync": 500,
+                    "toolSummary": "Background sleep",
+                },
+            },
+            lambda _body: [{"text": "Waiting on background task."}],
+            kill_after_idle_wakeup,
+        ]
+        server.reply = "Killed stalled background task."
+        try:
+            _, result, updates = await run_turn(
+                "gemini-4-neon",
+                "medium",
+                home,
+                endpoint,
+                "--dangerously-skip-permissions",
+                workspace=workspace,
+                settings={
+                    "toolPermission": "always-proceed",
+                    "enableTerminalSandbox": False,
+                    "allowNonWorkspaceAccess": True,
+                },
+                extra_env={"AGY_CLI_BACKGROUND_TASK_IDLE_NUDGE_SECONDS": "1"},
+            )
+        finally:
+            server.tool_script = None
+        assert_answer(
+            server,
+            result,
+            updates,
+            "Waiting on background task.\n\nKilled stalled background task.",
+        )
+        assert all(
+            update["sessionUpdate"] != "user_message_chunk" for update in updates
+        ), updates
+        assert any(
+            update["sessionUpdate"] == "tool_call_update"
+            and update.get("name") == "manage_task"
+            and update.get("status") == "completed"
+            for update in updates
+        ), updates
+
+
 async def main():
     with ThreadingHTTPServer(("127.0.0.1", 0), InferenceHandler) as server:
         server.tool_script = None
@@ -790,6 +863,7 @@ async def main():
             await check_resume(server, endpoint)
             await check_tools(server, endpoint)
             await check_skills(server, endpoint)
+            await check_idle_nudge(server, endpoint)
         finally:
             try:
                 # Wake the listener so shutdown does not wait for the next poll.

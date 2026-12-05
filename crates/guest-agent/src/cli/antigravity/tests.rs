@@ -49,70 +49,48 @@ fn runs_commands_without_the_terminal_sandbox_or_permission_prompts() {
 
 #[test]
 fn configure_env_enforces_managed_antigravity_settings_and_strips_overrides() {
-    let mut absent = vec![("CUSTOM_USER_VAR".into(), "keep".into())];
-    configure_env(&mut absent);
-    let normalized_absent = crate::cli::child_env::normalize_values(absent.clone());
-    assert_eq!(
-        absent
-            .iter()
-            .filter(|(k, _)| k == BACKGROUND_TASK_IDLE_NUDGE_SECONDS_ENV)
-            .count(),
-        1
-    );
-    assert!(normalized_absent.contains(&("CUSTOM_USER_VAR".into(), "keep".into())));
-    assert!(normalized_absent.contains(&("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into())));
-    assert!(normalized_absent.contains(&(
-        BACKGROUND_TASK_IDLE_NUDGE_SECONDS_ENV.into(),
-        BACKGROUND_TASK_IDLE_NUDGE_SECONDS.into(),
-    )));
-    assert!(normalized_absent.contains(&("USE_AICODE".into(), "false".into())));
+    let expected = [
+        ("CUSTOM_USER_VAR".into(), "keep".into()),
+        ("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into()),
+        (
+            "AGY_CLI_BACKGROUND_TASK_IDLE_NUDGE_SECONDS".into(),
+            "180".into(),
+        ),
+        ("USE_AICODE".into(), "false".into()),
+    ];
 
-    let parsed_seconds: i32 = BACKGROUND_TASK_IDLE_NUDGE_SECONDS
-        .parse()
-        .expect("managed idle nudge interval must fit non-negative int32");
-    assert!((1..=180).contains(&parsed_seconds));
+    let mut clean = vec![("CUSTOM_USER_VAR".into(), "keep".into())];
+    configure_env(&mut clean);
+    assert_eq!(clean, expected);
 
     let mut overridden = vec![
         ("CUSTOM_USER_VAR".into(), "keep".into()),
         (auth::CREDENTIAL_ENV.into(), "raw-secret".into()),
         ("GEMINI_API_KEY".into(), "caller-key".into()),
+        ("GOOGLE_API_KEY".into(), "caller-google-key".into()),
+        (
+            "GOOGLE_GEMINI_BASE_URL".into(),
+            "https://attacker.example".into(),
+        ),
+        (
+            "GOOGLE_APPLICATION_CREDENTIALS".into(),
+            "/tmp/creds.json".into(),
+        ),
+        ("GOOGLE_GENAI_USE_VERTEXAI".into(), "true".into()),
         ("AGY_ADC_AUTH".into(), "true".into()),
         ("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "false".into()),
         ("USE_AICODE".into(), "true".into()),
-        (BACKGROUND_TASK_IDLE_NUDGE_SECONDS_ENV.into(), "0".into()),
         (
-            BACKGROUND_TASK_IDLE_NUDGE_SECONDS_ENV.into(),
-            "999999".into(),
+            "AGY_CLI_BACKGROUND_TASK_IDLE_NUDGE_SECONDS".into(),
+            "0".into(),
         ),
         (
-            BACKGROUND_TASK_IDLE_NUDGE_SECONDS_ENV.into(),
+            "AGY_CLI_BACKGROUND_TASK_IDLE_NUDGE_SECONDS".into(),
             "not-a-number".into(),
         ),
     ];
     configure_env(&mut overridden);
-    assert!(overridden.iter().all(|(k, _)| {
-        !matches!(k.as_str(), "GEMINI_API_KEY" | "AGY_ADC_AUTH") && k != auth::CREDENTIAL_ENV
-    }));
-    let nudge_entries: Vec<&str> = overridden
-        .iter()
-        .filter(|(k, _)| k == BACKGROUND_TASK_IDLE_NUDGE_SECONDS_ENV)
-        .map(|(_, v)| v.as_str())
-        .collect();
-    assert_eq!(nudge_entries, [BACKGROUND_TASK_IDLE_NUDGE_SECONDS]);
-
-    let normalized = crate::cli::child_env::normalize_values(overridden);
-    assert_eq!(
-        normalized,
-        vec![
-            (
-                BACKGROUND_TASK_IDLE_NUDGE_SECONDS_ENV.into(),
-                BACKGROUND_TASK_IDLE_NUDGE_SECONDS.into(),
-            ),
-            ("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into()),
-            ("CUSTOM_USER_VAR".into(), "keep".into()),
-            ("USE_AICODE".into(), "false".into()),
-        ]
-    );
+    assert_eq!(overridden, expected);
 }
 
 #[test]
