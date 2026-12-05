@@ -14,9 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import kotlin.math.abs
 
 /** Owns one transient row return for the current directory visit. */
@@ -136,6 +140,7 @@ internal fun Modifier.restoreDirectoryFocus(
     requestMissingRowAlternative: (DirectoryReturnFocus.Request) -> Boolean = { false },
     revealRow: DirectoryReturnFocus.RowPosition? = null,
     refreshInProgress: Boolean = false,
+    minTopOffset: Int = 0,
 ): Modifier {
     if (!ready) return observeReturnFocus(returnFocus)
     val request = returnFocus.pending ?: return this
@@ -152,19 +157,20 @@ internal fun Modifier.restoreDirectoryFocus(
     }
     val rowOffset = request.rowOffset
     if (revealRow != null) {
-        var scrolled by remember(request, revealRow) { mutableStateOf(false) }
+        var scrolled by remember(request, revealRow, minTopOffset) { mutableStateOf(false) }
         if (!scrolled) {
-            LaunchedEffect(request, position, revealRow) {
+            LaunchedEffect(request, position, revealRow, minTopOffset) {
                 if (rowOffset != null && focusKey == request.rowKey) {
                     position.scrollToItem(revealRow.index, scrollOffset = -rowOffset)
                 }
-                // A shorter window or a different search can leave the return target offscreen.
-                if (
-                    position.layoutInfo.visibleItemsInfo.none {
+                // A shorter window, sticky header, or refresh can leave the return target
+                // offscreen or hidden behind pinned chrome.
+                val visible =
+                    position.layoutInfo.visibleItemsInfo.firstOrNull {
                         it.key == revealRow.key && it.index == revealRow.index
                     }
-                ) {
-                    position.scrollToItem(revealRow.index)
+                if (visible == null || (minTopOffset > 0 && visible.offset < minTopOffset)) {
+                    position.scrollToItem(revealRow.index, scrollOffset = -minTopOffset)
                 }
                 scrolled = true
             }
@@ -182,9 +188,25 @@ internal fun Modifier.restoreDirectoryFocus(
                     row.requestFocus()
             },
             requestFallback = {
-                (!rowEnabled && requestMissingRowAlternative(request)) || fallback.requestFocus()
+                (!rowEnabled && requestMissingRowAlternative(request)) ||
+                    (input.inputMode == InputMode.Keyboard && fallback.requestFocus()) ||
+                    input.inputMode != InputMode.Keyboard
             },
             refreshRow = revealRow.takeIf { refreshInProgress },
         )
     }
+}
+
+// Return targets are already revealed. Keep their position until the focus request is consumed.
+internal data object PreserveReturnRowPosition : ModifierNodeElement<ReturnRowPositionNode>() {
+    override fun create() = ReturnRowPositionNode()
+
+    override fun update(node: ReturnRowPositionNode) = Unit
+}
+
+internal class ReturnRowPositionNode : Modifier.Node(), BringIntoViewModifierNode {
+    override suspend fun bringIntoView(
+        childCoordinates: LayoutCoordinates,
+        boundsProvider: () -> Rect?,
+    ) = Unit
 }

@@ -10,6 +10,7 @@ import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationFindTarget
+import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.SearchMessageAnchor
@@ -813,19 +814,213 @@ internal fun rememberConversationLinkPosition(): MutableState<ConversationLinkPo
         mutableStateOf(null)
     }
 
+internal data class DirectoryOpeningRow(val index: Int, val offset: Int?)
+
+@Composable
+internal fun rememberDirectoryOpeningRow(vararg inputs: Any?): MutableState<DirectoryOpeningRow?> =
+    rememberSaveable(
+        *inputs,
+        stateSaver =
+            listSaver<DirectoryOpeningRow?, Any?>(
+                save = { row ->
+                    if (row == null) emptyList() else listOf(row.index, row.offset)
+                },
+                restore = { values ->
+                    (values.getOrNull(0) as? Int)?.let { index ->
+                        DirectoryOpeningRow(index, values.getOrNull(1) as? Int)
+                    }
+                },
+            ),
+    ) {
+        mutableStateOf(null)
+    }
+
+@Composable
+internal fun rememberDirectoryReturnFocus(vararg inputs: Any?): DirectoryReturnFocus {
+    val inputMode = LocalInputModeManager.current
+    return rememberSaveable(
+        *inputs,
+        saver =
+            listSaver<DirectoryReturnFocus, Any?>(
+                save = { focus ->
+                    val request = focus.pending
+                    if (request == null) emptyList()
+                    else
+                        listOf(
+                            request.rowKey,
+                            request.inputMode == InputMode.Keyboard,
+                            request.previousIndex,
+                            request.rowOffset,
+                        )
+                },
+                restore = { fields ->
+                    DirectoryReturnFocus().also { focus ->
+                        val rowKey = (fields.getOrNull(0) as? String)?.ifEmpty { null }
+                        if (rowKey != null) {
+                            val mode =
+                                when (fields.getOrNull(1) as? Boolean) {
+                                    true -> InputMode.Keyboard
+                                    false -> InputMode.Touch
+                                    null -> inputMode.inputMode
+                                }
+                            focus.returningFrom(
+                                rowKey,
+                                mode,
+                                keyboardOnly = false,
+                                previousIndex = fields.getOrNull(2) as? Int,
+                                rowOffset = fields.getOrNull(3) as? Int,
+                            )
+                        }
+                    }
+                },
+            ),
+    ) {
+        DirectoryReturnFocus()
+    }
+}
+
+internal class ConversationFindHost(savedVisit: ConversationFindVisit? = null) {
+    var visit by mutableStateOf(savedVisit)
+}
+
+@Composable
+internal fun rememberConversationFindHost(): ConversationFindHost {
+    val inputMode = LocalInputModeManager.current
+    return rememberSaveable(
+        saver =
+            listSaver<ConversationFindHost, Any?>(
+                save = { host ->
+                    val visit = host.visit ?: return@listSaver emptyList()
+                    val query = visit.savedQuery()
+                    if (
+                        visit.threadId.isEmpty() ||
+                            visit.threadId.length > MAX_SAVED_CONVERSATION_EVENT_ID_CHARS ||
+                            query.text.length > MAX_SAVED_SEARCH_QUERY_CHARS
+                    ) {
+                        return@listSaver emptyList()
+                    }
+                    val target =
+                        visit.target?.takeIf {
+                            it.id.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS &&
+                                (it.markdownBlockPath?.length ?: 0) <= 128 &&
+                                (it.markdownImage?.length ?: 0) <= 512
+                        }
+                    val pendingReturn = visit.returnFocus.pending
+                    listOf(
+                        visit.threadId,
+                        query.text,
+                        query.selection.start,
+                        query.selection.end,
+                        visit.position.firstVisibleItemIndex,
+                        visit.position.firstVisibleItemScrollOffset,
+                        visit.focusedResult.orEmpty(),
+                        visit.openingRow?.index,
+                        visit.openingRow?.offset,
+                        pendingReturn?.rowKey.orEmpty(),
+                        pendingReturn?.inputMode == InputMode.Keyboard,
+                        pendingReturn?.previousIndex,
+                        pendingReturn?.rowOffset,
+                        visit.restoreActionsFocus,
+                        visit.focusOnEntry,
+                        target != null,
+                        target?.id.orEmpty(),
+                        target?.markdownBlockPath.orEmpty(),
+                        target?.isRun == true,
+                        target?.bodyIndex,
+                        target?.markdownImage.orEmpty(),
+                        target?.positioned == true,
+                    )
+                },
+                restore = { fields ->
+                    val threadId = (fields.getOrNull(0) as? String)?.ifEmpty { null }
+                    if (threadId == null) ConversationFindHost()
+                    else {
+                        val text = fields.getOrNull(1) as? String ?: ""
+                        val start =
+                            (fields.getOrNull(2) as? Int ?: text.length).coerceIn(0, text.length)
+                        val end =
+                            (fields.getOrNull(3) as? Int ?: text.length).coerceIn(0, text.length)
+                        val firstIndex = (fields.getOrNull(4) as? Int ?: 0).coerceAtLeast(0)
+                        val firstOffset = (fields.getOrNull(5) as? Int ?: 0).coerceAtLeast(0)
+                        val focusedResult = (fields.getOrNull(6) as? String)?.ifEmpty { null }
+                        val openingRow =
+                            (fields.getOrNull(7) as? Int)?.let { index ->
+                                DirectoryOpeningRow(index, fields.getOrNull(8) as? Int)
+                            }
+                        val returnKey = (fields.getOrNull(9) as? String)?.ifEmpty { null }
+                        val returnMode =
+                            when (fields.getOrNull(10) as? Boolean) {
+                                true -> InputMode.Keyboard
+                                false -> InputMode.Touch
+                                null -> inputMode.inputMode
+                            }
+                        val returnPreviousIndex = fields.getOrNull(11) as? Int
+                        val returnRowOffset = fields.getOrNull(12) as? Int
+                        val restoreActionsFocus = fields.getOrNull(13) as? Boolean ?: false
+                        val focusOnEntry = fields.getOrNull(14) as? Boolean ?: false
+                        val hasTarget = fields.getOrNull(15) as? Boolean ?: false
+                        val targetId = (fields.getOrNull(16) as? String)?.ifEmpty { null }
+                        val target =
+                            if (hasTarget && targetId != null) {
+                                ConversationFindTarget(
+                                    id = targetId,
+                                    markdownBlockPath =
+                                        (fields.getOrNull(17) as? String)?.ifEmpty { null },
+                                    isRun = fields.getOrNull(18) as? Boolean ?: false,
+                                    bodyIndex = fields.getOrNull(19) as? Int,
+                                    markdownImage =
+                                        (fields.getOrNull(20) as? String)?.ifEmpty { null },
+                                    initiallyPositioned = fields.getOrNull(21) as? Boolean ?: false,
+                                )
+                            } else null
+                        ConversationFindHost(
+                            ConversationFindVisit(
+                                    transcript = null,
+                                    rows = emptyList(),
+                                    artifactCards = false,
+                                    restoreActionsFocus = restoreActionsFocus,
+                                    threadId = threadId,
+                                    initialQuery = text,
+                                    initialSelection = TextRange(start, end),
+                                    initialFirstVisibleItemIndex = firstIndex,
+                                    initialFirstVisibleItemScrollOffset = firstOffset,
+                                    initialFocusedResult = focusedResult,
+                                    initialOpeningRow = openingRow,
+                                    initialTarget = target,
+                                    initialFocusOnEntry = focusOnEntry,
+                                    awaitingSnapshot = true,
+                                )
+                                .also { visit ->
+                                    if (returnKey != null) {
+                                        visit.returnFocus.returningFrom(
+                                            returnKey,
+                                            returnMode,
+                                            keyboardOnly = false,
+                                            previousIndex = returnPreviousIndex,
+                                            rowOffset = returnRowOffset,
+                                        )
+                                    }
+                                },
+                        )
+                    }
+                },
+            ),
+    ) {
+        ConversationFindHost()
+    }
+}
+
 internal data class ArtifactCatalogOpening(
     val query: ArtifactQuery,
     val isImage: Boolean,
 )
-
-internal data class ArtifactOpeningRow(val index: Int, val offset: Int?)
 
 internal class ArtifactPageState(
     filter: ArtifactFilter = ArtifactFilter.All,
     selectedId: String? = null,
     restoreSourceArtifactId: String? = null,
     pickerArtifactId: String? = null,
-    openingRow: ArtifactOpeningRow? = null,
+    openingRow: DirectoryOpeningRow? = null,
     catalogOpening: ArtifactCatalogOpening? = null,
 ) {
     var filter by mutableStateOf(filter)
@@ -878,7 +1073,7 @@ internal fun rememberArtifactPageState(
                         (pickerArtifactId as String).ifEmpty { null },
                         openingRow =
                             (saved.getOrNull(5) as Int?)?.let { index ->
-                                ArtifactOpeningRow(index, saved.getOrNull(9) as Int?)
+                                DirectoryOpeningRow(index, saved.getOrNull(9) as Int?)
                             },
                         catalogOpening =
                             openingFilter?.let {

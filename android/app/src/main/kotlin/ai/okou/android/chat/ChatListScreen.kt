@@ -65,6 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -498,6 +499,10 @@ internal fun ChatListScreen(
                         sections.findScrollAnchor(undoFocus.rowKey, 0, projectNoticeIds)
                     else null
                 if (anchor == null || size == null) {
+                    LaunchedEffect(undoFocus) {
+                        withFrameNanos {}
+                        finishUndoFocus(undoFocus)
+                    }
                     Modifier.onGloballyPositioned { finishUndoFocus(undoFocus) }
                 } else {
                     LaunchedEffect(undoFocus, anchor) {

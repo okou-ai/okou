@@ -2,13 +2,33 @@ package ai.okou.android
 
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarVisuals
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -103,6 +123,141 @@ class WorkspaceFeedbackTimingTest {
             failure.assertDoesNotExist()
         } finally {
             accessibility.setNonInteractiveUiTimeout(0)
+        }
+    }
+
+    @Test
+    fun focusedDismissibleSnackbarRestoresPaneFocusOnTimeout() = withKeyboard {
+        val snackbar = SnackbarHostState()
+        val restores = AtomicInteger()
+        compose.setContent {
+            val paneFocus = remember { FocusRequester() }
+            OkouTheme {
+                Column {
+                    Button(
+                        onClick = {},
+                        modifier = Modifier.focusRequester(paneFocus).testTag("pane_target"),
+                    ) {
+                        Text("Pane")
+                    }
+                    WorkspaceFeedbackHost(
+                        snackbar,
+                        Modifier,
+                        showDismissAction = true,
+                        restorePaneFocus = {
+                            restores.incrementAndGet()
+                            paneFocus.requestFocus()
+                        },
+                    )
+                }
+            }
+            LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Chat archived") }
+        }
+
+        val dismiss = compose.onNodeWithContentDescription("Dismiss")
+        dismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+
+        compose.mainClock.advanceTimeBy(5_500)
+        dismiss.assertDoesNotExist()
+        compose.onNodeWithTag("pane_target").assertIsFocused()
+        assertEquals(1, restores.get())
+    }
+
+    @Test
+    fun focusedDismissibleSnackbarRestoresPaneFocusOnDismissActivation() = withKeyboard {
+        val snackbar = SnackbarHostState()
+        val restores = AtomicInteger()
+        compose.setContent {
+            val paneFocus = remember { FocusRequester() }
+            OkouTheme {
+                Column {
+                    Button(
+                        onClick = {},
+                        modifier = Modifier.focusRequester(paneFocus).testTag("pane_target"),
+                    ) {
+                        Text("Pane")
+                    }
+                    WorkspaceFeedbackHost(
+                        snackbar,
+                        Modifier,
+                        restorePaneFocus = {
+                            restores.incrementAndGet()
+                            paneFocus.requestFocus()
+                        },
+                    )
+                }
+            }
+            LaunchedEffect(snackbar) {
+                snackbar.showSnackbar(
+                    object : SnackbarVisuals {
+                        override val actionLabel = "Undo"
+                        override val duration = SnackbarDuration.Indefinite
+                        override val message = "Chat archived"
+                        override val withDismissAction = true
+                    },
+                )
+            }
+        }
+
+        val dismiss = compose.onNodeWithContentDescription("Dismiss")
+        dismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        dismiss.performKeyInput { pressKey(Key.Enter) }
+
+        dismiss.assertDoesNotExist()
+        compose.onNodeWithTag("pane_target").assertIsFocused()
+        assertEquals(1, restores.get())
+    }
+
+    @Test
+    fun movingFocusOutOfSnackbarBeforeTimeoutPreservesManualFocus() = withKeyboard {
+        val snackbar = SnackbarHostState()
+        val restores = AtomicInteger()
+        compose.setContent {
+            val paneFocus = remember { FocusRequester() }
+            OkouTheme {
+                Column {
+                    Button(
+                        onClick = {},
+                        modifier = Modifier.focusRequester(paneFocus).testTag("pane_target"),
+                    ) {
+                        Text("Pane")
+                    }
+                    Button(onClick = {}, modifier = Modifier.testTag("other_target")) {
+                        Text("Other")
+                    }
+                    WorkspaceFeedbackHost(
+                        snackbar,
+                        Modifier,
+                        showDismissAction = true,
+                        restorePaneFocus = {
+                            restores.incrementAndGet()
+                            paneFocus.requestFocus()
+                        },
+                    )
+                }
+            }
+            LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Chat archived") }
+        }
+
+        val dismiss = compose.onNodeWithContentDescription("Dismiss")
+        dismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val other = compose.onNodeWithTag("other_target")
+        other.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+
+        compose.mainClock.advanceTimeBy(5_500)
+        dismiss.assertDoesNotExist()
+        other.assertIsFocused()
+        assertEquals(0, restores.get())
+    }
+
+    private fun withKeyboard(test: () -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            test()
+        } finally {
+            instrumentation.resetInTouchMode()
         }
     }
 }
