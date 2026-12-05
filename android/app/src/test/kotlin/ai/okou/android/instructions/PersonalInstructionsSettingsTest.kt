@@ -2,6 +2,7 @@ package ai.okou.android.instructions
 
 import ai.okou.android.InstructionsApiFixture
 import ai.okou.android.MainActivity
+import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
@@ -450,10 +451,20 @@ class PersonalInstructionsSettingsTest {
             }
         }
         awaitRead(InstructionsRead.Failed)
-        compose
-            .onNodeWithTag("instructions_read_failure")
-            .assertIsDisplayed()
-            .assertTextEquals(app.getString(R.string.instructions_load_failed))
+        val failureNode =
+            compose
+                .onNodeWithTag("instructions_read_failure")
+                .assertIsDisplayed()
+                .assertTextEquals(app.getString(R.string.instructions_load_failed))
+        val failureLayouts = mutableListOf<TextLayoutResult>()
+        failureNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(failureLayouts))
+        }
+        val failureStyle = failureLayouts.single().layoutInput.style
+        assertEquals(OkouTypography.titleMedium.fontSize, failureStyle.fontSize)
+        assertEquals(OkouTypography.titleMedium.lineHeight, failureStyle.lineHeight)
+        assertEquals(OkouTypography.titleMedium.letterSpacing, failureStyle.letterSpacing)
+        assertEquals(FontWeight.Medium, failureStyle.fontWeight)
         placeholder.assertDoesNotExist()
         save.assertIsNotEnabled()
         assertEquals(initialSave, save.getUnclippedBoundsInRoot())
