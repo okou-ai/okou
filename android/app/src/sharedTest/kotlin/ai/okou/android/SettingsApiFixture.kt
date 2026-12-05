@@ -18,7 +18,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     @Volatile var activeAccount = primaryAccount
     @Volatile var activeGoogleAiAccount = primaryGoogleAiAccount
     @Volatile var googleAiLinked = false
-    @Volatile var googleAiPilotEnabled = false
+    @Volatile var onlyGoogleAi = false
     @Volatile var activationStatus = 200
     @Volatile var activateBeforeError = false
     @Volatile var billingStatus = 200
@@ -32,6 +32,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     val emailWrites = CopyOnWriteArrayList<Boolean>()
     val activations = CopyOnWriteArrayList<String>()
     val accountReads = AtomicInteger()
+    val featureSwitchReads = AtomicInteger()
     val billingReads = AtomicInteger()
     val usagePackReads = AtomicInteger()
     private val now = Clock.System.now()
@@ -76,9 +77,8 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                     jsonResponse("""{"subscriptions":${accounts()}}""")
                 }
                 path == "/api/feature-switches/enabled" -> {
-                    val enabled =
-                        if (googleAiPilotEnabled) listOf("_geminiAntigravity") else emptyList()
-                    jsonResponse(Json.encodeToString(mapOf("enabled" to enabled)))
+                    featureSwitchReads.incrementAndGet()
+                    jsonResponse(Json.encodeToString(mapOf("enabled" to emptyList<String>())))
                 }
                 path.endsWith("/activate") && request.method == "POST" -> {
                     val id = request.requestUrl!!.pathSegments[3]
@@ -127,9 +127,11 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     }
 
     private fun accounts() =
-        (listOf(primaryAccount, alternateAccount).sortedBy { it != activeAccount } +
-                claudeAccount +
-                googleAiAccounts.takeIf { googleAiLinked }.orEmpty())
+        (if (onlyGoogleAi) googleAiAccounts
+            else
+                listOf(primaryAccount, alternateAccount).sortedBy { it != activeAccount } +
+                    claudeAccount +
+                    googleAiAccounts.takeIf { googleAiLinked }.orEmpty())
             .joinToString(",", "[", "]") {
                 account(it).toString()
             }

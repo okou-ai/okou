@@ -590,4 +590,69 @@ class DefaultModelSettingTest {
             instrumentation.resetInTouchMode()
         }
     }
+
+    @Test
+    fun reconnectRequiredModelStaysSelectableWithReconnectSupportingText() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture =
+                    DefaultModelApiFixture(
+                            api,
+                            gptModel = "gemini-4-neon",
+                            gptLabel = "Gemini 4 Neon",
+                        )
+                        .apply { reconnectRequired = true }
+                val file = temporary.newFolder().resolve("default-model.preferences_pb")
+                val store = DefaultModelStore(PreferenceDataStoreFactory.create { file }, scope)
+                val model =
+                    DefaultModelSettings(scope, api.service, api.identity, store, { true }) {
+                        throw it
+                    }
+                compose.runOnIdle {
+                    model.foreground(true)
+                    model.showSettings(SettingsDestination.Overview)
+                }
+                val snackbar = SnackbarHostState()
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        DefaultModelSetting(model, snackbar, onFeedbackInOverlay = {})
+                    }
+                }
+                compose.waitUntil("Model catalog loaded", 10_000) {
+                    compose.runOnIdle {
+                        model.state.value.options != null && model.state.value.record != null
+                    }
+                }
+                compose.onNodeWithText("Default model").performClick()
+
+                val gemini = compose.onNode(hasText("Gemini 4 Neon") and isSelectable())
+                gemini.assertIsEnabled()
+                compose
+                    .onNode(hasText("Gemini 4 Neon") and hasText("Reconnect required"))
+                    .assertIsDisplayed()
+                gemini.performClick().assertIsSelected()
+                compose.waitUntil("Reconnect-required model preference confirmed", 10_000) {
+                    compose.runOnIdle {
+                        fixture.writes.size == 1 && model.state.value.pending == null
+                    }
+                }
+                compose.onNodeWithContentDescription("Reasoning effort").assertIsDisplayed()
+
+                compose.runOnIdle {
+                    model.foreground(false)
+                    fixture.planRestricted = true
+                    model.foreground(true)
+                }
+                compose.waitUntil("Plan-restricted state reached picker", 10_000) {
+                    compose.runOnIdle { model.state.value.selected?.canSelect == false }
+                }
+                compose
+                    .onNode(hasText("Gemini 4 Neon") and hasText("Requires a different plan"))
+                    .assertIsDisplayed()
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
 }

@@ -38,7 +38,7 @@ class SettingsDetailLayoutTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun googleAiSectionRequiresBothPilotAccessAndALinkedAccount() {
+    fun googleAiSectionAppearsWheneverLinkedWithoutPilotGate() {
         val chatGpt =
             RecoverySubscriptionsSubscriptionsItem(
                 id = "chatgpt",
@@ -70,16 +70,22 @@ class SettingsDetailLayoutTest {
         compose.onNodeWithText("Google AI").assertDoesNotExist()
 
         compose.runOnIdle {
+            state.value = WorkspaceSettingsState(accounts = SettingsRead(listOf(googleAi)))
+        }
+        compose.onNodeWithText("No model accounts connected").assertDoesNotExist()
+        val claudeOnlyGoogle = compose.onNodeWithText("Claude").getUnclippedBoundsInRoot()
+        val googleOnly = compose.onNodeWithText("Google AI").getUnclippedBoundsInRoot()
+        assertTrue(googleOnly.top >= claudeOnlyGoogle.bottom)
+        compose.onNodeWithText("google@example.test").assertExists()
+        compose.onNodeWithText("Reconnect on Web").assertExists()
+
+        compose.runOnIdle {
             state.value = WorkspaceSettingsState(accounts = SettingsRead(listOf(chatGpt, googleAi)))
         }
-        compose.onNodeWithText("Google AI").assertDoesNotExist()
-
-        compose.runOnIdle { state.value = state.value.copy(googleAiPilotEnabled = true) }
         val claude = compose.onNodeWithText("Claude").getUnclippedBoundsInRoot()
         val google = compose.onNodeWithText("Google AI").getUnclippedBoundsInRoot()
         assertTrue(google.top >= claude.bottom)
         compose.onNodeWithText("google@example.test").assertExists()
-        compose.onNodeWithText("Reconnect on Web").assertExists()
 
         compose.runOnIdle {
             state.value = state.value.copy(accounts = SettingsRead(listOf(chatGpt)))

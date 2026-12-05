@@ -18,4 +18,5 @@
     <string name="recovery_account">Modellkonto</string>
     <string name="recovery_reset_time">Nutzung wird zurückgesetzt</string>
     <string name="recovery_reset_title">Nutzung zurücksetzen</string>
+    <string name="recovery_open_model_accounts">Modellkonten öffnen</string>
 </resources>

@@ -486,10 +486,12 @@ With a newer message, use `Usage reset. Sent messages will continue as usual.`
 on the open card. Confirmed loss of eligibility preserves remaining actions.
 
 For a confirmed usage-limit failure on a Google AI model, use the active
-linked Google AI account and known exhausted-window renewal times when the
-workspace's effective `_geminiAntigravity` switch is enabled. Use the
-existing Continue action in either state. Keep paid usage reset limited to
-eligible Codex accounts.
+linked Google AI account and known exhausted-window renewal times, and handle
+legacy output errors as subscription failures identically to ChatGPT and Claude.
+Use the existing Continue action and keep paid usage reset limited to eligible
+Codex accounts. For credential, reconnection, or provider-quota failures on the
+latest turn, show `Open Model accounts` to open Model accounts directly and
+return straight to the conversation card and preserved draft on Back.
 
 ## Reply actions
 
@@ -746,8 +748,11 @@ are reached through Find.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
   Verify a later server failure merges with the original turn card.
 - Verify a Google AI usage-limit failure shows the active account's known
-  exhausted-window renewal times with the pilot enabled. Confirm Continue
-  remains available with the pilot on or off and no paid reset is offered.
+  exhausted-window renewal times without pilot gating, and that Continue
+  remains available with no paid reset offered. Verify `Open Model accounts`
+  appears only on the latest credential, reconnect, or provider-quota failure
+  card, opens Model accounts while preserving the draft, and returns directly
+  to the conversation on Back.
 - Exercise streamed inline images and code, restricted media, large
   font, wide code, invalid diagram and full code during streaming.
   Verify selection, exact copy, contrast, clipped gestures, and

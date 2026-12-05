@@ -1,8 +1,10 @@
 package ai.okou.android.settings
 
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.R
+import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
@@ -14,9 +16,11 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
@@ -113,5 +117,32 @@ class SettingsFeedbackRootTest {
         compose.onNodeWithText("Model accounts").performScrollTo().performClick()
         compose.onNode(account).assertIsDisplayed()
         refresh.assertDoesNotExist()
+    }
+
+    @Test
+    fun openModelAccountsFromReconnectFailureCardReturnsDirectlyWithDraftIntact() {
+        val app = compose.activity.application as SettingsFeedbackApplication
+        app.settings.onlyGoogleAi = true
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                RecoveryApiFixture.input(),
+                RecoveryApiFixture.failure("reconnect_required"),
+            ),
+        )
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Open Model accounts"), 10_000)
+        compose.onNodeWithTag("message_input").performTextInput("Draft to preserve")
+
+        compose.onNodeWithText("Open Model accounts").performClick()
+        compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)
+        compose.onNodeWithText("No model accounts connected").assertDoesNotExist()
+        compose.onNodeWithText("Google AI").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Open Model accounts").assertIsDisplayed()
+        compose.onNodeWithText("Draft to preserve").assertIsDisplayed()
+        compose.onNodeWithText("Default model").assertDoesNotExist()
     }
 }

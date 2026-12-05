@@ -196,12 +196,7 @@ class AssistantRecoveryModel(
             when (route) {
                 UserModelsModelsItemProvider.CODEX -> RecoveryFramework.Codex
                 UserModelsModelsItemProvider.CLAUDE -> RecoveryFramework.Claude
-                UserModelsModelsItemProvider.ANTIGRAVITY ->
-                    if (failure is AssistantFailure.Run && initial.kind == FailureKind.Usage) {
-                        val enabled = service.readGoogleAiPilot()
-                        requireCurrent(selected)
-                        RecoveryFramework.Antigravity.takeIf { enabled }
-                    } else null
+                UserModelsModelsItemProvider.ANTIGRAVITY -> RecoveryFramework.Antigravity
                 else -> null
             }
         val classification = classifyFailure(failure, personal)
@@ -229,7 +224,7 @@ class AssistantRecoveryModel(
                                     it.framework ==
                                         RecoverySubscriptionsSubscriptionsItemFramework.CLAUDE_CODE
                             RecoveryFramework.Antigravity ->
-                                it.isActive == true &&
+                                it.isActive != false &&
                                     it.type ==
                                         RecoverySubscriptionsSubscriptionsItemType.ANTIGRAVITY
                         }

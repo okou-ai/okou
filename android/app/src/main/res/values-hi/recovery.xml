@@ -18,4 +18,5 @@
     <string name="recovery_account">मॉडल खाता</string>
     <string name="recovery_reset_time">उपयोग रीसेट का समय</string>
     <string name="recovery_reset_title">उपयोग रीसेट करें</string>
+    <string name="recovery_open_model_accounts">मॉडल खाते खोलें</string>
 </resources>

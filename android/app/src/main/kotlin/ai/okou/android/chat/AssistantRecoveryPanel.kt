@@ -43,9 +43,17 @@ fun AssistantRecoveryPanel(
     target: ComposerTarget,
     failureId: String,
     reason: String?,
+    onOpenModelAccounts: (() -> Unit)? = null,
 ) {
     val classification = classifyRunFailure(reason)
-    if (!classification.canContinue && classification.kind != FailureKind.Billing) {
+    val openModelAccounts = onOpenModelAccounts.takeIf {
+        classification.kind == FailureKind.Settings
+    }
+    if (
+        !classification.canContinue &&
+            classification.kind != FailureKind.Billing &&
+            openModelAccounts == null
+    ) {
         AssistantFailureCard(reason)
         return
     }
@@ -53,6 +61,20 @@ fun AssistantRecoveryPanel(
     val input by composer.uiState.collectAsStateWithLifecycle()
     if (read.selection?.threadId != target.threadId || read.selection?.failureId != failureId) {
         AssistantFailureCard(reason)
+        return
+    }
+    if (openModelAccounts != null) {
+        AssistantFailureCard(reason) {
+            FlowRow(
+                Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(onClick = openModelAccounts) {
+                    Text(stringResource(R.string.recovery_open_model_accounts))
+                }
+            }
+        }
         return
     }
     val entry = input.entry(target)

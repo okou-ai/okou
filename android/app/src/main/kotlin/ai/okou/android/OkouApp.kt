@@ -710,7 +710,13 @@ internal fun OkouApp(
         restoreSearchFocus = searchEntryFocused
         searchState.reset()
         focusSearch = true
-        navigation = navigation.copy(target = target, settings = null, search = SearchRoute.Open)
+        navigation =
+            navigation.copy(
+                target = target,
+                settings = null,
+                settingsReturnDirectly = false,
+                search = SearchRoute.Open,
+            )
     }
 
     fun openWorkflows(
@@ -875,6 +881,7 @@ internal fun OkouApp(
             navigation.copy(
                 target = destination,
                 settings = null,
+                settingsReturnDirectly = false,
                 search = search,
                 artifacts = navigation.artifacts.takeUnless { fromLink },
                 searchMessageAnchor = searchMessageAnchor,
@@ -917,7 +924,12 @@ internal fun OkouApp(
         val search =
             if (navigation.search == SearchRoute.OpenBeforeLink) source.navigation.search
             else navigation.search
-        navigation = source.navigation.copy(settings = navigation.settings, search = search)
+        navigation =
+            source.navigation.copy(
+                settings = navigation.settings,
+                settingsReturnDirectly = navigation.settingsReturnDirectly,
+                search = search,
+            )
         list.threads
             .firstOrNull { it.id == source.threadId && it.hidden != true }
             ?.let { chats?.history?.open(it) }
@@ -1131,6 +1143,7 @@ internal fun OkouApp(
                             navigation.copy(
                                 target = WorkspaceTarget.NewChat(null),
                                 settings = null,
+                                settingsReturnDirectly = false,
                                 search = nextSearch,
                                 searchMessageAnchor = null,
                             )
@@ -1317,8 +1330,15 @@ internal fun OkouApp(
             SettingsDestination.ProactiveServices,
             SettingsDestination.BuiltInTools,
             SettingsDestination.Account ->
-                navigation = navigation.copy(settings = SettingsDestination.Overview)
-            SettingsDestination.Overview -> navigation = navigation.copy(settings = null)
+                navigation =
+                    navigation.copy(
+                        settings =
+                            if (navigation.settingsReturnDirectly) null
+                            else SettingsDestination.Overview,
+                        settingsReturnDirectly = false,
+                    )
+            SettingsDestination.Overview ->
+                navigation = navigation.copy(settings = null, settingsReturnDirectly = false)
             null ->
                 when {
                     linkReturns.isNotEmpty() -> returnFromLink()
@@ -1986,7 +2006,11 @@ internal fun OkouApp(
                         restoreSettingsFocus = restore
                         focus.clearFocus()
                         keyboard?.hide()
-                        navigation = navigation.copy(settings = SettingsDestination.Overview)
+                        navigation =
+                            navigation.copy(
+                                settings = SettingsDestination.Overview,
+                                settingsReturnDirectly = false,
+                            )
                     },
                     openProjectCreation = namePresentation?.let { it::openProjectCreation },
                 )
@@ -2178,7 +2202,13 @@ internal fun OkouApp(
                     settingsContent(
                         settings,
                         viewport,
-                        { destination -> navigation = navigation.copy(settings = destination) },
+                        { destination ->
+                            navigation =
+                                navigation.copy(
+                                    settings = destination,
+                                    settingsReturnDirectly = false,
+                                )
+                        },
                         ::back,
                     )
                 }
@@ -2743,6 +2773,17 @@ internal fun OkouApp(
                                                         confirmedTarget,
                                                         failureId = failure.id,
                                                         reason = failure.failureReason,
+                                                        onOpenModelAccounts = {
+                                                            focus.clearFocus()
+                                                            keyboard?.hide()
+                                                            navigation =
+                                                                navigation.copy(
+                                                                    settings =
+                                                                        SettingsDestination
+                                                                            .ModelAccounts,
+                                                                    settingsReturnDirectly = true,
+                                                                )
+                                                        },
                                                     )
                                                 else AssistantFailureCard(failure.failureReason)
                                             }
