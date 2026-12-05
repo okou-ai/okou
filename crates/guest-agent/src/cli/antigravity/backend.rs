@@ -35,7 +35,11 @@ use super::events::EventProjector;
 use super::{Launch, configure_env};
 
 const ACP_EVENT_LABEL: &str = "antigravity acp session";
-const CANCEL_GRACE: Duration = Duration::from_secs(5);
+/// Exceeds `agy`'s internal 5-second `holdTurnWithMuHeld` / `FinishTurnAfter`
+/// cancel release timers so timeout and user-cancellation paths can drain the
+/// in-flight `session/prompt` response and run `session/close` + EOF SQLite
+/// checkpointing, while staying within the Runner's 90-second supervision grace.
+const CANCEL_GRACE: Duration = Duration::from_secs(8);
 
 enum AcpRunEvent {
     Incoming(Result<AcpIncoming, AntigravityAcpError>),
