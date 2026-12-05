@@ -1807,7 +1807,7 @@ internal fun OkouApp(
         val targetForDraft = newTarget ?: return@LaunchedEffect
         composer?.recoverDeletedProjectNewChat(targetForDraft, deletedId)
         if (newChat?.projectId != null && navigation.target == newChat) {
-            conversations.open(ComposerTarget().key)
+            conversations.handOffNewChat(targetForDraft.key)
             navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
         }
     }
