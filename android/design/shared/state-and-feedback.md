@@ -29,7 +29,8 @@ permission-scoped business snapshots. Keep cached images and thumbnails
 across restarts and authorization changes; the image library owns memory
 and disk LRU eviction. Canonical resource resolution still selects the
 current file revision and terminal unavailable presentation. Media requests
-carry no account cookies, authorization or client identity headers.
+carry no account cookies, authorization or client identity headers. See
+[shared image cache](../features/artifacts-and-sharing.md#shared-image-cache).
 
 Show predictable local changes immediately. Keep unconfirmed reversible
 projections and [pending sends](../features/composer.md#send-and-queue)

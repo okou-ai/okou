@@ -88,31 +88,28 @@ Prioritize the current item. Prepare the immediately adjacent items'
 first-screen preview and metadata. Use ready art or thumbnail in the
 moving page and the type's stable loading frame otherwise. Adjacent
 audio/video stays paused. Upgrade original image after settling and
-reuse ongoing reads. When returning to an image, immediately show its
-best authorized cached preview. A thumbnail read fills an empty image
-preview. Reuse a retained original for the same confirmed file version. If the
-original has been evicted, keep the available preview visible while
-reading it again. Catalog rows, chat images and the viewer share an
-application-owned persistent image cache. Prefer the
-dedicated thumbnail when available. A thumbnail link that points to
-the artifact itself reuses the authorized original in the list and viewer.
-A separate thumbnail follows its own file version and access. If it
-becomes unavailable, the user can still open the authorized original.
-After a temporary thumbnail failure, keep the last confirmed image
-while its original version still matches.
-Keep recently read originals in byte-bounded private file storage beyond
-the neighboring pages. Reuse a same-size thumbnail still in memory after
-its source file is evicted. Reuse a fitted decode at the same size and use
-the local file for zoom tiles. Foreground reauthorization for the same version can
-reuse both results. A replacement selects a new immutable cache key; denial
-retires the visible image and actions without erasing local media caches.
-When an inline image lookup confirms access again, chat and document
-galleries include that source at every display size.
-Save reading and playback position on departure.
-A different image starts at fit. Cancel work outside the current or
-adjacent range. Terminal failure or single-item access loss removes
-restricted content and actions but retains page, Back and page
-navigation. Full scope revocation leaves the restricted range.
+reuse ongoing reads. Use the [shared image cache](#shared-image-cache).
+When returning to an image, immediately show its best authorized cached
+preview. A thumbnail read fills an empty image preview. Reuse a
+disk-cached original for the same confirmed file version, including on
+adjacent pages without downloading. If the original has been evicted
+from disk, keep the available preview visible while reading it again.
+
+Prefer the dedicated thumbnail when available. A thumbnail link that
+points to the artifact itself reuses the authorized original in the list
+and viewer. A separate thumbnail follows its own file version and
+access. If it becomes unavailable, the user can still open the
+authorized original. After a temporary thumbnail failure, keep the last
+confirmed image while its original version still matches.
+
+A confirmed replacement drops the replaced preview and loads the new
+version. Terminal failure or single-item access loss removes restricted
+content and actions while retaining the page, Back and page navigation.
+Full scope revocation leaves the restricted range. When an inline image
+lookup confirms access again, chat and document galleries include that
+source at every display size. Save reading and playback position on
+departure. A different image starts at fit. Cancel work outside the
+current or adjacent range.
 
 At a loaded boundary, request a page once per direction when available.
 Use that direction's existing pagination position. Android loads
@@ -130,14 +127,37 @@ item and focus. Closing the whole viewer returns to the first clicked
 thumbnail, row or card even after paging. Fall back to the owning
 reply or the nearest remaining row if the entry disappeared.
 
+## Shared image cache
+
+Catalog rows, website covers, inline chat and document images, connector
+icons and the image viewer share the application-level Coil image loader,
+using Coil's default memory cache and a 256 MiB raw-byte disk LRU under
+Android's disposable app cache. Cached bytes survive app restarts,
+sign-out and workspace changes. Stable file and delivery identities
+ignore rotating URL signatures while distinguishing content revisions
+and thumbnail transforms. Foreground reauthorization for the same
+version reuses retained memory and disk entries.
+
+Keep an actively read or viewed original file readable through an open
+disk cache snapshot for fitted decoding and zoom subsampling tiles. If
+disk-cache retention is unavailable, keep serving active readers from a
+temporary working file under disposable app cache until they release it.
+Reuse a same-size thumbnail still in memory after its disk entry is
+evicted, and reuse a viewport-size fitted decode from memory. Discard
+unreadable or corrupt cached entries from disk and memory so subsequent
+reads can recover.
+
+A replacement selects a new immutable cache key. Permission denial or
+revocation retires visible images, previews, metadata and actions without
+erasing local media caches; see
+[data patterns](../shared/state-and-feedback.md#data-patterns). Startup
+discards legacy image cache directories with no migration or
+compatibility read.
+
 ## Image viewer
 
-Original images, thumbnails and covers share Coil's default memory cache
-and a 256 MiB raw-byte disk LRU under Android's disposable app cache.
-Cached bytes survive app restarts, sign-out and workspace changes. Stable
-file/delivery identities ignore rotating URL signatures but distinguish
-content revisions and thumbnail transforms. Legacy caches are discarded;
-there is no migration or compatibility read. The viewer retains file-backed
+Original images and thumbnails use the
+[shared image cache](#shared-image-cache). The viewer retains file-backed
 subsampling, progressive thumbnail upgrade and viewpoint restoration.
 
 ### Frame and app bar
