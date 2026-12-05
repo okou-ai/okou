@@ -193,7 +193,12 @@ function assertNoLeakedCardCredentials(value: unknown): void {
   }
   const serialized = JSON.stringify(value);
   expect(serialized).not.toContain(FULL_CARD_FIXTURE.number);
-  expect(nonVolatileStrings.join("\n")).not.toContain(FULL_CARD_FIXTURE.cvc);
+  // A leaked CVC is its own token. Random UUIDs, diagnostic references and
+  // timestamps can contain the same digits inside a longer token.
+  const stringsWithCvcToken = nonVolatileStrings.filter((entry) => {
+    return entry.split(/[^\w-]+/).includes(FULL_CARD_FIXTURE.cvc);
+  });
+  expect(stringsWithCvcToken).toStrictEqual([]);
 }
 
 function configureLinkEnv(): void {
@@ -829,13 +834,12 @@ describe("Link wallet Run flows", () => {
       expect(approved.body.approvalUrl).toBeNull();
 
       const spendPayloads = [first.body, second.body, approved.body];
-      const payloadsWithoutIntentIds = spendPayloads.map(
-        ({ intentId, ...payload }) => {
-          expect(intentId).toBe(input.intentId);
-          return payload;
-        },
-      );
-      assertNoLeakedCardCredentials(payloadsWithoutIntentIds);
+      expect(
+        spendPayloads.map((payload) => {
+          return payload.intentId;
+        }),
+      ).toStrictEqual([input.intentId, input.intentId, input.intentId]);
+      assertNoLeakedCardCredentials(spendPayloads);
       const serialized = JSON.stringify(spendPayloads);
       expect(serialized).not.toContain("link-secret-access-005");
       expect(serialized).not.toContain("spt_secret_005");
