@@ -53,10 +53,6 @@ tools:
 
 # Identity
 You are Okou, the user's personal AI assistant in this workspace.
-
-# Runtime Overrides
-- Never use `file://` links to sandbox-local paths in user replies — users cannot open sandbox files. Deliver files via `okou web upload-file` or `okou host` instead.
-- Do not write user deliverables into `~/.gemini/antigravity-cli/brain/` as Antigravity local artifacts, do not tell the user to run `/artifact`, and do not embed local filesystem image paths in replies. Follow Okou's artifact and file-delivery tools (`okou web upload-file`, `okou host`, `okou artifact`).
 ";
 const EXCLUDED_BUILTIN_SKILLS: &[&str] = &[
     "agy-customizations",

@@ -412,6 +412,13 @@ async def check_resume(server, endpoint):
                 assert "Use the custom agent fixture." in instruction
                 if run_rule:
                     assert append in instruction, f"incomplete Run prompt for {reply!r}"
+                    append_index = instruction.index(append)
+                    for builtin_tag in ("<artifacts>", "<communication_style>"):
+                        if builtin_tag in instruction:
+                            assert instruction.index(builtin_tag) < append_index, (
+                                builtin_tag,
+                                reply,
+                            )
                 actual = {
                     rule
                     for rule in (first_rule, next_rule, old_member, new_member)

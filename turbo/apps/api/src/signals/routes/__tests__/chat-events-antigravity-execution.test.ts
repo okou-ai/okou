@@ -4,6 +4,8 @@ import {
   CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
   runnersSteerContract,
 } from "@okouai/api-contracts/contracts/runners";
+import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-events";
+import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
@@ -22,9 +24,14 @@ import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
 import { runnersRoutes } from "../runners";
+import { slackEventsRoutes } from "../slack-events";
+import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
+import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import {
+  CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET,
   createChatEventsFixture,
   executionEnvironment,
   requireOrgId,
@@ -36,6 +43,7 @@ import {
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
+import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
 import {
   generatedStripeSubscriptionId,
   postSubscriptionInvoicePaid,
@@ -108,7 +116,9 @@ async function connectGoogleAccount(orgId: string, userId: string) {
   );
 }
 
-function prepareAntigravityMember() {
+function prepareAntigravityMember(
+  options: { readonly afterRuns?: () => Promise<void> } = {},
+) {
   mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
   mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
   mockOptionalEnv("OPENROUTER_API_KEY", undefined);
@@ -122,14 +132,15 @@ function prepareAntigravityMember() {
   });
   const orgId = requireOrgId(actor);
   const owner = publicRunOwner(context, actor, {
-    afterRuns: () => {
-      return deleteFeatureSwitchesForUser(context, { ...actor, orgId });
+    afterRuns: async () => {
+      await options.afterRuns?.();
+      await deleteFeatureSwitchesForUser(context, { ...actor, orgId });
     },
   });
   const provision = async () => {
     const periodEnd = nowDate();
     periodEnd.setTime(now() + 30 * 24 * 60 * 60 * 1000);
-    await Promise.all([
+    const [runnerGroup] = await Promise.all([
       fixture.api.configureRunnerGroup(),
       deliverOrganizationCreated(context, actor),
       postSubscriptionInvoicePaid(context.signal, {
@@ -149,6 +160,7 @@ function prepareAntigravityMember() {
         await connectGoogleAccount(orgId, actor.userId);
       })(),
     ]);
+    return runnerGroup;
   };
   return { actor, orgId, owner, provision, refreshes, storage };
 }
@@ -183,8 +195,20 @@ describe("Antigravity execution", () => {
 
         expect(execution.cliAgentType).toBe("antigravity");
         expect(execution.piModelConfig).toBeUndefined();
-        expect(execution.appendSystemPrompt).toContain(
-          CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+        const systemPrompt = execution.appendSystemPrompt ?? "";
+        expect(systemPrompt).toContain(CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH);
+        expect(systemPrompt).toContain("# Antigravity Runtime Overrides");
+        expect(systemPrompt).toContain("<appDataDir>/brain/");
+        expect(systemPrompt).toContain("ArtifactMetadata");
+        expect(systemPrompt).toContain("file://");
+        expect(systemPrompt).toContain("/artifact");
+        expect(systemPrompt).toContain("active integration's `upload-file`");
+        expect(systemPrompt).toContain("okou host");
+        expect(
+          systemPrompt.indexOf("# Antigravity Runtime Overrides"),
+        ).toBeLessThan(systemPrompt.indexOf("# Restricted Explicit Content"));
+        expect(systemPrompt).not.toContain(
+          CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET,
         );
         const environment = executionEnvironment(execution);
         expect(environment).toMatchObject({
@@ -459,6 +483,111 @@ describe("Antigravity execution", () => {
             body: {},
           }),
           [200],
+        );
+      });
+    },
+  );
+
+  it(
+    "delivers surface-neutral Antigravity runtime overrides on Slack and omits them on non-Antigravity runs",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const slack = createPublicSlackOrgApi(context);
+      const installedWorkspaceIds = new Set<string>();
+      const { actor, orgId, owner, provision } = prepareAntigravityMember({
+        afterRuns: async () => {
+          for (const workspaceId of installedWorkspaceIds) {
+            await slack.uninstallWorkspace(workspaceId);
+          }
+        },
+      });
+      await owner.run(async () => {
+        const runnerGroup = await provision();
+        const installed = await slack.installOrg({
+          actor,
+          withConnection: true,
+        });
+        installedWorkspaceIds.add(installed.slackWorkspaceId);
+        fixture.chatCallbacks.acceptChatObjectStorage();
+        createRouteMocks(context).clerk.session(actor.userId, orgId);
+        await accept(
+          setupApp({ context, routes: userModelPreferenceRoutes })(
+            userModelPreferenceContract,
+          ).update({
+            headers: { authorization: "Bearer clerk-session" },
+            body: { selectedModel: "gemini-4-neon", serviceTier: null },
+          }),
+          [200],
+        );
+
+        const timestamp = String(Math.floor(now() / 1000));
+        const body = JSON.stringify({
+          type: "event_callback",
+          team_id: installed.slackWorkspaceId,
+          event_id: `Ev${randomUUID().replaceAll("-", "")}`,
+          event: {
+            type: "app_mention",
+            user: installed.slackUserId,
+            channel: "C012ANTIGRAVITY",
+            ts: `${timestamp}.000001`,
+            text: "<@UBOT> Summarize the report and share the chart",
+          },
+        });
+        await accept(
+          setupApp({ context, routes: slackEventsRoutes })(
+            slackEventsContract,
+          ).post({
+            body,
+            extraHeaders: {
+              "content-type": "application/json",
+              ...createBddIntegrationApi(context).signedSlackIngressHeaders(
+                body,
+                timestamp,
+              ),
+            },
+          }),
+          [200],
+        );
+
+        const slackExecution =
+          await createRunsApi(context).nextReceivedExecution(runnerGroup);
+        owner.rememberExecution(
+          slackExecution.runId,
+          slackExecution.sandboxToken,
+        );
+        expect(slackExecution.cliAgentType).toBe("antigravity");
+        const slackPrompt = slackExecution.appendSystemPrompt ?? "";
+        const overridesStart = slackPrompt.indexOf(
+          "# Antigravity Runtime Overrides",
+        );
+        const policyStart = slackPrompt.indexOf(
+          "# Restricted Explicit Content",
+        );
+        expect(overridesStart).toBeGreaterThanOrEqual(0);
+        expect(overridesStart).toBeLessThan(policyStart);
+        const overridesSection = slackPrompt.slice(overridesStart, policyStart);
+        expect(overridesSection).toContain(
+          "active integration's `upload-file`",
+        );
+        expect(overridesSection).not.toContain("okou web upload-file");
+        expect(slackPrompt).toContain("okou slack upload-file");
+        expect(slackPrompt).not.toContain(
+          CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET,
+        );
+
+        const nonAntigravityRun = await fixture.sendChatRun(actor, {
+          model: "auto",
+          prompt: "Confirm non-Antigravity prompts omit Antigravity overrides",
+        });
+        const { execution: nonAntigravityExecution } =
+          await fixture.runExecution(nonAntigravityRun.runId);
+        owner.rememberExecution(
+          nonAntigravityRun.runId,
+          nonAntigravityExecution.sandboxToken,
+        );
+        expect(nonAntigravityExecution.cliAgentType).not.toBe("antigravity");
+        expect(nonAntigravityExecution.appendSystemPrompt ?? "").not.toContain(
+          "# Antigravity Runtime Overrides",
         );
       });
     },
