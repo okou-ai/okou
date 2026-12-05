@@ -1041,8 +1041,7 @@ internal fun ConversationRoute(
                                 .testTag("conversation_feedback"),
                             manageTimeout = false,
                             surfaceModifier = reportBounds,
-                            restorePaneFocus =
-                                restorePaneFocus?.let { restore -> { restore() } },
+                            restorePaneFocus = restorePaneFocus?.let { restore -> { restore() } },
                         )
                     }
                 }
