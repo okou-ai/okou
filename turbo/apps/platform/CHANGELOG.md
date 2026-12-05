@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1229.3](https://github.com/okou-ai/okou/compare/app-v0.1229.2...app-v0.1229.3) (2026-12-05)
+
+
+### Refactoring
+
+* **db:** drop dead run storage and stop unused run writes ([#54391](https://github.com/okou-ai/okou/issues/54391)) ([fbdd4c5](https://github.com/okou-ai/okou/commit/fbdd4c54a7dc04bc015fcc584e7ec125607b9378))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.1
+    * @okouai/core bumped to 8.915.5
+    * @okouai/ui bumped to 1.25.13
+
 ## [0.1229.2](https://github.com/okou-ai/okou/compare/app-v0.1229.1...app-v0.1229.2) (2026-12-05)
 
 

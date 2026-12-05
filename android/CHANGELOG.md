@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.89.0](https://github.com/okou-ai/okou/compare/android-v0.88.4...android-v0.89.0) (2026-12-05)
+
+
+### Features
+
+* **android:** show model changes in conversation history ([#54345](https://github.com/okou-ai/okou/issues/54345)) ([1c4ff31](https://github.com/okou-ai/okou/commit/1c4ff3159707ef5b7af87c920dddba0403c34d21))
+
+
+### Bug Fixes
+
+* **android:** use default on-surface-variant tint for inline stop and completion mark ([#54401](https://github.com/okou-ai/okou/issues/54401)) ([01b9e24](https://github.com/okou-ai/okou/commit/01b9e24699c82d592c5b79307d7e0dafde754c80))
+
 ## [0.88.4](https://github.com/okou-ai/okou/compare/android-v0.88.3...android-v0.88.4) (2026-12-05)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.38](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.37...nbd-cow-v0.5.38) (2026-12-05)
+
+
+### Refactoring
+
+* **nbd-cow:** share cow block size validation ([#54402](https://github.com/okou-ai/okou/issues/54402)) ([e139abb](https://github.com/okou-ai/okou/commit/e139abb5e9b784239f033bcc5f269cfd3b733a9d))
+
 ## [0.5.37](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.36...nbd-cow-v0.5.37) (2026-12-04)
 
 

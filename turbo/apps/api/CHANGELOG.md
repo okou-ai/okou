@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.178.2](https://github.com/okou-ai/okou/compare/api-v2.178.1...api-v2.178.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **api:** ask the guest to prepare again when a reused memory version is gone ([#54413](https://github.com/okou-ai/okou/issues/54413)) ([f827f56](https://github.com/okou-ai/okou/commit/f827f56224c4c961df87651cac6f07812c65564c))
+
+
+### Refactoring
+
+* **db:** drop dead run storage and stop unused run writes ([#54391](https://github.com/okou-ai/okou/issues/54391)) ([fbdd4c5](https://github.com/okou-ai/okou/commit/fbdd4c54a7dc04bc015fcc584e7ec125607b9378))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.1
+    * @okouai/core bumped to 8.915.5
+    * @okouai/db bumped to 2.83.2
+    * @okouai/pi-agent-runtime bumped to 1.52.168
+
 ## [2.178.1](https://github.com/okou-ai/okou/compare/api-v2.178.0...api-v2.178.1) (2026-12-05)
 
 
