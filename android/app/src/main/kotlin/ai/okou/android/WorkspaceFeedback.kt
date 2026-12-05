@@ -72,6 +72,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import kotlinx.coroutines.delay
 
 private val feedbackActionGap = 4.dp
@@ -853,10 +854,9 @@ private fun FeedbackLayout(
         val stackedHeight = if (inline) 0 else buttons?.height ?: 0
         val text =
             children[0].measure(
-                loose.copy(
-                    maxWidth = if (inline) maxTextWidth else width,
-                    maxHeight = (bounds.maxHeight - stackedHeight).coerceAtLeast(0),
-                ),
+                loose
+                    .offset(vertical = -stackedHeight)
+                    .copy(maxWidth = if (inline) maxTextWidth else width),
             )
         val height =
             bounds.constrainHeight(maxOf(text.height + stackedHeight, buttons?.height ?: 0))

@@ -11,7 +11,6 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.rememberContentPresentationSkeleton
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -22,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -105,7 +103,7 @@ private fun EmailSubscriptionSheet(
     SettingsSheet(
         title = title,
         onDismiss = ::close,
-        modifier = Modifier.animateContentSize(alignment = Alignment.BottomCenter),
+        animateSize = true,
         titleInset = 8.dp,
         snackbar = snackbar,
         progress = {

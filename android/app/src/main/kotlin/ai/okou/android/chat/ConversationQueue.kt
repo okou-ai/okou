@@ -1,20 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CompactPanelTopAppBar
 import ai.okou.android.R
-import ai.okou.android.SettingsModal
-import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetScroll
+import ai.okou.android.currentSettingsSheetSnackbarClearance
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isShortWindowHeight
-import ai.okou.android.settingsPanelContentPadding
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -52,7 +47,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -227,54 +221,27 @@ internal fun ConversationQueueModal(
                 Modifier.onSizeChanged { if (openedHeight == 0) openedHeight = it.height }
             else -> Modifier
         }
-    SettingsModal(onDismiss, fullScreen = fullScreen) {
-        Box(Modifier.fillMaxWidth().then(panelHeight)) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(settingsPanelContentPadding(compactHeight = fullScreen)),
-            ) {
-                val title = stringResource(R.string.conversation_queue_count, entries.size)
-                if (fullScreen) {
-                    CompactPanelTopAppBar(title, back = onDismiss, titleFocus = titleFocus)
-                } else
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onDismiss, Modifier.size(48.dp)) {
-                            Icon(
-                                painterResource(R.drawable.ic_arrow_back),
-                                stringResource(R.string.back),
-                            )
-                        }
-                        Text(
-                            title,
-                            Modifier.weight(1f).focusRequester(titleFocus).focusable().semantics {
-                                heading()
-                            },
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                    }
-                if (entries.isEmpty()) {
-                    Text(
-                        stringResource(R.string.conversation_queue_empty),
-                        Modifier.padding(horizontal = 12.dp, vertical = 20.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                ConversationQueue(entries, controls, titleFocus, position)
-            }
-            if (snackbar != null) {
-                Box(Modifier.align(Alignment.BottomCenter)) {
-                    WorkspaceFeedbackHost(
-                        snackbar,
-                        Modifier.padding(bottom = 8.dp).testTag("queue_control_feedback"),
-                        manageTimeout = false,
-                    )
-                }
-            }
+    SettingsSheet(
+        title = stringResource(R.string.conversation_queue_count, entries.size),
+        onDismiss = onDismiss,
+        modifier = panelHeight,
+        scroll = SettingsSheetScroll.None,
+        fullScreenInShortWindow = true,
+        showBack = true,
+        titleFocus = titleFocus,
+        snackbar = snackbar,
+        snackbarModifier = Modifier.testTag("queue_control_feedback"),
+        manageSnackbarTimeout = false,
+    ) {
+        if (entries.isEmpty()) {
+            Text(
+                stringResource(R.string.conversation_queue_empty),
+                Modifier.padding(horizontal = 12.dp, vertical = 20.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
+        ConversationQueue(entries, controls, titleFocus, position)
     }
 }
 
@@ -318,6 +285,7 @@ private fun ConversationQueue(
             contentDescription = label
         },
         state = position,
+        contentPadding = PaddingValues(bottom = currentSettingsSheetSnackbarClearance()),
     ) {
         itemsIndexed(entries, key = { _, entry -> entry.message.id }) { index, entry ->
             val id = entry.message.id

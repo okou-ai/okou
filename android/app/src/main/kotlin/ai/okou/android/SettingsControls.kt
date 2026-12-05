@@ -11,11 +11,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +74,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -81,12 +85,15 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -99,7 +106,9 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -419,14 +428,13 @@ internal fun SettingsModal(
     dismissible: Boolean = true,
     fullScreen: Boolean = false,
     showDragHandle: Boolean = true,
-    fitContentInsets: Boolean = false,
     confirmDismiss: (() -> Boolean)? = null,
-    snackbar: SnackbarHostState? = null,
+    snackbar: (@Composable (width: Dp, above: Boolean) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     content: @Composable (centered: Boolean) -> Unit,
 ) {
     val window = currentWindowSizeDp()
-    if (fullScreen || supportsWorkspacePanes(window.width, window.height)) {
+    if (fullScreen || isWidePanelWindow(window.width)) {
         Dialog(
             onDismissRequest = { if (confirmDismiss?.invoke() != false) (onBack ?: onDismiss)() },
             properties =
@@ -434,7 +442,7 @@ internal fun SettingsModal(
                     dismissOnBackPress = dismissible,
                     dismissOnClickOutside = dismissible && !fullScreen,
                     usePlatformDefaultWidth = false,
-                    decorFitsSystemWindows = !fitContentInsets,
+                    decorFitsSystemWindows = !fullScreen,
                 ),
         ) {
             if (!fullScreen) {
@@ -451,10 +459,12 @@ internal fun SettingsModal(
                 if (fullScreen) Modifier.fillMaxSize()
                 else Modifier.padding(horizontal = 24.dp).widthIn(max = 460.dp).fillMaxWidth(),
                 shape = if (fullScreen) RectangleShape else MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surface,
+                color =
+                    if (fullScreen) MaterialTheme.colorScheme.surface
+                    else MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
                 val body: @Composable () -> Unit = {
-                    if (fitContentInsets) {
+                    if (fullScreen) {
                         Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
                             content(true)
                         }
@@ -464,7 +474,7 @@ internal fun SettingsModal(
                 else
                     BoxWithConstraints(propagateMinConstraints = true) {
                         body()
-                        SettingsModalSnackbar(snackbar, maxWidth, above = false)
+                        snackbar(maxWidth, false)
                     }
             }
         }
@@ -492,7 +502,7 @@ internal fun SettingsModal(
                         else
                             BoxWithConstraints {
                                 BottomSheetDefaults.DragHandle()
-                                SettingsModalSnackbar(snackbar, maxWidth, above = true)
+                                snackbar(maxWidth, true)
                             }
                     }
                 } else null,
@@ -543,19 +553,30 @@ private fun SettingsSheetBackHandler(onBack: () -> Unit) {
 }
 
 @Composable
-internal fun SettingsModalSnackbar(state: SnackbarHostState, width: Dp, above: Boolean) {
+private fun SettingsModalSnackbar(
+    state: SnackbarHostState,
+    width: Dp,
+    above: Boolean,
+    bodyBottom: Int? = null,
+) {
     var hasContent by remember(state) { mutableStateOf(false) }
     if (state.currentSnackbarData == null && !hasContent) return
 
     // The host can finish its exit animation while the popup remains measured.
-    Popup(popupPositionProvider = remember(above) { SettingsModalSnackbarPosition(above) }) {
+    Popup(
+        popupPositionProvider =
+            remember(above, bodyBottom) { SettingsModalSnackbarPosition(above, bodyBottom) },
+    ) {
         Box(Modifier.onSizeChanged { hasContent = it.height > 0 }) {
             WorkspaceFeedbackHost(state, Modifier.widthIn(max = width).padding(vertical = 8.dp))
         }
     }
 }
 
-private class SettingsModalSnackbarPosition(private val above: Boolean) : PopupPositionProvider {
+private class SettingsModalSnackbarPosition(
+    private val above: Boolean,
+    private val bodyBottom: Int?,
+) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
@@ -566,8 +587,13 @@ private class SettingsModalSnackbarPosition(private val above: Boolean) : PopupP
         val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)
         val x = (anchorBounds.left + anchorBounds.right - popupContentSize.width) / 2
         val y =
-            if (above || anchorBounds.bottom > maxY) anchorBounds.top - popupContentSize.height
-            else anchorBounds.bottom
+            when {
+                !above && anchorBounds.bottom <= maxY -> anchorBounds.bottom
+                anchorBounds.top >= popupContentSize.height || bodyBottom == null ->
+                    anchorBounds.top - popupContentSize.height
+                // An expanded sheet or tall dialog can leave no space outside the panel.
+                else -> bodyBottom - popupContentSize.height
+            }
         return IntOffset(x.coerceIn(0, maxX), y.coerceIn(0, maxY))
     }
 }
@@ -579,7 +605,7 @@ internal fun settingsPanelContentPadding(compactHeight: Boolean) =
 @Composable
 internal fun CompactPanelTopAppBar(
     title: String,
-    back: (() -> Unit)? = null,
+    back: () -> Unit,
     backEnabled: Boolean = true,
     backFocus: FocusRequester? = null,
     titleFocus: FocusRequester? = null,
@@ -599,14 +625,12 @@ internal fun CompactPanelTopAppBar(
             )
         },
         navigationIcon = {
-            if (back != null) {
-                val focus = if (backFocus == null) Modifier else Modifier.focusRequester(backFocus)
-                IconButton(back, focus.size(48.dp), enabled = backEnabled) {
-                    Icon(
-                        painterResource(R.drawable.ic_arrow_back),
-                        stringResource(R.string.back),
-                    )
-                }
+            val focus = if (backFocus == null) Modifier else Modifier.focusRequester(backFocus)
+            IconButton(back, focus.size(48.dp), enabled = backEnabled) {
+                Icon(
+                    painterResource(R.drawable.ic_arrow_back),
+                    stringResource(R.string.back),
+                )
             }
         },
         // The modal already applies the window insets to the panel.
@@ -620,131 +644,490 @@ internal enum class SettingsSheetScroll {
     None,
 }
 
+private val LocalSettingsSheetBodyHeight = compositionLocalOf { 0.dp }
+private val LocalSettingsSheetSnackbarClearance = compositionLocalOf { 0.dp }
+
+@Composable internal fun currentSettingsSheetBodyHeight(): Dp = LocalSettingsSheetBodyHeight.current
+
+@Composable
+internal fun currentSettingsSheetSnackbarClearance(): Dp =
+    LocalSettingsSheetSnackbarClearance.current
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsSheet(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     actions: (@Composable () -> Unit)? = null,
+    pinActions: Boolean = false,
     titleInset: Dp = 0.dp,
+    titleMaxLines: Int = Int.MAX_VALUE,
     progress: (@Composable () -> Unit)? = null,
     actionSpacing: Dp = 8.dp,
     scroll: SettingsSheetScroll = SettingsSheetScroll.Body,
+    retainedScroll: ScrollState? = null,
+    animateSize: Boolean = false,
+    centerCompactContent: Boolean = false,
     dismissible: Boolean = true,
     fullScreenInShortWindow: Boolean = false,
     showBack: Boolean = false,
+    onBack: (() -> Unit)? = null,
+    backFocus: FocusRequester? = null,
+    titleFocus: FocusRequester? = null,
     confirmDismiss: (() -> Boolean)? = null,
     snackbar: SnackbarHostState? = null,
+    outsideSnackbar: SnackbarHostState? = null,
+    popupSnackbarInBody: Boolean = false,
+    snackbarModifier: Modifier = Modifier,
     manageSnackbarTimeout: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val compactHeight = isShortWindowHeight()
+    val window = currentWindowSizeDp()
+    val compactHeight = isShortWindowHeight(window.height)
     val fullScreen = compactHeight && fullScreenInShortWindow
-    val scrollWholePanel = scroll == SettingsSheetScroll.Panel && !fullScreen
+    val hasHeaderBack = showBack || onBack != null
+    val headerBackAction = onBack ?: onDismiss
+    val useFeedbackBody = pinActions || (actions == null && scroll == SettingsSheetScroll.Body)
+    val scrollWholePanel = scroll == SettingsSheetScroll.Panel && !fullScreen && !useFeedbackBody
     val scrollModifier =
         if (scroll == SettingsSheetScroll.None) Modifier
-        else Modifier.verticalScroll(rememberScrollState())
+        else Modifier.verticalScroll(retainedScroll ?: key(title) { rememberScrollState() })
+    val modalSnackbar = outsideSnackbar.takeIf { !fullScreen && snackbar == null }
+    val snackbarBodyBottom =
+        if (modalSnackbar != null) remember { mutableStateOf<Int?>(null) } else null
+    val panelSnackbar = snackbar ?: outsideSnackbar.takeIf { fullScreen }
+    val titleStyle =
+        MaterialTheme.typography.titleLarge.copy(
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+            letterSpacing = 0.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     SettingsModal(
         onDismiss,
         dismissible = dismissible,
         fullScreen = fullScreen,
-        fitContentInsets = fullScreen,
         confirmDismiss = confirmDismiss,
+        snackbar =
+            modalSnackbar?.let { state ->
+                { width, above ->
+                    SettingsModalSnackbar(state, width, above, snackbarBodyBottom?.value)
+                }
+            },
+        onBack = onBack,
     ) { centered ->
-        var panelBottom by remember { mutableFloatStateOf(0f) }
-        var actionTop by remember { mutableStateOf<Float?>(null) }
-        val panel: @Composable () -> Unit = {
-            Column(
-                modifier
-                    .fillMaxWidth()
-                    .padding(settingsPanelContentPadding(compactHeight))
-                    .padding(
-                        top =
-                            if (centered && !fullScreen && !(compactHeight && showBack)) 16.dp
-                            else 0.dp,
-                    )
-                    .then(if (scrollWholePanel) scrollModifier else Modifier),
-            ) {
-                Box(Modifier.fillMaxWidth()) {
-                    val titleStyle =
-                        MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 22.sp,
-                            lineHeight = 28.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    if (fullScreen) {
+        val header: @Composable () -> Unit = {
+            Box(Modifier.fillMaxWidth()) {
+                val titleFocusModifier =
+                    if (titleFocus != null) Modifier.focusRequester(titleFocus).focusable()
+                    else Modifier
+                val backFocusModifier =
+                    if (backFocus != null) Modifier.focusRequester(backFocus) else Modifier
+                if (fullScreen) {
+                    Box(Modifier.padding(bottom = if (useFeedbackBody) 8.dp else 0.dp)) {
                         CompactPanelTopAppBar(
                             title,
-                            back = onDismiss.takeIf { showBack },
+                            back = headerBackAction,
                             backEnabled = dismissible,
-                        )
-                    } else if (showBack) {
-                        Row(
-                            Modifier.heightIn(min = 64.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            IconButton(onDismiss, Modifier.size(48.dp), enabled = dismissible) {
-                                Icon(
-                                    painterResource(R.drawable.ic_arrow_back),
-                                    stringResource(R.string.back),
-                                )
-                            }
-                            Text(title, Modifier.semantics { heading() }, style = titleStyle)
-                        }
-                    } else {
-                        Text(
-                            title,
-                            Modifier.padding(start = titleInset, end = titleInset, bottom = 8.dp)
-                                .semantics { heading() },
-                            style = titleStyle,
+                            backFocus = backFocus,
+                            titleFocus = titleFocus,
                         )
                     }
-                    if (progress != null) Box(Modifier.align(Alignment.BottomCenter)) { progress() }
-                }
-                val body = Modifier.fillMaxWidth()
-                val bodyModifier =
-                    if (scrollWholePanel) body
-                    else body.weight(1f, fill = false).then(scrollModifier)
-                Column(bodyModifier) {
-                    Column(
-                        Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        content = content,
+                } else if (hasHeaderBack) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(bottom = if (useFeedbackBody) 8.dp else 0.dp)
+                            .heightIn(min = if (useFeedbackBody) 48.dp else 64.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            headerBackAction,
+                            backFocusModifier.size(48.dp),
+                            enabled = dismissible,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_back),
+                                stringResource(R.string.back),
+                            )
+                        }
+                        Text(
+                            title,
+                            Modifier.weight(1f).then(titleFocusModifier).semantics { heading() },
+                            style = titleStyle,
+                            maxLines = titleMaxLines,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Text(
+                        title,
+                        Modifier.padding(
+                                start = titleInset,
+                                end = titleInset,
+                                bottom = 8.dp,
+                            )
+                            .then(titleFocusModifier)
+                            .semantics { heading() },
+                        style = titleStyle,
+                        maxLines = titleMaxLines,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (actions != null) {
-                        val anchor =
-                            if (snackbar == null) Modifier
-                            else Modifier.onGloballyPositioned { actionTop = it.positionInRoot().y }
-                        Box(Modifier.padding(top = actionSpacing).then(anchor)) { actions() }
+                }
+                if (progress != null) Box(Modifier.align(Alignment.BottomCenter)) { progress() }
+            }
+        }
+        val sizeAnimation =
+            if (animateSize && !fullScreen) {
+                Modifier.animateContentSize(
+                    alignment = if (centered) Alignment.Center else Alignment.BottomCenter,
+                )
+            } else Modifier
+        val frame = if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
+        if (useFeedbackBody) {
+            BoxWithConstraints(
+                modifier
+                    .then(frame)
+                    .then(sizeAnimation)
+                    .padding(settingsPanelContentPadding(compactHeight))
+                    .padding(top = if (centered && !fullScreen) 16.dp else 0.dp),
+            ) {
+                val minimumControlsHeight =
+                    with(LocalDensity.current) {
+                        titleStyle.lineHeight.toDp() * 2 +
+                            maxOf(48.dp, 20.sp.toDp() + 16.dp) * 2 +
+                            16.dp
+                    }
+                val scrollActions =
+                    actions != null &&
+                        scroll != SettingsSheetScroll.None &&
+                        maxHeight < minimumControlsHeight
+                // Keep compact Back fixed while there is room for a touch target below the bar.
+                val scrollHeader =
+                    scrollActions &&
+                        (!fullScreen ||
+                            maxHeight < TopAppBarDefaults.TopAppBarExpandedHeight + 8.dp + 48.dp)
+                Column(
+                    when {
+                        scrollHeader -> Modifier.fillMaxWidth().then(scrollModifier)
+                        fullScreen -> Modifier.fillMaxSize()
+                        else -> Modifier.fillMaxWidth()
+                    },
+                ) {
+                    header()
+                    val controls =
+                        if (scrollHeader) Modifier.fillMaxWidth()
+                        else Modifier.weight(1f, fill = fullScreen).fillMaxWidth()
+                    Column(
+                        if (scrollActions && !scrollHeader) controls.then(scrollModifier)
+                        else controls,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val body =
+                            if (scrollActions) Modifier.fillMaxWidth()
+                            else Modifier.weight(1f, fill = fullScreen).fillMaxWidth()
+                        BoxWithConstraints(
+                            if (snackbarBodyBottom != null)
+                                body.onGloballyPositioned {
+                                    snackbarBodyBottom.value = it.boundsInWindow().bottom.toInt()
+                                }
+                            else body,
+                            propagateMinConstraints = true,
+                        ) {
+                            val bodyHeight = if (scrollActions) 0.dp else maxHeight
+                            val bodyScroll = if (scrollActions) Modifier else scrollModifier
+                            SettingsSheetFeedbackBody(
+                                contentKey = title,
+                                snackbar = panelSnackbar,
+                                popupSnackbar = popupSnackbarInBody,
+                                modifier = bodyScroll,
+                                availableWidth = maxWidth,
+                                availableHeight = maxHeight,
+                                exposedBodyHeight = bodyHeight,
+                                fullScreen = fullScreen,
+                                centerCompactContent = centerCompactContent,
+                                scrollTogether = scrollActions,
+                                snackbarModifier = snackbarModifier,
+                                manageSnackbarTimeout = manageSnackbarTimeout,
+                                content = content,
+                            )
+                        }
+                        if (actions != null) {
+                            val extraSpacing = (actionSpacing - 8.dp).coerceAtLeast(0.dp)
+                            if (extraSpacing > 0.dp)
+                                Box(Modifier.padding(top = extraSpacing)) { actions() }
+                            else actions()
+                        }
+                    }
+                }
+            }
+        } else {
+            val density = LocalDensity.current
+            var panelBottom by remember { mutableFloatStateOf(0f) }
+            var actionTop by remember { mutableStateOf<Float?>(null) }
+            var headerHeight by remember { mutableIntStateOf(0) }
+            val latestBodyHeight = remember { IntArray(1) }
+            var restingBodyHeight by remember { mutableIntStateOf(0) }
+            var feedbackHeight by remember { mutableIntStateOf(0) }
+            if (panelSnackbar == null && feedbackHeight != 0) {
+                SideEffect { feedbackHeight = 0 }
+            }
+            val effectiveFeedbackHeight = if (panelSnackbar == null) 0 else feedbackHeight
+            val hasActivePanelFeedback =
+                panelSnackbar != null &&
+                    (panelSnackbar.currentSnackbarData != null || effectiveFeedbackHeight > 0)
+            if (!hasActivePanelFeedback) {
+                SideEffect {
+                    if (restingBodyHeight != latestBodyHeight[0]) {
+                        restingBodyHeight = latestBodyHeight[0]
+                    }
+                }
+            }
+            val currentHasActivePanelFeedback = rememberUpdatedState(hasActivePanelFeedback)
+            val bottomPadding = if (compactHeight) 12.dp else 22.dp
+            val snackbarClearance =
+                if (effectiveFeedbackHeight == 0 || actions != null) 0.dp
+                else
+                    (with(density) { effectiveFeedbackHeight.toDp() } + 16.dp - bottomPadding)
+                        .coerceAtLeast(0.dp)
+            val trackActions = panelSnackbar != null && actions != null
+            // Keep the content and its focus targets mounted when feedback enters or leaves.
+            Box(
+                modifier.then(
+                    if (trackActions)
+                        Modifier.onGloballyPositioned {
+                            panelBottom = it.positionInRoot().y + it.size.height
+                        }
+                    else Modifier,
+                ),
+                propagateMinConstraints = true,
+            ) {
+                Column(
+                    frame
+                        .then(sizeAnimation)
+                        .padding(settingsPanelContentPadding(compactHeight))
+                        .padding(top = if (centered && !fullScreen) 16.dp else 0.dp)
+                        .then(if (scrollWholePanel) scrollModifier else Modifier),
+                ) {
+                    Box(Modifier.onSizeChanged { headerHeight = it.height }) { header() }
+                    val lockedBodyHeight =
+                        if (
+                            !fullScreen &&
+                                !trackActions &&
+                                effectiveFeedbackHeight > 0 &&
+                                restingBodyHeight > 0
+                        ) {
+                            Modifier.heightIn(
+                                max =
+                                    with(density) {
+                                        maxOf(
+                                                restingBodyHeight,
+                                                effectiveFeedbackHeight + 8.dp.roundToPx(),
+                                            )
+                                            .toDp()
+                                    },
+                            )
+                        } else Modifier
+                    val body =
+                        Modifier.fillMaxWidth().then(lockedBodyHeight).onSizeChanged {
+                            latestBodyHeight[0] = it.height
+                            if (!currentHasActivePanelFeedback.value) {
+                                restingBodyHeight = it.height
+                            }
+                        }
+                    val bodyModifier =
+                        if (scrollWholePanel) body
+                        else body.weight(1f, fill = false).then(scrollModifier)
+                    CompositionLocalProvider(
+                        LocalSettingsSheetSnackbarClearance provides snackbarClearance,
+                    ) {
+                        Column(bodyModifier) {
+                            Column(
+                                if (snackbarBodyBottom != null)
+                                    Modifier.fillMaxWidth().onGloballyPositioned {
+                                        snackbarBodyBottom.value =
+                                            it.boundsInWindow().bottom.toInt()
+                                    }
+                                else Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                content = content,
+                            )
+                            if (actions != null) {
+                                val anchor =
+                                    if (panelSnackbar == null) Modifier
+                                    else
+                                        Modifier.onGloballyPositioned {
+                                            actionTop = it.positionInRoot().y
+                                        }
+                                Box(Modifier.padding(top = actionSpacing).then(anchor)) {
+                                    actions()
+                                }
+                            }
+                        }
+                    }
+                }
+                if (panelSnackbar != null) {
+                    val headerClearance =
+                        with(density) { headerHeight.toDp() } +
+                            if (centered && !fullScreen) 16.dp else 0.dp
+                    val actionInset =
+                        if (trackActions)
+                            with(density) {
+                                (panelBottom - (actionTop ?: panelBottom)).coerceAtLeast(0f).toDp()
+                            }
+                        else 0.dp
+                    Box(
+                        Modifier.matchParentSize()
+                            .padding(top = headerClearance, bottom = actionInset + 8.dp),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Box(Modifier.onSizeChanged { feedbackHeight = it.height }) {
+                            WorkspaceFeedbackHost(
+                                panelSnackbar,
+                                snackbarModifier,
+                                manageTimeout = manageSnackbarTimeout,
+                            )
+                        }
                     }
                 }
             }
         }
-        if (snackbar == null) panel()
-        else {
-            Box(
-                Modifier.onGloballyPositioned {
-                    panelBottom = it.positionInRoot().y + it.size.height
-                },
-                propagateMinConstraints = true,
-            ) {
-                panel()
-                Box(Modifier.matchParentSize()) {
-                    // Overlay the content while keeping the action group reachable.
-                    val actionInset =
-                        with(LocalDensity.current) {
-                            (panelBottom - (actionTop ?: panelBottom)).coerceAtLeast(0f).toDp()
-                        }
-                    Box(
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = actionInset + 8.dp),
-                    ) {
-                        WorkspaceFeedbackHost(
-                            snackbar,
-                            Modifier,
-                            manageTimeout = manageSnackbarTimeout,
-                        )
-                    }
+    }
+}
+
+@Composable
+private fun SettingsSheetFeedbackBody(
+    contentKey: Any,
+    snackbar: SnackbarHostState?,
+    popupSnackbar: Boolean,
+    modifier: Modifier,
+    availableWidth: Dp,
+    availableHeight: Dp,
+    exposedBodyHeight: Dp,
+    fullScreen: Boolean,
+    centerCompactContent: Boolean,
+    scrollTogether: Boolean,
+    snackbarModifier: Modifier,
+    manageSnackbarTimeout: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    val latestContentHeight = remember(contentKey) { IntArray(1) }
+    var restingContentHeight by remember(contentKey) { mutableIntStateOf(0) }
+    var feedbackHeight by remember { mutableIntStateOf(0) }
+    val showInlineFeedback = snackbar != null && !popupSnackbar
+    if (!showInlineFeedback && feedbackHeight != 0) {
+        SideEffect { feedbackHeight = 0 }
+    }
+    val hasActiveInlineFeedback =
+        showInlineFeedback && (snackbar.currentSnackbarData != null || feedbackHeight > 0)
+    if (!hasActiveInlineFeedback) {
+        SideEffect {
+            if (restingContentHeight != latestContentHeight[0]) {
+                restingContentHeight = latestContentHeight[0]
+            }
+        }
+    }
+    val currentHasActiveInlineFeedback = rememberUpdatedState(hasActiveInlineFeedback)
+    val clearance = if (!showInlineFeedback) 0.dp else with(density) { feedbackHeight.toDp() }
+    val scrollNotice: Boolean
+    val viewport: Modifier
+    if (clearance > 0.dp) {
+        val restingDp = with(density) { restingContentHeight.toDp() }.coerceAtMost(availableHeight)
+        val viewportCap =
+            if (!scrollTogether && !fullScreen && restingDp > 0.dp) restingDp else availableHeight
+        // If the overlay would leave less than one touch target, put it in the scroll content.
+        scrollNotice = scrollTogether || viewportCap - clearance < 48.dp
+        // Keep an already-open panel and its footer in place while the visible scroll viewport
+        // shrinks.
+        viewport =
+            if (!scrollTogether && !fullScreen && restingDp > 0.dp)
+                Modifier.heightIn(max = maxOf(restingDp, clearance.coerceAtMost(availableHeight)))
+            else Modifier
+    } else {
+        scrollNotice = showInlineFeedback && scrollTogether
+        viewport = Modifier
+    }
+    val centerCompact = fullScreen && centerCompactContent && !scrollTogether
+    val appliedClearance = if (scrollNotice) 0.dp else clearance
+    val currentAppliedClearancePx =
+        rememberUpdatedState(with(density) { appliedClearance.roundToPx() })
+    val settledClearancePx = remember(contentKey) { IntArray(1) }
+    val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
+    val feedbackBringIntoViewSpec =
+        remember(defaultBringIntoViewSpec) {
+            object : BringIntoViewSpec by defaultBringIntoViewSpec {
+                override fun calculateScrollDistance(
+                    offset: Float,
+                    size: Float,
+                    containerSize: Float,
+                ): Float {
+                    // Overlay feedback shrinks the scroll viewport without moving focused content.
+                    val pendingShrink =
+                        (currentAppliedClearancePx.value - settledClearancePx[0]).coerceAtLeast(0)
+                    return defaultBringIntoViewSpec.calculateScrollDistance(
+                        offset,
+                        size,
+                        containerSize + pendingShrink,
+                    )
                 }
+            }
+        }
+    val notice: @Composable (SnackbarHostState) -> Unit = { host ->
+        Box(Modifier.onSizeChanged { feedbackHeight = it.height }) {
+            WorkspaceFeedbackHost(
+                host,
+                snackbarModifier.padding(
+                    top = if (scrollNotice) 8.dp else 0.dp,
+                    bottom = if (scrollNotice) 0.dp else 8.dp,
+                ),
+                manageTimeout = manageSnackbarTimeout,
+            )
+        }
+    }
+    Box(Modifier.fillMaxWidth().then(viewport)) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides feedbackBringIntoViewSpec) {
+            Column(
+                (if (fullScreen && !scrollTogether) Modifier.fillMaxSize()
+                    else Modifier.fillMaxWidth())
+                    .padding(bottom = appliedClearance)
+                    .then(modifier)
+                    .onPlaced { settledClearancePx[0] = currentAppliedClearancePx.value },
+            ) {
+                CompositionLocalProvider(
+                    LocalBringIntoViewSpec provides defaultBringIntoViewSpec,
+                    LocalSettingsSheetBodyHeight provides exposedBodyHeight,
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .then(
+                                if (centerCompact) Modifier.heightIn(min = availableHeight)
+                                else Modifier,
+                            )
+                            .onSizeChanged {
+                                latestContentHeight[0] = it.height
+                                if (!currentHasActiveInlineFeedback.value) {
+                                    restingContentHeight = it.height
+                                }
+                            },
+                        verticalArrangement =
+                            if (centerCompact)
+                                Arrangement.spacedBy(8.dp, BiasAlignment.Vertical(-0.2f))
+                            else Arrangement.spacedBy(8.dp),
+                        content = content,
+                    )
+                }
+                if (scrollNotice) notice(checkNotNull(snackbar))
+            }
+        }
+        if (snackbar != null) {
+            if (popupSnackbar) {
+                // Anchor the popup at the bottom of the body.
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    SettingsModalSnackbar(snackbar, availableWidth, above = true)
+                }
+            } else if (!scrollNotice) {
+                Box(Modifier.align(Alignment.BottomCenter)) { notice(snackbar) }
             }
         }
     }
@@ -1000,7 +1383,11 @@ internal fun <T> SettingsChoiceSheet(
         isAvailable = { key -> options.any { optionKey(it) == key } },
         snackbar = snackbar,
     ) { position ->
-        LazyColumn(Modifier.fillMaxWidth().selectableGroup(), state = scroll) {
+        LazyColumn(
+            Modifier.fillMaxWidth().selectableGroup(),
+            state = scroll,
+            contentPadding = PaddingValues(bottom = currentSettingsSheetSnackbarClearance()),
+        ) {
             items(options, key = optionKey) { option ->
                 choice(option, position(optionKey(option)))
             }

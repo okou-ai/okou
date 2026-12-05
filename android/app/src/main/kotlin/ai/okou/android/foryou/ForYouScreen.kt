@@ -9,7 +9,6 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.artifacts.InlineArtifactImages
@@ -809,8 +808,9 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
     SettingsSheet(
         title = stringResource(R.string.for_you_feedback_title),
         onDismiss = dismiss,
-        scroll = SettingsSheetScroll.Panel,
+        pinActions = true,
         dismissible = !state.busy,
+        snackbar = snackbar,
         progress =
             if (state.busy) {
                 { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -840,7 +840,6 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
                 }
             }
         }
-        WorkspaceFeedbackHost(snackbar, Modifier)
     }
 }
 

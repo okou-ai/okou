@@ -7,14 +7,24 @@ import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockResponse
@@ -23,10 +33,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
@@ -34,7 +47,51 @@ import org.robolectric.annotation.Config
 )
 internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
     @Test
-    fun savingAShortDraftFileKeepsTheTitleAndActionsClear() {
+    fun savingAShortDraftFileKeepsTheTitleAndActionsClear() =
+        checkSaveConfirmation(openAttachmentList = false)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h210dp")
+    fun compactDraftPreviewKeepsTheSaveConfirmationReadableAtLargeTextSize() = withLargeText {
+        checkSaveConfirmation(openAttachmentList = true)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h480dp")
+    fun widePreviewKeepsALongFilenameAndSaveActionsClear() = withLargeText {
+        checkSaveConfirmation(
+            openAttachmentList = false,
+            fileName = "Quarterly-financial-and-project-delivery-review-".repeat(4) + "final.txt",
+            previewText = (1..24).joinToString("\n") { "Project update $it" },
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h480dp")
+    fun tallPhonePreviewKeepsSaveFeedbackClearOfTheTitleAndActions() = withLargeText {
+        checkSaveConfirmation(
+            openAttachmentList = false,
+            fileName = "notes.txt",
+            previewText = (1..24).joinToString("\n") { "Meeting note $it" },
+        )
+    }
+
+    private fun withLargeText(check: () -> Unit) {
+        val originalScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            check()
+        } finally {
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    private fun checkSaveConfirmation(
+        openAttachmentList: Boolean,
+        fileName: String = "draft.pdf",
+        previewText: String? = null,
+    ) {
         val app = compose.activity.application as ComposerRootApplication
         val uploadStarted = CountDownLatch(1)
         val releaseUpload = CountDownLatch(1)
@@ -47,16 +104,18 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             } else respond(request)
         }
         app.contextGate.countDown()
-        val fileName = "draft.pdf"
-        val contents = "PDF bytes"
-        val source = Uri.parse("content://draft-fixture/$fileName")
+        val contents = previewText ?: "PDF bytes"
+        val authority = "${app.packageName}.chat-attachments"
+        checkNotNull(app.contentResolver.acquireContentProviderClient(authority)).close()
+        val directory = File(app.cacheDir, "chat-attachments").apply { mkdirs() }
+        val file = File(directory, fileName).apply { writeText(contents) }
+        val source = FileProvider.getUriForFile(app, authority, file)
         val destination = Uri.parse("content://save-fixture/$fileName")
         val written = ByteArrayOutputStream()
         val resolver = shadowOf(app.contentResolver)
-        resolver.registerInputStream(source, contents.byteInputStream())
         resolver.registerOutputStream(destination, written)
         try {
-            compose.onNodeWithText("New chat").performClick()
+            compose.onNode(hasText("New chat") and hasClickAction()).performClick()
             captureOwners()
             awaitConversation { editor?.uiState?.value?.journal != null }
             val target = ComposerTarget()
@@ -64,17 +123,31 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
                 checkNotNull(editor).addAttachments(target.key, target.key, listOf(source))
             }
             awaitConversation { uploadStarted.count == 0L }
+            if (openAttachmentList) {
+                val count = app.getString(R.string.chat_attachment_count, 1)
+                compose.waitUntilExactlyOneExists(hasContentDescription(count), 10_000)
+                compose.onNodeWithContentDescription(count).performClick()
+            }
             compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
             compose.onNodeWithContentDescription(fileName).performClick()
             compose.waitUntilExactlyOneExists(hasText("Save"), 10_000)
+            if (previewText != null) compose.waitUntilExactlyOneExists(hasText(previewText), 10_000)
 
             val title = compose.onNodeWithText(fileName)
-            val close = compose.onNodeWithText("Close")
+            assertEquals(1, title.textLayout().lineCount)
             val titleBounds = title.screenBounds()
-            val closeBounds = close.screenBounds()
-            compose.onNodeWithText("Save").performClick()
+            val buttons =
+                listOf(
+                        R.string.chat_attachment_save,
+                        R.string.chat_attachment_open,
+                        R.string.updates_close,
+                    )
+                    .map { compose.onNodeWithText(app.getString(it)).assertIsDisplayed() }
+            val buttonBounds = buttons.map { it.screenBounds() }
+            buttons.first().performTouchInput { click() }
             val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+            assertEquals(fileName, launch.intent.getStringExtra(Intent.EXTRA_TITLE))
             compose.activityRule.scenario.onActivity { activity ->
                 assertTrue(
                     activity.activityResultRegistry.dispatchResult(
@@ -88,19 +161,33 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             compose.mainClock.advanceTimeBy(200)
             assertEquals(contents, written.toString(Charsets.UTF_8.name()))
             assertEquals(titleBounds, title.screenBounds())
-            assertEquals(closeBounds, close.screenBounds())
-            val feedback = compose.onNodeWithText("File saved").assertIsDisplayed().screenBounds()
+            assertEquals(buttonBounds, buttons.map { it.screenBounds() })
+            val label = compose.onNodeWithText("File saved").assertIsDisplayed()
+            val feedback =
+                compose.onNode(isPopup() and hasAnyDescendant(hasText("File saved"))).screenBounds()
+            val layout = label.textLayout()
             assertTrue(
-                "The save confirmation covers the dialog title: $feedback",
-                feedback.top >= titleBounds.bottom,
+                "The save confirmation clips the bottom of its text: $feedback",
+                layout.getLineBottom(layout.lineCount - 1) <= layout.size.height,
             )
             assertTrue(
-                "The save confirmation covers the dialog buttons: $feedback",
-                !feedback.overlaps(closeBounds),
+                "Save feedback $feedback covers the preview title $titleBounds",
+                !feedback.overlaps(titleBounds),
+            )
+            assertTrue(
+                "Save feedback $feedback covers a preview button $buttonBounds",
+                buttonBounds.none(feedback::overlaps),
             )
         } finally {
             releaseUpload.countDown()
+            file.delete()
         }
+    }
+
+    private fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
+        val layouts = mutableListOf<TextLayoutResult>()
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        return layouts.single()
     }
 
     private fun SemanticsNodeInteraction.screenBounds(): Rect {

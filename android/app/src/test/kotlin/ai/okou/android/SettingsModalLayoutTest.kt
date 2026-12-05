@@ -11,14 +11,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -26,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -33,6 +38,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w1180dp-h820dp")
@@ -106,5 +112,291 @@ class SettingsModalLayoutTest {
             }
         }
         panel.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h360dp")
+    fun wideShortWindowKeepsCenteredPanelWidthCompactBottomPaddingAndOverlaySnackbar() {
+        val snackbar = SnackbarHostState()
+        var dialogWindow: Window? = null
+        lateinit var triggerNotice: () -> Unit
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                triggerNotice = {
+                    scope.launch { snackbar.showFeedbackFailure("Could not submit feedback.") }
+                }
+            }
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = "Feedback",
+                    onDismiss = {},
+                    modifier = Modifier.testTag("wide-short-sheet"),
+                    snackbar = snackbar,
+                    actions = {
+                        TextButton(onClick = {}, modifier = Modifier.testTag("sheet-cancel")) {
+                            Text("Cancel")
+                        }
+                    },
+                ) {
+                    val provider = LocalView.current.parent as? DialogWindowProvider
+                    SideEffect { dialogWindow = provider?.window }
+                    Text("Reason 1", Modifier.height(48.dp))
+                    Text("Reason 2", Modifier.height(48.dp))
+                }
+            }
+        }
+
+        compose.runOnIdle {
+            assertEquals(MATCH_PARENT, checkNotNull(dialogWindow).attributes.height)
+        }
+        val sheet = compose.onNodeWithTag("wide-short-sheet").assertWidthIsEqualTo(460.dp)
+        val cancel = compose.onNodeWithTag("sheet-cancel").assertIsDisplayed()
+        val sheetBounds = sheet.getUnclippedBoundsInRoot()
+        val cancelBounds = cancel.getUnclippedBoundsInRoot()
+        assertEquals(12.dp, sheetBounds.bottom - cancelBounds.bottom)
+
+        compose.runOnIdle { triggerNotice() }
+        compose.onNodeWithText("Could not submit feedback.").assertIsDisplayed()
+        assertEquals(sheetBounds, sheet.getUnclippedBoundsInRoot())
+        assertEquals(cancelBounds, cancel.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun pinnedSheetHeaderKeepsProgressBetweenTitleAndBody() {
+        val snackbar = SnackbarHostState()
+        var bodyCompositions = 0
+        compose.setContent {
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = "Why isn’t this helpful?",
+                    onDismiss = {},
+                    pinActions = true,
+                    snackbar = snackbar,
+                    progress = {
+                        ContentReadProgress(
+                            R.string.settings_email_refreshing,
+                            visible = true,
+                            modifier = Modifier.testTag("sheet-progress"),
+                        )
+                    },
+                    actions = { TextButton(onClick = {}) { Text("Cancel") } },
+                ) {
+                    SideEffect { bodyCompositions++ }
+                    Text("Reason 1", Modifier.height(48.dp))
+                }
+            }
+        }
+
+        val titleBounds =
+            compose
+                .onNodeWithText("Why isn’t this helpful?")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val progressBounds =
+            compose.onNodeWithTag("sheet-progress").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val firstRowBounds =
+            compose.onNodeWithText("Reason 1").assertIsDisplayed().getUnclippedBoundsInRoot()
+        compose.runOnIdle { assertEquals(1, bodyCompositions) }
+        assertTrue(
+            "Progress $progressBounds overlaps title $titleBounds or body $firstRowBounds",
+            progressBounds.top >= titleBounds.bottom && progressBounds.bottom <= firstRowBounds.top,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun emptySheetBodyStillDisplaysInlineFeedbackBelowHeader() {
+        val snackbar = SnackbarHostState()
+        lateinit var triggerNotice: () -> Unit
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                triggerNotice = {
+                    scope.launch { snackbar.showFeedbackFailure("Could not load options.") }
+                }
+            }
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = "Model",
+                    onDismiss = {},
+                    showBack = true,
+                    snackbar = snackbar,
+                ) {}
+            }
+        }
+
+        val title = compose.onNodeWithText("Model").assertIsDisplayed()
+        compose.runOnIdle { triggerNotice() }
+        val noticeBounds =
+            compose
+                .onNodeWithText("Could not load options.")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val titleBounds = title.assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(
+            "Feedback $noticeBounds overlaps header $titleBounds or has zero height",
+            noticeBounds.top >= titleBounds.bottom && noticeBounds.bottom > noticeBounds.top,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun sheetOpeningWithActiveFeedbackDisplaysShortOptionsClearOfNotice() {
+        val snackbar = SnackbarHostState()
+        val open = mutableStateOf(false)
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                if (snackbar.currentSnackbarData == null) {
+                    scope.launch { snackbar.showFeedbackFailure("Could not send message.") }
+                }
+            }
+            OkouTheme(false) {
+                if (open.value) {
+                    SettingsSheet(
+                        title = "Chat options",
+                        onDismiss = {},
+                        pinActions = true,
+                        snackbar = snackbar,
+                        manageSnackbarTimeout = false,
+                    ) {
+                        Text("Add photos or files", Modifier.height(56.dp))
+                        Text("Workflows", Modifier.height(56.dp))
+                    }
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
+        compose.runOnIdle { open.value = true }
+        val firstBounds =
+            compose
+                .onNodeWithText("Add photos or files")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val secondBounds =
+            compose.onNodeWithText("Workflows").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val noticeBounds =
+            compose
+                .onNodeWithText("Could not send message.")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Feedback $noticeBounds covers short options ($firstBounds, $secondBounds)",
+            firstBounds.bottom <= secondBounds.top && secondBounds.bottom <= noticeBounds.top,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun choiceSheetOpeningWithActiveFeedbackDisplaysChoicesClearOfNotice() {
+        val snackbar = SnackbarHostState()
+        val open = mutableStateOf(false)
+        val options = listOf("Standard", "Vivid")
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                if (snackbar.currentSnackbarData == null) {
+                    scope.launch { snackbar.showFeedbackFailure("Could not save image model.") }
+                }
+            }
+            OkouTheme(false) {
+                if (open.value) {
+                    SettingsChoiceSheet(
+                        title = "Image model",
+                        dismiss = {},
+                        options = options,
+                        selectedIndex = 0,
+                        optionKey = { it },
+                        snackbar = snackbar,
+                    ) { option, position ->
+                        SettingsChoiceRow(
+                            option,
+                            selected = option == "Standard",
+                            enabled = true,
+                            onClick = {},
+                            modifier = position,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
+        compose.runOnIdle { open.value = true }
+        val firstBounds =
+            compose.onNodeWithText("Standard").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val secondBounds =
+            compose.onNodeWithText("Vivid").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val noticeBounds =
+            compose
+                .onNodeWithText("Could not save image model.")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Feedback $noticeBounds covers choice rows ($firstBounds, $secondBounds)",
+            firstBounds.bottom <= secondBounds.top && secondBounds.bottom <= noticeBounds.top,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun returningFromShorterSubpageWithActiveFeedbackDisplaysOptionsClearOfNotice() {
+        val snackbar = SnackbarHostState()
+        val showingConnectors = mutableStateOf(false)
+        lateinit var triggerNotice: () -> Unit
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                triggerNotice = {
+                    scope.launch { snackbar.showFeedbackFailure("Could not send message.") }
+                }
+            }
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = if (showingConnectors.value) "Connectors" else "Chat options",
+                    onDismiss = {},
+                    pinActions = true,
+                    onBack =
+                        if (showingConnectors.value) ({ showingConnectors.value = false })
+                        else null,
+                    snackbar = snackbar.takeUnless { showingConnectors.value },
+                    manageSnackbarTimeout = false,
+                ) {
+                    if (showingConnectors.value) {
+                        Text("Google Calendar", Modifier.height(72.dp))
+                    } else {
+                        Text("Add photos", Modifier.height(56.dp))
+                        Text("Add files", Modifier.height(56.dp))
+                        Text("Workflows", Modifier.height(56.dp))
+                        Text("Connectors", Modifier.height(56.dp))
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithText("Connectors").assertIsDisplayed()
+        compose.runOnIdle { showingConnectors.value = true }
+        compose.onNodeWithText("Google Calendar").assertIsDisplayed()
+        compose.runOnIdle { triggerNotice() }
+        compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
+        compose.runOnIdle { showingConnectors.value = false }
+
+        val lastOptionBounds =
+            compose.onNodeWithText("Connectors").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val noticeBounds =
+            compose
+                .onNodeWithText("Could not send message.")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Feedback $noticeBounds covers restored options ($lastOptionBounds)",
+            lastOptionBounds.bottom <= noticeBounds.top,
+        )
     }
 }

@@ -1096,7 +1096,6 @@ class ConnectorSheetLayoutTest {
                 ConnectorSheet(
                     title = "Connector",
                     dismiss = {},
-                    expandInShortWindow = true,
                     actions = {
                         Box(Modifier.fillMaxWidth().testTag("sheet-actions")) {
                             ConnectorCloseAction({})

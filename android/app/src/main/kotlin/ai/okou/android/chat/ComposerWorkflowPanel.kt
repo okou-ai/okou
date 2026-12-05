@@ -1,9 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.ComposerWorkflowsItem
-import ai.okou.android.connectors.ConnectorSheet
+import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import androidx.compose.foundation.border
@@ -41,6 +42,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -57,11 +59,13 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
@@ -78,13 +82,14 @@ internal fun workflowPanelHeight(anchor: IntRect, appBarHeight: Dp, grouped: Boo
             (anchor.top - statusBar - (appBarHeight + 16.dp).roundToPx()).coerceAtMost(
                 240.dp.roundToPx(),
             )
-        val textHeight = 20.sp.roundToPx() + 16.sp.roundToPx()
-        val row = maxOf(56.dp.roundToPx(), textHeight + 16.dp.roundToPx())
-        val minimum =
-            row + 8.dp.roundToPx() + if (grouped) 16.sp.roundToPx() + 8.dp.roundToPx() else 0
+        val minimum = workflowMinimumHeight(grouped) + 8.dp.roundToPx()
         room.takeIf { it >= minimum && anchor.width > 0 }
     }
 }
+
+private fun Density.workflowMinimumHeight(grouped: Boolean): Int =
+    maxOf(56.dp.roundToPx(), 20.sp.roundToPx() + 16.sp.roundToPx() + 16.dp.roundToPx()) +
+        if (grouped) 16.sp.roundToPx() + 8.dp.roundToPx() else 0
 
 @Composable
 internal fun ComposerWorkflowPopup(
@@ -168,31 +173,51 @@ internal fun ComposerWorkflowPicker(
     val position = rememberLazyListState()
     LaunchedEffect(catalog) { catalog.refresh() }
     LaunchedEffect(query) { position.requestScrollToItem(0) }
-    ConnectorSheet(
+    SettingsSheet(
         title = stringResource(R.string.composer_workflow_title),
-        dismiss = dismiss,
-        expandInShortWindow = true,
-        compactForm = true,
-        back = dismiss,
+        onDismiss = dismiss,
+        animateSize = true,
+        fullScreenInShortWindow = true,
+        onBack = dismiss,
     ) {
-        WorkspaceSearchInput(
-            state = input,
-            label = stringResource(R.string.composer_workflow_search),
-            onClear = searchClearAction(searchFocus) { input.clearText() },
-            modifier =
-                Modifier.fillMaxWidth()
-                    .focusRequester(searchFocus)
-                    .testTag("composer-workflow-search"),
-        )
-        ComposerWorkflowRows(
-            state,
-            candidates,
-            position,
-            null,
-            focusableRows = true,
-            select,
-            Modifier.heightIn(max = 320.dp),
-        )
+        val bodyHeight = currentSettingsSheetBodyHeight()
+        val grouped = candidates.recent.isNotEmpty()
+        Layout(
+            content = {
+                WorkspaceSearchInput(
+                    state = input,
+                    label = stringResource(R.string.composer_workflow_search),
+                    onClear = searchClearAction(searchFocus) { input.clearText() },
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .focusRequester(searchFocus)
+                            .testTag("composer-workflow-search"),
+                )
+                ComposerWorkflowRows(
+                    state,
+                    candidates,
+                    position,
+                    null,
+                    focusableRows = true,
+                    select,
+                )
+            },
+        ) { (field, results), constraints ->
+            val loose = constraints.copy(minHeight = 0)
+            val search = field.measure(loose)
+            val resultsTop = search.height + 8.dp.roundToPx()
+            val minimumResultsHeight = workflowMinimumHeight(grouped)
+            // Keep search fixed while a row fits. Below that, let the body scroll it out of view.
+            val resultsHeight =
+                (bodyHeight.roundToPx() - resultsTop)
+                    .coerceAtLeast(minimumResultsHeight)
+                    .coerceAtMost(maxOf(320.dp.roundToPx(), minimumResultsHeight))
+            val list = results.measure(loose.copy(maxHeight = resultsHeight))
+            layout(constraints.maxWidth, constraints.constrainHeight(resultsTop + list.height)) {
+                search.placeRelative(0, 0)
+                list.placeRelative(0, resultsTop)
+            }
+        }
     }
 }
 

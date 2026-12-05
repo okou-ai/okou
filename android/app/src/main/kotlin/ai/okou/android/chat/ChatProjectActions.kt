@@ -76,7 +76,11 @@ internal fun FirstInputDestinationSheet(
     select: (DraftSendDestination) -> Unit,
     nameProject: () -> Unit,
 ) {
-    SettingsSheet(stringResource(R.string.composer_send_to), dismiss) {
+    SettingsSheet(
+        stringResource(R.string.composer_send_to),
+        dismiss,
+        fullScreenInShortWindow = true,
+    ) {
         FirstInputDestinationRow(
             stringResource(R.string.chat_project_outside),
             R.drawable.ic_folder_open,
