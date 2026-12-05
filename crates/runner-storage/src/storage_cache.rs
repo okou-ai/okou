@@ -1107,47 +1107,6 @@ impl PendingGuestArchives {
             })
     }
 
-    /// Whether every retained archive source is referenced by an active non-decoded mount.
-    pub fn all_sources_referenced_in<'a>(
-        &self,
-        manifest: &guest_contracts::storage_manifest::Manifest,
-        decoded_mounts: impl IntoIterator<Item = &'a str>,
-    ) -> bool {
-        let decoded: HashSet<&str> = decoded_mounts.into_iter().collect();
-        let referenced_sources: HashSet<&str> = manifest
-            .storages
-            .iter()
-            .filter(|entry| !entry.cached && !decoded.contains(entry.mount_path.as_str()))
-            .filter_map(|entry| entry.archive_url.as_deref())
-            .chain(
-                manifest
-                    .artifacts
-                    .iter()
-                    .filter(|entry| {
-                        !entry.cached
-                            && !entry.empty
-                            && !decoded.contains(entry.mount_path.as_str())
-                    })
-                    .filter_map(|entry| entry.archive_url.as_deref()),
-            )
-            .filter_map(|url| url.strip_prefix("file://"))
-            .collect();
-        self.inline_sources()
-            .all(|(path, _)| referenced_sources.contains(path))
-    }
-
-    /// Check layout and source ownership for inlining into a single mixed batch.
-    pub fn mounts_allow_mixed_inline<'a>(
-        &self,
-        manifest: &guest_contracts::storage_manifest::Manifest,
-        decoded_mounts: impl ExactSizeIterator<Item = &'a str>,
-    ) -> bool {
-        manifest.archive_readiness.is_none()
-            && decoded_mounts.len() > 0
-            && Self::mounts_allow_inline(manifest)
-            && self.all_sources_referenced_in(manifest, decoded_mounts)
-    }
-
     /// Whether the caller has any archive delivery work to settle.
     pub fn is_empty(&self) -> bool {
         self.batch.is_empty()

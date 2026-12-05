@@ -225,26 +225,36 @@ fn run_storage_files_in_context(
         invalid_binary_input(error)
     })?;
     if let Some(ordered) = ordered {
+        let mut preparsed_decoded = None;
         run_framed_storage_batch(
-            json,
+            FramedManifestInput::Json(json),
             ordered.archives,
-            Some(ordered.decoded_manifest),
+            Some((ordered.decoded_manifest, &mut preparsed_decoded)),
             runtime_dir,
         )?;
+        let decoded_manifest = match preparsed_decoded {
+            Some(manifest) => FramedManifestInput::Preparsed(manifest),
+            None => FramedManifestInput::Json(ordered.decoded_manifest),
+        };
         return run_framed_storage_batch(
-            ordered.decoded_manifest,
+            decoded_manifest,
             ordered.decoded_files,
             None,
             runtime_dir,
         );
     }
-    run_framed_storage_batch(json, payload, None, runtime_dir)
+    run_framed_storage_batch(FramedManifestInput::Json(json), payload, None, runtime_dir)
+}
+
+enum FramedManifestInput<'a> {
+    Json(&'a [u8]),
+    Preparsed(Manifest),
 }
 
 fn run_framed_storage_batch(
-    json: &[u8],
+    manifest_input: FramedManifestInput<'_>,
     payload: &[u8],
-    extra_manifest_json: Option<&[u8]>,
+    ordered_decoded_manifest: Option<(&[u8], &mut Option<Manifest>)>,
     runtime_dir: Option<&Path>,
 ) -> Result<(), ApplyFailure> {
     use guest_contracts::storage_files::inline_archives;
@@ -252,9 +262,10 @@ fn run_framed_storage_batch(
 
     record_payload_size(Some(payload.len()));
     let parsed = (|| {
-        let manifest = measure_phase(InputPhase::Parse, || {
-            manifest::parse(json)
-                .map_err(|_| std::io::Error::other("invalid storage manifest JSON"))
+        let manifest = measure_phase(InputPhase::Parse, || match manifest_input {
+            FramedManifestInput::Json(json) => manifest::parse(json)
+                .map_err(|_| std::io::Error::other("invalid storage manifest JSON")),
+            FramedManifestInput::Preparsed(manifest) => Ok(manifest),
         })?;
         if inline_archives::is_archive_payload(payload) {
             let archives = measure_phase(InputPhase::DecodeValidate, || {
@@ -293,7 +304,7 @@ fn run_framed_storage_batch(
             manifest,
             files,
             archives,
-            extra_manifest_json,
+            ordered_decoded_manifest,
             runtime_dir,
         )
     }
@@ -308,7 +319,7 @@ fn run_manifest_with_files_in_runtime(
     manifest: Manifest,
     files: Vec<guest_contracts::storage_files::StorageFiles<&[u8]>>,
     archives: Option<std::collections::HashMap<&str, &[u8]>>,
-    extra_manifest_json: Option<&[u8]>,
+    ordered_decoded_manifest: Option<(&[u8], &mut Option<Manifest>)>,
     runtime_dir: Option<&Path>,
 ) -> Result<(), ApplyFailure> {
     if let (Some(archives), Some(readiness)) = (&archives, &manifest.archive_readiness)
@@ -372,33 +383,31 @@ fn run_manifest_with_files_in_runtime(
         return Err(ApplyFailure::Failed);
     }
     if check_inline_paths {
-        let extra_manifest = extra_manifest_json
-            .map(manifest::parse)
-            .transpose()
-            .map_err(|error| {
+        let mut extra_paths = Vec::new();
+        let parsed_decoded;
+        if let Some((decoded_json, slot)) = ordered_decoded_manifest {
+            let decoded = manifest::parse(decoded_json).map_err(|error| {
                 log_error!(
                     LOG_TAG,
                     "Failed to parse ordered decoded storage manifest: {error}"
                 );
                 ApplyFailure::Failed
             })?;
-        let extra_paths = extra_manifest
-            .as_ref()
-            .map(|decoded| {
-                decoded
+            parsed_decoded = slot.insert(decoded);
+            extra_paths.extend(
+                parsed_decoded
                     .storages
                     .iter()
                     .map(|entry| entry.mount_path.as_str())
                     .chain(
-                        decoded
+                        parsed_decoded
                             .artifacts
                             .iter()
                             .map(|entry| entry.mount_path.as_str()),
                     )
-                    .chain(decoded.cleanup_paths.iter().map(String::as_str))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+                    .chain(parsed_decoded.cleanup_paths.iter().map(String::as_str)),
+            );
+        }
         if !inline_paths::on_home_filesystem(&plan, &extra_paths) {
             return Err(ApplyFailure::InlineArchiveStagingRequired);
         }

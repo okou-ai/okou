@@ -223,12 +223,7 @@ async fn download_storages_with_files_inner(
     let has_cleanup = !manifest.cleanup_paths.is_empty();
     let allow_inline =
         !pending_archives.is_empty() && PendingGuestArchives::mounts_allow_inline(&manifest);
-    let allow_mixed_inline = cancel.is_none()
-        && !pending_archives.is_empty()
-        && !pending_archives.is_fresh()
-        && pending_archives
-            .mounts_allow_mixed_inline(&manifest, files.iter().map(|(mount, _)| mount.as_str()));
-    let can_multi_batch = allow_inline
+    let allow_warm_inline = allow_inline
         && cancel.is_none()
         && !pending_archives.is_fresh()
         && manifest.archive_readiness.is_none();
@@ -263,7 +258,7 @@ async fn download_storages_with_files_inner(
             manifest,
             files: prepared_files,
         } => {
-            if allow_mixed_inline {
+            if allow_warm_inline {
                 let mixed_started = Instant::now();
                 if let Some(bytes) = pending_archives.inline_mixed_input(&prepared_files) {
                     let input = StorageInput::Files {
@@ -344,7 +339,7 @@ async fn download_storages_with_files_inner(
         InlineDeliveryPolicy {
             has_cleanup,
             allow_inline,
-            can_multi_batch,
+            allow_warm_inline,
         },
     )
     .await
@@ -353,7 +348,7 @@ async fn download_storages_with_files_inner(
 struct InlineDeliveryPolicy {
     has_cleanup: bool,
     allow_inline: bool,
-    can_multi_batch: bool,
+    allow_warm_inline: bool,
 }
 
 struct StorageApplyTarget<'a> {
@@ -390,10 +385,9 @@ async fn apply_partitioned_with_archives<'a>(
     };
     let sources_ready = ordinary_sources_ready(&ordinary);
 
-    if policy.allow_inline && pending_archives.all_sources_referenced_in(&ordinary, []) {
+    if policy.allow_inline {
         // 1. Try single-RPC ordered pair when ordinary + decoded fits 15 MiB.
-        if cancel.is_none()
-            && !pending_archives.is_fresh()
+        if policy.allow_warm_inline
             && sources_ready
             && let [decoded_batch] = decoded.as_slice()
         {
@@ -504,7 +498,7 @@ async fn apply_partitioned_with_archives<'a>(
 
         // 3. Try multi-batch inline archive delivery (<= 15 MiB per batch) when
         // warm archives exceed one 15 MiB frame.
-        if policy.can_multi_batch {
+        if policy.allow_warm_inline {
             let planned = match plan_multi_batch_archives(&ordinary, &pending_archives) {
                 Ok(planned) => planned,
                 Err(error) => {
@@ -592,18 +586,10 @@ async fn apply_multi_batch_archives<'a>(
             .inline_input_for_sources(&first_batch.manifest_json, &first_paths)
             .map(|first_bytes| (first_batch, first_bytes))
     }) else {
-        pending_archives
-            .stage(target.sandbox, target.telemetry)
-            .await?;
-        let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
-        return apply_ordinary_batches(
-            target.sandbox,
-            target.context,
-            inputs,
-            target.telemetry,
-            target.cancel,
-        )
-        .await;
+        pending_archives.finish_without_staging(target.telemetry);
+        return Err(RunnerError::Internal(
+            "planned archive batch exceeded binary limit".into(),
+        ));
     };
 
     let batch_started = Instant::now();
@@ -1016,7 +1002,9 @@ fn plan_multi_batch_archives(
     }
 
     if groups.len() != expected_sources {
-        return Ok(None);
+        return Err(RunnerError::Internal(
+            "pending inline archive source missing from ordinary manifest".into(),
+        ));
     }
 
     let empty_bytes = manifest_json_size(&empty_storage_manifest())?;
