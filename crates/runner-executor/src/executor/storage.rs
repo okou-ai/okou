@@ -312,8 +312,6 @@ async fn download_storages_with_files_inner(
                     )
                     .await;
                 }
-            }
-            if allow_inline && can_multi_batch {
                 match partition_manifest(manifest, files) {
                     Ok(partitioned) => partitioned,
                     Err(error) => {
@@ -392,7 +390,7 @@ async fn apply_partitioned_with_archives<'a>(
     };
     let sources_ready = ordinary_sources_ready(&ordinary);
 
-    if policy.allow_inline {
+    if policy.allow_inline && pending_archives.all_sources_referenced_in(&ordinary, []) {
         // 1. Try single-RPC ordered pair when ordinary + decoded fits 15 MiB.
         if cancel.is_none()
             && !pending_archives.is_fresh()

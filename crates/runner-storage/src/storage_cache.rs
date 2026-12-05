@@ -1107,19 +1107,13 @@ impl PendingGuestArchives {
             })
     }
 
-    /// Check layout and source ownership for inlining into a single mixed batch.
-    pub fn mounts_allow_mixed_inline<'a>(
+    /// Whether every retained archive source is referenced by an active non-decoded mount.
+    pub fn all_sources_referenced_in<'a>(
         &self,
         manifest: &guest_contracts::storage_manifest::Manifest,
-        decoded_mounts: impl ExactSizeIterator<Item = &'a str>,
+        decoded_mounts: impl IntoIterator<Item = &'a str>,
     ) -> bool {
-        if manifest.archive_readiness.is_some()
-            || decoded_mounts.len() == 0
-            || !Self::mounts_allow_inline(manifest)
-        {
-            return false;
-        }
-        let decoded: HashSet<&str> = decoded_mounts.collect();
+        let decoded: HashSet<&str> = decoded_mounts.into_iter().collect();
         let referenced_sources: HashSet<&str> = manifest
             .storages
             .iter()
@@ -1140,6 +1134,18 @@ impl PendingGuestArchives {
             .collect();
         self.inline_sources()
             .all(|(path, _)| referenced_sources.contains(path))
+    }
+
+    /// Check layout and source ownership for inlining into a single mixed batch.
+    pub fn mounts_allow_mixed_inline<'a>(
+        &self,
+        manifest: &guest_contracts::storage_manifest::Manifest,
+        decoded_mounts: impl ExactSizeIterator<Item = &'a str>,
+    ) -> bool {
+        manifest.archive_readiness.is_none()
+            && decoded_mounts.len() > 0
+            && Self::mounts_allow_inline(manifest)
+            && self.all_sources_referenced_in(manifest, decoded_mounts)
     }
 
     /// Whether the caller has any archive delivery work to settle.
