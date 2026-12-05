@@ -1010,8 +1010,6 @@ async def test_antigravity_non_inference_and_cloud_code_inference_usage(
             assert flow.response is None
             flow.response = tutils.tresp(headers=header_map({"content-type": "application/json"}))
             mitm_addon.responseheaders(flow)
-            assert "model_json_usage_finish" not in flow.metadata
-            assert "model_sse_usage_finish" not in flow.metadata
             body = b'{"ok":true}'
             assert response_stream(flow)(body) == body
             response_stream(flow)(b"")
@@ -1137,7 +1135,49 @@ async def test_antigravity_non_inference_and_cloud_code_inference_usage(
     assert final["reasons"] == ["missing_categories"]
 
 
+@pytest.mark.parametrize(
+    ("content_type", "body"),
+    [
+        ("application/json", b'[{"processingDetails":{"modelConfig":{"id":"gemini-4-neon"}}}]'),
+        (
+            "text/event-stream",
+            b'data: {"processingDetails":{"modelConfig":{"id":"gemini-4-neon"}}}\n\n',
+        ),
+    ],
+)
 async def test_antigravity_unsupported_post_fails_closed_without_anthropic_fallback(
+    tmp_path,
+    control,
+    real_flow,
+    mitm_ctx,
+    fake_firewall_headers,
+    content_type,
+    body,
+):
+    path = write_antigravity_registration(tmp_path)
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = await admit(
+            real_flow,
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:streamGenerateChat",
+        )
+        flow.response = tutils.tresp(headers=header_map({"content-type": content_type}))
+        mitm_addon.responseheaders(flow)
+        assert response_stream(flow)(body) == body
+        response_stream(flow)(b"")
+        mitm_addon.response(flow)
+
+    result = read_usage(control)
+    assert result["observedResponses"] == 0
+    assert result["outstandingResponses"] == 0
+    assert result["totals"]["total"] == 0
+    assert result["complete"] is False
+    # If an Anthropic SSE fallback parser ran on text/event-stream, reasons would
+    # include "interrupted" because no message_stop event appeared.
+    assert result["reasons"] == ["missing_usage", "unsupported_protocol"]
+
+
+async def test_antigravity_interrupted_sse_retains_partial_usage(
     tmp_path,
     control,
     real_flow,
@@ -1149,23 +1189,30 @@ async def test_antigravity_unsupported_post_fails_closed_without_anthropic_fallb
         flow = await admit(
             real_flow,
             host="daily-cloudcode-pa.googleapis.com",
-            path="/v1internal:streamGenerateChat",
+            path="/v1internal:streamGenerateContent?alt=sse",
         )
-        flow.response = tutils.tresp(headers=header_map({"content-type": "application/json"}))
+        flow.response = tutils.tresp(headers=header_map({"content-type": "text/event-stream"}))
         mitm_addon.responseheaders(flow)
-        assert "model_json_usage_finish" not in flow.metadata
-        assert "model_sse_usage_finish" not in flow.metadata
-        body = b'[{"processingDetails":{"modelConfig":{"id":"gemini-4-neon"}}}]'
-        assert response_stream(flow)(body) == body
-        response_stream(flow)(b"")
-        mitm_addon.response(flow)
+        partial_frame = (
+            b'data: {"response":{"responseId":"resp-partial","usageMetadata":'
+            b'{"promptTokenCount":120,"cachedContentTokenCount":80,"thoughtsTokenCount":9}}}\n\n'
+        )
+        assert response_stream(flow)(partial_frame) == partial_frame
+        flow.error = Error("upstream stream disconnected")
+        mitm_addon.error(flow)
 
     result = read_usage(control)
-    assert result["observedResponses"] == 0
+    assert result["observedResponses"] == 1
     assert result["outstandingResponses"] == 0
-    assert result["totals"]["total"] == 0
     assert result["complete"] is False
-    assert result["reasons"] == ["missing_usage", "unsupported_protocol"]
+    assert result["totals"] == {
+        "input": 40,
+        "cacheRead": 80,
+        "cacheCreation": 0,
+        "output": 9,
+        "total": 129,
+    }
+    assert result["reasons"] == ["interrupted", "missing_categories"]
 
 
 async def test_antigravity_overlap_overflow_and_conflicting_response_id_mark_partial(
