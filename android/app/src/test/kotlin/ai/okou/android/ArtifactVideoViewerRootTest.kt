@@ -1,5 +1,11 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreviewState
+import ai.okou.android.artifacts.AudioArtifactPreview
+import ai.okou.android.artifacts.VideoViewerPage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ComposerJournal
@@ -8,12 +14,24 @@ import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.EditableComposerDraft
 import ai.okou.android.chat.TextDisposition
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -22,9 +40,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.testing.TestLifecycleOwner
+import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.nio.file.Files
 import java.util.Base64
@@ -37,6 +59,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.json.JSONObject
@@ -45,6 +68,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -722,50 +746,123 @@ internal class ArtifactVideoWidePaneRootTest : ArtifactCatalogRootTestFixture() 
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w320dp-h640dp",
-    fontScale = 2.0f,
-    application = ChatListApplication::class,
-)
-internal class ArtifactVideoNarrowLargeFontRootTest : ArtifactCatalogRootTestFixture() {
+@Config(sdk = [35], application = TestOkouApplication::class)
+class ArtifactMediaNarrowLargeFontTest {
+    @get:Rule val compose = createComposeRule()
+
     @Test
-    fun narrowWindowAt200PercentFontScaleKeepsSliderScrubbableAndControlsUnclipped() {
+    fun narrowWindowAt200PercentFontScaleKeepsVideoAndAudioSlidersScrubbable() {
+        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         val players = FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L)
         app.mediaPlayerFactory = players.factory()
-        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
-
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Artifacts").performClick()
-        compose.onNodeWithText("Files").performClick()
-        awaitText(fixture.video.title)
-        compose.onNodeWithText(fixture.video.title).performClick()
-        compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
-        compose.onNodeWithContentDescription("Play").performClick()
-
         val pauseLabel = app.getString(R.string.artifact_pause)
+        val playLabel = app.getString(R.string.artifact_play)
         val sliderLabel = app.getString(R.string.artifact_play_media)
-        compose.waitUntilExactlyOneExists(hasContentDescription(pauseLabel), 10_000)
-        awaitText("1:02:03", partial = true)
+        val item = ArtifactItem("vid-1", "Long walkthrough", ArtifactKind.Video, null)
+        val media =
+            ArtifactContent.Media(
+                url = "https://cdn.example.test/walkthrough.mp4".toHttpUrl(),
+                video = true,
+            )
+        val audioMedia =
+            ArtifactContent.Media(
+                url = "https://cdn.example.test/briefing.mp3".toHttpUrl(),
+                video = false,
+            )
+        val showAudio = mutableStateOf(false)
 
-        val controlsBounds =
-            compose.onNodeWithTag("artifact_video_controls").getUnclippedBoundsInRoot()
-        val sliderBounds =
-            compose.onNodeWithContentDescription(sliderLabel).getUnclippedBoundsInRoot()
-        val durationBounds =
-            compose.onNodeWithText("1:02:03", substring = true).getUnclippedBoundsInRoot()
+        try {
+            compose.setContent {
+                val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
+                val baseDensity = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides lifecycle,
+                    LocalDensity provides Density(baseDensity.density, fontScale = 2.0f),
+                ) {
+                    MaterialTheme {
+                        Box(Modifier.size(320.dp, 640.dp)) {
+                            if (!showAudio.value) {
+                                VideoViewerPage(
+                                    preview = ArtifactPreviewState(item.id, item, content = media),
+                                    model = null,
+                                    description = item.title,
+                                    modifier = Modifier.size(320.dp, 640.dp),
+                                    active = true,
+                                    paging = false,
+                                    autoPlay = false,
+                                    playerOpened = remember { mutableStateOf(false) },
+                                    playbackPosition = remember { mutableLongStateOf(0L) },
+                                )
+                            } else {
+                                Column(Modifier.size(320.dp, 640.dp).padding(horizontal = 20.dp)) {
+                                    AudioArtifactPreview(
+                                        content = audioMedia,
+                                        active = true,
+                                        playerOpened = remember { mutableStateOf(false) },
+                                        playbackPosition = remember { mutableLongStateOf(0L) },
+                                        failed = false,
+                                        onPlaybackFailure = {},
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
-        assertTrue(
-            "Expected scrubbable slider width, got $sliderBounds",
-            sliderBounds.width >= 96.dp,
-        )
-        assertToolbarButtonSize(pauseLabel)
-        assertTrue(
-            "Expected duration text inside controls bar ($durationBounds vs $controlsBounds)",
-            durationBounds.bottom <= controlsBounds.bottom + 1.dp &&
-                durationBounds.right <= controlsBounds.right + 1.dp,
-        )
+            compose.onNodeWithContentDescription(playLabel).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasContentDescription(pauseLabel)).fetchSemanticsNodes().size ==
+                    1
+            }
+            val videoControls =
+                compose.onNodeWithTag("artifact_video_controls").getUnclippedBoundsInRoot()
+            val videoSlider =
+                compose.onNodeWithContentDescription(sliderLabel).getUnclippedBoundsInRoot()
+            val videoDuration =
+                compose.onNodeWithText("1:02:03", substring = true).getUnclippedBoundsInRoot()
+            val pauseTouch =
+                compose
+                    .onNodeWithContentDescription(pauseLabel)
+                    .fetchSemanticsNode()
+                    .touchBoundsInRoot
+            assertTrue(
+                "Expected scrubbable video slider, got $videoSlider",
+                videoSlider.width >= 96.dp,
+            )
+            with(compose.density) {
+                assertTrue(pauseTouch.width.toDp() >= 48.dp && pauseTouch.height.toDp() >= 48.dp)
+            }
+            assertTrue(
+                "Expected video time inside controls ($videoDuration vs $videoControls)",
+                videoDuration.bottom <= videoControls.bottom + 1.dp &&
+                    videoDuration.right <= videoControls.right + 1.dp,
+            )
+
+            showAudio.value = true
+            compose.onNodeWithContentDescription(playLabel).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasContentDescription(pauseLabel)).fetchSemanticsNodes().size ==
+                    1
+            }
+            val audioPlayer =
+                compose.onNodeWithTag("artifact_audio_player").getUnclippedBoundsInRoot()
+            val audioSlider =
+                compose.onNodeWithContentDescription(sliderLabel).getUnclippedBoundsInRoot()
+            val audioDuration =
+                compose.onNodeWithText("1:02:03", substring = true).getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected scrubbable audio slider, got $audioSlider",
+                audioSlider.width >= 96.dp,
+            )
+            assertTrue(
+                "Expected audio time inside player ($audioDuration vs $audioPlayer)",
+                audioDuration.bottom <= audioPlayer.bottom + 1.dp &&
+                    audioDuration.right <= audioPlayer.right + 1.dp,
+            )
+        } finally {
+            app.mediaPlayerFactory = null
+        }
     }
 }
 
