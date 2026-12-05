@@ -508,7 +508,6 @@ describe("Antigravity execution", () => {
           withConnection: true,
         });
         installedWorkspaceIds.add(installed.slackWorkspaceId);
-        fixture.chatCallbacks.acceptChatObjectStorage();
         createRouteMocks(context).clerk.session(actor.userId, orgId);
         await accept(
           setupApp({ context, routes: userModelPreferenceRoutes })(

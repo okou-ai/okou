@@ -9,8 +9,8 @@ export type LaunchFramework =
 
 /**
  * The public provider framework keeps its Claude-compatible fallback for
- * Antigravity, so prompts and clients are unchanged; only the launch uses the
- * dedicated `agy` harness.
+ * Antigravity so client contracts stay unchanged, while launch and runtime
+ * prompts distinguish the dedicated `agy` harness.
  */
 export function launchFrameworkForProviderType(
   type: ModelProviderType,
