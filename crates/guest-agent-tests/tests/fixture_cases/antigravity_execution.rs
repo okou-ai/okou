@@ -17,7 +17,9 @@ use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use guest_agent_tests as common;
-use guest_contracts::diagnostics::{CliTerminationReason, FailureReason};
+use guest_contracts::diagnostics::{
+    AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliTerminationReason, FailureReason,
+};
 #[cfg(target_os = "linux")]
 use guest_contracts::env::CliFramework;
 use guest_contracts::env::RunArtifact;
@@ -39,6 +41,16 @@ fn runtime(
     server: &str,
     mode: &str,
     memory: Option<RunArtifact>,
+) -> Result<GuestRuntime, Box<dyn std::error::Error>> {
+    runtime_with_timeout(root, server, mode, memory, None)
+}
+
+fn runtime_with_timeout(
+    root: &Path,
+    server: &str,
+    mode: &str,
+    memory: Option<RunArtifact>,
+    agent_execution_timeout_secs: Option<&str>,
 ) -> Result<GuestRuntime, Box<dyn std::error::Error>> {
     common::ensure_canonical_workspace_for_test()?;
     let dir = root.join(mode);
@@ -92,11 +104,17 @@ fn runtime(
         cli_agent_type: "antigravity".into(),
         debug_run: true,
         api_url: server.into(),
-        api_token: "fixture-token".into(),
+        api_token: if server.is_empty() {
+            ""
+        } else {
+            "fixture-token"
+        }
+        .into(),
         sandbox_id: THREAD.into(),
         guest_runtime_dir: Some(dir.clone()),
         home: Some(home.display().to_string()),
         run_payload_file: payload.display().to_string(),
+        agent_execution_timeout_secs: agent_execution_timeout_secs.unwrap_or_default().into(),
         ..Default::default()
     })?;
     assert_eq!(config.framework, Framework::Antigravity);
@@ -771,5 +789,242 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
         }
     }
 
+    Ok(())
+}
+
+// Exceeds agy's internal 5-second cancel release timers (holdTurnWithMuHeld /
+// FinishTurnAfter) while staying within guest-agent's widened CANCEL_GRACE.
+const PAST_FIVE_SECOND_HOLD: Duration = Duration::from_millis(5_500);
+
+fn assert_cancel_drain_flushed_events(events: &[Value]) {
+    assert!(
+        events.iter().any(|event| {
+            event.get("type").and_then(Value::as_str) == Some("user")
+                && event
+                    .pointer("/message/content/0/type")
+                    .and_then(Value::as_str)
+                    == Some("tool_result")
+                && event
+                    .pointer("/message/content/0/tool_use_id")
+                    .and_then(Value::as_str)
+                    == Some("tc-cancel-hold")
+                && event
+                    .pointer("/message/content/0/is_error")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+        }),
+        "late cancel-drain tool_call_update must be projected: {events:?}"
+    );
+    assert!(
+        events.iter().any(|event| {
+            event.get("type").and_then(Value::as_str) == Some("assistant")
+                && event
+                    .pointer("/message/content/0/type")
+                    .and_then(Value::as_str)
+                    == Some("text")
+                && event
+                    .pointer("/message/content/0/text")
+                    .and_then(Value::as_str)
+                    == Some("Partial before cancel.")
+        }),
+        "buffered assistant text must be flushed on settled cancel response: {events:?}"
+    );
+}
+
+fn assert_peer_exited_and_cleaned_agents(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let pid = fs::read_to_string(dir.join("peer-pid"))?;
+    assert!(!Path::new("/proc").join(pid.trim()).exists());
+    let rules_dir = Path::new(&fs::read_to_string(dir.join("rules-dir"))?).to_path_buf();
+    assert!(!rules_dir.join(".agents").exists());
+    Ok(())
+}
+
+// Each virtual-time scenario uses its own Tokio runtime so clock advances never
+// shift tokio::time::Instant relative to std::time::Instant across cases.
+#[tokio::test]
+async fn antigravity_acp_execution_timeout_cancels_cleanly_across_five_second_hold()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+    let masker = SecretMasker::from_raw("");
+
+    let mode = "cancel-hold-timeout";
+    let runtime = runtime_with_timeout(root.path(), "", mode, None, Some("10"))?;
+    let dir = root.path().join(mode);
+    let ready = dir.join("ready");
+    let cancel_received = dir.join("cancel-received");
+    let release_socket = dir.join("r.sock");
+    let checkpoints = [
+        common::VirtualTimeCheckpoint::new(
+            ready.to_str().ok_or("non-UTF-8 ready path")?,
+            "ready",
+            Duration::from_secs(10),
+        ),
+        common::VirtualTimeCheckpoint::new(
+            cancel_received
+                .to_str()
+                .ok_or("non-UTF-8 cancel-received path")?,
+            "cancel-received",
+            PAST_FIVE_SECOND_HOLD,
+        )
+        .release_after_advance(&release_socket),
+    ];
+    let result = tokio::time::timeout(
+        Duration::from_secs(30),
+        common::execute_with_virtual_time_checkpoints(
+            common::execute_cli_with_cancellation_for_runtime(
+                &runtime,
+                &masker,
+                common::spawn_dummy_heartbeat(),
+                CancellationToken::new(),
+            ),
+            &checkpoints,
+        ),
+    )
+    .await???;
+
+    assert_eq!(result.exit_code, AGENT_EXECUTION_TIMEOUT_EXIT_CODE);
+    assert_eq!(
+        result.cli_termination.unwrap().reason,
+        CliTerminationReason::ExecutionTimeout
+    );
+    assert!(
+        result
+            .control_error
+            .unwrap()
+            .to_string()
+            .contains("Agent execution timed out after 10 seconds")
+    );
+    assert!(
+        dir.join("checkpointed-session").exists(),
+        "session/cancel settling after >5s hold must shut down cleanly via session/close and EOF"
+    );
+    let events: Vec<Value> = fs::read_to_string(runtime.paths.agent_log_file())?
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?;
+    assert_cancel_drain_flushed_events(&events);
+    assert_peer_exited_and_cleaned_agents(&dir)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_hold()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+    let masker = SecretMasker::from_raw("");
+
+    let mode = "cancel-hold-user";
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let runtime = runtime(root.path(), &server.base_url, mode, None)?;
+    let dir = root.path().join(mode);
+    let cancel_received = dir.join("cancel-received");
+    let release_socket = dir.join("r.sock");
+    let checkpoints = [common::VirtualTimeCheckpoint::new(
+        cancel_received
+            .to_str()
+            .ok_or("non-UTF-8 cancel-received path")?,
+        "cancel-received",
+        PAST_FIVE_SECOND_HOLD,
+    )
+    .release_after_advance(&release_socket)];
+    let token = CancellationToken::new();
+    let execute = common::execute_with_virtual_time_checkpoints(
+        capture_debug_event_payloads(common::execute_cli_with_cancellation_for_runtime(
+            &runtime,
+            &masker,
+            common::spawn_dummy_heartbeat(),
+            token.clone(),
+        )),
+        &checkpoints,
+    );
+    let cancel = async {
+        common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
+        token.cancel();
+        Ok::<_, std::io::Error>(())
+    };
+    let (executed, cancelled) = tokio::time::timeout(Duration::from_secs(20), async {
+        tokio::join!(execute, cancel)
+    })
+    .await?;
+    cancelled?;
+    let (result, debug_payloads) = executed?;
+    let result = result?;
+
+    assert_eq!(result.exit_code, 1);
+    assert_eq!(
+        result.cli_termination.unwrap().reason,
+        CliTerminationReason::UserCancellation
+    );
+    assert!(
+        dir.join("checkpointed-session").exists(),
+        "user cancellation settling after >5s hold must shut down cleanly via session/close and EOF"
+    );
+    let events: Vec<Value> = debug_payloads
+        .into_iter()
+        .map(|payload| serde_json::from_slice(&payload))
+        .collect::<Result<_, _>>()?;
+    assert_cancel_drain_flushed_events(&events);
+    assert_peer_exited_and_cleaned_agents(&dir)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn antigravity_acp_cancel_timeout_past_grace_terminates_child()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+    let masker = SecretMasker::from_raw("");
+
+    let mode = "cancel-grace-exceeded";
+    let runtime = runtime_with_timeout(root.path(), "", mode, None, Some("10"))?;
+    let dir = root.path().join(mode);
+    let ready = dir.join("ready");
+    let cancel_received = dir.join("cancel-received");
+    let checkpoints = [
+        common::VirtualTimeCheckpoint::new(
+            ready.to_str().ok_or("non-UTF-8 ready path")?,
+            "ready",
+            Duration::from_secs(10),
+        ),
+        common::VirtualTimeCheckpoint::new(
+            cancel_received
+                .to_str()
+                .ok_or("non-UTF-8 cancel-received path")?,
+            "cancel-received",
+            Duration::from_secs(8) + Duration::from_millis(100),
+        ),
+    ];
+    let result = tokio::time::timeout(
+        Duration::from_secs(30),
+        common::execute_with_virtual_time_checkpoints(
+            common::execute_cli_with_cancellation_for_runtime(
+                &runtime,
+                &masker,
+                common::spawn_dummy_heartbeat(),
+                CancellationToken::new(),
+            ),
+            &checkpoints,
+        ),
+    )
+    .await???;
+
+    assert_eq!(result.exit_code, AGENT_EXECUTION_TIMEOUT_EXIT_CODE);
+    assert_eq!(
+        result.cli_termination.unwrap().reason,
+        CliTerminationReason::ExecutionTimeout
+    );
+    assert!(
+        !dir.join("checkpointed-session").exists(),
+        "cancel timeout past CANCEL_GRACE must terminate child instead of sending session/close"
+    );
+    assert_peer_exited_and_cleaned_agents(&dir)?;
     Ok(())
 }
