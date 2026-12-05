@@ -1,7 +1,7 @@
-use crate::scenario::{echo_session_id, parse_echo_jsonl};
+use crate::scenario::{EchoJsonl, parse_echo_jsonl};
 use crate::transcript::{
     JsonlTranscript, assistant_text_event, generate_session_id, init_event, result_event,
-    tool_use_event,
+    tool_use_event, write_session_history_lines,
 };
 use guest_contracts::cli_agent_session_id::is_valid_cli_agent_session_id;
 use guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES;
@@ -160,7 +160,7 @@ pub(super) fn run_echo_jsonl_file_mode(path: &str) -> ExitCode {
 }
 
 pub(super) fn run_echo_jsonl_mode(payload: &str, hang_after_output: bool) -> ExitCode {
-    let events = match parse_echo_jsonl(payload) {
+    let EchoJsonl { lines, session_id } = match parse_echo_jsonl(payload) {
         Ok(events) => events,
         Err(msg) => {
             eprintln!("{msg}");
@@ -168,7 +168,6 @@ pub(super) fn run_echo_jsonl_mode(payload: &str, hang_after_output: bool) -> Exi
         }
     };
 
-    let session_id = echo_session_id(&events).map(str::to_owned);
     if let Some(session_id) = session_id.as_deref()
         && !is_valid_cli_agent_session_id(session_id)
     {
@@ -176,12 +175,11 @@ pub(super) fn run_echo_jsonl_mode(payload: &str, hang_after_output: bool) -> Exi
         return ExitCode::from(1);
     }
 
-    let mut transcript = JsonlTranscript::default();
-    for (line, _) in events {
-        transcript.emit_raw_line(line);
+    for line in &lines {
+        println!("{line}");
     }
     if let Some(session_id) = session_id.as_deref() {
-        transcript.write_session_history(session_id);
+        write_session_history_lines(session_id, lines);
     }
     let _ = std::io::stdout().flush();
     if hang_after_output {

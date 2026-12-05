@@ -293,10 +293,10 @@ fn classifies_ordinary_prompt_as_shell() {
 
 #[test]
 fn parses_echo_jsonl_non_empty_lines() {
-    let events =
-        parse_echo_jsonl(r#"{"type":"system","subtype":"init","session_id":"preview-1"}"#).unwrap();
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].1["type"], "system");
+    let line = r#"{"type":"system","subtype":"init","session_id":"preview-1"}"#;
+    let echo = parse_echo_jsonl(line).unwrap();
+    assert_eq!(echo.lines, [line]);
+    assert_eq!(echo.session_id.as_deref(), Some("preview-1"));
 }
 
 #[test]
