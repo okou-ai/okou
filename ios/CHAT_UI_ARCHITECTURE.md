@@ -147,9 +147,11 @@ background Markdown parsing does not make all rendering asynchronous.
 
 The PWA transcript in `create-chat-thread.ts` starts with ten render groups and
 expands its suffix ten groups at a time. It does not maintain a constant-size
-viewport window. The iOS transcript follows that presentation policy while
-retaining native UICollectionView cell reuse. Its presentation groups follow role
-changes and work-section boundaries. Work controls and individual messages have
+viewport window. The iOS transcript follows the same progressive policy with
+four groups, both when it opens and for each earlier page: a phone screen rarely
+shows more, and every row is measured before it appears, so fewer groups open
+the conversation sooner. It retains native UICollectionView cell reuse. Its
+presentation groups follow role changes and work-section boundaries. Work controls and individual messages have
 separate stable row identities, so expanding a section preserves native cell
 reuse and does not combine its messages into one large hosting view.
 
@@ -191,7 +193,7 @@ Initial positioning follows the latest message. Reading history pins the window 
 incoming messages preserve the reading position. A local send follows its new
 row. The explicit bottom button shrinks the window after reaching the bottom.
 Resident stores retain their expanded window and reading position; an evicted
-and recreated store starts with the latest ten groups after hydrating full
+and recreated store starts with the latest four groups after hydrating full
 durable history.
 
 ConversationCollectionView owns native cell reuse, sizing, refresh, and scroll
