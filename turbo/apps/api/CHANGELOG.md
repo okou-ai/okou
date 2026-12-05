@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.178.1](https://github.com/okou-ai/okou/compare/api-v2.178.0...api-v2.178.1) (2026-12-05)
+
+
+### Documentation
+
+* include antigravity in local agent session search guidance ([#54394](https://github.com/okou-ai/okou/issues/54394)) ([35ac90d](https://github.com/okou-ai/okou/commit/35ac90da5998af1d4f5e1b0ff667f811db32aafd))
+
 ## [2.178.0](https://github.com/okou-ai/okou/compare/api-v2.177.0...api-v2.178.0) (2026-12-05)
 
 
