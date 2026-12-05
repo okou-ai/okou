@@ -63,4 +63,10 @@ export type CommitStorageResponse =
 export interface VerifiedStorageCommit {
   readonly archiveSize: number;
   readonly s3Key: string;
+  /**
+   * The metadata came from an already registered version instead of an object
+   * probe. Publication may reuse that version but must never register it
+   * again, because version retention may have removed its objects since.
+   */
+  readonly registered: boolean;
 }
