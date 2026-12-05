@@ -585,6 +585,8 @@ internal class ProjectListOwner(
                 val confirmed = failure == null || isDeletionConfirmedByFeed(id, eventId)
                 val latest = state
                 if (confirmed) {
+                    createReceipts.remove(id)
+                    renameReceipts.remove(id)
                     val needsOverlay =
                         latest.source != ChatListSource.Network ||
                             confirmedRows().any { it.id == id } ||
@@ -595,6 +597,8 @@ internal class ProjectListOwner(
                             confirmedDeleteIds =
                                 if (needsOverlay) latest.confirmedDeleteIds + id
                                 else latest.confirmedDeleteIds,
+                            renameRejection =
+                                latest.renameRejection?.takeUnless { it.projectId == id },
                         ),
                     )
                     // Catch up chats first, then use the normal retrying Project read.

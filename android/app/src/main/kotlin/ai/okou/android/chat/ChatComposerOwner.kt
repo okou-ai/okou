@@ -1278,23 +1278,48 @@ internal class ChatComposerOwner(
             )
     }
 
-    fun clearProjectDestination(connection: Connection, target: ComposerTarget, projectId: String) {
+    fun recoverDeletedProjectNewChat(
+        connection: Connection,
+        target: ComposerTarget,
+        deletedProjectId: String,
+    ) {
         if (!connection.current() || target.threadId != null || target.suggestionId != null) return
         val state = mutable.value
         val journal = state.journal ?: return
         if (state.firstInputPending) return
-        val keys = listOf(target.key, ComposerTarget().key).distinct()
-        var updated = journal
-        for (key in keys) {
-            val entry = updated.entries[key] ?: continue
-            if (
-                entry.sendDestination?.projectId == projectId &&
-                    entry.pending == null &&
-                    entry.createdThreadId == null &&
-                    !entry.destinationUnavailable
-            ) {
-                updated = updated.withEntry(key, entry.copy(sendDestination = null))
+        val current = state.entry(target)
+        if (
+            current.pending != null ||
+                current.createdThreadId != null ||
+                current.destinationUnavailable
+        )
+            return
+        val selected = current.sendDestination
+        val effectiveProjectId = if (selected != null) selected.projectId else target.projectId
+        val workspaceKey = ComposerTarget().key
+        val migratedDestination =
+            when {
+                effectiveProjectId == deletedProjectId -> null
+                target.projectId == deletedProjectId && selected != null ->
+                    selected.takeIf { it.projectId != null || it.projectName != null }
+                else -> return
             }
+        var updated = journal
+        if (target.key != workspaceKey && current.sendDestination != null) {
+            updated = updated.withEntry(target.key, current.copy(sendDestination = null))
+        }
+        val workspaceEntry = updated.entries[workspaceKey] ?: ComposerEntry()
+        if (
+            workspaceEntry.pending == null &&
+                workspaceEntry.createdThreadId == null &&
+                !workspaceEntry.destinationUnavailable &&
+                workspaceEntry.sendDestination != migratedDestination
+        ) {
+            updated =
+                updated.withEntry(
+                    workspaceKey,
+                    workspaceEntry.copy(sendDestination = migratedDestination),
+                )
         }
         if (updated !== journal) replace(updated)
     }

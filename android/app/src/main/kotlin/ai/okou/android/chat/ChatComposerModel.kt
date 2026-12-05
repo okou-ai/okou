@@ -158,8 +158,8 @@ class ChatComposerModel(
     internal fun selectDestination(target: ComposerTarget, destination: DraftSendDestination) =
         owner.selectDestination(connection, target, destination)
 
-    internal fun clearProjectDestination(target: ComposerTarget, projectId: String) =
-        owner.clearProjectDestination(connection, target, projectId)
+    internal fun recoverDeletedProjectNewChat(target: ComposerTarget, deletedProjectId: String) =
+        owner.recoverDeletedProjectNewChat(connection, target, deletedProjectId)
 
     internal fun showFirstSendFeedbackFor(targetKey: String?) =
         connection.showFirstSendFeedbackFor(targetKey)

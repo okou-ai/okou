@@ -552,19 +552,28 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val deleteStarted = CountDownLatch(1)
         val releaseDelete = CountDownLatch(1)
         app.fixture.chats.commandResponse = { request ->
-            if (
-                request.method == "DELETE" &&
-                    request.requestUrl?.encodedPath == "/api/projects/$CHAT_PROJECT"
-            ) {
-                deleteStarted.countDown()
-                releaseDelete.await()
-                MockResponse().setResponseCode(409)
-            } else fallback(request)
+            val path = request.requestUrl?.encodedPath
+            when {
+                request.method == "DELETE" && path == "/api/projects/$CHAT_PROJECT" -> {
+                    deleteStarted.countDown()
+                    releaseDelete.await()
+                    MockResponse().setResponseCode(409)
+                }
+                request.method == "DELETE" && path == "/api/projects/$SecondProject" ->
+                    MockResponse().setResponseCode(204)
+                else -> fallback(request)
+            }
         }
         app.contextGate.countDown()
-        openProjectDraft("Research")
+        val sheetSecondProject =
+            hasText(LongProjectName) and !hasAnyAncestor(hasTestTag("chat_list"))
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
+        hint.performTouchInput { click() }
+        compose.waitUntilExactlyOneExists(sheetSecondProject, 10_000)
+        compose.onNode(sheetSecondProject).performClick()
+        assertDestination(LongProjectName)
+        openProjectDraft("Research")
 
         val draft = "Keep my unsent Project draft"
         input.performTextInput(draft)
@@ -598,6 +607,25 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose
             .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
             .assertIsDisplayed()
+        assertDestination("Outside Projects")
+        input.assertTextContains(draft)
+
+        openProjectDraft("Research")
+        assertDestination("Research")
+        hint.performTouchInput { click() }
+        compose.waitUntilExactlyOneExists(sheetSecondProject, 10_000)
+        compose.onNode(sheetSecondProject).performClick()
+        assertDestination(LongProjectName)
+        compose
+            .onNode(hasText(LongProjectName) and hasAnyAncestor(hasTestTag("chat_list")))
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithText("Delete Project").performClick()
+        compose.onNodeWithText("Delete Project").performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("composer_destination") and
+                hasContentDescription("Send to Outside Projects"),
+            10_000,
+        )
         assertDestination("Outside Projects")
         input.assertTextContains(draft)
     }
