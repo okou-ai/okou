@@ -531,6 +531,7 @@ internal class ProjectListOwner(
                         failure = null
                         break
                     }
+                    if (retries > 0 && !isFreshProjectOperationId(eventId, wallMillis())) break
                     try {
                         service.deleteProject(id, eventId)
                         failure = null
@@ -543,11 +544,17 @@ internal class ProjectListOwner(
                             failure = null
                             break
                         }
+                        val now = wallMillis()
                         val wait =
-                            if (isFreshProjectOperationId(eventId, wallMillis()))
+                            if (isFreshProjectOperationId(eventId, now))
                                 error.boundedApiRetryDelayMillis(retries)
                             else null
-                        if (wait != null) {
+                        if (
+                            wait != null &&
+                                wait <= Long.MAX_VALUE - now &&
+                                isFreshProjectOperationId(eventId, now + wait)
+                        ) {
+                            failure = error
                             retries++
                             delay(wait)
                             continue
