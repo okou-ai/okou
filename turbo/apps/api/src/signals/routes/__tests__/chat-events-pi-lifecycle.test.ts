@@ -75,7 +75,7 @@ const CHAT_RECOVERY_COMMAND_SNIPPET =
   "okou chat messages --output-dir /tmp/okou-chat-history";
 
 const IMAGE_MODEL_OVERRIDE_SNIPPET =
-  "The model cannot be changed per request. Do not pass `--model` to image generation commands.";
+  "This model is fixed for the run. Do not pass `--model` to image generation commands.";
 
 const IMAGE_MODEL_CONNECTOR_SNIPPET =
   "Image generation through a connected third-party service chooses its model separately; this setting does not apply to that path.";

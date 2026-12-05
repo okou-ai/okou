@@ -267,7 +267,9 @@ export function createPromptAndPackageSignals(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   threadContext: ThreadContext,
 ) {
-  const { memberMetadata$ } = bootstrap;
+  const memberMetadata$ = computed((get) => {
+    return get(bootstrap.memberMetadata$);
+  });
   const shared = createSharedPromptSources(
     bootstrap,
     pickedEvent$,
@@ -311,10 +313,9 @@ export function createPromptAndPackageSignals(
   const rotatedPrompt$ = createRotatedPrompt(threadContext.incompleteContext$);
   const runtimePrompt$ = createRuntimePrompt(
     memberMetadata$,
-    disabledPaidTools$,
+    shared,
     bootstrap,
     pickedEvent$,
-    framework$,
   );
   const prompt$ = computed(async (get): Promise<PreparedRunPrompt> => {
     const contextType = await get(contextType$);

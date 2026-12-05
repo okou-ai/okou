@@ -52,10 +52,12 @@ function builtInImageModelPrompt(model: ImageModel): string {
 
 export function createRuntimePrompt(
   memberMetadata$: Computed<Promise<ExecutionMemberMetadata>>,
-  disabledPaidTools$: Computed<Promise<readonly string[]>>,
+  resources: {
+    readonly disabledPaidTools$: Computed<Promise<readonly string[]>>;
+    readonly framework$: Computed<Promise<LaunchFramework>>;
+  },
   workspace: Pick<AgentRunContextSignals, "plan$" | "featureSwitches$">,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
-  framework$: Computed<Promise<LaunchFramework>>,
 ): Computed<
   Promise<{
     readonly prompt: RunPrompt;
@@ -82,8 +84,8 @@ export function createRuntimePrompt(
   });
   return computed(async (get) => {
     const [disabledPaidTools, framework] = await Promise.all([
-      get(disabledPaidTools$),
-      get(framework$),
+      get(resources.disabledPaidTools$),
+      get(resources.framework$),
     ]);
     let selectedImageModel: ImageModel | null = null;
     if (!disabledPaidTools.includes("image-generation")) {
