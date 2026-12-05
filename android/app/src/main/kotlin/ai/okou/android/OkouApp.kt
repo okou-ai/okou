@@ -131,7 +131,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -2054,92 +2053,70 @@ internal fun OkouApp(
         }
     val detailBar =
         @Composable {
-            val detailTitleStartPadding =
-                when (listWidth) {
-                    344 -> 24.dp
-                    320 -> 16.dp
-                    else -> 16.dp
-                }
-            val appBarInsets =
-                if (settings == null && listWidth != null) WindowInsets(0, 0, 0, 0)
-                else TopAppBarDefaults.windowInsets
-            val appBarColors =
-                TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                )
-            val appBarNavigationIcon: @Composable () -> Unit = {
-                if (settings != null || showWorkspaceBack || findVisit?.target != null)
-                    IconButton(
-                        modifier = Modifier.padding(start = if (settings != null) 8.dp else 0.dp),
-                        onClick = {
-                            focus.clearFocus()
-                            keyboard?.hide()
-                            back()
-                        },
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            stringResource(
-                                if (
-                                    (artifactSource != null || linkedFrom?.fromPreview == true) &&
-                                        settings == null &&
-                                        findVisit?.target == null
-                                )
-                                    R.string.artifact_return_preview
-                                else R.string.back,
-                            ),
-                        )
+            val titleStartPadding =
+                if (settings != null) 8.dp
+                else
+                    when (listWidth) {
+                        344 -> 24.dp
+                        320 -> 16.dp
+                        else -> 16.dp
                     }
-            }
-            val appBarActions: @Composable RowScope.() -> Unit = {
-                if (settings == null) detailActions()
-            }
             Box {
-                if (settings == null && projectSubtitle != null) {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                title,
-                                modifier = Modifier.padding(start = detailTitleStartPadding),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        subtitle = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            title,
+                            modifier = Modifier.padding(start = titleStartPadding),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    subtitle = {
+                        if (settings == null && projectSubtitle != null) {
                             Text(
                                 projectSubtitle,
-                                modifier = Modifier.padding(start = detailTitleStartPadding),
+                                modifier = Modifier.padding(start = titleStartPadding),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        },
-                        expandedHeight = appBarHeight,
-                        windowInsets = appBarInsets,
-                        colors = appBarColors,
-                        navigationIcon = appBarNavigationIcon,
-                        actions = appBarActions,
-                    )
-                } else {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                title,
+                        }
+                    },
+                    expandedHeight = appBarHeight,
+                    windowInsets =
+                        if (settings == null && listWidth != null) WindowInsets(0, 0, 0, 0)
+                        else TopAppBarDefaults.windowInsets,
+                    colors =
+                        TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                        ),
+                    navigationIcon = {
+                        if (settings != null || showWorkspaceBack || findVisit?.target != null)
+                            IconButton(
                                 modifier =
-                                    Modifier.padding(
-                                        start =
-                                            if (settings != null) 8.dp else detailTitleStartPadding,
+                                    Modifier.padding(start = if (settings != null) 8.dp else 0.dp),
+                                onClick = {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    back()
+                                },
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.ic_arrow_back),
+                                    stringResource(
+                                        if (
+                                            (artifactSource != null ||
+                                                linkedFrom?.fromPreview == true) &&
+                                                settings == null &&
+                                                findVisit?.target == null
+                                        )
+                                            R.string.artifact_return_preview
+                                        else R.string.back,
                                     ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        expandedHeight = appBarHeight,
-                        windowInsets = appBarInsets,
-                        colors = appBarColors,
-                        navigationIcon = appBarNavigationIcon,
-                        actions = appBarActions,
-                    )
-                }
+                                )
+                            }
+                    },
+                    actions = { if (settings == null) detailActions() },
+                )
                 if (settings == null)
                     HorizontalDivider(
                         Modifier.align(Alignment.BottomCenter),
