@@ -94,22 +94,24 @@ function normalizedResult(value: SQL) {
 function outputFacts(input: CompletionPublicationInput) {
   const output = input.body.completion;
   const requested = sql`${JSON.stringify(output?.storageOutputs ?? [])}::jsonb`;
+  // Runner owns local placement. Bind outputs to the unique captured writable
+  // identity and retain its recorded path when publishing the Run result.
   return sql`SELECT r.*,
     EXISTS (SELECT 1 FROM ${arrayElements(requested)} AS requested
-      WHERE NOT EXISTS (SELECT 1 FROM ${arrayElements(sql`r.storage_mounts`)} AS mount
-        WHERE mount->'writeback' = 'true'::jsonb AND mount->>'name' = requested->>'name' AND mount->>'mountPath' = requested->>'mountPath'))
+      WHERE (SELECT ${count()} FROM ${arrayElements(sql`r.storage_mounts`)} AS mount
+        WHERE mount->'writeback' = 'true'::jsonb AND mount->>'name' = requested->>'name') <> 1)
       OR (SELECT ${count()} FROM ${arrayElements(requested)}) <>
-        (SELECT ${countDistinct(sql`jsonb_build_array(requested->'name',requested->'mountPath')`)} FROM ${arrayElements(requested)} AS requested) AS unauthorized_mount,
+        (SELECT ${countDistinct(sql`requested->>'name'`)} FROM ${arrayElements(requested)} AS requested) AS unauthorized_mount,
     EXISTS (SELECT 1 FROM ${arrayElements(sql`r.storage_mounts`)} AS mount WHERE NOT (mount ? 'version')
       AND NOT EXISTS (SELECT 1 FROM ${arrayElements(requested)} AS requested
-        WHERE mount->'writeback' = 'true'::jsonb AND mount->>'name' = requested->>'name' AND mount->>'mountPath' = requested->>'mountPath')) AS missing_version,
+        WHERE mount->'writeback' = 'true'::jsonb AND mount->>'name' = requested->>'name')) AS missing_version,
     (SELECT COALESCE(jsonb_agg(jsonb_build_object('name',mount->'name','version',COALESCE(requested->'version',mount->'version'),'mountPath',mount->'mountPath')
       || CASE WHEN COALESCE(requested->'missingRootPolicy',mount->'missingRootPolicy') IS NULL THEN '{}'::jsonb
         ELSE jsonb_build_object('missingRootPolicy',COALESCE(requested->'missingRootPolicy',mount->'missingRootPolicy')) END ORDER BY ord)
       FILTER (WHERE mount->'writeback' = 'true'::jsonb),'[]'::jsonb)
       FROM ${arrayElements(sql`r.storage_mounts`)} WITH ORDINALITY AS mounts(mount,ord)
       LEFT JOIN ${arrayElements(requested)} AS requested ON mount->'writeback' = 'true'::jsonb
-        AND mount->>'name' = requested->>'name' AND mount->>'mountPath' = requested->>'mountPath') AS output_storage,
+        AND mount->>'name' = requested->>'name') AS output_storage,
     ${validResult(sql`r.result`)} AS existing_valid,
     ${normalizedResult(sql`r.result`)} AS existing_result
     FROM completion_locked_run AS r`;

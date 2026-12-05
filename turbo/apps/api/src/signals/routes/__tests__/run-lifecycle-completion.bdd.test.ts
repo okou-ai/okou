@@ -1304,6 +1304,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
             : { missingRootPolicy: memory.missingRootPolicy }),
         },
       ];
+      const reportedStorageOutputs = expectedStorageOutputs.map((output) => {
+        return { ...output, mountPath: "/home/user/runner-memory" };
+      });
       const completionBody = {
         runId: launched.runId,
         exitCode: 0,
@@ -1311,9 +1314,29 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           cliAgentType: "claude-code" as const,
           cliAgentSessionId: `snapshot-session-${launched.runId}`,
           cliAgentSessionHistoryDisposition: "native_only" as const,
-          storageOutputs: expectedStorageOutputs,
+          storageOutputs: reportedStorageOutputs,
         },
       };
+
+      for (const storageOutputs of [
+        reportedStorageOutputs.map((output) => {
+          return { ...output, name: "unmounted" };
+        }),
+        [...reportedStorageOutputs, ...expectedStorageOutputs],
+      ]) {
+        const rejected = await accept(
+          webhooksAgentCompleteApi.complete({
+            headers,
+            body: {
+              ...completionBody,
+              completion: { ...completionBody.completion, storageOutputs },
+            },
+          }),
+          [400],
+        );
+        expect(rejected.body.error.code).toBe("BAD_REQUEST");
+      }
+      expect((await setup.readRun(launched.runId)).status).toBe("running");
 
       const completed = await accept(
         webhooksAgentCompleteApi.complete({
@@ -1358,6 +1381,22 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         success: true,
         status: "completed",
       });
+      const changedReplay = await accept(
+        webhooksAgentCompleteApi.complete({
+          headers,
+          body: {
+            ...completionBody,
+            completion: {
+              ...completionBody.completion,
+              storageOutputs: reportedStorageOutputs.map((output) => {
+                return { ...output, version: memory.versionId };
+              }),
+            },
+          },
+        }),
+        [400],
+      );
+      expect(changedReplay.body.error.code).toBe("BAD_REQUEST");
       await expect(setup.readRun(launched.runId)).resolves.toStrictEqual(
         runAfterComplete,
       );

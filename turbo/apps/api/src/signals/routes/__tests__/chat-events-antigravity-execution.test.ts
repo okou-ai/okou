@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import {
   CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+  CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   runnersSteerContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
@@ -233,29 +234,38 @@ describe("Antigravity execution", () => {
         if (!memory) {
           throw new Error("Expected member Memory for Antigravity Run");
         }
-        await fixture.webhooks.requestAgentComplete(
-          {
-            runId: run.runId,
-            exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-memory-${run.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-              storageOutputs: [
-                {
-                  name: "memory",
-                  mountPath: CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
-                  version: memory.versionId,
-                  ...(memory.missingRootPolicy === undefined
-                    ? {}
-                    : { missingRootPolicy: memory.missingRootPolicy }),
-                },
-              ],
+        for (const mountPath of [
+          CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
+          CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+        ]) {
+          const completed = await fixture.webhooks.requestAgentComplete(
+            {
+              runId: run.runId,
+              exitCode: 0,
+              completion: {
+                cliAgentType: "antigravity",
+                cliAgentSessionId: `antigravity-memory-${run.runId}`,
+                cliAgentSessionHistoryDisposition: "native_only",
+                storageOutputs: [
+                  {
+                    name: "memory",
+                    mountPath,
+                    version: memory.versionId,
+                    ...(memory.missingRootPolicy === undefined
+                      ? {}
+                      : { missingRootPolicy: memory.missingRootPolicy }),
+                  },
+                ],
+              },
             },
-          },
-          sandboxHeaders,
-          [200],
-        );
+            sandboxHeaders,
+            [200],
+          );
+          expect(completed.body).toStrictEqual({
+            success: true,
+            status: "completed",
+          });
+        }
       });
     },
   );
