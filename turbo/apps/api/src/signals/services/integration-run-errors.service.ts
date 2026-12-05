@@ -8,7 +8,6 @@ import { env } from "../../lib/env";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import { loadOrgPlanCapabilities$ } from "./org-plan-entitlement-read.service";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
-import { formatRunErrorForRunOwner$ } from "./run-error-format.service";
 
 export const formatIntegrationRunError$ = command(
   async (
@@ -64,15 +63,8 @@ export const formatIntegrationChatMessage$ = command(
     },
     signal: AbortSignal,
   ): Promise<string> => {
-    const content = args.runFailureId
-      ? await set(
-          formatRunErrorForRunOwner$,
-          { runId: args.runFailureId, externalSurface: true },
-          signal,
-        )
-      : args.content;
     const insufficientCredits = args.runFailureId
-      ? content === "insufficient_credits"
+      ? args.content === "insufficient_credits"
       : args.error === "insufficient_credits";
     if (!insufficientCredits) {
       if (args.chatEventId) {
@@ -86,10 +78,10 @@ export const formatIntegrationChatMessage$ = command(
           signal,
         );
         if (recovery) {
-          return `${content}\n\nSwitch this conversation's model in Okou: ${recovery.url}\nSend your previous request again after switching.`;
+          return `${args.content}\n\nSwitch this conversation's model in Okou: ${recovery.url}\nSend your previous request again after switching.`;
         }
       }
-      return content;
+      return args.content;
     }
     return await set(
       formatIntegrationRunError$,
@@ -97,7 +89,7 @@ export const formatIntegrationChatMessage$ = command(
         orgId: args.orgId,
         userId: args.userId,
         code: "INSUFFICIENT_CREDITS",
-        message: content,
+        message: args.content,
       },
       signal,
     );

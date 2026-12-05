@@ -20,7 +20,7 @@ import {
 } from "./email-chat-callback-payload";
 import { sendEmailText$ } from "./email-channel-delivery.service";
 import {
-  canonicalChatEventContent,
+  canonicalChatEventDeliveryContent,
   canonicalChatEventError,
   canonicalChatEventRunFailureId,
 } from "./canonical-chat-event-read.service";
@@ -34,7 +34,7 @@ const emailChatSourceColumns = Object.freeze({
   subject: emailChannelMessages.subject,
   references: emailChannelMessages.references,
   routeId: emailChatThreadRoutes.id,
-  content: canonicalChatEventContent(),
+  content: canonicalChatEventDeliveryContent(),
   error: canonicalChatEventError(),
   runFailureId: canonicalChatEventRunFailureId(),
 });

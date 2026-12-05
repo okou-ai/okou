@@ -69,7 +69,18 @@ function canonicalChatEventText(ordinaryText: SQLWrapper) {
   );
 }
 
-/** Carry identity, rather than stored text, into contextual notification copy. */
+/**
+ * Text an external channel delivers for an event. A terminal Run row carries
+ * the external-surface copy its failure callback committed from the Run's
+ * model facts, so delivery needs no second Run read.
+ */
+export function canonicalChatEventDeliveryContent() {
+  return sql`${chatEvents.payload}->>'content'`.mapWith(
+    nullableDriverValueDecoder(pgTextDecoder),
+  );
+}
+
+/** Identify terminal Run rows for delivery-time recovery and credit guidance. */
 export function canonicalChatEventRunFailureId() {
   return sql`CASE WHEN ${chatEvents.eventType} IN ('run.failed', 'run.cancelled')
     THEN ${chatEvents.runId} ELSE NULL END`.mapWith(

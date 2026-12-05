@@ -1466,8 +1466,6 @@ const handleFailedChatCallback$ = command(
     const displayErrorMessage = await set(
       formatRunErrorForRunOwner$,
       {
-        chatThreadId: args.chatThread.chatThreadId,
-        runId: args.runId,
         externalSurface: hasExternalNotificationDeliveryChannel(args),
         runSnapshot: {
           status: args.run.status,
