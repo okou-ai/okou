@@ -68,7 +68,18 @@ function destroySocket(socket: WarmSocket, error?: Error): void {
 
 function parseWarmHttpsOrigin(origin: string): URL | undefined {
   const parsed = URL.parse(origin);
-  return parsed?.protocol === "https:" && parsed.hostname ? parsed : undefined;
+  return parsed?.protocol === "https:" &&
+    parsed.hostname &&
+    !parsed.username &&
+    !parsed.password
+    ? parsed
+    : undefined;
+}
+
+function unbracketHostname(hostname: string): string {
+  return hostname.startsWith("[") && hostname.endsWith("]")
+    ? hostname.slice(1, -1)
+    : hostname;
 }
 
 function warmOriginKey(opts: buildConnector.Options): string | undefined {
@@ -210,17 +221,17 @@ function startWarmOrigin(
   if (hasFreeSocket(key)) {
     return;
   }
-  const existing = store.warmOrigins.get(key);
-  if (existing) {
-    if (existing.state === "ready" && !isReusableWarmSocket(existing.socket)) {
-      store.warmOrigins.delete(key);
-      existing.detach();
-      destroySocket(existing.socket);
-    } else {
-      return;
+  for (const [entryKey, entry] of store.warmOrigins) {
+    if (entry.state === "ready" && !isReusableWarmSocket(entry.socket)) {
+      store.warmOrigins.delete(entryKey);
+      entry.detach();
+      destroySocket(entry.socket);
     }
   }
-  if (store.warmOrigins.size >= MAX_WARM_CONNECTIONS) {
+  if (
+    store.warmOrigins.has(key) ||
+    store.warmOrigins.size >= MAX_WARM_CONNECTIONS
+  ) {
     return;
   }
 
@@ -261,7 +272,7 @@ function startWarmOrigin(
     return Reflect.apply(store.baseConnect, undefined, [
       {
         host: parsed.host,
-        hostname: parsed.hostname,
+        hostname: unbracketHostname(parsed.hostname),
         protocol: parsed.protocol,
         port: parsed.port,
       },
