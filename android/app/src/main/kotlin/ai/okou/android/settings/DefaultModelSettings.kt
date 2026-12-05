@@ -51,6 +51,7 @@ internal data class DefaultModelChoice(
     val efforts: List<ModelEffort>,
     val defaultEffort: ModelEffort?,
     val fastMultiplier: Double?,
+    val supportsUltrafast: Boolean = false,
 )
 
 internal data class DefaultModelOptions(
@@ -95,12 +96,13 @@ private fun modelOptions(response: UserModels): DefaultModelOptions {
                 }
             val defaultEffort =
                 model.defaultEffort?.let { wire -> efforts.firstOrNull { it.name == wire.name } }
+            val tiers = model.tiers.orEmpty()
             val fastMultiplier =
                 model.fastMultiplier?.takeIf {
                     canSelect &&
                         it.isFinite() &&
                         it > 0 &&
-                        UserModelsModelsItemTiersItem.PRIORITY in model.tiers.orEmpty()
+                        UserModelsModelsItemTiersItem.PRIORITY in tiers
                 }
             DefaultModelChoice(
                 model.id,
@@ -109,6 +111,7 @@ private fun modelOptions(response: UserModels): DefaultModelOptions {
                 efforts,
                 defaultEffort,
                 fastMultiplier,
+                supportsUltrafast = UserModelsModelsItemTiersItem.ULTRAFAST in tiers,
             )
         }
     return DefaultModelOptions(choices)

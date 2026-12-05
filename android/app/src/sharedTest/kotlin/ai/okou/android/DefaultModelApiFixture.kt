@@ -2,6 +2,7 @@ package ai.okou.android
 
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,6 +18,7 @@ internal class DefaultModelApiFixture(
     @Volatile var codexExecution = false
     @Volatile var gptSortOrder = 1
     @Volatile var gptFastAvailable = true
+    @Volatile var gptUltrafastAvailable = false
     @Volatile var gptFastMultiplier: Double? = 2.5
     @Volatile var planRestricted = false
     @Volatile var onlyAuto = false
@@ -100,7 +102,11 @@ internal class DefaultModelApiFixture(
             val gptEfforts =
                 if (piUltra && codexExecution) """["medium","high","ultra"]"""
                 else """["medium","high"]"""
-            val tiersField = if (gptFastAvailable) ""","tiers":["priority"]""" else ""
+            val tiers = buildList {
+                if (gptFastAvailable) add(JsonPrimitive("priority"))
+                if (gptUltrafastAvailable) add(JsonPrimitive("ultrafast"))
+            }
+            val tiersField = if (tiers.isEmpty()) "" else ""","tiers":${JsonArray(tiers)}"""
             val fastMultiplierField =
                 if (gptFastAvailable && gptFastMultiplier != null)
                     ""","fastMultiplier":$gptFastMultiplier"""

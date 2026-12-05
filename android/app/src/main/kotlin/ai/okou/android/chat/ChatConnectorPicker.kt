@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.connectors.ChatConnectorOptions
@@ -359,13 +360,21 @@ internal fun ChatConnectorOptionsButton(
                             target,
                             selection.withModel(choice, selection.fast, effort),
                         )
-                    else if (effort != selection.effortFor(choice))
+                    else if (effort != selection.effortFor(choice)) {
+                        val supportsCurrentTier =
+                            when (shown?.serviceTier) {
+                                ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->
+                                    choice.supportsUltrafast
+                                ChatArchiveChatThreadsItemServiceTier.PRIORITY,
+                                null -> choice.fastMultiplier != null
+                            }
                         conversationModel.chats.saveConversationModel(
                             conversationModel.confirmed.id,
                             choice.id,
                             effort,
-                            fast = false.takeIf { choice.fastMultiplier == null },
+                            fast = if (supportsCurrentTier) null else false,
                         )
+                    }
                 }
             },
             selectFast = { enabled ->

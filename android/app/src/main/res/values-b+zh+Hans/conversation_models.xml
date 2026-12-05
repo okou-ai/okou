@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_model_changed">模型已切换为%1$s</string>
-    <string name="conversation_next_model">下次运行将使用%1$s</string>
+    <string name="conversation_model_changed">模型已切换为 %1$s</string>
+    <string name="conversation_next_model">下次运行将使用 %1$s</string>
     <string name="conversation_speed_changed">速度已切换至 %1$s</string>
     <string name="conversation_fast_on">快速模式已开启</string>
     <string name="conversation_fast_off">快速模式已关闭</string>
