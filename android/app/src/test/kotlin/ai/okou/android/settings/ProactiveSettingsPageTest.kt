@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.ProactiveSettingsApiFixture
 import ai.okou.android.R
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -62,6 +64,7 @@ class ProactiveSettingsTestApplication : TestOkouApplication() {
 
     override fun onCreate() {
         transport = ChatListApiFixture()
+        DefaultModelApiFixture(transport).apply { selectAutoElsewhere() }
         proactive = ProactiveSettingsApiFixture(transport)
         chatService = transport.service
         proactivePreferencesService = transport.service.proactivePreferences
@@ -428,6 +431,8 @@ class ProactiveSettingsPageTest {
         compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
         compose.openChatListSettings()
         compose.waitUntilExactlyOneExists(hasText(title), 10_000)
+        // Wait for Default model above Proactive services so its async catalog load settles first.
+        compose.waitUntilExactlyOneExists(hasText("Default model") and hasClickAction(), 10_000)
     }
 
     private fun openProactiveWithMissingTimezone() {
