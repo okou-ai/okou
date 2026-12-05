@@ -473,7 +473,9 @@ class ChatListModel(
             syncChatsAfterDelete = { awaitListRead { true } },
             hasConfirmedProjectChildren = { id ->
                 mutable.value.source != ChatListSource.Network ||
-                    projection.confirmedRows.byRecency.any { it.projectId == id }
+                    projection.confirmedRows.byRecency.any {
+                        it.hidden != true && it.projectId == id
+                    }
             },
             isListPaneOpen = { listFeedbackScope != null },
             visibleListFeedbackScope = { visibleListFeedbackScope },

@@ -4107,6 +4107,27 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertEquals(CHAT_PROJECT, rolledBack.projectList.deleteFeedback.single().projectId)
         }
     }
+
+    @Test
+    fun projectDeletionStopsRetryingWhenRetryAfterExceedsOperationFreshness() = runTest {
+        val source = ProjectOrganizationService()
+        source.deleteResponse = {
+            throw ApiFailure.Http(429, null, null, retryAfterSeconds = 8L * 24 * 60 * 60)
+        }
+        withCatchUpModel(source) { model ->
+            model.refresh()
+            runCurrent()
+            model.deleteProject(CHAT_PROJECT)
+            runCurrent()
+
+            val failed = model.uiState.value
+            assertEquals(1, source.deleteIds.size)
+            assertEquals(listOf("Research"), failed.projects.map { it.name })
+            assertEquals(CHAT_PROJECT, failed.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
+            assertEquals(CHAT_PROJECT, failed.projectList.deleteFeedback.single().projectId)
+            assertNull(failed.projectList.deletingId)
+        }
+    }
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
