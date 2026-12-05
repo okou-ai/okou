@@ -347,6 +347,7 @@ internal fun ConversationTextAction(
     modifier: Modifier,
     enabled: Boolean = true,
     role: Role? = null,
+    endAligned: Boolean = false,
     content: @Composable (Color) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -362,7 +363,7 @@ internal fun ConversationTextAction(
                 val outset = 8.dp.roundToPx()
                 val action = measurable.measure(constraints.offset(horizontal = outset))
                 layout(constraints.constrainWidth(action.width - outset), action.height) {
-                    action.placeRelative(-outset, 0)
+                    action.placeRelative(if (endAligned) 0 else -outset, 0)
                 }
             }
             .then(modifier)
@@ -378,7 +379,7 @@ internal fun ConversationTextAction(
                 onClick = onClick,
             )
             .padding(horizontal = 8.dp, vertical = 4.dp),
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = if (endAligned) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         content(foreground)
     }

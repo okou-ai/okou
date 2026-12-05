@@ -31,14 +31,16 @@ the transcript's read state.
 
 ### Trigger sources
 
-End-align the source row with the input-side bubble at up to 85% of
+End-align the source row's content with the input-side bubble at up to 85% of
 the transcript column width and 8dp from the bubble. Use a 16dp icon,
 8dp gap and `bodyMedium` (14/20sp) in `OnSurfaceVariant`. Keep the
 source title and generated trigger text on separate single lines,
 ellipsizing and exposing the full text to TalkBack. Give any actual
-source navigation a trailing arrow and whole-row target at least 48dp
-high. A static source has only its label. Back restores its position
-and focus.
+source navigation a trailing 16dp `chevron_right` in an end-aligned
+[inline text action](#inline-text-actions), extending its outline 8dp
+into the end gutter while keeping the resting content aligned with the
+bubble. A static source has only its icon and label at 28dp minimum
+height. Back restores its position and focus.
 
 | Source                    | Presentation and destination                                                                                                                                                                                                                                     |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -406,13 +408,15 @@ widths, including a missing time and the device's 12- and 24-hour formats.
 
 ## Inline text actions
 
-Use for summary expansion and artifact source conversation.
-At rest use transparent surface and `OnSurfaceVariant`
+Use for summary expansion, navigable trigger sources, and artifact source
+conversation. At rest use transparent surface and `OnSurfaceVariant`
 text and icon. Use a 12dp clip for native ripple and hover, and a 2dp
 focus outline inset 3dp. Use 48 × 48dp minimum touch, 8dp horizontal
-and 4dp vertical padding. Extend its outline 8dp towards start to align
-the content with surrounding text. Use a 16dp icon and 8dp text gap.
-Fit the content including the extension. Check text 4.5:1 and icon and focus 3:1.
+and 4dp vertical padding. Extend its outline 8dp towards the aligned
+edge (start for start-aligned actions, end for end-aligned trigger
+sources) to align the resting content with surrounding text or bubbles.
+Use a 16dp icon and 8dp text gap. Fit the content including the
+extension. Check text 4.5:1 and icon and focus 3:1.
 
 ## Failed replies and recovery
 
