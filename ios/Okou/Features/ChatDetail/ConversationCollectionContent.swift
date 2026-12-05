@@ -2,6 +2,12 @@ import ChatDomain
 import SwiftUI
 import Textual
 
+#if DEBUG || STAGING
+  /// Measurement-only switch: also keep answers whose collapsed work adds no deliverable.
+  private let probeRetainsCollapsedWork =
+    ProcessInfo.processInfo.environment["OKOU_PERF_RETAIN_COLLAPSED"] == "1"
+#endif
+
 struct ConversationContentInput<Content: View> {
   let source: ConversationCollectionView<Content>
   let measurements: [String: ConversationMeasurementCache.Measurement]
@@ -46,6 +52,14 @@ final class ConversationCollectionContent<Content: View> {
       guard let row = input.rows[id], let measurement = input.measurements[id] else {
         preconditionFailure("Every displayed conversation row must have a measurement")
       }
+      #if DEBUG || STAGING
+        if let frame = collection.layoutAttributesForItem(at: index)?.frame {
+          let bounds = collection.bounds
+          PerfTrace.note(
+            "cell_dequeue id=\(id.suffix(8)) y=\(Int(frame.minY - bounds.minY)) h=\(Int(frame.height)) viewport=\(Int(bounds.height)) offset=\(Int(bounds.minY))"
+          )
+        }
+      #endif
       configure(cell, row: row, measurement: measurement)
       return cell
     }
@@ -87,6 +101,16 @@ final class ConversationCollectionContent<Content: View> {
   ) {
     let cellToken = PerfTrace.begin("conversation.cell_configure")
     defer { PerfTrace.end(cellToken) }
+    #if DEBUG || STAGING
+      let probeStart = CACurrentMediaTime()
+      var probePath = "none"
+      defer {
+        let elapsed = (CACurrentMediaTime() - probeStart) * 1000.0
+        PerfTrace.note(
+          "cell \(Self.probeDescription(row)) path=\(probePath) cfg_ms=\(String(format: "%.2f", elapsed))"
+        )
+      }
+    #endif
     guard let input = input() else { return }
     let source = input.source
     cell.representedRowID = row.id
@@ -97,6 +121,9 @@ final class ConversationCollectionContent<Content: View> {
     let prepared = prefetchedContent.removeValue(forKey: row.id)
     contentOrder.removeAll { $0 == row.id }
     if let prepared, matchesContent(prepared) {
+      #if DEBUG || STAGING
+        probePath = "retained"
+      #endif
       showContent(prepared, in: cell)
       if let height = prepared.observation.height {
         didObserveHeight(height, measurement)
@@ -107,6 +134,9 @@ final class ConversationCollectionContent<Content: View> {
       observation.cell = cell
       let configuration = messageConfiguration(row, measurement, observation, source: source)
       if canRetainContent(for: row) {
+        #if DEBUG || STAGING
+          probePath = prepared == nil ? "rebuilt_retainable" : "rebuilt_stale"
+        #endif
         // Preserve the rendered tree as well as its size when UIKit recycles the cell.
         showContent(
           PrefetchedContent(
@@ -114,6 +144,9 @@ final class ConversationCollectionContent<Content: View> {
             view: configuration.makeContentView(),
             observation: observation), in: cell)
       } else {
+        #if DEBUG || STAGING
+          probePath = "rebuilt_unretainable"
+        #endif
         cell.setMessageConfiguration(configuration)
       }
     }
@@ -143,7 +176,7 @@ final class ConversationCollectionContent<Content: View> {
     let source = input.source
     if case .work(let section, false, _, _) = row.content { return section.endTime != nil }
     guard case .message(let message, _, _, nil, false, false, _, let sources) = row.content,
-      sources.isEmpty,
+      Self.allowsRetention(sources, below: message, source: source),
       message.attachments.isEmpty, message.text.utf8.count <= 8_192
     else { return false }
     if message.role == .assistant {
@@ -226,7 +259,7 @@ final class ConversationCollectionContent<Content: View> {
       guard
         case .message(let message, _, _, nil, false, false, _, let sources) =
           displayedRows[id]?.content,
-        sources.isEmpty,
+        Self.allowsRetention(sources, below: message, source: source),
         message.role == .assistant, message.attachments.isEmpty,
         (250...8_192).contains(message.text.utf8.count),
         let plan = source.markdown.cachedPlan(
@@ -281,15 +314,54 @@ final class ConversationCollectionContent<Content: View> {
           let measurement = measurements[id]
         else { continue }
         let observation = CellHeightObservation()
+        #if DEBUG || STAGING
+          let probeStart = CACurrentMediaTime()
+        #endif
         let content = messageConfiguration(row, measurement, observation, source: source)
           .makeContentView()
         retainContent(
           .init(
             measurement: measurement, context: row.message.map(source.renderContext),
             view: content, observation: observation))
+        #if DEBUG || STAGING
+          let elapsed = (CACurrentMediaTime() - probeStart) * 1000.0
+          PerfTrace.note(
+            "cell_prefetch \(Self.probeDescription(row)) make_ms=\(String(format: "%.2f", elapsed))"
+          )
+        #endif
       }
     }
   }
+
+  private static func allowsRetention(
+    _ sources: [String], below message: ChatMessage, source: ConversationCollectionView<Content>
+  ) -> Bool {
+    if sources.isEmpty { return true }
+    #if DEBUG || STAGING
+      if probeRetainsCollapsedWork { return source.addsNoDeliverables(sources, below: message) }
+    #endif
+    return false
+  }
+
+  #if DEBUG || STAGING
+    /// Measurement-only: a content-free description of a row for the scroll probe.
+    private static func probeDescription(_ row: ConversationCollectionRow) -> String {
+      let id = String(row.id.suffix(8))
+      switch row.content {
+      case .message(let message, _, _, _, _, let isWorkHistory, let showsActions, let sources):
+        return
+          "kind=\(message.role.rawValue) id=\(id) bytes=\(message.text.utf8.count) sources=\(sources.count) history=\(isWorkHistory) actions=\(showsActions)"
+      case .work(_, let expanded, _, _): return "kind=work id=\(id) expanded=\(expanded)"
+      case .usage(_, let answer): return "kind=usage id=\(id) actions=\(answer != nil)"
+      case .footer: return "kind=footer id=\(id)"
+      case .finished: return "kind=finished id=\(id)"
+      case .failure: return "kind=failure id=\(id)"
+      case .share: return "kind=share id=\(id)"
+      case .dateDivider: return "kind=date id=\(id)"
+      case .earlier: return "kind=earlier id=\(id)"
+      }
+    }
+  #endif
 
   private func contentPrefetchHost(in collection: UICollectionView) -> UIView {
     if let contentPrefetchContainer { return contentPrefetchContainer }

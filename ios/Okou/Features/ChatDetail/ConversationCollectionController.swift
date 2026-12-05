@@ -468,6 +468,10 @@ final class ConversationCollectionController<Content: View>: UIViewController,
   }
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    PerfTrace.setPhase("drag")
+    PerfTrace.note(
+      "scroll_begin offset=\(Int(scrollView.contentOffset.y)) content_h=\(Int(scrollView.contentSize.height))"
+    )
     content.cancelPrefetch()
     source.sendTransition?.cancel()
     scrolling.pendingScroll = nil
@@ -481,6 +485,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
   }
 
   func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+    if decelerate { PerfTrace.setPhase("decelerate") }
     if decelerate { source.phaseChanged(.decelerating) } else { scrollingEnded() }
   }
 
@@ -488,6 +493,8 @@ final class ConversationCollectionController<Content: View>: UIViewController,
   func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { scrollingEnded() }
 
   private func scrollingEnded() {
+    PerfTrace.note("scroll_end offset=\(Int(collection.contentOffset.y))")
+    PerfTrace.setPhase("idle")
     scrolling.animatesScroll = false
     applyPreparedRows()
     applyObservedHeights()
