@@ -798,6 +798,8 @@ class ConversationTurnFeedbackTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val owners = ViewModelStore()
         var lease: ChatCacheStore.Lease? = null
+        var history: ConversationHistoryModel? = null
+        var testError: Throwable? = null
         try {
             ChatListApiFixture().use { api ->
                 val remote = RecoveryApiFixture(api)
@@ -806,8 +808,11 @@ class ConversationTurnFeedbackTest {
                     RecoveryApiFixture.failure("reconnect_required", seq = 2),
                 )
                 val activeLease = cacheStore.open(api.identity) { true }.also { lease = it }
-                val history =
+                val activeHistory =
                     ConversationHistoryModel(api.service, activeLease, scope, { true }, {}, {})
+                        .also { history = it }
+                var controlsRef: RunControlsModel? = null
+                var recoveryRef: AssistantRecoveryModel? = null
                 val provider =
                     ViewModelProvider(
                         owners,
@@ -817,29 +822,39 @@ class ConversationTurnFeedbackTest {
                                     api.service,
                                     RunControlOwners(),
                                     api.identity,
-                                    history,
+                                    activeHistory,
                                     { true },
                                     {},
                                 )
                             }
+                            initializer {
+                                AssistantRecoveryModel(
+                                    api.service,
+                                    activeHistory,
+                                    checkNotNull(controlsRef),
+                                    { true },
+                                    {},
+                                )
+                            }
+                            initializer {
+                                ChatComposerModel(
+                                    api.service,
+                                    journalStore,
+                                    api.identity,
+                                    { true },
+                                    {},
+                                    {},
+                                    checkNotNull(recoveryRef),
+                                )
+                            }
                         },
                     )
-                val controls = provider[RunControlsModel::class.java]
+                controlsRef = provider[RunControlsModel::class.java]
                 val recovery =
-                    AssistantRecoveryModel(api.service, history, controls, { true }, {}).also {
-                        owners.put("recovery", it)
+                    provider[AssistantRecoveryModel::class.java].also {
+                        recoveryRef = it
                     }
-                val composer =
-                    ChatComposerModel(
-                            api.service,
-                            journalStore,
-                            api.identity,
-                            { true },
-                            {},
-                            {},
-                            recovery,
-                        )
-                        .also { owners.put("composer", it) }
+                val composer = provider[ChatComposerModel::class.java]
                 val thread =
                     Json.decodeFromString<ChatArchive>(
                             """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null,"selectedModel":"gemini-4-neon","serviceTier":null}]}""",
@@ -851,7 +866,7 @@ class ConversationTurnFeedbackTest {
                 val renderedReason = mutableStateOf("reconnect_required")
                 var opens = 0
                 compose.runOnIdle {
-                    history.open(thread)
+                    activeHistory.open(thread)
                     composer.open(target)
                 }
                 compose.setContent {
@@ -894,18 +909,34 @@ class ConversationTurnFeedbackTest {
                 }
                 compose.onNodeWithText("Reconnect your model account").assertIsDisplayed()
                 compose.onNodeWithText("Open Model accounts").assertDoesNotExist()
-                history.close()
             }
+        } catch (error: Throwable) {
+            testError = error
+            throw error
         } finally {
-            owners.clear()
-            scope.cancel()
-            lease?.close()
-            runBlocking {
-                journalStore.close()
-                cacheStore.close()
+            var cleanupError: Throwable? = null
+            fun cleanup(step: () -> Unit) {
+                try {
+                    step()
+                } catch (error: Throwable) {
+                    if (cleanupError == null) cleanupError = error
+                    else cleanupError.addSuppressed(error)
+                }
             }
-            cacheDir.deleteRecursively()
-            journalDir.deleteRecursively()
+            cleanup { history?.close() }
+            cleanup { owners.clear() }
+            cleanup { scope.cancel() }
+            cleanup { lease?.close() }
+            cleanup { runBlocking { journalStore.close() } }
+            cleanup { runBlocking { cacheStore.close() } }
+            cleanup { cacheDir.deleteRecursively() }
+            cleanup { journalDir.deleteRecursively() }
+            val primary = testError
+            if (primary != null) {
+                cleanupError?.let(primary::addSuppressed)
+            } else {
+                cleanupError?.let { throw it }
+            }
         }
     }
 }

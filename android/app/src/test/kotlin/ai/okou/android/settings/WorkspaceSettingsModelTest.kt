@@ -31,6 +31,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -173,11 +174,12 @@ class WorkspaceSettingsModelTest {
                 fixture.onlyGoogleAi = true
                 val model = settings(store, api)
                 val observed = mutableListOf<List<String>?>()
-                val collector = backgroundScope.launch {
-                    model.uiState.collect { state ->
-                        observed += state.accounts.value?.map { it.id }
+                val collector =
+                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                        model.uiState.collect { state ->
+                            observed += state.accounts.value?.map { it.id }
+                        }
                     }
-                }
                 model.visible(SettingsDestination.ModelAccounts)
                 val loaded = model.uiState.first { it.accounts.value != null }
                 runCurrent()

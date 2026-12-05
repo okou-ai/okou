@@ -58,7 +58,6 @@ fun AssistantRecoveryPanel(
         return
     }
     val read by model.uiState.collectAsStateWithLifecycle()
-    val input by composer.uiState.collectAsStateWithLifecycle()
     if (read.selection?.threadId != target.threadId || read.selection?.failureId != failureId) {
         AssistantFailureCard(reason)
         return
@@ -77,6 +76,7 @@ fun AssistantRecoveryPanel(
         }
         return
     }
+    val input by composer.uiState.collectAsStateWithLifecycle()
     val entry = input.entry(target)
     val busy = input.journal == null || target.key in input.busy
     val attempt = entry.recovery?.takeIf { it.selection == read.selection }

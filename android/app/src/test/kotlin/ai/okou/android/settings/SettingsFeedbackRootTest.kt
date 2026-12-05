@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -144,5 +145,14 @@ class SettingsFeedbackRootTest {
         compose.onNodeWithText("Open Model accounts").assertIsDisplayed()
         compose.onNodeWithText("Draft to preserve").assertIsDisplayed()
         compose.onNodeWithText("Default model").assertDoesNotExist()
+        assertEquals(0, app.settings.featureSwitchReads.get())
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+        compose.openChatListSettings()
+        compose.onNodeWithText("Model accounts").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Default model").assertIsDisplayed()
     }
 }
