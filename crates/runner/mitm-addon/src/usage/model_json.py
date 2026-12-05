@@ -6,13 +6,19 @@ from typing import Literal, NamedTuple, assert_never
 
 import response_inspection
 
-from . import anthropic_messages, openai_chat_completions, openai_responses
+from . import (
+    anthropic_messages,
+    google_generate_content,
+    openai_chat_completions,
+    openai_responses,
+)
 from .json_limits import MODEL_JSON_MAX_WORK_UNITS
 from .json_selective import JsonExtractionResult, JsonSelectiveExtractor, ScalarField
 from .json_selective import Path as JsonPath
 
 ModelUsageProtocol = Literal[
     "anthropic_messages",
+    "google_generate_content",
     "openai_chat_completions",
     "openai_responses",
 ]
@@ -23,6 +29,7 @@ class _ModelJsonUsageRegistration(NamedTuple):
     object_presence_paths: Callable[[], set[JsonPath]]
     value_presence_paths: Callable[[], set[JsonPath]]
     usage_from_result: Callable[[JsonExtractionResult], dict | None]
+    inspect_result: Callable[[JsonExtractionResult], tuple[dict | None, str | None]] | None = None
 
 
 _ANTHROPIC_MESSAGES_REGISTRATION = _ModelJsonUsageRegistration(
@@ -30,6 +37,13 @@ _ANTHROPIC_MESSAGES_REGISTRATION = _ModelJsonUsageRegistration(
     object_presence_paths=set,
     value_presence_paths=set,
     usage_from_result=anthropic_messages.model_json_usage_from_result,
+)
+_GOOGLE_GENERATE_CONTENT_REGISTRATION = _ModelJsonUsageRegistration(
+    scalar_fields=google_generate_content.model_json_scalar_fields,
+    object_presence_paths=google_generate_content.model_json_object_presence_paths,
+    value_presence_paths=set,
+    usage_from_result=lambda result: google_generate_content.model_json_inspect_result(result)[0],
+    inspect_result=google_generate_content.model_json_inspect_result,
 )
 _OPENAI_CHAT_COMPLETIONS_REGISTRATION = _ModelJsonUsageRegistration(
     scalar_fields=openai_chat_completions.model_json_scalar_fields,
@@ -119,6 +133,9 @@ class ModelJsonResponseInspector:
         result = self._extractor.finish()
         if not result.complete:
             return ModelJsonResponseInspection(None, result.error)
+        if self._registration.inspect_result is not None:
+            usage, usage_error = self._registration.inspect_result(result)
+            return ModelJsonResponseInspection(usage, usage_error)
         return ModelJsonResponseInspection(self._registration.usage_from_result(result), None)
 
 
@@ -129,7 +146,8 @@ def create_model_json_response_inspector(
 
     Args:
         protocol: Model JSON protocol to inspect: ``"anthropic_messages"``,
-            ``"openai_chat_completions"``, or ``"openai_responses"``.
+            ``"google_generate_content"``, ``"openai_chat_completions"``, or
+            ``"openai_responses"``.
 
     Returns:
         A response-scoped :class:`ModelJsonResponseInspector`. Feed content-decoded JSON chunks
@@ -145,6 +163,8 @@ def _model_json_usage_registration(
 ) -> _ModelJsonUsageRegistration:
     if protocol == "anthropic_messages":
         return _ANTHROPIC_MESSAGES_REGISTRATION
+    if protocol == "google_generate_content":
+        return _GOOGLE_GENERATE_CONTENT_REGISTRATION
     if protocol == "openai_chat_completions":
         return _OPENAI_CHAT_COMPLETIONS_REGISTRATION
     if protocol == "openai_responses":

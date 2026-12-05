@@ -49,6 +49,7 @@ _RESPONSE_INSPECTION = "_response_inspection"
 
 _MODEL_SSE_LOG_PROTOCOLS: dict[usage.ModelUsageProtocol, str] = {
     "anthropic_messages": "anthropic_messages_sse",
+    "google_generate_content": "google_generate_content_sse",
     "openai_chat_completions": "openai_chat_completions_sse",
     "openai_responses": "openai_responses_sse",
 }
@@ -144,10 +145,17 @@ class _ConnectorResponseFinalizer:
             self._parser.finish()
 
 
-def model_usage_protocol(flow: http.HTTPFlow) -> usage.ModelUsageProtocol:
+def model_usage_protocol(flow: http.HTTPFlow) -> usage.ModelUsageProtocol | None:
     """Classify model usage from the observed request and CLI fallback."""
     target = model_usage_request.normalized_target(flow)
-    protocol = model_usage_request.openai_protocol(target)
+    firewall_name = flow_metadata.firewall_name(flow.metadata)
+    if firewall_name == model_usage_request.ANTIGRAVITY_FIREWALL_NAME:
+        if model_usage_request.is_non_inference_antigravity_request(
+            flow, namespace=firewall_name, target=target
+        ):
+            return None
+        return model_usage_request.google_generate_content_protocol(target)
+    protocol = model_usage_request.explicit_protocol(target)
     if protocol is not None:
         return protocol
     if flow_metadata.cli_agent_type(flow.metadata) == "codex":
@@ -275,6 +283,12 @@ def _configure_model_sse_inspection(
         )
     elif model_protocol == "openai_chat_completions":
         parser_fn, usage_dict = usage.create_openai_chat_completions_sse_usage_extractor(
+            on_parse_error=log_parse_error,
+            on_usage=observe_usage,
+            on_done=observe_done,
+        )
+    elif model_protocol == "google_generate_content":
+        parser_fn, usage_dict = usage.create_google_generate_content_sse_usage_extractor(
             on_parse_error=log_parse_error,
             on_usage=observe_usage,
             on_done=observe_done,
