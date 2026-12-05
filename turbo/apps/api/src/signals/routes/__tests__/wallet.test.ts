@@ -751,7 +751,10 @@ describe("Link wallet Run flows", () => {
       const clients = walletClients();
       await connectWalletViaRun(member.runHeaders, member.actor, clients);
 
-      const input = spendPayload();
+      // Keep the CVC digits inside the UUID to exercise the collision every run.
+      const input = spendPayload({
+        intentId: "00000000-0000-4000-8987-000000000005",
+      });
       let remoteStatus = "pending_approval";
       let remoteAmount = input.amount;
       const leakyExtras = {
@@ -826,7 +829,13 @@ describe("Link wallet Run flows", () => {
       expect(approved.body.approvalUrl).toBeNull();
 
       const spendPayloads = [first.body, second.body, approved.body];
-      assertNoLeakedCardCredentials(spendPayloads);
+      const payloadsWithoutIntentIds = spendPayloads.map(
+        ({ intentId, ...payload }) => {
+          expect(intentId).toBe(input.intentId);
+          return payload;
+        },
+      );
+      assertNoLeakedCardCredentials(payloadsWithoutIntentIds);
       const serialized = JSON.stringify(spendPayloads);
       expect(serialized).not.toContain("link-secret-access-005");
       expect(serialized).not.toContain("spt_secret_005");
