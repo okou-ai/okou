@@ -68,7 +68,6 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -208,17 +207,24 @@ internal fun ChatListScreen(
     }
     val unreadAt = state.displayUnreadAt
     val pendingByProject =
-        remember(state.threads, state.projects, state.filter, provisionalChats) {
+        remember(
+            state.threads,
+            state.projects,
+            state.projectList.deletingProjectIds,
+            state.filter,
+            provisionalChats,
+        ) {
             if (state.filter != ChatListFilter.Inbox || provisionalChats.isEmpty()) emptyMap()
             else {
                 val confirmedIds = state.threads.mapTo(hashSetOf()) { it.id }
                 val archivedIds =
                     state.projects.filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
+                val deletingIds = state.projectList.deletingProjectIds
                 provisionalChats
                     .filterNot {
                         it.threadId in confirmedIds || it.projectId in archivedIds
                     }
-                    .groupBy { it.projectId }
+                    .groupBy { it.projectId?.takeUnless { id -> id in deletingIds } }
             }
         }
     val indicators = state.indicators?.threads.orEmpty()
@@ -248,11 +254,7 @@ internal fun ChatListScreen(
     val inboxProjects = remember(state.projects) { state.projects.filter { it.archived != true } }
     val renameRejection =
         state.projectRenameRejection?.takeUnless { it.projectId == renamingProjectId }
-    val projectNoticeIds =
-        setOfNotNull(
-            renameRejection?.projectId,
-            state.projectList.deletingId?.takeUnless { it == confirmingProjectDelete },
-        ) + state.projectList.confirmedDeleteIds.filterNot { it == confirmingProjectDelete }
+    val projectNoticeIds = setOfNotNull(renameRejection?.projectId)
     val expansion = projectExpansion?.state?.collectAsStateWithLifecycle()?.value
     val savedExpansion = expansion?.expandedIds
     val expandedProjectIds =
@@ -607,11 +609,9 @@ internal fun ChatListScreen(
                     val project = group.project
                     val pending = section.provisionalChats
                     if (project != null) {
-                        val deleting = state.projectList.isDeleting(project.id)
                         val key = projectRowKey(project.id)
                         item(key = key) {
-                            val canOrganize =
-                                chatActionsEnabled && state.projectList.canOrganize && !deleting
+                            val canOrganize = chatActionsEnabled && state.projectList.canOrganize
                             val archived = project.archived == true
                             val organizationActions = buildList {
                                 if (state.filter == ChatListFilter.Inbox && chatActionsEnabled) {
@@ -689,11 +689,10 @@ internal fun ChatListScreen(
                                 toggle = { projectExpansion?.toggle(project.id) },
                                 newChat = if (newChatEnabled) ({ newChat(project.id) }) else null,
                                 rename = { restore -> renameProject(project.id, restore) },
-                                canRename = canRenameProject && !deleting,
+                                canRename = canRenameProject,
                                 renaming = state.renamingProjectId == project.id,
                                 delete = { requestDeleteProject(project.id) },
-                                canDelete =
-                                    chatActionsEnabled && state.canDeleteProject && !deleting,
+                                canDelete = chatActionsEnabled && state.canDeleteProject,
                                 deleteDialogOpen = confirmingProjectDelete == project.id,
                                 renameFocus =
                                     (renameFocus as? WorkspaceRenameTarget.Project)?.takeIf {
@@ -707,17 +706,7 @@ internal fun ChatListScreen(
                                 onMoveFocusFinished = onMoveFocusFinished,
                             )
                         }
-                        if (deleting && project.id != confirmingProjectDelete) {
-                            item(key = "project_deleting_${project.id}") {
-                                ChatNotice(
-                                    R.string.chat_project_delete_pending,
-                                    Modifier.animateItem(null, placement, null)
-                                        .projectChildIndent(outline),
-                                )
-                            }
-                        } else if (
-                            renameRejection != null && renameRejection.projectId == project.id
-                        ) {
+                        if (renameRejection != null && renameRejection.projectId == project.id) {
                             item(key = "project_rename_${project.id}") {
                                 ProjectRenameRejectionNotice(
                                     Modifier.animateItem(null, placement, null)
@@ -1139,13 +1128,10 @@ internal fun DeleteChatDialog(
 @Composable
 internal fun DeleteProjectDialog(
     projectName: String,
-    pending: Boolean,
-    status: ProjectDeleteStatus?,
     enabled: Boolean,
     dismiss: () -> Unit,
     confirm: () -> Unit,
 ) {
-    val noticeRes = status?.label?.takeUnless { pending }
     OkouConfirmationDialog(
         title = stringResource(R.string.chat_project_delete_title),
         confirm = stringResource(R.string.chat_project_delete),
@@ -1153,34 +1139,6 @@ internal fun DeleteProjectDialog(
         onConfirm = confirm,
         confirmEnabled = enabled,
         destructive = true,
-        pendingConfirmLabel = stringResource(R.string.chat_delete_pending),
-        confirmPending = pending,
-        actionStatus = {
-            Box(Modifier.fillMaxWidth()) {
-                val style = MaterialTheme.typography.bodyMedium
-                for (message in
-                    listOf(
-                        R.string.chat_project_delete_rejected,
-                        R.string.chat_action_connection_failed,
-                    )) {
-                    if (message != noticeRes) {
-                        Text(
-                            stringResource(message),
-                            Modifier.clearAndSetSemantics {}.alpha(0f),
-                            style = style,
-                        )
-                    }
-                }
-                if (noticeRes != null) {
-                    Text(
-                        stringResource(noticeRes),
-                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        color = MaterialTheme.colorScheme.error,
-                        style = style,
-                    )
-                }
-            }
-        },
     ) {
         Text(stringResource(R.string.chat_project_delete_description, projectName))
     }

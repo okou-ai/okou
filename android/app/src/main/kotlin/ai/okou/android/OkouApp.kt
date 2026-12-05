@@ -1774,6 +1774,31 @@ internal fun OkouApp(
                 composerInput?.value?.journal?.awaitingProjectChildren.orEmpty()
             }
         }
+    val newTargetDestinationUnavailable by
+        remember(composerInput, newTarget) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                newTarget?.let { composerInput?.value?.entry(it)?.destinationUnavailable } == true
+            }
+        }
+    val unsentNewChatProjectId =
+        if (newTarget == null || provisionalId != null || newTargetDestinationUnavailable) null
+        else if (selectedDestination != null) selectedDestination?.projectId else newChat?.projectId
+    val deletedUnsentProjectId = unsentNewChatProjectId?.takeIf { id ->
+        id !in awaitingProjectChildren &&
+            (id in list.deletingProjectIds ||
+                (list.projectsSource == ChatListSource.Network &&
+                    list.projectsPhase == ChatReadPhase.Ready &&
+                    list.projects.none { it.id == id }))
+    }
+    LaunchedEffect(composer, newTarget, newChat, deletedUnsentProjectId) {
+        val deletedId = deletedUnsentProjectId ?: return@LaunchedEffect
+        val targetForDraft = newTarget ?: return@LaunchedEffect
+        composer?.clearProjectDestination(targetForDraft, deletedId)
+        if (newChat?.projectId == deletedId && navigation.target == newChat) {
+            conversations.open(ComposerTarget().key)
+            navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
+        }
+    }
     val projectId =
         when {
             createdId != null && provisionalChat != null -> provisionalChat.projectId
@@ -2972,6 +2997,7 @@ internal fun OkouApp(
 internal data class WorkspaceChatNavigation(
     val threads: List<ConfirmedChat>,
     val projects: List<ConfirmedProject>,
+    val deletingProjectIds: Set<String>,
     val acceptedNewChats: List<ProvisionalChat>,
     val listPhase: ChatReadPhase,
     val projectsPhase: ChatReadPhase,
@@ -2988,6 +3014,7 @@ internal fun rememberWorkspaceChatNavigation(
             WorkspaceChatNavigation(
                 list.threads,
                 list.projects,
+                list.projectList.deletingProjectIds,
                 list.acceptedNewChats,
                 list.listPhase,
                 list.projectsPhase,

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -42,6 +43,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -540,5 +542,63 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.waitUntilDoesNotExist(hasTestTag("composer_destination"), 10_000)
         hint.assertDoesNotExist()
         compose.onNodeWithText("Research").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun deletingTheTargetedProjectRecoversAnUnsentNewChatDraftToWorkspaceNewChat() {
+        val app = compose.activity.application as ProjectComposerRootApplication
+        val fallback = app.fixture.chats.commandResponse
+        val deleteStarted = CountDownLatch(1)
+        val releaseDelete = CountDownLatch(1)
+        app.fixture.chats.commandResponse = { request ->
+            if (
+                request.method == "DELETE" &&
+                    request.requestUrl?.encodedPath == "/api/projects/$CHAT_PROJECT"
+            ) {
+                deleteStarted.countDown()
+                releaseDelete.await()
+                MockResponse().setResponseCode(409)
+            } else fallback(request)
+        }
+        app.contextGate.countDown()
+        openProjectDraft("Research")
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+
+        val draft = "Keep my unsent Project draft"
+        input.performTextInput(draft)
+        assertDestination("Research")
+        try {
+            compose
+                .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
+                .performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.onNodeWithText("Delete Project").performClick()
+            compose.onNodeWithText("Delete Project").performClick()
+            compose.waitUntil(10_000) { deleteStarted.count == 0L }
+            compose.onNodeWithText("Delete Project?").assertDoesNotExist()
+            compose
+                .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
+                .assertDoesNotExist()
+            compose.waitUntilExactlyOneExists(
+                hasTestTag("composer_destination") and
+                    hasContentDescription("Send to Outside Projects"),
+                10_000,
+            )
+            assertDestination("Outside Projects")
+            input.assertTextContains(draft)
+        } finally {
+            releaseDelete.countDown()
+        }
+        val inListFeedback = hasAnyAncestor(hasTestTag("chat_list_feedback"))
+        compose.waitUntilExactlyOneExists(
+            hasText("Could not delete the Project.") and inListFeedback,
+            10_000,
+        )
+        compose
+            .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
+            .assertIsDisplayed()
+        assertDestination("Outside Projects")
+        input.assertTextContains(draft)
     }
 }

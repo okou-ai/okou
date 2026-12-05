@@ -254,7 +254,7 @@ internal fun ChatListUiState.projectDestinations(
 ): List<ChatProjectDestination> = buildList {
     if (thread.projectId != null) add(ChatProjectDestination(null, null))
     projects.forEach { project ->
-        if (project.id != thread.projectId && !projectList.isDeleting(project.id)) {
+        if (project.id != thread.projectId) {
             add(ChatProjectDestination(project.id, project.name))
         }
     }
@@ -384,7 +384,7 @@ internal fun ChatListUiState.rowActions(
         if (
             projectsSource != null &&
                 projectList.deletingId == null &&
-                (thread.projectId != null || projects.any { !projectList.isDeleting(it.id) })
+                (thread.projectId != null || projects.isNotEmpty())
         )
             add(ChatRowAction.MoveProject)
         add(if (thread.muted == true) ChatRowAction.Unmute else ChatRowAction.Mute)
@@ -471,6 +471,10 @@ class ChatListModel(
             dispatcher = dispatcher,
             wallMillis = wallMillis,
             syncChatsAfterDelete = { awaitListRead { true } },
+            hasConfirmedProjectChildren = { id ->
+                mutable.value.source != ChatListSource.Network ||
+                    projection.confirmedRows.byRecency.any { it.projectId == id }
+            },
             isListPaneOpen = { listFeedbackScope != null },
             visibleListFeedbackScope = { visibleListFeedbackScope },
             readState = { mutable.value.projectList },
@@ -1329,10 +1333,14 @@ class ChatListModel(
     }
 
     private fun reconcileProjectMoves(state: ChatListUiState, rowsChanged: Boolean = false) {
+        val detachedChanged = projection.setDetachedProjects(state.projectList.deletingProjectIds)
         val discarded =
             state.projectsSource == ChatListSource.Network &&
-                projection.discardUnconfirmedMovesToMissingProjects(state.projects)
-        if (rowsChanged || discarded) publishRows(state) else mutable.value = state
+                projection.discardUnconfirmedMovesToMissingProjects(
+                    projectOwner.authoritativeProjects(state.projectList),
+                )
+        if (rowsChanged || detachedChanged || discarded) publishRows(state)
+        else mutable.value = state
     }
 
     internal fun retainAcceptedNewChats(chats: List<ProvisionalChat>, restored: Boolean = false) {
@@ -2105,6 +2113,7 @@ class ChatListModel(
             )
         resetListReadFailures()
         if (projectionChanged) publishRows(state) else mutable.value = state
+        projectOwner.reconcileConfirmedDeletes()
         // Snapshot absence can also mean a creation raced the read. Verify by thread ID.
         if (result.replacedSnapshot)
             projection.acceptedNewChats.mapTo(acceptedChatsToVerify) { it.threadId }
