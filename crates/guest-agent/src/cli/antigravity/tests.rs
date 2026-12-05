@@ -1158,3 +1158,122 @@ fn recall_prompt_enforces_mount_and_summary_bounds() {
     assert!(excerpt.contains("[truncated:"));
     assert!((2497..=2500).contains(&excerpt.len()));
 }
+
+#[test]
+fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+    let mut projector = EventProjector::new(MODEL, None, &masker);
+    projector.begin_session(SESSION_ID.into());
+
+    for non_progress in [
+        AcpNotification {
+            method: "other/notification".into(),
+            params: Some(json!({})),
+        },
+        session_update(json!({"sessionUpdate": "session_info_update", "title": "Title"})),
+        session_update(json!({"sessionUpdate": "config_option_update", "configOptions": []})),
+        session_update(
+            json!({"sessionUpdate": "available_commands_update", "availableCommands": []}),
+        ),
+        session_update(
+            json!({"sessionUpdate": "current_mode_update", "currentModeId": "accept-edits"}),
+        ),
+        session_update(json!({"sessionUpdate": "usage_update", "used": 0, "size": 1_048_576})),
+        agent_text(""),
+        agent_text("\n⚠ executor is not idle\n"),
+    ] {
+        let projected = projector
+            .project_notification_with_progress(&non_progress)
+            .unwrap();
+        assert!(!projected.turn_progress, "{non_progress:?}");
+        assert!(projected.events.is_empty(), "{non_progress:?}");
+    }
+
+    // Clear the pending candidate notice via a normal prompt response before testing real progress.
+    let mut projector = EventProjector::new(MODEL, None, &masker);
+    projector.begin_session(SESSION_ID.into());
+
+    let text = projector
+        .project_notification_with_progress(&agent_text("Visible answer"))
+        .unwrap();
+    assert!(text.turn_progress);
+    assert!(text.events.is_empty());
+
+    let tool_call = session_update(json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "tc-progress-1",
+        "name": "run_command",
+        "rawInput": {"CommandLine": "true"},
+        "status": "in_progress",
+    }));
+    let first_call = projector
+        .project_notification_with_progress(&tool_call)
+        .unwrap();
+    assert!(first_call.turn_progress);
+    assert_eq!(first_call.events.len(), 2);
+
+    let dup_call = projector
+        .project_notification_with_progress(&tool_call)
+        .unwrap();
+    assert!(!dup_call.turn_progress);
+    assert!(dup_call.events.is_empty());
+
+    let in_progress_update = projector
+        .project_notification_with_progress(&session_update(json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-progress-1",
+            "name": "run_command",
+            "status": "in_progress",
+        })))
+        .unwrap();
+    assert!(in_progress_update.turn_progress);
+    assert!(in_progress_update.events.is_empty());
+
+    let completed_update = session_update(json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "tc-progress-1",
+        "name": "run_command",
+        "status": "completed",
+        "rawOutput": {"output": "ok", "exit_code": 0},
+    }));
+    let first_done = projector
+        .project_notification_with_progress(&completed_update)
+        .unwrap();
+    assert!(first_done.turn_progress);
+    assert_eq!(first_done.events.len(), 1);
+
+    let dup_done = projector
+        .project_notification_with_progress(&completed_update)
+        .unwrap();
+    assert!(!dup_done.turn_progress);
+    assert!(dup_done.events.is_empty());
+}
+
+#[test]
+fn flush_after_rpc_error_preserves_safe_prose_and_drops_terminal_notice() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+
+    let mut notice_projector = EventProjector::new(MODEL, None, &masker);
+    notice_projector.begin_session(SESSION_ID.into());
+    notice_projector
+        .project_notification(&agent_text(
+            "Safe partial.\n⚠ agent executor error: private-provider-detail\n",
+        ))
+        .unwrap();
+    let flushed = notice_projector.flush_after_rpc_error();
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(flushed[0]["type"], "assistant");
+    assert_eq!(flushed[0]["message"]["content"][0]["text"], "Safe partial.");
+    assert!(!flushed[0].to_string().contains("private-provider-detail"));
+    assert!(notice_projector.flush_after_rpc_error().is_empty());
+
+    let mut prose_projector = EventProjector::new(MODEL, None, &masker);
+    prose_projector.begin_session(SESSION_ID.into());
+    prose_projector
+        .project_notification(&agent_text("Safe line.\n"))
+        .unwrap();
+    let flushed = prose_projector.flush_after_rpc_error();
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(flushed[0]["type"], "assistant");
+    assert_eq!(flushed[0]["message"]["content"][0]["text"], "Safe line.\n");
+}

@@ -368,3 +368,118 @@ fn retained_antigravity_history_validates_sqlite_database_file() {
         !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
     );
 }
+
+#[test]
+fn retained_antigravity_history_validates_sqlite_wal_and_sidecars() {
+    use crate::session_history::{test_sqlite_db_bytes, test_sqlite_wal_bytes};
+    use std::os::unix::fs::symlink;
+
+    let home = tempfile::tempdir().unwrap();
+    let conversations = home.path().join(".gemini/antigravity-cli/conversations");
+    std::fs::create_dir_all(&conversations).unwrap();
+    let session_id = "ec30d0a7-1690-4e41-9da9-34dbca47bb8a";
+    let home_str = home.path().to_str().unwrap();
+    let db_path = conversations.join(format!("{session_id}.db"));
+    let wal_path = conversations.join(format!("{session_id}.db-wal"));
+    let shm_path = conversations.join(format!("{session_id}.db-shm"));
+    let journal_path = conversations.join(format!("{session_id}.db-journal"));
+
+    let valid_db = test_sqlite_db_bytes(32_768, 512);
+    let valid_wal_le = test_sqlite_wal_bytes(32_768, true, b"frame-payload");
+    let valid_wal_be = test_sqlite_wal_bytes(32_768, false, b"frame-payload");
+
+    // Valid .db + real SQLite-generated WAL header + valid LE/BE -wal + regular -shm are usable.
+    const REAL_SQLITE_WAL_HEADER: [u8; 32] = [
+        0x37, 0x7f, 0x06, 0x82, 0x00, 0x2d, 0xe2, 0x18, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x2a, 0x0f, 0xdd, 0xb8, 0x53, 0x16, 0x9d, 0x17, 0x8e, 0xa4, 0x12, 0x3d, 0x5e, 0x99,
+        0x00, 0x35,
+    ];
+    std::fs::write(&db_path, &valid_db).unwrap();
+    std::fs::write(&wal_path, REAL_SQLITE_WAL_HEADER).unwrap();
+    std::fs::write(&shm_path, vec![0u8; 4096]).unwrap();
+    assert!(
+        retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+
+    std::fs::write(&wal_path, &valid_wal_le).unwrap();
+    assert!(
+        retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+
+    std::fs::write(&wal_path, &valid_wal_be).unwrap();
+    assert!(
+        retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+
+    // Valid .db + empty 0-byte -wal (truncated after checkpoint) is usable.
+    std::fs::write(&wal_path, b"").unwrap();
+    assert!(
+        retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+
+    // < 100-byte .db even with valid -wal is NOT usable (SQLite cannot replay -wal without a 100-byte .db header).
+    std::fs::write(&db_path, b"SQLite format 3\0").unwrap();
+    std::fs::write(&wal_path, &valid_wal_le).unwrap();
+    assert!(
+        !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+    std::fs::write(&db_path, &valid_db).unwrap();
+
+    // Truncated (< 32 bytes), bad magic, wrong page size, and bad checksum -wal are rejected.
+    std::fs::write(&wal_path, &valid_wal_le[..16]).unwrap();
+    assert!(
+        !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+
+    let mut bad_magic = valid_wal_le.clone();
+    bad_magic[0] ^= 0xff;
+    std::fs::write(&wal_path, &bad_magic).unwrap();
+    assert!(
+        !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+
+    let wrong_page_wal = test_sqlite_wal_bytes(4096, true, b"frame-payload");
+    std::fs::write(&wal_path, &wrong_page_wal).unwrap();
+    assert!(
+        !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+
+    let mut bad_checksum = valid_wal_le.clone();
+    bad_checksum[31] ^= 0x01;
+    std::fs::write(&wal_path, &bad_checksum).unwrap();
+    assert!(
+        !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+
+    // Symlinked -wal, -shm, or -journal are rejected.
+    let outside = home.path().join("outside-wal");
+    std::fs::write(&outside, &valid_wal_le).unwrap();
+    std::fs::remove_file(&wal_path).unwrap();
+    symlink(&outside, &wal_path).unwrap();
+    assert!(
+        !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+    std::fs::remove_file(&wal_path).unwrap();
+
+    std::fs::remove_file(&shm_path).unwrap();
+    symlink(&outside, &shm_path).unwrap();
+    assert!(
+        !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+    std::fs::remove_file(&shm_path).unwrap();
+
+    symlink(&outside, &journal_path).unwrap();
+    assert!(
+        !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+    std::fs::remove_file(&journal_path).unwrap();
+
+    // Combined .db + -wal size exceeding MAX_NATIVE_BYTES is rejected.
+    let mut oversized_wal = std::fs::File::create(&wal_path).unwrap();
+    std::io::Write::write_all(&mut oversized_wal, &valid_wal_le).unwrap();
+    oversized_wal.set_len(MAX_NATIVE_BYTES).unwrap();
+    drop(oversized_wal);
+    assert!(
+        !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+}

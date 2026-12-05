@@ -1,6 +1,6 @@
 //! Antigravity ACP execution backend with mid-turn steer support.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -189,6 +189,7 @@ async fn run_antigravity_acp(
 
     let mut active_session_id: Option<String> = None;
     let mut in_flight_prompts: HashSet<i64> = HashSet::new();
+    let mut pending_steered: HashMap<i64, ActiveInputFrame> = HashMap::new();
 
     let run = async {
         // 1. Initialize and configure the session before accepting prompts.
@@ -296,6 +297,7 @@ async fn run_antigravity_acp(
                         frame,
                         &session_id,
                         &mut in_flight_prompts,
+                        &mut pending_steered,
                         &mut projector,
                         &mut sink,
                         heartbeat_monitor,
@@ -309,19 +311,36 @@ async fn run_antigravity_acp(
                     active_input_open = false;
                 }
                 AcpRunEvent::Incoming(Err(error)) => {
+                    fail_all_pending_steered(&mut pending_steered, &active_input);
                     active_input.close_terminal();
                     return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink)
                         .await;
                 }
                 AcpRunEvent::Incoming(Ok(AcpIncoming::Notification(notification))) => {
-                    let events = projector.project_notification(&notification)?;
-                    sink.ingest_all(events).await?;
+                    let projected = projector.project_notification_with_progress(&notification)?;
+                    if projected.turn_progress && !projector.has_executor_failure() {
+                        confirm_sole_pending_steer(
+                            &in_flight_prompts,
+                            &mut pending_steered,
+                            &active_input,
+                        )?;
+                    }
+                    sink.ingest_all(projected.events).await?;
                 }
                 AcpRunEvent::Incoming(Ok(AcpIncoming::Response { id, outcome, .. })) => {
                     in_flight_prompts.remove(&id);
                     match outcome {
                         Ok(result) => {
                             let flushed = projector.record_prompt_response(&result);
+                            if let Some(frame) = pending_steered.remove(&id) {
+                                let cancelled = result.get("stopReason").and_then(Value::as_str)
+                                    == Some("cancelled");
+                                if cancelled || projector.has_executor_failure() {
+                                    active_input.mark_backend_failed(&frame);
+                                } else {
+                                    active_input.mark_backend_accepted_without_replay(&frame)?;
+                                }
+                            }
                             sink.ingest_all(flushed).await?;
                             if active_input_open && projector.has_executor_failure() {
                                 active_input.close_terminal();
@@ -337,6 +356,7 @@ async fn run_antigravity_acp(
                                         frame,
                                         &session_id,
                                         &mut in_flight_prompts,
+                                        &mut pending_steered,
                                         &mut projector,
                                         &mut sink,
                                         heartbeat_monitor,
@@ -363,6 +383,7 @@ async fn run_antigravity_acp(
                             }
                         }
                         Err(rpc_error) => {
+                            fail_all_pending_steered(&mut pending_steered, &active_input);
                             active_input.close_terminal();
                             return finish_rpc_error_result(rpc_error, &mut projector, &mut sink)
                                 .await;
@@ -380,6 +401,7 @@ async fn run_antigravity_acp(
         &active_input_controller,
     )
     .await;
+    fail_all_pending_steered(&mut pending_steered, &active_input);
     active_input.close_terminal();
 
     let cancelled_cleanly = if run_outcome.is_timeout_or_cancellation()
@@ -454,6 +476,7 @@ async fn send_steered_prompt(
     frame: ActiveInputFrame,
     session_id: &str,
     in_flight_prompts: &mut HashSet<i64>,
+    pending_steered: &mut HashMap<i64, ActiveInputFrame>,
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
@@ -472,12 +495,13 @@ async fn send_steered_prompt(
     .await;
     match send_res {
         Ok(Ok(req_id)) => {
-            active_input.mark_backend_accepted_without_replay(&frame)?;
             in_flight_prompts.insert(req_id);
+            pending_steered.insert(req_id, frame);
             Ok(None)
         }
         Ok(Err(error)) => {
             active_input.mark_backend_failed(&frame);
+            fail_all_pending_steered(pending_steered, active_input);
             active_input.close_terminal();
             handle_acp_transport_or_rpc_error(error, projector, sink)
                 .await
@@ -485,9 +509,36 @@ async fn send_steered_prompt(
         }
         Err(heartbeat_err) => {
             active_input.mark_backend_failed(&frame);
+            fail_all_pending_steered(pending_steered, active_input);
             active_input.close_terminal();
             Err(heartbeat_err)
         }
+    }
+}
+
+fn confirm_sole_pending_steer(
+    in_flight_prompts: &HashSet<i64>,
+    pending_steered: &mut HashMap<i64, ActiveInputFrame>,
+    active_input: &ActiveInputWriter,
+) -> Result<(), AgentError> {
+    if in_flight_prompts.len() != 1 {
+        return Ok(());
+    }
+    let Some(&sole_id) = in_flight_prompts.iter().next() else {
+        return Ok(());
+    };
+    if let Some(frame) = pending_steered.remove(&sole_id) {
+        active_input.mark_backend_accepted_without_replay(&frame)?;
+    }
+    Ok(())
+}
+
+fn fail_all_pending_steered(
+    pending_steered: &mut HashMap<i64, ActiveInputFrame>,
+    active_input: &ActiveInputWriter,
+) {
+    for (_, frame) in pending_steered.drain() {
+        active_input.mark_backend_failed(&frame);
     }
 }
 
@@ -502,6 +553,7 @@ async fn cancel_active_session(
         .notify("session/cancel", json!({ "sessionId": session_id }))
         .await
         .map_err(|error| acp_error(sink.masker, error))?;
+    let mut first_rpc_error: Option<AntigravityAcpError> = None;
     while !in_flight_prompts.is_empty() {
         let incoming = client
             .next_incoming("session/cancel drain")
@@ -512,14 +564,31 @@ async fn cancel_active_session(
                 let events = projector.project_notification(&notification)?;
                 sink.ingest_all(events).await?;
             }
-            AcpIncoming::Response { id, outcome, .. } => {
+            AcpIncoming::Response {
+                id,
+                method,
+                outcome,
+            } => {
                 in_flight_prompts.remove(&id);
-                if let Ok(result) = outcome {
-                    let flushed = projector.record_prompt_response(&result);
-                    sink.ingest_all(flushed).await?;
+                match outcome {
+                    Ok(result) => {
+                        let flushed = projector.record_prompt_response(&result);
+                        sink.ingest_all(flushed).await?;
+                    }
+                    Err(rpc_error) => {
+                        let flushed = projector.flush_after_rpc_error();
+                        sink.ingest_all(flushed).await?;
+                        first_rpc_error.get_or_insert_with(|| AntigravityAcpError::Rpc {
+                            method,
+                            error: Box::new(rpc_error),
+                        });
+                    }
                 }
             }
         }
+    }
+    if let Some(error) = first_rpc_error {
+        return Err(acp_error(sink.masker, error));
     }
     Ok(())
 }
