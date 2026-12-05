@@ -543,7 +543,8 @@ source editable, and workflow notes remain plain text in details.
 
 Use alt text, then an authorized filename, then `Image` for the
 accessible description. Start thumbnail work on viewport entry,
-using the shared persistent image cache. Coalesce concurrent source reads.
+using the [shared image cache](artifacts-and-sharing.md#shared-image-cache).
+Coalesce concurrent source reads.
 Resolve referenced media for its current immutable file version and retain
 ordinary unavailable states on terminal denial or deletion. These outcomes
 retire the visible resource, not previously cached image bytes. For public HTTP(S)
