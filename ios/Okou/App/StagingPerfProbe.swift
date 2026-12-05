@@ -77,6 +77,14 @@ enum PerfTrace {
       return body()
     #endif
   }
+
+  /// Measurement-only: logs `event=perf.<message>` with the current switch index.
+  @MainActor
+  static func note(_ message: @autoclosure () -> String) {
+    #if DEBUG || STAGING
+      StagingPerfProbe.shared.note(message())
+    #endif
+  }
 }
 
 #if DEBUG || STAGING
@@ -181,6 +189,15 @@ enum PerfTrace {
       )
       openWindow = switchWindow
       activePhase = "thread_switch"
+    }
+
+    /// Measurement-only: logs one detail line, timed from the last thread switch start.
+    func note(_ message: String) {
+      guard enabled else { return }
+      let sinceMs = openWindow.map { (CACurrentMediaTime() - $0.startTime) * 1000.0 } ?? -1
+      log.notice(
+        "event=perf.\(message, privacy: .public) idx=\(self.switchIndex, privacy: .public) since_switch_ms=\(Self.fmt(sinceMs), privacy: .public)"
+      )
     }
 
     /// Measurement-only: logs every snapshot apply since the last thread switch began.
@@ -401,5 +418,63 @@ enum PerfTrace {
     private static func fmt1(_ value: Double) -> String {
       String(format: "%.1f", value)
     }
+  }
+
+  /// Measurement-only: splits one hosted row measurement into mounting, frame waits and
+  /// sizing, per pass and in total.
+  @MainActor
+  final class HostedMeasureProbe {
+    private let id = String(UUID().uuidString.prefix(6))
+    private let rows: Int
+    private let start = CACurrentMediaTime()
+    private var passes = 0
+    private var maxLive = 0
+    private var live = 0
+    private var mounted = 0
+    private var mountMs = 0.0
+    private var waitMs = 0.0
+    private var sizeMs = 0.0
+    private var passStart = 0.0
+    private var waitStart = 0.0
+    private var sizeStart = 0.0
+
+    init(rows: Int, label: String) {
+      self.rows = rows
+      PerfTrace.note("measure_begin m=\(id) rows=\(rows) label=\(label)")
+    }
+
+    func passStarted() { passStart = CACurrentMediaTime() }
+
+    func waitStarted(live: Int, mounted: Int) {
+      waitStart = CACurrentMediaTime()
+      self.live = live
+      self.mounted = mounted
+      maxLive = max(maxLive, live)
+    }
+
+    func sizeStarted() { sizeStart = CACurrentMediaTime() }
+
+    func passEnded(retired: Int, queued: Int) {
+      let end = CACurrentMediaTime()
+      let mount = (waitStart - passStart) * 1000
+      let wait = (sizeStart - waitStart) * 1000
+      let size = (end - sizeStart) * 1000
+      passes += 1
+      mountMs += mount
+      waitMs += wait
+      sizeMs += size
+      PerfTrace.note(
+        "measure_pass m=\(id) pass=\(passes) live=\(live) mounted=\(mounted) retired=\(retired) queued=\(queued) mount_ms=\(Self.ms(mount)) wait_ms=\(Self.ms(wait)) size_ms=\(Self.ms(size))"
+      )
+    }
+
+    func finish(unsettled: Int, outcome: String) {
+      let total = (CACurrentMediaTime() - start) * 1000
+      PerfTrace.note(
+        "measure_hosted m=\(id) rows=\(rows) passes=\(passes) max_live=\(maxLive) total_ms=\(Self.ms(total)) mount_ms=\(Self.ms(mountMs)) wait_ms=\(Self.ms(waitMs)) size_ms=\(Self.ms(sizeMs)) unsettled=\(unsettled) outcome=\(outcome)"
+      )
+    }
+
+    private static func ms(_ value: Double) -> String { String(format: "%.2f", value) }
   }
 #endif

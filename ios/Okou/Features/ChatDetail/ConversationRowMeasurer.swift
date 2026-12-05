@@ -35,6 +35,10 @@ final class ConversationRowMeasurer<Content: View> {
     let disk = ConversationHeightDiskCache.shared
     var keys: [String: ConversationHeightDiskCache.Key] = [:]
     var warmed = Set<String>()
+    #if DEBUG || STAGING
+      let probeStart = CACurrentMediaTime()
+      var probeWarmEnd = probeStart
+    #endif
     if let namespace = source.measurements.namespace, missing.count <= 64 {
       let layout = Measurer.diskLayout(width: width, traits: traits)
       for row in missing {
@@ -43,6 +47,9 @@ final class ConversationRowMeasurer<Content: View> {
         guard !Task.isCancelled, isCurrent() else { return nil }
         warmed.insert(row.id)
       }
+      #if DEBUG || STAGING
+        probeWarmEnd = CACurrentMediaTime()
+      #endif
       for row in missing {
         keys[row.id] = Measurer.diskKey(
           for: row, namespace: namespace, layout: layout, source: source)
@@ -60,6 +67,12 @@ final class ConversationRowMeasurer<Content: View> {
       }
     }
     let unmeasured = missing.filter { preparedMeasurements[$0.id] == nil }
+    #if DEBUG || STAGING
+      let probeDiskEnd = CACurrentMediaTime()
+      PerfTrace.note(
+        "measure_prep rows=\(missing.count) cached=\(missing.count - unmeasured.count) warm_ms=\(String(format: "%.2f", (probeWarmEnd - probeStart) * 1000)) disk_ms=\(String(format: "%.2f", (probeDiskEnd - probeWarmEnd) * 1000))"
+      )
+    #endif
     guard
       let hosted = await measureHosted(
         unmeasured, width: width, warmed: warmed, isCurrent: isCurrent)
@@ -143,7 +156,18 @@ final class ConversationRowMeasurer<Content: View> {
     var live: [ConversationMeasurementHost] = []
     var results: [ConversationHostedHeight] = []
     defer { for host in live { host.unmount() } }
+    #if DEBUG || STAGING
+      let probe = HostedMeasureProbe(rows: rows.count, label: "pipelined")
+      var probeOutcome = "cancelled"
+      defer {
+        probe.finish(unsettled: results.filter { !$0.settled }.count, outcome: probeOutcome)
+      }
+    #endif
     measuring: while !queue.isEmpty || !live.isEmpty {
+      #if DEBUG || STAGING
+        probe.passStarted()
+        let probeLiveBefore = live.count
+      #endif
       if !queue.isEmpty, live.count < HostedMeasurementLimits.liveHosts {
         // Scrolling defers mounting new hosts as well as measuring them.
         if input()?.defersHostedMeasurement == true {
@@ -164,7 +188,14 @@ final class ConversationRowMeasurer<Content: View> {
       }
       // Textual populates its initial state and nested overflow geometry after mounting.
       // Later asynchronous attachment growth is measured separately by visible cells.
+      #if DEBUG || STAGING
+        let probeLive = live.count
+        probe.waitStarted(live: probeLive, mounted: probeLive - probeLiveBefore)
+      #endif
       guard await waitForMeasurementFrame(), isCurrent() else { return nil }
+      #if DEBUG || STAGING
+        probe.sizeStarted()
+      #endif
       guard let scale = input()?.controller.traitCollection.displayScale else { break }
       var settling: [ConversationMeasurementHost] = []
       for host in live {
@@ -177,7 +208,13 @@ final class ConversationRowMeasurer<Content: View> {
         }
       }
       live = settling
+      #if DEBUG || STAGING
+        probe.passEnded(retired: probeLive - live.count, queued: queue.count)
+      #endif
     }
+    #if DEBUG || STAGING
+      probeOutcome = "done"
+    #endif
     return results
   }
 
