@@ -1173,11 +1173,7 @@ impl PendingGuestArchives {
 
     /// Try attaching a selected subset of held sources within the existing binary input limit.
     pub fn inline_input_for_sources(&self, manifest: &[u8], paths: &[&str]) -> Option<Vec<u8>> {
-        let by_path: HashMap<&str, &[u8]> = self.inline_sources().collect();
-        let sources = paths
-            .iter()
-            .map(|path| by_path.get(path).map(|bytes| (*path, *bytes)))
-            .collect::<Option<Vec<_>>>()?;
+        let sources = self.select_inline_sources(paths)?;
         guest_contracts::storage_files::inline_archives::encode_input(manifest, &sources)
     }
 
@@ -1200,12 +1196,7 @@ impl PendingGuestArchives {
         paths: &[&str],
         files: &guest_contracts::storage_files::PreparedInput<'_>,
     ) -> bool {
-        let by_path: HashMap<&str, &[u8]> = self.inline_sources().collect();
-        let Some(sources) = paths
-            .iter()
-            .map(|path| by_path.get(path).map(|bytes| (*path, *bytes)))
-            .collect::<Option<Vec<_>>>()
-        else {
+        let Some(sources) = self.select_inline_sources(paths) else {
             return false;
         };
         guest_contracts::storage_files::inline_archives::encoded_ordered_payload_len(
@@ -1223,14 +1214,22 @@ impl PendingGuestArchives {
         paths: &[&str],
         files: &guest_contracts::storage_files::PreparedInput<'_>,
     ) -> Option<Vec<u8>> {
-        let by_path: HashMap<&str, &[u8]> = self.inline_sources().collect();
-        let sources = paths
-            .iter()
-            .map(|path| by_path.get(path).map(|bytes| (*path, *bytes)))
-            .collect::<Option<Vec<_>>>()?;
+        let sources = self.select_inline_sources(paths)?;
         guest_contracts::storage_files::inline_archives::encode_ordered_input(
             manifest, &sources, files,
         )
+    }
+
+    fn select_inline_sources(&self, paths: &[&str]) -> Option<Vec<(&str, &[u8])>> {
+        let by_path: HashMap<&str, &[u8]> = self.inline_sources().collect();
+        paths
+            .iter()
+            .map(|&path| {
+                by_path
+                    .get_key_value(path)
+                    .map(|(&key, &bytes)| (key, bytes))
+            })
+            .collect()
     }
 
     /// Include the held archive table and decoded files within one manifest's byte budget.

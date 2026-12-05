@@ -871,15 +871,17 @@ async fn multi_batch_warm_archives_over_15_mib_inline_and_decline_cleanly() {
     use runner_types::storage_fingerprints::StorageFingerprints;
 
     // 4 warm archives x 5.5 MiB = 22 MiB + 1 decoded mount (~604 B) across:
-    // - Blank (no cleanup), exit 0 -> [ARCHIVE_TAG, ORDERED_TAG], 0 stage writes
-    // - Reused Home (cleanup), exit 0 -> [ARCHIVE_TAG (with all cleanupPaths), ORDERED_TAG], 0 stage writes
-    // - Reused Home (cleanup), exit 4 on batch 0 -> stages 22 MiB in 2 <=15 MiB chunks, replays [Json, Files]
-    // - Reused Home (cleanup), exit 1 on batch 0 -> errors without staging or sending batch 1
-    for (reused, exit_code) in [
-        (false, 0),
-        (true, 0),
-        (true, inline_archives::STAGING_REQUIRED_EXIT_CODE),
-        (true, 1),
+    // - Blank (no cleanup), exit [0, 0] -> [ARCHIVE_TAG, ORDERED_TAG], 0 stage writes
+    // - Reused Home (cleanup), exit [0, 0] -> [ARCHIVE_TAG (with all cleanupPaths), ORDERED_TAG], 0 stage writes
+    // - Reused Home (cleanup), exit [4] on batch 0 -> stages 22 MiB in 2 <=15 MiB chunks, replays [Json, Files]
+    // - Reused Home (cleanup), exit [1] on batch 0 -> errors without staging or sending batch 1
+    // - Reused Home (cleanup), exit [0, 1] (batch 1 fails) -> errors without staging/replay or recording inlined success
+    for (reused, batch0_exit, batch1_exit) in [
+        (false, 0, 0),
+        (true, 0, 0),
+        (true, inline_archives::STAGING_REQUIRED_EXIT_CODE, 0),
+        (true, 1, 0),
+        (true, 0, 1),
     ] {
         let mut fixture = DeliveryFixture::new(5, 1, 604).await;
         for (index, entry) in fixture.manifest.storages.iter_mut().enumerate() {
@@ -905,10 +907,17 @@ async fn multi_batch_warm_archives_over_15_mib_inline_and_decline_cleanly() {
         }
         let overrides = Arc::new(MockSandboxOverrides::new());
         overrides.push_storage_manifest_result(Ok(ExecResult::new(
-            exit_code,
+            batch0_exit,
             Vec::new(),
             Vec::new(),
         )));
+        if batch0_exit == 0 && batch1_exit != 0 {
+            overrides.push_storage_manifest_result(Ok(ExecResult::new(
+                batch1_exit,
+                Vec::new(),
+                Vec::new(),
+            )));
+        }
         let sandbox = MockSandbox::with_overrides("multi-batch-inline", overrides);
         let context = minimal_context();
         let mut telemetry = test_telemetry(&fixture.config, &context);
@@ -937,11 +946,13 @@ async fn multi_batch_warm_archives_over_15_mib_inline_and_decline_cleanly() {
             pending,
         )
         .await;
-        let declined = reused && exit_code == inline_archives::STAGING_REQUIRED_EXIT_CODE;
-        assert_eq!(result.is_ok(), exit_code == 0 || declined);
+        let declined = reused && batch0_exit == inline_archives::STAGING_REQUIRED_EXIT_CODE;
+        let succeeded = batch0_exit == 0 && batch1_exit == 0;
+        assert_eq!(result.is_ok(), succeeded || declined);
         let calls = sandbox.storage_manifest_calls();
+        let ops = telemetry.pending_ops_snapshot();
 
-        if exit_code == 0 {
+        if succeeded {
             assert!(sandbox.write_files_calls().is_empty());
             assert_eq!(calls.len(), 2);
             let (json0, payload0) = storage_files::split_input(&calls[0].manifest_json).unwrap();
@@ -968,10 +979,12 @@ async fn multi_batch_warm_archives_over_15_mib_inline_and_decline_cleanly() {
                 "/home/user/multi-0"
             );
             assert!(
-                telemetry
-                    .pending_ops_snapshot()
-                    .iter()
+                ops.iter()
                     .any(|(action, _, _)| action == "runner_storage_manifest_ordered_pair")
+            );
+            assert!(
+                ops.iter()
+                    .any(|(action, _, _)| action == "storage_cache_warm_archives_inlined")
             );
         } else if declined {
             let staged = sandbox.write_files_calls();
@@ -989,9 +1002,30 @@ async fn multi_batch_warm_archives_over_15_mib_inline_and_decline_cleanly() {
                     .manifest_json
                     .starts_with(storage_files::INPUT_MAGIC)
             );
+            assert!(
+                !ops.iter()
+                    .any(|(action, _, _)| action == "storage_cache_warm_archives_inlined")
+            );
+        } else if batch0_exit == 0 {
+            assert!(sandbox.write_files_calls().is_empty());
+            assert_eq!(calls.len(), 2);
+            assert!(
+                !ops.iter()
+                    .any(|(action, _, _)| action == "storage_cache_warm_archives_inlined")
+            );
+            assert_eq!(
+                ops.iter()
+                    .filter(|(action, _, _)| action == "runner_storage_manifest_batch_count")
+                    .count(),
+                1
+            );
         } else {
             assert!(sandbox.write_files_calls().is_empty());
             assert_eq!(calls.len(), 1);
+            assert!(
+                !ops.iter()
+                    .any(|(action, _, _)| action == "storage_cache_warm_archives_inlined")
+            );
         }
         fixture.shutdown().await;
     }

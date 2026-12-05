@@ -588,24 +588,12 @@ async fn apply_multi_batch_archives<'a>(
         };
     let total_batches = archive_batches.len() + decoded.len() - usize::from(fold_last_ordered);
     let mut archive_iter = archive_batches.into_iter();
-    let Some(first_batch) = archive_iter.next() else {
+    let Some((first_batch, first_bytes)) = archive_iter.next().and_then(|first_batch| {
+        let first_paths = first_batch.source_path_refs();
         pending_archives
-            .stage(target.sandbox, target.telemetry)
-            .await?;
-        let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
-        return apply_ordinary_batches(
-            target.sandbox,
-            target.context,
-            inputs,
-            target.telemetry,
-            target.cancel,
-        )
-        .await;
-    };
-    let first_paths = first_batch.source_path_refs();
-    let Some(first_bytes) =
-        pending_archives.inline_input_for_sources(&first_batch.manifest_json, &first_paths)
-    else {
+            .inline_input_for_sources(&first_batch.manifest_json, &first_paths)
+            .map(|first_bytes| (first_batch, first_bytes))
+    }) else {
         pending_archives
             .stage(target.sandbox, target.telemetry)
             .await?;
@@ -648,12 +636,6 @@ async fn apply_multi_batch_archives<'a>(
         record_storage_batch_count(target.telemetry, total_batches);
         return Err(error);
     }
-    target.telemetry.record(
-        "storage_cache_warm_archives_inlined",
-        Duration::ZERO,
-        true,
-        None,
-    );
     record_storage_batch_count(target.telemetry, total_batches);
 
     let remaining_archive_count = archive_iter.len();
@@ -719,6 +701,12 @@ async fn apply_multi_batch_archives<'a>(
     .await;
     pending_archives.finish_without_staging(target.telemetry);
     remaining_result?;
+    target.telemetry.record(
+        "storage_cache_warm_archives_inlined",
+        Duration::ZERO,
+        true,
+        None,
+    );
     apply_remaining_decoded_batches(
         target.sandbox,
         target.context,
