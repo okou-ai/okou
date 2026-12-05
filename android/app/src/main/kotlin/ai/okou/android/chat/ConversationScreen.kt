@@ -218,7 +218,9 @@ internal fun ConversationRoute(
         visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
             it.runId == summarizeRun
         }
-    val selectedChat = list.threads.firstOrNull { it.id == threadId } ?: thread
+    val selectedChat =
+        remember(list.threads, threadId) { list.threads.firstOrNull { it.id == threadId } }
+            ?: thread
     val modelEdits = list.conversationModelEdits[threadId]
     val nextModelChange =
         remember(transcript, selectedChat, modelEdits) {
@@ -664,10 +666,7 @@ internal fun ConversationRoute(
                         presentedTimeline.value,
                         timeline,
                         completionAnchor,
-                        keepOffset =
-                            lateFollowup ||
-                                presentedTimeline.value.activeModelNotice() !=
-                                    timeline.activeModelNotice(),
+                        keepOffset = lateFollowup,
                     )
                 }
                 if (visible && latestAtReadingEdge) {
@@ -1175,7 +1174,12 @@ private fun LazyListState.keepMessageWhenStatusMoves(
     if (finishChanged) {
         // A finish can add or remove space below a trailing frame. Keep the reply's top fixed.
         requestScrollToItem(newIndex + 1, -(message.offset + message.size))
-    } else if (keepOffset || newIndex != message.index) {
+    } else if (
+        keepOffset ||
+            newIndex != message.index ||
+            previousTimeline !== timeline &&
+                previousTimeline.activeModelNotice() != timeline.activeModelNotice()
+    ) {
         requestScrollToItem(newIndex, -message.offset)
     }
 }
