@@ -37,6 +37,7 @@ data class ConversationUiState(
     val cacheUnavailable: Boolean = false,
     val generation: Long = 0,
     val confirmation: HistoryConfirmation? = null,
+    internal val cachedConfirmation: HistoryConfirmation? = null,
     val detail: ThreadDetail? = null,
     val detailPhase: ChatReadPhase = ChatReadPhase.Idle,
     val detailFailure: Exception? = null,
@@ -74,6 +75,7 @@ class ConversationHistoryModel(
         service.markRead(id, boundary.eventId).lastReadAt != null
     },
     private val projectRead: (String, HistoryConfirmation) -> (() -> Unit)? = { _, _ -> null },
+    private val canConfirmCachedRead: (String, HistoryConfirmation) -> Boolean = { _, _ -> false },
     private val recentTimelineBudget: Long = RecentTimelineBudget,
 ) {
     private val mutable = MutableStateFlow(ConversationUiState())
@@ -206,6 +208,17 @@ class ConversationHistoryModel(
                 source = restored?.let { ChatListSource.Cache },
                 cacheUnavailable = thread.id in dirty,
                 generation = generation,
+                cachedConfirmation =
+                    restored
+                        ?.takeIf { thread.id !in accessEvictions }
+                        ?.let {
+                            HistoryConfirmation(
+                                generation,
+                                ++revision,
+                                it.history.checkpoint.cursor,
+                                it.transcript.readBoundary,
+                            )
+                        },
             ),
         )
         refresh()
@@ -227,6 +240,12 @@ class ConversationHistoryModel(
                 { projectRead(threadId, it) },
                 readQueues,
                 followups,
+                currentCachedConfirmation = {
+                    val state = mutable.value
+                    state.cachedConfirmation?.takeIf { cached ->
+                        state.confirmation == null && canConfirmCachedRead(threadId, cached)
+                    }
+                },
             )
             .also {
                 visit = it
@@ -268,10 +287,23 @@ class ConversationHistoryModel(
         val eviction = accessEvictions[thread.id]
         val readRound = state.readRound ?: MemorySnapshotClock.markNow()
         val startedAt = wallMillis()
+        var cachedConfirmation =
+            if (eviction != null) null
+            else
+                state.cachedConfirmation.takeIf { state.phase == HistoryPhase.Loading }
+                    ?: confirmed?.let {
+                        HistoryConfirmation(
+                            ticket,
+                            ++revision,
+                            it.history.checkpoint.cursor,
+                            it.transcript.readBoundary,
+                        )
+                    }
         publish(
             state.copy(
                 phase = if (eviction == null) HistoryPhase.Loading else HistoryPhase.Missing,
                 confirmation = null,
+                cachedConfirmation = cachedConfirmation,
                 refreshStartedStale =
                     confirmed?.history?.let {
                         contentReadCacheIsStale(it.confirmedAt, startedAt)
@@ -297,12 +329,21 @@ class ConversationHistoryModel(
                 val timeline = projectTimeline(saved)
                 requireCurrent(ticket)
                 confirmed = timeline
+                val loaded =
+                    HistoryConfirmation(
+                        ticket,
+                        ++revision,
+                        saved.checkpoint.cursor,
+                        timeline.transcript.readBoundary,
+                    )
+                cachedConfirmation = loaded
                 publish(
                     mutable.value.copy(
                         transcript = timeline.transcript,
                         source = ChatListSource.Cache,
                         initialReadFailed = false,
                         refreshStartedStale = contentReadCacheIsStale(saved.confirmedAt, startedAt),
+                        cachedConfirmation = loaded,
                     ),
                 )
             }
@@ -338,6 +379,17 @@ class ConversationHistoryModel(
                 val transcript = timeline.transcript
                 readQueues[thread.id]?.observeHistory(transcript.readBoundary)
                 accessEvictions.remove(thread.id)
+                val networkConfirmation =
+                    cachedConfirmation?.takeIf {
+                        it.cursor == next.checkpoint.cursor &&
+                            it.readBoundary == transcript.readBoundary
+                    }
+                        ?: HistoryConfirmation(
+                            ticket,
+                            ++revision,
+                            next.checkpoint.cursor,
+                            transcript.readBoundary,
+                        )
                 publish(
                     mutable.value.copy(
                         transcript = transcript,
@@ -349,13 +401,8 @@ class ConversationHistoryModel(
                         readRound = null,
                         consecutiveReadFailures = 0,
                         // Equal rows still complete a new read; StateFlow may conflate phases.
-                        confirmation =
-                            HistoryConfirmation(
-                                ticket,
-                                ++revision,
-                                next.checkpoint.cursor,
-                                transcript.readBoundary,
-                            ),
+                        confirmation = networkConfirmation,
+                        cachedConfirmation = null,
                     ),
                 )
             } catch (cancelled: CancellationException) {
@@ -492,6 +539,7 @@ class ConversationHistoryModel(
                 source = null,
                 phase = HistoryPhase.Missing,
                 confirmation = null,
+                cachedConfirmation = null,
                 initialReadFailed = false,
                 refreshStartedStale = false,
                 readRound = null,

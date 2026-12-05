@@ -199,10 +199,12 @@ positions the target and moves focus.
 ## Automatic read
 
 When the chat is foregrounded and the currently known latest reply
-actually becomes visible, mark it read locally and submit in the
-background. Use a boundary at the latest actually displayed reply.
-Apply the same rule on initial open, jump to latest, and following live
-content. Preserve unread state while viewing skeleton, an old message,
+actually becomes visible—including from cached history whose terminal
+boundary already covers the chat's known unread timestamp—mark it read
+locally and submit in the background without waiting for the per-open
+history refresh to finish. Use a boundary at the latest actually displayed
+reply. Apply the same rule on initial open, jump to latest, and following
+live content. Preserve unread state while viewing skeleton, an old message,
 stale cache, only suggestions below a hidden reply, or background content.
 
 Project the read marker, Unread inclusion and Project count immediately

@@ -224,9 +224,14 @@ or uncertain write silently withdraws the projection to reveal the latest
 confirmed state. An earlier manual read can settle independently, and a manual
 unread action takes precedence.
 
-The visible visit owns admission and deduplication. Cached display, hidden
-navigation and background visits cannot initiate a read. When indicators report
-a newer unread terminal, the client waits for that history to be displayed. A
+The visible visit owns admission and deduplication. Hidden navigation,
+background visits, locally read cache and stale cache cannot initiate a read.
+When an unread chat renders cached history whose terminal boundary already
+covers its known unread timestamp at the reading edge, the visible visit
+initiates that bounded read immediately without waiting for history
+synchronization to finish, and deduplicates the subsequent network confirmation
+on the same boundary. When indicators report a newer unread terminal, the
+client waits for that history to be displayed. A
 newer displayed terminal can update the projection while an earlier submission
 is pending. Submissions for that chat stay ordered. An admitted read can settle
 with bounded retries in its originating workspace after navigation. Its

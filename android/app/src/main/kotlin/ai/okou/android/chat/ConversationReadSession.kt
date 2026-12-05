@@ -83,6 +83,7 @@ internal constructor(
     private val projectRead: (HistoryConfirmation) -> (() -> Unit)? = { null },
     private val readQueues: MutableMap<String, AutomaticReadQueue> = mutableMapOf(),
     private val followups: MutableMap<String, ConversationFollowupResult> = mutableMapOf(),
+    private val currentCachedConfirmation: () -> HistoryConfirmation? = { null },
 ) : AutoCloseable {
     private val scope =
         CoroutineScope(workspaceScope.coroutineContext + Job(workspaceScope.coroutineContext[Job]))
@@ -113,10 +114,14 @@ internal constructor(
 
     fun confirmDisplayed(confirmation: HistoryConfirmation) {
         val boundary = confirmation.readBoundary ?: return
+        val network = currentConfirmation()
+        val admissible =
+            confirmation == network ||
+                (network == null && confirmation == currentCachedConfirmation())
         if (
             !current() ||
                 !automaticRead ||
-                confirmation != currentConfirmation() ||
+                !admissible ||
                 lastMarked == boundary ||
                 attempted == confirmation
         )
