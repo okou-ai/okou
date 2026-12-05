@@ -43,6 +43,40 @@ final class ConversationRowPreparations {
     return result
   }
 
+  /// Missing rows to measure next and, while no message is shown, the bottom rows to show first.
+  struct Plan {
+    var measure: [ConversationCollectionRow]
+    var shown: [ConversationCollectionRow]?
+  }
+
+  /// Rows measured at a time above the measured bottom until it fills the viewport.
+  private static let bottomBatch = 4
+
+  /// Keeps running measurements that still cover most of their rows and plans the missing rest.
+  ///
+  /// Given a `bottomFirst` viewport height, the window's measured bottom rows are shown once
+  /// they fill that height, while the rows above them keep measuring. Until then, only the rows
+  /// just above the measured bottom are measured, so the first screen does not wait for the
+  /// whole window. A row is never shown before it is measured.
+  func plan(
+    _ rows: [ConversationCollectionRow], missing: [ConversationCollectionRow],
+    sizes: [String: ConversationMeasurementCache.Measurement], bottomFirst viewport: CGFloat?
+  ) -> Plan {
+    let uncovered = keep(covering: missing)
+    guard let viewport, viewport > 0 else { return Plan(measure: uncovered) }
+    var start = rows.count
+    var height: CGFloat = 0
+    while start > 0, let size = sizes[rows[start - 1].id] {
+      height += size.height
+      start -= 1
+    }
+    if start < rows.count, height >= viewport {
+      return Plan(measure: uncovered, shown: Array(rows[start...]))
+    }
+    let next = Set(rows[max(0, start - Self.bottomBatch)..<start].map(\.id))
+    return Plan(measure: uncovered.filter { next.contains($0.id) })
+  }
+
   /// Keeps each running measurement that still covers at least half of its rows and returns
   /// the missing rows that none of them covers.
   func keep(covering missing: [ConversationCollectionRow]) -> [ConversationCollectionRow] {

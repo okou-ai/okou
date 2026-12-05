@@ -200,6 +200,11 @@ prepares Markdown and measures rows in temporary hosts, mounting at most four
 per pass and keeping at most twelve alive. A row change during preparation keeps
 running measurements that still cover most of their rows and measures only the
 rows they do not, then publishes the latest rows once all of them are measured.
+Before the first message appears in a conversation that opens at its latest row,
+it measures four rows at a time from the bottom and publishes the measured bottom
+as soon as it fills the viewport; the rows above are added once measured. A row
+is never shown before it is measured, so there are no estimated heights or
+per-row placeholders.
 It samples settled layout and caches pixel-rounded heights by presentation
 revision, container width, and content-size category. The collection uses those
 sizes with automatic self-sizing disabled. Reused cells keep their settled

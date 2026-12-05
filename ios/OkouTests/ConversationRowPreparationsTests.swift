@@ -6,6 +6,54 @@ import XCTest
 
 @MainActor
 final class ConversationRowPreparationsTests: XCTestCase {
+  func testBottomRowsAreShownOnceTheyFillTheViewportWhileTheRowsAboveMeasure() {
+    let layout = measurementLayout(width: 393)
+    let rows = (0..<6).map { answer("answer-\($0)") } + [finished("Finished")]
+    let ids = rows.map(\.id)
+    func sizes(_ heights: [String: CGFloat]) -> [String: ConversationMeasurementCache.Measurement] {
+      Dictionary(
+        uniqueKeysWithValues: rows.compactMap { row in
+          heights[row.id].map { (row.id, measurement(row, layout, $0)) }
+        })
+    }
+
+    // Nothing is measured yet: only the four lowest rows are measured first.
+    let first = ConversationRowPreparations().plan(
+      rows, missing: rows, sizes: [:], bottomFirst: 852)
+    XCTAssertNil(first.shown)
+    XCTAssertEqual(first.measure.map(\.id), Array(ids[3...]))
+
+    // The measured bottom is shorter than the viewport: the four rows above it come next.
+    let short = sizes(["answer-5": 600, "conversation-finished": 40])
+    let growing = ConversationRowPreparations().plan(
+      rows, missing: Array(rows[..<5]), sizes: short, bottomFirst: 852)
+    XCTAssertNil(growing.shown)
+    XCTAssertEqual(growing.measure.map(\.id), Array(ids[1..<5]))
+
+    // The measured bottom fills the viewport: it is shown and every row above keeps measuring.
+    let filled = sizes(["answer-4": 600, "answer-5": 600, "conversation-finished": 40])
+    let shown = ConversationRowPreparations().plan(
+      rows, missing: Array(rows[..<4]), sizes: filled, bottomFirst: 852)
+    XCTAssertEqual(shown.shown?.map(\.id), Array(ids[4...]))
+    XCTAssertEqual(shown.measure.map(\.id), Array(ids[..<4]))
+
+    // Without bottom-first presentation the whole window measures before anything is shown.
+    let whole = ConversationRowPreparations().plan(
+      rows, missing: Array(rows[..<4]), sizes: filled, bottomFirst: nil)
+    XCTAssertNil(whole.shown)
+    XCTAssertEqual(whole.measure.map(\.id), Array(ids[..<4]))
+  }
+
+  func testRunningBottomRowsHoldBackTheRowsAboveUntilTheyFinish() {
+    let preparations = ConversationRowPreparations()
+    let rows = (0..<6).map { answer("answer-\($0)") } + [finished("Finished")]
+    _ = start(Array(rows[3...]), in: preparations)
+
+    let plan = preparations.plan(rows, missing: rows, sizes: [:], bottomFirst: 852)
+
+    XCTAssertNil(plan.shown)
+    XCTAssertTrue(plan.measure.isEmpty)
+  }
   func testLateFinishedRowChangeKeepsTheRunningWindowAndMeasuresOnlyThatRow() throws {
     let preparations = ConversationRowPreparations()
     let answers = (0..<4).map { answer("answer-\($0)") }

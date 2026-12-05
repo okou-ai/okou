@@ -257,6 +257,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
 
   /// Publishes the requested rows once every row is measured. A row change keeps running
   /// measurements that cover the rows still missing and measures only the rows they do not.
+  /// Before the first message appears, the measured bottom can be published first.
   private func prepareRequestedRows(_ layout: ConversationMeasurementLayout) {
     preparedRows = nil
     let rows = requestedRows
@@ -267,8 +268,14 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     heightObservations.prune(validIDs: validIDs)
     if !missing.isEmpty {
       guard let immediate = measurer.immediateMeasurements(for: missing, layout: layout) else {
-        let uncovered = preparations.keep(covering: missing)
-        if !uncovered.isEmpty { startPreparation(uncovered, layout: layout) }
+        let plan = preparations.plan(
+          rows, missing: missing, sizes: preparedMeasurements,
+          bottomFirst: showsBottomFirst ? collection.bounds.height : nil)
+        if !plan.measure.isEmpty { startPreparation(plan.measure, layout: layout) }
+        if let shown = plan.shown {
+          preparedRows = PreparedRows(rows: shown, measurements: preparedMeasurements)
+          applyPreparedRows()
+        }
         return
       }
       preparedMeasurements.merge(immediate) { _, newest in newest }
@@ -306,6 +313,15 @@ final class ConversationCollectionController<Content: View>: UIViewController,
   private var needsLoadingIndicator: Bool {
     !stopped && !displayedRows.values.contains(where: \.isMessageContent)
       && (source.isLoadingHistory || source.rows.contains(where: \.isMessageContent))
+  }
+
+  /// Until a message is shown, a conversation opening at its latest row can show its measured
+  /// bottom first. A reading position, a scroll to another row, or a send needs its own row.
+  private var showsBottomFirst: Bool {
+    let scrollTarget = scrolling.pendingScroll?.id ?? "conversation-bottom"
+    return source.followsBottom && source.anchor.preservedPosition == nil
+      && scrollTarget == "conversation-bottom" && source.sendTransition?.isActive != true
+      && !displayedRows.values.contains(where: \.isMessageContent)
   }
 
   private var isScrolling: Bool {
