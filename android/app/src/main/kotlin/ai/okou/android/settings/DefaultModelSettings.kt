@@ -3,6 +3,7 @@ package ai.okou.android.settings
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.boundedUnexecutedWriteRetryDelayMillis
 import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValue
 import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValueEffort
@@ -514,10 +515,7 @@ internal class DefaultModelSettings(
     private fun handleSaveFailure(save: DefaultModelSave, error: Exception) {
         val current = mutable.value
         if (current.save !== save) return
-        val wait =
-            if (error.canRetryRejectedSettingWrite())
-                boundedRetryDelayMillis(save.failedAttempts, error)
-            else null
+        val wait = error.boundedUnexecutedWriteRetryDelayMillis(save.failedAttempts)
         mutable.value =
             if (wait == null) {
                 current.copy(

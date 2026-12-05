@@ -64,11 +64,9 @@ class ForYouFeedbackRootTest : ForYouRootFixture() {
         val failure = compose.onNodeWithText(label(R.string.for_you_action_failed))
         compose.waitUntil(10_000) { failure.fetchSemanticsNodeOrNull() != null }
         assertEquals(1, fixture.feedback.size)
-        val retry = compose.onNodeWithText(label(R.string.retry))
-        for (node in listOf(failure, retry)) {
-            if (!node.isDisplayed()) node.performScrollTo()
-            node.assertIsDisplayed()
-        }
+        if (!failure.isDisplayed()) failure.performScrollTo()
+        failure.assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
         if (cancelBounds == null) cancel.performScrollTo().assertIsDisplayed()
 
         fixture.failFeedback = false

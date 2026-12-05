@@ -257,11 +257,13 @@ internal class ChatRowMutationOwner(
             is ApiFailure.Unauthenticated -> true
             is ApiFailure.Http ->
                 when (status) {
-                    // Validation, authorization and unsuccessful target lookup precede the write.
+                    // Validation, authorization, target lookup, and rate limiting precede the
+                    // write.
                     400,
                     401,
                     403,
-                    404 -> true
+                    404,
+                    429 -> true
                     402 -> action == ChatRowAction.Delete
                     409 -> action == ChatRowAction.MoveProject
                     else -> false
