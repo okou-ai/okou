@@ -2580,7 +2580,6 @@
         "useTemplate": "Vorlage {{title}} verwenden"
       },
       "temporarilySwitchTo": "Vorübergehend wechseln zu",
-      "threadSuggestions": "Chat-Threads",
       "useForFutureChats": "Dieses Modell für zukünftige Chats verwenden",
       "useSuggestion": "Diesen Vorschlag verwenden",
       "workflows": {

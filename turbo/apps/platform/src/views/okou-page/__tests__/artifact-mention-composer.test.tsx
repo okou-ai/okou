@@ -1,6 +1,15 @@
-import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
-import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
-import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import {
+  artifactMentionCandidatesContract,
+  type ArtifactMentionCandidate,
+} from "@okouai/api-contracts/contracts/artifact-mention-candidates";
+import type {
+  ChatThreadSnapshotProjection,
+  UserMessageDocument,
+} from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  projectsContract,
+  type Project,
+} from "@okouai/api-contracts/contracts/projects";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -22,6 +31,111 @@ import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { project } from "./project-editor-fixtures.ts";
 
 const context = testContext();
+
+async function openProjectChat({
+  caseId,
+  projects,
+  chat,
+  threads,
+  artifacts,
+}: {
+  readonly caseId: number;
+  readonly projects: readonly Project[];
+  readonly chat: ChatThreadSnapshotProjection & { readonly projectId: string };
+  readonly threads: readonly ChatThreadSnapshotProjection[];
+  readonly artifacts: readonly ArtifactMentionCandidate[];
+}) {
+  const workspace = installContinuityWorkspace(context, {
+    caseId,
+    threads: [chat, ...threads],
+  });
+  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
+    return respond(200, {
+      projects: [...projects],
+      latestEventId: null,
+      latestSeqId: 1,
+    });
+  });
+  context.mocks.api(artifactMentionCandidatesContract.list, ({ respond }) => {
+    return respond(200, {
+      projectId: chat.projectId,
+      artifacts: [...artifacts],
+      nextCursor: null,
+    });
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + chat.id,
+    ...workspace.pageOptions,
+    auth: {
+      ...workspace.pageOptions.auth,
+      user: {
+        ...workspace.pageOptions.auth.user,
+        id: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+      },
+    },
+    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
+  });
+  return findComposerEditor();
+}
+
+function choiceTitles(panel: HTMLElement) {
+  return queryAllByRoleFast("button", panel).map((choice) => {
+    return choice.textContent?.trim();
+  });
+}
+
+test("the mention menu keeps three matches per source and ranks title prefixes first", async () => {
+  const launch = project("Launch");
+  const chat = {
+    ...continuityThread(951, 1, "Writing desk"),
+    projectId: launch.id,
+  };
+  const threads = [
+    "Floor planning",
+    "Plan A",
+    "Team plan",
+    "Plan B",
+    "Plan C",
+    "Plan D",
+  ].map((title, index) => {
+    return continuityThread(951, 9 - index, title);
+  });
+  const artifacts = [
+    "Quarterly plan",
+    "Plan deck",
+    "Site plan",
+    "Budget plan",
+  ].map((title) => {
+    return {
+      id: crypto.randomUUID(),
+      title,
+      kind: "presentation" as const,
+      sourceChatThread: { id: chat.id, title: chat.title },
+    };
+  });
+  const editor = await openProjectChat({
+    caseId: 951,
+    projects: [launch, project("Annual plan"), project("Plan board")],
+    chat,
+    threads,
+    artifacts,
+  });
+  await fill(editor, "@plan");
+  const panel = await screen.findByTestId("chat-thread-suggestion-menu");
+  await waitFor(() => {
+    expect(choiceTitles(panel)).toStrictEqual([
+      "Plan board",
+      "Plan A",
+      "Plan B",
+      "Plan C",
+      "Plan deck",
+      "Annual plan",
+      "Quarterly plan",
+      "Site plan",
+    ]);
+  });
+});
 
 test("the existing mention menu shows artifact titles and keyboard selection preserves IME and the catalog identity", async () => {
   const collection = project("Launch"),
@@ -68,49 +182,21 @@ test("the existing mention menu shows artifact titles and keyboard selection pre
       sent.resolve(body);
     },
   });
-  const workspace = installContinuityWorkspace(context, {
-    caseId: 949,
-    threads: [chat, finance, sales],
-  });
-  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
-    return respond(200, {
+  const editor = await openProjectChat({
+      caseId: 949,
       projects: [collection],
-      latestEventId: null,
-      latestSeqId: 1,
-    });
-  });
-  context.mocks.api(artifactMentionCandidatesContract.list, ({ respond }) => {
-    return respond(200, {
-      projectId: collection.id,
+      chat,
+      threads: [finance, sales],
       artifacts: candidates,
-      nextCursor: null,
-    });
-  });
-  await setupPage({
-    context,
-    path: "/chats/" + chat.id,
-    ...workspace.pageOptions,
-    auth: {
-      ...workspace.pageOptions.auth,
-      user: {
-        ...workspace.pageOptions.auth.user,
-        id: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
-      },
-    },
-    featureSwitches: { [FeatureSwitchKey.ProjectArtifactMentions]: true },
-  });
-  const editor = await findComposerEditor(),
+    }),
     user = userEvent.setup({ delay: null });
   await fill(editor, "Review @quarterly");
   const panel = await screen.findByTestId("chat-thread-suggestion-menu");
   await within(panel).findAllByText("Quarterly chart");
-  expect(within(panel).getByText("Artifacts")).toBeInTheDocument();
-  const choices = queryAllByRoleFast("button", panel);
-  expect(
-    choices.map((choice) => {
-      return choice.textContent?.trim();
-    }),
-  ).toStrictEqual(["Quarterly chart", "Quarterly chart"]);
+  expect(choiceTitles(panel)).toStrictEqual([
+    "Quarterly chart",
+    "Quarterly chart",
+  ]);
   fireEvent.compositionStart(editor);
   fireEvent.keyDown(editor, {
     key: "Enter",

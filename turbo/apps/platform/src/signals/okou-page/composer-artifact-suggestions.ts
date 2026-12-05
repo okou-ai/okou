@@ -14,9 +14,11 @@ import {
 } from "../projects/project-artifact-candidates.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
-import type {
-  ChatThreadSuggestionRange,
-  ComposerChatThreadSuggestion,
+import {
+  MENTION_SUGGESTIONS_PER_SOURCE,
+  rankMentionMatches,
+  type ChatThreadSuggestionRange,
+  type ComposerChatThreadSuggestion,
 } from "./chat-thread-suggestion-domain.ts";
 
 interface ArtifactSuggestionSelection {
@@ -169,20 +171,18 @@ function createArtifactSuggestionRows(
       ) {
         return [];
       }
-      const keyword = selection.keyword.toLocaleLowerCase();
-      return data.artifacts
-        .filter((artifact) => {
-          return artifact.title.toLocaleLowerCase().includes(keyword);
-        })
-        .slice(0, 25)
-        .map((artifact) => {
-          return {
-            kind: "artifact" as const,
-            id: artifact.id,
-            title: artifact.title,
-            sourceChatThread: artifact.sourceChatThread,
-          };
-        });
+      return rankMentionMatches(
+        data.artifacts,
+        selection.keyword,
+        MENTION_SUGGESTIONS_PER_SOURCE,
+      ).map((artifact) => {
+        return {
+          kind: "artifact" as const,
+          id: artifact.id,
+          title: artifact.title,
+          sourceChatThread: artifact.sourceChatThread,
+        };
+      });
     },
   );
 }

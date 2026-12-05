@@ -2610,7 +2610,6 @@
         "useTemplate": "Usar la plantilla {{title}}"
       },
       "temporarilySwitchTo": "Cambiar temporalmente a",
-      "threadSuggestions": "Conversaciones",
       "useForFutureChats": "Usar este modelo en futuros chats",
       "useSuggestion": "Usar esta sugerencia",
       "workflows": {

@@ -46,6 +46,10 @@ import type { ModelProviderSelection } from "../../views/okou-page/components/mo
 import type { DraftSignals, ChatAttachment } from "./chat-draft.ts";
 import { createComposerFeedbackModel } from "./chat-feedback.ts";
 import { createComposerArtifactSuggestions } from "./composer-artifact-suggestions.ts";
+import {
+  MAX_MENTION_SUGGESTIONS,
+  rankMentionMatches,
+} from "./chat-thread-suggestion-domain.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
 import type { ChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
 import {
@@ -429,7 +433,11 @@ function composerSuggestionSignals(
     return {
       query: range.query,
       scopeKey,
-      chatThreads: [...candidates, ...legacy.chatThreads],
+      chatThreads: rankMentionMatches(
+        [...legacy.chatThreads, ...candidates],
+        range.query,
+        MAX_MENTION_SUGGESTIONS,
+      ),
     };
   });
   const sessionActive$ = computed((get) => {

@@ -2574,7 +2574,6 @@
         "useTemplate": "템플릿 {{title}} 사용"
       },
       "temporarilySwitchTo": "임시로 전환할 모델",
-      "threadSuggestions": "채팅 스레드",
       "useForFutureChats": "향후 채팅에도 사용",
       "useSuggestion": "이 제안 사용",
       "workflows": {

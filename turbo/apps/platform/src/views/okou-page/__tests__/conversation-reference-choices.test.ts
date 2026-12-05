@@ -178,7 +178,7 @@ test("Filtering an existing chat mention resets the active thread through IME an
   await fill(editor, "@zeta");
   const panel = await menu();
   await waitFor(() => {
-    return expect(activeChoice(panel)).toStrictEqual(["Saved Zeta mention"]);
+    return expect(activeChoice(panel)).toStrictEqual(["Zeta launch notes"]);
   });
   fireEvent.compositionStart(editor);
   fireEvent.keyDown(editor, {
@@ -192,10 +192,10 @@ test("Filtering an existing chat mention resets the active thread through IME an
   expect(editor.querySelector("[data-chat-thread-mention]")).toBeNull();
   fireEvent.compositionEnd(editor);
   await user.keyboard("{ArrowDown}");
-  expect(activeChoice(panel)).toStrictEqual(["Zeta launch notes"]);
+  expect(activeChoice(panel)).toStrictEqual(["Saved Zeta mention"]);
   await user.keyboard("{Escape}");
   expect(panel).not.toBeInTheDocument();
   expect(editor.textContent).toBe("@zeta");
   await user.click(editor);
-  expect(activeChoice(await menu())).toStrictEqual(["Saved Zeta mention"]);
+  expect(activeChoice(await menu())).toStrictEqual(["Zeta launch notes"]);
 });

@@ -22,6 +22,39 @@ export type ComposerChatThreadSuggestion =
       };
     };
 
+/** Matches kept from each mention source: projects, chats and artifacts. */
+export const MENTION_SUGGESTIONS_PER_SOURCE = 3;
+
+/** Rows shown after the per-source matches are merged. */
+export const MAX_MENTION_SUGGESTIONS = 9;
+
+/**
+ * Keeps up to `limit` items whose title contains the query, ignoring case.
+ * Titles that start with the query rank above titles that contain it later;
+ * items of the same rank keep their input order.
+ */
+export function rankMentionMatches<T extends { readonly title: string }>(
+  items: Iterable<T>,
+  query: string,
+  limit: number,
+): T[] {
+  const needle = query.toLowerCase();
+  const prefixMatches: T[] = [];
+  const innerMatches: T[] = [];
+  for (const item of items) {
+    const position = item.title.toLowerCase().indexOf(needle);
+    if (position === 0) {
+      prefixMatches.push(item);
+      if (prefixMatches.length === limit) {
+        break;
+      }
+    } else if (position > 0 && innerMatches.length < limit) {
+      innerMatches.push(item);
+    }
+  }
+  return [...prefixMatches, ...innerMatches].slice(0, limit);
+}
+
 interface ChatThreadMentionTextSegment {
   readonly type: "text";
   readonly text: string;
