@@ -4,6 +4,11 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
+import android.graphics.Rect
+import android.os.Build
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
@@ -13,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Condition
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.nio.file.Files
@@ -64,17 +70,59 @@ class NativeForYouAttachmentTest {
         val failures = mutableListOf<Throwable>()
         try {
             scenario = ActivityScenario.launch(MainActivity::class.java)
+            var lastIme: ImeSnapshot? = null
+            var tappedBounds: Rect? = null
+            fun readIme(): ImeSnapshot {
+                var insetsVisible = false
+                var top: Int? = null
+                checkNotNull(scenario).onActivity { activity ->
+                    val decor = activity.window.decorView
+                    val insets = ViewCompat.getRootWindowInsets(decor)
+                    insetsVisible = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                    if (insetsVisible) {
+                        val bottom =
+                            checkNotNull(insets).getInsets(WindowInsetsCompat.Type.ime()).bottom
+                        if (bottom > 0) {
+                            val location = IntArray(2)
+                            decor.getLocationOnScreen(location)
+                            top = location[1] + decor.height - bottom
+                        }
+                    }
+                }
+                return ImeSnapshot(
+                        insetsVisible = insetsVisible,
+                        top = top,
+                        windowVisible =
+                            instrumentation.uiAutomation.windows.any {
+                                it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+                            },
+                    )
+                    .also { lastIme = it }
+            }
+            fun clearAccessibilityCache() {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    check(instrumentation.uiAutomation.clearCache()) {
+                        "Native accessibility cache could not be cleared"
+                    }
+                }
+            }
             fun await(description: String, condition: () -> Boolean) {
                 check(
                     device.wait(
                         object : Condition<UiDevice, Boolean> {
-                            override fun apply(device: UiDevice) = condition()
+                            override fun apply(device: UiDevice) =
+                                try {
+                                    condition()
+                                } catch (_: StaleObjectException) {
+                                    false
+                                }
                         },
                         10_000,
                     ) == true,
                 ) {
                     "$description; grants=${gallery.resolves}; " +
-                        "thumbnails=${gallery.thumbnailReads}; originals=${gallery.originalReads}"
+                        "thumbnails=${gallery.thumbnailReads}; originals=${gallery.originalReads}; " +
+                        "ime=$lastIme; tappedBounds=$tappedBounds"
                 }
             }
             fun text(value: String) =
@@ -83,6 +131,52 @@ class NativeForYouAttachmentTest {
                 )
             fun editor() =
                 device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))
+            fun tapAttachmentAboveIme(filename: String) {
+                val selector = By.pkg(app.packageName).desc(filename)
+                var lastEditorBounds: Rect? = null
+                var lastAttachmentBounds: Rect? = null
+                check(
+                    device.wait(
+                        object : Condition<UiDevice, Boolean> {
+                            override fun apply(device: UiDevice): Boolean {
+                                val ime = readIme()
+                                val top = ime.top
+                                if (top == null || !ime.windowVisible) return false
+                                clearAccessibilityCache()
+                                return try {
+                                    val editBounds = editor()?.visibleBounds
+                                    lastEditorBounds = editBounds
+                                    val attachment = device.findObject(selector)
+                                    val attachmentBounds = attachment?.visibleBounds
+                                    lastAttachmentBounds = attachmentBounds
+                                    if (
+                                        editBounds != null &&
+                                            !editBounds.isEmpty &&
+                                            editBounds.bottom <= top &&
+                                            attachment != null &&
+                                            attachmentBounds != null &&
+                                            !attachmentBounds.isEmpty &&
+                                            attachmentBounds.bottom <= top
+                                    ) {
+                                        assertTrue(gallery.originalReads.isEmpty())
+                                        attachment.click()
+                                        tappedBounds = Rect(attachmentBounds)
+                                        true
+                                    } else false
+                                } catch (_: StaleObjectException) {
+                                    false
+                                }
+                            }
+                        },
+                        10_000,
+                    ) == true,
+                ) {
+                    "The uploaded attachment settled above the IME; ime=$lastIme; " +
+                        "editorBounds=$lastEditorBounds; attachmentBounds=$lastAttachmentBounds; " +
+                        "grants=${gallery.resolves}; thumbnails=${gallery.thumbnailReads}; " +
+                        "originals=${gallery.originalReads}"
+                }
+            }
             device.awaitChatList(app)
             scenario.onActivity {
                 val ready =
@@ -101,16 +195,12 @@ class NativeForYouAttachmentTest {
             await("The uploaded draft and remote thumbnail are visible") {
                 editor()?.text == gallery.draftText && gallery.first in gallery.thumbnailReads
             }
-            assertTrue(gallery.originalReads.isEmpty())
-            checkNotNull(
-                    device.wait(
-                        Until.findObject(By.pkg(app.packageName).desc(gallery.first)),
-                        10_000,
-                    ),
-                )
-                .click()
+            tapAttachmentAboveIme(gallery.first)
             await("The uploaded image preview is displayed") {
+                val ime = readIme()
                 gallery.first in gallery.originalReads &&
+                    !ime.insetsVisible &&
+                    !ime.windowVisible &&
                     device.hasObject(
                         By.pkg(app.packageName)
                             .desc(app.getString(R.string.artifact_image_actions)),
@@ -155,3 +245,9 @@ class NativeForYouAttachmentTest {
         MultipleFailureException.assertEmpty(failures)
     }
 }
+
+private data class ImeSnapshot(
+    val insetsVisible: Boolean,
+    val top: Int?,
+    val windowVisible: Boolean,
+)
