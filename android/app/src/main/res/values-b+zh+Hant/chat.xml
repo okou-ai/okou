@@ -98,6 +98,8 @@
     <string name="inline_image_loading">正在載入圖片</string>
     <string name="inline_image_no_thumbnail">無縮圖</string>
     <string name="inline_image_unavailable">圖片無法使用</string>
+    <string name="inline_video_loading">正在載入影片</string>
+    <string name="inline_video_unavailable">影片無法使用</string>
     <string name="inline_image_view_original">查看原圖</string>
     <string name="inline_image_open_link">開啟連結</string>
     <string name="chat_list_sync_failed">暫時無法同步聊天列表。</string>

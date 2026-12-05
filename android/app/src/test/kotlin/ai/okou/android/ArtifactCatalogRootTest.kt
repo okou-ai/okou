@@ -19,7 +19,6 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Looper
 import android.os.SystemClock
@@ -28,7 +27,6 @@ import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.widget.VideoView
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
@@ -3101,31 +3099,29 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun mediaStartsOnlyAfterPlayAndKeepsItsFrameWhenPlaybackFails() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
         val videoTitle = openVideoPreview()
 
         val surface = compose.onNodeWithTag("artifact_preview_surface")
         val frame = surface.getUnclippedBoundsInRoot()
-        assertTrue(abs(frame.height.value - frame.width.value * 9 / 16) <= 1)
-        assertNull(compose.runOnIdle { compose.activity.window.decorView.videoPreview() })
-        compose.onNodeWithText("Play").assertHeightIsAtLeast(48.dp).performClick()
-        val view =
-            checkNotNull(
-                compose.runOnIdle { compose.activity.window.decorView.videoPreview() },
-            )
-        assertTrue(compose.runOnIdle { view.isPlaying })
+        assertTrue(frame.height > 200.dp)
+        assertNull(players.current)
+        assertToolbarButtonSize("Play")
+        compose.onNodeWithContentDescription("Play").performClick()
+        val player = checkNotNull(compose.runOnIdle { players.current })
+        assertTrue(compose.runOnIdle { player.isPlaying })
         assertEquals(frame, surface.getUnclippedBoundsInRoot())
 
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        assertTrue(compose.runOnIdle { !view.isPlaying })
+        assertTrue(compose.runOnIdle { !player.isPlaying })
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        assertTrue(compose.runOnIdle { !view.isPlaying })
+        assertTrue(compose.runOnIdle { !player.isPlaying })
 
-        compose.runOnIdle {
-            shadowOf(view).onErrorListener.onError(null, MediaPlayer.MEDIA_ERROR_UNKNOWN, 0)
-        }
+        compose.runOnIdle { player.emitGenericError() }
         awaitText("Temporarily unable to load preview")
         assertEquals(frame, surface.getUnclippedBoundsInRoot())
-        assertNull(compose.runOnIdle { compose.activity.window.decorView.videoPreview() })
+        assertNull(compose.runOnIdle { players.current })
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
         compose.onNodeWithText(videoTitle).assertIsDisplayed()
         compose.onNodeWithText("Files").assertIsSelected()
@@ -3133,6 +3129,8 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun failedVideoShowsOneStatusWhenTheGrantRefreshAlsoFails() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
         val api = app.fixture
         val fixture = ArtifactApiFixture(api, includeVideo = true).apply { install() }
         val failRefresh = AtomicBoolean()
@@ -3146,11 +3144,8 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             else respond(request)
         }
         openVideoPreview(fixture)
-        compose.onNodeWithText("Play").performClick()
-        compose.runOnIdle {
-            val view = checkNotNull(compose.activity.window.decorView.videoPreview())
-            shadowOf(view).onErrorListener.onError(null, MediaPlayer.MEDIA_ERROR_UNKNOWN, 0)
-        }
+        compose.onNodeWithContentDescription("Play").performClick()
+        compose.runOnIdle { checkNotNull(players.current).emitGenericError() }
         val failure = "Temporarily unable to load preview"
         awaitText(failure)
 
@@ -3163,21 +3158,20 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun mediaDoesNotStartWhenThePlayFrameArrivesAfterPause() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
         openVideoPreview()
         val scenario = compose.activityRule.scenario
         compose.mainClock.autoAdvance = false
         try {
-            compose.onNodeWithText("Play").performClick()
-            assertNull(compose.runOnIdle { compose.activity.window.decorView.videoPreview() })
+            compose.onNodeWithContentDescription("Play").performClick()
+            assertNull(players.current)
             scenario.moveToState(Lifecycle.State.STARTED)
             compose.mainClock.advanceTimeByFrame()
-            val view =
-                checkNotNull(
-                    compose.runOnIdle { compose.activity.window.decorView.videoPreview() },
-                )
-            compose.runOnIdle { assertTrue(!view.isPlaying) }
+            val player = checkNotNull(compose.runOnIdle { players.current })
+            compose.runOnIdle { assertTrue(!player.isPlaying && !player.playWhenReady) }
             scenario.moveToState(Lifecycle.State.RESUMED)
-            compose.runOnIdle { assertTrue(!view.isPlaying) }
+            compose.runOnIdle { assertTrue(!player.isPlaying && !player.playWhenReady) }
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -3185,35 +3179,35 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun refreshingTheVideoGrantKeepsItsPositionAndDoesNotStartPlayback() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
         val server = app.fixture.server
         val grant = AtomicInteger(1)
         val fixture = installVideoGrantFixture {
             server.url("/artifact-bytes/video?grant=${grant.get()}").toString()
         }
         openVideoPreview(fixture)
-        compose.onNodeWithText("Play").performClick()
-        val decor = compose.activity.window.decorView
-        val position = 1_500
-        compose.runOnIdle { checkNotNull(decor.videoPreview()).seekTo(position) }
+        compose.onNodeWithContentDescription("Play").performClick()
+        val position = 1_500L
+        compose.runOnIdle { checkNotNull(players.current).seekTo(position) }
 
         grant.set(2)
         resumeArtifactRoute()
         val refreshedUrl = server.url("/artifact-bytes/video?grant=2").toString()
         compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                decor.videoPreview()?.let { shadowOf(it).videoURIString } == refreshedUrl
-            }
+            compose.runOnIdle { players.current?.currentUriString == refreshedUrl }
         }
         compose.runOnIdle {
-            val view = checkNotNull(decor.videoPreview())
-            shadowOf(view).onPreparedListener.onPrepared(null)
-            assertEquals(position, view.currentPosition)
-            assertTrue(!view.isPlaying)
+            val player = checkNotNull(players.current)
+            assertEquals(position, player.currentPosition)
+            assertTrue(!player.isPlaying && !player.playWhenReady)
         }
     }
 
     @Test
     fun failedVideoRecoversAfterSuccessfulRefreshWithTheSameUrl() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
         val url = app.fixture.server.url("/artifact-bytes/video").toString()
         val grants = AtomicInteger()
         val releaseGrant = CountDownLatch(1)
@@ -3225,12 +3219,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             openVideoPreview(fixture)
             val surface = compose.onNodeWithTag("artifact_preview_surface")
             val frame = surface.getUnclippedBoundsInRoot()
-            compose.onNodeWithText("Play").performClick()
-            val decor = compose.activity.window.decorView
+            compose.onNodeWithContentDescription("Play").performClick()
             compose.runOnIdle {
-                val view = checkNotNull(decor.videoPreview())
-                assertEquals(url, shadowOf(view).videoURIString)
-                shadowOf(view).onErrorListener.onError(null, MediaPlayer.MEDIA_ERROR_UNKNOWN, 0)
+                val player = checkNotNull(players.current)
+                assertEquals(url, player.currentUriString)
+                player.emitGenericError()
             }
             val failure = "Temporarily unable to load preview"
             awaitText(failure)
@@ -3242,20 +3235,17 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 grants.get() == 2
             }
             compose.onNodeWithText(failure).assertIsDisplayed()
-            assertNull(compose.runOnIdle { decor.videoPreview() })
+            assertNull(compose.runOnIdle { players.current })
 
             releaseGrant.countDown()
             compose.waitUntil(10_000) {
-                compose.runOnIdle {
-                    decor.videoPreview()?.let { shadowOf(it).videoURIString } == url
-                }
+                compose.runOnIdle { players.current?.currentUriString == url }
             }
             val recovered = compose.runOnIdle {
-                val view = checkNotNull(decor.videoPreview())
-                shadowOf(view).onPreparedListener.onPrepared(null)
-                assertTrue(!view.isPlaying)
-                view.seekTo(1_500)
-                view
+                val player = checkNotNull(players.current)
+                assertTrue(!player.isPlaying && !player.playWhenReady)
+                player.seekTo(1_500L)
+                player
             }
             compose.onNodeWithText(failure).assertDoesNotExist()
             assertEquals(frame, surface.getUnclippedBoundsInRoot())
@@ -3268,9 +3258,9 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 grants.get() == 3 && model.state.value.preview?.content !== content
             }
             compose.runOnIdle {
-                assertTrue(decor.videoPreview() === recovered)
-                assertEquals(1_500, recovered.currentPosition)
-                assertTrue(!recovered.isPlaying)
+                assertTrue(players.current === recovered)
+                assertEquals(1_500L, recovered.currentPosition)
+                assertTrue(!recovered.isPlaying && !recovered.playWhenReady)
             }
         } finally {
             releaseGrant.countDown()
@@ -3311,16 +3301,9 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Files").performClick()
         awaitText(fixture.video.title)
         compose.onNodeWithText(fixture.video.title).performClick()
-        awaitText("Play")
+        compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
         return fixture.video.title
     }
-
-    private fun View.videoPreview(): VideoView? =
-        when (this) {
-            is VideoView -> this
-            is ViewGroup -> children.firstNotNullOfOrNull { it.videoPreview() }
-            else -> null
-        }
 
     @Test
     fun sentAudioWithAGenericMimeTypeUsesTheAudioTitleAndPlayer() {

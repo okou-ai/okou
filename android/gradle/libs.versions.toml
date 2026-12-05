@@ -6,6 +6,7 @@ activity = "1.13.0"
 lifecycle = "2.11.1"
 clerk = "1.5.1"
 coil = "3.6.3"
+media3 = "1.11.1"
 zoomimage = "1.7.0"
 appcompat = "1.8.0"
 browser = "1.10.0"
@@ -43,6 +44,11 @@ coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" 
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil-svg = { module = "io.coil-kt.coil3:coil-svg", version.ref = "coil" }
 coil-video = { module = "io.coil-kt.coil3:coil-video", version.ref = "coil" }
+media3-database = { module = "androidx.media3:media3-database", version.ref = "media3" }
+media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "media3" }
+media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
+media3-ui-compose = { module = "androidx.media3:media3-ui-compose", version.ref = "media3" }
+media3-ui-compose-material3 = { module = "androidx.media3:media3-ui-compose-material3", version.ref = "media3" }
 exifinterface = { module = "androidx.exifinterface:exifinterface", version = "1.4.2" }
 zoomimage-compose = { module = "io.github.panpf.zoomimage:zoomimage-compose", version.ref = "zoomimage" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }

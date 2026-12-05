@@ -450,6 +450,28 @@ internal fun ArtifactSelectionPreview(
                     startupLoading = startupLoading,
                     startupBackFocus = startupBackFocus,
                 )
+            } else if (imagePreview.isVideo || isChatAttachmentVideo(id)) {
+                ArtifactVideoViewer(
+                    preview = imagePreview,
+                    model = model,
+                    wide = wide,
+                    backLabel = backLabel,
+                    onBack = onBack,
+                    saveEnabled = export.enabled,
+                    onSave = original?.let { { export.save(it) } },
+                    saveResult = export.result,
+                    onShare = export.share,
+                    sharing = export.sharing,
+                    shareSnackbar = export.snackbar,
+                    links = links,
+                    onSource = source?.let { { openSource(it) } },
+                    restoreSourceFocus = restoreSourceFocus,
+                    onSourceFocusRestored = { page.restoreSourceArtifactId = null },
+                    scopeTitle = scopeTitle,
+                    startupLoading = startupLoading,
+                    startupBackFocus = startupBackFocus,
+                    onRenewMediaAccess = { model.renewMediaAccess(id) },
+                )
             } else {
                 var expanded by rememberImageViewerExpanded()
                 val position = rememberScrollState()
@@ -493,6 +515,7 @@ internal fun ArtifactSelectionPreview(
                             modifier = modifier,
                             documentActions = documentActions,
                             startupLoading = startupLoading,
+                            onRenewMediaAccess = { model.renewMediaAccess(id) },
                         )
                     }
                 }

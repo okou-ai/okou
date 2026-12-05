@@ -62,8 +62,16 @@ internal data class ArtifactPreviewState(
     val linkSource: ArtifactLinkSource?
         get() = access?.linkSource ?: info?.linkSource
 
+    val isVideo: Boolean
+        get() = item?.kind == ArtifactKind.Video || isExternalVideoSource(id)
+
     val isImage: Boolean
-        get() = item?.kind == ArtifactKind.Image || id.startsWith(ExternalImagePreviewPrefix)
+        get() =
+            item?.kind == ArtifactKind.Image ||
+                (id.startsWith(ExternalImagePreviewPrefix) && !isVideo)
+
+    val isFullScreenMedia: Boolean
+        get() = isImage || isVideo
 
     val isHosted: Boolean
         get() = info?.resource !is ArtifactResource.File && item?.kind == ArtifactKind.Presentation
@@ -392,7 +400,7 @@ internal constructor(
                 showArtifactVisit(visit)
             }
 
-    internal fun openDocumentImages(id: String, focus: String): Boolean {
+    internal fun openDocumentImages(id: String, focus: String, autoPlay: Boolean = false): Boolean {
         val parent = mutable.value.preview?.takeIf { it.id == id } ?: return false
         val document = (parent.content as? ArtifactContent.Text)?.markdown ?: return false
         val scope = artifactDocumentImageScope(id)
@@ -400,11 +408,18 @@ internal constructor(
         val entries = document.images.filterNot { it.second.source in unavailable }
         val start = entries.indexOfFirst { it.first == focus }
         if (start < 0) return false
+        val pages = entries.map { (_, entry) ->
+            if (entry.item == null && inlineImages.isKnownVideo(scope, entry.source)) {
+                entry.copy(
+                    item = ArtifactItem(entry.source, entry.description, ArtifactKind.Video, null),
+                )
+            } else entry
+        }
         documentImages =
             ArtifactDocumentImages(
                 id,
                 focus,
-                ArtifactPreviewVisit(scope, entries.map { it.second }, start),
+                ArtifactPreviewVisit(scope, pages, start, autoPlayInitial = autoPlay),
             )
         return true
     }
@@ -1175,6 +1190,59 @@ internal constructor(
         return ArtifactPage(items.values.toList(), next)
     }
 
+    internal suspend fun renewMediaAccess(id: String): HttpUrl? {
+        mutable.value.preview(id) ?: return null
+        if (id.startsWith(ExternalImagePreviewPrefix)) return null
+        return try {
+            val details = service.info(id)
+            val resource = details.resource as? ArtifactResource.File ?: return null
+            val access = details.resolvedAccess ?: service.fileAccess(resource, details.item)
+            val freshUrl = access.url ?: return null
+            val mediaContent =
+                service.fileContent(resource, access) as? ArtifactContent.Media ?: return freshUrl
+            updatePreview(id) {
+                revokedPreviews.remove(id)
+                copy(
+                    item = details.item,
+                    info = details,
+                    access = access,
+                    content = mediaContent,
+                    problem = null,
+                )
+            }
+            freshUrl
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val errorType = problem(error)
+            val revoked =
+                errorType == ArtifactProblem.Denied || errorType == ArtifactProblem.Missing
+            if (revoked) {
+                previewJobs.remove(id)?.cancel()
+                updatePreview(id) {
+                    if (previewVisit?.entries?.any { it.source == id } == true) {
+                        revokedPreviews[id] = errorType
+                    }
+                    when {
+                        isChatAttachmentVisual(id) -> revokeChatImage(id, errorType)
+                        chatAttachment(id) != null -> {
+                            previews.remove(id)
+                            inlineImages.revoke(id)
+                        }
+                        else -> {
+                            previews.remove(id)
+                            messageArtifactLink(id)
+                                ?.takeIf { it.startsWith("/artifacts/") }
+                                ?.let(inlineImages::revoke)
+                        }
+                    }
+                    copy(content = null, access = null, problem = errorType)
+                }
+            }
+            null
+        }
+    }
+
     private fun readPreview(id: String, refresh: Boolean = false) {
         if (!active || previewVisit?.edge == ArtifactPreviewEdge.Denied) return
         val before = mutable.value.preview(id) ?: return
@@ -1386,17 +1454,17 @@ internal constructor(
                 }
                 val revoked =
                     errorType == ArtifactProblem.Denied || errorType == ArtifactProblem.Missing
-                if (revoked && failedPreview?.isImage == true && !isChatAttachmentImage(id))
+                if (revoked && failedPreview?.isImage == true && !isChatAttachmentVisual(id))
                     forgetImage(failedPreview)
                 val discardContent = revoked || errorType == ArtifactProblem.Unsupported
                 updatePreview(id) {
                     if (
                         revoked &&
-                            !isChatAttachmentImage(id) &&
+                            !isChatAttachmentVisual(id) &&
                             previewVisit?.entries?.any { it.source == id } == true
                     )
                         revokedPreviews[id] = errorType
-                    if (revoked && isChatAttachmentImage(id)) {
+                    if (revoked && isChatAttachmentVisual(id)) {
                         revokeChatImage(id, errorType)
                     } else {
                         if (discardContent) previews.remove(id)
@@ -1424,9 +1492,11 @@ internal constructor(
                                         (content as? ArtifactContent.PreparedImage)?.bitmap != null)
                             },
                         access =
-                            access.takeUnless { revoked && (!fileAccessAuthorized || isImage) },
+                            access.takeUnless {
+                                revoked && (!fileAccessAuthorized || isFullScreenMedia)
+                            },
                         problem =
-                            if (revoked && fileAccessAuthorized && !isImage)
+                            if (revoked && fileAccessAuthorized && !isImage && !isVideo)
                                 ArtifactProblem.Unavailable
                             else errorType,
                     )

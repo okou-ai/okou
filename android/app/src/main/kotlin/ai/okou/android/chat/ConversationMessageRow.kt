@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
@@ -617,12 +619,19 @@ private fun MessageBody(
                 returnActions.restoreReply()
         }
     }
-    var requestedImage by remember(message.id) { mutableStateOf<Pair<String, String>?>(null) }
+    var requestedImage by remember(message.id) { mutableStateOf<ReplyMediaOpen?>(null) }
     val openPreview = returnActions?.openPreview
     val images = returnActions?.images
     val replyArtifacts =
         if (openPreview != null && images != null && message.role == HistoryRole.Assistant)
-            returnActions.copy(openInlineImage = { source, key -> requestedImage = source to key })
+            returnActions.copy(
+                openInlineImage = { source, key ->
+                    requestedImage = ReplyMediaOpen(source, key, autoPlay = false)
+                },
+                openInlineVideo = { source, key ->
+                    requestedImage = ReplyMediaOpen(source, key, autoPlay = true)
+                },
+            )
         else returnActions
     val imageRequest = requestedImage
     if (imageRequest != null && openPreview != null && images != null) {
@@ -630,7 +639,7 @@ private fun MessageBody(
         val interactiveLinks = links != null
         val showCode = code != null
         LaunchedEffect(message, imageRequest, images, threadId, interactiveLinks, showCode) {
-            val (source, key) = imageRequest
+            val (source, key, autoPlay) = imageRequest
             val candidates =
                 withContext(Dispatchers.Default) {
                     message.replyPreviewPages(interactiveLinks, showCode)
@@ -646,11 +655,17 @@ private fun MessageBody(
             if (start >= 0) {
                 val names = images.authorizedNames(threadId)
                 val gallery = pages.map { (_, page) ->
-                    page.copy(
-                        description = page.description.ifBlank { names[page.source].orEmpty() },
-                    )
+                    val description = page.description.ifBlank { names[page.source].orEmpty() }
+                    val item =
+                        if (page.item == null && images.isKnownVideo(threadId, page.source)) {
+                            ArtifactItem(page.source, description, ArtifactKind.Video, null)
+                        } else page.item
+                    page.copy(description = description, item = item)
                 }
-                openPreview(ArtifactPreviewVisit(threadId, gallery, start), key)
+                openPreview(
+                    ArtifactPreviewVisit(threadId, gallery, start, autoPlayInitial = autoPlay),
+                    key,
+                )
             }
         }
     }
@@ -734,6 +749,8 @@ private fun MessageBody(
         }
     }
 }
+
+private data class ReplyMediaOpen(val source: String, val focusKey: String, val autoPlay: Boolean)
 
 internal data class ConversationFindHighlight(
     val target: ConversationFindTarget,

@@ -22,11 +22,13 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
@@ -1128,8 +1130,8 @@ internal fun rememberArtifactMediaOpened(): MutableState<Boolean> = rememberSave
 }
 
 @Composable
-internal fun rememberArtifactMediaPosition(): MutableIntState = rememberSaveable {
-    mutableIntStateOf(0)
+internal fun rememberArtifactMediaPosition(): MutableLongState = rememberSaveable {
+    mutableLongStateOf(0L)
 }
 
 @Composable

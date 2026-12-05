@@ -1,0 +1,417 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.OkouApplication
+import ai.okou.android.R
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableLongState
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.ui.compose.material3.buttons.PlayPauseButton
+import androidx.media3.ui.compose.material3.indicator.PositionAndDurationText
+import androidx.media3.ui.compose.material3.indicator.ProgressSlider
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
+
+@Stable
+internal class ArtifactMediaController(
+    val player: Player?,
+    val opened: Boolean,
+    val preparing: Boolean,
+    val hasDuration: Boolean,
+    val requestPlay: () -> Unit,
+    val savePosition: () -> Unit,
+)
+
+@OptIn(UnstableApi::class)
+@Composable
+internal fun rememberArtifactMediaPlayer(
+    content: ArtifactContent.Media?,
+    video: Boolean,
+    active: Boolean,
+    paging: Boolean,
+    autoPlay: Boolean,
+    localFile: File?,
+    playerOpened: MutableState<Boolean>,
+    playbackPosition: MutableLongState,
+    failed: Boolean,
+    onRenewMediaAccess: (suspend () -> HttpUrl?)?,
+    onPlaybackFailure: () -> Unit,
+): ArtifactMediaController {
+    var opened by playerOpened
+    var positionMs by playbackPosition
+    var localFailed by remember(localFile) { mutableStateOf(false) }
+    val readableLocal = localFile?.takeIf { !localFailed && it.isFile && it.canRead() }
+    val mediaKey =
+        when {
+            readableLocal != null -> "local:${readableLocal.path}"
+            content != null -> "remote:${content.cacheKey}"
+            else -> null
+        }
+
+    var player by remember { mutableStateOf<Player?>(null) }
+    var startRequested by remember { mutableStateOf(false) }
+    var autoPlayPending by remember(autoPlay) { mutableStateOf(autoPlay) }
+    var playbackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
+    var durationMs by remember { mutableLongStateOf(C.TIME_UNSET) }
+    var renewing by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
+    val isActive by rememberUpdatedState(active)
+    val isPaging by rememberUpdatedState(paging)
+    val latestContent by rememberUpdatedState(content)
+    val latestRenew by rememberUpdatedState(onRenewMediaAccess)
+    val latestFailure by rememberUpdatedState(onPlaybackFailure)
+
+    fun saveCurrentPosition(instance: Player? = player) {
+        val current = instance ?: return
+        val currentPos = current.currentPosition
+        if (currentPos >= 0L) positionMs = currentPos
+    }
+
+    fun pausePlayback() {
+        autoPlayPending = false
+        startRequested = false
+        player?.let {
+            saveCurrentPosition(it)
+            it.pause()
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { pausePlayback() }
+    LaunchedEffect(active, paging) {
+        if (!active || paging) pausePlayback()
+    }
+    LaunchedEffect(active, paging, mediaKey, failed, autoPlayPending, lifecycle) {
+        if (autoPlayPending && active && !paging && mediaKey != null && !failed) {
+            autoPlayPending = false
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                startRequested = true
+                opened = true
+            }
+        }
+    }
+
+    if (active && opened && !failed && mediaKey != null) {
+        DisposableEffect(mediaKey, lifecycle) {
+            val app = context.applicationContext as OkouApplication
+            val mediaPlayer = app.createMediaPlayer(context, video)
+            player = mediaPlayer
+            playbackState = mediaPlayer.playbackState
+            durationMs = mediaPlayer.duration
+            renewing = false
+
+            var disposed = false
+            var renewalJob: Job? = null
+            var renewalConsumed = false
+            val initialLocal = readableLocal
+            var loadedRemoteUrl: HttpUrl? = if (initialLocal == null) latestContent?.url else null
+            val remoteCacheKey: String? =
+                if (initialLocal == null) latestContent?.cacheKey else null
+
+            fun remoteMediaItem(url: HttpUrl): MediaItem =
+                MediaItem.Builder()
+                    .setUri(url.toString())
+                    .apply { if (remoteCacheKey != null) setCustomCacheKey(remoteCacheKey) }
+                    .build()
+
+            fun updateMetrics() {
+                playbackState = mediaPlayer.playbackState
+                val reported = mediaPlayer.duration
+                if (reported != C.TIME_UNSET && reported > 0L) durationMs = reported
+            }
+
+            val listener =
+                object : Player.Listener {
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (disposed) return
+                        updateMetrics()
+                        if (state == Player.STATE_READY) {
+                            renewalConsumed = false
+                            renewing = false
+                        } else if (state == Player.STATE_ENDED) {
+                            saveCurrentPosition(mediaPlayer)
+                        }
+                    }
+
+                    override fun onEvents(player: Player, events: Player.Events) {
+                        if (disposed) return
+                        updateMetrics()
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        if (disposed) return
+                        saveCurrentPosition(mediaPlayer)
+                        if (initialLocal != null) {
+                            localFailed = true
+                            if (latestContent == null) latestFailure()
+                            return
+                        }
+                        val failedUrl = loadedRemoteUrl
+                        if (failedUrl != null && error.isAuthHttpFailure() && !renewalConsumed) {
+                            renewalConsumed = true
+                            val resumePosition = positionMs.coerceAtLeast(0L)
+                            val shouldResume = mediaPlayer.playWhenReady
+                            val newerUrl = latestContent?.url?.takeIf { it != failedUrl }
+                            if (newerUrl != null) {
+                                loadedRemoteUrl = newerUrl
+                                mediaPlayer.setMediaItem(remoteMediaItem(newerUrl), resumePosition)
+                                mediaPlayer.playWhenReady =
+                                    shouldResume &&
+                                        isActive &&
+                                        !isPaging &&
+                                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                                mediaPlayer.prepare()
+                                return
+                            }
+                            val renew = latestRenew
+                            if (renew != null) {
+                                renewing = true
+                                renewalJob?.cancel()
+                                renewalJob = scope.launch {
+                                    val freshUrl =
+                                        try {
+                                            renew()
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Exception) {
+                                            null
+                                        }
+                                    if (disposed) return@launch
+                                    renewing = false
+                                    if (freshUrl != null) {
+                                        loadedRemoteUrl = freshUrl
+                                        mediaPlayer.setMediaItem(
+                                            remoteMediaItem(freshUrl),
+                                            resumePosition,
+                                        )
+                                        mediaPlayer.playWhenReady =
+                                            shouldResume &&
+                                                isActive &&
+                                                !isPaging &&
+                                                lifecycle.currentState.isAtLeast(
+                                                    Lifecycle.State.RESUMED,
+                                                )
+                                        mediaPlayer.prepare()
+                                    } else {
+                                        latestFailure()
+                                    }
+                                }
+                                return
+                            }
+                        }
+                        latestFailure()
+                    }
+                }
+
+            mediaPlayer.addListener(listener)
+            val item =
+                if (initialLocal != null) MediaItem.fromUri(Uri.fromFile(initialLocal))
+                else remoteMediaItem(checkNotNull(loadedRemoteUrl))
+            val shouldStart =
+                startRequested &&
+                    isActive &&
+                    !isPaging &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            startRequested = false
+            mediaPlayer.setMediaItem(item, positionMs.coerceAtLeast(0L))
+            mediaPlayer.playWhenReady = shouldStart
+            mediaPlayer.prepare()
+            updateMetrics()
+
+            onDispose {
+                disposed = true
+                renewalJob?.cancel()
+                mediaPlayer.removeListener(listener)
+                saveCurrentPosition(mediaPlayer)
+                mediaPlayer.release()
+                if (player === mediaPlayer) player = null
+                playbackState = Player.STATE_IDLE
+                durationMs = C.TIME_UNSET
+                renewing = false
+                startRequested = false
+            }
+        }
+    }
+
+    val preparing =
+        active &&
+            opened &&
+            !failed &&
+            mediaKey != null &&
+            (renewing ||
+                player == null ||
+                playbackState == Player.STATE_IDLE ||
+                playbackState == Player.STATE_BUFFERING)
+
+    return ArtifactMediaController(
+        player = player,
+        opened = opened,
+        preparing = preparing,
+        hasDuration = durationMs != C.TIME_UNSET && durationMs > 0L,
+        requestPlay = {
+            if (active && !paging && mediaKey != null && !failed) {
+                val ready = player
+                if (ready == null) {
+                    startRequested = true
+                    opened = true
+                } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    if (ready.playbackState == Player.STATE_ENDED) ready.seekTo(0L)
+                    ready.play()
+                }
+            }
+        },
+        savePosition = { saveCurrentPosition() },
+    )
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+internal fun MediaPlaybackControlBar(
+    controller: ArtifactMediaController,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val playbackLabel = stringResource(R.string.artifact_play_media)
+    val player = controller.player
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (player == null) {
+            IconButton(
+                onClick = controller.requestPlay,
+                enabled = active && !controller.preparing,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_play_arrow),
+                    stringResource(R.string.artifact_play),
+                )
+            }
+            val idleSlider = remember { SliderState(trackRange = 0f..1f) }
+            Slider(
+                state = idleSlider,
+                onValueChange = {},
+                enabled = false,
+                modifier = Modifier.weight(1f).semantics { contentDescription = playbackLabel },
+            )
+        } else {
+            PlayPauseButton(
+                player = player,
+                painter = {
+                    painterResource(
+                        if (showPlay) R.drawable.ic_play_arrow else R.drawable.ic_pause,
+                    )
+                },
+                contentDescription = {
+                    stringResource(
+                        if (showPlay) R.string.artifact_play else R.string.artifact_pause,
+                    )
+                },
+                onClick = {
+                    if (active) {
+                        if (!showPlay) controller.savePosition()
+                        onClick()
+                    }
+                },
+            )
+            ProgressSlider(
+                player = player,
+                modifier = Modifier.weight(1f).semantics { contentDescription = playbackLabel },
+            )
+            if (controller.hasDuration) {
+                ProvideTextStyle(
+                    MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                ) {
+                    PositionAndDurationText(
+                        player = player,
+                        separator = " / ",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun VideoPlayBadge(
+    modifier: Modifier = Modifier,
+    size: Dp = 48.dp,
+    iconSize: Dp = 24.dp,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier.size(size).background(colors.secondaryContainer.copy(alpha = 0.92f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_play_arrow),
+            contentDescription = null,
+            modifier = Modifier.size(iconSize),
+            tint = colors.onSecondaryContainer,
+        )
+    }
+}
+
+@OptIn(UnstableApi::class)
+private fun PlaybackException.isAuthHttpFailure(): Boolean {
+    var cause: Throwable? = this.cause
+    var depth = 0
+    while (cause != null && depth++ < 8) {
+        if (cause is HttpDataSource.InvalidResponseCodeException) {
+            return cause.responseCode == 401 || cause.responseCode == 403
+        }
+        cause = cause.cause
+    }
+    return false
+}

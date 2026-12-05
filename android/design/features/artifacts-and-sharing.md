@@ -34,11 +34,11 @@ open. See [sequence scope](#continuous-browsing) for full-screen rules.
 | Area                    | Specification                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chat card               | Full reply width with `Surface`, 1dp `OutlineVariant`, at least 60dp high and 16dp corners. Use 12dp horizontal and 8dp vertical padding, 12dp from preceding text and 8dp between cards. Use 20dp type icon or 32 × 32dp thumbnail with 8dp corners, 8dp text gap, 14/20sp title and 12/16sp supporting type. Let large text wrap and grow. Whole card opens.                                |
-| Non-image frame         | Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. App bar minimum 64dp, Back target 48dp and horizontal inset 12dp one pane or 28dp wide. Ordinary preview page uses the 20/28sp app bar style. In a sequence use the browsing scope label below.                                                                |
+| Non-image/video frame   | Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. App bar minimum 64dp, Back target 48dp and horizontal inset 12dp one pane or 28dp wide. Ordinary preview page uses the 20/28sp app bar style. In a sequence use the browsing scope label below.                                                                |
 | Item title and metadata | 20dp type icon, 8dp gap, one-line `titleLarge` (22/28sp) in `OnSurface`. Expose full title when ellipsized. Type, available creation time, and `Preview only` are supporting `bodyMedium` (14/20sp) 4dp below.                                                                                                                                                                                |
 | Source chat             | Show the accessible known title in a start-aligned [inline text action](conversation.md#inline-text-actions) in metadata. Include a 16dp supporting `arrow_forward` 8dp from label, and announce `View source conversation` and full chat title. Return from the chat to the same item, scroll and focus.                                                                                     |
-| Actions                 | Keep image actions in its app bar. Files, site links and access management use the common `DropdownMenu` from `more_vert`. Use `OutlinedButton` for `Open in browser` 12dp from metadata or source.                                                                                                                                                                                           |
-| Content                 | Preview starts 12dp after heading and actions and fills the column. Document uses the page surface and 16/24sp text, with 16/28sp list leading where needed. Slides keep 16:9 proportions, 16–32dp inner inset and `SurfaceContainerHigh`. Play audio and video on explicit input.                                                                                                            |
+| Actions                 | Keep image and video actions in the viewer app bar. Files, audio, site links and access management use the common `DropdownMenu` from `more_vert`. Use `OutlinedButton` for `Open in browser` 12dp from metadata or source.                                                                                                                                                                   |
+| Content                 | Preview starts 12dp after heading and actions and fills the column. Document uses the page surface and 16/24sp text, with 16/28sp list leading where needed. Slides keep 16:9 proportions, 16–32dp inner inset and `SurfaceContainerHigh`. Audio uses the shared Material 3 playback bar in the column; video opens in the full-screen [video viewer](#video-and-audio-playback).             |
 | Waiting and failure     | Hold the type's geometry and use the shared wait threshold. In the same region center wrapping 14/20sp supporting `Temporarily unable to load preview`, `No preview is available for this file` or `Source unavailable` as applicable. Preserve readable cached content. Keep authorized Save or Open Original and source actions. Show local save feedback 8dp from preview when applicable. |
 
 Website detail uses only a static server cover at full content width
@@ -234,6 +234,50 @@ Show only actions allowed by current zoom and bounds. At fit, keyboard
 arrows change page, and at zoom they pan. At reduced motion preserve
 tracking and immediate scale, pan and focus while dropping extra
 transition and release inertia.
+
+## Video and audio playback
+
+Video and audio playback share Jetpack Media3 (`ExoPlayer` + Material 3 Compose
+controls) and an application-owned persistent `SimpleCache` (512 MiB LRU,
+2 MiB byte-range fragments) under Android's disposable `cacheDir/media_cache`.
+Remote media requests use a credential-free streaming HTTP client (no platform
+`Authorization`, `Cookie`, or `X-Client-*` headers) and deterministic content
+cache keys derived from immutable file/delivery identity so cached ranges
+survive app restarts and presigned URL rotations without recreating a healthy
+active player. Sent video and audio attachments with a readable local file play
+directly from local storage without entering `SimpleCache` or fetching remote
+bytes. If an uncached byte-range request returns HTTP 401 or 403 because a
+presigned URL expired, renew the grant once and resume at the current playback
+position with the same cache key; confirmed revocation retires the visible
+preview without erasing local disk bytes.
+
+### Full-screen video viewer and shared controls
+
+Videos open in the shared full-screen media viewer (`ImageViewerSurface` and
+64dp `ImageViewerToolbar`, with wide-pane expand/collapse and overflow actions
+for Share, Save, Source conversation, and link management). Fit the video at
+original aspect ratio with 0dp stage padding inside the viewport above a
+reserved bottom Material 3 control bar so both portrait and landscape frames
+remain completely visible without control overlap. Use `ContentFrame` with a
+`TextureView` surface (preventing pager and dialog clipping artifacts) and keep
+the poster or placeholder shutter visible until the first video frame renders.
+
+Video and audio share the same Material 3 playback control bar: `PlayPauseButton`
+(with Material Symbols `play_arrow` / `pause` and automatic replay from start
+after completion), `ProgressSlider` (scrubbing and seeking without triggering
+horizontal pager swipes), and tabular-numeral elapsed/total time
+(`PositionAndDurationText`). Tapping Play on an inline conversation/Markdown
+video tile or sent video attachment tile starts playback immediately for that
+initially opened item; opening from the artifact catalog, workspace search,
+conversation resources, or a Markdown link card—as well as swiping to an
+adjacent video or returning to the foreground—opens paused on the poster
+without downloading remote video bytes until Play is pressed.
+
+Audio and video handle Android `AudioFocus` automatically, pause on headphone
+disconnect (`ACTION_AUDIO_BECOMING_NOISY`), page swipe in `HorizontalPager`,
+and `ON_PAUSE`, bound active viewer decoding to a single `ExoPlayer` instance
+owned by the active settled page, and preserve playback position within the
+visit.
 
 ## Sharing and access
 

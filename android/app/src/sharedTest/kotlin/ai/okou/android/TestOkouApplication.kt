@@ -34,6 +34,7 @@ import ai.okou.android.updates.UpdateRecord
 import ai.okou.android.updates.UpdateService
 import ai.okou.android.updates.UpdateStore
 import ai.okou.android.workflows.WorkflowService
+import androidx.media3.common.Player
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import coil3.disk.DiskCache
@@ -51,6 +52,13 @@ internal fun testImageContext(): android.content.Context =
 /** Compiled only into host/device tests. Production has no authentication bypass switch. */
 open class TestOkouApplication : OkouApplication() {
     private var ownedImageLoader: coil3.ImageLoader? = null
+    private val testMediaDirectory by lazy { cacheDir.resolve("test-media-${UUID.randomUUID()}") }
+    var mediaPlayerFactory: ((android.content.Context, Boolean) -> Player)? = null
+
+    override fun mediaCacheDirectory(): File = testMediaDirectory
+
+    override fun createMediaPlayer(context: android.content.Context, video: Boolean): Player =
+        mediaPlayerFactory?.invoke(context, video) ?: super.createMediaPlayer(context, video)
 
     @OptIn(DelicateCoilApi::class)
     override fun onCreate() {
@@ -64,6 +72,7 @@ open class TestOkouApplication : OkouApplication() {
 
     @OptIn(DelicateCoilApi::class)
     override fun onTerminate() {
+        releaseMediaCacheIfInitialized()
         ownedImageLoader?.shutdown()
         ownedImageLoader?.diskCache?.shutdown()
         SingletonImageLoader.reset()

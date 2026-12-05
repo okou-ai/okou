@@ -15,6 +15,7 @@ import ai.okou.android.artifacts.label
 import ai.okou.android.artifacts.messageArtifactLink
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image as ComposeImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -53,6 +55,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -67,6 +71,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -107,6 +113,7 @@ internal data class ChatArtifactActions(
     val restoreReply: () -> Unit = restored,
     val openPreview: ((ArtifactPreviewVisit, String) -> Unit)? = null,
     val openInlineImage: ((String, String) -> Unit)? = null,
+    val openInlineVideo: ((String, String) -> Unit)? = null,
 )
 
 internal val MessageArtifactCardSpacing = 8.dp
@@ -563,12 +570,34 @@ internal fun MessageArtifactCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val visualCard = kind == ArtifactKind.Image || kind == ArtifactKind.Video
             val leading =
-                if (kind == ArtifactKind.Image || kind == ArtifactKind.Video)
-                    Modifier.size(32.dp).background(colors.surfaceVariant, RoundedCornerShape(8.dp))
+                if (visualCard)
+                    Modifier.size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceVariant)
                 else Modifier.size(20.dp)
+            val thumbnail =
+                if (visualCard && actions.images != null) {
+                    remember(actions.images, actions.threadId, link) {
+                            actions.images.observeThumbnail(actions.threadId, link)
+                        }
+                        .collectAsStateWithLifecycle(
+                            actions.images.thumbnail(actions.threadId, link),
+                        )
+                        .value
+                } else null
             Box(leading, contentAlignment = Alignment.Center) {
-                Icon(painterResource(kind.icon()), null, Modifier.size(20.dp))
+                if (thumbnail != null) {
+                    ComposeImage(
+                        remember(thumbnail) { thumbnail.asImageBitmap() },
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Icon(painterResource(kind.icon()), null, Modifier.size(20.dp))
+                }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -721,16 +750,18 @@ private fun List<HistoryMarkdownBlock>.galleryInserts(): Sequence<Pair<String, M
         }
     }
 
-private fun messageArtifactKind(link: String): ArtifactKind =
-    when {
+private fun messageArtifactKind(link: String): ArtifactKind {
+    val ext = link.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    return when {
         link.startsWith("https://") -> ArtifactKind.Website
-        link.endsWith(".pptx") -> ArtifactKind.Presentation
-        link.substringAfterLast('.') in
-            setOf("png", "jpg", "jpeg", "webp", "gif", "avif", "bmp", "heic", "heif") ->
+        ext == "pptx" -> ArtifactKind.Presentation
+        ext in setOf("png", "jpg", "jpeg", "webp", "gif", "avif", "bmp", "heic", "heif") ->
             ArtifactKind.Image
-        link.substringAfterLast('.') in setOf("mp4", "webm", "mov") -> ArtifactKind.Video
+        ext in setOf("mp4", "m4v", "webm", "mov", "mkv", "3gp") -> ArtifactKind.Video
+        ext in setOf("mp3", "m4a", "wav", "ogg", "aac", "flac", "opus") -> ArtifactKind.Audio
         else -> ArtifactKind.File
     }
+}
 
 private fun List<HistoryMarkdownBlock>.availableBlockPath(path: String): String? {
     val root = path.substringBefore('/')

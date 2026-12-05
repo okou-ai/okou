@@ -494,6 +494,7 @@ internal fun attachmentSummary(type: String, size: Long?): String {
         stringResource(
             when {
                 type.isAttachmentVideo -> R.string.chat_attachment_type_video
+                type.isAttachmentAudio -> R.string.artifact_audio
                 type.isAttachmentImage -> R.string.chat_attachment_type_image
                 type.startsWith("text/", ignoreCase = true) -> R.string.chat_attachment_type_text
                 else -> R.string.chat_attachment_type_file
@@ -511,6 +512,7 @@ internal fun attachmentSummary(type: String, size: Long?): String {
 internal fun attachmentIcon(type: String) =
     when {
         type.isAttachmentVideo -> R.drawable.ic_videocam
+        type.isAttachmentAudio -> R.drawable.ic_audio_file
         type.isAttachmentImage -> R.drawable.ic_image
         else -> R.drawable.ic_folder
     }

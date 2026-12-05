@@ -73,7 +73,10 @@ internal fun ArtifactDocumentLayers(
         val actions = documentId?.let { id ->
             ChatArtifactActions(
                 open = { _, focus ->
-                    if (model.openDocumentImages(id, focus)) onOpenImage()
+                    if (model.openDocumentImages(id, focus, autoPlay = false)) onOpenImage()
+                },
+                openInlineVideo = { _, focus ->
+                    if (model.openDocumentImages(id, focus, autoPlay = true)) onOpenImage()
                 },
                 restoreKey = open?.openingFocus,
                 restored = { model.restoreDocumentImageFocus(open) },
