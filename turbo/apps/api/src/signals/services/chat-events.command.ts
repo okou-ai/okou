@@ -39,8 +39,8 @@ import {
 } from "./project-first-input.service";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import {
-  firstEnqueuedChatPreparationSchema,
-  firstEnqueuedChatPreparationSql,
+  enqueuedChatPreparationSchema,
+  enqueuedChatPreparationSql,
   materializeEnqueuedChatPreparation,
 } from "./chat-run-preparation-snapshot.signals";
 
@@ -1329,6 +1329,17 @@ function withCapturedModelReplacement(
     },
   };
 }
+function existingSendAccessChanged(
+  thread: Extract<SendThread, { readonly kind: "existing" }>,
+): boolean {
+  return (
+    thread.computerAccess.computerUseHostId !==
+      thread.current.computerUseHostId ||
+    thread.computerAccess.cloudBrowserEnabled !==
+      thread.current.cloudBrowserEnabled
+  );
+}
+
 /**
  * Prepare the send's changed thread selections and their projection events.
  * A send without `model` that rewrites a replaced stored selection writes its
@@ -1352,9 +1363,7 @@ function existingSendThreadUpdatePlan(
     (patch !== undefined &&
       current.modelSettings[patch.model]?.effort !== patch.effort);
   const tierChanged = codexServiceTier !== current.codexServiceTier;
-  const accessChanged =
-    computerAccess.computerUseHostId !== current.computerUseHostId ||
-    computerAccess.cloudBrowserEnabled !== current.cloudBrowserEnabled;
+  const accessChanged = existingSendAccessChanged(thread);
   if (!modelChanged && !tierChanged && !accessChanged) {
     return null;
   }
@@ -1667,7 +1676,7 @@ const normalSendPublicationRowSchema = object({
   claimId: uuid().nullable(),
   claimExpiresAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
   queuedAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
-  preparation: firstEnqueuedChatPreparationSchema.nullable(),
+  preparation: enqueuedChatPreparationSchema.nullable(),
   atomicGuard: literal(0),
 });
 interface NormalSendPublicationFailure {
@@ -2081,11 +2090,9 @@ function normalSendPreparedPublication(
       : undefined;
   const prompt = base.prepared.ok ? base.prepared.value.row : undefined;
   const contextType = prompt?.contextType;
-  const firstInput =
+  const enqueuedPreparation =
     thread.kind === "existing" &&
-    thread.current.frameworkSessionRunId === null &&
-    thread.current.computerUseHostId === null &&
-    !base.threadPublication &&
+    !existingSendAccessChanged(thread) &&
     target === null &&
     prompt !== undefined &&
     (contextType === "web" ||
@@ -2095,7 +2102,7 @@ function normalSendPreparedPublication(
       : null;
   return {
     createdPlan: base.createdPlan,
-    firstInput,
+    enqueuedPreparation,
     failures: [...base.failures, ...assets.failures],
     plan: {
       orgId: args.orgId,
@@ -2123,7 +2130,7 @@ function normalSendPublicationQuery(
   claimId: string,
   project: ProjectFirstInputPublication | undefined,
 ) {
-  const { createdPlan: created, firstInput } = prepared;
+  const { createdPlan: created, enqueuedPreparation } = prepared;
   const projectChecks = project?.failures.map(
     ({ suffix, condition, response }) => {
       return {
@@ -2143,8 +2150,8 @@ function normalSendPublicationQuery(
       guards: projectChecks
         ? [...projectChecks, ...prepared.plan.guards]
         : prepared.plan.guards,
-      preparation: firstInput
-        ? firstEnqueuedChatPreparationSql(requestInput, claimId)
+      preparation: enqueuedPreparation
+        ? enqueuedChatPreparationSql(requestInput, claimId)
         : undefined,
       newThread: created
         ? normalChatInputInsertSql(
@@ -2234,9 +2241,11 @@ const appendNormalSendInput$ = command(
         throw new Error("Normal chat publication lease receipt is incomplete");
       }
       const preparation =
-        prepared.firstInput && row.preparation && row.id === requestInput.id
+        prepared.enqueuedPreparation &&
+        row.preparation &&
+        row.id === requestInput.id
           ? materializeEnqueuedChatPreparation(row.preparation, requestInput, {
-              ...prepared.firstInput,
+              ...prepared.enqueuedPreparation,
               createdAt: row.createdAt,
             })
           : undefined;
