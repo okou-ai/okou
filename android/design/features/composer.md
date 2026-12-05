@@ -177,12 +177,24 @@ use the lock described in its [send outcomes](for-you.md#directions-and-send-out
 | Model                    | Open the [shared model panel](settings.md#model-panel), showing current choice in the supporting row. Hide the entry once the available set is only Auto and current choice is Auto. Retain the entry for a specific saved model so Auto remains selectable. |
 | Connectors               | Use the [chat connector picker](connectors.md#connectors-in-chat) to manage workspace member access policies.                                                                                                                                                |
 
-Capture the cursor on open. Insert the workflow command as editable plain
-text after a selected range, otherwise at the captured caret, and move the
-caret after the insert. The Workflow picker uses the shared `SearchBar`
-labeled `Search workflows`, with a fixed field and separately scrolling
-results. Preserve the measured panel across filter and readback. Back from
-the picker restores cursor and configured keyboard.
+Capture the cursor on open. Transition between Chat Options and its
+sub-panels (`Workflow`, `Model`, and `Connectors`) within the same adaptive
+panel across every chat-style composer, including For You. Keep the panel's
+heading and `Back` control fixed and route active conversation Snackbar
+feedback over the open panel without displacing its content. `Back` (the
+panel `Back` button or system Back once any visible IME is hidden) steps back
+one level through Chat Options to the composer, restoring parent scroll
+position and originating row focus. Dismissing the panel (bottom-sheet drag
+or outside-scrim tap on phone and wide windows) closes Chat Options directly
+from any page without reopening parent pages. Leaving Chat Options by either
+path restores the draft, captured cursor or selection, and configured keyboard
+when the editor was focused on open, or restores focus to `+`.
+
+Insert the workflow command as editable plain text after a selected range,
+otherwise at the captured caret, and move the caret after the insert. The
+Workflow picker uses the shared `SearchBar` labeled `Search workflows`, with
+a fixed field and separately scrolling results. Preserve the measured panel
+across filter and readback.
 
 ### Per-chat settings
 
