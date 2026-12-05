@@ -67,12 +67,18 @@ async fn workflow_storage_paths_are_cleaned_after_finalization_and_exact_reuse()
         .await
         .expect("first Workflow Run must complete");
     assert_eq!(completed.exit_code, 0, "{:?}", completed.error);
-    assert!(
-        overrides
-            .write_file_calls()
-            .iter()
-            .any(|file| file.content == archive)
-    );
+    assert!(overrides.write_file_calls().is_empty());
+    let first_manifest_calls: Vec<_> = overrides
+        .storage_manifest_calls()
+        .into_iter()
+        .filter(|call| call.run_id == first_run.to_string())
+        .collect();
+    assert_eq!(first_manifest_calls.len(), 1);
+    let (_, payload) =
+        guest_contracts::storage_files::split_input(&first_manifest_calls[0].manifest_json)
+            .unwrap();
+    let inlined = guest_contracts::storage_files::inline_archives::decode(payload).unwrap();
+    assert!(inlined.values().any(|bytes| *bytes == archive.as_slice()));
     wait_idle_pool_reuse_keys(&idle_pool, &[reuse_key], Duration::from_secs(5)).await;
 
     let next = context_with_session(next_run, reuse_key);
