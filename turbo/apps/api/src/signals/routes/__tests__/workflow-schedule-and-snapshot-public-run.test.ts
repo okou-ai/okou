@@ -567,7 +567,7 @@ test(
         [404],
       ),
     ]);
-    expect(history.body.runs).toMatchObject([{ id: execution.runId }]);
+    expect(history.body).toStrictEqual({ runs: [], nextCursor: null });
     if (lifecycle.status !== 200) {
       throw new Error("Expected the member's new Chat lifecycle");
     }

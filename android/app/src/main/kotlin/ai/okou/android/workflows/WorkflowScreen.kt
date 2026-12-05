@@ -60,7 +60,6 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -153,9 +152,6 @@ internal fun WorkflowScreen(
     onViewConnection: ((slug: String, ruleId: String?) -> Unit)?,
     connectionReturn: WorkflowConnectorVisit?,
     onConnectionFocusRestored: () -> Unit,
-    sourceChatAvailable: (String) -> Boolean,
-    historyReturnFocus: DirectoryReturnFocus,
-    onOpenChat: (runId: String, threadId: String) -> Unit,
     directEntry: Boolean = false,
 ) {
     val state = state ?: remember { WorkflowState() }
@@ -166,24 +162,15 @@ internal fun WorkflowScreen(
     val editing = state.editing
     val detail = state.detail?.takeIf { it.id == route.id }
     val waitingForDetail = detail == null || model == null
-    val waitingForHistory =
-        route.tab == WorkflowTab.History && state.history == null && state.historyFailure == null
-    val awaitingPresentation =
-        if (waitingForDetail) state.detailFailure == null && startupRecovery == null
-        else waitingForHistory
-    val showDetailOrHistorySkeleton =
+    val showDetailSkeleton =
         route.id != null &&
-            awaitingPresentation &&
-            key(route.id, route.tab) {
-                val detailStart =
-                    state.detailReadStart?.takeIf { waitingForDetail && it.workflowId == route.id }
-                val historyStart =
-                    state.historyReadStart?.takeIf {
-                        waitingForHistory && it.workflowId == route.id
-                    }
+            waitingForDetail &&
+            state.detailFailure == null &&
+            startupRecovery == null &&
+            key(route.id) {
                 rememberContentPresentationSkeleton(
-                    (detailStart ?: historyStart)?.startedAt,
-                    preparing = waitingForDetail && model == null,
+                    state.detailReadStart?.takeIf { it.workflowId == route.id }?.startedAt,
+                    preparing = model == null,
                     readScope = Unit,
                 )
             }
@@ -196,7 +183,6 @@ internal fun WorkflowScreen(
         readAnnouncements.detail.retainWorkflowReads(
             state.detailFailure,
             state.connectionsFailure,
-            state.historyFailure,
         )
     }
     val connectionReadApplies =
@@ -210,17 +196,7 @@ internal fun WorkflowScreen(
         }
     val connectionNotice = if (connectionReadApplies) state.connectionReadNotice() else null
     val detailNotices =
-        if (detail == null) emptyList()
-        else
-            listOfNotNull(
-                state.detailFailure.notice(),
-                state.historyFailure.notice().takeIf {
-                    editing == null &&
-                        route.tab == WorkflowTab.History &&
-                        state.history != null &&
-                        state.historyRead?.earlier != true
-                },
-            )
+        if (detail == null) emptyList() else listOfNotNull(state.detailFailure.notice())
     val detailSnackbar = remember(route.id) { SnackbarHostState() }
     if (route.id != null) {
         key(route.id) {
@@ -358,7 +334,7 @@ internal fun WorkflowScreen(
                             WorkflowPendingDetail(
                                 wide,
                                 state.detailFailure,
-                                showSkeleton = showDetailOrHistorySkeleton,
+                                showSkeleton = showDetailSkeleton,
                                 startupRecovery = startupRecovery.takeUnless { wide },
                                 feedback = detailFeedback,
                             )
@@ -413,11 +389,6 @@ internal fun WorkflowScreen(
                             keepUseFocus =
                                 handoffPending && draftFocusAction == WorkflowDraftAction.Use,
                             onUseFocusRestored = onDraftFocusRestored,
-                            sourceChatAvailable = sourceChatAvailable,
-                            historyReturnFocus = historyReturnFocus,
-                            onOpenChat = onOpenChat,
-                            onEarlierRuns = model::loadEarlierRuns,
-                            historySkeletonVisible = showDetailOrHistorySkeleton,
                         )
                 }
             }
@@ -933,19 +904,9 @@ private fun WorkflowDetailPane(
     restoreUseFocus: Boolean,
     keepUseFocus: Boolean,
     onUseFocusRestored: () -> Unit,
-    sourceChatAvailable: (String) -> Boolean,
-    historyReturnFocus: DirectoryReturnFocus,
-    onOpenChat: (runId: String, threadId: String) -> Unit,
-    onEarlierRuns: () -> Unit,
-    historySkeletonVisible: Boolean,
 ) {
     val listPadding = workflowDetailPadding(wide)
     val minimumBodyHeight = 48.dp + listPadding.calculateBottomPadding()
-    // An empty loading layout must not clamp the saved position of a long history.
-    val pendingHistory = tab == WorkflowTab.History && state.history == null
-    val listState = if (pendingHistory) rememberLazyListState() else position
-    val historyLayout =
-        if (pendingHistory) remember(listPadding) { WorkflowHistoryLayout(listPadding) } else null
     var listHeight by remember { mutableIntStateOf(0) }
     var tabsHeight by remember { mutableIntStateOf(0) }
     val pinTabs =
@@ -970,48 +931,20 @@ private fun WorkflowDetailPane(
             position.scrollToItem(rulesStart + savedRuleIndex)
         }
     }
-    val historyRowFocus = remember { FocusRequester() }
-    val historyTabFocus = remember { FocusRequester() }
-    val historyRow = historyReturnFocus.pending?.rowKey
-    val returnModifier =
-        if (tab == WorkflowTab.History)
-            Modifier.restoreDirectoryFocus(
-                historyReturnFocus,
-                ready = state.history != null || state.historyFailure != null,
-                position = listState,
-                row = historyRowFocus,
-                fallback = historyTabFocus,
-                rowEnabled =
-                    historyRow != null &&
-                        !handoffPending &&
-                        state.history?.runs?.any {
-                            it.id == historyRow && it.chatThreadId?.let(sourceChatAvailable) == true
-                        } == true,
-            )
-        else Modifier
     WorkflowPaneLayout(
-        modifier = returnModifier.testTag("workflow_detail"),
+        modifier = Modifier.testTag("workflow_detail"),
         minimumBodyHeight = minimumBodyHeight,
         feedback = feedback,
         body = {
             val tabs: @Composable () -> Unit = {
-                WorkflowTabs(
-                    tab,
-                    onTab,
-                    (historyLayout?.tabs ?: Modifier).onSizeChanged { tabsHeight = it.height },
-                    historyTabFocus,
-                )
+                WorkflowTabs(tab, onTab, Modifier.onSizeChanged { tabsHeight = it.height })
             }
             LazyColumn(
-                Modifier.fillMaxSize().then(historyLayout?.list ?: Modifier).onSizeChanged {
-                    listHeight = it.height
-                },
-                state = listState,
+                Modifier.fillMaxSize().onSizeChanged { listHeight = it.height },
+                state = position,
                 contentPadding = listPadding,
             ) {
-                item(key = "header") {
-                    WorkflowDetailHeader(detail, historyLayout?.detail ?: Modifier)
-                }
+                item(key = "header") { WorkflowDetailHeader(detail) }
                 // Keep an action clear of the tabs even when the detail viewport is short.
                 if (pinTabs) stickyHeader(key = "tabs") { tabs() }
                 else item(key = "tabs") { tabs() }
@@ -1081,70 +1014,6 @@ private fun WorkflowDetailPane(
                                 onConnectionFocusRestored = onConnectionFocusRestored,
                             )
                             if (detail.automations.lastOrNull()?.id != rule.id) HorizontalDivider()
-                        }
-                    }
-                    WorkflowTab.History -> {
-                        val history = state.history
-                        val earlier = state.historyRead?.earlier == true
-                        item(key = "history_heading") {
-                            WorkflowSectionHeader(
-                                R.string.workflow_recent_runs,
-                                historyLayout?.heading ?: Modifier,
-                            )
-                        }
-                        if (history == null) {
-                            item(key = "history_pending") {
-                                WorkflowHistoryPending(
-                                    state.historyFailure,
-                                    historySkeletonVisible,
-                                    historyLayout?.body ?: Modifier,
-                                )
-                            }
-                        } else if (history.runs.isEmpty()) {
-                            item(key = "history_empty") {
-                                WorkflowSecondary(stringResource(R.string.workflow_no_recent_runs))
-                            }
-                        }
-                        items(history?.runs.orEmpty(), key = { it.id }) { run ->
-                            WorkflowHistoryRow(
-                                run = run,
-                                timezone = timezone,
-                                sourceChatAvailable = sourceChatAvailable,
-                                sourceNavigationEnabled = !handoffPending,
-                                onOpenChat = onOpenChat,
-                                modifier =
-                                    if (run.id == historyRow)
-                                        Modifier.focusRequester(historyRowFocus)
-                                    else Modifier,
-                            )
-                        }
-                        if (history?.nextCursor != null) {
-                            if (earlier && state.historyFailure != null)
-                                item(key = "workflow_history_page_feedback") {
-                                    WorkflowNotice(
-                                        R.string.workflow_history_earlier_failed,
-                                        PaddingValues(top = 12.dp),
-                                    )
-                                }
-                            item(key = "history_earlier") {
-                                TextButton(
-                                    onClick = onEarlierRuns,
-                                    enabled = !handoffPending && state.historyRead?.loading != true,
-                                    modifier =
-                                        Modifier.workspaceSearchFocusOutline(
-                                                ButtonDefaults.textShape,
-                                            )
-                                            .testTag("workflow_earlier_runs"),
-                                ) {
-                                    Text(
-                                        stringResource(
-                                            if (state.historyRead == WorkflowHistoryRead.Earlier)
-                                                R.string.workflow_history_loading
-                                            else R.string.workflow_history_earlier,
-                                        ),
-                                    )
-                                }
-                            }
                         }
                     }
                 }
@@ -1246,9 +1115,9 @@ private fun WorkflowUseBar(
 }
 
 @Composable
-private fun WorkflowDetailHeader(detail: WorkflowDetail, modifier: Modifier = Modifier) {
+private fun WorkflowDetailHeader(detail: WorkflowDetail) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier.padding(bottom = 20.dp)) {
+    Column(Modifier.padding(bottom = 20.dp)) {
         Text(
             workflowDisplayTitle(detail.name, detail.displayName),
             Modifier.semantics { heading() }.testTag("workflow_detail_title"),
@@ -1289,13 +1158,9 @@ private fun WorkflowDetailHeader(detail: WorkflowDetail, modifier: Modifier = Mo
 }
 
 @Composable
-private fun WorkflowSectionHeader(
-    label: Int,
-    modifier: Modifier = Modifier,
-    action: (@Composable () -> Unit)? = null,
-) {
+private fun WorkflowSectionHeader(label: Int, action: (@Composable () -> Unit)? = null) {
     FlowRow(
-        modifier.fillMaxWidth().padding(bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         itemVerticalAlignment = Alignment.CenterVertically,

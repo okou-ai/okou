@@ -48,7 +48,6 @@
     <string name="workflow_github_reviewed">GitHub pull request reviewed</string>
     <string name="workflow_github_run">GitHub workflow run completed</string>
     <string name="workflow_gmail">Gmail</string>
-    <string name="workflow_history">Run history</string>
     <string name="workflow_instructions">Instructions</string>
     <string name="workflow_instructions_heading">Workflow instructions</string>
     <string name="workflow_keep_editing">Keep editing</string>
@@ -79,7 +78,6 @@
     <string name="workflow_next_run">Next run · %1$s</string>
     <string name="workflow_no_instructions">No instructions yet</string>
     <string name="workflow_no_matches">No matching workflows</string>
-    <string name="workflow_no_recent_runs">No recent automation runs</string>
     <string name="workflow_no_rules">No automations yet</string>
     <string name="workflow_notion">Notion</string>
     <string name="workflow_notion_child">Notion child page created</string>
@@ -89,7 +87,6 @@
     <string name="workflow_paused">Automations paused</string>
     <string name="workflow_private">Only me</string>
     <string name="workflow_purpose">Purpose</string>
-    <string name="workflow_recent_runs">Recent automation runs</string>
     <string name="workflow_resume_provider">Connect %1$s to resume this rule.</string>
     <string name="workflow_refresh_failed">Could not refresh. Showing last loaded data.</string>
     <string name="workflow_rule_paused">Paused</string>
@@ -125,19 +122,8 @@
     <string name="workflow_rule_change_failed">Could not change this rule.</string>
     <string name="workflow_rule_network_failed">Could not change this rule. Check your connection and try again.</string>
     <string name="workflow_write_conflict">This workflow changed while saving. Your edits are preserved.</string>
-    <string name="workflow_history_earlier">Show earlier runs</string>
-    <string name="workflow_history_event">Event</string>
-    <string name="workflow_history_loading">Loading run history…</string>
-    <string name="workflow_history_open_chat">Open source chat</string>
-    <string name="workflow_history_unavailable">Run history unavailable</string>
-    <string name="workflow_run_pending">Pending</string>
-    <string name="workflow_run_running">Running</string>
-    <string name="workflow_run_timeout">Timed out</string>
-    <string name="workflow_history_trigger_unavailable">Trigger unavailable</string>
     <string name="workflow_history_scheduled">Scheduled trigger</string>
-    <string name="workflow_history_manual">Manual run</string>
     <string name="workflow_catalog_refresh_failed">Could not refresh the workflow directory. Showing loaded workflows.</string>
-    <string name="workflow_history_earlier_failed">Could not load earlier runs.</string>
     <string name="workflow_rule_checking">Checking the result…</string>
     <string name="workflow_rule_unconfirmed">The result is still unconfirmed.</string>
     <string name="workflow_event">Event</string>

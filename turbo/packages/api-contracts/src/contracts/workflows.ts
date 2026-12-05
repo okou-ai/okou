@@ -1437,7 +1437,8 @@ export const workflowChatThreadResponseSchema = object({
 
 const workflowIdParams = object({ workflowId: uuid() });
 
-export const workflowRunHistoryEntrySchema = object({
+// Retained for installed Android builds; the API now returns no entries.
+const workflowRunHistoryEntrySchema = object({
   id: uuid(),
   createdAt: iso.datetime(),
   status: runStatusSchema,
@@ -1445,9 +1446,6 @@ export const workflowRunHistoryEntrySchema = object({
   eventType: automationEventTypeSchema.nullable(),
   chatThreadId: uuid().nullable(),
 });
-export type WorkflowRunHistoryEntry = zInfer<
-  typeof workflowRunHistoryEntrySchema
->;
 
 const workflowRunHistoryPageSchema = object({
   runs: array(workflowRunHistoryEntrySchema),
@@ -1588,8 +1586,7 @@ export const workflowsDetailContract = c.router({
       403: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary:
-      "List the caller's retained automation runs for a visible workflow",
+    summary: "Return an empty run history page for installed Android builds",
   },
   update: {
     method: "PATCH",

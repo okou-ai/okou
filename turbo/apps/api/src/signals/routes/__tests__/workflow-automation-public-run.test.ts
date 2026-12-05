@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { webhookGoogleCalendarContract } from "@okouai/api-contracts/contracts/webhooks";
-import {
-  workflowAutomationsContract,
-  workflowsDetailContract,
-} from "@okouai/api-contracts/contracts/workflows";
+import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { object, string, type infer as zInfer } from "zod";
@@ -15,7 +12,6 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { webhooksGoogleCalendarRoutes } from "../webhooks-google-calendar";
 import { workflowAutomationsRoutes } from "../workflow-automations";
-import { workflowsRoutes } from "../workflows";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
@@ -44,20 +40,6 @@ function automations() {
   return setupApp({ context, routes: workflowAutomationsRoutes })(
     workflowAutomationsContract,
   );
-}
-
-async function history(actor: ApiTestUser, workflowId: string) {
-  const read = await accept(
-    setupApp({ context, routes: workflowsRoutes })(
-      workflowsDetailContract,
-    ).runHistory({
-      headers: session(actor),
-      params: { workflowId },
-      query: {},
-    }),
-    [200],
-  );
-  return read.body;
 }
 
 async function nextRun(owner: Awaited<ReturnType<typeof publicChatActor>>) {
@@ -105,9 +87,6 @@ test(
       chatThreadId: null,
       lastRunAt: null,
     });
-    await expect(history(actor, workflowId)).resolves.toMatchObject({
-      runs: [],
-    });
     const receipt = await accept(
       client.run({ headers: session(actor), params: { id } }),
       [201],
@@ -116,20 +95,6 @@ test(
     const { execution, threadId } = await nextRun(owner);
     expect(receipt.body.chatThreadId).toBe(threadId);
     const createdAt = new Date(requestedAt).toISOString();
-    const records = await history(actor, workflowId);
-    expect(records).toMatchObject({
-      runs: [
-        expect.objectContaining({
-          id: execution.runId,
-          chatThreadId: threadId,
-          status: "running",
-          trigger: "manual",
-          eventType: null,
-          createdAt,
-        }),
-      ],
-      nextCursor: null,
-    });
     const bound = await accept(
       client.get({ headers: session(actor), params: { id } }),
       [200],
@@ -282,19 +247,8 @@ test(
       dispatched: 1,
       duplicates: 0,
     });
-    const { execution, threadId } = await nextRun(owner);
+    const { execution } = await nextRun(owner);
     expect(execution.prompt).toContain("Quarterly release");
     expect(runners.unobservedDispatches(owner.runnerGroup)).toStrictEqual([]);
-    await expect(history(actor, workflowId)).resolves.toMatchObject({
-      runs: [
-        expect.objectContaining({
-          id: execution.runId,
-          trigger: "event",
-          eventType: "google-calendar-event-created",
-          chatThreadId: threadId,
-        }),
-      ],
-      nextCursor: null,
-    });
   },
 );

@@ -1,4 +1,7 @@
-import { visibleWorkflowCondition } from "../services/workflow-visibility";
+import {
+  readableWorkflows,
+  visibleWorkflowCondition,
+} from "../services/workflow-visibility";
 import { workflowRecencyRoutes } from "./workflow-recency";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
@@ -54,14 +57,13 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
-import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
+import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { publishChatThreadWorkflowsChangedSafely } from "../external/realtime";
 import { publishSkillImportAfterCommit } from "../services/skill-import-telemetry";
 import { ApiDispatchTimingCollector } from "../services/api-dispatch-timing.service";
 import {
   autonomyBudgetExhausted,
-  badRequestMessage,
   conflict,
   notFound,
   providerUnavailable,
@@ -72,10 +74,6 @@ import { deleteWorkflow$ } from "../services/workflow-delete.service";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import { loadWorkflowOwnerProfile$ } from "../services/workflow-owner-profile.service";
 import { workflowDetail$ } from "../services/workflow-detail.service";
-import {
-  parseWorkflowRunHistoryCursor,
-  workflowRunHistory,
-} from "../services/workflow-run-history.service";
 import {
   ensureWorkflowUserAutomationThread$,
   prepareWorkflowUserAutomationThread$,
@@ -135,19 +133,25 @@ const workflowWriteAuth = {
   requiredCapability: "agent:write",
 } as const;
 
+// Installed Android builds still open this page. Runs are not retained for it,
+// so a visible workflow gets an empty page. Remove with the contract once the
+// Android floor excludes builds that show the run history tab.
 const getWorkflowRunHistoryInner$ = computed(async (get) => {
   const { orgId, userId } = get(organizationAuthContext$);
   const { workflowId } = get(pathParamsOf(workflowsDetailContract.runHistory));
-  const { cursor } = get(queryOf(workflowsDetailContract.runHistory));
-  const before = cursor ? parseWorkflowRunHistoryCursor(cursor) : undefined;
-  if (before && !before.success) {
-    return badRequestMessage("Invalid workflow run history cursor");
-  }
-  const page = await get(
-    workflowRunHistory({ workflowId, orgId, userId, before: before?.data }),
-  );
-  return page
-    ? { status: 200 as const, body: page }
+  const [visible] = await get(db$)
+    .select({ id: readableWorkflows.id })
+    .from(readableWorkflows)
+    .where(
+      and(
+        eq(readableWorkflows.id, workflowId),
+        eq(readableWorkflows.orgId, orgId),
+        visibleWorkflowCondition(userId, readableWorkflows),
+      ),
+    )
+    .limit(1);
+  return visible
+    ? { status: 200 as const, body: { runs: [], nextCursor: null } }
     : workflowNotFound(workflowId);
 });
 

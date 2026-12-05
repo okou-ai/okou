@@ -48,7 +48,6 @@
     <string name="workflow_github_reviewed">GitHub のプルリクエストをレビュー</string>
     <string name="workflow_github_run">GitHub ワークフローの実行が終了</string>
     <string name="workflow_gmail">Gmail</string>
-    <string name="workflow_history">実行履歴</string>
     <string name="workflow_instructions">手順</string>
     <string name="workflow_instructions_heading">ワークフローの手順</string>
     <string name="workflow_keep_editing">編集を続ける</string>
@@ -79,7 +78,6 @@
     <string name="workflow_next_run">次回の実行 · %1$s</string>
     <string name="workflow_no_instructions">手順はまだありません</string>
     <string name="workflow_no_matches">一致するワークフローがありません</string>
-    <string name="workflow_no_recent_runs">最近の自動化の実行はありません</string>
     <string name="workflow_no_rules">自動化はまだありません</string>
     <string name="workflow_notion">Notion</string>
     <string name="workflow_notion_child">Notion の子ページを作成</string>
@@ -89,7 +87,6 @@
     <string name="workflow_paused">自動化は一時停止中</string>
     <string name="workflow_private">自分のみ</string>
     <string name="workflow_purpose">目的</string>
-    <string name="workflow_recent_runs">最近の自動化の実行</string>
     <string name="workflow_resume_provider">%1$s を接続すると、このルールが再開されます。</string>
     <string name="workflow_refresh_failed">更新できませんでした。最後に読み込んだデータを表示しています。</string>
     <string name="workflow_rule_paused">一時停止中</string>
@@ -124,19 +121,8 @@
     <string name="workflow_rule_change_failed">このルールを変更できませんでした。</string>
     <string name="workflow_rule_network_failed">このルールを変更できませんでした。接続を確認して、もう一度お試しください。</string>
     <string name="workflow_write_conflict">保存中にこのワークフローが更新されました。編集内容は保持されています。</string>
-    <string name="workflow_history_earlier">以前の実行を表示</string>
-    <string name="workflow_history_event">イベント</string>
-    <string name="workflow_history_loading">実行履歴を読み込み中…</string>
-    <string name="workflow_history_open_chat">関連するチャットを開く</string>
-    <string name="workflow_history_unavailable">実行履歴を利用できません</string>
-    <string name="workflow_run_pending">保留中</string>
-    <string name="workflow_run_running">実行中</string>
-    <string name="workflow_run_timeout">タイムアウト</string>
-    <string name="workflow_history_trigger_unavailable">トリガーを確認できません</string>
     <string name="workflow_history_scheduled">スケジュール実行</string>
-    <string name="workflow_history_manual">手動実行</string>
     <string name="workflow_catalog_refresh_failed">ワークフロー一覧を更新できませんでした。読み込み済みのワークフローを表示しています。</string>
-    <string name="workflow_history_earlier_failed">以前の実行を読み込めませんでした。</string>
     <string name="workflow_rule_checking">結果を確認しています…</string>
     <string name="workflow_rule_unconfirmed">結果はまだ確認できていません。</string>
     <string name="workflow_event">イベント</string>

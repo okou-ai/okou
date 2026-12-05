@@ -5,6 +5,7 @@ import { modelCatalogContract } from "../contracts/model-catalog";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { runModelsMainContract } from "../contracts/run-models";
 import { userModelPreferenceContract } from "../contracts/user-model-preference";
+import { workflowsDetailContract } from "../contracts/workflows";
 import type { RuntimeApiRouteBinding } from "./routes";
 
 // Installed Android builds retain these contracts after current bindings retire.
@@ -55,11 +56,20 @@ const retiredModelBindings = [
   },
 ] as const;
 
+// Installed Android builds read workflow run history until the floor excludes builds with the tab.
+const retiredWorkflowBindings = [
+  {
+    name: "workflowRunHistory",
+    route: workflowsDetailContract.runHistory,
+  },
+] as const;
+
 export const androidRouteBindings: readonly RuntimeApiRouteBinding[] = [
   ...kotlinRouteBindings,
   ...retiredConnectorBindings,
   ...retiredRealtimeBindings,
   ...retiredModelBindings,
+  ...retiredWorkflowBindings,
 ].map(({ name, route, ...rest }) => {
   const authenticated = "authenticated" in rest ? rest.authenticated : true;
   return {

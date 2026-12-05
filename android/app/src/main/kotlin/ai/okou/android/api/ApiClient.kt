@@ -223,10 +223,6 @@ class ApiClient(
 
     suspend fun workflow(id: String) = read { workflow(it, id) }
 
-    internal suspend fun workflowRunHistory(id: String, cursor: String?) = read {
-        workflowRunHistory(it, id, cursor)
-    }
-
     suspend fun workspaceWorkflowAutomations() = read {
         workspaceWorkflowAutomations(it)
     }
