@@ -178,9 +178,9 @@ indicators without moving the current viewport.
 
 Place at most one control 4dp above the message region's visible bottom,
 centered normally and 12dp from the end in compact height. Use a 4dp top
-inset on the composer. When there is more below or a feedback
-row, fade the last 24dp of the transcript to the page background. Make
-the final message and controls entirely visible at the end.
+inset on the composer. When there is more below, fade the last 24dp of
+the transcript to the page background. Make the final message and
+controls entirely visible at the end.
 
 | Priority         | When                                                                | Target                                  |
 | ---------------- | ------------------------------------------------------------------- | --------------------------------------- |
@@ -193,8 +193,8 @@ state. Label the control `Back to latest`. The labelled variant has at least
 48dp height, 24dp corners, 13/20sp text, a 16dp icon, 12dp horizontal
 and 8dp vertical padding, and a 6dp icon gap. Use `SurfaceContainerLow`,
 `OnSurface`, 1dp `Outline` and low elevation. Put it 8dp above any
-Snackbar or bottom operation feedback. Keep its axis and update the
-state in place. A tap directly positions the target and moves focus.
+Snackbar. Keep its axis and update the state in place. A tap directly
+positions the target and moves focus.
 
 ## Automatic read
 
@@ -272,8 +272,7 @@ or outer border. The row can include some of that space below its visible
 content. Keep the whole inline Stop target in the row and continue to move
 the action to the toolbar when the inline target is clipped or covered.
 Reserve the final clearance with the transcript's stable end item and keep
-the reading position relative to its existing 16dp reference. When
-feedback occupies the bottom lane, reserve its measured height as before.
+the reading position relative to its existing 16dp reference.
 
 Use `stop_circle` at 20dp in a circular 48 × 48dp target with default
 ripple. Tint the inline glyph with the active theme's `OnSurfaceVariant`,
@@ -735,7 +734,10 @@ are reached through Find.
   conversation containing a message. Verify completion after text and
   framed content with zero, single-line, and multiline suggestions.
   Check that late completion and suggestions preserve older reading
-  positions and that Snackbar and IME insets keep the last action reachable.
+  positions, that IME insets keep the last action reachable, and that a
+  conversation Snackbar overlays the transcript without changing the
+  scroll range, places reading jump 8dp above the Snackbar, and hands off
+  an occluded inline Stop action to the app bar.
 - In light and dark appearance, verify the enabled and retained inline
   Stop glyphs, activity text, and Okou completion mark all use the active
   palette's `OnSurfaceVariant`, and that the app bar Stop uses the

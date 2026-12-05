@@ -949,16 +949,20 @@ class ConversationRouteTest {
         receiveFirstReply(model, received)
         assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
         assertEquals(readCount, fixture.readRequests.get())
-        compose.onNodeWithTag("conversation_jump").performClick()
-        val reply = compose.onNodeWithText("The first reply").assertIsDisplayed()
-        compose.onNodeWithTag("conversation").assertIsFocused()
-        val fade =
+        val fadeWhileScrolled =
             compose
                 .onNodeWithTag("conversation_reading_fade")
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
-        assertEquals(24f, (fade.bottom - fade.top).value, 1f)
-        assertTrue(reply.getUnclippedBoundsInRoot().bottom <= fade.top)
+        assertEquals(24f, (fadeWhileScrolled.bottom - fadeWhileScrolled.top).value, 1f)
+        val jumpBounds = compose.onNodeWithTag("conversation_jump").getUnclippedBoundsInRoot()
+        val feedbackBounds =
+            compose.onNodeWithTag("conversation_feedback").getUnclippedBoundsInRoot()
+        assertEquals(8f, (feedbackBounds.top - jumpBounds.bottom).value, 1f)
+        compose.onNodeWithTag("conversation_jump").performClick()
+        compose.onNodeWithText("The first reply").assertIsDisplayed()
+        compose.onNodeWithTag("conversation").assertIsFocused()
+        compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
         awaitReadAcknowledgment(model, readCount + 1)
         compose.onNodeWithTag("conversation_jump").assertDoesNotExist()
     }
