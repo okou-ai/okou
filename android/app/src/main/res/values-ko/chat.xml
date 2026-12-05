@@ -87,8 +87,6 @@
     <string name="chat_project_delete">프로젝트 삭제</string>
     <string name="chat_project_delete_title">프로젝트를 삭제할까요?</string>
     <string name="chat_project_delete_description">‘%1$s’의 채팅은 프로젝트 밖으로 이동합니다. 실행 중인 작업은 계속됩니다.</string>
-    <string name="chat_project_delete_pending">프로젝트 삭제 중…</string>
-    <string name="chat_delete_pending">삭제 중…</string>
     <string name="chat_project_delete_rejected">프로젝트를 삭제할 수 없어요.</string>
     <string name="chat_row_action_rejected_named">‘%1$s’을 완료하지 못했습니다.</string>
     <string name="chat_row_action_offline_named">‘%1$s’을 완료하지 못했습니다. 연결을 확인한 후 다시 시도하세요.</string>

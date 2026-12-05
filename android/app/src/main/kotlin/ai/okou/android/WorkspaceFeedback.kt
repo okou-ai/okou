@@ -217,27 +217,17 @@ internal fun WorkspaceChatFeedback(
     val deleteFeedback = if (showChatList) list.projectList.deleteFeedback else emptyList()
     val deleteProject = list.projects.firstOrNull { it.id == confirmingProjectDelete }
     if (deleteProject != null && showChatList) {
-        val feedback = deleteFeedback.lastOrNull { it.projectId == deleteProject.id }
         DeleteProjectDialog(
             projectName = deleteProject.name,
-            pending = list.projectList.isDeleting(deleteProject.id),
-            status = feedback?.status,
             enabled = list.canDeleteProject,
-            dismiss = {
+            dismiss = dismissProjectDelete,
+            confirm = {
                 dismissProjectDelete()
-                feedback?.let(chats::dismissProjectDeleteFeedback)
+                chats.deleteProject(deleteProject.id)
             },
-            confirm = { chats.deleteProject(deleteProject.id) },
         )
     } else if (confirmingProjectDelete != null && list.projectsPhase == ChatReadPhase.Ready) {
-        LaunchedEffect(confirmingProjectDelete) {
-            dismissProjectDelete()
-            if (deleteProject == null) {
-                deleteFeedback
-                    .firstOrNull { it.projectId == confirmingProjectDelete }
-                    ?.let(chats::dismissProjectDeleteFeedback)
-            }
-        }
+        LaunchedEffect(confirmingProjectDelete) { dismissProjectDelete() }
     }
 
     val conversationUndo = list.conversationUndo?.takeIf { it.threadId == visibleConversationId }
@@ -395,7 +385,7 @@ internal fun WorkspaceChatFeedback(
             (it.renameThreadId == null || it.renameThreadId != openRenameId)
     }
     val rowError = listFailures.firstOrNull { it.rejected }
-    val projectError = deleteFeedback.firstOrNull { it.projectId != confirmingProjectDelete }
+    val projectError = deleteFeedback.firstOrNull()
     val batchError = batchFailures.firstOrNull()?.takeIf { showChatList }
     val refreshError =
         if (showChatList) {
@@ -494,7 +484,7 @@ private fun ProjectDeleteSnackbar(
     feedback: ProjectDeleteFeedback,
     snackbar: SnackbarHostState,
 ) {
-    val message = stringResource(feedback.status.label)
+    val message = stringResource(R.string.chat_project_delete_rejected)
     LaunchedEffect(chats, snackbar, feedback, message) {
         try {
             snackbar.showFeedbackFailure(message)

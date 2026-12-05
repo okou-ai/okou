@@ -87,8 +87,6 @@
     <string name="chat_project_delete">Eliminar proyecto</string>
     <string name="chat_project_delete_title">¿Eliminar proyecto?</string>
     <string name="chat_project_delete_description">Los chats de «%1$s» se moverán fuera de los proyectos. Las tareas en curso continuarán.</string>
-    <string name="chat_project_delete_pending">Eliminando proyecto…</string>
-    <string name="chat_delete_pending">Eliminando…</string>
     <string name="chat_project_delete_rejected">No se pudo eliminar el proyecto.</string>
     <string name="chat_row_action_rejected_named">No se pudo completar «%1$s».</string>
     <string name="chat_row_action_offline_named">No se pudo completar «%1$s». Comprueba tu conexión y vuelve a intentarlo.</string>

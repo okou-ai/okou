@@ -87,8 +87,6 @@
     <string name="chat_project_delete">Excluir projeto</string>
     <string name="chat_project_delete_title">Excluir projeto?</string>
     <string name="chat_project_delete_description">As conversas de “%1$s” serão movidas para fora dos projetos. As tarefas em execução continuarão.</string>
-    <string name="chat_project_delete_pending">Excluindo projeto…</string>
-    <string name="chat_delete_pending">Excluindo…</string>
     <string name="chat_project_delete_rejected">Não foi possível excluir o projeto.</string>
     <string name="chat_row_action_rejected_named">Não foi possível concluir “%1$s”.</string>
     <string name="chat_row_action_offline_named">Não foi possível concluir “%1$s”. Verifique sua conexão e tente novamente.</string>

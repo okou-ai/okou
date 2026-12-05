@@ -373,6 +373,32 @@ internal abstract class ChatListModelTestFixture {
                     )
         }
 
+        fun publishProjectRename(name: String, event: String) {
+            projectEvents +=
+                ProjectEventsEventsItem(
+                    id = event,
+                    seqId = projectEvents.size.toLong() + 1,
+                    projectId = CHAT_PROJECT,
+                    kind = ProjectEventsEventsItemKind.RENAMED,
+                    name = name,
+                    createdAt = CHAT_DATE,
+                )
+        }
+
+        fun publishProjectArchived(archived: Boolean, event: String, name: String = "Research") {
+            projectEvents +=
+                ProjectEventsEventsItem(
+                    id = event,
+                    seqId = projectEvents.size.toLong() + 1,
+                    projectId = CHAT_PROJECT,
+                    kind = ProjectEventsEventsItemKind.RENAMED,
+                    name = name,
+                    archived = archived,
+                    lastArchivedAt = if (archived) CHAT_DATE else null,
+                    createdAt = CHAT_DATE,
+                )
+        }
+
         fun publishDeletion(event: String) {
             projectEvents +=
                 ProjectEventsEventsItem(
@@ -3455,17 +3481,39 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             source.chatReadUnavailable = true
             model.deleteProject(CHAT_PROJECT)
             runCurrent()
-            assertEquals(CHAT_PROJECT, model.uiState.value.projectList.deletingId)
-            assertEquals(original, model.uiState.value.threads.associateBy { it.id })
+            val deleting = model.uiState.value
+            assertEquals(CHAT_PROJECT, deleting.projectList.deletingId)
+            assertTrue(deleting.projects.isEmpty())
+            assertNull(deleting.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
+            assertEquals(
+                listOf(CHAT_PERSONAL, CHAT_IN_PROJECT),
+                chatListGroups(deleting).single().threads.map { it.id },
+            )
+            assertEquals(
+                original[CHAT_IN_PROJECT]?.pinOrder,
+                deleting.threads.single { it.id == CHAT_IN_PROJECT }.pinOrder,
+            )
+            assertEquals(
+                CHAT_PROJECT,
+                deleting.confirmedThreads.single { it.id == CHAT_IN_PROJECT }.projectId,
+            )
 
             model.deleteProject(CHAT_PROJECT)
             response.complete(Unit)
             runCurrent()
+            assertEquals(1, source.deleteIds.size)
+            advanceTimeBy(3_000)
+            runCurrent()
+            assertEquals(2, source.deleteIds.size)
+            advanceTimeBy(3_000)
+            runCurrent()
 
             val failed = model.uiState.value
             val feedback = failed.projectList.deleteFeedback.single()
-            assertEquals(ProjectDeleteStatus.Rejected, feedback.status)
-            val eventId = source.deleteIds.single()
+            val eventId = source.deleteIds.distinct().single()
+            assertEquals(3, source.deleteIds.size)
+            assertEquals(CHAT_PROJECT, feedback.projectId)
+            assertEquals(eventId, feedback.eventId)
             assertEquals(7, UUID.fromString(eventId).version())
             assertEquals(listOf("Research"), failed.projects.map { it.name })
             assertEquals(original, failed.threads.associateBy { it.id })
@@ -3481,7 +3529,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             runCurrent()
             val confirmed = model.uiState.value
             assertTrue(confirmed.projects.isEmpty())
-            assertEquals(listOf(eventId), source.deleteIds)
+            assertEquals(3, source.deleteIds.size)
             assertSame(feedback, confirmed.projectList.deleteFeedback.single())
             assertEquals(
                 listOf(CHAT_PERSONAL, CHAT_IN_PROJECT),
@@ -3512,20 +3560,22 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             model.deleteProject(CHAT_PROJECT)
             runCurrent()
             assertEquals(CHAT_PROJECT, model.uiState.value.projectList.deletingId)
+            assertTrue(model.uiState.value.projects.isEmpty())
 
             model.activityForegroundChanged(false)
             response.complete(Unit)
+            advanceTimeBy(6_000)
             runCurrent()
             assertNull(model.uiState.value.projectList.deletingId)
+            assertEquals(3, source.deleteIds.size)
+            assertEquals(1, source.deleteIds.distinct().size)
 
             model.activityForegroundChanged(true)
             runCurrent()
             val state = model.uiState.value
-            assertEquals(
-                ProjectDeleteStatus.Rejected,
-                state.projectList.deleteFeedback.singleOrNull()?.status,
-            )
+            assertEquals(CHAT_PROJECT, state.projectList.deleteFeedback.singleOrNull()?.projectId)
             assertEquals(CHAT_PROJECT, state.projects.single().id)
+            assertEquals(CHAT_PROJECT, state.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
             assertTrue(state.canDeleteProject)
         }
     }
@@ -3543,12 +3593,18 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             model.deleteProject(CHAT_PROJECT)
             runCurrent()
             val waiting = model.uiState.value
+            assertNull(waiting.projectList.deletingId)
             assertTrue(waiting.projectList.isDeleting(CHAT_PROJECT))
             assertTrue(waiting.projectList.deleteFeedback.isEmpty())
-            assertEquals(CHAT_PROJECT, waiting.projects.single().id)
+            assertTrue(waiting.projects.isEmpty())
+            assertNull(waiting.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
             assertEquals(
                 CHAT_PROJECT,
-                waiting.threads.single { it.id == CHAT_IN_PROJECT }.projectId,
+                waiting.confirmedThreads.single { it.id == CHAT_IN_PROJECT }.projectId,
+            )
+            assertEquals(
+                listOf(CHAT_PERSONAL, CHAT_IN_PROJECT),
+                chatListGroups(waiting).single().threads.map { it.id },
             )
             model.deleteProject(CHAT_PROJECT)
             runCurrent()
@@ -3561,6 +3617,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             val synced = model.uiState.value
             assertTrue(synced.projects.isEmpty())
             assertNull(synced.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
+            assertNull(synced.confirmedThreads.single { it.id == CHAT_IN_PROJECT }.projectId)
             assertFalse(synced.projectList.isDeleting(CHAT_PROJECT))
         }
     }
@@ -3577,6 +3634,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             model.deleteProject(CHAT_PROJECT)
             runCurrent()
             assertTrue(model.uiState.value.projectList.isDeleting(CHAT_PROJECT))
+            assertEquals(listOf(otherProject), model.uiState.value.projects.map { it.id })
 
             val rename = checkNotNull(model.renameProject(otherProject, "Planning"))
             runCurrent()
@@ -3657,10 +3715,12 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             runCurrent()
             val waiting = model.uiState.value
             assertEquals(listOf(destination), waiting.projects.map { it.id })
+            assertNull(waiting.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
             assertEquals(
                 CHAT_PROJECT,
-                waiting.threads.single { it.id == CHAT_IN_PROJECT }.projectId,
+                waiting.confirmedThreads.single { it.id == CHAT_IN_PROJECT }.projectId,
             )
+            assertTrue(waiting.projectList.isDeleting(CHAT_PROJECT))
 
             source.chatReadUnavailable = false
             advanceTimeBy(3_000)
@@ -3670,6 +3730,8 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertEquals(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT), outside.threads.map { it.id })
             assertEquals("a2", outside.threads.single { it.id == CHAT_IN_PROJECT }.pinOrder)
             assertNull(outside.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
+            assertNull(regrouped.confirmedThreads.single { it.id == CHAT_IN_PROJECT }.projectId)
+            assertFalse(regrouped.projectList.isDeleting(CHAT_PROJECT))
             assertSame(failure, regrouped.failedRowAction)
             model.dismissRowActionFailure(failure)
 
@@ -3855,21 +3917,194 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             model.deleteProject(CHAT_PROJECT)
             advanceUntilIdle()
             val failed = model.uiState.value
-            assertEquals(1, source.deleteIds.size)
-            assertEquals(
-                ProjectDeleteStatus.ConnectionFailed,
-                failed.projectList.deleteFeedback.single().status,
-            )
+            assertEquals(3, source.deleteIds.size)
+            assertEquals(1, source.deleteIds.distinct().size)
+            assertEquals(CHAT_PROJECT, failed.projectList.deleteFeedback.single().projectId)
             assertEquals(CHAT_PROJECT, failed.projects.single().id)
+            assertEquals(CHAT_PROJECT, failed.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
             assertTrue(failed.canDeleteProject)
 
             source.deleteResponse = { source.publishDeletion(it) }
             model.deleteProject(CHAT_PROJECT)
             advanceUntilIdle()
-            assertEquals(2, source.deleteIds.size)
+            assertEquals(4, source.deleteIds.size)
             assertEquals(2, source.deleteIds.distinct().size)
             assertTrue(model.uiState.value.projects.isEmpty())
+            assertNull(model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
             assertTrue(model.uiState.value.projectList.deleteFeedback.isEmpty())
+        }
+    }
+
+    @Test
+    fun optimisticProjectDeletionUpdatesFiltersAndPreservesNewerConfirmedStateOnRollback() =
+        runTest {
+            val source = ProjectOrganizationService()
+            source.publishProjectArchived(true, "00000025-0000-4000-8000-000000000000")
+            val response = CompletableDeferred<Unit>()
+            source.deleteResponse = {
+                response.await()
+                throw ApiFailure.Http(409, null, null, null)
+            }
+            withCatchUpModel(source) { model ->
+                model.refresh()
+                runCurrent()
+                assertEquals(
+                    listOf(CHAT_PERSONAL),
+                    chatListGroups(model.uiState.value, ChatListFilter.Inbox)
+                        .flatMap { it.threads }
+                        .map { it.id },
+                )
+                assertEquals(
+                    listOf(CHAT_PROJECT),
+                    chatListGroups(model.uiState.value, ChatListFilter.Archived).mapNotNull {
+                        it.project?.id
+                    },
+                )
+
+                model.deleteProject(CHAT_PROJECT)
+                runCurrent()
+                val deleting = model.uiState.value
+                assertTrue(deleting.projects.isEmpty())
+                assertEquals(
+                    listOf(CHAT_PERSONAL, CHAT_IN_PROJECT),
+                    chatListGroups(deleting, ChatListFilter.Inbox).single().threads.map { it.id },
+                )
+                assertTrue(
+                    chatListGroups(deleting, ChatListFilter.Archived).none {
+                        it.project != null || it.threads.isNotEmpty()
+                    },
+                )
+
+                // Newer confirmed updates arriving while deletion is in flight survive rollback.
+                source.publishProjectRename("Renamed", "00000026-0000-4000-8000-000000000000")
+                model.refreshMetadata()
+                runCurrent()
+                assertTrue(model.uiState.value.projects.isEmpty())
+
+                response.complete(Unit)
+                runCurrent()
+                val rolledBack = model.uiState.value
+                assertEquals(1, source.deleteIds.size)
+                assertEquals(listOf("Renamed"), rolledBack.projects.map { it.name })
+                assertEquals(
+                    CHAT_PROJECT,
+                    rolledBack.threads.single { it.id == CHAT_IN_PROJECT }.projectId,
+                )
+                assertEquals(
+                    listOf(CHAT_PROJECT),
+                    chatListGroups(rolledBack, ChatListFilter.Archived).mapNotNull {
+                        it.project?.id
+                    },
+                )
+                assertEquals(CHAT_PROJECT, rolledBack.projectList.deleteFeedback.single().projectId)
+            }
+        }
+
+    @Test
+    fun projectDeletionRetriesWithRetryAfterAndShortCircuitsOnFeedReceipt() = runTest {
+        val source = ProjectOrganizationService()
+        var attempts = 0
+        source.deleteResponse = {
+            attempts++
+            when (attempts) {
+                1 -> throw ApiFailure.Http(429, null, null, retryAfterSeconds = 5)
+                2 -> throw ApiFailure.Http(503, null, null, null)
+                else -> error("Should short-circuit after feed receipt")
+            }
+        }
+        withCatchUpModel(source) { model ->
+            model.refresh()
+            runCurrent()
+            model.deleteProject(CHAT_PROJECT)
+            runCurrent()
+            assertEquals(1, source.deleteIds.size)
+
+            advanceTimeBy(3_000)
+            runCurrent()
+            assertEquals(1, source.deleteIds.size)
+
+            advanceTimeBy(2_000)
+            runCurrent()
+            assertEquals(2, source.deleteIds.size)
+            assertEquals(1, source.deleteIds.distinct().size)
+
+            // Normal sync observes the deletion receipt during the second retry wait.
+            source.publishDeletion(source.deleteIds.first())
+            model.refreshMetadata()
+            runCurrent()
+            advanceTimeBy(3_000)
+            runCurrent()
+
+            val settled = model.uiState.value
+            assertEquals(2, source.deleteIds.size)
+            assertTrue(settled.projects.isEmpty())
+            assertNull(settled.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
+            assertNull(settled.confirmedThreads.single { it.id == CHAT_IN_PROJECT }.projectId)
+            assertTrue(settled.projectList.deleteFeedback.isEmpty())
+            assertFalse(settled.projectList.isDeleting(CHAT_PROJECT))
+        }
+    }
+
+    @Test
+    fun concurrent404ProjectDeletionSettlesSilentlyAfterFeedRefresh() = runTest {
+        val source = ProjectOrganizationService()
+        source.deleteResponse = {
+            source.publishDeletion("00000027-0000-4000-8000-000000000000")
+            throw ApiFailure.Http(404, null, null, null)
+        }
+        withCatchUpModel(source) { model ->
+            model.refresh()
+            runCurrent()
+            model.deleteProject(CHAT_PROJECT)
+            advanceUntilIdle()
+
+            val settled = model.uiState.value
+            assertEquals(1, source.deleteIds.size)
+            assertTrue(settled.projects.isEmpty())
+            assertNull(settled.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
+            assertNull(settled.confirmedThreads.single { it.id == CHAT_IN_PROJECT }.projectId)
+            assertTrue(settled.projectList.deleteFeedback.isEmpty())
+            assertFalse(settled.projectList.isDeleting(CHAT_PROJECT))
+        }
+    }
+
+    @Test
+    fun projectDeletionDuringUnconfirmedMoveAvoidsOrphanGroupAndRestoresOnRollback() = runTest {
+        val source = ProjectOrganizationService()
+        source.moveResponse = { _, _, _ -> }
+        val deleteResponse = CompletableDeferred<Unit>()
+        source.deleteResponse = {
+            deleteResponse.await()
+            throw ApiFailure.Http(409, null, null, null)
+        }
+        withCatchUpModel(source) { model ->
+            model.refresh()
+            runCurrent()
+            source.chatReadUnavailable = true
+            assertTrue(model.moveThreadToProject(CHAT_PERSONAL, CHAT_PROJECT))
+            runCurrent()
+            assertEquals(
+                CHAT_PROJECT,
+                model.uiState.value.threads.single { it.id == CHAT_PERSONAL }.projectId,
+            )
+
+            model.deleteProject(CHAT_PROJECT)
+            runCurrent()
+            val deleting = model.uiState.value
+            assertTrue(deleting.projects.isEmpty())
+            assertNull(deleting.threads.single { it.id == CHAT_PERSONAL }.projectId)
+            assertNull(deleting.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
+            assertEquals(1, chatListGroups(deleting).size)
+
+            deleteResponse.complete(Unit)
+            runCurrent()
+            val rolledBack = model.uiState.value
+            assertEquals(listOf(CHAT_PROJECT), rolledBack.projects.map { it.id })
+            assertEquals(
+                CHAT_PROJECT,
+                rolledBack.threads.single { it.id == CHAT_PERSONAL }.projectId,
+            )
+            assertEquals(CHAT_PROJECT, rolledBack.projectList.deleteFeedback.single().projectId)
         }
     }
 }

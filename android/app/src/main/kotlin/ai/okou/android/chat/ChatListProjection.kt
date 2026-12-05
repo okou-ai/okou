@@ -48,6 +48,7 @@ internal class ChatListProjection {
     }
 
     private var rowEdits = emptyList<PendingRowEdit>()
+    private var detachedProjectIds = emptySet<String>()
 
     private data class ModelReceipt(
         val edit: ConversationModelEdit,
@@ -96,11 +97,26 @@ internal class ChatListProjection {
         acceptedNewChats = unobservedNewChats(acceptedNewChats)
     }
 
+    fun setDetachedProjects(ids: Set<String>): Boolean {
+        if (detachedProjectIds == ids) return false
+        detachedProjectIds = ids
+        return true
+    }
+
     fun rows(): ReplayedChats {
         val visibleEdits =
             if (rowEdits.isEmpty()) emptyList() else rowEdits.mapNotNull { it.visibleEdit }
         val recentThreads = outgoingActivity.values.toList().asReversed().map { it.threadId }
-        return confirmedRows.withLocalChanges(visibleEdits, recentThreads)
+        val projected = confirmedRows.withLocalChanges(visibleEdits, recentThreads)
+        return if (detachedProjectIds.isEmpty()) projected
+        else projected.withoutProjects(detachedProjectIds)
+    }
+
+    private fun ReplayedChats.withoutProjects(projectIds: Set<String>): ReplayedChats {
+        if (threads.none { it.projectId in projectIds }) return this
+        fun detach(row: ConfirmedChat) =
+            if (row.projectId in projectIds) row.copy(projectId = null) else row
+        return ReplayedChats(threads = threads.map(::detach), byRecency = byRecency.map(::detach))
     }
 
     fun addEdits(edits: List<ChatRowEdit>, optimistic: Boolean = true) {

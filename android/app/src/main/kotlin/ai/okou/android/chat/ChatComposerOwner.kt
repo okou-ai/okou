@@ -1278,6 +1278,27 @@ internal class ChatComposerOwner(
             )
     }
 
+    fun clearProjectDestination(connection: Connection, target: ComposerTarget, projectId: String) {
+        if (!connection.current() || target.threadId != null || target.suggestionId != null) return
+        val state = mutable.value
+        val journal = state.journal ?: return
+        if (state.firstInputPending) return
+        val keys = listOf(target.key, ComposerTarget().key).distinct()
+        var updated = journal
+        for (key in keys) {
+            val entry = updated.entries[key] ?: continue
+            if (
+                entry.sendDestination?.projectId == projectId &&
+                    entry.pending == null &&
+                    entry.createdThreadId == null &&
+                    !entry.destinationUnavailable
+            ) {
+                updated = updated.withEntry(key, entry.copy(sendDestination = null))
+            }
+        }
+        if (updated !== journal) replace(updated)
+    }
+
     fun acknowledgeProjectChildren(connection: Connection, ids: Set<String>) {
         if (!connection.current()) return
         val journal = mutable.value.journal ?: return

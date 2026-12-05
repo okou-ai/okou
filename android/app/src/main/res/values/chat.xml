@@ -88,8 +88,6 @@
     <string name="chat_project_delete">Delete Project</string>
     <string name="chat_project_delete_title">Delete Project?</string>
     <string name="chat_project_delete_description">Chats in “%1$s” will move outside Projects. Running tasks will continue.</string>
-    <string name="chat_project_delete_pending">Deleting Project…</string>
-    <string name="chat_delete_pending">Deleting…</string>
     <string name="chat_project_delete_rejected">Could not delete the Project.</string>
     <string name="chat_row_action_rejected_named">Could not complete “%1$s”.</string>
     <string name="chat_row_action_offline_named">Could not complete “%1$s”. Check your connection and try again.</string>
