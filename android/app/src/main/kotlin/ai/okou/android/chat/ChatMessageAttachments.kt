@@ -11,6 +11,7 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.artifactFileType
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.fileArtifactKind
+import ai.okou.android.artifacts.localVideoFrameRequest
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +45,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -263,8 +265,13 @@ internal fun ChatAttachmentImage(
         contentAlignment = Alignment.Center,
     ) {
         if (showLocal) {
+            val context = LocalContext.current
+            val model =
+                if (isVideo)
+                    remember(context, localFile) { localVideoFrameRequest(context, localFile) }
+                else localFile
             AsyncImage(
-                localFile,
+                model,
                 null,
                 Modifier.matchParentSize(),
                 contentScale = ContentScale.Fit,

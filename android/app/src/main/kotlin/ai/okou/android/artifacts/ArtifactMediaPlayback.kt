@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.OkouApplication
 import ai.okou.android.R
+import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -53,6 +54,8 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.ui.compose.material3.buttons.PlayPauseButton
 import androidx.media3.ui.compose.material3.indicator.PositionAndDurationText
 import androidx.media3.ui.compose.material3.indicator.ProgressSlider
+import coil3.request.ImageRequest
+import coil3.video.VideoFrameDecoder
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -113,6 +116,10 @@ internal fun rememberArtifactMediaPlayer(
 
     fun saveCurrentPosition(instance: Player? = player) {
         val current = instance ?: return
+        if (current.playbackState == Player.STATE_ENDED) {
+            positionMs = 0L
+            return
+        }
         val currentPos = current.currentPosition
         if (currentPos >= 0L) positionMs = currentPos
     }
@@ -197,7 +204,6 @@ internal fun rememberArtifactMediaPlayer(
                         }
                         val failedUrl = loadedRemoteUrl
                         if (failedUrl != null && error.isAuthHttpFailure() && !renewalConsumed) {
-                            renewalConsumed = true
                             val resumePosition = positionMs.coerceAtLeast(0L)
                             val shouldResume = mediaPlayer.playWhenReady
                             val newerUrl = latestContent?.url?.takeIf { it != failedUrl }
@@ -214,6 +220,7 @@ internal fun rememberArtifactMediaPlayer(
                             }
                             val renew = latestRenew
                             if (renew != null) {
+                                renewalConsumed = true
                                 renewing = true
                                 renewalJob?.cancel()
                                 renewalJob = scope.launch {
@@ -322,6 +329,7 @@ internal fun MediaPlaybackControlBar(
     modifier: Modifier = Modifier,
 ) {
     val playbackLabel = stringResource(R.string.artifact_play_media)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = controller.player
     Row(
         modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -360,8 +368,12 @@ internal fun MediaPlaybackControlBar(
                 },
                 onClick = {
                     if (active) {
-                        if (!showPlay) controller.savePosition()
-                        onClick()
+                        if (!showPlay) {
+                            controller.savePosition()
+                            onClick()
+                        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            onClick()
+                        }
                     }
                 },
             )
@@ -403,6 +415,13 @@ internal fun VideoPlayBadge(
         )
     }
 }
+
+internal fun localVideoFrameRequest(context: Context, file: File): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(file)
+        // Staged attachments use extensionless UUID filenames; their kind is already known.
+        .decoderFactory { result, options, _ -> VideoFrameDecoder(result.source, options) }
+        .build()
 
 @OptIn(UnstableApi::class)
 private fun PlaybackException.isAuthHttpFailure(): Boolean {

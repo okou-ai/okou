@@ -11,6 +11,8 @@ import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
+import ai.okou.android.state.rememberArtifactMediaOpened
+import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.app.Activity
@@ -475,6 +477,12 @@ internal fun ArtifactSelectionPreview(
             } else {
                 var expanded by rememberImageViewerExpanded()
                 val position = rememberScrollState()
+                val mediaOpened = rememberArtifactMediaOpened()
+                val mediaPosition = rememberArtifactMediaPosition()
+                val mediaState =
+                    remember(mediaOpened, mediaPosition) {
+                        ArtifactPreviewMediaState(mediaOpened, mediaPosition)
+                    }
                 ArtifactDocumentLayers(model, preview, wide, expanded, export.leavePreview) {
                     documentActions ->
                     ImageViewerSurface(
@@ -515,6 +523,7 @@ internal fun ArtifactSelectionPreview(
                             modifier = modifier,
                             documentActions = documentActions,
                             startupLoading = startupLoading,
+                            mediaState = mediaState,
                             onRenewMediaAccess = { model.renewMediaAccess(id) },
                         )
                     }

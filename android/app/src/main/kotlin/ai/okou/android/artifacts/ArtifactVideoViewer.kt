@@ -68,7 +68,6 @@ import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
-import coil3.request.ImageRequest
 import java.io.File
 import okhttp3.HttpUrl
 
@@ -133,6 +132,15 @@ internal fun ArtifactVideoViewer(
             active = true,
             paging = false,
             autoPlay = false,
+            preserveEntryFocus = { restoreSourceFocus || startupBackFocus?.isFocused == true },
+            onViewportFocusRestored =
+                onSourceFocusRestored.takeIf {
+                    restoreSourceFocus &&
+                        preview.hasReadResult &&
+                        onSave == null &&
+                        onSource == null &&
+                        links == null
+                },
             playerOpened = opened,
             playbackPosition = position,
             saveResult = saveResult,
@@ -202,7 +210,7 @@ internal fun VideoViewerPage(
 
     val localPosterPainter = readableLocal?.let { file ->
         val context = LocalContext.current
-        val request = remember(context, file) { ImageRequest.Builder(context).data(file).build() }
+        val request = remember(context, file) { localVideoFrameRequest(context, file) }
         val painter = rememberAsyncImagePainter(request, contentScale = ContentScale.Fit)
         val state by painter.state.collectAsStateWithLifecycle()
         if (state is AsyncImagePainter.State.Success) painter else null
@@ -261,13 +269,14 @@ internal fun VideoViewerPage(
         }
     val preparingSpinner = rememberPreparationSkeleton(controller.preparing)
 
+    val needsViewportFocus = focusForPaging || onViewportFocusRestored != null
     val pagingModifier =
-        if (focusForPaging) {
+        if (needsViewportFocus) {
             val focus = remember { FocusRequester() }
             val label = description ?: stringResource(R.string.artifact_video)
-            val focusOnEntry = remember { !preserveEntryFocus() }
+            val focusOnEntry = remember { focusForPaging && !preserveEntryFocus() }
             if (focusOnEntry || onViewportFocusRestored != null) {
-                LaunchedEffect(focus) {
+                LaunchedEffect(focus, onViewportFocusRestored != null) {
                     if ((focusOnEntry || onViewportFocusRestored != null) && focus.requestFocus()) {
                         onViewportFocusRestored?.invoke()
                     }
@@ -275,7 +284,7 @@ internal fun VideoViewerPage(
             }
             Modifier.focusRequester(focus).focusable().semantics {
                 contentDescription = label
-                customActions = pagingActions
+                if (pagingActions.isNotEmpty()) customActions = pagingActions
             }
         } else Modifier
 

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
 import android.content.ActivityNotFoundException
@@ -78,7 +79,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import coil3.video.VideoFrameDecoder
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -88,11 +88,7 @@ import kotlinx.coroutines.withContext
 class ChatAttachmentFileProvider : FileProvider()
 
 internal fun draftVideoFrameRequest(context: Context, file: File): ImageRequest =
-    ImageRequest.Builder(context)
-        .data(file)
-        // Staged attachments use extensionless UUID filenames; their kind is already known.
-        .decoderFactory { result, options, _ -> VideoFrameDecoder(result.source, options) }
-        .build()
+    localVideoFrameRequest(context, file)
 
 @Composable
 internal fun ChatDraftAttachments(

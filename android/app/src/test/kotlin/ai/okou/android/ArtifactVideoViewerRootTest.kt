@@ -524,6 +524,61 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         }
     }
 
+    @Test
+    fun staleRotatedUrlStillRenewsOnceAndCompletedPlaybackResetsSavedPosition() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
+        val server = app.fixture.server
+        val grant = AtomicInteger(0)
+        val fixture = installCatalogVideoReferenceFixture {
+            val n = grant.incrementAndGet()
+            server.url("/artifact-bytes/video?X-Amz-Signature=$n").toString()
+        }
+
+        openCatalogVideo(fixture)
+        compose.onNodeWithContentDescription("Play").performClick()
+        val player = checkNotNull(compose.runOnIdle { players.current })
+        compose.runOnIdle { player.seekTo(6_000L) }
+        assertEquals(1, grant.get())
+
+        // Foreground refresh rotates content.url to sig=2 while keeping the healthy player on
+        // sig=1.
+        resumeArtifactRoute()
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                artifactModel.state.value.preview?.access?.url?.queryParameter("X-Amz-Signature") ==
+                    "2"
+            }
+        }
+        assertEquals(2, grant.get())
+
+        // First 403 switches to sig=2; if sig=2 also expired, live renewal still fetches sig=3
+        // once.
+        val sig2 = server.url("/artifact-bytes/video?X-Amz-Signature=2").toString()
+        val sig3 = server.url("/artifact-bytes/video?X-Amz-Signature=3").toString()
+        compose.runOnIdle { player.emitHttpError(403) }
+        compose.waitUntil(10_000) { compose.runOnIdle { player.currentUriString == sig2 } }
+        compose.runOnIdle { player.emitHttpError(403) }
+        compose.waitUntil(10_000) { compose.runOnIdle { player.currentUriString == sig3 } }
+        compose.runOnIdle {
+            assertEquals(3, grant.get())
+            assertEquals(6_000L, player.currentPosition)
+            player.emitEnded()
+        }
+
+        // Swiping away after completion and returning starts back at 0ms rather than stuck at EOF.
+        val pager = compose.onNodeWithTag("image_viewer_pager")
+        pager.performTouchInput { swipeRight() }
+        compose.waitUntil(10_000) { compose.runOnIdle { player.released } }
+        pager.performTouchInput { swipeLeft() }
+        compose.waitUntil(10_000) { compose.runOnIdle { players.current != null } }
+        compose.runOnIdle {
+            val reopened = checkNotNull(players.current)
+            assertEquals(0L, reopened.currentPosition)
+            assertTrue(!reopened.isPlaying)
+        }
+    }
+
     private fun installChatReplyFixture(
         reply: String,
         extraHandler: (okhttp3.mockwebserver.RecordedRequest) -> MockResponse?,
@@ -609,6 +664,56 @@ internal class ArtifactVideoWidePaneRootTest : ArtifactCatalogRootTestFixture() 
         compose.waitUntilExactlyOneExists(hasContentDescription("Expand preview"), 10_000)
         compose.waitUntil(10_000) { compose.runOnIdle { players.current != null } }
         assertEquals(3_750L, compose.runOnIdle { players.current?.currentPosition })
+        assertEquals(1, players.maxActiveCount)
+    }
+
+    @Test
+    fun widePaneExpandAndCollapsePreservesStandaloneAudioPlaybackPosition() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
+        val api = app.fixture
+        val server = api.server
+        val fixture = ArtifactApiFixture(api, includeVideo = true).apply { install() }
+        val audioUrl = server.url("/artifact-bytes/standalone.mp3").toString()
+        val respond = api.commandResponse
+        api.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.video.id}") {
+                val response = respond(request)
+                val body = JSONObject(checkNotNull(response?.getBody()).readUtf8())
+                body
+                    .getJSONObject("file")
+                    .put("url", audioUrl)
+                    .put("filename", "walkthrough.mp3")
+                    .put("contentType", "audio/mpeg")
+                jsonResponse(body.toString())
+            } else respond(request)
+        }
+
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Files").performClick()
+        awaitText(fixture.video.title)
+        compose.onNodeWithText(fixture.video.title).performClick()
+        compose.runOnIdle { artifactModel.showArtifactVisit(null) }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_audio_player"), 10_000)
+        compose.onNodeWithContentDescription("Play").performClick()
+        val initial = checkNotNull(compose.runOnIdle { players.current })
+        compose.runOnIdle {
+            initial.pause()
+            initial.seekTo(4_500L)
+        }
+
+        compose.onNodeWithContentDescription("Expand preview").performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Collapse preview"), 10_000)
+        compose.waitUntil(10_000) { compose.runOnIdle { players.current != null } }
+        assertEquals(4_500L, compose.runOnIdle { players.current?.currentPosition })
+        assertEquals(1, players.maxActiveCount)
+
+        compose.onNodeWithContentDescription("Collapse preview").performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Expand preview"), 10_000)
+        compose.waitUntil(10_000) { compose.runOnIdle { players.current != null } }
+        assertEquals(4_500L, compose.runOnIdle { players.current?.currentPosition })
         assertEquals(1, players.maxActiveCount)
     }
 }
@@ -729,6 +834,7 @@ internal class ChatPendingMediaApplication : ChatListApplication() {
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h850dp",
     application = ChatPendingMediaApplication::class,
+    shadows = [DraftVideoMetadataRetriever::class],
 )
 internal class ChatPendingMediaPlaybackRootTest : ArtifactCatalogRootTestFixture() {
     @Test
@@ -754,6 +860,8 @@ internal class ChatPendingMediaPlaybackRootTest : ArtifactCatalogRootTestFixture
                 .onNodeWithTag("chat_attachment_video_play_badge", useUnmergedTree = true)
                 .assertIsDisplayed()
             compose.onNodeWithText("Voice memo.mp3").assertIsDisplayed()
+            compose.waitForIdle()
+            assertEquals(0, pendingApp.remoteMediaRequests.get())
 
             compose.onNode(videoTile).performClick()
             compose.waitUntil(10_000) { compose.runOnIdle { players.current?.isPlaying == true } }

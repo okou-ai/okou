@@ -70,10 +70,10 @@ internal enum class ArtifactPreviewEdge {
     Denied,
 }
 
-internal class ArtifactPreviewMediaState {
-    val opened: MutableState<Boolean> = mutableStateOf(false)
-    val position: MutableLongState = mutableLongStateOf(0L)
-}
+internal class ArtifactPreviewMediaState(
+    val opened: MutableState<Boolean> = mutableStateOf(false),
+    val position: MutableLongState = mutableLongStateOf(0L),
+)
 
 internal class ArtifactPreviewVisit(
     val threadId: String?,

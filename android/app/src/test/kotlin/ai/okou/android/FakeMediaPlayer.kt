@@ -167,6 +167,9 @@ internal class FakeMediaPlayer(
         seekCommand: Int,
     ): ListenableFuture<*> {
         this.positionMsValue = if (positionMs == C.TIME_UNSET) 0L else positionMs.coerceAtLeast(0L)
+        if (playbackStateValue == Player.STATE_ENDED) {
+            playbackStateValue = Player.STATE_READY
+        }
         return Futures.immediateVoidFuture()
     }
 
