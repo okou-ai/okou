@@ -22,20 +22,17 @@ fn noisy_pixels(width: u16, height: u16) -> Vec<u8> {
 }
 
 fn fill_noisy_pixels(pixels: &mut [[u8; 4]], start: usize, fourth_byte: u8) {
-    for (offset, pixel) in pixels.iter_mut().enumerate() {
-        let index = start + offset;
-        // Deterministic avalanche mixing supplies independent RGB bytes without
-        // random seeds. The caller supplies the wire padding or expected alpha.
-        let mut value = (index as u32).wrapping_add(0x9e37_79b9);
+    // Seed the same deterministic mix at the absolute pixel index. The caller
+    // supplies the fourth byte as wire padding or expected alpha.
+    let mut next = (start as u32).wrapping_add(0x9e37_79b9);
+    let fourth = u32::from(fourth_byte) << 24;
+    for pixel in pixels {
+        let mut value = next;
+        next = next.wrapping_add(1);
         value = (value ^ (value >> 16)).wrapping_mul(0x85eb_ca6b);
         value = (value ^ (value >> 13)).wrapping_mul(0xc2b2_ae35);
         value ^= value >> 16;
-        *pixel = [
-            value as u8,
-            (value >> 8) as u8,
-            (value >> 16) as u8,
-            fourth_byte,
-        ];
+        *pixel = ((value & 0x00ff_ffff) | fourth).to_le_bytes();
     }
 }
 
