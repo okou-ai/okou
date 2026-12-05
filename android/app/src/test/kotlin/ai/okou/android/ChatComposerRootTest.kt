@@ -377,17 +377,33 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             "codexServiceTier" !in writes.first(),
         )
 
-        compose.runOnIdle {
-            ready.settings.defaultModel.foreground(false)
-            app.modelFixture.gptUltrafastAvailable = false
-            app.modelFixture.gptFastAvailable = true
-            ready.settings.defaultModel.foreground(true)
+        fun offerOnly(tier: ChatArchiveChatThreadsItemServiceTier) {
+            val ultrafast = tier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
+            compose.runOnIdle {
+                ready.settings.defaultModel.foreground(false)
+                app.modelFixture.gptUltrafastAvailable = ultrafast
+                app.modelFixture.gptFastAvailable = !ultrafast
+                ready.settings.defaultModel.foreground(true)
+            }
+            val fast = hasText("Fast mode")
+            if (ultrafast) compose.waitUntilDoesNotExist(fast, 8_000)
+            else compose.waitUntilExactlyOneExists(fast, 8_000)
         }
-        compose.waitUntilExactlyOneExists(hasText("Fast mode"), 8_000)
+        offerOnly(ChatArchiveChatThreadsItemServiceTier.PRIORITY)
         setReasoningEffort(0.95f)
         awaitConversation { writes.size == 2 }
         assertEquals("medium", writes.last().getValue("reasoningEffort").jsonPrimitive.content)
         assertEquals(JsonNull, writes.last().getValue("codexServiceTier"))
+
+        // The server can have a newer speed while Android still shows Standard.
+        offerOnly(ChatArchiveChatThreadsItemServiceTier.ULTRAFAST)
+        setReasoningEffort(0.05f)
+        awaitConversation { writes.size == 3 }
+        assertEquals("high", writes.last().getValue("reasoningEffort").jsonPrimitive.content)
+        assertTrue(
+            "An effort edit from Standard sent a speed: ${writes.last()}",
+            "codexServiceTier" !in writes.last(),
+        )
     }
 
     @Test

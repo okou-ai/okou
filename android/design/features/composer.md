@@ -194,8 +194,10 @@ The [transcript model notices](conversation.md#model-changes) distinguish the
 current task's captured model from the optimistic choice for its next Run.
 Changing reasoning effort preserves the chat's current speed while the model
 offers it, including Ultrafast selected on another client. If that speed is
-no longer available, save the effort with Standard speed. Reasoning effort
-alone does not add a transcript notice.
+no longer available, save the effort with Standard speed. When Android shows
+Standard and the model offers Fast or Ultrafast, send only the effort so a
+newer speed selection from another client survives. Reasoning effort alone
+does not add a transcript notice.
 
 Send stays available while a workspace member connector policy is saving.
 Execution uses confirmed access and current authorization. If a model

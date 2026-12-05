@@ -361,18 +361,20 @@ internal fun ChatConnectorOptionsButton(
                             selection.withModel(choice, selection.fast, effort),
                         )
                     else if (effort != selection.effortFor(choice)) {
-                        val supportsCurrentTier =
+                        val preserveServerTier =
                             when (shown?.serviceTier) {
                                 ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->
                                     choice.supportsUltrafast
-                                ChatArchiveChatThreadsItemServiceTier.PRIORITY,
-                                null -> choice.fastMultiplier != null
+                                ChatArchiveChatThreadsItemServiceTier.PRIORITY ->
+                                    choice.fastMultiplier != null
+                                // Another client may have selected a speed since we saw Standard.
+                                null -> choice.fastMultiplier != null || choice.supportsUltrafast
                             }
                         conversationModel.chats.saveConversationModel(
                             conversationModel.confirmed.id,
                             choice.id,
                             effort,
-                            fast = if (supportsCurrentTier) null else false,
+                            fast = if (preserveServerTier) null else false,
                         )
                     }
                 }
