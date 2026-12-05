@@ -196,17 +196,62 @@ async fn run_in_sandbox_inlines_warm_archives_with_artifact_for_fresh_home() {
 }
 
 #[tokio::test]
-async fn reused_home_inlines_only_an_isolated_cached_artifact_replacement() {
+async fn reused_home_and_sandbox_inline_isolated_warm_archives_including_sub_mib() {
     let dir = tempfile::tempdir().unwrap();
     let config = test_executor_config(dir.path()).await;
     let version = "next";
     let url = "https://r2.example/archive";
     let cases = [
-        ("isolated", "/home/user/artifact", 1024 * 1024, true),
-        ("custom", "/mnt/custom", 1024 * 1024, false),
-        ("small", "/home/user/artifact", 1024 * 1024 - 1, false),
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            "isolated-home",
+            "/home/user/artifact",
+            1024 * 1024,
+            true,
+        ),
+        (
+            SandboxStartupPath::Sandbox,
+            HomeReuseResult::SandboxReused,
+            "isolated-sandbox",
+            "/home/user/artifact",
+            1024 * 1024,
+            true,
+        ),
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            "small-home",
+            "/home/user/artifact",
+            4096,
+            true,
+        ),
+        (
+            SandboxStartupPath::Sandbox,
+            HomeReuseResult::SandboxReused,
+            "small-sandbox",
+            "/home/user/artifact",
+            1024 * 1024 - 1,
+            true,
+        ),
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            "custom-home",
+            "/mnt/custom",
+            1024 * 1024,
+            false,
+        ),
+        (
+            SandboxStartupPath::Sandbox,
+            HomeReuseResult::SandboxReused,
+            "custom-sandbox",
+            "/mnt/custom",
+            1024 * 1024,
+            false,
+        ),
     ];
-    for (name, mount, size, inline) in cases {
+    for (startup_path, home_reuse_result, name, mount, size, inline) in cases {
         let mut archive = extracted_archive();
         archive.resize(size, 0);
         let cache = config.home.storage_cache_dir(name, version);
@@ -214,15 +259,30 @@ async fn reused_home_inlines_only_an_isolated_cached_artifact_replacement() {
         std::fs::write(cache.join("archive.tar.gz"), &archive).unwrap();
         drop(runner_host::lock::open_lock_file(&config.home.storage_lock(name, version)).unwrap());
 
+        let unchanged_artifacts = (0..12)
+            .map(|i| {
+                api_artifact(
+                    &format!("kept-skill-{i}"),
+                    &format!("/home/user/skills/kept-{i}"),
+                    &format!("kept-id-{i}"),
+                    "v1",
+                    url,
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut old_artifacts = unchanged_artifacts.clone();
+        old_artifacts.push(api_artifact(name, mount, "artifact-id", "old", url));
         let old = StorageManifest {
             storages: vec![],
-            artifacts: vec![api_artifact(name, mount, "artifact-id", "old", url)],
+            artifacts: old_artifacts,
         };
         let previous = StorageFingerprints::from_manifest(&old);
+        let mut next_artifacts = unchanged_artifacts;
+        next_artifacts.push(api_artifact(name, mount, "artifact-id", version, url));
         let mut ctx = minimal_context();
         ctx.storage_manifest = Some(StorageManifest {
             storages: vec![],
-            artifacts: vec![api_artifact(name, mount, "artifact-id", version, url)],
+            artifacts: next_artifacts,
         });
         let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
         let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
@@ -243,10 +303,10 @@ async fn reused_home_inlines_only_an_isolated_cached_artifact_replacement() {
             &ctx,
             &config,
             RunStart {
-                sandbox_startup_path: SandboxStartupPath::Home,
+                sandbox_startup_path: startup_path,
                 restore_guest_state: false,
                 reuse_result: SandboxReuseResult::PoolMiss,
-                home_reuse_result: HomeReuseResult::Reused,
+                home_reuse_result,
                 prev_storage: Some(&previous),
             },
             &mut telemetry,
@@ -270,9 +330,12 @@ async fn reused_home_inlines_only_an_isolated_cached_artifact_replacement() {
         };
         let manifest: Manifest = serde_json::from_slice(json).unwrap();
         assert_eq!(manifest.cleanup_paths, [mount]);
-        let [artifact] = manifest.artifacts.as_slice() else {
-            panic!("expected one replacement Artifact");
-        };
+        assert_eq!(manifest.artifacts.len(), 13);
+        let artifact = manifest
+            .artifacts
+            .iter()
+            .find(|entry| entry.mount_path == mount)
+            .expect("replacement artifact present");
         assert_eq!(artifact.vas_version_id.as_deref(), Some(version));
         let source = artifact
             .archive_url

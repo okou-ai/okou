@@ -145,6 +145,12 @@ const GUEST_STAGE_BATCH_MAX_FILES: usize = guest_contracts::storage_files::MAX_S
 /// Maximum total archive bytes staged in one guest batch write.
 const GUEST_STAGE_BATCH_MAX_BYTES: usize = 15 * 1024 * 1024;
 
+/// Maximum number of warm archives retained across multi-batch inline requests.
+const MAX_PENDING_INLINE_ARCHIVE_FILES: usize = 2 * GUEST_STAGE_BATCH_MAX_FILES;
+
+/// Maximum compressed warm archive bytes retained across multi-batch inline requests.
+const MAX_PENDING_INLINE_ARCHIVE_BYTES: usize = 2 * GUEST_STAGE_BATCH_MAX_BYTES;
+
 /// Guest stage directory for `file://` archives.
 const GUEST_STAGE_DIR: &str = guest_contracts::storage_files::STAGED_ARCHIVE_DIR;
 
@@ -1067,20 +1073,23 @@ impl PendingGuestArchives {
         use std::path::Component;
 
         if !manifest.cleanup_paths.is_empty() {
-            let [artifact] = manifest.artifacts.as_slice() else {
-                return false;
-            };
-            return !artifact.cached
-                && !artifact.empty
-                && manifest.archive_readiness.is_none()
-                && manifest.storages.iter().all(|entry| entry.cached)
-                && crate::storage_plan::is_isolated_home_artifact_cleanup(
-                    &artifact.mount_path,
-                    &manifest.cleanup_paths,
+            let has_archive_download = manifest.storages.iter().any(|entry| !entry.cached)
+                || manifest
+                    .artifacts
+                    .iter()
+                    .any(|entry| !entry.cached && !entry.empty);
+            return manifest.archive_readiness.is_none()
+                && crate::storage_plan::is_isolated_reused_home_layout(
                     manifest
                         .storages
                         .iter()
-                        .map(|entry| entry.mount_path.as_str()),
+                        .map(|entry| (entry.mount_path.as_str(), entry.cached)),
+                    manifest
+                        .artifacts
+                        .iter()
+                        .map(|entry| (entry.mount_path.as_str(), entry.cached)),
+                    &manifest.cleanup_paths,
+                    has_archive_download,
                 );
         }
         manifest
@@ -1091,58 +1100,29 @@ impl PendingGuestArchives {
             .all(|mount| {
                 let path = Path::new(mount);
                 path.starts_with("/home/user")
+                    && !mount.as_bytes().contains(&0)
                     && !path
                         .components()
                         .any(|component| component == Component::ParentDir)
             })
     }
 
-    /// Check layout and source ownership for inlining into a single mixed batch.
-    pub fn mounts_allow_mixed_inline<'a>(
-        &self,
-        manifest: &guest_contracts::storage_manifest::Manifest,
-        mut decoded_mounts: impl ExactSizeIterator<Item = &'a str>,
-    ) -> bool {
-        if manifest.archive_readiness.is_some() || decoded_mounts.len() == 0 {
-            return false;
-        }
-        if manifest.cleanup_paths.is_empty() {
-            return Self::mounts_allow_inline(manifest);
-        }
-        let [artifact] = manifest.artifacts.as_slice() else {
-            return false;
-        };
-        let mut sources = self.inline_sources();
-        !artifact.cached
-            && !artifact.empty
-            && sources.len() == 1
-            && sources.next().is_some_and(|(path, _)| {
-                artifact
-                    .archive_url
-                    .as_deref()
-                    .and_then(|url| url.strip_prefix("file://"))
-                    == Some(path)
-            })
-            && manifest
-                .storages
-                .iter()
-                .filter(|entry| !entry.cached)
-                .count()
-                == decoded_mounts.len()
-            && decoded_mounts.all(|mount| mount != artifact.mount_path)
-            && crate::storage_plan::is_isolated_mixed_home_cleanup(
-                &artifact.mount_path,
-                &manifest.cleanup_paths,
-                manifest
-                    .storages
-                    .iter()
-                    .map(|entry| (entry.mount_path.as_str(), entry.cached)),
-            )
-    }
-
     /// Whether the caller has any archive delivery work to settle.
     pub fn is_empty(&self) -> bool {
         self.batch.is_empty()
+    }
+
+    /// Number of retained warm archive sources.
+    pub fn source_count(&self) -> usize {
+        self.batch.writes().len()
+    }
+
+    /// Look up retained compressed archive bytes by guest source path.
+    pub fn inline_source_bytes(&self, guest_path: &str) -> Option<&[u8]> {
+        self.batch
+            .writes()
+            .find(|write| write.guest_path == guest_path)
+            .map(|write| write.bytes.as_ref())
     }
 
     /// Whether this batch owns admission for a published fresh body.
@@ -1156,6 +1136,12 @@ impl PendingGuestArchives {
         guest_contracts::storage_files::inline_archives::encode_input(manifest, &sources)
     }
 
+    /// Try attaching a selected subset of held sources within the existing binary input limit.
+    pub fn inline_input_for_sources(&self, manifest: &[u8], paths: &[&str]) -> Option<Vec<u8>> {
+        let sources = self.select_inline_sources(paths)?;
+        guest_contracts::storage_files::inline_archives::encode_input(manifest, &sources)
+    }
+
     /// Attach ready archives and a prepared decoded batch within one request.
     pub fn inline_ordered_input(
         &self,
@@ -1166,6 +1152,49 @@ impl PendingGuestArchives {
         guest_contracts::storage_files::inline_archives::encode_ordered_input(
             manifest, &sources, files,
         )
+    }
+
+    /// Whether a selected subset of ready archives and a prepared decoded batch fit one ordered request.
+    pub fn fits_ordered_input_for_sources(
+        &self,
+        manifest_len: usize,
+        paths: &[&str],
+        files: &guest_contracts::storage_files::PreparedInput<'_>,
+    ) -> bool {
+        let Some(sources) = self.select_inline_sources(paths) else {
+            return false;
+        };
+        guest_contracts::storage_files::inline_archives::encoded_ordered_payload_len(
+            manifest_len,
+            sources.into_iter(),
+            files,
+        )
+        .is_some()
+    }
+
+    /// Attach a selected subset of ready archives and a prepared decoded batch within one request.
+    pub fn inline_ordered_input_for_sources(
+        &self,
+        manifest: &[u8],
+        paths: &[&str],
+        files: &guest_contracts::storage_files::PreparedInput<'_>,
+    ) -> Option<Vec<u8>> {
+        let sources = self.select_inline_sources(paths)?;
+        guest_contracts::storage_files::inline_archives::encode_ordered_input(
+            manifest, &sources, files,
+        )
+    }
+
+    fn select_inline_sources(&self, paths: &[&str]) -> Option<Vec<(&str, &[u8])>> {
+        let by_path: HashMap<&str, &[u8]> = self.inline_sources().collect();
+        paths
+            .iter()
+            .map(|&path| {
+                by_path
+                    .get_key_value(path)
+                    .map(|(&key, &bytes)| (key, bytes))
+            })
+            .collect()
     }
 
     /// Include the held archive table and decoded files within one manifest's byte budget.
@@ -1204,7 +1233,7 @@ impl PendingGuestArchives {
         sandbox: &dyn Sandbox,
         telemetry: &mut JobTelemetry,
     ) -> RunnerResult<()> {
-        let result = flush_guest_stage_batch(
+        let result = flush_guest_stage_batch_chunked(
             &mut self.batch,
             &mut GuestStageRecorder {
                 sandbox,
@@ -1589,12 +1618,55 @@ impl StorageCacheStageMetrics {
     }
 }
 
+#[derive(Clone, Copy)]
+enum PendingRetentionLimit {
+    SingleBatch,
+    MultiBatch,
+}
+
+impl PendingRetentionLimit {
+    const fn max_files(self) -> usize {
+        match self {
+            Self::SingleBatch => GUEST_STAGE_BATCH_MAX_FILES,
+            Self::MultiBatch => MAX_PENDING_INLINE_ARCHIVE_FILES,
+        }
+    }
+
+    const fn max_bytes(self) -> usize {
+        match self {
+            Self::SingleBatch => GUEST_STAGE_BATCH_MAX_BYTES,
+            Self::MultiBatch => MAX_PENDING_INLINE_ARCHIVE_BYTES,
+        }
+    }
+}
+
 async fn flush_guest_stage_batch(
     batch: &mut GuestStageBatch,
     stage: &mut GuestStageRecorder<'_>,
 ) -> RunnerResult<()> {
     drop(batch.flush(stage).await?);
     Ok(())
+}
+
+async fn flush_guest_stage_batch_chunked(
+    batch: &mut GuestStageBatch,
+    stage: &mut GuestStageRecorder<'_>,
+) -> RunnerResult<()> {
+    if batch.is_empty() {
+        return Ok(());
+    }
+    if batch.entries.len() <= GUEST_STAGE_BATCH_MAX_FILES
+        && batch.content_bytes <= GUEST_STAGE_BATCH_MAX_BYTES
+    {
+        return flush_guest_stage_batch(batch, stage).await;
+    }
+    let entries = std::mem::take(&mut batch.entries);
+    batch.content_bytes = 0;
+    let mut chunk = GuestStageBatch::default();
+    for (write, ()) in entries {
+        push_guest_stage_write(&mut chunk, write, stage).await?;
+    }
+    flush_guest_stage_batch(&mut chunk, stage).await
 }
 
 async fn push_guest_stage_write(
@@ -1610,6 +1682,31 @@ async fn push_guest_stage_write(
         flush_guest_stage_batch(batch, stage).await?;
     }
     Ok(())
+}
+
+async fn retain_or_push_guest_stage_write(
+    batch: &mut GuestStageBatch,
+    write: GuestStageWrite,
+    stage: &mut GuestStageRecorder<'_>,
+    retention: &mut Option<PendingRetentionLimit>,
+) -> RunnerResult<()> {
+    if let Some(limit) = *retention
+        && !stage.metrics.attempted
+    {
+        let fits_limit = batch.entries.len() < limit.max_files()
+            && batch.content_bytes.saturating_add(write.bytes.len()) <= limit.max_bytes()
+            && guest_contracts::storage_files::inline_archives::encoded_payload_len(
+                [(write.guest_path.as_str(), write.bytes.as_ref())].into_iter(),
+            )
+            .is_some();
+        if fits_limit {
+            batch.push(write, ());
+            return Ok(());
+        }
+        *retention = None;
+        flush_guest_stage_batch_chunked(batch, stage).await?;
+    }
+    push_guest_stage_write(batch, write, stage).await
 }
 
 async fn flush_fresh_guest_stage_batch(
@@ -1687,13 +1784,14 @@ async fn stage_processed_group(
     outcomes: &mut Vec<(CacheTargetGroup, TargetOutcome)>,
     stage_batch: &mut GuestStageBatch,
     stage: &mut GuestStageRecorder<'_>,
+    retention: &mut Option<PendingRetentionLimit>,
 ) -> RunnerResult<()> {
     let ProcessedGroup {
         outcome,
         stage_write,
     } = processed;
     if let Some(stage_write) = stage_write {
-        push_guest_stage_write(stage_batch, stage_write, stage).await?;
+        retain_or_push_guest_stage_write(stage_batch, stage_write, stage, retention).await?;
     }
     outcomes.push((group, outcome));
     Ok(())
@@ -1705,6 +1803,7 @@ async fn stage_joined_processed_group(
     outcomes: &mut Vec<(CacheTargetGroup, TargetOutcome)>,
     stage_batch: &mut GuestStageBatch,
     stage: &mut GuestStageRecorder<'_>,
+    retention: &mut Option<PendingRetentionLimit>,
 ) -> RunnerResult<()> {
     let ProcessedGroupTask {
         group,
@@ -1714,7 +1813,7 @@ async fn stage_joined_processed_group(
     metrics.record_to(stage.telemetry);
     let result = match processed {
         Ok(processed) => {
-            stage_processed_group(group, processed, outcomes, stage_batch, stage).await
+            stage_processed_group(group, processed, outcomes, stage_batch, stage, retention).await
         }
         Err(error) => Err(error),
     };
@@ -1914,7 +2013,9 @@ async fn populate_cache_inner(
             Vec::new()
         };
         outcomes.extend(decoded_outcomes);
-        let pending_archives = pending_archives.filter(|_| owned_keys.is_empty());
+        let pending_archives = pending_archives
+            .filter(|_| owned_keys.is_empty())
+            .map(|pending| (pending, PendingRetentionLimit::MultiBatch));
         outcomes.extend(
             population::prepare_ordinary(
                 target_groups,
