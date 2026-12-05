@@ -2,7 +2,7 @@ import { projects$ } from "../projects/projects.ts";
 import { computed, type Computed } from "ccstate";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
-  MENTION_SUGGESTIONS_PER_SOURCE,
+  SUGGESTIONS_PER_SOURCE,
   rankMentionMatches,
   type ChatThreadSuggestionRange,
   type ComposerChatThreadSuggestion,
@@ -38,15 +38,11 @@ export function createComposerChatThreadSuggestions(
       return { id: p.id, title: p.name, project: true };
     });
     const chatThreads = [
-      ...rankMentionMatches(
-        projects,
-        range.query,
-        MENTION_SUGGESTIONS_PER_SOURCE,
-      ),
+      ...rankMentionMatches(projects, range.query, SUGGESTIONS_PER_SOURCE),
       ...rankMentionMatches(
         titledChatThreads(get(eventDrivenChatThreads$)),
         range.query,
-        MENTION_SUGGESTIONS_PER_SOURCE,
+        SUGGESTIONS_PER_SOURCE,
       ),
     ];
 

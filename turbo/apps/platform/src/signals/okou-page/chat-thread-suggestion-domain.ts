@@ -22,8 +22,11 @@ export type ComposerChatThreadSuggestion =
       };
     };
 
-/** Matches kept from each mention source: projects, chats and artifacts. */
-export const MENTION_SUGGESTIONS_PER_SOURCE = 3;
+/**
+ * Matches kept from each suggestion source: @ mention projects, chats and
+ * artifacts, and slash search workflows.
+ */
+export const SUGGESTIONS_PER_SOURCE = 3;
 
 /** Rows shown after the per-source matches are merged. */
 export const MAX_MENTION_SUGGESTIONS = 9;

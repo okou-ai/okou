@@ -15,7 +15,7 @@ import {
 import { rootSignal$ } from "../root-signal.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
 import {
-  MENTION_SUGGESTIONS_PER_SOURCE,
+  SUGGESTIONS_PER_SOURCE,
   rankMentionMatches,
   type ChatThreadSuggestionRange,
   type ComposerChatThreadSuggestion,
@@ -174,7 +174,7 @@ function createArtifactSuggestionRows(
       return rankMentionMatches(
         data.artifacts,
         selection.keyword,
-        MENTION_SUGGESTIONS_PER_SOURCE,
+        SUGGESTIONS_PER_SOURCE,
       ).map((artifact) => {
         return {
           kind: "artifact" as const,
