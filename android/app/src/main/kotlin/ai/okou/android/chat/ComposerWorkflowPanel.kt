@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.currentSettingsSheetBodyHeight
@@ -157,9 +156,8 @@ internal fun ComposerWorkflowPopup(
 }
 
 @Composable
-internal fun ComposerWorkflowPicker(
+internal fun ComposerWorkflowPickerContent(
     catalog: ComposerWorkflowCatalog,
-    dismiss: () -> Unit,
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
     val input = remember { TextFieldState() }
@@ -173,50 +171,42 @@ internal fun ComposerWorkflowPicker(
     val position = rememberLazyListState()
     LaunchedEffect(catalog) { catalog.refresh() }
     LaunchedEffect(query) { position.requestScrollToItem(0) }
-    SettingsSheet(
-        title = stringResource(R.string.composer_workflow_title),
-        onDismiss = dismiss,
-        animateSize = true,
-        fullScreenInShortWindow = true,
-        onBack = dismiss,
-    ) {
-        val bodyHeight = currentSettingsSheetBodyHeight()
-        val grouped = candidates.recent.isNotEmpty()
-        Layout(
-            content = {
-                WorkspaceSearchInput(
-                    state = input,
-                    label = stringResource(R.string.composer_workflow_search),
-                    onClear = searchClearAction(searchFocus) { input.clearText() },
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .focusRequester(searchFocus)
-                            .testTag("composer-workflow-search"),
-                )
-                ComposerWorkflowRows(
-                    state,
-                    candidates,
-                    position,
-                    null,
-                    focusableRows = true,
-                    select,
-                )
-            },
-        ) { (field, results), constraints ->
-            val loose = constraints.copy(minHeight = 0)
-            val search = field.measure(loose)
-            val resultsTop = search.height + 8.dp.roundToPx()
-            val minimumResultsHeight = workflowMinimumHeight(grouped)
-            // Keep search fixed while a row fits. Below that, let the body scroll it out of view.
-            val resultsHeight =
-                (bodyHeight.roundToPx() - resultsTop)
-                    .coerceAtLeast(minimumResultsHeight)
-                    .coerceAtMost(maxOf(320.dp.roundToPx(), minimumResultsHeight))
-            val list = results.measure(loose.copy(maxHeight = resultsHeight))
-            layout(constraints.maxWidth, constraints.constrainHeight(resultsTop + list.height)) {
-                search.placeRelative(0, 0)
-                list.placeRelative(0, resultsTop)
-            }
+    val bodyHeight = currentSettingsSheetBodyHeight()
+    val grouped = candidates.recent.isNotEmpty()
+    Layout(
+        content = {
+            WorkspaceSearchInput(
+                state = input,
+                label = stringResource(R.string.composer_workflow_search),
+                onClear = searchClearAction(searchFocus) { input.clearText() },
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .focusRequester(searchFocus)
+                        .testTag("composer-workflow-search"),
+            )
+            ComposerWorkflowRows(
+                state,
+                candidates,
+                position,
+                null,
+                focusableRows = true,
+                select,
+            )
+        },
+    ) { (field, results), constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val search = field.measure(loose)
+        val resultsTop = search.height + 8.dp.roundToPx()
+        val minimumResultsHeight = workflowMinimumHeight(grouped)
+        // Keep search fixed while a row fits. Below that, let the body scroll it out of view.
+        val resultsHeight =
+            (bodyHeight.roundToPx() - resultsTop)
+                .coerceAtLeast(minimumResultsHeight)
+                .coerceAtMost(maxOf(320.dp.roundToPx(), minimumResultsHeight))
+        val list = results.measure(loose.copy(maxHeight = resultsHeight))
+        layout(constraints.maxWidth, constraints.constrainHeight(resultsTop + list.height)) {
+            search.placeRelative(0, 0)
+            list.placeRelative(0, resultsTop)
         }
     }
 }

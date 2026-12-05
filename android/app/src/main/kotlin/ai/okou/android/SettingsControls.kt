@@ -436,7 +436,7 @@ internal fun SettingsModal(
     val window = currentWindowSizeDp()
     if (fullScreen || isWidePanelWindow(window.width)) {
         Dialog(
-            onDismissRequest = { if (confirmDismiss?.invoke() != false) (onBack ?: onDismiss)() },
+            onDismissRequest = { if (confirmDismiss?.invoke() != false) onDismiss() },
             properties =
                 DialogProperties(
                     dismissOnBackPress = dismissible,
@@ -445,6 +445,14 @@ internal fun SettingsModal(
                     decorFitsSystemWindows = !fullScreen,
                 ),
         ) {
+            if (onBack != null) {
+                val imeVisible = WindowInsets.isImeVisible
+                val keyboard = LocalSoftwareKeyboardController.current
+                SettingsDialogBackHandler {
+                    if (imeVisible) keyboard?.hide()
+                    else if (dismissible && confirmDismiss?.invoke() != false) onBack()
+                }
+            }
             if (!fullScreen) {
                 val window = (LocalView.current.parent as DialogWindowProvider).window
                 SideEffect {
@@ -543,13 +551,18 @@ private fun SettingsSheetBackHandler(onBack: () -> Unit) {
             onDispose { dispatcher.unregisterOnBackInvokedCallback(callback) }
         }
     } else {
-        val owner = view.findViewTreeOnBackPressedDispatcherOwner()
-        if (owner == null) BackHandler(onBack = onBack)
-        else
-            CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides owner) {
-                BackHandler(onBack = onBack)
-            }
+        SettingsDialogBackHandler(onBack)
     }
+}
+
+@Composable
+private fun SettingsDialogBackHandler(onBack: () -> Unit) {
+    val owner = LocalView.current.findViewTreeOnBackPressedDispatcherOwner()
+    if (owner == null) BackHandler(onBack = onBack)
+    else
+        CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides owner) {
+            BackHandler(onBack = onBack)
+        }
 }
 
 @Composable
@@ -667,6 +680,7 @@ internal fun SettingsSheet(
     actionSpacing: Dp = 8.dp,
     scroll: SettingsSheetScroll = SettingsSheetScroll.Body,
     retainedScroll: ScrollState? = null,
+    contentKey: Any = title,
     animateSize: Boolean = false,
     centerCompactContent: Boolean = false,
     dismissible: Boolean = true,
@@ -692,7 +706,7 @@ internal fun SettingsSheet(
     val scrollWholePanel = scroll == SettingsSheetScroll.Panel && !fullScreen && !useFeedbackBody
     val scrollModifier =
         if (scroll == SettingsSheetScroll.None) Modifier
-        else Modifier.verticalScroll(retainedScroll ?: key(title) { rememberScrollState() })
+        else Modifier.verticalScroll(retainedScroll ?: key(contentKey) { rememberScrollState() })
     val modalSnackbar = outsideSnackbar.takeIf { !fullScreen && snackbar == null }
     val snackbarBodyBottom =
         if (modalSnackbar != null) remember { mutableStateOf<Int?>(null) } else null
@@ -837,7 +851,7 @@ internal fun SettingsSheet(
                             val bodyHeight = if (scrollActions) 0.dp else maxHeight
                             val bodyScroll = if (scrollActions) Modifier else scrollModifier
                             SettingsSheetFeedbackBody(
-                                contentKey = title,
+                                contentKey = contentKey,
                                 snackbar = panelSnackbar,
                                 popupSnackbar = popupSnackbarInBody,
                                 modifier = bodyScroll,

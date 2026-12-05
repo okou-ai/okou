@@ -190,6 +190,46 @@ internal fun ModelPickerSheet(
     catalogReadStartedAt: TimeMark? = null,
     snackbar: SnackbarHostState? = null,
 ) {
+    val backFocus = remember { FocusRequester() }
+    SettingsSheet(
+        title = title,
+        onDismiss = dismiss,
+        modifier = Modifier.testTag("model-picker"),
+        animateSize = true,
+        fullScreenInShortWindow = true,
+        showBack = true,
+        backFocus = backFocus,
+        snackbar = snackbar,
+        manageSnackbarTimeout = false,
+    ) {
+        ModelPickerContent(
+            choices = choices,
+            selectedId = selectedId,
+            effort = effort,
+            fast = fast,
+            select = select,
+            selectEffort = selectEffort,
+            selectFast = selectFast,
+            backFocus = backFocus,
+            catalogUnavailable = catalogUnavailable,
+            catalogReadStartedAt = catalogReadStartedAt,
+        )
+    }
+}
+
+@Composable
+internal fun ModelPickerContent(
+    choices: List<DefaultModelChoice>?,
+    selectedId: String?,
+    effort: ModelEffort?,
+    fast: Boolean,
+    select: (String?) -> Unit,
+    selectEffort: (ModelEffort) -> Unit,
+    selectFast: (Boolean) -> Unit,
+    backFocus: FocusRequester,
+    catalogUnavailable: Boolean = false,
+    catalogReadStartedAt: TimeMark? = null,
+) {
     val focusedModel = rememberSettingsChoiceFocus()
     val selected = choices?.firstOrNull { it.id == selectedId }
     val advancedModel = selected?.takeIf { it.canSelect }
@@ -197,7 +237,6 @@ internal fun ModelPickerSheet(
     val showEffortSlider = advancedModel != null && advancedModel.efforts.size > 1
     val fastMultiplier = advancedModel?.fastMultiplier
     val selectedFocus = remember { FocusRequester() }
-    val backFocus = remember { FocusRequester() }
     var effortFocused by remember { mutableStateOf(false) }
     var fastFocused by remember { mutableStateOf(false) }
     // Capture focus before Compose detaches a hidden control.
@@ -217,103 +256,91 @@ internal fun ModelPickerSheet(
         focusedModel.value = id.orEmpty()
         select(id)
     }
-    SettingsSheet(
-        title = title,
-        onDismiss = dismiss,
-        modifier = Modifier.testTag("model-picker"),
-        animateSize = true,
-        fullScreenInShortWindow = true,
-        showBack = true,
-        backFocus = backFocus,
-        snackbar = snackbar,
-        manageSnackbarTimeout = false,
-    ) {
-        if (catalogUnavailable)
-            Text(
-                stringResource(R.string.chat_list_first_load_failed),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    if (catalogUnavailable)
+        Text(
+            stringResource(R.string.chat_list_first_load_failed),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    if (choices == null) {
+        if (!catalogUnavailable)
+            SettingsPlaceholder(
+                visible = rememberContentReadSkeleton(catalogReadStartedAt),
             )
-        if (choices == null) {
-            if (!catalogUnavailable)
-                SettingsPlaceholder(
-                    visible = rememberContentReadSkeleton(catalogReadStartedAt),
-                )
-            return@SettingsSheet
+        return
+    }
+    SettingsChoiceFocus(
+        focusedModel,
+        initialKey = advancedModel?.id.orEmpty(),
+        isAvailable = { id ->
+            id.isEmpty() || choices.any { it.id == id && it.canSelect }
+        },
+        revealOnOpen = true,
+    ) { optionFocus ->
+        fun rowFocus(id: String?, enabled: Boolean = true): Modifier {
+            val position = optionFocus(id.orEmpty())
+            return if (id == selectedId && enabled) position.focusRequester(selectedFocus)
+            else position
         }
-        SettingsChoiceFocus(
-            focusedModel,
-            initialKey = advancedModel?.id.orEmpty(),
-            isAvailable = { id ->
-                id.isEmpty() || choices.any { it.id == id && it.canSelect }
-            },
-            revealOnOpen = true,
-        ) { optionFocus ->
-            fun rowFocus(id: String?, enabled: Boolean = true): Modifier {
-                val position = optionFocus(id.orEmpty())
-                return if (id == selectedId && enabled) position.focusRequester(selectedFocus)
-                else position
-            }
-            Column(Modifier.fillMaxWidth().selectableGroup()) {
-                SettingsRadioRow(
-                    stringResource(R.string.settings_auto_model),
-                    selected = selectedId == null,
-                    enabled = true,
-                    supportingText = stringResource(R.string.settings_auto_model_detail),
-                    modifier = rowFocus(null),
-                    onClick = { activateModel(null) },
-                )
-                for (choice in choices) {
-                    key(choice.id) {
-                        SettingsRadioRow(
-                            choice.label,
-                            selected = choice.id == selected?.id,
-                            enabled = choice.canSelect,
-                            supportingText =
-                                if (choice.canSelect) null
-                                else stringResource(R.string.settings_model_plan_restricted),
-                            modifier = rowFocus(choice.id, choice.canSelect),
-                            onClick = { activateModel(choice.id) },
-                        )
-                    }
-                }
-            }
-        }
-        if (advancedModel != null && (showEffort || fastMultiplier != null)) {
-            HorizontalDivider()
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (showEffort) {
-                    EffortControl(
-                        advancedModel,
-                        effort,
-                        selectEffort,
-                        Modifier.onFocusChanged { effortFocused = it.isFocused },
-                    )
-                }
-                fastMultiplier?.let { multiplier ->
-                    val usage = multiplier.toBigDecimal()
-                    val value =
-                        NumberFormat.getNumberInstance(
-                                LocalLocale.current.platformLocale,
-                            )
-                            .apply {
-                                maximumFractionDigits = usage.scale().coerceAtLeast(0)
-                            }
-                            .format(usage)
-                    SettingsSwitchRow(
-                        stringResource(R.string.settings_model_fast),
-                        leading = {},
-                        checked = fast,
-                        onCheckedChange = selectFast,
-                        modifier = Modifier.onFocusChanged { fastFocused = it.isFocused },
+        Column(Modifier.fillMaxWidth().selectableGroup()) {
+            SettingsRadioRow(
+                stringResource(R.string.settings_auto_model),
+                selected = selectedId == null,
+                enabled = true,
+                supportingText = stringResource(R.string.settings_auto_model_detail),
+                modifier = rowFocus(null),
+                onClick = { activateModel(null) },
+            )
+            for (choice in choices) {
+                key(choice.id) {
+                    SettingsRadioRow(
+                        choice.label,
+                        selected = choice.id == selected?.id,
+                        enabled = choice.canSelect,
                         supportingText =
-                            stringResource(
-                                R.string.settings_model_fast_usage,
-                                value,
-                            ),
+                            if (choice.canSelect) null
+                            else stringResource(R.string.settings_model_plan_restricted),
+                        modifier = rowFocus(choice.id, choice.canSelect),
+                        onClick = { activateModel(choice.id) },
                     )
                 }
+            }
+        }
+    }
+    if (advancedModel != null && (showEffort || fastMultiplier != null)) {
+        HorizontalDivider()
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (showEffort) {
+                EffortControl(
+                    advancedModel,
+                    effort,
+                    selectEffort,
+                    Modifier.onFocusChanged { effortFocused = it.isFocused },
+                )
+            }
+            fastMultiplier?.let { multiplier ->
+                val usage = multiplier.toBigDecimal()
+                val value =
+                    NumberFormat.getNumberInstance(
+                            LocalLocale.current.platformLocale,
+                        )
+                        .apply {
+                            maximumFractionDigits = usage.scale().coerceAtLeast(0)
+                        }
+                        .format(usage)
+                SettingsSwitchRow(
+                    stringResource(R.string.settings_model_fast),
+                    leading = {},
+                    checked = fast,
+                    onCheckedChange = selectFast,
+                    modifier = Modifier.onFocusChanged { fastFocused = it.isFocused },
+                    supportingText =
+                        stringResource(
+                            R.string.settings_model_fast_usage,
+                            value,
+                        ),
+                )
             }
         }
     }

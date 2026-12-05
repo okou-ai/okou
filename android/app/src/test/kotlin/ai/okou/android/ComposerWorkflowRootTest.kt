@@ -1,9 +1,15 @@
 package ai.okou.android
 
 import android.graphics.Insets
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.WindowInsets
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,11 +21,14 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +36,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
@@ -39,6 +49,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -251,6 +262,111 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         search.performTouchInput { swipeUp() }
         compose.onNodeWithText("/daily-digest").assertIsDisplayed().performTouchInput { click() }
         input.assertTextContains("/daily-digest ")
+    }
+
+    @Test
+    fun workflowBackReturnsToChatOptionsInSameWindowAndDismissClosesToEditor() {
+        val app = compose.activity.application as ComposerRootApplication
+        ComposerWorkflowApiFixture(app.fixture)
+        app.contextGate.countDown()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
+            compose.onNodeWithText("Personal chat").performClick()
+            val input = readyInput()
+            input.performClick().assertIsFocused().performTextInput("Draft note")
+            input.performTextInputSelection(TextRange(5))
+
+            compose.onNodeWithTag("chat-options-button").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("chat-options-workflows"), 8_000)
+            val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+            compose.onNodeWithTag("chat-options-workflows").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("composer-workflow-search"), 8_000)
+            compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+
+            compose
+                .onNode(
+                    hasContentDescription("Back") and hasAnyAncestor(hasTestTag("connector-sheet")),
+                )
+                .performClick()
+            compose.waitUntil(8_000) {
+                compose
+                    .onAllNodes(hasTestTag("chat-options-workflows") and isFocused())
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithTag("chat-options-workflows").assertIsDisplayed().assertIsFocused()
+            compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+
+            compose.onNodeWithTag("chat-options-workflows").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("composer-workflow-search"), 8_000)
+            compose
+                .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+                .performSemanticsAction(SemanticsActions.Dismiss)
+            compose.waitUntil(8_000) {
+                compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithTag("composer-workflow-search").assertDoesNotExist()
+            compose.onNodeWithTag("chat-options-workflows").assertDoesNotExist()
+            input.assertTextContains("Draft note").assertIsFocused()
+            assertEquals(
+                TextRange(5),
+                input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun wideWorkflowDialogSeparatesOutsideDismissFromSystemBack() {
+        val app = compose.activity.application as ComposerRootApplication
+        ComposerWorkflowApiFixture(app.fixture)
+        app.contextGate.countDown()
+        val input = readyInput()
+        input.performClick().assertIsFocused().performTextInput("Wide workflow")
+        input.performTextInputSelection(TextRange(4))
+
+        compose.onNodeWithTag("chat-options-button").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-workflows"), 8_000)
+        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        compose.onNodeWithTag("chat-options-workflows").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("composer-workflow-search"), 8_000)
+        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+
+        // System Back returns to Chat options in the same centered Dialog.
+        compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-workflows"), 8_000)
+        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+
+        // Outside click closes Workflow directly to the composer.
+        compose.onNodeWithTag("chat-options-workflows").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("composer-workflow-search"), 8_000)
+        compose.runOnIdle {
+            val decor = checkNotNull(dialog.window).decorView
+            val downTime = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(downTime, downTime, action, 1f, decor.height / 2f, 0)
+                try {
+                    decor.dispatchTouchEvent(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+        }
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("composer-workflow-search").assertDoesNotExist()
+        compose.onNodeWithTag("chat-options-workflows").assertDoesNotExist()
+        input.assertTextContains("Wide workflow").assertIsFocused()
+        assertEquals(
+            TextRange(4),
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
     }
 
     private fun readyInput(): SemanticsNodeInteraction {

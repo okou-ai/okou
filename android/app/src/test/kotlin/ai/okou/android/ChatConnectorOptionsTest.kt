@@ -5,6 +5,9 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.TextDisposition
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -38,6 +41,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.test.platform.app.InstrumentationRegistry
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -46,6 +50,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -55,6 +60,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowSystemClock
 
 class ChatConnectorRootApplication : TestOkouApplication() {
@@ -492,6 +498,146 @@ class ChatConnectorOptionsTest {
         waitText("New conversation")
         openPicker(deniedPolicy)
         assertEquals(calendarReads, application.connectors.chatConnectorReads.toList())
+    }
+
+    @Test
+    fun dismissingConnectorsOrServiceAccountClosesDirectlyAndRestoresComposer() {
+        openNewChat()
+        val input = compose.onNodeWithTag("message_input")
+        input.performClick().assertIsFocused()
+        input.performTextReplacement("Review the release calendar")
+        input.performTextInputSelection(TextRange(11))
+
+        compose.onNodeWithTag("chat-options-button").performClick()
+        waitTag("chat-options-connectors")
+        val overviewDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        compose.onNodeWithTag("chat-options-connectors").performClick()
+        waitTag(calendarTag)
+        compose.runOnIdle { assertSame(overviewDialog, ShadowDialog.getLatestDialog()) }
+
+        // Dismiss directly from Connectors overview without reopening Chat options.
+        dismissSheet()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("chat-options-connectors").assertDoesNotExist()
+        input.assertTextContains("Review the release calendar").assertIsFocused()
+        assertEquals(
+            TextRange(11),
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+
+        // Dismiss directly from a single service during a pending save, then send immediately.
+        compose.onNodeWithTag("chat-options-button").performClick()
+        waitTag("chat-options-connectors")
+        val accountDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        compose.onNodeWithTag("chat-options-connectors").performClick()
+        waitTag(calendarTag)
+        compose.runOnIdle { assertSame(accountDialog, ShadowDialog.getLatestDialog()) }
+        compose.onNodeWithTag(calendarTag).performClick()
+        waitPolicy(primaryPolicy)
+        compose.runOnIdle { assertSame(accountDialog, ShadowDialog.getLatestDialog()) }
+
+        val save = CountDownLatch(1)
+        app.connectors.policyWriteReplyGate = save
+        try {
+            compose.onNodeWithContentDescription(primaryPolicy).performClick()
+            compose.onNodeWithText("Deny").performClick()
+            waitText("Saving access policy…")
+            dismissSheet()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithTag(calendarTag).assertDoesNotExist()
+            compose.onNodeWithTag("chat-options-connectors").assertDoesNotExist()
+            input.assertTextContains("Review the release calendar").assertIsFocused()
+            assertEquals(
+                TextRange(11),
+                input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
+            compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { app.chats.inputs.size == 1 }
+            }
+        } finally {
+            save.countDown()
+        }
+        // Dismissing when the editor was unfocused restores focus to the + trigger button.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            val add = compose.onNodeWithTag("chat-options-button")
+            add.performSemanticsAction(SemanticsActions.RequestFocus)
+            add.assertIsFocused().performClick()
+            waitTag("chat-options-connectors")
+            compose.onNodeWithTag("chat-options-connectors").performClick()
+            waitTag(calendarTag)
+            dismissSheet()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
+            }
+            add.assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun wideCenteredConnectorDialogSeparatesOutsideDismissFromStepwiseBackInSameWindow() {
+        waitForComposer()
+        val input = compose.onNodeWithTag("message_input")
+        input.performClick().assertIsFocused()
+        input.performTextReplacement("Wide draft")
+        input.performTextInputSelection(TextRange(4))
+
+        compose.onNodeWithTag("chat-options-button").performClick()
+        waitTag("chat-options-connectors")
+        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        compose.onNodeWithTag("chat-options-connectors").performClick()
+        waitTag(calendarTag)
+        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+        compose.onNodeWithTag(calendarTag).performClick()
+        waitPolicy(primaryPolicy)
+        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+
+        // System Back steps back one level inside the same Dialog window.
+        compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        waitTag(calendarTag)
+        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+
+        // Header Back steps back from Connectors to Chat options inside the same Dialog window.
+        inSheet(hasContentDescription("Back")).performClick()
+        waitTag("chat-options-connectors")
+        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+
+        // Clicking outside the centered Dialog closes directly from ConnectorAccounts to composer.
+        compose.onNodeWithTag("chat-options-connectors").performClick()
+        waitTag(calendarTag)
+        compose.onNodeWithTag(calendarTag).performClick()
+        waitPolicy(primaryPolicy)
+        compose.runOnIdle {
+            val decor = checkNotNull(dialog.window).decorView
+            val downTime = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(downTime, downTime, action, 1f, decor.height / 2f, 0)
+                try {
+                    decor.dispatchTouchEvent(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag(calendarTag).assertDoesNotExist()
+        compose.onNodeWithTag("chat-options-connectors").assertDoesNotExist()
+        input.assertTextContains("Wide draft").assertIsFocused()
+        assertEquals(
+            TextRange(4),
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
     }
 
     private fun composer() =

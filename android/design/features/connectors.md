@@ -149,8 +149,8 @@ Use normal read feedback with no usable data. Terminal refresh with
 overview keeps the list and shows one panel Snackbar. Unavailable
 policy state keeps readable accounts and the authorization entry
 and explains the failure in the affected section.
-Return through overview, Chat Options, and input, restoring draft,
-caret and keyboard.
+Back returns through overview, Chat Options, and input, while dismissing
+the panel returns directly to the input, restoring draft, caret and keyboard.
 
 ## Acceptance scenarios
 

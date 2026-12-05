@@ -1,10 +1,12 @@
 package ai.okou.android
 
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Window
 import android.view.WindowManager.LayoutParams.MATCH_PARENT
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -39,6 +42,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w1180dp-h820dp")
@@ -398,5 +402,135 @@ class SettingsModalLayoutTest {
             "Feedback $noticeBounds covers restored options ($lastOptionBounds)",
             lastOptionBounds.bottom <= noticeBounds.top,
         )
+    }
+
+    @Test
+    fun wideCenteredModalSeparatesOutsideDismissAndEscapeFromSystemBack() {
+        val open = mutableStateOf(true)
+        val subpage = mutableStateOf(true)
+        var backCalls = 0
+        var dismissCalls = 0
+        lateinit var window: Window
+        compose.setContent {
+            OkouTheme(false) {
+                if (open.value) {
+                    SettingsModal(
+                        onDismiss = {
+                            dismissCalls++
+                            open.value = false
+                        },
+                        onBack =
+                            if (subpage.value) {
+                                {
+                                    backCalls++
+                                    subpage.value = false
+                                }
+                            } else null,
+                    ) { centered ->
+                        check(centered)
+                        val dialogWindow = (LocalView.current.parent as DialogWindowProvider).window
+                        SideEffect { window = dialogWindow }
+                        Text(
+                            if (subpage.value) "Subpage" else "Parent",
+                            Modifier.height(96.dp).testTag("modal-content"),
+                        )
+                    }
+                }
+            }
+        }
+
+        val initialDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        compose.onNodeWithText("Subpage").assertIsDisplayed()
+        compose.runOnIdle {
+            (initialDialog as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.onNodeWithText("Parent").assertIsDisplayed()
+        assertEquals(1, backCalls)
+        assertEquals(0, dismissCalls)
+        compose.runOnIdle { assertSame(initialDialog, ShadowDialog.getLatestDialog()) }
+
+        // Re-enter subpage and verify outside tap invokes onDismiss rather than onBack.
+        compose.runOnIdle { subpage.value = true }
+        compose.onNodeWithText("Subpage").assertIsDisplayed()
+        compose.runOnIdle {
+            val decor = window.decorView
+            val downTime = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(downTime, downTime, action, 1f, decor.height / 2f, 0)
+                try {
+                    decor.dispatchTouchEvent(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+        }
+        compose.onNodeWithTag("modal-content").assertDoesNotExist()
+        assertEquals(1, backCalls)
+        assertEquals(1, dismissCalls)
+
+        // Re-open on subpage and verify hardware Escape invokes onDismiss rather than onBack.
+        compose.runOnIdle {
+            subpage.value = true
+            open.value = true
+        }
+        compose.onNodeWithText("Subpage").assertIsDisplayed()
+        compose.runOnIdle {
+            val dialog = ShadowDialog.getLatestDialog()
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)
+            val up = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)
+            dialog.dispatchKeyEvent(down)
+            dialog.dispatchKeyEvent(up)
+        }
+        compose.onNodeWithTag("modal-content").assertDoesNotExist()
+        assertEquals(1, backCalls)
+        assertEquals(2, dismissCalls)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h320dp")
+    fun compactFullScreenModalRoutesSystemBackToOnBackWithoutDismissing() {
+        val open = mutableStateOf(true)
+        val subpage = mutableStateOf(true)
+        var backCalls = 0
+        var dismissCalls = 0
+        compose.setContent {
+            OkouTheme(false) {
+                if (open.value) {
+                    SettingsModal(
+                        onDismiss = {
+                            dismissCalls++
+                            open.value = false
+                        },
+                        fullScreen = true,
+                        onBack =
+                            if (subpage.value) {
+                                {
+                                    backCalls++
+                                    subpage.value = false
+                                }
+                            } else null,
+                    ) {
+                        Text(
+                            if (subpage.value) "Subpage" else "Parent",
+                            Modifier.height(96.dp).testTag("modal-content"),
+                        )
+                    }
+                }
+            }
+        }
+
+        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        compose.onNodeWithText("Subpage").assertIsDisplayed()
+        compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Parent").assertIsDisplayed()
+        assertEquals(1, backCalls)
+        assertEquals(0, dismissCalls)
+        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+
+        // System Back on the root page dismisses the full-screen modal.
+        compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithTag("modal-content").assertDoesNotExist()
+        assertEquals(1, backCalls)
+        assertEquals(1, dismissCalls)
     }
 }
