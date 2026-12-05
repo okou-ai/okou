@@ -15,7 +15,7 @@ use crate::drain::{
     DrainCancellation, FixedGroupDrainPolicy, FixedGroupOutput, FixedGroupOutputError,
 };
 use crate::error::to_io_error;
-use crate::helper_output::truncate_utf8;
+use crate::helper_output::{elapsed_ms, truncate_utf8};
 use crate::helper_program::TestHelperProgram;
 use crate::process::{extract_exit_code, spawn_in_own_process_group};
 use crate::quiesce::OperationGuard;
@@ -278,8 +278,4 @@ fn failed_output(
         output_truncated: false,
         diagnostic: truncate_utf8(diagnostic, GUEST_DNS_READINESS_MAX_DIAGNOSTIC_BYTES),
     }
-}
-
-fn elapsed_ms(started: Instant) -> u32 {
-    u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX)
 }
