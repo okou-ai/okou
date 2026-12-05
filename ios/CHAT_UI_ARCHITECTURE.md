@@ -204,7 +204,8 @@ Before the first message appears in a conversation that opens at its latest row,
 it measures four rows at a time from the bottom and publishes the measured bottom
 as soon as it fills the viewport; the rows above are added once measured. A row
 is never shown before it is measured, so there are no estimated heights or
-per-row placeholders.
+per-row placeholders. The top of that partial list does not count as near the
+top, so scrolling it cannot load an earlier page.
 It samples settled layout and caches pixel-rounded heights by presentation
 revision, container width, and content-size category. The collection uses those
 sizes with automatic self-sizing disabled. Reused cells keep their settled

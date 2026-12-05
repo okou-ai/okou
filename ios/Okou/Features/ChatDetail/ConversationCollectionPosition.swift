@@ -195,9 +195,12 @@ final class ConversationCollectionPosition<Content: View> {
             && displayedCategory == traitCollection.preferredContentSizeCategory)
       else { return }
       let insets = collection.adjustedContentInset
+      // The measured bottom of a conversation can appear before the rows above it. The top of
+      // those rows is not the top of the render window, so it must not load earlier messages.
+      let showsWindowTop = source.rows.first.map { displayedRows[$0.id] != nil } ?? true
       let metrics = ConversationCollectionMetrics(
         height: collection.contentSize.height, offset: collection.contentOffset.y,
-        isNearTop: collection.contentOffset.y + insets.top < 100,
+        isNearTop: showsWindowTop && collection.contentOffset.y + insets.top < 100,
         isAwayFromBottom: collection.contentSize.height + insets.bottom - collection.bounds.maxY
           > 20)
       guard metrics != lastMetrics else { return }
