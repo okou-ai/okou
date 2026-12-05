@@ -1,7 +1,7 @@
 //! One isolated test process observes allocation requests across the public
 //! uploader and its real file/HTTP workers. Fixture generation is not measured.
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -126,6 +126,14 @@ enum Input {
     InvalidUtf8Suffix,
 }
 
+fn write_padding(writer: &mut impl Write, byte: u8) -> io::Result<()> {
+    let block = [byte; 64 * 1024];
+    for _ in 0..(8 * 1024 * 1024 / block.len()) {
+        writer.write_all(&block)?;
+    }
+    Ok(())
+}
+
 fn write_fixture(path: &Path, input: Input) -> io::Result<()> {
     let mut file = BufWriter::new(std::fs::File::create(path)?);
     writeln!(file, "{{\"sequence\":1}}")?;
@@ -139,14 +147,14 @@ fn write_fixture(path: &Path, input: Input) -> io::Result<()> {
             file.write_all(b"0]}\n")?;
         }
         Input::PaddedSmallRecord => {
-            io::copy(&mut io::repeat(b' ').take(8 * 1024 * 1024), &mut file)?;
+            write_padding(&mut file, b' ')?;
             file.write_all("\u{2003}{\"sequence\":2}\u{2028}".as_bytes())?;
-            io::copy(&mut io::repeat(b'\t').take(8 * 1024 * 1024), &mut file)?;
+            write_padding(&mut file, b'\t')?;
             file.write_all(b"\r\n")?;
         }
         Input::InvalidUtf8Suffix => {
             file.write_all(b"\"")?;
-            io::copy(&mut io::repeat(b'x').take(8 * 1024 * 1024), &mut file)?;
+            write_padding(&mut file, b'x')?;
             file.write_all(&[0xff, b'"', b'\n'])?;
         }
     }
