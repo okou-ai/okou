@@ -12,29 +12,6 @@ import type { ClientDescriptor } from "./types";
 export const personalModelProviderAccountsByIdContract: ClientDescriptor<
   typeof OriginalPersonalModelProviderAccountsByIdContract
 > = {
-  resetFailedRunSubscriptionUsage: {
-    method: "POST",
-    path: "/api/me/model-provider-accounts/:id/runs/:runId/subscription-reset",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      500: true,
-    },
-  },
-  getById: {
-    method: "GET",
-    path: "/api/me/model-provider-accounts/:id",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      404: true,
-      500: true,
-    },
-  },
   activate: {
     method: "POST",
     path: "/api/me/model-provider-accounts/:id/activate",

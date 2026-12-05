@@ -7,7 +7,6 @@ import {
   inArray,
   isNull,
   notExists,
-  or,
   sql,
 } from "drizzle-orm";
 import { object, string, uuid } from "zod";
@@ -15,7 +14,6 @@ import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { db$ } from "../external/db";
 import { pgTextDecoder } from "../../lib/db-structured-result";
@@ -110,12 +108,10 @@ const loadIntegrationModelRecovery$ = command(
         selectedModel: chatThreads.selectedModel,
         updatedAt: sql`${chatThreads.updatedAt}::text`.mapWith(pgTextDecoder),
         failureReason: chatEvents.failureReason,
-        runFailureReason: agentRuns.failureReason,
         payload: chatEvents.payload,
       })
       .from(chatEvents)
       .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
-      .leftJoin(agentRuns, eq(agentRuns.id, chatEvents.runId))
       .where(
         and(
           eq(chatEvents.id, args.eventId),
@@ -123,10 +119,6 @@ const loadIntegrationModelRecovery$ = command(
           eq(chatThreads.orgId, args.orgId),
           inArray(chatEvents.eventType, ["run.failed", "output.error"]),
           // Title/archive changes must not hide recovery; model changes do.
-          or(
-            isNull(agentRuns.id),
-            eq(chatThreads.selectedModel, agentRuns.selectedModel),
-          ),
           notExists(
             get(db$)
               .select({ id: chatThreadEvents.id })
@@ -135,10 +127,7 @@ const loadIntegrationModelRecovery$ = command(
                 and(
                   eq(chatThreadEvents.chatThreadId, chatThreads.id),
                   eq(chatThreadEvents.kind, "model_selection_updated"),
-                  gt(
-                    chatThreadEvents.createdAt,
-                    sql`coalesce(${agentRuns.createdAt}, ${chatEvents.createdAt})`,
-                  ),
+                  gt(chatThreadEvents.createdAt, chatEvents.createdAt),
                 ),
               ),
           ),
@@ -149,7 +138,7 @@ const loadIntegrationModelRecovery$ = command(
     if (!event) {
       return null;
     }
-    const reason = event.runFailureReason ?? event.failureReason;
+    const reason = event.failureReason;
     const admissionModelError =
       event.eventType === "output.error" &&
       reason === null &&
