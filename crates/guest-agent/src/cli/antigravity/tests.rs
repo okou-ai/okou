@@ -283,6 +283,26 @@ fn terminal_executor_notices_use_existing_failure_reasons_and_safe_messages() {
             Some(FailureReason::ProviderServerError),
         ),
         (
+            "Error 503, Message: overloadedness check failed, Status: UNAVAILABLE, Details: []",
+            Some(FailureReason::ProviderServerError),
+        ),
+        (
+            "Error 503, Message: The model is overloaded. Please try again later., Status: UNAVAILABLE, Details: []",
+            Some(FailureReason::ProviderOverloaded),
+        ),
+        (
+            "Error 503, Message: No capacity available for model gemini-4-neon, Status: UNAVAILABLE, Details: [{\"reason\":\"MODEL_CAPACITY_EXHAUSTED\"}]",
+            Some(FailureReason::ProviderOverloaded),
+        ),
+        (
+            "Error 503, Message: Overloaded prefill queue, Status: UNAVAILABLE, Details: [PREFILL_QUEUE_OVERLOADED]",
+            Some(FailureReason::ProviderOverloaded),
+        ),
+        (
+            "Error 529, Message: Overloaded, Status: OVERLOADED, Details: []",
+            Some(FailureReason::ProviderOverloaded),
+        ),
+        (
             "A response attempt was discarded because its combined reasoning and output exceeded the output token limit\nOutput retries exhausted after 4 attempts",
             Some(FailureReason::OutputTokenLimit),
         ),
@@ -390,6 +410,309 @@ fn executor_notice_followed_by_assistant_text_is_part_of_a_successful_reply() {
     assert_eq!(events[0]["subtype"], "success");
     assert_eq!(events[0]["result"], chunks.concat());
     assert!(diagnostic.is_none());
+}
+
+#[test]
+fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
+    struct PromptErrorCase {
+        chunks: &'static [&'static str],
+        expected_partial: Option<&'static str>,
+        expected_reason: Option<FailureReason>,
+        expected_message: &'static str,
+    }
+
+    let cases = [
+        PromptErrorCase {
+            chunks: &[
+                "\n⚠ failed to construct executor: plan model not specified; you must specify a valid model (private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "\n",
+                "⚠ ",
+                "failed to construct ",
+                "executor: unknown component (private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "Partial answer.\n",
+                "⚠ agent executor error: generating and executing: Error 503, ",
+                "Message: The model is overloaded (private-provider-detail), Status: UNAVAILABLE, Details: []\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::ProviderOverloaded),
+            expected_message: "Antigravity's model provider is overloaded",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "Partial answer.\n⚠ failed to ",
+                "build toolbox: missing binary (private-provider-detail)\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &["\n⚠ ", "executor is not idle\n"],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "\n⚠ ",
+                "Error 529, Message: Overloaded (private-provider-detail), Status: OVERLOADED, Details: []\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderOverloaded),
+            expected_message: "Antigravity's model provider is overloaded",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "Partial answer.\n⚠ agent executor error: generating and executing: A response attempt was discarded because its combined reasoning and output exceeded the output token limit (private-provider-detail)\n",
+                "Output retries ",
+                "exhausted after 4 attempts\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::OutputTokenLimit),
+            expected_message: "Antigravity exceeded the model output token limit",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "\n⚠ A pre-invocation hook stopped the run:\n",
+                "blocked by private-provider-detail\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "\n⚠ agent executor error: pre-invocation hook: A pre-invocation hook stopped the run:\n",
+                "blocked by private-provider-detail\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "\n⚠ building toolbox: ",
+                "missing private-provider-detail\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+    ];
+    let masker = crate::masker::SecretMasker::from_raw("");
+    for case in &cases {
+        let (output, mut preview_rx) = crate::cli::session_output::test_channel(16, "test");
+        let mut projector = EventProjector::new(MODEL, Some(output), &masker);
+        projector.begin_session(SESSION_ID.into());
+        for chunk in case.chunks {
+            assert!(
+                projector
+                    .project_notification(&agent_text(chunk))
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        let mut preview = String::new();
+        while let Ok(chunk) = preview_rx.try_recv() {
+            preview.push_str(&chunk.delta);
+        }
+        assert!(!preview.contains("private-provider-detail"));
+        match case.expected_partial {
+            Some(partial) => {
+                assert_eq!(flushed.len(), 1);
+                assert_eq!(flushed[0]["message"]["content"][0]["text"], partial);
+                assert_eq!(preview, partial);
+            }
+            None => {
+                assert!(flushed.is_empty(), "unexpected assistant text: {flushed:?}");
+                assert!(preview.is_empty(), "unexpected preview: {preview:?}");
+            }
+        }
+        let (events, diagnostic) = projector.finish_settled();
+        let diagnostic = diagnostic.expect("terminal prompt error must fail the Run");
+        assert_eq!(diagnostic.failure_reason, case.expected_reason);
+        assert_eq!(diagnostic.message, case.expected_message);
+        let [result] = events.as_slice() else {
+            panic!("expected only terminal error result, got {events:?}");
+        };
+        assert_eq!(result["subtype"], "error");
+        assert_eq!(result["is_error"], true);
+        assert_eq!(result["failureReason"], json!(case.expected_reason));
+        assert_eq!(result["result"], case.expected_message);
+        assert!(!result.to_string().contains("private-provider-detail"));
+    }
+}
+
+#[test]
+fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
+    let cases: &[&[&str]] = &[
+        &["Summary:\n⚠ Do not run rm -rf / in production.\n"],
+        &["Summary:\n", "⚠ ", "Remember to rotate your keys.\n"],
+        &["Note:\n⚠ failed to save the file.\n"],
+        &["Note:\n⚠ Error 12⚠ not an HTTP error\n"],
+        &["Note:\n⚠ failed to construct executor: missing trailing newline"],
+        &["Status: ⚠ failed to construct executor: inline example\n"],
+        &["Line 1\n", "Line 2\n"],
+        &["Line 1\n", "\n", "Line 3\n"],
+        &[
+            "For example:\n",
+            "⚠ failed to construct executor: quoted\n",
+            "That was only an example.",
+        ],
+        &["For example:\n⚠ agent executor error: quoted\nThis is only an example.\n"],
+        &["For example:\n⚠ failed to construct executor: demo\nThis is only an example.\n"],
+        &[
+            "For example:\n⚠ failed to construct executor: demo",
+            "\nThis is only an example.\n",
+        ],
+        &["For example:\n⚠ A pre-invocation hook stopped the run:   \n"],
+        &["For example:\n⚠ agent executor error:   \n"],
+        &["For example:\n⚠ failed to construct executor:   \n"],
+        &["For example:\n⚠ Error 500, Message:   \n"],
+    ];
+    let masker = crate::masker::SecretMasker::from_raw("");
+    for chunks in cases {
+        let (output, mut preview_rx) = crate::cli::session_output::test_channel(32, "test");
+        let mut projector = EventProjector::new(MODEL, Some(output), &masker);
+        projector.begin_session(SESSION_ID.into());
+        for chunk in *chunks {
+            projector.project_notification(&agent_text(chunk)).unwrap();
+        }
+        let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        let expected = chunks.concat();
+        assert_eq!(flushed.len(), 1);
+        assert_eq!(flushed[0]["message"]["content"][0]["text"], expected);
+        let mut preview = String::new();
+        while let Ok(chunk) = preview_rx.try_recv() {
+            preview.push_str(&chunk.delta);
+        }
+        assert_eq!(preview, expected.trim_start());
+        let (events, diagnostic) = projector.finish_settled();
+        assert!(diagnostic.is_none(), "false positive on {expected:?}");
+        assert_eq!(events[0]["subtype"], "success");
+        assert_eq!(events[0]["result"], expected);
+    }
+
+    // Pending candidate notice bytes still count toward the guest message limit.
+    let mut projector = EventProjector::new(MODEL, None, &masker);
+    projector.begin_session(SESSION_ID.into());
+    let limit = guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES;
+    let prefix = "\n⚠ failed to construct executor: ";
+    projector
+        .project_notification(&agent_text(&format!(
+            "{prefix}{}",
+            "a".repeat(limit - prefix.len())
+        )))
+        .unwrap();
+    let overflow = projector
+        .project_notification(&agent_text("x"))
+        .expect_err("buffered pending notice bytes must enforce the guest message limit");
+    assert!(overflow.to_string().contains("guest message limit"));
+}
+
+#[test]
+fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_errors() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+
+    // A duplicate tool_call must not strip buffered trailing prose (such as `\n`)
+    // from the active text block being flushed.
+    let mut prose_projector = EventProjector::new(MODEL, None, &masker);
+    prose_projector.begin_session(SESSION_ID.into());
+    let tool = session_update(json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "tc-dup",
+        "name": "run_command",
+        "rawInput": {"CommandLine": "true"},
+        "status": "in_progress",
+    }));
+    assert_eq!(
+        prose_projector.project_notification(&tool).unwrap().len(),
+        1
+    );
+    prose_projector
+        .project_notification(&agent_text("Line ending with newline\n"))
+        .unwrap();
+    let flushed = prose_projector.project_notification(&tool).unwrap();
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(
+        flushed[0]["message"]["content"][0]["text"],
+        "Line ending with newline\n"
+    );
+
+    // A duplicate tool_call must still keep a complete terminal error suppressed.
+    let mut err_projector = EventProjector::new(MODEL, None, &masker);
+    err_projector.begin_session(SESSION_ID.into());
+    assert_eq!(err_projector.project_notification(&tool).unwrap().len(), 1);
+    err_projector
+        .project_notification(&agent_text(
+            "\n⚠ failed to construct executor: private-provider-detail\n",
+        ))
+        .unwrap();
+    assert!(
+        err_projector
+            .project_notification(&tool)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        err_projector
+            .record_prompt_response(&json!({"stopReason": "end_turn"}))
+            .is_empty()
+    );
+    let (_events, diagnostic) = err_projector.finish_settled();
+    assert!(diagnostic.is_some());
+
+    // An RPC error after a buffered terminal notice must drop the raw notice,
+    // while preserving partial assistant prose ending in `\n`.
+    let mut rpc_err_projector = EventProjector::new(MODEL, None, &masker);
+    rpc_err_projector.begin_session(SESSION_ID.into());
+    rpc_err_projector
+        .project_notification(&agent_text(
+            "Partial answer.\n⚠ agent executor error: private-provider-detail\n",
+        ))
+        .unwrap();
+    let (events, _diag) = rpc_err_projector.finish_rpc_error(&JsonRpcError {
+        code: -32603,
+        message: "internal".into(),
+        data: None,
+    });
+    assert_eq!(events.len(), 2);
+    assert_eq!(
+        events[0]["message"]["content"][0]["text"],
+        "Partial answer."
+    );
+    assert!(!events[0].to_string().contains("private-provider-detail"));
+
+    let mut rpc_prose_projector = EventProjector::new(MODEL, None, &masker);
+    rpc_prose_projector.begin_session(SESSION_ID.into());
+    rpc_prose_projector
+        .project_notification(&agent_text("Partial line.\n"))
+        .unwrap();
+    let (events, _diag) = rpc_prose_projector.finish_rpc_error(&JsonRpcError {
+        code: -32603,
+        message: "internal".into(),
+        data: None,
+    });
+    assert_eq!(events.len(), 2);
+    assert_eq!(
+        events[0]["message"]["content"][0]["text"],
+        "Partial line.\n"
+    );
 }
 
 #[test]
@@ -587,47 +910,87 @@ fn runtime_dir_is_fixed_for_canonical_and_isolated_homes() {
 }
 
 #[test]
-fn tool_policy_always_denies_swarm_and_maps_disallowed_tools() {
+fn tool_policy_denies_default_builtins_maps_known_tools_and_ignores_claude_only_entries() {
     let dir = tempfile::tempdir().unwrap();
+    let expected_default = super::DEFAULT_DISALLOWED_TOOL_PATTERNS.join("|");
     super::write_tool_policy(dir.path(), "").unwrap();
     let policy: serde_json::Value =
         serde_json::from_slice(&fs::read(dir.path().join("hooks.json")).unwrap()).unwrap();
     assert_eq!(
         policy["okou-tool-policy"]["PreToolUse"][0]["matcher"],
-        "^(swarm)$"
+        format!("^({expected_default})$")
     );
 
-    super::write_tool_policy(dir.path(), "CronCreate,AskUserQuestion,WebSearch").unwrap();
+    super::write_tool_policy(
+        dir.path(),
+        "CronCreate,AskUserQuestion,WebSearch,WebFetch,Bash,Read,Write,Edit,Skill(loop),Skill(custom),NotebookEdit,TodoWrite,EnterPlanMode,ExitPlanMode",
+    )
+    .unwrap();
     let policy: serde_json::Value =
         serde_json::from_slice(&fs::read(dir.path().join("hooks.json")).unwrap()).unwrap();
-    assert_eq!(
-        policy["okou-tool-policy"]["PreToolUse"][0]["matcher"],
-        "^(ask_question|schedule|search_web|swarm)$"
-    );
+    let matcher = policy["okou-tool-policy"]["PreToolUse"][0]["matcher"]
+        .as_str()
+        .unwrap();
+    let inner = matcher
+        .strip_prefix("^(")
+        .and_then(|s| s.strip_suffix(")$"))
+        .expect("anchored alternation matcher");
+    let patterns: BTreeSet<&str> = inner.split('|').collect();
+    for expected in [
+        "ask_question",
+        "browser_.*",
+        "capture_browser_console_logs",
+        "capture_browser_screenshot",
+        "click_browser_pixel",
+        "edit_file",
+        "execute_browser_javascript",
+        "generate_image",
+        "list_browser_pages",
+        "manage_task",
+        "open_browser_url",
+        "read_browser_page",
+        "read_file",
+        "read_url_content",
+        "run_command",
+        "run_workflow",
+        "schedule",
+        "search_web",
+        "send_command_input",
+        "swarm",
+        "view_content_chunk",
+        "write_file",
+    ] {
+        assert!(
+            patterns.contains(expected),
+            "missing {expected} in {matcher}"
+        );
+    }
+    for ignored in [
+        "NotebookEdit",
+        "TodoWrite",
+        "EnterPlanMode",
+        "ExitPlanMode",
+        "Skill(loop)",
+        "Skill(custom)",
+    ] {
+        assert!(
+            !patterns.contains(ignored),
+            "unexpected {ignored} in {matcher}"
+        );
+    }
 }
 
 #[test]
-fn custom_agent_definition_sets_okou_identity_and_tool_allowlist() {
+fn custom_agent_definition_sets_okou_identity_and_web_search_tool_allowlist() {
     let dir = tempfile::tempdir().unwrap();
-    super::write_custom_agent(dir.path()).unwrap();
+    super::write_custom_agent(dir.path(), false).unwrap();
     let content = fs::read_to_string(dir.path().join("agents/okou.md")).unwrap();
     assert!(content.contains("name: okou"));
     assert!(content.contains("mainAgent: true"));
     assert!(content.contains("subagent: false"));
     assert!(content.contains("inheritCustomizations: true"));
     assert!(!content.contains("excludeDefaultComponents"));
-    for allowed in [
-        "read_file",
-        "edit_file",
-        "write_file",
-        "run_command",
-        "manage_task",
-        "update_steps",
-        "invoke_subagent",
-        "define_subagent",
-        "manage_subagents",
-        "send_message",
-    ] {
+    for allowed in super::CUSTOM_AGENT_BASE_TOOLS {
         assert!(
             content.contains(&format!("- {allowed}")),
             "missing {allowed}"
@@ -637,6 +1000,9 @@ fn custom_agent_definition_sets_okou_identity_and_tool_allowlist() {
         "schedule",
         "ask_question",
         "search_web",
+        "read_url_content",
+        "view_content_chunk",
+        "generate_image",
         "swarm",
         "run_workflow",
     ] {
@@ -653,6 +1019,21 @@ fn custom_agent_definition_sets_okou_identity_and_tool_allowlist() {
         body,
         "# Identity\nYou are Okou, the user's personal AI assistant in this workspace."
     );
+
+    super::write_custom_agent(dir.path(), true).unwrap();
+    let enabled = fs::read_to_string(dir.path().join("agents/okou.md")).unwrap();
+    assert!(enabled.contains("- search_web\n"));
+    assert!(!enabled.contains("- view_content_chunk"));
+    assert!(!enabled.contains("- read_url_content"));
+
+    assert!(!super::is_tool_disallowed(
+        "CronCreate,WebFetch",
+        "WebSearch"
+    ));
+    assert!(super::is_tool_disallowed(
+        "CronCreate, WebSearch ,WebFetch",
+        "WebSearch"
+    ));
 }
 
 #[test]

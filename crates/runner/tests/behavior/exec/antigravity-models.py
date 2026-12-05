@@ -40,10 +40,19 @@ class InferenceHandler(BaseHTTPRequestHandler):
                     return
                 parts = []
                 finish_reason = failure
-            elif self.server.tool_script is not None:
+            elif self.server.tool_script is not None or self.server.subagent_tool_script is not None:
+                sys_instruction = "\n".join(
+                    part.get("text", "")
+                    for part in body.get("systemInstruction", {}).get("parts", [])
+                )
                 if not body.get("tools"):
                     # The real CLI can request a secondary safety assessment.
                     parts = [{"text": "{}"}]
+                elif "<Agent System Instructions>" in sys_instruction:
+                    if self.server.subagent_tool_script:
+                        parts = [
+                            {"functionCall": self.server.subagent_tool_script.pop(0)}
+                        ]
                 elif self.server.tool_script:
                     parts = [{"functionCall": self.server.tool_script.pop(0)}]
         response = {
@@ -312,6 +321,13 @@ async def check_executor_failures(server, endpoint):
             "message": "The input token count (1234) exceeds the maximum number of tokens allowed (1024).",
         }
     }
+    overloaded_error = {
+        "error": {
+            "code": 529,
+            "status": "OVERLOADED",
+            "message": "The service is overloaded.",
+        }
+    }
     for status, failure, expected in (
         (
             200,
@@ -324,6 +340,7 @@ async def check_executor_failures(server, endpoint):
             "A response attempt was blocked by content safety filters",
         ),
         (400, context_error, "Error 400, Message: The input token count"),
+        (529, overloaded_error, "Error 529, Message: The service is overloaded."),
     ):
         server.prompt_failure = (status, failure)
         with tempfile.TemporaryDirectory(prefix="agy-executor-failure-") as home:
@@ -343,6 +360,205 @@ async def check_executor_failures(server, endpoint):
             and detail.startswith(expected)
         ), (failure, warning)
     server.prompt_failure = None
+
+    # Executor construction failures also surface as `"\n⚠ ..."` before `end_turn`.
+    with tempfile.TemporaryDirectory(prefix="agy-construct-failure-") as root:
+        home = Path(root, "home")
+        workspace = Path(root, "workspace")
+        runtime = Path(root, "runtime")
+        workspace.mkdir()
+        agent = runtime / ".agents/agents/okou.md"
+        agent.parent.mkdir(parents=True)
+        agent.write_text(
+            "---\nname: okou\ndescription: Invalid tool test\nmainAgent: true\n"
+            "subagent: false\ninheritCustomizations: true\ntools:\n"
+            "  - view_content_chunk\n---\nOkou.\n"
+        )
+        _, result, updates = await run_turn(
+            "gemini-4-neon",
+            "medium",
+            home,
+            endpoint,
+            "--agent",
+            "okou",
+            "--include-default-customizations=false",
+            "--add-dir",
+            str(runtime),
+            "--add-dir",
+            str(workspace),
+            workspace=workspace,
+        )
+        assert result["stopReason"] == "end_turn", result
+        warning = updates[-1]["content"]["text"]
+        assert (
+            warning.startswith("\n⚠ failed to construct executor: ")
+            and warning.endswith("\n")
+        ), warning
+
+
+async def check_tool_policy(server, endpoint):
+    base_tools = (
+        "read_file",
+        "edit_file",
+        "write_file",
+        "run_command",
+        "manage_task",
+        "update_steps",
+        "invoke_subagent",
+        "define_subagent",
+        "manage_subagents",
+        "send_message",
+    )
+
+    def okou_md(enable_web_search):
+        tools = list(base_tools) + (["search_web"] if enable_web_search else [])
+        tool_lines = "\n".join(f"  - {tool}" for tool in tools)
+        return (
+            "---\nname: okou\ndescription: Okou policy check\nmainAgent: true\n"
+            f"subagent: false\ninheritCustomizations: true\ntools:\n{tool_lines}\n---\n"
+            "# Identity\nYou are Okou.\n"
+        )
+
+    for enable_web_search in (False, True):
+        with tempfile.TemporaryDirectory(prefix="agy-web-search-") as root:
+            home = Path(root, "home")
+            workspace = Path(root, "workspace")
+            runtime = Path(root, "runtime")
+            workspace.mkdir()
+            agent = runtime / ".agents/agents/okou.md"
+            agent.parent.mkdir(parents=True)
+            agent.write_text(okou_md(enable_web_search))
+            server.agent_requests.clear()
+            server.reply = "Policy checked."
+            _, result, updates = await run_turn(
+                "gemini-4-neon",
+                "medium",
+                home,
+                endpoint,
+                "--agent",
+                "okou",
+                "--dangerously-skip-permissions",
+                "--include-default-customizations=false",
+                "--add-dir",
+                str(runtime),
+                "--add-dir",
+                str(workspace),
+                workspace=workspace,
+                settings={
+                    "toolPermission": "always-proceed",
+                    "enableTerminalSandbox": False,
+                    "allowNonWorkspaceAccess": True,
+                },
+            )
+            assert_answer(server, result, updates, "Policy checked.")
+            declared = {
+                decl["name"]
+                for group in server.agent_requests[0].get("tools", [])
+                for decl in group.get("functionDeclarations", [])
+            }
+            assert ("search_web" in declared) == enable_web_search, (
+                enable_web_search,
+                sorted(declared),
+            )
+
+    # PreToolUse hooks must also deny disallowed tools invoked by runtime subagents.
+    with tempfile.TemporaryDirectory(prefix="agy-subagent-policy-") as root:
+        home = Path(root, "home")
+        workspace = Path(root, "workspace")
+        runtime = Path(root, "runtime")
+        workspace.mkdir()
+        agent = runtime / ".agents/agents/okou.md"
+        agent.parent.mkdir(parents=True)
+        agent.write_text(okou_md(False))
+        (runtime / ".agents/hooks.json").write_text(
+            json.dumps(
+                {
+                    "okou-tool-policy": {
+                        "PreToolUse": [
+                            {
+                                "matcher": "^(browser_.*|generate_image|run_workflow|search_web|swarm)$",
+                                "hooks": [
+                                    {
+                                        "type": "command",
+                                        "command": 'echo \'{"decision":"deny","reason":"This tool is disabled for this Run."}\'',
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                }
+            )
+        )
+        server.agent_requests.clear()
+        server.subagent_tool_script = [
+            {
+                "name": "generate_image",
+                "args": {"Prompt": "a test icon", "ImageName": "icon"},
+            },
+            {"name": "search_web", "args": {"query": "test"}},
+        ]
+        server.tool_script = [
+            {
+                "name": "define_subagent",
+                "args": {
+                    "Name": "policy_probe",
+                    "Description": "Verify hook denial inside subagent",
+                    "SystemPrompt": "Call the requested tools.",
+                    "EnableWriteTools": True,
+                },
+            },
+            {
+                "name": "invoke_subagent",
+                "args": {
+                    "TypeName": "policy_probe",
+                    "Role": "Policy Probe",
+                    "Prompt": "Attempt blocked tools.",
+                },
+            },
+        ]
+        server.reply = "Subagent policy checked."
+        try:
+            _, result, updates = await run_turn(
+                "gemini-4-neon",
+                "medium",
+                home,
+                endpoint,
+                "--agent",
+                "okou",
+                "--dangerously-skip-permissions",
+                "--include-default-customizations=false",
+                "--add-dir",
+                str(runtime),
+                "--add-dir",
+                str(workspace),
+                workspace=workspace,
+                settings={
+                    "toolPermission": "always-proceed",
+                    "enableTerminalSandbox": False,
+                    "allowNonWorkspaceAccess": True,
+                },
+            )
+        finally:
+            server.tool_script = None
+            server.subagent_tool_script = None
+        assert result["stopReason"] == "end_turn", (result, updates)
+        subagent_responses = [
+            part["functionResponse"]
+            for req in server.agent_requests
+            if "<Agent System Instructions>"
+            in "\n".join(
+                p.get("text", "") for p in req.get("systemInstruction", {}).get("parts", [])
+            )
+            for content in req.get("contents", [])
+            for part in content.get("parts", [])
+            if "functionResponse" in part
+        ]
+        denied_tools = {
+            resp["name"]
+            for resp in subagent_responses
+            if "This tool is disabled for this Run." in json.dumps(resp.get("response", {}))
+        }
+        assert denied_tools == {"generate_image", "search_web"}, subagent_responses
 
 
 async def check_resume(server, endpoint):
@@ -560,6 +776,7 @@ async def check_skills(server, endpoint):
 async def main():
     with ThreadingHTTPServer(("127.0.0.1", 0), InferenceHandler) as server:
         server.tool_script = None
+        server.subagent_tool_script = None
         server.prompt_failure = None
         server.agent_requests = []
         server.requests = []
@@ -569,6 +786,7 @@ async def main():
             endpoint = f"http://127.0.0.1:{server.server_port}"
             await check_models(server, endpoint)
             await check_executor_failures(server, endpoint)
+            await check_tool_policy(server, endpoint)
             await check_resume(server, endpoint)
             await check_tools(server, endpoint)
             await check_skills(server, endpoint)

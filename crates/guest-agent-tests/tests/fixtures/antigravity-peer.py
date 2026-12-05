@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -97,10 +98,53 @@ assert "name: okou" in custom_agent
 assert "mainAgent: true" in custom_agent
 assert "inheritCustomizations: true" in custom_agent
 assert "excludeDefaultComponents" not in custom_agent
+assert "- view_content_chunk" not in custom_agent
 
 hooks = json.loads((rules / ".agents" / "hooks.json").read_text())
 matcher = hooks["okou-tool-policy"]["PreToolUse"][0]["matcher"]
-assert "swarm" in matcher
+assert matcher.startswith("^(") and matcher.endswith(")$")
+patterns = set(matcher[2:-2].split("|"))
+for builtin_denied in (
+    "browser_.*",
+    "generate_image",
+    "open_browser_url",
+    "read_browser_page",
+    "run_workflow",
+    "swarm",
+):
+    assert builtin_denied in patterns, (mode, builtin_denied, patterns)
+for blocked_tool in (
+    "browser_subagent",
+    "browser_click_element",
+    "open_browser_url",
+    "read_browser_page",
+    "execute_browser_javascript",
+    "capture_browser_screenshot",
+    "generate_image",
+    "run_workflow",
+    "swarm",
+):
+    assert re.fullmatch(matcher, blocked_tool), (mode, blocked_tool, matcher)
+for allowed_tool in (
+    "read_file",
+    "edit_file",
+    "write_file",
+    "run_command",
+    "manage_task",
+    "mcp_browser_tool",
+    "mcp_generate_image",
+):
+    assert not re.fullmatch(matcher, allowed_tool), (mode, allowed_tool, matcher)
+if mode == "web-search-enabled":
+    assert "- search_web\n" in custom_agent
+    assert "search_web" not in patterns
+    assert not re.fullmatch(matcher, "search_web")
+    assert {"schedule", "read_url_content", "view_content_chunk"}.issubset(patterns)
+    assert re.fullmatch(matcher, "view_content_chunk")
+else:
+    assert "- search_web" not in custom_agent
+    assert "search_web" in patterns
+    assert re.fullmatch(matcher, "search_web")
 
 skills_manifest = json.loads((rules / ".agents" / "skills.json").read_text())
 for builtin in (
@@ -266,6 +310,42 @@ if mode == "executor-error":
             },
         },
     )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "executor-construct-split":
+    for chunk in (
+        "\n",
+        "⚠ ",
+        "failed to construct ",
+        "executor: plan model not specified (provider-private-marker)\n",
+    ):
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": chunk},
+            },
+        )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "executor-overloaded":
+    for chunk in (
+        "Partial answer.\n",
+        "⚠ agent executor error: generating and executing: Error 503, "
+        "Message: No capacity available (provider-private-marker), "
+        "Status: UNAVAILABLE, Details: [MODEL_CAPACITY_EXHAUSTED]\n",
+    ):
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": chunk},
+            },
+        )
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     finish(session)
     sys.exit(0)

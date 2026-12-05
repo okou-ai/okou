@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
+use api_contracts::generated::constants::paid_tools::ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR;
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::cli::JsonlResultStatus;
 use guest_agent::cli::test_support::capture_debug_event_payloads;
@@ -75,6 +76,11 @@ fn runtime(
             } else {
                 String::new()
             },
+            disallowed_tools: if mode == "web-search-enabled" {
+                "CronCreate,WebFetch,NotebookEdit,TodoWrite".into()
+            } else {
+                "CronCreate,AskUserQuestion,Skill(loop),NotebookEdit".into()
+            },
             ..Default::default()
         },
     )?;
@@ -102,6 +108,11 @@ fn runtime(
         ("AGY_TEST_CASE".into(), mode.into()),
         ("AGY_TEST_DIR".into(), dir.display().to_string()),
     ]);
+    if mode == "web-search-enabled" {
+        config
+            .user_env
+            .insert(ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR.into(), "true".into());
+    }
     Ok(GuestRuntime {
         http: HttpClient::for_config(&config)?,
         config,
@@ -122,11 +133,14 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
     let masker = SecretMasker::from_raw("Y29uZmlndXJlZC1zZWNyZXQ=");
     for mode in [
         "success",
+        "web-search-enabled",
         "empty-append",
         "close-eof",
         "auth",
         "quota",
         "executor-error",
+        "executor-construct-split",
+        "executor-overloaded",
         "missing",
         "malformed",
         "nonzero",
@@ -164,12 +178,15 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         if matches!(
             mode,
             "success"
+                | "web-search-enabled"
                 | "empty-append"
                 | "close-eof"
                 | "resume"
                 | "cancel"
                 | "quota"
                 | "executor-error"
+                | "executor-construct-split"
+                | "executor-overloaded"
         ) {
             assert!(dir.join("checkpointed-session").exists(), "{mode}");
         }
@@ -288,7 +305,61 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                             .all(|request| !request.body.contains("provider-private-marker"))
                     );
                 }
-                "empty-append" | "close-eof" | "recovery" | "resume" | "resume-missing" => {
+                "executor-construct-split" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    let diagnostic = result.failure_diagnostic.unwrap();
+                    assert_eq!(diagnostic.failure_reason, None);
+                    assert_eq!(
+                        diagnostic.message,
+                        "Antigravity reported an execution error"
+                    );
+                    let terminal: Value = serde_json::from_slice(debug_payloads.last().unwrap())?;
+                    assert_eq!(terminal["type"], "result");
+                    assert_eq!(terminal["subtype"], "error");
+                    assert!(debug_payloads.iter().all(|payload| {
+                        !String::from_utf8_lossy(payload).contains("provider-private-marker")
+                    }));
+                    assert!(
+                        server
+                            .requests()?
+                            .iter()
+                            .all(|request| !request.body.contains("provider-private-marker"))
+                    );
+                }
+                "executor-overloaded" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    let diagnostic = result.failure_diagnostic.unwrap();
+                    assert_eq!(
+                        diagnostic.failure_reason,
+                        Some(FailureReason::ProviderOverloaded)
+                    );
+                    let terminal: Value = serde_json::from_slice(debug_payloads.last().unwrap())?;
+                    assert_eq!(terminal["type"], "result");
+                    assert_eq!(terminal["failureReason"], "provider_overloaded");
+                    assert_eq!(terminal["result"], diagnostic.message);
+                    assert!(debug_payloads.iter().any(|payload| {
+                        String::from_utf8_lossy(payload).contains("Partial answer.")
+                    }));
+                    assert!(debug_payloads.iter().all(|payload| {
+                        !String::from_utf8_lossy(payload).contains("provider-private-marker")
+                    }));
+                    assert!(
+                        server
+                            .requests()?
+                            .iter()
+                            .all(|request| !request.body.contains("provider-private-marker"))
+                    );
+                }
+                "web-search-enabled" | "empty-append" | "close-eof" | "recovery" | "resume"
+                | "resume-missing" => {
                     assert_eq!(result.exit_code, 0)
                 }
                 "resume-missing-no-recovery" | "resume-missing-empty-recovery" => {
