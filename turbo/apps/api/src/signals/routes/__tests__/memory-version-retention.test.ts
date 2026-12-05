@@ -188,10 +188,9 @@ test(
         reviver.headers,
         [200],
       );
-      expect(committed.body).toMatchObject({
-        versionId: checklist,
-        deduplicated: false,
-      });
+      // A fresh registration, not a reuse of the retired row.
+      expect(committed.body).toMatchObject({ versionId: checklist });
+      expect(committed.body).not.toHaveProperty("deduplicated");
     });
   },
 );
