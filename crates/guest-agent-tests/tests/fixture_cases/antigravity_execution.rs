@@ -107,6 +107,10 @@ fn runtime(
         ("OKOU_CHAT_THREAD_ID".into(), THREAD.into()),
         ("GEMINI_API_KEY".into(), "must-not-reach-the-peer".into()),
         ("AGY_ADC_AUTH".into(), "true".into()),
+        (
+            "AGY_CLI_BACKGROUND_TASK_IDLE_NUDGE_SECONDS".into(),
+            "0".into(),
+        ),
         ("USE_AICODE".into(), "true".into()),
         ("AGY_TEST_CASE".into(), mode.into()),
         ("AGY_TEST_DIR".into(), dir.display().to_string()),

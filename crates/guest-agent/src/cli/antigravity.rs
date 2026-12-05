@@ -22,6 +22,13 @@ use super::CliRuntimeConfig;
 use crate::error::AgentError;
 
 const MODEL_ENV: &str = "OKOU_ANTIGRAVITY_MODEL";
+const BACKGROUND_TASK_IDLE_NUDGE_SECONDS_ENV: &str = "AGY_CLI_BACKGROUND_TASK_IDLE_NUDGE_SECONDS";
+/// Bound how long `agy` may sit `IDLE` waiting on non-daemon background tasks
+/// before its built-in `idleNudger` wakes the turn. `180s` avoids nudging
+/// normal <3m commands while recovering stalled tasks within minutes and
+/// ensuring at least one wakeup lands inside the 5-minute (`115m -> 120m`)
+/// execution-budget window.
+const BACKGROUND_TASK_IDLE_NUDGE_SECONDS: &str = "180";
 const RUNTIME_DIR: &str = "/tmp/okou-antigravity-runtime";
 const RUNTIME_DIR_MODE: u32 = 0o700;
 const CUSTOM_AGENT_NAME: &str = "okou";
@@ -348,10 +355,17 @@ pub(super) fn configure_env(values: &mut Vec<(String, String)>) {
                     | "GOOGLE_GENAI_USE_VERTEXAI"
                     | "AGY_ADC_AUTH"
                     | "AGY_CLI_DISABLE_AUTO_UPDATE"
+                    | BACKGROUND_TASK_IDLE_NUDGE_SECONDS_ENV
                     | "USE_AICODE"
             )
     });
     values.push(("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into()));
+    // Enable agy's built-in idleNudger so IDLE turns blocked on stalled >10s
+    // background tasks wake periodically without affecting normal runs.
+    values.push((
+        BACKGROUND_TASK_IDLE_NUDGE_SECONDS_ENV.into(),
+        BACKGROUND_TASK_IDLE_NUDGE_SECONDS.into(),
+    ));
     // Keep loadCodeAssist and model generation on Cloud Code. agy's
     // inference-traffic-migration experiment can otherwise move them to AI
     // Code endpoints that the model-provider firewall does not admit.
