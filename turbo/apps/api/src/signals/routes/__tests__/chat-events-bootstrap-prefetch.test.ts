@@ -14,12 +14,10 @@ import {
 } from "@okouai/api-contracts/contracts/cli-auth";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { runnersSteerContract } from "@okouai/api-contracts/contracts/runners";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import {
@@ -51,10 +49,10 @@ import { chatThreadGetRoutes } from "../chat-threads-get";
 import { cliAuthRoutes } from "../cli-auth";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
+import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -229,10 +227,10 @@ describe("chat-events-bootstrap-prefetch", () => {
     context,
     routes: chatThreadRoutes,
   })(chatThreadEventsContract);
-  const runsByIdClient = setupAppWithRoutes({
+  const logsByIdClient = setupAppWithRoutes({
     context,
-    routes: runsRoutes,
-  })(runsByIdContract);
+    routes: logsRoutes,
+  })(logsByIdContract);
   const runsCancelClient = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,
@@ -392,7 +390,7 @@ describe("chat-events-bootstrap-prefetch", () => {
         }
         const current = await settleIncludingAbort(() => {
           return accept(
-            runsByIdClient.getById({ headers, params: { id: runId } }),
+            logsByIdClient.getById({ headers, params: { id: runId } }),
             [200, 404],
           );
         });
@@ -920,7 +918,7 @@ describe("chat-events-bootstrap-prefetch", () => {
       chatActor.trackRun(runId);
 
       const storedRun = await accept(
-        runsByIdClient.getById({
+        logsByIdClient.getById({
           headers,
           params: { id: runId },
         }),
@@ -1038,7 +1036,7 @@ describe("chat-events-bootstrap-prefetch", () => {
       chatActor.trackRun(runId);
 
       const storedRun = await accept(
-        runsByIdClient.getById({
+        logsByIdClient.getById({
           headers: cliHeaders,
           params: { id: runId },
         }),

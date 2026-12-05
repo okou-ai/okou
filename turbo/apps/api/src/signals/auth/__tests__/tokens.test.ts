@@ -6,12 +6,10 @@ import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   runnersHeartbeatContract,
   type ExecutionContext,
@@ -45,9 +43,9 @@ import { browserRoutes } from "../../routes/browser";
 import { chatEventsRoutes } from "../../routes/chat-events";
 import { computerUseRoutes } from "../../routes/computer-use";
 import { featureSwitchesRoutes } from "../../routes/feature-switches";
+import { logsRoutes } from "../../routes/logs";
 import { meModelProvidersUpsertRoutes } from "../../routes/me-model-providers-upsert";
 import { runnersRoutes } from "../../routes/runners";
-import { runsRoutes } from "../../routes/runs";
 import { runsCancelRoutes } from "../../routes/runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../../routes/webhooks-agent-complete";
 import { webhooksAgentHealthUsageTelemetryRoutes } from "../../routes/webhooks-agent-health-usage-telemetry";
@@ -145,10 +143,10 @@ const runnersHeartbeatApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersHeartbeatContract);
-const runsByIdApi = setupApp({
+const logsByIdApi = setupApp({
   context,
-  routes: runsRoutes,
-})(runsByIdContract);
+  routes: logsRoutes,
+})(logsByIdContract);
 const runsCancelApi = setupApp({
   context,
   routes: runsCancelRoutes,
@@ -301,7 +299,7 @@ function createRunTracker() {
           mockNow(entry.issuedAtMs);
           signIn(entry.actor);
           const current = await accept(
-            runsByIdApi.getById({
+            logsByIdApi.getById({
               headers: SESSION_HEADERS,
               params: { id: entry.runId },
             }),

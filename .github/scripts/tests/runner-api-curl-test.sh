@@ -199,10 +199,10 @@ retry_stderr=$'runner_api_curl retrying https://pr-27981-api.vm6.ai/api/runs/run
 
 # Polling helpers merge transport streams before parsing. A recovered timeout
 # must therefore be quiet so the successful response remains one JSON value.
-run_vercel_logs_search='https://vercel.com/okou/vm0-api/logs?search=requestHost%3Apr-27981-api.vm6.ai+requestPath%3A%2Fapi%2Fruns%2Frun-1'
-MOCK_CURL_EXPECTED_URL="https://pr-27981-api.vm6.ai/api/runs/run-1"
+run_vercel_logs_search='https://vercel.com/okou/vm0-api/logs?search=requestHost%3Apr-27981-api.vm6.ai+requestPath%3A%2Fapi%2Flogs%2Frun-1'
+MOCK_CURL_EXPECTED_URL="https://pr-27981-api.vm6.ai/api/logs/run-1"
 MOCK_CURL_EXPECTED_VERCEL_URL="${run_vercel_logs_search}+status%3A000&timeline=past12Hours"
-MOCK_CURL_EXPECTED_VERCEL_WRITE_OUT='%{onerror}%{stderr}Vercel logs: https://vercel.com/okou/vm0-api/logs?search=requestHost%%3Apr-27981-api.vm6.ai+requestPath%%3A%%2Fapi%%2Fruns%%2Frun-1+status%%3A%{http_code}&timeline=past12Hours\n'
+MOCK_CURL_EXPECTED_VERCEL_WRITE_OUT='%{onerror}%{stderr}Vercel logs: https://vercel.com/okou/vm0-api/logs?search=requestHost%%3Apr-27981-api.vm6.ai+requestPath%%3A%%2Fapi%%2Flogs%%2Frun-1+status%%3A%{http_code}&timeline=past12Hours\n'
 MOCK_CURL_MODE=no-response-then-success
 MOCK_CURL_RETRY_SUCCESS_BODY='{"id":"run-1","status":"completed"}'
 reset_curl_attempts

@@ -524,7 +524,7 @@ export const clientDescriptorManifest = [
   },
   {
     module: "logs",
-    contracts: ["logsByIdContract", "logsListContract"],
+    contracts: ["logsByIdContract"],
   },
   {
     module: "mail",
@@ -696,7 +696,6 @@ export const clientDescriptorManifest = [
       "runNetworkLogsContract",
       "runRunnerContract",
       "runTelemetryEventsContract",
-      "runsByIdContract",
       "runsCancelContract",
       "runsQueueContract",
     ],

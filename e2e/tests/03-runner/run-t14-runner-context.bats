@@ -125,7 +125,7 @@ EOF
     local first_run_id="$RUN_ID"
     local initial_marker="$PERSONAL_INSTRUCTIONS_MARKER"
     local first_session_id
-    first_session_id=$(jq -er '.result.frameworkSessionId | strings | select(length > 0)' <<<"$first_run_response")
+    first_session_id=$(jq -er '.sessionId | strings | select(length > 0)' <<<"$first_run_response")
     run runner_api_curl "/api/instructions"
     assert_success
     local next_content="UPDATED_PERSONAL_${TEST_ID}"
@@ -183,7 +183,7 @@ EOF
     run runner_wait_for_run "$RUN_ID" 180
     echo "$output"
     assert_success
-    [[ "$(jq -er '.result.frameworkSessionId' <<<"$output")" == "$first_session_id" ]]
+    [[ "$(jq -er '.sessionId' <<<"$output")" == "$first_session_id" ]]
 
     run runner_e2e_wait_for_chat_text \
         "$THREAD_ID" \

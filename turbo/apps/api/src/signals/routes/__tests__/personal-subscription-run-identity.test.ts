@@ -8,7 +8,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -203,8 +202,15 @@ describe("personal subscription run identity", () => {
       }
       context.mocks.ably.publish.mockResolvedValue(undefined);
       await settleIncludingAbort(flushWaitUntilForTest);
-      const logs = await runReads.requestListLogs(actor, { limit: 100 }, [200]);
-      for (const run of logs.body.data) {
+      const runIds = new Set(tokens.keys());
+      const queue = await runsApi.readRunQueue(actor);
+      for (const task of queue.body.runningTasks) {
+        if (task.isOwner && task.runId) {
+          runIds.add(task.runId);
+        }
+      }
+      for (const runId of runIds) {
+        const run = await runsApi.readRun(actor, runId);
         if (["queued", "pending", "running"].includes(run.status)) {
           await runsApi.requestCancelRun(actor, run.id, [200, 400]);
         }
@@ -356,51 +362,6 @@ describe("personal subscription run identity", () => {
   }
 
   it(
-    "personal-subscription-run-identity-002 preserves proven recovery identity for claude-code-oauth-token pending admission",
-    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor, tokens } = await setupProMember();
-      mockClaudeCodeTokenEndpoint({ accountEmail: "identity-a@example.com" });
-      const accountA = await runsApi.createPersonalModelProvider(actor, {
-        type: "claude-code-oauth-token",
-        secret: "claude-identity-a-token",
-      });
-
-      const first = await chat.sendAndLaunch(actor, {
-        prompt: "First Claude run on identity A",
-        model: "claude-sonnet-5-5",
-      });
-      const firstExec = await runsApi.executionInput(first.runId);
-      tokens.set(first.runId, firstExec.sandboxToken);
-
-      const second = await chat.sendAndLaunch(actor, {
-        prompt: "Second Claude run on identity A",
-        model: "claude-sonnet-5-5",
-      });
-      const secondExec = await runsApi.executionInput(second.runId);
-      tokens.set(second.runId, secondExec.sandboxToken);
-
-      const beforeReconnect = await runsApi.readRun(actor, second.runId);
-      expect(beforeReconnect.status).toBe("running");
-      expect(beforeReconnect.source.account).toStrictEqual({
-        status: "connected",
-        id: accountA.providerId,
-      });
-
-      mockClaudeCodeTokenEndpoint({ accountEmail: "identity-b@example.com" });
-      await runsApi.createPersonalModelProvider(actor, {
-        type: "claude-code-oauth-token",
-        secret: "claude-identity-b-token",
-      });
-
-      const afterReconnect = await runsApi.readRun(actor, second.runId);
-      expect(afterReconnect.source.account).toStrictEqual({
-        status: "unavailable",
-      });
-    },
-  );
-
-  it(
     "personal-subscription-run-identity-004 runs a free-plan member's claude-code-oauth-token subscription model on its subscription route",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -515,11 +476,9 @@ describe("personal subscription run identity", () => {
       const setup = await setupFailedCodexAWithActiveB();
 
       const run = await runsApi.readRun(setup.actor, setup.runId);
-      expect(run.source).toMatchObject({
-        providerType: "codex-oauth-token",
-        model: "gpt-6-astra",
-        credentialScope: "member",
-        account: { status: "connected", id: setup.accountAId },
+      expect(run).toMatchObject({
+        modelProvider: "codex-oauth-token",
+        selectedModel: "gpt-6-astra",
       });
 
       const accountRead =
@@ -644,11 +603,6 @@ describe("personal subscription run identity", () => {
         setup.accountAId,
       );
       const callsAfterDelete = setup.getTotalChatGptCalls();
-
-      const runAfterDelete = await runsApi.readRun(setup.actor, setup.runId);
-      expect(runAfterDelete.source.account).toStrictEqual({
-        status: "unavailable",
-      });
 
       const retryRead =
         await authDeviceSupport.readPersonalModelProviderAccount(
@@ -1108,15 +1062,17 @@ describe("personal subscription run identity", () => {
       }
       await flushWaitUntilForTest();
 
-      const logs = await runReads.requestListLogs(actor, { limit: 10 }, [200]);
-      expect(logs.body.data).toHaveLength(0);
-
       const { events } = await chat.listThreadEvents(actor, sent.body.threadId);
       expect(
         events.some((event) => {
           return event.eventType === "input.rejected";
         }),
       ).toBeTruthy();
+      expect(
+        events.filter((event) => {
+          return typeof event.runId === "string";
+        }),
+      ).toStrictEqual([]);
 
       const models = await runsApi.listRunModels(actor);
       const claudeEntry = models.models.find((entry) => {

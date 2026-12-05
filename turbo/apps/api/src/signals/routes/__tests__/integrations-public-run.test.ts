@@ -35,7 +35,6 @@ import {
   createBddIntegrationApi,
   mockSlackIdentityLookup,
 } from "./helpers/api-bdd-integrations";
-import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
@@ -58,7 +57,6 @@ const context = testContext();
 const bdd = createBddApi(context);
 const integrations = createBddIntegrationApi(context);
 const runs = createRunsApi(context);
-const reads = createRunReadsApi(context);
 const chat = createChatFilesBddApi(context);
 const callbacks = createWebhookCallbackApi(context);
 
@@ -408,18 +406,16 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         inbox.mention("Show me only my release notes"),
       );
       expect(execution.prompt).toContain("Show me only my release notes");
-      const own = await reads.requestListLogs(
-        inbox.owner.actor,
-        { triggerSource: "slack", limit: 20 },
-        [200],
-      );
-      const other = await reads.requestListLogs(
-        peer,
-        { triggerSource: "slack", limit: 20 },
-        [200],
-      );
-      expect(own.body.data).toHaveLength(1);
-      expect(other.body.data).toStrictEqual([]);
+      expect(runs.receivedDispatches(inbox.owner.runnerGroup)).toHaveLength(1);
+      await expect(
+        runs.readRun(inbox.owner.actor, execution.runId),
+      ).resolves.toMatchObject({ triggerSource: "slack" });
+      const peerThreads = await threadEvents(peer);
+      expect(
+        peerThreads.filter((event) => {
+          return event.kind === "created";
+        }),
+      ).toStrictEqual([]);
     },
   );
 
@@ -626,12 +622,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       for (const id of mentioned) {
         expect(execution.prompt).toContain(`@Slack User (${id})`);
       }
-      const activity = await reads.requestListLogs(
-        inbox.owner.actor,
-        { triggerSource: "slack", limit: 20 },
-        [200],
-      );
-      expect(activity.body.data).toHaveLength(1);
+      expect(runs.receivedDispatches(inbox.owner.runnerGroup)).toHaveLength(1);
       const threadId = threadOf(execution);
       const listed = await threadEvents(inbox.owner.actor);
       expect(

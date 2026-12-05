@@ -6,11 +6,9 @@ import {
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   runWebhookContract,
   webhookClerkContract,
@@ -35,8 +33,8 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { connectorAccountRoutes } from "../connector-accounts";
+import { logsRoutes } from "../logs";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
@@ -86,7 +84,7 @@ const connectorAccountsApi = setupApp({
   context,
   routes: connectorAccountRoutes,
 })(connectorAccountsContract);
-const runByIdApi = setupApp({ context, routes: runsRoutes })(runsByIdContract);
+const runByIdApi = setupApp({ context, routes: logsRoutes })(logsByIdContract);
 const runCancelApi = setupApp({ context, routes: runsCancelRoutes })(
   runsCancelContract,
 );

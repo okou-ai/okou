@@ -3,13 +3,11 @@ import { gunzipSync } from "node:zlib";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runPhaseTimingContract } from "@okouai/api-contracts/contracts/run-phase-timing";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   runnersHeartbeatContract,
   type ExecutionContext,
@@ -51,7 +49,7 @@ import { featureSwitchesRoutes } from "../../routes/feature-switches";
 import { meModelProvidersUpsertRoutes } from "../../routes/me-model-providers-upsert";
 import { runPhaseTimingRoutes } from "../../routes/run-phase-timing";
 import { runnersRoutes } from "../../routes/runners";
-import { runsRoutes } from "../../routes/runs";
+import { logsRoutes } from "../../routes/logs";
 import { runsCancelRoutes } from "../../routes/runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../../routes/webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../../routes/webhooks-agent-events";
@@ -119,8 +117,8 @@ const runnersHeartbeatApi = setupApp({
 })(runnersHeartbeatContract);
 const runsByIdApi = setupApp({
   context,
-  routes: runsRoutes,
-})(runsByIdContract);
+  routes: logsRoutes,
+})(logsByIdContract);
 const runsCancelApi = setupApp({
   context,
   routes: runsCancelRoutes,

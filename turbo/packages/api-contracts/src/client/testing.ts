@@ -508,11 +508,8 @@ import {
 } from "./lark-official";
 import { linkApprovalWorkflowContract as OriginalLinkApprovalWorkflowContract } from "../contracts/link-approval-workflow";
 import { linkApprovalWorkflowContract } from "./link-approval-workflow";
-import {
-  logsByIdContract as OriginalLogsByIdContract,
-  logsListContract as OriginalLogsListContract,
-} from "../contracts/logs";
-import { logsByIdContract, logsListContract } from "./logs";
+import { logsByIdContract as OriginalLogsByIdContract } from "../contracts/logs";
+import { logsByIdContract } from "./logs";
 import { mailContract as OriginalMailContract } from "../contracts/mail";
 import { mailContract } from "./mail";
 import { marketingEventsContract as OriginalMarketingEventsContract } from "../contracts/marketing-events";
@@ -632,7 +629,6 @@ import {
   runNetworkLogsContract as OriginalRunNetworkLogsContract,
   runRunnerContract as OriginalRunRunnerContract,
   runTelemetryEventsContract as OriginalRunTelemetryEventsContract,
-  runsByIdContract as OriginalRunsByIdContract,
   runsCancelContract as OriginalRunsCancelContract,
   runsQueueContract as OriginalRunsQueueContract,
 } from "../contracts/run-routes";
@@ -641,7 +637,6 @@ import {
   runNetworkLogsContract,
   runRunnerContract,
   runTelemetryEventsContract,
-  runsByIdContract,
   runsCancelContract,
   runsQueueContract,
 } from "./run-routes";
@@ -1251,7 +1246,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [larkOfficialEventsContract, OriginalLarkOfficialEventsContract],
   [linkApprovalWorkflowContract, OriginalLinkApprovalWorkflowContract],
   [logsByIdContract, OriginalLogsByIdContract],
-  [logsListContract, OriginalLogsListContract],
   [mailContract, OriginalMailContract],
   [marketingEventsContract, OriginalMarketingEventsContract],
   [marketingHandoffsContract, OriginalMarketingHandoffsContract],
@@ -1320,7 +1314,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [runNetworkLogsContract, OriginalRunNetworkLogsContract],
   [runRunnerContract, OriginalRunRunnerContract],
   [runTelemetryEventsContract, OriginalRunTelemetryEventsContract],
-  [runsByIdContract, OriginalRunsByIdContract],
   [runsCancelContract, OriginalRunsCancelContract],
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],

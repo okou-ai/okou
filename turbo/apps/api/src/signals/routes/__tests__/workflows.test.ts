@@ -1202,9 +1202,7 @@ describe("workflows execution", () => {
       });
       const completedCopiedRun = await runsApi.readRun(actor, copiedRun.runId);
       expect(completedCopiedRun.status).toBe("completed");
-      expect(completedCopiedRun.result?.frameworkSessionId).toStrictEqual(
-        expect.any(String),
-      );
+      expect(completedCopiedRun.sessionId).toStrictEqual(expect.any(String));
     },
   );
 

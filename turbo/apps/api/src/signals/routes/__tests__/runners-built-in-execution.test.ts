@@ -156,11 +156,9 @@ describe("Runner built-in and personal dispatch", () => {
       const readback = await fixture.api.readRun(actor, run.runId);
       expect(readback).toMatchObject({
         status: "running",
-        source: {
-          providerType: "built-in",
-          runtimeProviderType: "openrouter-codex",
-          model: AUTO_SELECTED_MODEL,
-        },
+        modelProvider: "built-in",
+        modelRuntimeProvider: "openrouter-codex",
+        selectedModel: AUTO_SELECTED_MODEL,
       });
       expect(JSON.stringify(readback)).not.toContain(execution.firewallToken);
 
@@ -198,7 +196,7 @@ describe("Runner built-in and personal dispatch", () => {
       await owner.run(() => {
         return bdd.bootstrapLimitedFreeOnboarding(actor);
       });
-      const { oauth, accountSourceId } = await owner.run(() => {
+      const { oauth } = await owner.run(() => {
         return fixture.configureSubscriptionPiModel(
           actor,
           { accountId: "personal-codex-luna-account" },
@@ -231,16 +229,9 @@ describe("Runner built-in and personal dispatch", () => {
         fixture.api.readRun(actor, run.runId),
       ).resolves.toMatchObject({
         status: "running",
-        source: {
-          providerType: "codex-oauth-token",
-          runtimeProviderType: "codex-oauth-token",
-          model: "gpt-6-luna",
-          credentialScope: "member",
-          account: {
-            status: "connected",
-            id: accountSourceId,
-          },
-        },
+        modelProvider: "codex-oauth-token",
+        modelRuntimeProvider: "codex-oauth-token",
+        selectedModel: "gpt-6-luna",
       });
 
       const personalResolution = await firewall.requestFirewallAuth(

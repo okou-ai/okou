@@ -180,15 +180,12 @@ describe("Auto native routing", () => {
 
       for (const readback of [firstReadback, secondReadback]) {
         expect(readback.status).toBe("completed");
-        expect(readback.source).toMatchObject({
-          providerType: "built-in",
-          runtimeProviderType: "openrouter-codex",
-          model: "auto",
-          credentialScope: "org",
-        });
-        expect(readback.result).toMatchObject({
+        expect(readback).toMatchObject({
+          modelProvider: "built-in",
+          modelRuntimeProvider: "openrouter-codex",
+          selectedModel: "auto",
           framework: "pi",
-          frameworkSessionId: firstRun.threadId,
+          sessionId: firstRun.threadId,
         });
       }
     },

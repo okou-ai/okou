@@ -24,7 +24,6 @@ import {
 } from "./helpers/api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { mockClerkUsers } from "./helpers/clerk-users";
 import { holdDownloadSigning } from "./helpers/hold-download-signing";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
@@ -34,17 +33,6 @@ import {
   refreshConcurrencyEntitlement,
 } from "./helpers/stripe-billing-webhook";
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
-
-function clerkProfile(actor: ApiTestUser) {
-  const emailId = `email_${actor.userId}`;
-  return {
-    id: actor.userId,
-    emailAddresses: [{ id: emailId, emailAddress: actor.email }],
-    primaryEmailAddressId: emailId,
-    firstName: "BDD",
-    lastName: "User",
-  };
-}
 
 describe("run-reads.bdd", () => {
   const context = testContext();
@@ -68,213 +56,17 @@ describe("run-reads.bdd", () => {
     actor: ApiTestUser,
     prompt: string,
   ): Promise<string> {
-    const list = await reads.requestListLogs(actor, { limit: 20 }, [200]);
-    const match = list.body.data.find((entry) => {
-      return entry.prompt === prompt;
-    });
-    if (!match) {
-      throw new Error(`Expected launched run with prompt "${prompt}"`);
+    const queue = await runs.readRunQueue(actor);
+    for (const task of queue.body.runningTasks) {
+      if (task.runId) {
+        const run = await runs.readRun(actor, task.runId);
+        if (run.prompt === prompt) {
+          return run.id;
+        }
+      }
     }
-    return match.id;
+    throw new Error(`Expected running run with prompt "${prompt}"`);
   }
-
-  it(
-    "run-reads.bdd-027 filters run logs by status and source",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const seeded = await seedTeamCancelledRuns({ includeMember: false });
-
-      const [webFiltered, webLimited, telegramFiltered] = await Promise.all([
-        reads.requestListLogs(
-          seeded.owner.actor,
-          { status: "cancelled", triggerSource: "web" },
-          [200],
-        ),
-        reads.requestListLogs(
-          seeded.owner.actor,
-          { status: "cancelled", triggerSource: "web", limit: 1 },
-          [200],
-        ),
-        reads.requestListLogs(
-          seeded.owner.actor,
-          { triggerSource: "telegram" },
-          [200],
-        ),
-      ]);
-
-      expect(
-        webFiltered.body.data
-          .map((entry) => {
-            return entry.id;
-          })
-          .sort(),
-      ).toStrictEqual([seeded.web1Id, seeded.web2Id].sort());
-      expect(webLimited.body.data).toHaveLength(1);
-      expect(webLimited.body.pagination.totalPages).toBe(2);
-      expect(telegramFiltered.body.data).toStrictEqual([]);
-    },
-  );
-
-  it(
-    "run-reads.bdd-005 (1/2) lists and filters public logs and enforces run detail isolation",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      mockEnv("CONCURRENT_RUN_LIMIT_CAP", 2);
-      const owner = await publicChatActor(context, {
-        tier: "pro",
-        runner: { maxConcurrent: 4 },
-      });
-      const {
-        member,
-        memberOwner,
-        model: memberModel,
-      } = await onboardWorkspaceMember(owner.actor.orgId ?? "");
-
-      await Promise.all([
-        owner.requestSendEvent(
-          owner.actor,
-          {
-            prompt: "target run a",
-            model: owner.model,
-            clientEventId: randomUUID(),
-          },
-          [201],
-        ),
-        owner.requestSendEvent(
-          owner.actor,
-          {
-            prompt: "other run b",
-            model: owner.model,
-            clientEventId: randomUUID(),
-          },
-          [201],
-        ),
-      ]);
-      await flushWaitUntilForTest();
-
-      const initialOwnerLogs = await reads.requestListLogs(
-        owner.actor,
-        { limit: 10 },
-        [200],
-      );
-      const runA = initialOwnerLogs.body.data.find((entry) => {
-        return entry.prompt === "target run a";
-      });
-      const runB = initialOwnerLogs.body.data.find((entry) => {
-        return entry.prompt === "other run b";
-      });
-      if (!runA || !runB) {
-        throw new Error("Expected both owner runs A and B to launch");
-      }
-      const runAToken = runs.dispatchedRun(runA.id).executionContext
-        .sandboxToken;
-      const runBToken = runs.dispatchedRun(runB.id).executionContext
-        .sandboxToken;
-      owner.rememberExecution(runA.id, runAToken);
-      owner.rememberExecution(runB.id, runBToken);
-
-      await fixture.completeChatRunOk(runB.id, {
-        authorization: `Bearer ${runBToken}`,
-      });
-      await flushWaitUntilForTest();
-
-      await memberOwner.run(() => {
-        return chat.requestSendEvent(
-          member,
-          {
-            prompt: "member isolated run",
-            model: memberModel,
-            clientEventId: randomUUID(),
-          },
-          [201],
-        );
-      });
-      await flushWaitUntilForTest();
-      const memberRunId = await findRunIdByPrompt(
-        member,
-        "member isolated run",
-      );
-      memberOwner.rememberExecution(
-        memberRunId,
-        runs.dispatchedRun(memberRunId).executionContext.sandboxToken,
-      );
-
-      const oneHourAgo = now() - 60 * 60 * 1000;
-      const [
-        ownerDefaultLogs,
-        ownerRunningLogs,
-        ownerCompletedLimit1,
-        ownerCompletedSince,
-        ownerRunBDetail,
-        ownerUnknownRun,
-        ownerMemberRun,
-      ] = await Promise.all([
-        reads.requestListLogs(owner.actor, {}, [200]),
-        reads.requestListLogs(owner.actor, { status: "running" }, [200]),
-        reads.requestListLogs(
-          owner.actor,
-          { status: "completed", limit: 1 },
-          [200],
-        ),
-        reads.requestListLogs(
-          owner.actor,
-          { status: "completed", since: oneHourAgo },
-          [200],
-        ),
-        runs.requestReadRun(owner.actor, runB.id, [200]),
-        runs.requestReadRun(owner.actor, randomUUID(), [404]),
-        runs.requestReadRun(owner.actor, memberRunId, [404]),
-      ]);
-
-      const [memberDefaultLogs, memberOwnRun] = await Promise.all([
-        reads.requestListLogs(member, {}, [200]),
-        runs.requestReadRun(member, memberRunId, [200]),
-      ]);
-
-      const ownerPrompts = ownerDefaultLogs.body.data.map((entry) => {
-        return entry.prompt;
-      });
-      expect(ownerPrompts).toContain("target run a");
-      expect(ownerPrompts).toContain("other run b");
-
-      const memberIds = memberDefaultLogs.body.data.map((entry) => {
-        return entry.id;
-      });
-      expect(memberIds).not.toContain(runA.id);
-
-      const runningIds = ownerRunningLogs.body.data.map((entry) => {
-        return entry.id;
-      });
-      expect(runningIds).toContain(runA.id);
-      expect(runningIds).not.toContain(runB.id);
-
-      expect(ownerCompletedLimit1.body.data).toHaveLength(1);
-      expect(ownerCompletedLimit1.body.data[0]).toMatchObject({
-        id: runB.id,
-        startedAt: expect.any(String),
-      });
-      expect(ownerCompletedSince.body.data).toContainEqual(
-        expect.objectContaining({ id: runB.id }),
-      );
-
-      expect(ownerRunBDetail.body).toMatchObject({
-        runId: runB.id,
-        status: "completed",
-        startedAt: expect.any(String),
-        completedAt: expect.any(String),
-      });
-
-      expectApiError(ownerUnknownRun.body);
-      expect(ownerUnknownRun.body.error.message).toBe("Agent run not found");
-      expectApiError(ownerMemberRun.body);
-      expect(ownerMemberRun.body.error.message).toBe("Agent run not found");
-
-      if (!("runId" in memberOwnRun.body)) {
-        throw new Error("Expected member to read their own run detail");
-      }
-      expect(memberOwnRun.body.runId).toBe(memberRunId);
-    },
-  );
 
   it(
     "run-reads.bdd-003 groups active concurrency by workspace member",
@@ -412,27 +204,15 @@ describe("run-reads.bdd", () => {
 
       await runs.requestCancelRun(actor, started.runId, [200]);
 
-      const [allLogs, detail, filtered] = await Promise.all([
-        reads.requestListLogs(actor, {}, [200]),
-        reads.requestReadLogById(actor, started.runId, [200]),
-        reads.requestListLogs(
-          actor,
-          { triggerSource: "automation-event" },
-          [200],
-        ),
-      ]);
-
-      expect(allLogs.body.filters.sources).toContain("automation-event");
+      const detail = await reads.requestReadLogById(
+        actor,
+        started.runId,
+        [200],
+      );
       expect(detail.body).toMatchObject({
         id: started.runId,
         triggerSource: "automation-event",
       });
-      expect(filtered.body.data).toContainEqual(
-        expect.objectContaining({
-          id: started.runId,
-          triggerSource: "automation-event",
-        }),
-      );
     },
   );
 
@@ -675,16 +455,15 @@ describe("run-reads.bdd", () => {
       ]);
       await flushWaitUntilForTest();
 
-      const launchedLogs = await reads.requestListLogs(
-        owner.actor,
-        { limit: 10 },
-        [200],
-      );
-      expect(launchedLogs.body.data).toHaveLength(3);
-      for (const entry of launchedLogs.body.data) {
+      const launchedQueue = await runs.readRunQueue(owner.actor);
+      expect(launchedQueue.body.runningTasks).toHaveLength(3);
+      for (const { runId } of launchedQueue.body.runningTasks) {
+        if (!runId) {
+          throw new Error("Expected the owner's running Run ID");
+        }
         owner.rememberExecution(
-          entry.id,
-          runs.dispatchedRun(entry.id).executionContext.sandboxToken,
+          runId,
+          runs.dispatchedRun(runId).executionContext.sandboxToken,
         );
       }
 
@@ -721,215 +500,6 @@ describe("run-reads.bdd", () => {
     },
   );
 
-  async function seedTeamCancelledRuns(options: {
-    readonly includeMember: boolean;
-  }) {
-    const actor = bdd.user();
-    const orgId = actor.orgId;
-    if (!orgId) {
-      throw new Error("Expected a team workspace owner");
-    }
-    const owner = publicRunOwner(context, actor);
-    fixture.chatCallbacks.acceptChatObjectStorage();
-    runs.acceptStorageDownloads();
-    runs.acceptTelemetryIngest();
-    mockOptionalEnv("OPENROUTER_API_KEY", "bdd-team-runs-key");
-    fixture.chatCallbacks.disableVapid();
-    const periodEnd = nowDate();
-    periodEnd.setTime(now() + 30 * 24 * 60 * 60 * 1000);
-
-    const [, { model: ownerModel }] = await Promise.all([
-      runs.configureRunnerGroup({ maxConcurrent: 6 }),
-      runs.ensurePersonalSubscriptionModel(actor),
-      deliverOrganizationCreated(context, actor),
-      postSubscriptionInvoicePaid(context.signal, {
-        orgId,
-        userId: actor.userId,
-        tier: "team",
-        customerId: apiTestStripeCustomerId(orgId),
-        subscriptionId: generatedStripeSubscriptionId(),
-        currentPeriodEnd: periodEnd,
-      }),
-    ]);
-
-    const member = options.includeMember
-      ? bdd.user({ orgId, orgRole: "org:member" })
-      : null;
-    const memberOwner = member ? publicRunOwner(context, member) : null;
-
-    if (member && memberOwner) {
-      await memberOwner.run(() => {
-        return chat.requestSendEvent(
-          member,
-          {
-            prompt: "member hidden run",
-            model: null,
-            clientEventId: randomUUID(),
-          },
-          [201],
-        );
-      });
-      mockClerkUsers(context, [clerkProfile(actor), clerkProfile(member)]);
-    }
-
-    const [autoRun] = await Promise.all([
-      owner.run(() => {
-        return workflows.startEventAutomationRun(actor);
-      }),
-      owner.run(() => {
-        return chat.requestSendEvent(
-          actor,
-          {
-            prompt: "web log run 1",
-            model: ownerModel,
-            clientEventId: randomUUID(),
-          },
-          [201],
-        );
-      }),
-      owner.run(() => {
-        return chat.requestSendEvent(
-          actor,
-          {
-            prompt: "web log run 2",
-            model: ownerModel,
-            clientEventId: randomUUID(),
-          },
-          [201],
-        );
-      }),
-    ]);
-    await flushWaitUntilForTest();
-
-    const ownerLogs = await reads.requestListLogs(actor, { limit: 10 }, [200]);
-    const web1 = ownerLogs.body.data.find((entry) => {
-      return entry.prompt === "web log run 1";
-    });
-    const web2 = ownerLogs.body.data.find((entry) => {
-      return entry.prompt === "web log run 2";
-    });
-    if (!web1 || !web2) {
-      throw new Error("Expected both team web runs to launch");
-    }
-
-    for (const runId of [web1.id, web2.id, autoRun.runId]) {
-      owner.rememberExecution(
-        runId,
-        runs.dispatchedRun(runId).executionContext.sandboxToken,
-      );
-    }
-
-    await Promise.all([
-      runs.requestCancelRun(actor, web1.id, [200]),
-      runs.requestCancelRun(actor, web2.id, [200]),
-      runs.requestCancelRun(actor, autoRun.runId, [200]),
-    ]);
-
-    let memberRunId: string | null = null;
-    if (member && memberOwner) {
-      memberRunId = await findRunIdByPrompt(member, "member hidden run");
-      memberOwner.rememberExecution(
-        memberRunId,
-        runs.dispatchedRun(memberRunId).executionContext.sandboxToken,
-      );
-      await runs.requestCancelRun(member, memberRunId, [200]);
-    }
-
-    return {
-      owner: { actor },
-      member,
-      web1Id: web1.id,
-      web2Id: web2.id,
-      autoRunId: autoRun.runId,
-      memberRunId,
-    };
-  }
-
-  it(
-    "run-reads.bdd-025 lists organization run logs with their filter metadata",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const seeded = await seedTeamCancelledRuns({ includeMember: true });
-      const list = await reads.requestListLogs(seeded.owner.actor, {}, [200]);
-
-      const returnedIds = list.body.data.map((entry) => {
-        return entry.id;
-      });
-      expect(returnedIds).toHaveLength(3);
-      expect([...returnedIds].sort()).toStrictEqual(
-        [seeded.web1Id, seeded.web2Id, seeded.autoRunId].sort(),
-      );
-      expect(returnedIds).not.toContain(seeded.memberRunId);
-
-      const firstWeb = list.body.data.find((entry) => {
-        return entry.id === seeded.web1Id;
-      });
-      const automation = list.body.data.find((entry) => {
-        return entry.id === seeded.autoRunId;
-      });
-      expect(firstWeb).toMatchObject({
-        id: seeded.web1Id,
-        framework: "claude-code",
-        triggerSource: "web",
-        status: "cancelled",
-        prompt: "web log run 1",
-      });
-      expect(automation).toMatchObject({
-        id: seeded.autoRunId,
-        triggerSource: "automation-event",
-      });
-      expect(list.body.filters.statuses).toContain("cancelled");
-      expect([...list.body.filters.sources].sort()).toStrictEqual([
-        "automation-event",
-        "web",
-      ]);
-    },
-  );
-
-  it(
-    "run-reads.bdd-026 pages run logs and falls back from malformed cursors",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const seeded = await seedTeamCancelledRuns({ includeMember: true });
-
-      const page1 = await reads.requestListLogs(
-        seeded.owner.actor,
-        { limit: 1 },
-        [200],
-      );
-      expect(page1.body.data).toHaveLength(1);
-      expect(page1.body.pagination).toMatchObject({
-        hasMore: true,
-        totalPages: 3,
-      });
-      const firstId = page1.body.data[0]?.id;
-      const nextCursor = page1.body.pagination.nextCursor;
-      if (!firstId || !nextCursor) {
-        throw new Error("Expected page 1 entry and nextCursor");
-      }
-
-      const [page2, fallback] = await Promise.all([
-        reads.requestListLogs(
-          seeded.owner.actor,
-          { limit: 1, cursor: nextCursor },
-          [200],
-        ),
-        reads.requestListLogs(
-          seeded.owner.actor,
-          { limit: 1, cursor: "garbage" },
-          [200],
-        ),
-      ]);
-
-      expect(page2.body.data).toHaveLength(1);
-      expect(page2.body.data[0]?.id).not.toBe(firstId);
-      expect(page2.body.pagination.totalPages).toBe(3);
-
-      expect(fallback.body.data).toHaveLength(1);
-      expect(fallback.body.data[0]?.id).toBe(firstId);
-    },
-  );
-
   it(
     "run-reads.bdd-028 (1/2) returns pending run-log detail while download signing is held",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -953,54 +523,53 @@ describe("run-reads.bdd", () => {
       ]);
 
       const hold = holdDownloadSigning(context);
-      await owner.run(() => {
+      const clientEventId = randomUUID();
+      const sent = await owner.run(() => {
         return chat.requestSendEvent(
           actor,
           {
             prompt: "pending download signing run",
             model: null,
-            clientEventId: randomUUID(),
+            clientEventId,
           },
           [201],
         );
       });
+      if (sent.status !== 201) {
+        throw new Error("Expected the pending run send to be accepted");
+      }
       await hold.waitForPending();
 
-      const pendingList = await reads.requestListLogs(
-        actor,
-        { status: "pending" },
-        [200],
-      );
-      const pendingEntry = pendingList.body.data[0];
-      if (!pendingEntry) {
-        throw new Error("Expected pending run in pending logs list");
+      const { events } = await chat.listThreadEvents(actor, sent.body.threadId);
+      const pendingRunId = events.find((event) => {
+        return event.revokesEventId === clientEventId;
+      })?.runId;
+      if (!pendingRunId) {
+        throw new Error("Expected the send to launch a pending run");
       }
 
       const pendingDetail = await reads.requestReadLogById(
         actor,
-        pendingEntry.id,
+        pendingRunId,
         [200],
       );
 
       hold.release();
       await flushWaitUntilForTest();
 
-      const pendingToken = runs.dispatchedRun(pendingEntry.id).executionContext
-        .sandboxToken;
-      owner.rememberExecution(pendingEntry.id, pendingToken);
-      await runs.requestCancelRun(actor, pendingEntry.id, [200]);
+      const pendingToken =
+        runs.dispatchedRun(pendingRunId).executionContext.sandboxToken;
+      owner.rememberExecution(pendingRunId, pendingToken);
+      await runs.requestCancelRun(actor, pendingRunId, [200]);
       await webhooks.requestAgentComplete(
-        { runId: pendingEntry.id, exitCode: 1, error: "Run cancelled" },
+        { runId: pendingRunId, exitCode: 1, error: "Run cancelled" },
         { authorization: `Bearer ${pendingToken}` },
         [200],
       );
       await flushWaitUntilForTest();
 
-      expect(pendingList.body.data).toContainEqual(
-        expect.objectContaining({ id: pendingEntry.id, status: "pending" }),
-      );
       expect(pendingDetail.body).toMatchObject({
-        id: pendingEntry.id,
+        id: pendingRunId,
         status: "pending",
         sessionId: null,
         completedAt: null,

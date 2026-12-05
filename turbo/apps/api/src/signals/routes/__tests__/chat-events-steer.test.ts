@@ -10,11 +10,9 @@ import {
   cliAuthDeviceContract,
   cliAuthTokenContract,
 } from "@okouai/api-contracts/contracts/cli-auth";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   runnersSteerContract,
   STEERED_INPUT_ALREADY_CONSUMED_ERROR_CODE,
@@ -39,9 +37,9 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { cliAuthRoutes } from "../cli-auth";
+import { logsRoutes } from "../logs";
 import { paidToolsRoutes } from "../paid-tools";
 import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -75,7 +73,7 @@ const app = setupApp({
     ...cliAuthRoutes,
     ...paidToolsRoutes,
     ...runnersRoutes,
-    ...runsRoutes,
+    ...logsRoutes,
     ...runsCancelRoutes,
     ...webhooksClerkRoutes,
   ],
@@ -88,7 +86,7 @@ const cliApproveApi = app(cliAuthApproveContract);
 const cliTokenApi = app(cliAuthTokenContract);
 const paidToolsApi = app(paidToolsContract);
 const runnersSteerApi = app(runnersSteerContract);
-const runsByIdApi = app(runsByIdContract);
+const runsByIdApi = app(logsByIdContract);
 const runsCancelApi = app(runsCancelContract);
 const clerkWebhookApi = app(webhookClerkContract);
 

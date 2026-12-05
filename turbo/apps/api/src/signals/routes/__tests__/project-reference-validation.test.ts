@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import {
   chatEventsContract,
@@ -9,10 +10,7 @@ import {
   type UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   webhookClerkContract,
   webhookCompleteContract,
@@ -33,8 +31,8 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
+import { logsRoutes } from "../logs";
 import { projectRoutes } from "../projects";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
@@ -81,8 +79,8 @@ describe("project reference admission through chat send", () => {
   })(runsCancelContract);
   const runsByIdClient = setupAppWithRoutes({
     context,
-    routes: runsRoutes,
-  })(runsByIdContract);
+    routes: logsRoutes,
+  })(logsByIdContract);
 
   function sessionHeaders(actor: ApiTestUser): {
     readonly authorization: string;

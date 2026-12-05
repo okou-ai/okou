@@ -425,7 +425,7 @@ describe("Runner execution and builtin firewalls", () => {
           fixture.chat.readThread(actor, firstRun.threadId),
         ]);
         expect(afterCancel.status).toBe("cancelled");
-        expect(afterCancel.startedAt).toBeUndefined();
+        expect(afterCancel.startedAt).toBeNull();
         expect(queue.body.concurrency.active).toBe(0);
         expect(thread.cancellationRecoveryPending).toBeFalsy();
 

@@ -1133,9 +1133,9 @@ describe("chat-events-pi-lifecycle", () => {
               return chatEventDisplayText(message);
             }),
           ).toStrictEqual([answer]);
-          expect(stored.result).toMatchObject({
+          expect(stored).toMatchObject({
             framework: "pi",
-            frameworkSessionId: result.threadId,
+            sessionId: result.threadId,
           });
         }
         expect(result.usage.tokens).toBe(0);
@@ -1195,9 +1195,9 @@ describe("chat-events-pi-lifecycle", () => {
               return chatEventDisplayText(message);
             }),
           ).toStrictEqual([answer]);
-          expect(stored.result).toMatchObject({
+          expect(stored).toMatchObject({
             framework: "pi",
-            frameworkSessionId: result.threadId,
+            sessionId: result.threadId,
           });
         }
         expect(result.usage.tokens).toBe(0);
@@ -1619,9 +1619,9 @@ describe("chat-events-pi-lifecycle", () => {
         const failedReadback = await fixture.api.readRun(actor, run2.runId);
         expect(failedReadback.status).toBe("failed");
         expect(failedReadback.failureReason).toBe("unknown");
-        expect(failedReadback.result).toMatchObject({
+        expect(failedReadback).toMatchObject({
           framework: "pi",
-          frameworkSessionId: run1.threadId,
+          sessionId: run1.threadId,
         });
 
         const replayComplete = await chatActor.run(() => {
@@ -1638,7 +1638,7 @@ describe("chat-events-pi-lifecycle", () => {
         const replayedReadback = await fixture.api.readRun(actor, run2.runId);
         expect(replayedReadback.status).toBe("failed");
         expect(replayedReadback.failureReason).toBe("unknown");
-        expect(replayedReadback.result).toStrictEqual(failedReadback.result);
+        expect(replayedReadback.sessionId).toBe(failedReadback.sessionId);
 
         const run3 = await chatActor.sendChatRun(actor, {
           threadId: run1.threadId,
@@ -2029,9 +2029,9 @@ describe("chat-events-pi-lifecycle", () => {
         expect(retryMeta.cliAgentSessionId).not.toBe(
           initialMeta.cliAgentSessionId,
         );
-        expect(storedRetryRun.result).toMatchObject({
+        expect(storedRetryRun).toMatchObject({
           framework: retryMeta.cliAgentType,
-          frameworkSessionId: retryMeta.cliAgentSessionId,
+          sessionId: retryMeta.cliAgentSessionId,
         });
       },
     );

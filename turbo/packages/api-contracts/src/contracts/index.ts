@@ -121,7 +121,6 @@ export { MOUNT_PATH_TEMPLATE, expandMountPath } from "./runner-primitives";
 export {
   ALL_RUN_STATUSES,
   runStatusSchema,
-  getRunResponseSchema,
   runListItemSchema,
   runsListResponseSchema,
   cancelRunResponseSchema,
@@ -133,7 +132,6 @@ export {
   type RunStatus,
   type RunResult,
   type RunState,
-  type GetRunResponse,
   type RunListItem,
   type RunsListResponse,
   type CancelRunResponse,
@@ -572,24 +570,15 @@ export {
 } from "./realtime";
 
 export {
-  logsListContract,
   logsByIdContract,
   logStatusSchema,
-  logEntrySchema,
-  paginationSchema,
-  logsListResponseSchema,
   logDetailSchema,
   triggerSourceSchema,
-  type LogsListContract,
   type LogsByIdContract,
   // Inferred types
   type LogStatus,
-  type LogEntry,
-  type Pagination,
-  type LogsListResponse,
   type LogDetail,
   type TriggerSource,
-  type LogsFilters,
 } from "./logs";
 
 export {
@@ -962,13 +951,11 @@ export {
   type OrgMembershipRequestsContract,
 } from "./org-member-routes";
 export {
-  runsByIdContract,
   runsCancelContract,
   runsQueueContract,
   runContextContract,
   runNetworkLogsContract,
   runRunnerContract,
-  type RunsByIdContract,
   type RunsCancelContract,
   type RunsQueueContract,
   type RunContextContract,

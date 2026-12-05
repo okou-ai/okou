@@ -5,6 +5,7 @@ import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-s
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import {
   AVAILABLE_PAID_TOOL_IDS,
   DISABLED_PAID_TOOLS_ENV_VAR,
@@ -15,10 +16,7 @@ import {
 } from "@okouai/api-contracts/contracts/paid-tools";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   runnersHeartbeatContract,
   runnersSteerContract,
@@ -52,10 +50,10 @@ import { authMeRoutes } from "../auth-me";
 import { chatEventsRoutes } from "../chat-events";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { featureSwitchesRoutes } from "../feature-switches";
+import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { paidToolsRoutes } from "../paid-tools";
 import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { userPreferencesRoutes } from "../user-preferences";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -140,10 +138,10 @@ const runnersSteerApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersSteerContract);
-const runsByIdApi = setupApp({
+const logsByIdApi = setupApp({
   context,
-  routes: runsRoutes,
-})(runsByIdContract);
+  routes: logsRoutes,
+})(logsByIdContract);
 const runsCancelApi = setupApp({
   context,
   routes: runsCancelRoutes,
@@ -270,7 +268,7 @@ function createRunTracker() {
       const cleaned = await settleIncludingAbort(async () => {
         signIn(entry.actor);
         const current = await accept(
-          runsByIdApi.getById({
+          logsByIdApi.getById({
             headers: SESSION_HEADERS,
             params: { id: entry.runId },
           }),
@@ -1549,7 +1547,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         [200],
       );
       const cancelled = await accept(
-        runsByIdApi.getById({
+        logsByIdApi.getById({
           headers: SESSION_HEADERS,
           params: { id: launched.runId },
         }),

@@ -633,15 +633,9 @@ describe("workflow queue", () => {
         runsApi.readRun(setup.actor, secondRunId),
         runsApi.readRun(setup.actor, thirdRunId),
       ]);
-      expect(run1.result?.frameworkSessionId).toBe(
-        `workflow-queue-cli-${setup.firstRunId}`,
-      );
-      expect(run2.result?.frameworkSessionId).toBe(
-        `workflow-queue-cli-${secondRunId}`,
-      );
-      expect(run3.result?.frameworkSessionId).toBe(
-        `workflow-queue-cli-${thirdRunId}`,
-      );
+      expect(run1.sessionId).toBe(`workflow-queue-cli-${setup.firstRunId}`);
+      expect(run2.sessionId).toBe(`workflow-queue-cli-${secondRunId}`);
+      expect(run3.sessionId).toBe(`workflow-queue-cli-${thirdRunId}`);
     },
   );
 

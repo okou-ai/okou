@@ -6,7 +6,6 @@ import {
   chatThreadsContract,
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   webhookCompleteContract,
@@ -30,7 +29,6 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
-import { logsRoutes } from "../logs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
@@ -70,7 +68,6 @@ const runApp = setupApp({
   routes: [
     ...chatEventsRoutes,
     ...chatThreadRoutes,
-    ...logsRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentEventsRoutes,
@@ -78,7 +75,6 @@ const runApp = setupApp({
 });
 const chatEventsApi = runApp(chatEventsContract);
 const threadEventsApi = runApp(chatThreadEventsContract);
-const logsListApi = runApp(logsListContract);
 const runsCancelApi = runApp(runsCancelContract);
 const webhookEventsApi = runApp(webhookEventsContract);
 const webhookCompleteApi = runApp(webhookCompleteContract);
@@ -273,20 +269,14 @@ describe("chat-run-finished workflow automations", () => {
         patternMatchSummary,
         patternMissSummary,
         alwaysEvents,
-        runningLogs,
+        queue,
       ] = await Promise.all([
         readAutomation(actor, always.id),
         readAutomation(actor, failedOnly.id),
         readAutomation(actor, patternMatch.id),
         readAutomation(actor, patternMiss.id),
         readThreadEvents(actor, always.chatThreadId),
-        accept(
-          logsListApi.list({
-            headers: signIn(actor),
-            query: { status: "running" },
-          }),
-          [200],
-        ),
+        runs.readRunQueue(actor),
       ]);
 
       expect(alwaysSummary.lastRunAt).toStrictEqual(expect.any(String));
@@ -300,7 +290,11 @@ describe("chat-run-finished workflow automations", () => {
         sourceTitle: watchedTitle,
         displayText: "A run in the watched chat thread completed.",
       });
-      expect(runningLogs.body.data).toHaveLength(2);
+      expect(
+        queue.body.runningTasks.filter((task) => {
+          return task.isOwner;
+        }),
+      ).toHaveLength(2);
 
       const triggeredExecution = await owner.executionInput(alwaysRunId);
       expect(triggeredExecution.prompt).toContain('"failureReason": null');

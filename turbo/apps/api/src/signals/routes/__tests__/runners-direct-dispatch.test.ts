@@ -7,12 +7,12 @@ import {
   cliAuthTokenContract,
 } from "@okouai/api-contracts/contracts/cli-auth";
 import { instructionsContract } from "@okouai/api-contracts/contracts/instructions";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import {
   runContextContract,
   runRunnerContract,
-  runsByIdContract,
   runsCancelContract,
   runsQueueContract,
 } from "@okouai/api-contracts/contracts/run-routes";
@@ -40,6 +40,7 @@ import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { cliAuthRoutes } from "../cli-auth";
 import { instructionsRoutes } from "../instructions";
+import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runDetailRoutes } from "../run-detail";
 import { runnersRoutes } from "../runners";
@@ -116,10 +117,10 @@ const runnersHeartbeatApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersHeartbeatContract);
-const runsByIdApi = setupApp({
+const logsByIdApi = setupApp({
   context,
-  routes: runsRoutes,
-})(runsByIdContract);
+  routes: logsRoutes,
+})(logsByIdContract);
 const runRunnerApi = setupApp({
   context,
   routes: runsRoutes,
@@ -264,7 +265,7 @@ function createRunTracker() {
       const cleaned = await settleIncludingAbort(async () => {
         signIn(entry.actor);
         const current = await accept(
-          runsByIdApi.getById({
+          logsByIdApi.getById({
             headers: SESSION_HEADERS,
             params: { id: entry.runId },
           }),
@@ -571,7 +572,7 @@ async function setupDispatchWorkspace() {
   async function readRun(runId: string) {
     signIn(actor);
     const response = await accept(
-      runsByIdApi.getById({
+      logsByIdApi.getById({
         headers: SESSION_HEADERS,
         params: { id: runId },
       }),

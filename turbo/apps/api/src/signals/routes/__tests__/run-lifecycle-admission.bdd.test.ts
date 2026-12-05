@@ -9,14 +9,10 @@ import {
   chatThreadModelSelectionContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  logsByIdContract,
-  logsListContract,
-} from "@okouai/api-contracts/contracts/logs";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR } from "@okouai/api-contracts/contracts/paid-tools";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import {
-  runsByIdContract,
   runsCancelContract,
   runsQueueContract,
 } from "@okouai/api-contracts/contracts/run-routes";
@@ -74,13 +70,11 @@ const modelSelectionApi = app(chatThreadModelSelectionContract);
 const threadEventsApi = app(chatThreadEventsContract);
 const chatEventsApi = app(chatEventsContract);
 const runsQueueApi = app(runsQueueContract);
-const runsByIdApi = app(runsByIdContract);
 
 const extraApp = setupApp({
   context,
   routes: [...logsRoutes, ...runsCancelRoutes, ...webhooksAgentCompleteRoutes],
 });
-const logsListApi = extraApp(logsListContract);
 const logsByIdApi = extraApp(logsByIdContract);
 const runsCancelApi = extraApp(runsCancelContract);
 const webhookCompleteApi = extraApp(webhookCompleteContract);
@@ -270,24 +264,13 @@ describe("RUN-02: model provider selection and built-in admission", () => {
       const execution = await owner.executionInput(created.runId);
       const dispatch = runs.dispatchedRun(created.runId);
       const authHeaders = signIn(actor);
-      const [runResponse, eventRows, logsList, logDetail] = await Promise.all([
-        accept(
-          runsByIdApi.getById({
-            headers: authHeaders,
-            params: { id: created.runId },
-          }),
-          [200],
-        ),
+      const [eventRows, logDetail] = await Promise.all([
         accept(
           threadEventsApi.rows({
             headers: authHeaders,
             params: { threadId: created.threadId },
             query: { sinceSeqId: 0, limit: 50 },
           }),
-          [200],
-        ),
-        accept(
-          logsListApi.list({ headers: authHeaders, query: { limit: 50 } }),
           [200],
         ),
         accept(
@@ -298,7 +281,6 @@ describe("RUN-02: model provider selection and built-in admission", () => {
           [200],
         ),
       ]);
-      const run = runResponse.body;
       const events = projectChatEventRows(eventRows.body.rows);
 
       expect(execution.firewalls).toContainEqual(
@@ -312,16 +294,9 @@ describe("RUN-02: model provider selection and built-in admission", () => {
           ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR
         ],
       ).toBeUndefined();
-      expect(run.source.providerType).toBe("built-in");
+      expect(logDetail.body.modelProvider).toBe("built-in");
 
-      for (const surface of [
-        dispatch,
-        execution,
-        run,
-        events,
-        logsList.body,
-        logDetail.body,
-      ]) {
+      for (const surface of [dispatch, execution, events, logDetail.body]) {
         expect(JSON.stringify(surface)).not.toContain(
           DEV_SEED_SENTINEL_MANAGED_MODEL_KEY,
         );
@@ -421,7 +396,7 @@ describe("RUN-01: agent run authorization and session boundaries", () => {
       );
       expect(cancelResponse.body.status).toBe("cancelled");
       const afterCancel = await accept(
-        runsByIdApi.getById({
+        logsByIdApi.getById({
           headers: authHeaders,
           params: { id: firstRun.runId },
         }),
@@ -474,7 +449,7 @@ describe("RUN-01: agent run authorization and session boundaries", () => {
       expect(sandboxAttempt.status).toBe(403);
       expect(okouAttempt.status).toBe(403);
       const stillRunning = await accept(
-        runsByIdApi.getById({
+        logsByIdApi.getById({
           headers: signIn(actor),
           params: { id: targetRun.runId },
         }),
@@ -491,7 +466,7 @@ describe("RUN-01: agent run authorization and session boundaries", () => {
       );
       expect(patCancel.body.status).toBe("cancelled");
       const afterPatCancel = await accept(
-        runsByIdApi.getById({
+        logsByIdApi.getById({
           headers: signIn(actor),
           params: { id: targetRun.runId },
         }),
@@ -635,17 +610,13 @@ async function rejectSuspendedEntitlementSend(args: {
   );
   await flushWaitUntilForTest();
 
-  const [rows, logs, queue] = await Promise.all([
+  const [rows, queue] = await Promise.all([
     accept(
       threadEventsApi.rows({
         headers: authHeaders,
         params: { threadId: sent.body.threadId },
         query: { sinceSeqId: 0, limit: 50 },
       }),
-      [200],
-    ),
-    accept(
-      logsListApi.list({ headers: authHeaders, query: { limit: 50 } }),
       [200],
     ),
     accept(runsQueueApi.getQueue({ headers: authHeaders }), [200]),
@@ -657,13 +628,9 @@ async function rejectSuspendedEntitlementSend(args: {
       event.revokesEventId === clientEventId
     );
   });
-  const loggedPrompts = logs.body.data.map((entry) => {
-    return entry.prompt;
-  });
   return {
     rejectedEventType: rejected?.eventType,
     rejectedError: rejected && "error" in rejected ? rejected.error : undefined,
-    promptLogged: loggedPrompts.includes(args.prompt),
     activeQueue: queue.body.concurrency.active,
   };
 }
@@ -677,7 +644,6 @@ describe("RUN-01: admission boundaries beyond request validation", () => {
     ).resolves.toStrictEqual({
       rejectedEventType: "input.rejected",
       rejectedError: "insufficient_credits",
-      promptLogged: false,
       activeQueue: 0,
     });
   });
@@ -691,7 +657,6 @@ describe("RUN-01: admission boundaries beyond request validation", () => {
     ).resolves.toStrictEqual({
       rejectedEventType: "input.rejected",
       rejectedError: "insufficient_credits",
-      promptLogged: false,
       activeQueue: 0,
     });
   });

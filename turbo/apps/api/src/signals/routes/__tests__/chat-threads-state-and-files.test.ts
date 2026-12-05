@@ -17,10 +17,10 @@ import {
   chatThreadsContract,
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
-import { runsByIdContract } from "@okouai/api-contracts/contracts/run-routes";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
   webhookClerkContract,
@@ -49,9 +49,9 @@ import { now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
+import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { runsRoutes } from "../runs";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -152,8 +152,8 @@ const webhookStripeClient = setupApp({
 })(webhookStripeContract);
 const runsByIdClient = setupApp({
   context,
-  routes: runsRoutes,
-})(runsByIdContract);
+  routes: logsRoutes,
+})(logsByIdContract);
 
 function signIn(user: ApiTestUser) {
   routeMocks.clerk.session(user.userId, user.orgId, user.orgRole);

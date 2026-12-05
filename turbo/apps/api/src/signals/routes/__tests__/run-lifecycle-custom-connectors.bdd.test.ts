@@ -16,10 +16,10 @@ import {
   customConnectorValuesContract,
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
-  runsByIdContract,
   runsCancelContract,
   runsQueueContract,
 } from "@okouai/api-contracts/contracts/run-routes";
@@ -70,6 +70,7 @@ import { customConnectorOAuth2Routes } from "../custom-connectors-oauth2";
 import { customConnectorProposalRoutes } from "../custom-connectors-proposal";
 import { customConnectorsUpdateRoutes } from "../custom-connectors-update";
 import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
+import { logsRoutes } from "../logs";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
@@ -158,6 +159,7 @@ const app = setupApp({
     ...meModelProvidersUpsertRoutes,
     ...userModelPreferenceRoutes,
     ...runnersRoutes,
+    ...logsRoutes,
     ...runsRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
@@ -185,7 +187,7 @@ const personalModelProvidersApi = app(personalModelProvidersMainContract);
 const userModelPreferenceApi = app(userModelPreferenceContract);
 const runnerHeartbeatApi = app(runnersHeartbeatContract);
 const runnerSyncApi = app(runnersConnectorRuntimeSyncContract);
-const runsByIdApi = app(runsByIdContract);
+const logsByIdApi = app(logsByIdContract);
 const runsQueueApi = app(runsQueueContract);
 const runsCancelApi = app(runsCancelContract);
 const agentCompleteApi = app(webhookCompleteContract);
@@ -462,7 +464,7 @@ function prepareRunEnvironment(
         await Promise.all(
           activeRuns.map(async (tracked) => {
             const current = await accept(
-              runsByIdApi.getById({
+              logsByIdApi.getById({
                 headers: ownerHeaders,
                 params: { id: tracked.runId },
               }),
@@ -1562,7 +1564,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
 
       await envSetup.cancelRun(started);
       const afterCancel = await accept(
-        runsByIdApi.getById({
+        logsByIdApi.getById({
           headers: signIn(actor),
           params: { id: started.runId },
         }),
@@ -3812,7 +3814,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       await envSetup.completeRunOk(firstRun, sessionId);
 
       const firstStatus = await accept(
-        runsByIdApi.getById({
+        logsByIdApi.getById({
           headers: signIn(actor),
           params: { id: firstRun.runId },
         }),

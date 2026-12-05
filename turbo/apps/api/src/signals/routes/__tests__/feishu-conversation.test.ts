@@ -8,10 +8,10 @@ import { createStore } from "ccstate";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { array, object, optional, string } from "zod";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { feishuBrowserConnectContract } from "@okouai/api-contracts/contracts/feishu-browser-connect";
 import { feishuConnectContract } from "@okouai/api-contracts/contracts/feishu-connect";
 import { feishuOauthContract } from "@okouai/api-contracts/contracts/feishu-oauth";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -20,11 +20,12 @@ import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { chatThreadRoutes } from "../chat-threads";
 import { feishuBrowserConnectRoutes } from "../feishu-browser-connect";
 import { feishuConnectRoutes } from "../feishu-connect";
 import { feishuEventsRoutes } from "../feishu-events";
 import { feishuOauthRoutes } from "../feishu-oauth";
-import { logsRoutes } from "../logs";
+import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
@@ -40,7 +41,7 @@ const app = setupApp({
     ...feishuConnectRoutes,
     ...feishuBrowserConnectRoutes,
     ...feishuOauthRoutes,
-    ...logsRoutes,
+    ...chatThreadRoutes,
   ],
 });
 
@@ -346,21 +347,36 @@ function messageEnvelope(
   };
 }
 
-async function listActiveRunPrompts(actor: Actor): Promise<string[]> {
-  const listed = await accept(
-    app(logsListContract).list({
-      headers: signIn(actor),
-      query: { limit: 50 },
-    }),
+async function listRunPrompts(actor: Actor): Promise<string[]> {
+  const lifecycle = await accept(
+    app(chatThreadsContract).events({ headers: signIn(actor), query: {} }),
     [200],
   );
-  return listed.body.data
-    .filter((entry) => {
-      return entry.status === "pending" || entry.status === "running";
-    })
-    .map((entry) => {
-      return entry.prompt;
+  const prompts: string[] = [];
+  for (const thread of lifecycle.body.events) {
+    if (thread.kind !== "created") {
+      continue;
+    }
+    const events = await readProjectedChatEvents(context, {
+      threadId: thread.chatThreadId,
+      headers: signIn(actor),
     });
+    for (const event of events) {
+      if (
+        event.eventType === "input.prompt" &&
+        typeof event.runId === "string"
+      ) {
+        prompts.push(
+          event.userMessage.parts
+            .flatMap((part) => {
+              return part.type === "text" ? [part.text] : [];
+            })
+            .join("\n"),
+        );
+      }
+    }
+  }
+  return prompts;
 }
 
 async function setupMember(orgId: string): Promise<Actor> {
@@ -465,9 +481,9 @@ describe("feishu conversation", () => {
     expect(appAuthored.status).toBe(200);
     expect(systemNotification.status).toBe(200);
 
-    const activePrompts = await listActiveRunPrompts(bot.admin);
+    const runPrompts = await listRunPrompts(bot.admin);
     expect(
-      activePrompts.some((prompt) => {
+      runPrompts.some((prompt) => {
         return prompt.includes("ignore ");
       }),
     ).toBeFalsy();
@@ -499,8 +515,12 @@ describe("feishu conversation", () => {
       }),
     ).toBeTruthy();
 
-    const activePrompts = await listActiveRunPrompts(member);
-    expect(activePrompts).not.toContain("@Nova unconnected group task");
+    const runPrompts = await listRunPrompts(member);
+    expect(
+      runPrompts.some((prompt) => {
+        return prompt.includes("unconnected group task");
+      }),
+    ).toBeFalsy();
   });
 
   it("feishu-conversation-004 (2/2) answers connected group /help mentions without starting a run", async () => {
@@ -555,7 +575,11 @@ describe("feishu conversation", () => {
       }),
     ).toBeTruthy();
 
-    const activePrompts = await listActiveRunPrompts(member);
-    expect(activePrompts).not.toContain("@Nova /help");
+    const runPrompts = await listRunPrompts(member);
+    expect(
+      runPrompts.some((prompt) => {
+        return prompt.includes("/help");
+      }),
+    ).toBeFalsy();
   });
 });

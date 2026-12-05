@@ -13,7 +13,6 @@ import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { settleIncludingAbort } from "../../../utils";
 import { integrationsFeishuFileRoutes } from "../../integrations-feishu-files";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
-import { createRunReadsApi } from "./api-bdd-run-reads";
 import { createRunsApi } from "./api-bdd-runs";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 import { readProjectedChatEvents } from "./chat-event-test-reader";
@@ -319,17 +318,17 @@ export async function createFeishuPublicInbox(
         headers: feishuSession(context, actor),
       });
     },
-    async listed(
-      source: FeishuPlatform = platform,
-      actor: ApiTestUser = admin,
-    ) {
-      return (
-        await createRunReadsApi(context).requestListLogs(
-          actor,
-          { triggerSource: source, limit: 20 },
-          [200],
-        )
-      ).body.data;
+    /** Runs dispatched to this inbox's Runner, filtered by Activity source. */
+    async listed(source: FeishuPlatform = platform) {
+      await flushWaitUntilForTest();
+      const dispatched = await Promise.all(
+        runs.receivedDispatches(owner.runnerGroup).map((dispatch) => {
+          return runs.readRun(admin, dispatch.executionContext.runId);
+        }),
+      );
+      return dispatched.filter((run) => {
+        return run.triggerSource === source;
+      });
     },
     download(
       execution: RunnerExecutionInput,

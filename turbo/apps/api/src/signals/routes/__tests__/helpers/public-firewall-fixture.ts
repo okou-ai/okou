@@ -12,7 +12,6 @@ import { createBddApi, type ApiTestUserOptions } from "./api-bdd";
 import { createConnectorBddApi } from "./api-bdd-connectors";
 import { createChatFilesBddApi } from "./api-bdd-chat-files";
 import { createFirewallApi } from "./api-bdd-firewall";
-import { createRunReadsApi } from "./api-bdd-run-reads";
 import { createRunsApi } from "./api-bdd-runs";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 import { deleteFeatureSwitchesForUser } from "./feature-switches";
@@ -47,13 +46,11 @@ export function createPublicFirewallFixture(
     const runs = createRunsApi(context);
     runs.acceptStorageDownloads();
     runs.acceptTelemetryIngest();
-    const accepted = await createRunReadsApi(context).requestListLogs(
-      actor,
-      { limit: 100 },
-      [200],
-    );
-    for (const run of accepted.body.data) {
-      runIds.add(run.id);
+    const queue = await runs.readRunQueue(actor);
+    for (const task of queue.body.runningTasks) {
+      if (task.isOwner && task.runId) {
+        runIds.add(task.runId);
+      }
     }
     for (const runId of runIds) {
       const response = await runs.requestReadRun(

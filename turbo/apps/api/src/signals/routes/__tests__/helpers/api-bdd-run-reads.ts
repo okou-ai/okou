@@ -1,9 +1,6 @@
 import { mockClerkUsers } from "./clerk-users";
 import type { input } from "zod";
-import {
-  logsByIdContract,
-  logsListContract,
-} from "@okouai/api-contracts/contracts/logs";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import {
   runTelemetryEventsContract,
   runNetworkLogsContract,
@@ -28,7 +25,6 @@ type AgentEventsQuery = input<
 type NetworkLogsQuery = input<
   (typeof runNetworkLogsContract.getNetworkLogs)["query"]
 >;
-type LogsListQuery = input<(typeof logsListContract.list)["query"]>;
 
 interface ClerkUserProfile {
   readonly id: string;
@@ -108,35 +104,6 @@ export function createRunReadsApi(context: TestContext) {
         ).getNetworkLogs({
           headers: authenticate(context, actor),
           params: { id: runId },
-          query,
-        }),
-        statuses,
-      );
-    },
-
-    async requestListLogs<TStatus extends 200 | 400 | 401>(
-      actor: ApiTestUser | null,
-      query: LogsListQuery,
-      statuses: readonly TStatus[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: logsRoutes })(logsListContract).list({
-          headers: authenticate(context, actor),
-          query,
-        }),
-        statuses,
-      );
-    },
-
-    /** Lists logs with a raw bearer credential (Okou run token). */
-    async requestListLogsAs<TStatus extends 200 | 401 | 403>(
-      authorization: string,
-      query: LogsListQuery,
-      statuses: readonly TStatus[],
-    ) {
-      return await accept(
-        setupApp({ context, routes: logsRoutes })(logsListContract).list({
-          headers: { authorization },
           query,
         }),
         statuses,

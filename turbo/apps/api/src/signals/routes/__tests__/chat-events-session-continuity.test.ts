@@ -723,7 +723,7 @@ describe("CHAT-02: run-level model overrides", () => {
       await fixture.waitForRunStatus(actor, first.runId, "completed");
 
       const firstCompleted = await fixture.api.readRun(actor, first.runId);
-      const firstPublicSession = firstCompleted.result?.frameworkSessionId;
+      const firstPublicSession = firstCompleted.sessionId;
       expect(firstPublicSession).toBe(validSessionId);
 
       const followUpPrompt = "Follow-up prompt text";
@@ -744,9 +744,7 @@ describe("CHAT-02: run-level model overrides", () => {
       await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders);
       await fixture.waitForRunStatus(actor, second.runId, "completed");
       const secondCompleted = await fixture.api.readRun(actor, second.runId);
-      expect(secondCompleted.result?.frameworkSessionId).toBe(
-        `bdd-cli-${second.runId}`,
-      );
+      expect(secondCompleted.sessionId).toBe(`bdd-cli-${second.runId}`);
     },
   );
 
@@ -837,7 +835,7 @@ describe("CHAT-02: run-level model overrides", () => {
         fourth.runId,
       ]) {
         const detail = await fixture.api.readRun(actor, runId);
-        expect(detail.result?.frameworkSessionId).toBe(`bdd-cli-${runId}`);
+        expect(detail.sessionId).toBe(`bdd-cli-${runId}`);
       }
       await fixture.expectNoThreadModelUpdateEvent(
         actor,

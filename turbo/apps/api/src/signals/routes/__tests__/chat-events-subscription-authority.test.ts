@@ -17,7 +17,6 @@ import {
   mockClaudeCodeTokenEndpoint,
 } from "./helpers/api-bdd-auth-device";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
-import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import {
   createChatEventsFixture,
   okouTokenFromExecution,
@@ -33,7 +32,6 @@ describe("chat-events-subscription-authority", () => {
   const bdd = createBddApi(context);
   const fixture = createChatEventsFixture(context);
   const firewall = createFirewallApi(context);
-  const runReads = createRunReadsApi(context);
 
   function createRunTracker(actor: ApiTestUser) {
     const activeRuns = new Map<string, string | undefined>();
@@ -345,12 +343,8 @@ describe("chat-events-subscription-authority", () => {
         tracker,
       });
 
-      const logs = await runReads.requestListLogs(actor, { limit: 10 }, [200]);
       for (const runId of [first.runId, second.runId, third.runId]) {
-        const entry = logs.body.data.find((item) => {
-          return item.id === runId;
-        });
-        expect(entry).toMatchObject({
+        await expect(fixture.api.readRun(actor, runId)).resolves.toMatchObject({
           status: "completed",
           sessionId: first.threadId,
         });

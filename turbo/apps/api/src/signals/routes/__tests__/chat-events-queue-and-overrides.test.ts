@@ -465,11 +465,11 @@ describe("chat-events-identity", () => {
         fixture.api.readRun(actor, secondChildRunId),
       ]);
       expect(firstRunRead).toMatchObject({
-        runId: firstChildRunId,
+        id: firstChildRunId,
         prompt: firstPrompt,
       });
       expect(secondRunRead).toMatchObject({
-        runId: secondChildRunId,
+        id: secondChildRunId,
         prompt: secondPrompt,
       });
 

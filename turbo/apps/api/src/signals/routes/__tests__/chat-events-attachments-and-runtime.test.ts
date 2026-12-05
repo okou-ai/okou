@@ -17,10 +17,8 @@ import {
   customConnectorByIdContract,
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
   runWebhookContract,
@@ -62,7 +60,7 @@ import { chatThreadGetRoutes } from "../chat-threads-get";
 import { chatThreadRoutes } from "../chat-threads";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { customConnectorsDeleteRoutes } from "../custom-connectors-delete";
-import { runsRoutes } from "../runs";
+import { logsRoutes } from "../logs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
@@ -102,7 +100,7 @@ const sharedApp = setupApp({
     ...workflowAutomationsRoutes,
     ...customConnectorsRoutes,
     ...customConnectorsDeleteRoutes,
-    ...runsRoutes,
+    ...logsRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentEventsRoutes,
@@ -118,7 +116,7 @@ const workflowsApi = sharedApp(workflowsCollectionContract);
 const workflowAutomationsApi = sharedApp(workflowAutomationsContract);
 const customConnectorsApi = sharedApp(customConnectorsContract);
 const customConnectorByIdApi = sharedApp(customConnectorByIdContract);
-const runsByIdApi = sharedApp(runsByIdContract);
+const runsByIdApi = sharedApp(logsByIdContract);
 const runsCancelApi = sharedApp(runsCancelContract);
 const webhookEventsApi = sharedApp(webhookEventsContract);
 const webhookCompleteApi = sharedApp(webhookCompleteContract);
@@ -815,9 +813,9 @@ describe("thread-bound Pi Automation execution and effort", () => {
           listProjectedEvents(actor, threadId),
         ]);
       expect(secondReadback.status).toBe("completed");
-      expect(secondReadback.result?.frameworkSessionId).toBe(threadId);
+      expect(secondReadback.sessionId).toBe(threadId);
       expect(thirdReadback.status).toBe("completed");
-      expect(thirdReadback.result?.frameworkSessionId).toBe(threadId);
+      expect(thirdReadback.sessionId).toBe(threadId);
       for (const runId of [secondRunId, thirdRun.runId]) {
         expect(
           eventsAfterThird

@@ -294,8 +294,8 @@ live synchronization point.
 Business-outcome assertions must not require `GET /api/runs/:id/context`.
 That debugging snapshot is best-effort telemetry in Axiom, and Run completion
 does not guarantee that it is queryable. Verify model/provider identity through
-the owned Run's persisted `source` and actual behavior through sandbox output
-and continuation. Native Runner API integration tests verify exact launch
+the owned Run's Activity detail (`GET /api/logs/:id`) and actual behavior
+through sandbox output and continuation. Native Runner API integration tests verify exact launch
 configuration and preset selection for initial and continued Runs. Settled
 usage belongs in billing coverage after that test's public reconciliation:
 preview deployments have no production usage cron, and completion does not

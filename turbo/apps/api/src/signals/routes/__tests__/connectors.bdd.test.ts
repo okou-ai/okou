@@ -14,10 +14,8 @@ import {
   type CreateCustomConnectorBody,
   type SaveCustomConnectorProposalBody,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { runnersConnectorRuntimeSyncContract } from "@okouai/api-contracts/contracts/runners";
 import {
   runWebhookContract,
@@ -52,8 +50,8 @@ import { customConnectorsGetRoutes } from "../custom-connectors-get";
 import { customConnectorOAuth2Routes } from "../custom-connectors-oauth2";
 import { customConnectorsUpdateRoutes } from "../custom-connectors-update";
 import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
+import { logsRoutes } from "../logs";
 import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
@@ -4041,7 +4039,7 @@ const runApp = setupApp({
     ...customConnectorsValuesSetRoutes,
     ...customConnectorOAuth2Routes,
     ...runnersRoutes,
-    ...runsRoutes,
+    ...logsRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentFirewallAuthRoutes,
@@ -4055,7 +4053,7 @@ const runConnectorAccountsApi = runApp(connectorAccountsContract);
 const runCustomConnectorsApi = runApp(customConnectorsContract);
 const runCustomConnectorByIdApi = runApp(customConnectorByIdContract);
 const runRunnerSyncApi = runApp(runnersConnectorRuntimeSyncContract);
-const runByIdApi = runApp(runsByIdContract);
+const runByIdApi = runApp(logsByIdContract);
 const runCancelApi = runApp(runsCancelContract);
 const runAgentCompleteApi = runApp(webhookCompleteContract);
 const runFirewallAuthApi = runApp(runWebhookContract);

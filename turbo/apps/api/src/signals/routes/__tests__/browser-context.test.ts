@@ -7,7 +7,6 @@ import {
   chatThreadComputerUseHostContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
 import {
@@ -27,7 +26,6 @@ import { browserRoutes } from "../browser";
 import { chatThreadComputerUseHostRoutes } from "../chat-threads-computer-use-host";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
-import { logsRoutes } from "../logs";
 import { webFileUrlRoutes } from "../web-file-url";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import {
@@ -424,21 +422,15 @@ describe("chat-owned Browser context", () => {
     );
   });
 
-  it("browser-context-001 (3/4) recovers chat A at minute 11 at its last URL, keeps one Browser and session, and leaves chat B and logs unchanged", async () => {
+  it("browser-context-001 (3/4) recovers chat A at minute 11 at its last URL, keeps one Browser and session, and leaves chat B unchanged", async () => {
     const startMs = Date.parse("2026-10-01T12:00:00Z");
     const { provider, threadB, windowA, windowB, recoveredA } =
       await closeLeaseAndRecover(startMs);
 
-    const [readB, logs] = await Promise.all([
-      accept(browser().get({ headers, params: { threadId: threadB } }), [200]),
-      accept(
-        setupApp({ context, routes: logsRoutes })(logsListContract).list({
-          headers,
-          query: {},
-        }),
-        [200],
-      ),
-    ]);
+    const readB = await accept(
+      browser().get({ headers, params: { threadId: threadB } }),
+      [200],
+    );
     const recoveredWindow = requireActiveWindow(recoveredA.body.browser);
     const recoveredTarget = [...provider.native.targets.values()].find(
       (target) => {
@@ -455,7 +447,6 @@ describe("chat-owned Browser context", () => {
     );
     expect(provider.createdIds).toHaveLength(1);
     expect(provider.sessionIds.size).toBe(1);
-    expect(logs.body.data).toStrictEqual([]);
   });
 
   it("browser-context-001 (4/4) keeps the provider session after deleting chat A and stops it after deleting chat B", async () => {

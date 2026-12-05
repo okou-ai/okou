@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   claudeToolEntrySchema,
-  getRunResponseSchema,
   runResultSchema,
   networkLogEntrySchema,
 } from "../runs";
@@ -47,38 +46,6 @@ describe("Retained Run context Storage observations", () => {
       expect(context.storageMounts).toStrictEqual(expected);
     },
   );
-});
-
-describe("get run response contract", () => {
-  it("parses the current Run response", () => {
-    const response = getRunResponseSchema.parse({
-      runId: "run-1",
-      status: "pending",
-      prompt: "inspect the run",
-      source: {
-        providerType: "codex-oauth-token",
-        runtimeProviderType: null,
-        model: "gpt-5.6-sol",
-        credentialScope: "member",
-        account: { status: "unknown" },
-      },
-      createdAt: "2026-08-21T00:00:00.000Z",
-    });
-
-    expect(response).toStrictEqual({
-      runId: "run-1",
-      status: "pending",
-      prompt: "inspect the run",
-      source: {
-        providerType: "codex-oauth-token",
-        runtimeProviderType: null,
-        model: "gpt-5.6-sol",
-        credentialScope: "member",
-        account: { status: "unknown" },
-      },
-      createdAt: "2026-08-21T00:00:00.000Z",
-    });
-  });
 });
 
 describe("Claude tool entry contract", () => {

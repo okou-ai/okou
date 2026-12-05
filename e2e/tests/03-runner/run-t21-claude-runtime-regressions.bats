@@ -59,11 +59,10 @@ EOF
     assert_success
     run jq -e '
         .status == "completed" and
-        (.result.frameworkSessionId | type == "string" and length > 0) and
-        .source.providerType == "claude-code-oauth-token" and
-        .source.runtimeProviderType == "claude-code-oauth-token" and
-        .source.model == "claude-sonnet-5-5" and
-        .source.credentialScope == "member"
+        (.sessionId | type == "string" and length > 0) and
+        .modelProvider == "claude-code-oauth-token" and
+        .modelRuntimeProvider == "claude-code-oauth-token" and
+        .selectedModel == "claude-sonnet-5-5"
     ' <<<"$output"
     echo "$output"
     assert_success
@@ -110,7 +109,7 @@ EOF
     ((elapsed < 90))
     run jq -e '
         .status == "completed" and
-        (.result.frameworkSessionId | type == "string" and length > 0)
+        (.sessionId | type == "string" and length > 0)
     ' <<<"$output"
     echo "$output"
     assert_success
