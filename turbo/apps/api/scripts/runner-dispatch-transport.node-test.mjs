@@ -760,16 +760,19 @@ test(
     const pool = createRunnerDispatchPool();
     const servers = [];
     const sockets = new Set();
+    const connectionCounts = [];
     const handshakes = [];
     const closed = [];
     try {
       for (let i = 0; i < 5; i++) {
         const hs = Promise.withResolvers();
         const cl = Promise.withResolvers();
+        connectionCounts.push(0);
         const server = createServer({ key, cert }, (_req, res) => {
           res.end();
         });
         server.on("connection", (socket) => {
+          connectionCounts[i] += 1;
           sockets.add(socket);
           socket.once("close", () => {
             sockets.delete(socket);
@@ -800,15 +803,9 @@ test(
         pool.warmOrigin(origin);
       }
       await Promise.all(handshakes.slice(0, 4));
-      // The 5th origin exceeds MAX_WARM_CONNECTIONS (4) and must not dial.
-      let fifthConnected = false;
-      void handshakes[4].then(() => {
-        fifthConnected = true;
-      });
-
       await pool.destroy();
       await Promise.all(closed.slice(0, 4));
-      assert.equal(fifthConnected, false);
+      assert.deepEqual(connectionCounts, [1, 1, 1, 1, 0]);
     } finally {
       for (const { server } of servers) {
         const done = once(server, "close");
@@ -836,9 +833,17 @@ test(
     } finally {
       await inFlightPool.destroy();
     }
+  },
+);
 
-    // Verify bracketed IPv6 HTTPS origins warm and adopt on the same socket.
-    const ipv6Pool = createRunnerDispatchPool({ warmSocketLifetimeMs: 4324 });
+test(
+  "warms and adopts bracketed IPv6 HTTPS origins",
+  { timeout: 5000 },
+  async (t) => {
+    const ipv6LifetimeMs = 4324;
+    const ipv6Pool = createRunnerDispatchPool({
+      warmSocketLifetimeMs: ipv6LifetimeMs,
+    });
     const ipv6Transport = createRunnerDispatchTransport({
       ...ipv6Pool,
       observe() {},
@@ -868,19 +873,41 @@ test(
       const address = ipv6Server.address();
       assert.ok(address && typeof address !== "string");
       const ipv6Origin = `https://[::1]:${address.port}`;
-      ipv6Transport.warmOrigin(ipv6Origin);
-      await ipv6Secure.promise;
+      const ipv6WarmReady = Promise.withResolvers();
+      const originalTimeout = globalThis.AbortSignal.timeout;
+      const timeoutObserver = t.mock.method(
+        globalThis.AbortSignal,
+        "timeout",
+        (milliseconds) => {
+          const signal = originalTimeout.call(
+            globalThis.AbortSignal,
+            milliseconds,
+          );
+          if (milliseconds === ipv6LifetimeMs) {
+            ipv6WarmReady.resolve();
+          }
+          return signal;
+        },
+      );
+      try {
+        ipv6Transport.warmOrigin(ipv6Origin);
+        await Promise.all([ipv6Secure.promise, ipv6WarmReady.promise]);
+      } finally {
+        timeoutObserver.mock.restore();
+      }
       await send(ipv6Transport, `${ipv6Origin}/ipv6`);
       assert.equal(ipv6Ports.length, 1);
       assert.deepEqual(ipv6BodyPorts, [ipv6Ports[0]]);
     } finally {
       await ipv6Pool.destroy();
-      const closedIpv6 = once(ipv6Server, "close");
-      ipv6Server.close();
-      for (const socket of ipv6Sockets) {
-        socket.destroy();
+      if (ipv6Server.listening) {
+        const closedIpv6 = once(ipv6Server, "close");
+        ipv6Server.close();
+        for (const socket of ipv6Sockets) {
+          socket.destroy();
+        }
+        await closedIpv6;
       }
-      await closedIpv6;
     }
   },
 );
