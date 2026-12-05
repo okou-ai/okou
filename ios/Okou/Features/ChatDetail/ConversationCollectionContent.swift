@@ -56,6 +56,9 @@ final class ConversationCollectionContent<Content: View> {
   private let didObserveHeight: @MainActor (CGFloat, Measurement) -> Void
   private var contentPrefetchContainer: UIView?
   private var prefetchedContent: [String: PrefetchedContent] = [:]
+  /// Retained trees and the cells showing them. A cell that scrolls away keeps its tree until
+  /// UIKit reuses that cell, so the pool above does not have the tree until then.
+  private var installedContent: [String: InstalledContent] = [:]
   private var contentOrder: [String] = []
   private var prefetchTask: Task<Void, Never>?
   private var stopped = false
@@ -81,6 +84,11 @@ final class ConversationCollectionContent<Content: View> {
     let observation: CellHeightObservation
   }
 
+  private struct InstalledContent {
+    let content: PrefetchedContent
+    weak var cell: MessageSelectionCell?
+  }
+
   func configure(
     _ cell: MessageSelectionCell, row: ConversationCollectionRow,
     measurement: ConversationMeasurementCache.Measurement
@@ -92,6 +100,7 @@ final class ConversationCollectionContent<Content: View> {
     cell.quote = source.quote
     cell.fork = source.fork
     cell.clipsToBounds = true
+    recycleInstalledContent(row.id, for: cell, in: input.collection)
     let prepared = prefetchedContent.removeValue(forKey: row.id)
     contentOrder.removeAll { $0 == row.id }
     if let prepared, matchesContent(prepared) {
@@ -141,7 +150,7 @@ final class ConversationCollectionContent<Content: View> {
     let source = input.source
     if case .work(let section, false, _, _) = row.content { return section.endTime != nil }
     guard case .message(let message, _, _, nil, false, false, _, let sources) = row.content,
-      sources.isEmpty,
+      source.addsNoDeliverables(sources, below: message),
       message.attachments.isEmpty, message.text.utf8.count <= 8_192
     else { return false }
     if message.role == .assistant {
@@ -159,9 +168,12 @@ final class ConversationCollectionContent<Content: View> {
   }
 
   private func showContent(_ content: PrefetchedContent, in cell: MessageSelectionCell) {
+    let id = content.measurement.row.id
     content.observation.cell = cell
+    installedContent[id] = InstalledContent(content: content, cell: cell)
     cell.showPrefetchedContent(content.view) { [weak self] view in
       content.observation.cell = nil
+      if self?.installedContent[id]?.content.view === view { self?.installedContent[id] = nil }
       guard let self, !stopped, matchesContent(content)
       else {
         view.removeFromSuperview()
@@ -169,6 +181,24 @@ final class ConversationCollectionContent<Content: View> {
       }
       retainContent(content)
     }
+  }
+
+  /// UIKit can dequeue another cell for a row whose tree still sits in the off-screen cell that
+  /// last showed it. Recycle that tree now, as reusing that cell would, instead of drawing the
+  /// whole row again.
+  private func recycleInstalledContent(
+    _ id: String, for cell: MessageSelectionCell, in collection: UICollectionView
+  ) {
+    guard prefetchedContent[id] == nil, let installed = installedContent[id],
+      let holder = installed.cell, holder !== cell, !collection.visibleCells.contains(holder)
+    else { return }
+    holder.releaseContent(ifShowing: installed.content.view)
+  }
+
+  private func hasRenderedContent(_ id: String) -> Bool {
+    if prefetchedContent[id] != nil { return true }
+    guard let installed = installedContent[id], installed.cell != nil else { return false }
+    return matchesContent(installed.content)
   }
 
   private func matchesContent(_ content: PrefetchedContent) -> Bool {
@@ -224,7 +254,7 @@ final class ConversationCollectionContent<Content: View> {
       guard
         case .message(let message, _, _, nil, false, false, _, let sources) =
           displayedRows[id]?.content,
-        sources.isEmpty,
+        source.addsNoDeliverables(sources, below: message),
         message.role == .assistant, message.attachments.isEmpty,
         (250...8_192).contains(message.text.utf8.count),
         let plan = source.markdown.cachedPlan(
@@ -265,7 +295,9 @@ final class ConversationCollectionContent<Content: View> {
       container.removeFromSuperview()
       contentPrefetchContainer = nil
     }
-    guard candidates.contains(where: { prefetchedContent[$0] == nil }) else { return }
+    installedContent = installedContent.filter { $0.value.cell != nil }
+    // A tree still installed in an off-screen cell moves to the next cell, so it is not redrawn.
+    guard candidates.contains(where: { !hasRenderedContent($0) }) else { return }
     prefetchTask = Task(priority: .utility) { [weak self] in
       for id in candidates {
         await conversationLayoutFrame()
@@ -275,7 +307,7 @@ final class ConversationCollectionContent<Content: View> {
         let source = input.source
         let displayedRows = input.rows
         let measurements = input.measurements
-        guard prefetchedContent[id] == nil, let row = displayedRows[id],
+        guard !hasRenderedContent(id), let row = displayedRows[id],
           let measurement = measurements[id]
         else { continue }
         let observation = CellHeightObservation()
@@ -314,6 +346,7 @@ final class ConversationCollectionContent<Content: View> {
     for content in prefetchedContent.values { content.view.removeFromSuperview() }
     prefetchedContent.removeAll()
     contentOrder.removeAll()
+    installedContent.removeAll()
   }
 
   func cancelPrefetch() { prefetchTask?.cancel() }

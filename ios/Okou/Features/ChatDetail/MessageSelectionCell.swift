@@ -36,6 +36,12 @@ final class MessageSelectionCell: UICollectionViewCell {
     attachPrefetchedContent()
   }
 
+  /// Recycles the shown tree before UIKit reuses this cell, for another cell showing its row.
+  func releaseContent(ifShowing view: UIView) {
+    guard prefetchedContent === view else { return }
+    releaseContent()
+  }
+
   private func releaseContent() {
     guard let view = prefetchedContent else { return }
     let recycle = recycleContent
