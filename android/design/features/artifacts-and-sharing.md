@@ -2,24 +2,28 @@
 
 ## Artifact catalog
 
-Use the [shared directory](../shared/components.md#tool-directory-and-actions).
-Show authorized artifacts by local generation date, with Today, Yesterday,
-and Earlier groups, most recent first. Today and Yesterday rows show a
-time, older ones a date. Use only nonempty groups. Headers use 13/20sp
-supporting color aligned to content, with 0dp bottom padding before `ListItem`
-rows, 8dp top padding on the first heading, and 12dp above subsequent headings.
-Name search uses one descending result list with date or
-relative time. Clearing search restores date groups for the selected type.
-Show available thumbnails or type symbols in the same slot. Back restores
-query, category, position and source focus.
+Use the [shared directory](../shared/components.md#tool-directory-and-actions)
+within the shared 730dp directory width cap. Place the full-width search field
+labeled `Search artifacts` first, followed by the shared `FilterChip` strip in
+order: `All`, `Files`, `Websites`, `Images`, and `Presentations`. Show
+authorized artifacts by local generation date, with Today, Yesterday, and
+Earlier groups, most recent first. Today and Yesterday rows show a time, older
+ones a date. Use only nonempty groups. Headers use 13/20sp supporting color
+aligned to content, with 0dp bottom padding before `ListItem` rows, 8dp top
+padding on the first heading, and 12dp above subsequent headings. Name search
+uses one descending result list with date or relative time. Clearing search
+restores date groups for the selected filter. Show available thumbnails or type
+symbols in the same slot. Back restores query, filter, position and source
+focus.
 
-When Artifact Library is off, Images uses Image-kind directory results
-and Files uses File-kind results. File-kind photos and videos returned
-by All or Files keep the file row type and icon. Open based on detail
-MIME type, using the image viewer or video preview. Continue the same
-directory query with server order. Audio stays reachable in All, search
-and mixed message sequences when it has a preview. Reuse available
-same-query rows and use shared feedback for new reads and paging.
+`All` queries without a `kind` restriction; `Files`, `Websites`, `Images`, and
+`Presentations` query `FILE`, `HOSTED_SITE`, `IMAGE`, and `PRESENTATION`
+directory results respectively. `FILE`-kind photos and videos returned by `All`
+or `Files` keep the file row type and icon, and open based on detail MIME type
+using the image viewer or video preview. Continue the same directory query with
+server order. Audio stays reachable in `All`, search, and mixed message
+sequences when it has a preview. Reuse available same-query rows and use shared
+feedback for new reads and paging.
 
 ## Artifact previews
 
