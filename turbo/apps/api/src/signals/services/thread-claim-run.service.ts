@@ -3002,7 +3002,20 @@ export function createThreadClaimRunObjects(
               prepareDirectRunInputs$,
               dispatchInput,
               null,
-              { bundleUrls, resources, candidateSnapshot },
+              {
+                bundleUrls,
+                resources,
+                candidateSnapshot: (async () => {
+                  const snapshot = await candidateSnapshot;
+                  signal.throwIfAborted();
+                  if (!snapshot) {
+                    throw new Error(
+                      "Expected early Runner candidate snapshot for send-owned run",
+                    );
+                  }
+                  return snapshot;
+                })(),
+              },
               signal,
             )
           : undefined;

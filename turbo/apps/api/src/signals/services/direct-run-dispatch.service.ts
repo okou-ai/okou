@@ -111,7 +111,7 @@ export type DirectRunCandidateSnapshotRead = ReturnType<
 interface DirectRunPreparationResources {
   readonly bundleUrls: ExecutionBundleUrlsRead;
   readonly resources: ExecutionRuntimeResources;
-  readonly candidateSnapshot?: Promise<Awaited<DirectRunCandidateSnapshotRead> | null>;
+  readonly candidateSnapshot?: DirectRunCandidateSnapshotRead;
 }
 
 /** Begin preparation without a durable Run or any delivery side effects. */
@@ -123,19 +123,10 @@ export const prepareDirectRunInputs$ = command(
     { bundleUrls, resources, candidateSnapshot }: DirectRunPreparationResources,
     signal: AbortSignal,
   ) => {
-    const candidates = candidateSnapshot
-      ? (async () => {
-          const ready = await candidateSnapshot;
-          signal.throwIfAborted();
-          return (
-            ready ??
-            (await set(prepareDirectRunCandidates$, input, createdAt, signal))
-          );
-        })()
-      : set(prepareDirectRunCandidates$, input, createdAt, signal);
     return settleIncludingAbort(
       joinAll([
-        candidates,
+        candidateSnapshot ??
+          set(prepareDirectRunCandidates$, input, createdAt, signal),
         timedPreparation(() => {
           return set(
             prepareDirectRunContext$,

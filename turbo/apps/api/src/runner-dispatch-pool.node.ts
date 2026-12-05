@@ -11,9 +11,14 @@ const DEFAULT_WARM_SOCKET_LIFETIME_MS = 5000;
 type FetchDispatcher = NonNullable<RequestInit["dispatcher"]>;
 type WarmSocket = Socket | TLSSocket;
 
+interface WarmOriginWaiter {
+  readonly opts: buildConnector.Options;
+  readonly callback: buildConnector.Callback;
+}
+
 interface ConnectingWarmOrigin {
   readonly state: "connecting";
-  waiter?: buildConnector.Callback;
+  waiter?: WarmOriginWaiter;
 }
 
 interface ReadyWarmOrigin {
@@ -114,16 +119,16 @@ function retainReadyWarmSocket(
       socket.off("end", dispose);
     },
   };
+  store.warmOrigins.set(key, readyEntry);
   expiry.addEventListener("abort", dispose, { once: true });
   socket.once("error", dispose);
   socket.once("close", dispose);
   socket.once("end", dispose);
-  store.warmOrigins.set(key, readyEntry);
 }
 
 function settleWarmWaiter(
   store: WarmOriginStore,
-  waiter: buildConnector.Callback,
+  waiter: WarmOriginWaiter,
   err: Error | null,
   socket: WarmSocket | null,
 ): void {
@@ -131,14 +136,24 @@ function settleWarmWaiter(
     if (socket) {
       destroySocket(socket);
     }
-    waiter(err ?? new Error("Runner dispatch pool destroyed"), null);
+    waiter.callback(err ?? new Error("Runner dispatch pool destroyed"), null);
     return;
   }
-  if (err || !socket) {
-    waiter(err ?? new Error("Runner dispatch connect failed"), null);
+  if (err) {
+    if (socket) {
+      destroySocket(socket);
+    }
+    waiter.callback(err, null);
     return;
   }
-  waiter(null, socket);
+  if (!socket || !isReusableWarmSocket(socket)) {
+    if (socket) {
+      destroySocket(socket);
+    }
+    store.baseConnect(waiter.opts, waiter.callback);
+    return;
+  }
+  waiter.callback(null, socket);
 }
 
 function connectWithWarmCache(
@@ -151,7 +166,7 @@ function connectWithWarmCache(
   if (key && entry) {
     store.warmOrigins.delete(key);
     if (entry.state === "connecting") {
-      entry.waiter = callback;
+      entry.waiter = { opts, callback };
       return;
     }
     entry.detach();
@@ -213,7 +228,9 @@ function startWarmOrigin(
   store.warmOrigins.set(key, entry);
 
   let inFlightSocket: WarmSocket | undefined;
+  let settled = false;
   const onConnect: buildConnector.Callback = (err, socket) => {
+    settled = true;
     if (inFlightSocket) {
       store.inFlightWarmSockets.delete(inFlightSocket);
       inFlightSocket = undefined;
@@ -257,7 +274,7 @@ function startWarmOrigin(
     }
     return;
   }
-  if (isSocket(started.ok)) {
+  if (!settled && isSocket(started.ok)) {
     inFlightSocket = started.ok;
     store.inFlightWarmSockets.add(started.ok);
   }
