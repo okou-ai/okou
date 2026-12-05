@@ -67,13 +67,22 @@ final class ConversationRowPreparations {
     running[id] = Running(rows: rowsByID, task: operation(id))
   }
 
-  /// Records a finished measurement; it returns false when the measurement was cancelled.
+  /// Records a finished measurement and returns the sizes that still match the requested rows,
+  /// or nil when the measurement was cancelled.
+  ///
+  /// A measurement that started earlier can finish after the one measuring a row's newer
+  /// revision, so its size for that row must not replace the newer one.
   func finish(
-    _ id: UUID, measurements: [String: ConversationMeasurementCache.Measurement]
-  ) -> Bool {
-    guard running.removeValue(forKey: id) != nil else { return false }
-    measured.merge(measurements) { _, newest in newest }
-    return true
+    _ id: UUID, measurements: [String: ConversationMeasurementCache.Measurement],
+    requested rows: [ConversationCollectionRow]
+  ) -> [ConversationMeasurementCache.Measurement]? {
+    guard running.removeValue(forKey: id) != nil else { return nil }
+    let requested = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { _, newest in newest })
+    let current = measurements.values.filter {
+      requested[$0.row.id]?.hasSameMeasuredLayout(as: $0.row) == true
+    }
+    for measurement in current { measured[measurement.row.id] = measurement }
+    return current
   }
 
   /// Cancels every running measurement and releases finished ones, as publishing the requested

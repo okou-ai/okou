@@ -40,10 +40,14 @@ final class ConversationRowPreparationsTests: XCTestCase {
     let cancelled = start([answer("answer-0")], in: preparations)
     _ = preparations.keep(covering: [row])
 
-    XCTAssertFalse(
+    XCTAssertNil(
       preparations.finish(
-        cancelled, measurements: ["answer-0": measurement(answer("answer-0"), layout, 40)]))
-    XCTAssertTrue(preparations.finish(quick, measurements: [row.id: measurement(row, layout, 32)]))
+        cancelled, measurements: ["answer-0": measurement(answer("answer-0"), layout, 40)],
+        requested: [row, answer("answer-0")]))
+    XCTAssertNotNil(
+      preparations.finish(
+        quick, measurements: [row.id: measurement(row, layout, 32)],
+        requested: [row, answer("answer-0")]))
     let reused = preparations.reusableMeasurements(
       for: [row, answer("answer-0")], layout: layout, displayed: [:],
       cache: ConversationMeasurementCache())
@@ -59,6 +63,32 @@ final class ConversationRowPreparationsTests: XCTestCase {
       preparations.reusableMeasurements(
         for: [row], layout: layout, displayed: [:], cache: ConversationMeasurementCache()
       ).isEmpty)
+  }
+
+  func testWindowFinishingAfterTheChangedRowKeepsTheChangedRowsNewSize() throws {
+    let preparations = ConversationRowPreparations()
+    let layout = measurementLayout(width: 393)
+    let answers = (0..<4).map { answer("answer-\($0)") }
+    let window = start(answers + [finished("Finished")], in: preparations)
+    let latest = answers + [finished("Finished in 4s")]
+    let changed = start(preparations.keep(covering: latest), in: preparations)
+
+    let changedSizes = try XCTUnwrap(
+      preparations.finish(
+        changed, measurements: ["conversation-finished": measurement(latest[4], layout, 32)],
+        requested: latest))
+    var windowSizes = Dictionary(
+      uniqueKeysWithValues: answers.map { ($0.id, measurement($0, layout, 120)) })
+    windowSizes["conversation-finished"] = measurement(finished("Finished"), layout, 20)
+    let current = try XCTUnwrap(
+      preparations.finish(window, measurements: windowSizes, requested: latest))
+
+    XCTAssertEqual(changedSizes.count, 1)
+    XCTAssertEqual(Set(current.map(\.row.id)), Set(answers.map(\.id)))
+    let reused = preparations.reusableMeasurements(
+      for: latest, layout: layout, displayed: [:], cache: ConversationMeasurementCache())
+    XCTAssertEqual(reused.count, latest.count)
+    XCTAssertEqual(reused["conversation-finished"]?.height, 32)
   }
 
   private func start(

@@ -290,9 +290,11 @@ final class ConversationCollectionController<Content: View>: UIViewController,
             isCurrent: { [weak self] in
               self?.preparations.isRunning(id) == true && self?.stopped == false
             }),
-          !stopped, preparations.finish(id, measurements: result.measurements)
+          !stopped,
+          let current = preparations.finish(
+            id, measurements: result.measurements, requested: requestedRows)
         else { return }
-        for measurement in result.measurements.values { source.measurements.store(measurement) }
+        for measurement in current { source.measurements.store(measurement) }
         prepareRequestedRows(layout)
         if !result.settledHeights.isEmpty {
           await ConversationHeightDiskCache.shared.store(result.settledHeights)
