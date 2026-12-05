@@ -31,6 +31,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -102,23 +103,22 @@ class WorkspaceSettingsModelTest {
     }
 
     @Test
-    fun googleAiSwitchesWithinItsProviderAndRequiresAStillEnabledPilot() = runTest {
+    fun googleAiRemainsVisibleAndSwitchableWithoutPilotGate() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
             ChatListApiFixture().use { api ->
                 val fixture = SettingsApiFixture(api)
                 fixture.googleAiLinked = true
-                fixture.googleAiPilotEnabled = true
                 val model = settings(store, api)
                 val primary = SettingsApiFixture.primaryGoogleAiAccount
                 val alternate = SettingsApiFixture.alternateGoogleAiAccount
                 model.visible(SettingsDestination.ModelAccounts)
                 val initial =
                     model.uiState.first { state ->
-                        state.visibleAccounts.orEmpty().any { it.id == primary }
+                        state.accounts.value.orEmpty().any { it.id == primary }
                     }
-                val googleAi = initial.visibleAccounts.orEmpty().single { it.id == primary }
+                val googleAi = initial.accounts.value.orEmpty().single { it.id == primary }
                 assertEquals("google-personal@example.com", googleAi.accountEmail)
                 assertEquals("pro", googleAi.planType)
                 assertEquals(
@@ -133,7 +133,7 @@ class WorkspaceSettingsModelTest {
                 )
                 val switched =
                     model.uiState.first { state ->
-                        state.visibleAccounts.orEmpty().any {
+                        state.accounts.value.orEmpty().any {
                             it.id == alternate && it.isActive == true
                         }
                     }
@@ -143,37 +143,59 @@ class WorkspaceSettingsModelTest {
                         SettingsApiFixture.claudeAccount,
                         alternate,
                     ),
-                    switched.visibleAccounts
+                    switched.accounts.value
                         .orEmpty()
                         .filter { it.isActive == true }
                         .map { it.id }
                         .toSet(),
                 )
-
-                fixture.googleAiPilotEnabled = false
-                model.activate(primary)
-                val gated =
-                    model.uiState.first { state ->
-                        state.actionFailures.any {
-                            it.value == SettingsNotice.ModelAccountSwitchFailed
-                        }
-                    }
-                assertEquals(
-                    setOf(
-                        SettingsApiFixture.primaryAccount,
-                        SettingsApiFixture.alternateAccount,
-                        SettingsApiFixture.claudeAccount,
-                    ),
-                    gated.visibleAccounts.orEmpty().map { it.id }.toSet(),
-                )
                 assertEquals(
                     RecoverySubscriptionsSubscriptionsItemType.ANTIGRAVITY,
-                    gated.accounts.value
+                    switched.accounts.value
                         .orEmpty()
                         .single { it.id == alternate && it.isActive == true }
                         .type,
                 )
                 assertEquals(listOf(alternate), fixture.activations.toList())
+                assertEquals(0, fixture.featureSwitchReads.get())
+            }
+        } finally {
+            closeOwners(store)
+        }
+    }
+
+    @Test
+    fun coldOpenWithOnlyGoogleAiNeverFlashesEmptyAccounts() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                fixture.onlyGoogleAi = true
+                val model = settings(store, api)
+                val observed = mutableListOf<List<String>?>()
+                val collector =
+                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                        model.uiState.collect { state ->
+                            observed += state.accounts.value?.map { it.id }
+                        }
+                    }
+                model.visible(SettingsDestination.ModelAccounts)
+                val loaded = model.uiState.first { it.accounts.value != null }
+                runCurrent()
+                collector.cancel()
+                assertEquals(
+                    listOf(
+                        SettingsApiFixture.primaryGoogleAiAccount,
+                        SettingsApiFixture.alternateGoogleAiAccount,
+                    ),
+                    loaded.accounts.value?.map { it.id },
+                )
+                assertFalse(
+                    "Cold open with only Google AI must not emit an empty account list",
+                    observed.any { it != null && it.isEmpty() },
+                )
+                assertEquals(0, fixture.featureSwitchReads.get())
             }
         } finally {
             closeOwners(store)

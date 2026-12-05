@@ -933,8 +933,10 @@ class SavedUiStateTest {
         val expected =
             WorkspaceNavigation(
                 target = WorkspaceTarget.Chat("chat"),
+                settings = SettingsDestination.ModelAccounts,
                 search = SearchRoute.ReturnOnBack,
                 searchMessageAnchor = SearchMessageAnchor(22, 0..3),
+                settingsReturnDirectly = true,
             )
         var observed = WorkspaceNavigation()
         restoration.setContent {

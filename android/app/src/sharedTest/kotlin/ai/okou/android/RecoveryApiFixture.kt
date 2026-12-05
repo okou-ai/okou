@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.HistoryEvent
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
@@ -13,10 +14,10 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
     val rows = AtomicReference<List<HistoryEvent>>(emptyList())
     val inputs = CopyOnWriteArrayList<JsonObject>()
     val resets = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+    val featureSwitchReads = AtomicInteger()
     @Volatile var account = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     @Volatile var credits = 2
     @Volatile var provider = "codex-oauth-token"
-    @Volatile var googleAiPilotEnabled = false
     @Volatile var subscriptions: String? = null
     @Volatile var model: String? = "gpt-recovery"
     @Volatile var readStatus = 200
@@ -53,9 +54,8 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
                     )
                 }
                 path == "/api/feature-switches/enabled" -> {
-                    val enabled =
-                        if (googleAiPilotEnabled) listOf("_geminiAntigravity") else emptyList()
-                    read(Json.encodeToString(mapOf("enabled" to enabled)))
+                    featureSwitchReads.incrementAndGet()
+                    read(Json.encodeToString(mapOf("enabled" to emptyList<String>())))
                 }
                 path == "/api/billing/status" -> read(billing)
                 path == "/api/me/3rd-party-subscriptions" ->

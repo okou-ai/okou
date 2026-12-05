@@ -202,12 +202,11 @@ class AssistantRecoveryModelTest {
     }
 
     @Test
-    fun googleAiUsageLimitShowsTheActiveAccountsRenewalOnlyDuringThePilot() = runTest {
+    fun googleAiRecoveryMatchesActiveAndNullActiveAccountsAndOutputErrorsWithoutPilot() = runTest {
         val resetAt = "2026-11-18T00:00:00.000Z"
         withRecovery(
             before = { _, remote, _ ->
                 remote.provider = "antigravity"
-                remote.googleAiPilotEnabled = true
                 remote.subscriptions =
                     """
                     {"subscriptions":[
@@ -224,19 +223,65 @@ class AssistantRecoveryModelTest {
                         .trimIndent()
             },
         ) { f ->
-            val enabled = checkNotNull(f.recovery.uiState.value.data)
-            assertEquals("google@example.test", enabled.account?.accountEmail)
-            assertEquals(listOf(resetAt), enabled.resetTimes)
-            assertTrue(enabled.classification.canContinue)
-            assertNull(enabled.resetAccount)
+            val active = checkNotNull(f.recovery.uiState.value.data)
+            assertEquals(FailureKind.Usage, active.classification.kind)
+            assertEquals(RecoveryFramework.Antigravity, active.classification.framework)
+            assertEquals("google@example.test", active.account?.accountEmail)
+            assertEquals(listOf(resetAt), active.resetTimes)
+            assertTrue(active.classification.canContinue)
+            assertNull(active.resetAccount)
+            assertEquals(0, f.remote.featureSwitchReads.get())
 
-            f.remote.googleAiPilotEnabled = false
+            // Nullable isActive (omitted / null) matches like ChatGPT and Claude while false is
+            // skipped.
+            f.remote.subscriptions =
+                """
+                {"subscriptions":[
+                    {"id":"google-old","type":"antigravity","framework":"codex","isActive":false,
+                     "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null},
+                    {"id":"google-null-active","type":"antigravity","framework":"codex",
+                     "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
+                     "accountEmail":"google-null@example.test","subscriptionUsage":{"fiveHour":null,
+                     "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetAt","windowSeconds":604800}}}
+                ]}
+                """
+                    .trimIndent()
             f.recovery.refresh()
-            val disabled =
+            val nullActive =
                 checkNotNull(f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }.data)
-            assertTrue(disabled.classification.canContinue)
-            assertNull(disabled.account)
-            assertEquals(emptyList<String>(), disabled.resetTimes)
+            assertEquals("google-null@example.test", nullActive.account?.accountEmail)
+            assertEquals(listOf(resetAt), nullActive.resetTimes)
+            assertNull(nullActive.resetAccount)
+
+            // AssistantFailure.Output on an Antigravity route classifies as
+            // FailureKind.Subscription.
+            val outputFailureId = UUID.randomUUID().toString()
+            val outputRunId = UUID.randomUUID().toString()
+            f.remote.set(
+                RecoveryApiFixture.input(3, run = outputRunId),
+                historyEventWire(
+                    outputFailureId,
+                    4,
+                    type = "output.error",
+                    payload = """{"error":"Antigravity upstream failure"}""",
+                    run = outputRunId,
+                ),
+            )
+            f.refresh()
+            val outputRecovery =
+                checkNotNull(
+                    f.recovery.uiState
+                        .first {
+                            it.phase == ChatReadPhase.Ready &&
+                                it.selection?.failureId == outputFailureId
+                        }
+                        .data,
+                )
+            assertEquals(FailureKind.Subscription, outputRecovery.classification.kind)
+            assertEquals(RecoveryFramework.Antigravity, outputRecovery.classification.framework)
+            assertTrue(outputRecovery.classification.canContinue)
+            assertNull(outputRecovery.resetAccount)
+            assertEquals(0, f.remote.featureSwitchReads.get())
         }
     }
 

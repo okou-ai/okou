@@ -597,6 +597,7 @@ internal data class WorkspaceNavigation(
     val chatArtifactFocusKey: String? = null,
     val searchMessageAnchor: SearchMessageAnchor? = null,
     val forYouReturnThread: String? = null,
+    val settingsReturnDirectly: Boolean = false,
 )
 
 internal const val RetainedExternalImagePreview = "external-image"
@@ -655,6 +656,7 @@ private fun WorkspaceNavigation.savedFields(): List<Any> {
         searchMessageAnchor?.range?.last ?: -1,
         forYouReturnThread.orEmpty(),
         artifacts?.searchResultIsImage == true,
+        settingsReturnDirectly,
     )
 }
 
@@ -698,6 +700,7 @@ private fun restoreWorkspaceNavigation(fields: List<Any?>): WorkspaceNavigation 
         (fields.getOrNull(8) as? String)?.ifEmpty { null },
         searchMessageAnchor,
         (fields.getOrNull(13) as? String)?.ifEmpty { null },
+        fields.getOrNull(15) == true,
     )
 }
 

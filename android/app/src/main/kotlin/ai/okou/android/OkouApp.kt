@@ -629,6 +629,7 @@ internal fun OkouApp(
     var searchEntryFocused by remember { mutableStateOf(false) }
     var restoreSearchFocus by remember { mutableStateOf(false) }
     var restoreSettingsFocus by remember { mutableStateOf(false) }
+    var restoreModelAccountsFailureId by remember(chats, target) { mutableStateOf<String?>(null) }
     var connectorEntryFocused by remember { mutableStateOf(false) }
     var restoreConnectorFocus by remember { mutableStateOf(false) }
 
@@ -708,9 +709,16 @@ internal fun OkouApp(
         closeResources()
         if (artifactSource != null) closeArtifacts(restoreFocus = false)
         restoreSearchFocus = searchEntryFocused
+        restoreModelAccountsFailureId = null
         searchState.reset()
         focusSearch = true
-        navigation = navigation.copy(target = target, settings = null, search = SearchRoute.Open)
+        navigation =
+            navigation.copy(
+                target = target,
+                settings = null,
+                settingsReturnDirectly = false,
+                search = SearchRoute.Open,
+            )
     }
 
     fun openWorkflows(
@@ -871,10 +879,12 @@ internal fun OkouApp(
         if (destination is WorkspaceTarget.NewChat) {
             conversations.open(ComposerTarget(projectId = destination.projectId).key)
         }
+        restoreModelAccountsFailureId = null
         navigation =
             navigation.copy(
                 target = destination,
                 settings = null,
+                settingsReturnDirectly = false,
                 search = search,
                 artifacts = navigation.artifacts.takeUnless { fromLink },
                 searchMessageAnchor = searchMessageAnchor,
@@ -917,7 +927,12 @@ internal fun OkouApp(
         val search =
             if (navigation.search == SearchRoute.OpenBeforeLink) source.navigation.search
             else navigation.search
-        navigation = source.navigation.copy(settings = navigation.settings, search = search)
+        navigation =
+            source.navigation.copy(
+                settings = navigation.settings,
+                settingsReturnDirectly = navigation.settingsReturnDirectly,
+                search = search,
+            )
         list.threads
             .firstOrNull { it.id == source.threadId && it.hidden != true }
             ?.let { chats?.history?.open(it) }
@@ -1127,10 +1142,12 @@ internal fun OkouApp(
                             searchWorkflowId = null
                             if (nextSearch == SearchRoute.Closed) searchState.reset()
                         }
+                        restoreModelAccountsFailureId = null
                         navigation =
                             navigation.copy(
                                 target = WorkspaceTarget.NewChat(null),
                                 settings = null,
+                                settingsReturnDirectly = false,
                                 search = nextSearch,
                                 searchMessageAnchor = null,
                             )
@@ -1317,8 +1334,17 @@ internal fun OkouApp(
             SettingsDestination.ProactiveServices,
             SettingsDestination.BuiltInTools,
             SettingsDestination.Account ->
-                navigation = navigation.copy(settings = SettingsDestination.Overview)
-            SettingsDestination.Overview -> navigation = navigation.copy(settings = null)
+                navigation =
+                    navigation.copy(
+                        settings =
+                            if (navigation.settingsReturnDirectly) null
+                            else SettingsDestination.Overview,
+                        settingsReturnDirectly = false,
+                    )
+            SettingsDestination.Overview -> {
+                restoreModelAccountsFailureId = null
+                navigation = navigation.copy(settings = null, settingsReturnDirectly = false)
+            }
             null ->
                 when {
                     linkReturns.isNotEmpty() -> returnFromLink()
@@ -1984,9 +2010,14 @@ internal fun OkouApp(
                     settingsFocus = settingsFocus,
                     openSettings = { restore ->
                         restoreSettingsFocus = restore
+                        restoreModelAccountsFailureId = null
                         focus.clearFocus()
                         keyboard?.hide()
-                        navigation = navigation.copy(settings = SettingsDestination.Overview)
+                        navigation =
+                            navigation.copy(
+                                settings = SettingsDestination.Overview,
+                                settingsReturnDirectly = false,
+                            )
                     },
                     openProjectCreation = namePresentation?.let { it::openProjectCreation },
                 )
@@ -2178,7 +2209,14 @@ internal fun OkouApp(
                     settingsContent(
                         settings,
                         viewport,
-                        { destination -> navigation = navigation.copy(settings = destination) },
+                        { destination ->
+                            restoreModelAccountsFailureId = null
+                            navigation =
+                                navigation.copy(
+                                    settings = destination,
+                                    settingsReturnDirectly = false,
+                                )
+                        },
                         ::back,
                     )
                 }
@@ -2743,6 +2781,29 @@ internal fun OkouApp(
                                                         confirmedTarget,
                                                         failureId = failure.id,
                                                         reason = failure.failureReason,
+                                                        restoreOpenModelAccountsFocus =
+                                                            if (
+                                                                restoreModelAccountsFailureId ==
+                                                                    failure.id
+                                                            ) {
+                                                                {
+                                                                    restoreModelAccountsFailureId =
+                                                                        null
+                                                                }
+                                                            } else null,
+                                                        onOpenModelAccounts = { restore ->
+                                                            restoreModelAccountsFailureId =
+                                                                failure.id.takeIf { restore }
+                                                            focus.clearFocus()
+                                                            keyboard?.hide()
+                                                            navigation =
+                                                                navigation.copy(
+                                                                    settings =
+                                                                        SettingsDestination
+                                                                            .ModelAccounts,
+                                                                    settingsReturnDirectly = true,
+                                                                )
+                                                        },
                                                     )
                                                 else AssistantFailureCard(failure.failureReason)
                                             }

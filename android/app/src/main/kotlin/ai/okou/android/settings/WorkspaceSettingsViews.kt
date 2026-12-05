@@ -368,7 +368,7 @@ internal fun ModelAccounts(
     actionsEnabled: Boolean = true,
     waitingForWorkspace: Boolean = false,
 ) {
-    val accounts = state.visibleAccounts
+    val accounts = state.accounts.value
     if (accounts?.isEmpty() == true) {
         ContentEmpty(
             R.string.settings_accounts_empty,

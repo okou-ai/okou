@@ -21,6 +21,7 @@ internal class DefaultModelApiFixture(
     @Volatile var gptUltrafastAvailable = false
     @Volatile var gptFastMultiplier: Double? = 2.5
     @Volatile var planRestricted = false
+    @Volatile var reconnectRequired = false
     @Volatile var onlyAuto = false
     @Volatile var beforeCatalogReturn: (() -> Unit)? = null
     @Volatile
@@ -98,7 +99,11 @@ internal class DefaultModelApiFixture(
                 return """{"preference":$preference,"models":[$autoItem]}"""
             }
             val availabilityField =
-                if (planRestricted) ""","availability":"plan_restricted"""" else ""
+                when {
+                    planRestricted -> ""","availability":"plan_restricted""""
+                    reconnectRequired -> ""","availability":"reconnect_required""""
+                    else -> ""
+                }
             val gptEfforts =
                 if (piUltra && codexExecution) """["medium","high","ultra"]"""
                 else """["medium","high"]"""

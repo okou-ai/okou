@@ -24,6 +24,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -43,18 +47,55 @@ fun AssistantRecoveryPanel(
     target: ComposerTarget,
     failureId: String,
     reason: String?,
+    restoreOpenModelAccountsFocus: (() -> Unit)? = null,
+    onOpenModelAccounts: ((restoreFocus: Boolean) -> Unit)? = null,
 ) {
     val classification = classifyRunFailure(reason)
-    if (!classification.canContinue && classification.kind != FailureKind.Billing) {
+    val openModelAccounts = onOpenModelAccounts.takeIf {
+        classification.kind == FailureKind.Settings
+    }
+    if (
+        !classification.canContinue &&
+            classification.kind != FailureKind.Billing &&
+            openModelAccounts == null
+    ) {
         AssistantFailureCard(reason)
         return
     }
     val read by model.uiState.collectAsStateWithLifecycle()
-    val input by composer.uiState.collectAsStateWithLifecycle()
     if (read.selection?.threadId != target.threadId || read.selection?.failureId != failureId) {
         AssistantFailureCard(reason)
         return
     }
+    if (openModelAccounts != null) {
+        val openFocus = remember { FocusRequester() }
+        var openFocused by remember { mutableStateOf(false) }
+        val restoreModifier =
+            if (restoreOpenModelAccountsFocus == null) Modifier
+            else
+                Modifier.onGloballyPositioned {
+                    if (openFocus.requestFocus()) restoreOpenModelAccountsFocus()
+                }
+        AssistantFailureCard(reason) {
+            FlowRow(
+                Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = { openModelAccounts(openFocused) },
+                    modifier =
+                        Modifier.focusRequester(openFocus).then(restoreModifier).onFocusChanged {
+                            openFocused = it.isFocused
+                        },
+                ) {
+                    Text(stringResource(R.string.recovery_open_model_accounts))
+                }
+            }
+        }
+        return
+    }
+    val input by composer.uiState.collectAsStateWithLifecycle()
     val entry = input.entry(target)
     val busy = input.journal == null || target.key in input.busy
     val attempt = entry.recovery?.takeIf { it.selection == read.selection }

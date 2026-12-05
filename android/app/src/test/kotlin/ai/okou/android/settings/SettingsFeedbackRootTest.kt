@@ -1,25 +1,41 @@
 package ai.okou.android.settings
 
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.R
+import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.jsonResponse
 import ai.okou.android.openChatListSettings
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -113,5 +129,63 @@ class SettingsFeedbackRootTest {
         compose.onNodeWithText("Model accounts").performScrollTo().performClick()
         compose.onNode(account).assertIsDisplayed()
         refresh.assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun openModelAccountsFromReconnectFailureCardReturnsDirectlyWithDraftIntact() {
+        val app = compose.activity.application as SettingsFeedbackApplication
+        app.settings.onlyGoogleAi = true
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                RecoveryApiFixture.input(),
+                RecoveryApiFixture.failure("reconnect_required"),
+            ),
+        )
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+            compose.onNodeWithText("Personal chat").performClick()
+            compose.waitUntilExactlyOneExists(hasText("Open Model accounts"), 10_000)
+            compose.onNodeWithTag("message_input").performTextInput("Draft to preserve")
+
+            compose.onNodeWithText("Open Model accounts").performClick()
+            compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)
+            compose.onNodeWithText("No model accounts connected").assertDoesNotExist()
+            compose.onNodeWithText("Google AI").assertIsDisplayed()
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            val openAction =
+                compose
+                    .onNodeWithText("Open Model accounts")
+                    .assertIsDisplayed()
+                    .assertIsNotFocused()
+            compose.onNodeWithText("Draft to preserve").assertIsDisplayed()
+            compose.onNodeWithText("Default model").assertDoesNotExist()
+            assertEquals(0, app.settings.featureSwitchReads.get())
+
+            openAction.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            openAction.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntilExactlyOneExists(
+                hasText("Open Model accounts") and isFocused(),
+                10_000,
+            )
+            compose.onNodeWithText("Draft to preserve").assertIsDisplayed()
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+            compose.openChatListSettings()
+            compose.onNodeWithText("Model accounts").performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("Default model").assertIsDisplayed()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
     }
 }

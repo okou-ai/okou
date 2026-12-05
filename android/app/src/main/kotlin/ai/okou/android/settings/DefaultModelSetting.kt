@@ -302,8 +302,13 @@ internal fun ModelPickerContent(
                         selected = choice.id == selected?.id,
                         enabled = choice.canSelect,
                         supportingText =
-                            if (choice.canSelect) null
-                            else stringResource(R.string.settings_model_plan_restricted),
+                            when {
+                                !choice.canSelect ->
+                                    stringResource(R.string.settings_model_plan_restricted)
+                                choice.reconnectRequired ->
+                                    stringResource(R.string.settings_account_reconnect)
+                                else -> null
+                            },
                         modifier = rowFocus(choice.id, choice.canSelect),
                         onClick = { activateModel(choice.id) },
                     )

@@ -112,7 +112,10 @@ full-screen scrollable editor with reachable Save and Cancel.
 ## Model panel
 
 Use the same adaptive panel from settings and chat. Show eligible models
-for the current workspace member. Once the catalog confirms Auto is
+for the current workspace member. Plan-restricted models remain disabled
+with `Requires a different plan`; models whose linked subscription
+requires reconnection stay selectable with `Reconnect required`
+supporting text. Once the catalog confirms Auto is
 the only available model and Auto is selected, hide the entry. Keep
 a saved specific choice visible so it can return to Auto. Auto lets
 Okou choose, with no advanced section. If the catalog is unknown, use a
@@ -150,11 +153,10 @@ it without affecting content position or focus.
 ## Model accounts and quota
 
 Show personal workspace subscriptions in ChatGPT, Claude, then Google AI
-order. Show Google AI only when the workspace's effective
-`_geminiAntigravity` switch is enabled and at least one linked account is
-available. Recheck the switch on account refresh and before switching a
-Google AI account. Keep the loading skeletons and per-provider
-`No accounts connected` rows limited to ChatGPT and Claude.
+order. Show Google AI whenever at least one linked Google AI account is
+available, matching `/api/v2/models` and Web without waiting on or gating
+already-linked accounts behind `_geminiAntigravity`. Keep the loading skeletons
+and per-provider `No accounts connected` rows limited to ChatGPT and Claude.
 Rows display email or recognizable name, available plan, quota
 and `Currently in use` as confirmed. Align them on the same start line. Tap a
 different whole row and show `Switching…` immediately with stable order and
@@ -302,8 +304,10 @@ account email.
   email status with its account-verification entry, and email
   subscription write failure rollback with a panel Snackbar while open
   or a Settings Snackbar after close.
-- Open Model accounts before any data arrives, with the pilot off and cached
-  Google AI accounts, and with the pilot on and no linked Google AI account.
-  Verify the Google AI group appears only with both pilot access and linked
-  accounts. With access, verify plan, quota, reconnect and account switching
-  in the Google AI group below Claude.
+- Open Model accounts before any data arrives, with only Google AI linked on a
+  cold open, and with no linked Google AI account. Verify the Google AI group
+  appears below Claude whenever at least one linked Google AI account exists
+  (without flashing `No model accounts connected`), stays hidden when unlinked,
+  and supports plan, quota, reconnect and account switching regardless of
+  `_geminiAntigravity`. Verify `Reconnect required` supporting text on a
+  selectable reconnect-required model in the model panel.

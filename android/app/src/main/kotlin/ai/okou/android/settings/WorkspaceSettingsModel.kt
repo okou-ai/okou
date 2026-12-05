@@ -9,7 +9,6 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.UsagePackCredits
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.chat.readGoogleAiPilot
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.state.SettingsDestination
@@ -98,17 +97,9 @@ internal data class WorkspaceSettingsState(
     val workspaceCredits: SettingsRead<WorkspaceCreditSummary> = SettingsRead(),
     val creditRefreshFailure: SettingsRefreshFailure? = null,
     val showWorkspaceCredits: Boolean = false,
-    val googleAiPilotEnabled: Boolean = false,
     val switching: Map<ModelAccountProvider, String> = emptyMap(),
     val actionFailures: List<FeedbackReceipt<SettingsNotice>> = emptyList(),
-) {
-    val visibleAccounts: List<RecoverySubscriptionsSubscriptionsItem>?
-        get() =
-            accounts.value?.let { rows ->
-                if (googleAiPilotEnabled) rows
-                else rows.filterNot { it.provider == ModelAccountProvider.GoogleAi }
-            }
-}
+)
 
 /** Lives with the authorized workspace. Reading settings never participates in startup. */
 class WorkspaceSettingsModel
@@ -329,9 +320,6 @@ internal constructor(
         if (accountsRead?.isActive == true) return
         accountsRead = viewModelScope.launch {
             clearAccountRefreshFailure()
-            val hasCachedGoogleAi = hasGoogleAiAccounts()
-            if (hasCachedGoogleAi) launch { refreshGoogleAiPilot() }
-            else mutable.update { it.copy(googleAiPilotEnabled = false) }
             read(
                 WorkspaceSettingsResource.Accounts,
                 accountsSerializer,
@@ -352,25 +340,7 @@ internal constructor(
             ) { data ->
                 mutable.update { it.copy(accounts = data) }
             }
-            if (!hasCachedGoogleAi && hasGoogleAiAccounts()) refreshGoogleAiPilot()
         }
-    }
-
-    private fun hasGoogleAiAccounts(): Boolean =
-        mutable.value.accounts.value.orEmpty().any { it.provider == ModelAccountProvider.GoogleAi }
-
-    private suspend fun refreshGoogleAiPilot(): Boolean {
-        val enabled =
-            try {
-                service.readGoogleAiPilot()
-            } catch (failure: ApiFailure) {
-                reportSessionFailure(failure)
-                false
-            }
-        currentCoroutineContext().ensureActive()
-        if (!authorized()) return false
-        mutable.update { it.copy(googleAiPilotEnabled = enabled) }
-        return enabled
     }
 
     private fun clearAccountRefreshFailure() {
@@ -379,7 +349,7 @@ internal constructor(
 
     internal fun activate(accountId: String) {
         val state = mutable.value
-        val account = state.visibleAccounts?.find { it.id == accountId } ?: return
+        val account = state.accounts.value?.find { it.id == accountId } ?: return
         val provider = account.provider ?: return
         if (
             !authorized() ||
@@ -399,13 +369,6 @@ internal constructor(
         }
         viewModelScope.launch {
             try {
-                if (provider == ModelAccountProvider.GoogleAi && !refreshGoogleAiPilot()) {
-                    if (authorized()) {
-                        mutable.update { it.copy(switching = it.switching - provider) }
-                        reportActionFailure(SettingsNotice.ModelAccountSwitchFailed)
-                    }
-                    return@launch
-                }
                 val reply = service.activateModelAccount(accountId)
                 currentCoroutineContext().ensureActive()
                 if (!authorized()) return@launch

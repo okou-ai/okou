@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.EmailSubscription
 import ai.okou.android.api.generated.EmailSubscriptionUpdate
+import ai.okou.android.api.generated.EnabledFeatureSwitches
 import ai.okou.android.api.generated.FollowupSuggestionFollowupKind
 import ai.okou.android.api.generated.FollowupSuggestionStatus
 import ai.okou.android.api.generated.InitializePreferencesRequest
@@ -145,6 +146,8 @@ interface WorkspaceSession :
     suspend fun emailSubscription(): EmailSubscription
 
     suspend fun updateEmailSubscription(subscribed: Boolean): EmailSubscriptionUpdate
+
+    suspend fun featureSwitches(): EnabledFeatureSwitches
 
     suspend fun updatePreferences(update: UpdatePreferencesRequest): UserPreferences
 

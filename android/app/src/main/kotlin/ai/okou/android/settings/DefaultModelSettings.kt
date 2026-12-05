@@ -52,6 +52,7 @@ internal data class DefaultModelChoice(
     val defaultEffort: ModelEffort?,
     val fastMultiplier: Double?,
     val supportsUltrafast: Boolean = false,
+    val reconnectRequired: Boolean = false,
 )
 
 internal data class DefaultModelOptions(
@@ -90,6 +91,8 @@ private fun modelOptions(response: UserModels): DefaultModelOptions {
                 return@mapNotNull null
             }
             val canSelect = model.availability != UserModelsModelsItemAvailability.PLAN_RESTRICTED
+            val reconnectRequired =
+                model.availability == UserModelsModelsItemAvailability.RECONNECT_REQUIRED
             val efforts =
                 model.efforts.orEmpty().mapNotNull { wire ->
                     ModelEffort.entries.find { it.name == wire.name }
@@ -112,6 +115,7 @@ private fun modelOptions(response: UserModels): DefaultModelOptions {
                 defaultEffort,
                 fastMultiplier,
                 supportsUltrafast = UserModelsModelsItemTiersItem.ULTRAFAST in tiers,
+                reconnectRequired = reconnectRequired,
             )
         }
     return DefaultModelOptions(choices)
