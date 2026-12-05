@@ -49,7 +49,7 @@ async function createPeerCredentials() {
         "-subj",
         "/CN=localhost",
         "-addext",
-        "subjectAltName=DNS:localhost",
+        "subjectAltName=DNS:localhost,IP:::1",
         "-keyout",
         key,
         "-out",
@@ -82,6 +82,7 @@ async function withPeer(signal, run, pool, reply) {
   const bodies = [];
   const requestPaths = [];
   const pending = [];
+  let firstSocket;
   let released = false;
   function releaseHandshake() {
     released = true;
@@ -139,6 +140,7 @@ async function withPeer(signal, run, pool, reply) {
     });
     ports.push(socket.remotePort ?? 0);
     if (ports.length === 1) {
+      firstSocket = socket;
       socket.once("close", firstClosed.resolve);
     }
   });
@@ -162,6 +164,9 @@ async function withPeer(signal, run, pool, reply) {
         firstSecureConnection: secure.promise,
         firstClosed: firstClosed.promise,
         releaseHandshake,
+        closeFirstSocket() {
+          firstSocket?.end();
+        },
       }),
       signal,
     );
@@ -389,10 +394,10 @@ test(
             assert.ok(
               timerObserver.mock.calls.some(
                 ({ arguments: [, milliseconds] }) => {
-                  return milliseconds === 120_000;
+                  return milliseconds === 240_000;
                 },
               ),
-              "Expected the Runner Agent to schedule a 120-second idle timeout",
+              "Expected the Runner Agent to schedule a 240-second idle timeout",
             );
           } finally {
             timerObserver.mock.restore();
@@ -530,5 +535,379 @@ test(
       assert.equal(peer.ports.length, 2);
       await peer.firstClosed;
     });
+  },
+);
+
+async function warmUntilReady(t, peer, warmLifetimeMs) {
+  const warmReady = Promise.withResolvers();
+  const originalTimeout = globalThis.AbortSignal.timeout;
+  const timeoutObserver = t.mock.method(
+    globalThis.AbortSignal,
+    "timeout",
+    (milliseconds) => {
+      const signal = originalTimeout.call(globalThis.AbortSignal, milliseconds);
+      if (milliseconds === warmLifetimeMs) {
+        warmReady.resolve();
+      }
+      return signal;
+    },
+  );
+  try {
+    peer.transport.warmOrigin(peer.origin);
+    await peer.firstHandshake;
+    peer.releaseHandshake();
+    await Promise.all([peer.firstSecureConnection, warmReady.promise]);
+  } finally {
+    timeoutObserver.mock.restore();
+  }
+}
+
+test(
+  "pre-warms TLS with zero HTTP bytes, adopts it on POST, and preserves socket reuse telemetry",
+  { timeout: 5000 },
+  async (t) => {
+    const warmLifetimeMs = 4321;
+    const pool = createRunnerDispatchPool({
+      warmSocketLifetimeMs: warmLifetimeMs,
+    });
+    try {
+      await withPeer(
+        t.signal,
+        async (peer) => {
+          const { transport, origin } = peer;
+          const { hostname, port } = new globalThis.URL(origin);
+          const socketEvents = [];
+          const connectedSockets = new WeakMap();
+          const onConnected = ({ connectParams, socket }) => {
+            if (
+              connectParams.hostname === hostname &&
+              String(connectParams.port) === port
+            ) {
+              assert.equal(socket.bytesWritten, 0);
+              connectedSockets.set(socket, "first_use");
+            }
+          };
+          const onSendHeaders = ({ socket }) => {
+            const state = connectedSockets.get(socket);
+            if (state) {
+              socketEvents.push(state);
+              connectedSockets.set(socket, "reused");
+            }
+          };
+          channel("undici:client:connected").subscribe(onConnected);
+          channel("undici:client:sendHeaders").subscribe(onSendHeaders);
+          t.after(() => {
+            channel("undici:client:connected").unsubscribe(onConnected);
+            channel("undici:client:sendHeaders").unsubscribe(onSendHeaders);
+          });
+
+          await warmUntilReady(t, peer, warmLifetimeMs);
+          assert.deepEqual(peer.requestPaths, []);
+          assert.equal(peer.ports.length, 1);
+
+          // Capture the Agent dispatcher so we can wait for keep-alive drain.
+          const dispatchObserver = t.mock.method(Agent.prototype, "dispatch");
+          let firstSend;
+          try {
+            firstSend = send(transport, `${origin}/first`);
+          } finally {
+            dispatchObserver.mock.restore();
+          }
+          const dispatcher = dispatchObserver.mock.calls[0]?.this;
+          assert.ok(dispatcher, "Expected Fetch to use the Runner Agent");
+          const reusable = waitForClientDrain(dispatcher, origin, t.signal);
+          await Promise.all([firstSend, reusable]);
+          assert.equal(peer.ports.length, 1);
+          assert.deepEqual(peer.bodyPorts, [peer.ports[0]]);
+          assert.deepEqual(peer.requestPaths, ["/first"]);
+
+          // Calling warmOrigin while a free keep-alive socket exists is a no-op.
+          assert.equal(transport.poolStats(origin).free, 1);
+          transport.warmOrigin(origin);
+          await send(transport, `${origin}/second`);
+          assert.equal(peer.ports.length, 1);
+          assert.deepEqual(peer.bodyPorts, [peer.ports[0], peer.ports[0]]);
+          assert.deepEqual(peer.requestPaths, ["/first", "/second"]);
+          assert.deepEqual(socketEvents, ["first_use", "reused"]);
+        },
+        pool,
+      );
+    } finally {
+      await pool.destroy();
+    }
+  },
+);
+
+test(
+  "hands a ready warm socket to a reserved POST and releases the body on it",
+  { timeout: 5000 },
+  async (t) => {
+    const warmLifetimeMs = 4322;
+    const pool = createRunnerDispatchPool({
+      warmSocketLifetimeMs: warmLifetimeMs,
+    });
+    try {
+      await withPeer(
+        t.signal,
+        async (peer) => {
+          const { transport, origin } = peer;
+          await warmUntilReady(t, peer, warmLifetimeMs);
+
+          reserve(transport, "warm-then-reserve", origin, t.signal);
+          await send(transport, origin);
+          assert.equal(peer.ports.length, 1);
+          assert.deepEqual(peer.bodyPorts, [peer.ports[0]]);
+          assert.deepEqual(peer.bodies, [dispatchBody]);
+        },
+        pool,
+      );
+    } finally {
+      await pool.destroy();
+    }
+  },
+);
+
+test(
+  "adopts an in-flight warmOrigin TLS handshake without opening a second connection",
+  { timeout: 5000 },
+  async (t) => {
+    const pool = createRunnerDispatchPool();
+    try {
+      await withPeer(
+        t.signal,
+        async (peer) => {
+          const { transport, origin } = peer;
+          transport.warmOrigin(origin);
+          await peer.firstHandshake;
+          // Duplicate warmOrigin for the same origin while connecting is a no-op.
+          transport.warmOrigin(origin);
+
+          reserve(transport, "in-flight", origin, t.signal);
+          const post = send(transport, origin);
+          peer.releaseHandshake();
+          await post;
+
+          assert.equal(peer.ports.length, 1);
+          assert.deepEqual(peer.bodyPorts, [peer.ports[0]]);
+          assert.deepEqual(peer.bodies, [dispatchBody]);
+        },
+        pool,
+      );
+    } finally {
+      await pool.destroy();
+    }
+  },
+);
+
+test(
+  "expires unused warm sockets and recovers when a peer closes a ready warm socket",
+  { timeout: 5000 },
+  async (t) => {
+    const expiringPool = createRunnerDispatchPool({ warmSocketLifetimeMs: 40 });
+    try {
+      await withPeer(
+        t.signal,
+        async (peer) => {
+          const { transport, origin } = peer;
+          transport.warmOrigin(origin);
+          await peer.firstHandshake;
+          peer.releaseHandshake();
+          await peer.firstSecureConnection;
+          await peer.firstClosed;
+          assert.deepEqual(peer.requestPaths, []);
+
+          await send(transport, `${origin}/after-expiry`);
+          assert.equal(peer.ports.length, 2);
+          assert.deepEqual(peer.bodyPorts, [peer.ports[1]]);
+          assert.deepEqual(peer.requestPaths, ["/after-expiry"]);
+        },
+        expiringPool,
+      );
+    } finally {
+      await expiringPool.destroy();
+    }
+
+    const peerCloseLifetimeMs = 4323;
+    const peerClosePool = createRunnerDispatchPool({
+      warmSocketLifetimeMs: peerCloseLifetimeMs,
+    });
+    try {
+      await withPeer(
+        t.signal,
+        async (peer) => {
+          const { transport, origin } = peer;
+          await warmUntilReady(t, peer, peerCloseLifetimeMs);
+
+          peer.closeFirstSocket();
+          await peer.firstClosed;
+          await send(transport, `${origin}/after-peer-close`);
+          assert.equal(peer.ports.length, 2);
+          assert.deepEqual(peer.bodyPorts, [peer.ports[1]]);
+          assert.deepEqual(peer.requestPaths, ["/after-peer-close"]);
+        },
+        peerClosePool,
+      );
+    } finally {
+      await peerClosePool.destroy();
+    }
+  },
+);
+
+test(
+  "caps concurrent warm origins and destroys in-flight and ready warm sockets on pool.destroy",
+  { timeout: 5000 },
+  async (t) => {
+    const pool = createRunnerDispatchPool();
+    const servers = [];
+    const sockets = new Set();
+    const connectionCounts = [];
+    const handshakes = [];
+    const closed = [];
+    try {
+      for (let i = 0; i < 5; i++) {
+        const hs = Promise.withResolvers();
+        const cl = Promise.withResolvers();
+        connectionCounts.push(0);
+        const server = createServer({ key, cert }, (_req, res) => {
+          res.end();
+        });
+        server.on("connection", (socket) => {
+          connectionCounts[i] += 1;
+          sockets.add(socket);
+          socket.once("close", () => {
+            sockets.delete(socket);
+            cl.resolve();
+          });
+        });
+        server.once("secureConnection", () => {
+          hs.resolve();
+        });
+        server.listen(0, "127.0.0.1");
+        await once(server, "listening", { signal: t.signal });
+        const address = server.address();
+        assert.ok(address && typeof address !== "string");
+        servers.push({
+          server,
+          origin: `https://localhost:${address.port}`,
+        });
+        handshakes.push(hs.promise);
+        closed.push(cl.promise);
+      }
+
+      // Invalid, credentialed, and non-HTTPS origins are ignored without consuming capacity.
+      pool.warmOrigin("not-a-url");
+      pool.warmOrigin("http://localhost:80");
+      pool.warmOrigin("https://user:secret@localhost:443");
+
+      for (const { origin } of servers) {
+        pool.warmOrigin(origin);
+      }
+      await Promise.all(handshakes.slice(0, 4));
+      await pool.destroy();
+      await Promise.all(closed.slice(0, 4));
+      assert.deepEqual(connectionCounts, [1, 1, 1, 1, 0]);
+    } finally {
+      for (const { server } of servers) {
+        const done = once(server, "close");
+        server.close();
+        for (const socket of sockets) {
+          socket.destroy();
+        }
+        await done;
+      }
+    }
+
+    // Also verify destroy() tears down an in-flight blocked handshake cleanly.
+    const inFlightPool = createRunnerDispatchPool();
+    try {
+      await withPeer(
+        t.signal,
+        async (peer) => {
+          peer.transport.warmOrigin(peer.origin);
+          await peer.firstHandshake;
+          await inFlightPool.destroy();
+          await peer.firstClosed;
+        },
+        inFlightPool,
+      );
+    } finally {
+      await inFlightPool.destroy();
+    }
+  },
+);
+
+test(
+  "warms and adopts bracketed IPv6 HTTPS origins",
+  { timeout: 5000 },
+  async (t) => {
+    const ipv6LifetimeMs = 4324;
+    const ipv6Pool = createRunnerDispatchPool({
+      warmSocketLifetimeMs: ipv6LifetimeMs,
+    });
+    const ipv6Transport = createRunnerDispatchTransport({
+      ...ipv6Pool,
+      observe() {},
+    });
+    const ipv6Ports = [];
+    const ipv6BodyPorts = [];
+    const ipv6Sockets = new Set();
+    const ipv6Secure = Promise.withResolvers();
+    const ipv6Server = createServer({ key, cert }, (req, res) => {
+      req.resume();
+      req.once("end", () => {
+        ipv6BodyPorts.push(req.socket.remotePort ?? 0);
+        res.end(JSON.stringify({ disposition: "accepted" }));
+      });
+    });
+    ipv6Server.on("connection", (socket) => {
+      ipv6Sockets.add(socket);
+      socket.once("close", () => {
+        ipv6Sockets.delete(socket);
+      });
+      ipv6Ports.push(socket.remotePort ?? 0);
+    });
+    ipv6Server.once("secureConnection", ipv6Secure.resolve);
+    try {
+      ipv6Server.listen(0, "::1");
+      await once(ipv6Server, "listening", { signal: t.signal });
+      const address = ipv6Server.address();
+      assert.ok(address && typeof address !== "string");
+      const ipv6Origin = `https://[::1]:${address.port}`;
+      const ipv6WarmReady = Promise.withResolvers();
+      const originalTimeout = globalThis.AbortSignal.timeout;
+      const timeoutObserver = t.mock.method(
+        globalThis.AbortSignal,
+        "timeout",
+        (milliseconds) => {
+          const signal = originalTimeout.call(
+            globalThis.AbortSignal,
+            milliseconds,
+          );
+          if (milliseconds === ipv6LifetimeMs) {
+            ipv6WarmReady.resolve();
+          }
+          return signal;
+        },
+      );
+      try {
+        ipv6Transport.warmOrigin(ipv6Origin);
+        await Promise.all([ipv6Secure.promise, ipv6WarmReady.promise]);
+      } finally {
+        timeoutObserver.mock.restore();
+      }
+      await send(ipv6Transport, `${ipv6Origin}/ipv6`);
+      assert.equal(ipv6Ports.length, 1);
+      assert.deepEqual(ipv6BodyPorts, [ipv6Ports[0]]);
+    } finally {
+      await ipv6Pool.destroy();
+      if (ipv6Server.listening) {
+        const closedIpv6 = once(ipv6Server, "close");
+        ipv6Server.close();
+        for (const socket of ipv6Sockets) {
+          socket.destroy();
+        }
+        await closedIpv6;
+      }
+    }
   },
 );

@@ -96,7 +96,9 @@ import {
 import { getOfficialTelegramBotConfig } from "../external/telegram-official";
 import { joinAll, safeSync, settle, tapError } from "../utils";
 import {
+  prepareDirectRunCandidates$,
   prepareDirectRunInputs$,
+  type DirectRunCandidateSnapshotRead,
   type DirectRunDispatchResult,
   type DirectRunInputsRead,
 } from "./direct-run-dispatch.service";
@@ -616,6 +618,7 @@ interface RunResourcePreparation {
     ReturnType<(typeof prepareExecutionMemoryArchive$)["write"]>
   > | null>;
   readonly networkPolicyInputs: ExecutionRuntimeResources["networkPolicyInputs"];
+  readonly candidateSnapshot: Promise<Awaited<DirectRunCandidateSnapshotRead> | null>;
 }
 
 function claimCommitArguments(
@@ -2906,6 +2909,28 @@ export function createThreadClaimRunObjects(
             networkPolicyInputs: connector.networkPolicyInputs,
           });
     })();
+    const candidateSnapshot = (async () => {
+      const picked = await event;
+      signal.throwIfAborted();
+      if (!picked || requestInput?.id !== picked.id) {
+        return null;
+      }
+      const runnerGroup = optionalEnv("RUNNER_DEFAULT_GROUP");
+      if (!runnerGroup || !isOfficialRunnerGroup(runnerGroup)) {
+        return null;
+      }
+      return await set(
+        prepareDirectRunCandidates$,
+        {
+          runnerGroup,
+          profile: DEFAULT_PROFILE,
+          reuseKey: runnerReuseKey(claim.chatThreadId),
+          predecessorRunId: picked.thread.frameworkSessionRunId,
+        },
+        null,
+        signal,
+      );
+    })();
     const context = (async () => {
       const picked = await event;
       signal.throwIfAborted();
@@ -2920,13 +2945,20 @@ export function createThreadClaimRunObjects(
         ? prepared.value
         : await set(failRunAdmission$, prepared.error, signal);
     })();
-    return { context, resources: { memoryArchive, networkPolicyInputs } };
+    return {
+      context,
+      resources: { memoryArchive, networkPolicyInputs, candidateSnapshot },
+    };
   });
   const admitRun$ = command(
     (
       { get, set },
       context: ThreadRunContext,
-      { memoryArchive, networkPolicyInputs }: RunResourcePreparation,
+      {
+        memoryArchive,
+        networkPolicyInputs,
+        candidateSnapshot,
+      }: RunResourcePreparation,
       bundleUrls: ExecutionBundleUrlsRead,
       signal: AbortSignal,
     ) => {
@@ -2965,7 +2997,20 @@ export function createThreadClaimRunObjects(
               prepareDirectRunInputs$,
               dispatchInput,
               null,
-              { bundleUrls, resources },
+              {
+                bundleUrls,
+                resources,
+                candidateSnapshot: (async () => {
+                  const snapshot = await candidateSnapshot;
+                  signal.throwIfAborted();
+                  if (!snapshot) {
+                    throw new Error(
+                      "Expected early Runner candidate snapshot for send-owned run",
+                    );
+                  }
+                  return snapshot;
+                })(),
+              },
               signal,
             )
           : undefined;

@@ -15,6 +15,7 @@ type PreconnectionOutcome =
 interface TransportOptions {
   readonly request?: RunnerDispatchTransport["request"];
   readonly poolStats?: RunnerDispatchTransport["poolStats"];
+  readonly warmOrigin?: RunnerDispatchTransport["warmOrigin"];
   readonly observe: (
     runId: string,
     outcome: PreconnectionOutcome,
@@ -32,6 +33,7 @@ export function createRunnerDispatchTransport({
   observe,
   request = fetch,
   poolStats,
+  warmOrigin,
 }: TransportOptions): RunnerDispatchTransport {
   const reservations = new Map<string, TakeReservation>();
   const reservedOrigins = new Set<string>();
@@ -39,6 +41,7 @@ export function createRunnerDispatchTransport({
   return {
     request,
     poolStats,
+    warmOrigin,
     reserve(runId, url, start, signal, encoding = "identity") {
       const origin = new URL(url).origin;
       if (signal.aborted || reservedOrigins.has(origin)) {
