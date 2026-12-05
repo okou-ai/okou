@@ -20,6 +20,11 @@ class ConnectedStream(NamedTuple):
     socket: socket.socket
 
 
+def _completed_probe_exception(probe: asyncio.Task[bytes]) -> BaseException | None:
+    """Retrieve a finished read-ahead task's exception, if it was not cancelled."""
+    return None if probe.cancelled() else probe.exception()
+
+
 def abort_socket(sock: socket.socket) -> None:
     """Abort an owned raw socket independently of the asyncio transport."""
     with suppress(OSError):
@@ -51,8 +56,8 @@ class HttpConnection:
         if probe is not None:
             if not loop.is_closed():
                 probe.cancel()
-            if probe.done() and not probe.cancelled():
-                probe.exception()
+            if probe.done():
+                _completed_probe_exception(probe)
         try:
             if not loop.is_closed():
                 self.stream.writer.transport.abort()
@@ -105,7 +110,7 @@ class PoolGeneration:
         idle.connection.close(self.loop)
 
     def _probe_finished(self, idle: _IdleConnection) -> None:
-        error = None if idle.probe.cancelled() else idle.probe.exception()
+        error = _completed_probe_exception(idle.probe)
         if idle not in self._idle:
             return
         if is_connection_reset(error):
@@ -143,7 +148,7 @@ class PoolGeneration:
                 probe = connection.start_read_ahead()
                 if not probe.done():
                     return connection
-                error = None if probe.cancelled() else probe.exception()
+                error = _completed_probe_exception(probe)
                 reset = is_connection_reset(error)
             connection.close(self.loop)
             if reset:
