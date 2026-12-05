@@ -100,7 +100,7 @@ describe("okou search --source agent-session", () => {
     mockConsoleLog.mockClear();
   });
 
-  it("prints both local agent session locations", async () => {
+  it("prints local agent session locations", async () => {
     await searchCommand.parseAsync([
       "node",
       "okou",
@@ -112,6 +112,12 @@ describe("okou search --source agent-session", () => {
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     expect(output).toContain("/home/user/.claude/projects/");
     expect(output).toContain("/home/user/.codex/sessions/");
+    expect(output).toContain(
+      "/home/user/.gemini/antigravity-cli/conversations/<session-id>.db",
+    );
+    expect(output).toContain(
+      "/home/user/.gemini/antigravity-cli/brain/<session-id>/.system_generated/logs/transcript.jsonl",
+    );
   });
 });
 ```
