@@ -1191,6 +1191,18 @@ internal class ConversationUiState(
         open(source)
     }
 
+    fun handOffNewChat(source: String, destination: String = "new:") {
+        if (source == destination) {
+            open(destination)
+            return
+        }
+        val sourceSlot = composerSlots.value[source] ?: source
+        val destinationKey = composerKey(destination)
+        if (destinationKey != "composer:$sourceSlot") pages.remove(destinationKey)
+        composerSlots.value = (composerSlots.value - source) + (destination to sourceSlot)
+        open(destination)
+    }
+
     @Composable
     fun Content(id: String, content: @Composable () -> Unit) {
         pages.Content(id, content)

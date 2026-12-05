@@ -576,7 +576,10 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         openProjectDraft("Research")
 
         val draft = "Keep my unsent Project draft"
+        val selection = TextRange(5, 14)
         input.performTextInput(draft)
+        input.performTextInputSelection(selection)
+        val editorId = input.fetchSemanticsNode().id
         assertDestination("Research")
         try {
             compose
@@ -596,6 +599,11 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             )
             assertDestination("Outside Projects")
             input.assertTextContains(draft)
+            assertEquals(editorId, input.fetchSemanticsNode().id)
+            assertEquals(
+                selection,
+                input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
         } finally {
             releaseDelete.countDown()
         }
@@ -609,9 +617,16 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             .assertIsDisplayed()
         assertDestination("Outside Projects")
         input.assertTextContains(draft)
+        assertEquals(editorId, input.fetchSemanticsNode().id)
+        assertEquals(
+            selection,
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
 
         openProjectDraft("Research")
         assertDestination("Research")
+        input.performTextInputSelection(selection)
+        val secondEditorId = input.fetchSemanticsNode().id
         hint.performTouchInput { click() }
         compose.waitUntilExactlyOneExists(sheetSecondProject, 10_000)
         compose.onNode(sheetSecondProject).performClick()
@@ -628,5 +643,10 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         )
         assertDestination("Outside Projects")
         input.assertTextContains(draft)
+        assertEquals(secondEditorId, input.fetchSemanticsNode().id)
+        assertEquals(
+            selection,
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
     }
 }
