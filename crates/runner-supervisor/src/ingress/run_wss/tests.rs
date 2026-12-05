@@ -8,9 +8,9 @@ use tokio_tungstenite::{client_async, tungstenite::Error};
 use uuid::Uuid;
 
 use super::*;
-use crate::ingress::IngressRuntime;
 use crate::ingress::test_support::{HOST, RUNNER_VERSION, TOKEN};
 use crate::ingress::tests::{namespace, request};
+use crate::ingress::{GENERATION_HEADER, IngressRuntime};
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 
 async fn connect(socket: &Path, path: &str) -> WebSocketStream<UnixStream> {
@@ -95,6 +95,9 @@ async fn active_run_websocket_uses_a_single_ticket_on_the_exact_path_and_closes_
             .0,
         404
     );
+    let generation = format!("{GENERATION_HEADER}: {}\r\n", runner.heartbeat_generation());
+    let duplicate = ticket_request.replacen(&generation, &format!("{generation}{generation}"), 1);
+    assert_eq!(request(&socket, &duplicate).await.0, 404);
     let first = issue_first_frame(&socket, &ticket_request).await;
 
     let other_run = RunId::new_v4();

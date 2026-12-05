@@ -35,6 +35,7 @@ const MAX_CONNECTIONS: usize = 32;
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_HEALTH_RESPONSE_BYTES: usize = 2;
 const DISPATCH_TIMING_HEADER: &str = "x-okou-runner-dispatch-timing";
+const GENERATION_HEADER: &str = "x-okou-runner-heartbeat-generation";
 
 /// Required only for official, non-local Runner startup.
 pub struct IngressConfig {
@@ -202,6 +203,14 @@ impl IngressHandler {
             && credential.is_some_and(|credential| {
                 bool::from(credential.as_bytes().ct_eq(self.token.as_bytes()))
             })
+    }
+
+    fn has_current_heartbeat_generation(&self, request: &Request<Incoming>) -> bool {
+        let mut generations = request.headers().get_all(GENERATION_HEADER).iter();
+        matches!(
+            (generations.next(), generations.next()),
+            (Some(value), None) if value == &self.identity.heartbeat_generation().to_string()
+        )
     }
 
     async fn handle_dispatch(
