@@ -424,16 +424,18 @@ function runnerReuseLookupExpired(
   );
 }
 
+export interface DirectRunCandidateSnapshotInput {
+  readonly runnerGroup: string;
+  readonly profile: string;
+  readonly reuseKey: string;
+  readonly predecessorRunId: string | null;
+}
+
 /** Read dispatchable processes and their reuse evidence in one snapshot. */
 export const readDirectRunCandidateSnapshot$ = command(
   async (
     { get },
-    input: {
-      readonly runnerGroup: string;
-      readonly profile: string;
-      readonly reuseKey: string;
-      readonly predecessorRunId: string | null;
-    },
+    input: DirectRunCandidateSnapshotInput,
     createdAt: Date | null,
     signal: AbortSignal,
   ) => {
@@ -470,19 +472,34 @@ export const readDirectRunCandidateSnapshot$ = command(
       .where(plan.where)
       .orderBy(...plan.orderBy);
     signal.throwIfAborted();
-    return { rows, observedAt: nowDate() };
+    // Freeze one random tie-break permutation per snapshot so early connection
+    // warming and dispatch ranking agree on equal-headroom candidates.
+    const tieBreak = rows.map((_, index) => {
+      return index;
+    });
+    for (let i = tieBreak.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const a = tieBreak[i];
+      const b = tieBreak[j];
+      if (a !== undefined && b !== undefined) {
+        tieBreak[i] = b;
+        tieBreak[j] = a;
+      }
+    }
+    return { rows, tieBreak, observedAt: nowDate() };
   },
 );
 
 export function rankDirectRunCandidates(
   {
     rows,
+    tieBreak,
   }: Awaited<ReturnType<(typeof readDirectRunCandidateSnapshot$)["write"]>>,
   input: { readonly predecessorRunId: string | null; readonly createdAt: Date },
   evaluatedAt: Date,
 ) {
   let preferred = false;
-  const candidates = rows.flatMap((row) => {
+  const candidates = rows.flatMap((row, index) => {
     if (
       row.hostname === null ||
       !isCanonicalRunnerHostname(row.hostname) ||
@@ -524,24 +541,19 @@ export function rankDirectRunCandidates(
               : row.maxConcurrent - row.runningCount,
           ),
         ),
+        tieBreak: tieBreak[index] ?? index,
       },
     ];
   });
-  // Shuffle first so equal-headroom candidates retain randomized tie breaks.
-  for (let i = candidates.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const a = candidates[i];
-    const b = candidates[j];
-    if (a && b) {
-      candidates[i] = b;
-      candidates[j] = a;
-    }
-  }
-  return candidates.sort((a, b) => {
-    const priority =
-      Number(b.preference !== undefined) - Number(a.preference !== undefined);
-    return priority || b.score - a.score;
-  });
+  return candidates
+    .sort((a, b) => {
+      const priority =
+        Number(b.preference !== undefined) - Number(a.preference !== undefined);
+      return priority || b.score - a.score || a.tieBreak - b.tieBreak;
+    })
+    .map(({ tieBreak: _tieBreak, ...candidate }) => {
+      return candidate;
+    });
 }
 
 function runnerReusePreferenceResult(args: {

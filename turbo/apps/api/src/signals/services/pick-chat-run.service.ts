@@ -635,6 +635,7 @@ function createPickObjects() {
         waitUntil(settle(bundleUrls));
         waitUntil(settle(preparation.resources.memoryArchive));
         waitUntil(settle(preparation.resources.networkPolicyInputs));
+        waitUntil(settle(preparation.resources.candidateSnapshot));
         const prepared = await preparation.context;
         signal.throwIfAborted();
         const admitted = prepared
