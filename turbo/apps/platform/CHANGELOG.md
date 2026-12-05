@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1229.1](https://github.com/okou-ai/okou/compare/app-v0.1229.0...app-v0.1229.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **app:** abort the root signal on safari unload to release discarded pages ([#54379](https://github.com/okou-ai/okou/issues/54379)) ([9ba8e0b](https://github.com/okou-ai/okou/commit/9ba8e0b0b858a9db644c10f5003b25b89a0d6b9e))
+* **app:** rank mention and slash suggestions per source, three each ([#54387](https://github.com/okou-ai/okou/issues/54387)) ([fbca930](https://github.com/okou-ai/okou/commit/fbca9307b64f786ef85667309f2b1c3e7508ac1d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.3
+    * @okouai/core bumped to 8.915.3
+    * @okouai/ui bumped to 1.25.11
+
 ## [0.1229.0](https://github.com/okou-ai/okou/compare/app-v0.1228.1...app-v0.1229.0) (2026-12-04)
 
 
