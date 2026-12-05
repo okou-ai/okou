@@ -192,6 +192,8 @@ final class RemoteDeviceResources {
     case create(UUID, String)
     case move(ChatRemoteDevice.Connection, UUID)
     case policy(ChatRemoteDevices.Policy, UUID)
+    case rename(UUID, String)
+    case delete(UUID)
   }
 
   struct WriteState: Equatable {
@@ -245,6 +247,8 @@ final class RemoteDeviceResources {
       case .create(let id, let name): try await service.create(id: id, displayName: name)
       case .move(let connection, let id): try await service.move(connection, to: id)
       case .policy(let policy, let id): try await service.setPolicy(policy, deviceID: id)
+      case .rename(let id, let name): try await service.rename(deviceID: id, displayName: name)
+      case .delete(let id): try await service.delete(deviceID: id)
       }
     }
     lifecycleTasks.track(task)
@@ -256,8 +260,14 @@ final class RemoteDeviceResources {
       return true
     } catch {
       if !closed {
-        try? graph.set(
-          write, WriteState(error: String(localized: "Could not save the device change.")))
+        // A refused deletion names its reason, such as a VNC route that still uses SSH here.
+        let message: String
+        if case .delete = mutation {
+          message = ChatRequestFailure.message(for: error)
+        } else {
+          message = String(localized: "Could not save the device change.")
+        }
+        try? graph.set(write, WriteState(error: message))
       }
       return false
     }

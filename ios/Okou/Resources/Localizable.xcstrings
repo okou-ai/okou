@@ -2050,6 +2050,191 @@
         }
       }
     },
+    "%lld connections": {
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld Verbindung" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld Verbindungen" }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld connection" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld connections" }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld conexión" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld conexiones" }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld connexion" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld connexions" }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld कनेक्शन" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld कनेक्शन" }
+              }
+            }
+          }
+        },
+        "id": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld koneksi" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld koneksi" }
+              }
+            }
+          }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld connessione" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld connessioni" }
+              }
+            }
+          }
+        },
+        "ja": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld 件の接続" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld 件の接続" }
+              }
+            }
+          }
+        },
+        "ko": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "연결 %lld개" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "연결 %lld개" }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld conexão" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld conexões" }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld 个连接" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld 个连接" }
+              }
+            }
+          }
+        },
+        "zh-Hant": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld 個連線" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld 個連線" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Last seen %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Zuletzt gesehen %@" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Última conexión %@" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Dernière connexion %@" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "पिछली बार ऑनलाइन %@" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Terakhir aktif %@" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Ultimo accesso %@" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "最終オンライン %@" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "마지막 접속 %@" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Última conexão %@" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "上次在线 %@" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "上次上線 %@" }
+        }
+      }
+    },
     "%lld steps": {
       "localizations": {
         "de": {
