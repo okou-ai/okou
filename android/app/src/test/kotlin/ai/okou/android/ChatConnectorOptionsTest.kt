@@ -527,7 +527,28 @@ class ChatConnectorOptionsTest {
             input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
         )
 
+        // Dismissing when the editor was unfocused restores focus to the + trigger button.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            val add = compose.onNodeWithTag("chat-options-button")
+            add.performSemanticsAction(SemanticsActions.RequestFocus)
+            add.assertIsFocused().performClick()
+            waitTag("chat-options-connectors")
+            compose.onNodeWithTag("chat-options-connectors").performClick()
+            waitTag(calendarTag)
+            dismissSheet()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
+            }
+            add.assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+
         // Dismiss directly from a single service during a pending save, then send immediately.
+        input.performClick().assertIsFocused()
+        input.performTextInputSelection(TextRange(11))
         compose.onNodeWithTag("chat-options-button").performClick()
         waitTag("chat-options-connectors")
         val accountDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
@@ -562,24 +583,7 @@ class ChatConnectorOptionsTest {
         } finally {
             save.countDown()
         }
-        // Dismissing when the editor was unfocused restores focus to the + trigger button.
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            val add = compose.onNodeWithTag("chat-options-button")
-            add.performSemanticsAction(SemanticsActions.RequestFocus)
-            add.assertIsFocused().performClick()
-            waitTag("chat-options-connectors")
-            compose.onNodeWithTag("chat-options-connectors").performClick()
-            waitTag(calendarTag)
-            dismissSheet()
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
-            }
-            add.assertIsFocused()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
+        waitText("New conversation")
     }
 
     @Test
