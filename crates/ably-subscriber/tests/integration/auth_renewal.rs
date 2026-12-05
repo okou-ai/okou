@@ -431,7 +431,8 @@ async fn reconnect_cancels_pending_token_exchange() {
 
 async fn timed_out_acquisition_retries(phase: HeldPhase) {
     let mut timing = TimingConfig::default();
-    timing.connect_timeout = Duration::from_secs(1);
+    let acquisition_timeout = Duration::from_secs(1);
+    timing.connect_timeout = acquisition_timeout;
     timing.token_renewal_retry_delay = Duration::from_millis(20);
     let mut harness = RenewalHarness::start(Trigger::ServerAuth, phase, timing).await;
     send_message(
@@ -443,7 +444,14 @@ async fn timed_out_acquisition_retries(phase: HeldPhase) {
     .await
     .unwrap();
     expect_named_message(&mut harness.sub, "before-timeout").await;
-    expect_acquisition_canceled(harness.release.as_mut().unwrap()).await;
+    let canceled = expect_acquisition_canceled(harness.release.as_mut().unwrap());
+    if matches!(phase, HeldPhase::Callback) {
+        // The held callback proves the renewal deadline is armed. Poll the
+        // cancellation observer first so its budget includes virtual time.
+        tokio::join!(biased; canceled, advance_timer_phase(acquisition_timeout));
+    } else {
+        canceled.await;
+    }
     let auth = expect_protocol_msg(&mut harness.conn, "AUTH after renewal retry")
         .await
         .unwrap();
