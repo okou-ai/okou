@@ -194,3 +194,86 @@ test(
     });
   },
 );
+
+test(
+  "memory-version-retention-003 asks a Run to prepare again when its reused version was retired before commit",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const retention = (
+      await setupApp({
+        context,
+        routes: cronPruneMemoryVersionsRoutes,
+        isolatePg: true,
+      })
+    )(cronPruneMemoryVersionsContract);
+    const sweep = async () => {
+      const swept = await twoDaysLater(() => {
+        return accept(
+          retention.prune({
+            headers: { authorization: `Bearer ${CRON_SECRET}` },
+          }),
+          [200],
+        );
+      });
+      return swept.body;
+    };
+    const memory = createPublicRunnerMemory(context);
+    await memory.run(async () => {
+      await memory.initializeNative();
+      memory.installObjects();
+      deleteStoredObjects(memory);
+      const first = await memory.startExecution("Write the launch checklist");
+      const checklist = await memory.publish(first, notes(CHECKLIST));
+      const second = await memory.startExecution("Add the rollout owner");
+      const rollout = await memory.publish(second, notes(ROLLOUT));
+      const reviver = await memory.startExecution("Bring back the checklist");
+      const files = [storageTextFile("notes.md", CHECKLIST)];
+      const writeback = {
+        runId: reviver.run.runId,
+        storageId: reviver.memory.storageId,
+      };
+      const reused = await memory.webhooks.requestAgentStoragePrepare(
+        { ...writeback, files },
+        reviver.headers,
+        [200],
+      );
+      expect(reused.body).toMatchObject({
+        versionId: checklist,
+        existing: true,
+      });
+      await flushWaitUntilForTest();
+
+      // Retention removes the reused version before the Run commits it.
+      await expect(sweep()).resolves.toStrictEqual({ retired: 2 });
+      expect(storedObjects(memory, checklist)).toStrictEqual([]);
+      const retired = await memory.webhooks.requestAgentStorageCommit(
+        {
+          ...writeback,
+          parentVersionId: rollout,
+          versionId: checklist,
+          files,
+        },
+        reviver.headers,
+        [409],
+      );
+      expect(retired.body).toMatchObject({ error: { code: "CONFLICT" } });
+
+      // Preparing again issues uploads, so the Run publishes a fresh copy.
+      const restored = await memory.prepare(reviver, notes(CHECKLIST));
+      expect(restored.versionId).toBe(checklist);
+      const committed = await memory.webhooks.requestAgentStorageCommit(
+        {
+          ...writeback,
+          parentVersionId: rollout,
+          versionId: checklist,
+          files: restored.files,
+        },
+        reviver.headers,
+        [200],
+      );
+      expect(committed.body).toMatchObject({ versionId: checklist });
+      expect(committed.body).not.toHaveProperty("deduplicated");
+      expect(storedObjects(memory, checklist)).toHaveLength(2);
+    });
+  },
+);
