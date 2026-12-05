@@ -24,6 +24,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -43,7 +47,8 @@ fun AssistantRecoveryPanel(
     target: ComposerTarget,
     failureId: String,
     reason: String?,
-    onOpenModelAccounts: (() -> Unit)? = null,
+    restoreOpenModelAccountsFocus: (() -> Unit)? = null,
+    onOpenModelAccounts: ((restoreFocus: Boolean) -> Unit)? = null,
 ) {
     val classification = classifyRunFailure(reason)
     val openModelAccounts = onOpenModelAccounts.takeIf {
@@ -63,13 +68,27 @@ fun AssistantRecoveryPanel(
         return
     }
     if (openModelAccounts != null) {
+        val openFocus = remember { FocusRequester() }
+        var openFocused by remember { mutableStateOf(false) }
+        val restoreModifier =
+            if (restoreOpenModelAccountsFocus == null) Modifier
+            else
+                Modifier.onGloballyPositioned {
+                    if (openFocus.requestFocus()) restoreOpenModelAccountsFocus()
+                }
         AssistantFailureCard(reason) {
             FlowRow(
                 Modifier.padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(onClick = openModelAccounts) {
+                Button(
+                    onClick = { openModelAccounts(openFocused) },
+                    modifier =
+                        Modifier.focusRequester(openFocus).then(restoreModifier).onFocusChanged {
+                            openFocused = it.isFocused
+                        },
+                ) {
                     Text(stringResource(R.string.recovery_open_model_accounts))
                 }
             }

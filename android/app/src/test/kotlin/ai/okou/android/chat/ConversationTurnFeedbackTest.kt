@@ -864,7 +864,7 @@ class ConversationTurnFeedbackTest {
                 val target = ComposerTarget(threadId = CHAT_PERSONAL)
                 val renderedFailureId = mutableStateOf(RecoveryApiFixture.FAILURE)
                 val renderedReason = mutableStateOf("reconnect_required")
-                var opens = 0
+                val opens = mutableListOf<Boolean>()
                 compose.runOnIdle {
                     activeHistory.open(thread)
                     composer.open(target)
@@ -877,7 +877,7 @@ class ConversationTurnFeedbackTest {
                             target,
                             failureId = renderedFailureId.value,
                             reason = renderedReason.value,
-                            onOpenModelAccounts = { opens++ },
+                            onOpenModelAccounts = { restore -> opens += restore },
                         )
                     }
                 }
@@ -901,7 +901,7 @@ class ConversationTurnFeedbackTest {
                     compose.onNodeWithText("Reset usage and continue").assertDoesNotExist()
                     cta.performClick()
                 }
-                compose.runOnIdle { assertEquals(4, opens) }
+                compose.runOnIdle { assertEquals(listOf(false, false, false, false), opens) }
 
                 compose.runOnIdle {
                     renderedReason.value = "reconnect_required"

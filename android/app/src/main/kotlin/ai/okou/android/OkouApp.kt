@@ -629,6 +629,7 @@ internal fun OkouApp(
     var searchEntryFocused by remember { mutableStateOf(false) }
     var restoreSearchFocus by remember { mutableStateOf(false) }
     var restoreSettingsFocus by remember { mutableStateOf(false) }
+    var restoreModelAccountsFailureId by remember(chats, target) { mutableStateOf<String?>(null) }
     var connectorEntryFocused by remember { mutableStateOf(false) }
     var restoreConnectorFocus by remember { mutableStateOf(false) }
 
@@ -708,6 +709,7 @@ internal fun OkouApp(
         closeResources()
         if (artifactSource != null) closeArtifacts(restoreFocus = false)
         restoreSearchFocus = searchEntryFocused
+        restoreModelAccountsFailureId = null
         searchState.reset()
         focusSearch = true
         navigation =
@@ -877,6 +879,7 @@ internal fun OkouApp(
         if (destination is WorkspaceTarget.NewChat) {
             conversations.open(ComposerTarget(projectId = destination.projectId).key)
         }
+        restoreModelAccountsFailureId = null
         navigation =
             navigation.copy(
                 target = destination,
@@ -1139,6 +1142,7 @@ internal fun OkouApp(
                             searchWorkflowId = null
                             if (nextSearch == SearchRoute.Closed) searchState.reset()
                         }
+                        restoreModelAccountsFailureId = null
                         navigation =
                             navigation.copy(
                                 target = WorkspaceTarget.NewChat(null),
@@ -1337,8 +1341,10 @@ internal fun OkouApp(
                             else SettingsDestination.Overview,
                         settingsReturnDirectly = false,
                     )
-            SettingsDestination.Overview ->
+            SettingsDestination.Overview -> {
+                restoreModelAccountsFailureId = null
                 navigation = navigation.copy(settings = null, settingsReturnDirectly = false)
+            }
             null ->
                 when {
                     linkReturns.isNotEmpty() -> returnFromLink()
@@ -2004,6 +2010,7 @@ internal fun OkouApp(
                     settingsFocus = settingsFocus,
                     openSettings = { restore ->
                         restoreSettingsFocus = restore
+                        restoreModelAccountsFailureId = null
                         focus.clearFocus()
                         keyboard?.hide()
                         navigation =
@@ -2203,6 +2210,7 @@ internal fun OkouApp(
                         settings,
                         viewport,
                         { destination ->
+                            restoreModelAccountsFailureId = null
                             navigation =
                                 navigation.copy(
                                     settings = destination,
@@ -2773,7 +2781,19 @@ internal fun OkouApp(
                                                         confirmedTarget,
                                                         failureId = failure.id,
                                                         reason = failure.failureReason,
-                                                        onOpenModelAccounts = {
+                                                        restoreOpenModelAccountsFocus =
+                                                            if (
+                                                                restoreModelAccountsFailureId ==
+                                                                    failure.id
+                                                            ) {
+                                                                {
+                                                                    restoreModelAccountsFailureId =
+                                                                        null
+                                                                }
+                                                            } else null,
+                                                        onOpenModelAccounts = { restore ->
+                                                            restoreModelAccountsFailureId =
+                                                                failure.id.takeIf { restore }
                                                             focus.clearFocus()
                                                             keyboard?.hide()
                                                             navigation =
