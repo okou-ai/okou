@@ -1,9 +1,6 @@
 import { trace } from "@opentelemetry/api";
 import { describe, expect, it } from "vitest";
-import {
-  acknowledgeDetachedForTest,
-  createDeferredPromise,
-} from "../../signals/utils";
+import { createDeferredPromise } from "../../signals/utils";
 import {
   availableIdlePoolConnections,
   instrumentPgPool,
@@ -88,25 +85,33 @@ function createFakePool(state: FakePoolState) {
       },
     },
     connect,
-    query(text: string) {
-      const deferred = createDeferredPromise<unknown>(
-        new AbortController().signal,
-      );
-      acknowledgeDetachedForTest(deferred.promise);
-      pool.connect((connectError, acquired) => {
+    async query(text: string) {
+      const settled = createDeferredPromise<
+        | { readonly ok: true; readonly value: unknown }
+        | { readonly ok: false; readonly error: unknown }
+      >(new AbortController().signal);
+      pool.connect((connectError, acquired, release) => {
         if (connectError || !acquired) {
-          deferred.reject(connectError ?? new Error("Missing client"));
+          settled.resolve({
+            ok: false,
+            error: connectError ?? new Error("Missing client"),
+          });
           return;
         }
         acquired.query(text, (queryError, result) => {
+          release?.(queryError);
           if (queryError) {
-            deferred.reject(queryError);
+            settled.resolve({ ok: false, error: queryError });
             return;
           }
-          deferred.resolve(result);
+          settled.resolve({ ok: true, value: result });
         });
       });
-      return deferred.promise;
+      const outcome = await settled.promise;
+      if (!outcome.ok) {
+        throw outcome.error;
+      }
+      return outcome.value;
     },
   };
 
@@ -189,7 +194,8 @@ describe("db-instrumentation", () => {
     const { pool, executedSql } = createFakePool(state);
 
     const events: string[] = [];
-    let nestedQuery: Promise<unknown> | undefined;
+    let unwrappedNestedQuery: Promise<unknown> | undefined;
+    let capturedNestedQuery: Promise<unknown> | undefined;
     const nestedAcquisition: PgPoolAcquisitionCapture = { acquisitions: [] };
     const nestedExecution: PgQueryExecutionCapture = { executions: [] };
     const spanAttributesBySql = new Map<
@@ -223,13 +229,18 @@ describe("db-instrumentation", () => {
       acquisitions: [],
       onAcquire() {
         events.push(`onAcquire:sql=${executedSql.join(",")}`);
-        // Simulate starting background queries on a now-empty pool.
+        // Simulate starting both unwrapped and explicitly captured background
+        // queries on a now-empty pool; neither may contaminate parent scopes.
         state.idleCount = 0;
-        nestedQuery = withPgPoolAcquisitionCapture(nestedAcquisition, () => {
-          return withPgQueryExecutionCapture(nestedExecution, async () => {
-            return await pool.query("SELECT 2");
-          });
-        });
+        unwrappedNestedQuery = pool.query("SELECT 2");
+        capturedNestedQuery = withPgPoolAcquisitionCapture(
+          nestedAcquisition,
+          () => {
+            return withPgQueryExecutionCapture(nestedExecution, async () => {
+              return await pool.query("SELECT 3");
+            });
+          },
+        );
       },
     };
     const parentExecution: PgQueryExecutionCapture = { executions: [] };
@@ -241,7 +252,7 @@ describe("db-instrumentation", () => {
         });
       });
     });
-    await nestedQuery;
+    await Promise.all([unwrappedNestedQuery, capturedNestedQuery]);
 
     expect(events).toStrictEqual(["onAcquire:sql=SELECT 1"]);
     expect(parentAcquisition.acquisitions).toHaveLength(1);
@@ -256,6 +267,39 @@ describe("db-instrumentation", () => {
     expect(spanAttributesBySql.get("SELECT 2")).toMatchObject({
       "vm0.db.pool.acquire.path": "new",
     });
+    expect(spanAttributesBySql.get("SELECT 3")).toMatchObject({
+      "vm0.db.pool.acquire.path": "new",
+    });
+  });
+
+  it("isolates unwrapped queries launched inside onAcquire on the default Node OTel path", async () => {
+    const state: FakePoolState = {
+      idleCount: 1,
+      waitingCount: 0,
+      totalCount: 1,
+      max: 10,
+    };
+    const { pool } = createFakePool(state);
+    let nestedQuery: Promise<unknown> | undefined;
+    const parentAcquisition: PgPoolAcquisitionCapture = {
+      acquisitions: [],
+      onAcquire() {
+        state.idleCount = 0;
+        nestedQuery = pool.query("SELECT 2");
+      },
+    };
+    const parentExecution: PgQueryExecutionCapture = { executions: [] };
+
+    await withPgPoolAcquisitionCapture(parentAcquisition, () => {
+      return withPgQueryExecutionCapture(parentExecution, async () => {
+        await pool.query("SELECT 1");
+      });
+    });
+    await nestedQuery;
+
+    expect(parentAcquisition.acquisitions).toHaveLength(1);
+    expect(parentAcquisition.acquisitions[0]?.path).toBe("idle");
+    expect(parentExecution.executions).toHaveLength(1);
   });
 
   it("does not fire onAcquire on connect error and isolates non-abort errors thrown inside onAcquire", async () => {

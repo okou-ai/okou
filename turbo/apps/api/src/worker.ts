@@ -168,7 +168,7 @@ function workerFetch(
         return database;
       },
       idleDatabaseConnections() {
-        return pool ? availableIdlePoolConnections(pool) : 0;
+        return pool && !closing ? availableIdlePoolConnections(pool) : 0;
       },
       waitUntil(work) {
         // Rejection remains visible to Cloudflare and the owning caller;

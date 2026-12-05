@@ -471,7 +471,7 @@ export function instrumentPgPool(pool: Pool, tracer: Tracer): Pool {
         queryCaptureStorage.run(queryCapture, () => {
           callback(error, client, release);
         });
-        if (!error && capture?.onAcquire) {
+        if (!error && client && capture?.onAcquire) {
           runOutsidePoolQueryInstrumentation(capture.onAcquire);
         }
       };

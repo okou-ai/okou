@@ -33,8 +33,7 @@ type ContextDependency =
   | "model_catalog"
   | "model_inputs"
   | "source_run";
-type PublicationAdmitPrefetchStart =
-  "spare_idle" | "on_acquire" | "post_publication";
+type PublicationAdmitPrefetchStart = "spare_idle" | "on_acquire";
 
 /** One HTTP request owns these observations, including sends that create no Run. */
 export class ChatEnqueueTimingCollector {

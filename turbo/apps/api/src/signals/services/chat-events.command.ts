@@ -2219,7 +2219,7 @@ const executeNormalSendPublication$ = command(
     if (!result.ok) {
       throw normalSendPublicationFailure(result.error, args.failures);
     }
-    return { rows: result.value, admitPrefetchStartedOnAcquire };
+    return result.value;
   },
 );
 
@@ -2272,7 +2272,7 @@ const appendNormalSendInput$ = command(
       claimId,
       project,
     );
-    const { rows, admitPrefetchStartedOnAcquire } = await set(
+    const rows = await set(
       executeNormalSendPublication$,
       {
         enqueueTiming: args.enqueueTiming,
@@ -2290,12 +2290,6 @@ const appendNormalSendInput$ = command(
     }
     if (row.id === null) {
       return null;
-    }
-    if (!admitContextPreloaded && !admitPrefetchStartedOnAcquire) {
-      // Non-pooled drivers (for example PGlite in tests) do not invoke pg-pool
-      // acquisition hooks; start deferred admit prefetches once committed.
-      args.enqueueTiming?.setPublicationAdmitPrefetchStart("post_publication");
-      set(preloadNormalSendAdmitContext$, context, signal);
     }
     if (row.createdAt === null || row.seqId === null) {
       throw new Error("Normal chat input publication is incomplete");
@@ -2732,6 +2726,7 @@ interface NormalSendBootstrap {
   readonly inputId: string;
   readonly executionPackagePrefetchStarted: boolean;
   readonly templatePrefetchStarted: boolean;
+  readonly isCatalogPrefetchStarted: () => boolean;
   readonly hasRequestTemplates: boolean;
   readonly authorize: ReturnType<
     (typeof prepareNormalSendAuthorization$)["write"]
@@ -2885,6 +2880,7 @@ const startSpareIdleAdmitPrefetches$ = command(
     if (executionPackagePrefetchStarted) {
       waitUntil(settle(get(context.executionPackageSources$)));
     }
+    let catalogPrefetchStarted = false;
     waitUntil(
       settle(
         (async () => {
@@ -2893,6 +2889,7 @@ const startSpareIdleAdmitPrefetches$ = command(
           }
           signal.throwIfAborted();
           if (availableIdleDbConnections() >= 2) {
+            catalogPrefetchStarted = true;
             await get(context.catalog$);
           }
         })(),
@@ -2906,6 +2903,9 @@ const startSpareIdleAdmitPrefetches$ = command(
     return {
       executionPackagePrefetchStarted,
       templatePrefetchStarted,
+      isCatalogPrefetchStarted: () => {
+        return catalogPrefetchStarted;
+      },
       hasRequestTemplates,
     };
   },
@@ -3078,6 +3078,7 @@ const prepareNormalSendContext$ = command(
       inputId,
       executionPackagePrefetchStarted,
       templatePrefetchStarted,
+      isCatalogPrefetchStarted,
       hasRequestTemplates,
       authorize,
       attachments,
@@ -3092,14 +3093,20 @@ const prepareNormalSendContext$ = command(
     signal.throwIfAborted();
     let admitContextPreloaded = false;
     if (request.body.threadId === undefined || existing) {
+      // Reserve one idle client for appendNormalSendInput$ while counting only
+      // admit-only queries that have not already started during bootstrap.
+      let remainingSpareIdle = Math.max(0, availableIdleDbConnections() - 1);
       let packageStarted = executionPackagePrefetchStarted;
-      if (!packageStarted && availableIdleDbConnections() >= 2) {
+      if (!packageStarted && remainingSpareIdle >= 1) {
         waitUntil(settle(get(context.executionPackageSources$)));
         packageStarted = true;
+        remainingSpareIdle -= 1;
       }
-      const requiredIdleForPreload =
-        hasRequestTemplates && !templatePrefetchStarted ? 3 : 2;
-      if (availableIdleDbConnections() >= requiredIdleForPreload) {
+      const catalogStarted = isCatalogPrefetchStarted();
+      const pendingPreloadQueries =
+        (catalogStarted ? 0 : 1) +
+        (hasRequestTemplates && !templatePrefetchStarted ? 1 : 0);
+      if (remainingSpareIdle >= pendingPreloadQueries) {
         set(preloadAgentRunContext$, context, signal);
         admitContextPreloaded = packageStarted;
       }
