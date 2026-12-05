@@ -127,8 +127,7 @@
         "startupSandboxDescription": "Le bac à sable et son espace de travail ont été réutilisés.",
         "startupUnknown": "Inconnu",
         "startupUnknownDescription": "Les détails de réutilisation au démarrage ne sont pas disponibles.",
-        "unavailable": "Indisponible",
-        "version": "Version"
+        "unavailable": "Indisponible"
       },
       "steps": {
         "matched": "({{matched}}/{{total}} correspondants)",

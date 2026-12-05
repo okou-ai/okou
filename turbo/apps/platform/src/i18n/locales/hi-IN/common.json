@@ -125,8 +125,7 @@
         "startupSandboxDescription": "सैंडबॉक्स और उसके कार्यस्थान का पुन: उपयोग किया गया।",
         "startupUnknown": "अज्ञात",
         "startupUnknownDescription": "स्टार्टअप पुन: उपयोग का विवरण उपलब्ध नहीं है।",
-        "unavailable": "अनुपलब्ध",
-        "version": "संस्करण"
+        "unavailable": "अनुपलब्ध"
       },
       "steps": {
         "matched": "({{matched}}/{{total}} मिलान हुआ)",

@@ -16,7 +16,7 @@ import {
 } from "@okouai/api-contracts/contracts/runs";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { command, computed } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
 import type { infer as zInfer } from "zod";

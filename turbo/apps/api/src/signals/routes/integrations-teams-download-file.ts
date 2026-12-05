@@ -1,6 +1,6 @@
 import { command, computed } from "ccstate";
 import { integrationsTeamsDownloadFileContract } from "@okouai/api-contracts/contracts/integrations";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { and, eq } from "drizzle-orm";
 import { object } from "zod";
 

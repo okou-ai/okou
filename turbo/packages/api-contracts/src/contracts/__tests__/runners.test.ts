@@ -66,7 +66,6 @@ describe("run runner response contract", () => {
     const currentResponse = {
       sandboxStartupPath: null,
       runnerHostname: null,
-      runnerVersion: null,
       runnerId: null,
       runnerHeartbeatGeneration: null,
     };
@@ -79,7 +78,6 @@ describe("run runner response contract", () => {
     const readyResponse = {
       sandboxStartupPath: "sandbox",
       runnerHostname: "prod-1.aws.vm3.ai",
-      runnerVersion: "1.381.12",
       runnerId: "00000000-0000-4000-8000-000000000001",
       runnerHeartbeatGeneration: 1,
     } as const;

@@ -125,8 +125,7 @@
         "startupSandboxDescription": "샌드박스와 해당 작업 공간이 재사용되었습니다.",
         "startupUnknown": "알 수 없음",
         "startupUnknownDescription": "시작 시 재사용 세부 정보를 확인할 수 없습니다.",
-        "unavailable": "사용할 수 없음",
-        "version": "버전"
+        "unavailable": "사용할 수 없음"
       },
       "steps": {
         "matched": "({{matched}}/{{total}} 일치)",

@@ -627,7 +627,6 @@ function RunnerAttributionCell({
 
 interface RunnerAttribution {
   readonly runnerHostname: string | null;
-  readonly runnerVersion: string | null;
   readonly runnerId: string | null;
   readonly runnerHeartbeatGeneration: number | null;
 }
@@ -647,7 +646,7 @@ function RunnerAttributionGrid({
       ? getFrameworkDisplayName(framework)
       : framework;
   return (
-    <dl className="grid grid-cols-1 overflow-hidden rounded-lg border bg-card sm:grid-cols-2 lg:grid-cols-5">
+    <dl className="grid grid-cols-1 overflow-hidden rounded-lg border bg-card sm:grid-cols-2 lg:grid-cols-4">
       <RunnerAttributionCell
         label={t(($) => {
           return $.activity.detail.runner.framework;
@@ -662,13 +661,6 @@ function RunnerAttributionGrid({
           return $.activity.detail.runner.hostname;
         })}
         value={runner?.runnerHostname ?? null}
-        missing={missing}
-      />
-      <RunnerAttributionCell
-        label={t(($) => {
-          return $.activity.detail.runner.version;
-        })}
-        value={runner?.runnerVersion ?? null}
         missing={missing}
       />
       <RunnerAttributionCell

@@ -2,7 +2,7 @@ import { count, sql } from "drizzle-orm";
 import { literal, number, object } from "zod";
 import { agentRuns } from "../runtime/agent-run";
 import { usageEvent } from "../runtime/usage-event";
-import { agentRunCallbacks } from "../schema/agent-run-callback";
+import { agentRunCallbacks } from "../runtime/agent-run-callback";
 import { blobs } from "../schema/blob";
 
 /** One admitted threadless Run owns at most one historical blob reference. */

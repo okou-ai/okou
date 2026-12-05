@@ -27,7 +27,6 @@ type StoredRunMetadataValues = Pick<
   | "apiStartedAt"
   | "firstAssistantEventAcknowledgedAt"
   | "summary"
-  | "triggerBrief"
 >;
 
 export type RunMetadataValues = Readonly<
@@ -119,7 +118,6 @@ export function normalizeRunMetadata(
     firstAssistantEventAcknowledgedAt:
       input.firstAssistantEventAcknowledgedAt ?? null,
     summary: input.summary ?? null,
-    triggerBrief: input.triggerBrief ?? null,
   };
 }
 

@@ -45,14 +45,6 @@ export function agentRunColumns() {
     storageMounts: jsonb("storage_mounts").$type<AgentRunStorageMounts>(),
     launchSnapshot: jsonb("launch_snapshot").$type<AgentRunLaunchSnapshot>(),
     sandboxId: varchar("sandbox_id", { length: 255 }),
-    // One of: "reused" | "featureDisabled" | "noSessionId" | "noReuseKey" |
-    // "poolMiss" | "profileMismatch" | "deviceLimitMismatch" | "unparkFailed".
-    // Null means unknown (old runner or historical row); "noSessionId" is a
-    // legacy ambiguous result.
-    sandboxReuseResult: varchar("sandbox_reuse_result", { length: 50 }),
-    // Final home reuse outcome; retain the existing physical storage name.
-    // Null means the runner did not reach a reliable decision.
-    homeReuseResult: varchar("workspace_reuse_result", { length: 50 }),
     // Actual settled resource reported through the dedicated Run startup API.
     // Old producers and runs without an accepted report remain unknown.
     sandboxStartupPath: varchar("sandbox_startup_path", {
@@ -70,17 +62,13 @@ export function agentRunColumns() {
     startedAt: timestamp("started_at"),
     completedAt: timestamp("completed_at"),
     // Immutable assigned Runner identity. ID/generation is the authority;
-    // hostname is advisory locality and version is diagnostic.
+    // hostname is advisory locality.
     // Null covers historical, rollout-omitting, and non-official executions.
     runnerId: uuid("runner_id"),
     runnerHeartbeatGeneration: bigint("runner_heartbeat_generation", {
       mode: "number",
     }),
     runnerHostname: varchar("runner_hostname", { length: 255 }),
-    runnerVersion: varchar("runner_version", { length: 128 }),
-    activeInputEnabled: boolean("active_input_enabled")
-      .default(false)
-      .notNull(),
     runnerGroup: varchar("runner_group", { length: 255 }),
     // Null discriminators identify accepted lifecycle-only history where all
     // product metadata is absent. Product runs write both fields together.
@@ -132,6 +120,5 @@ export function agentRunColumns() {
       "first_assistant_event_acknowledged_at",
     ),
     summary: text("summary"),
-    triggerBrief: text("trigger_brief"),
   };
 }

@@ -6,7 +6,7 @@ import {
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { chatRunFinishedEventConfigSchema } from "@okouai/api-contracts/contracts/workflows";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import {
   workflows,
   workflowUserAutomationThreads,

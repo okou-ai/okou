@@ -12,7 +12,6 @@ interface ActivityRunner {
   runner: {
     sandboxStartupPath: SandboxStartupPath | null;
     runnerHostname: string | null;
-    runnerVersion: string | null;
     runnerId: string | null;
     runnerHeartbeatGeneration: number | null;
   };
@@ -36,7 +35,6 @@ export const activityRunner$ = computed(async (get) => {
     runner: {
       sandboxStartupPath: result.body.sandboxStartupPath,
       runnerHostname: result.body.runnerHostname ?? null,
-      runnerVersion: result.body.runnerVersion ?? null,
       runnerId: result.body.runnerId ?? null,
       runnerHeartbeatGeneration: result.body.runnerHeartbeatGeneration ?? null,
     },

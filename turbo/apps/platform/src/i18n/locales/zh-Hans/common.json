@@ -125,8 +125,7 @@
         "startupSandboxDescription": "沙箱及其工作区都被复用。",
         "startupUnknown": "未知",
         "startupUnknownDescription": "暂无启动复用详情。",
-        "unavailable": "不可用",
-        "version": "版本"
+        "unavailable": "不可用"
       },
       "steps": {
         "matched": "（匹配 {{matched}}/{{total}}）",

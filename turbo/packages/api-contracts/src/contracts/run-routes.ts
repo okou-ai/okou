@@ -17,7 +17,6 @@ import {
 import {
   runnerHeartbeatGenerationSchema,
   runnerHostnameSchema,
-  runnerVersionSchema,
   sandboxStartupPathSchema,
 } from "./runner-primitives";
 import { runContextResponseSchema } from "../validators/run-routes";
@@ -182,7 +181,6 @@ export const runNetworkLogsContract = c.router({
 const runRunnerResponseSchema = object({
   sandboxStartupPath: sandboxStartupPathSchema.nullable(),
   runnerHostname: runnerHostnameSchema.nullable().optional(),
-  runnerVersion: runnerVersionSchema.nullable().optional(),
   runnerId: uuid().nullable().optional(),
   runnerHeartbeatGeneration: runnerHeartbeatGenerationSchema
     .nullable()

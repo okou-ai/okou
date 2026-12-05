@@ -4278,6 +4278,13 @@
       "when": 1796441424403,
       "tag": "1689_delete_revoked_desktop_hosts",
       "breakpoints": true
+    },
+    {
+      "idx": 1690,
+      "version": "7",
+      "when": 1796446125907,
+      "tag": "1690_drop_dead_run_storage",
+      "breakpoints": true
     }
   ]
 }

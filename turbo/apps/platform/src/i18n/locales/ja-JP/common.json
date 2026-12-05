@@ -125,8 +125,7 @@
         "startupSandboxDescription": "サンドボックスとそのワークスペースが再利用されました。",
         "startupUnknown": "不明",
         "startupUnknownDescription": "起動時の再利用に関する詳細は利用できません。",
-        "unavailable": "利用不可",
-        "version": "バージョン"
+        "unavailable": "利用不可"
       },
       "steps": {
         "matched": "({{matched}}/{{total}} が一致しました)",
