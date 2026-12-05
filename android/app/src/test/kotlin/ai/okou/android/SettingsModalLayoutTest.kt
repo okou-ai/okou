@@ -235,4 +235,53 @@ class SettingsModalLayoutTest {
             noticeBounds.top >= titleBounds.bottom && noticeBounds.bottom > noticeBounds.top,
         )
     }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun sheetOpeningWithActiveFeedbackDisplaysShortOptionsClearOfNotice() {
+        val snackbar = SnackbarHostState()
+        val open = mutableStateOf(false)
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                if (snackbar.currentSnackbarData == null) {
+                    scope.launch { snackbar.showFeedbackFailure("Could not send message.") }
+                }
+            }
+            OkouTheme(false) {
+                if (open.value) {
+                    SettingsSheet(
+                        title = "Chat options",
+                        onDismiss = {},
+                        pinActions = true,
+                        snackbar = snackbar,
+                        manageSnackbarTimeout = false,
+                    ) {
+                        Text("Add photos or files", Modifier.height(56.dp))
+                        Text("Workflows", Modifier.height(56.dp))
+                    }
+                }
+            }
+        }
+
+        compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
+        compose.runOnIdle { open.value = true }
+        val firstBounds =
+            compose
+                .onNodeWithText("Add photos or files")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val secondBounds =
+            compose.onNodeWithText("Workflows").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val noticeBounds =
+            compose
+                .onNodeWithText("Could not send message.")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Feedback $noticeBounds covers short options ($firstBounds, $secondBounds)",
+            firstBounds.bottom <= secondBounds.top && secondBounds.bottom <= noticeBounds.top,
+        )
+    }
 }

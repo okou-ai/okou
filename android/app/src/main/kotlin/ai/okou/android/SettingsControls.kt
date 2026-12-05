@@ -996,22 +996,38 @@ private fun SettingsSheetFeedbackBody(
 ) {
     val density = LocalDensity.current
     var contentHeight by remember { mutableIntStateOf(0) }
+    var restingContentHeight by remember { mutableIntStateOf(0) }
     var feedbackHeight by remember { mutableIntStateOf(0) }
     val showInlineFeedback = snackbar != null && !popupSnackbar
     if (!showInlineFeedback && feedbackHeight != 0) {
         SideEffect { feedbackHeight = 0 }
     }
+    val hasActiveInlineFeedback =
+        showInlineFeedback && (snackbar.currentSnackbarData != null || feedbackHeight > 0)
+    if (!hasActiveInlineFeedback && restingContentHeight != contentHeight) {
+        SideEffect { restingContentHeight = contentHeight }
+    }
+    val currentHasActiveInlineFeedback = rememberUpdatedState(hasActiveInlineFeedback)
     val clearance = if (!showInlineFeedback) 0.dp else with(density) { feedbackHeight.toDp() }
-    val bodyHeight =
-        if (fullScreen && !scrollTogether) availableHeight
-        else with(density) { contentHeight.toDp() }.coerceAtMost(availableHeight)
+    val contentDp = with(density) { contentHeight.toDp() }
+    val restingDp = with(density) { restingContentHeight.toDp() }.coerceAtMost(availableHeight)
+    val viewportCap =
+        when {
+            scrollTogether || fullScreen -> availableHeight
+            restingDp > 0.dp -> restingDp
+            else -> (contentDp + clearance).coerceAtMost(availableHeight)
+        }
     // If the overlay would leave less than one touch target, put it in the scroll content.
     val scrollNotice =
-        showInlineFeedback && (scrollTogether || clearance > 0.dp && bodyHeight - clearance < 48.dp)
-    // Keep the body and footer in place while the visible scroll viewport shrinks.
+        showInlineFeedback &&
+            (scrollTogether ||
+                clearance > 0.dp &&
+                    viewportCap - clearance < 48.dp &&
+                    (fullScreen || restingDp > 0.dp || availableHeight - clearance < 48.dp))
+    // Keep an already-open panel and its footer in place while the visible scroll viewport shrinks.
     val viewport =
-        if (!scrollTogether && clearance > 0.dp && bodyHeight > 0.dp)
-            Modifier.heightIn(max = maxOf(bodyHeight, clearance.coerceAtMost(availableHeight)))
+        if (!scrollTogether && !fullScreen && clearance > 0.dp && restingDp > 0.dp)
+            Modifier.heightIn(max = maxOf(restingDp, clearance.coerceAtMost(availableHeight)))
         else Modifier
     val centerCompact = fullScreen && centerCompactContent && !scrollTogether
     val appliedClearance = if (scrollNotice) 0.dp else clearance
@@ -1069,7 +1085,12 @@ private fun SettingsSheetFeedbackBody(
                                 if (centerCompact) Modifier.heightIn(min = availableHeight)
                                 else Modifier,
                             )
-                            .onSizeChanged { contentHeight = it.height },
+                            .onSizeChanged {
+                                contentHeight = it.height
+                                if (!currentHasActiveInlineFeedback.value) {
+                                    restingContentHeight = it.height
+                                }
+                            },
                         verticalArrangement =
                             if (centerCompact)
                                 Arrangement.spacedBy(8.dp, BiasAlignment.Vertical(-0.2f))
