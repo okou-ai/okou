@@ -343,10 +343,11 @@ test("reconnecting a Google AI model from the composer opens the Google AI sign-
 
   await composerModelTrigger("Gemini 4 Neon");
   await fill(screen.getByRole("textbox", { name: "Message" }), "Hello.");
+  const configure = await findAction("button", "Configure model");
   const send = await screen.findByLabelText("Send");
   expect(send).toBeDisabled();
 
-  click(await findAction("button", "Configure model"));
+  click(configure);
   const dialog = await screen.findByRole("dialog", {
     name: "Reconnect Google AI",
   });

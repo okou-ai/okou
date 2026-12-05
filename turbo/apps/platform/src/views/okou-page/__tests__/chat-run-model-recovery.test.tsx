@@ -22,7 +22,6 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 
@@ -348,9 +347,6 @@ async function antigravityRecoveryPage(failureEvent: MockChatEventInput) {
     },
   };
   context.mocks.data.personalModelProviders([account]);
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, { subscriptions: [account] });
-  });
   context.mocks.api(modelsV2Contract.list, ({ respond }) => {
     return respond(200, {
       preference: {
