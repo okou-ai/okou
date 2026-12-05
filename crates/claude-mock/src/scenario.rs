@@ -281,35 +281,43 @@ fn first_line_payload<'a>(prompt: &'a str, marker: &str) -> Option<&'a str> {
     None
 }
 
-pub(crate) fn parse_echo_jsonl(payload: &str) -> Result<Vec<(String, Value)>, String> {
-    let mut events = Vec::new();
+#[derive(Debug)]
+pub(crate) struct EchoJsonl<'a> {
+    pub(crate) lines: Vec<&'a str>,
+    pub(crate) session_id: Option<String>,
+}
+
+pub(crate) fn parse_echo_jsonl(payload: &str) -> Result<EchoJsonl<'_>, String> {
+    let mut lines = Vec::new();
+    let mut session_id = None;
     for (index, line) in payload.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
         let event = serde_json::from_str::<Value>(line)
             .map_err(|e| format!("invalid {ECHO_MARKER} JSONL line {}: {e}", index + 2))?;
-        events.push((line.to_string(), event));
+        if session_id.is_none() {
+            session_id = echo_session_id(&event).map(str::to_owned);
+        }
+        lines.push(line);
     }
 
-    if events.is_empty() {
+    if lines.is_empty() {
         return Err(format!(
             "{ECHO_MARKER} payload must contain at least one JSONL event"
         ));
     }
 
-    Ok(events)
+    Ok(EchoJsonl { lines, session_id })
 }
 
-pub(crate) fn echo_session_id(events: &[(String, Value)]) -> Option<&str> {
-    events.iter().find_map(|(_, event)| {
-        let event_type = event.get("type").and_then(Value::as_str)?;
-        let subtype = event.get("subtype").and_then(Value::as_str)?;
-        if event_type != "system" || subtype != "init" {
-            return None;
-        }
-        event.get("session_id").and_then(Value::as_str)
-    })
+fn echo_session_id(event: &Value) -> Option<&str> {
+    let event_type = event.get("type").and_then(Value::as_str)?;
+    let subtype = event.get("subtype").and_then(Value::as_str)?;
+    if event_type != "system" || subtype != "init" {
+        return None;
+    }
+    event.get("session_id").and_then(Value::as_str)
 }
 
 #[cfg(test)]
