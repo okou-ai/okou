@@ -1,5 +1,7 @@
 use super::acp::{AcpNotification, JsonRpcError};
-use super::backend::{has_non_empty_recovery_prompt, session_id_from_response};
+use super::backend::{
+    build_child_env_values, has_non_empty_recovery_prompt, session_id_from_response,
+};
 use super::events::{EventProjector, UsageTotals};
 use super::*;
 use guest_contracts::diagnostics::FailureReason;
@@ -1351,4 +1353,95 @@ fn flush_after_rpc_error_preserves_safe_prose_and_drops_terminal_notice() {
     assert_eq!(flushed.len(), 1);
     assert_eq!(flushed[0]["type"], "assistant");
     assert_eq!(flushed[0]["message"]["content"][0]["text"], "Safe line.\n");
+}
+
+#[test]
+fn child_env_prepends_tool_shim_to_path_only_when_containment_is_active() {
+    use guest_contracts::guest_binary::TOOL_EXEC_SHIM_DIR;
+    use guest_contracts::process_containment::CANONICAL_TOOL_CGROUP_PROCS_ENV;
+    use std::collections::HashMap;
+
+    let env_lookup = |values: &[(String, String)], key: &str| -> Option<String> {
+        values
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+    };
+
+    // Without workload containment, PATH and tool endpoint stay untouched.
+    let user_env = HashMap::from([("PATH".to_string(), "/custom/bin:/usr/bin".to_string())]);
+    let base = crate::cli::child_env::values_with_inputs("/tmp/home", &user_env, "");
+    let uncontained = build_child_env_values(base.clone(), None).unwrap();
+    assert_eq!(
+        env_lookup(&uncontained, "PATH").as_deref(),
+        Some("/custom/bin:/usr/bin")
+    );
+    assert_eq!(
+        env_lookup(&uncontained, CANONICAL_TOOL_CGROUP_PROCS_ENV),
+        None
+    );
+
+    // With workload containment, TOOL_EXEC_SHIM_DIR is prepended first and
+    // tool placement endpoint is set, even if user_env overrides PATH.
+    let contained = build_child_env_values(
+        base,
+        Some((CANONICAL_TOOL_CGROUP_PROCS_ENV, "tool-endpoint".to_string())),
+    )
+    .unwrap();
+    assert_eq!(
+        env_lookup(&contained, "PATH").as_deref(),
+        Some(format!("{TOOL_EXEC_SHIM_DIR}:/custom/bin:/usr/bin").as_str())
+    );
+    assert_eq!(
+        env_lookup(&contained, CANONICAL_TOOL_CGROUP_PROCS_ENV).as_deref(),
+        Some("tool-endpoint")
+    );
+
+    // A later or trailing-slash copy of TOOL_EXEC_SHIM_DIR in user_env PATH is
+    // promoted to first and deduplicated so /bin/bash cannot shadow the shim.
+    let shadowed_user_env = HashMap::from([(
+        "PATH".to_string(),
+        format!("/bin:{TOOL_EXEC_SHIM_DIR}/:/usr/bin:{TOOL_EXEC_SHIM_DIR}"),
+    )]);
+    let shadowed = build_child_env_values(
+        crate::cli::child_env::values_with_inputs("/tmp/home", &shadowed_user_env, ""),
+        Some((CANONICAL_TOOL_CGROUP_PROCS_ENV, "tool-endpoint".to_string())),
+    )
+    .unwrap();
+    assert_eq!(
+        env_lookup(&shadowed, "PATH").as_deref(),
+        Some(format!("{TOOL_EXEC_SHIM_DIR}:/bin:/usr/bin").as_str())
+    );
+
+    // Explicit empty user PATH becomes only TOOL_EXEC_SHIM_DIR so guest-tool-exec
+    // strips it back to "" for the placed bash child.
+    let empty_path_env = HashMap::from([("PATH".to_string(), String::new())]);
+    let empty_path = build_child_env_values(
+        crate::cli::child_env::values_with_inputs("/tmp/home", &empty_path_env, ""),
+        Some((CANONICAL_TOOL_CGROUP_PROCS_ENV, "tool-endpoint".to_string())),
+    )
+    .unwrap();
+    assert_eq!(
+        env_lookup(&empty_path, "PATH").as_deref(),
+        Some(TOOL_EXEC_SHIM_DIR)
+    );
+
+    // Leading-colon POSIX PATH preserves its empty segment after TOOL_EXEC_SHIM_DIR.
+    let leading_colon_env = HashMap::from([("PATH".to_string(), format!(":{TOOL_EXEC_SHIM_DIR}"))]);
+    let leading_colon = build_child_env_values(
+        crate::cli::child_env::values_with_inputs("/tmp/home", &leading_colon_env, ""),
+        Some((CANONICAL_TOOL_CGROUP_PROCS_ENV, "tool-endpoint".to_string())),
+    )
+    .unwrap();
+    assert_eq!(
+        env_lookup(&leading_colon, "PATH").as_deref(),
+        Some(format!("{TOOL_EXEC_SHIM_DIR}:").as_str())
+    );
+
+    // Violating child_env's PATH invariant fails loudly instead of fabricating a fallback PATH.
+    let missing_path = build_child_env_values(
+        vec![("HOME".to_string(), "/tmp/home".to_string())],
+        Some((CANONICAL_TOOL_CGROUP_PROCS_ENV, "tool-endpoint".to_string())),
+    );
+    assert!(missing_path.is_err());
 }

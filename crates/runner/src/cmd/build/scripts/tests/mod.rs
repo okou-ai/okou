@@ -785,12 +785,29 @@ fn customize_script_installs_supplied_guest_pairs() {
 #[test]
 fn rootfs_scripts_install_explicit_runtime_tool_hooks() {
     let tool_exec_path = guest_contracts::guest_binary::TOOL_EXEC_PATH;
+    let tool_shim_dir = guest_contracts::guest_binary::TOOL_EXEC_SHIM_DIR;
+    let tool_bash_shim_path = guest_contracts::guest_binary::TOOL_EXEC_BASH_SHIM_PATH;
     let tool_exec_assignment = format!(r#"TOOL_EXEC_DEST="{tool_exec_path}""#);
+    let tool_shim_dir_assignment = format!(r#"TOOL_EXEC_SHIM_DIR="{tool_shim_dir}""#);
+    let tool_bash_shim_assignment = format!(r#"TOOL_EXEC_BASH_SHIM_DEST="{tool_bash_shim_path}""#);
     let claude_hook_command = format!(r#""command": "{tool_exec_path} hook""#);
     let codex_hook_command = format!(r#"command = "{tool_exec_path} hook""#);
     assert!(
         CUSTOMIZE_SCRIPT.contains(&tool_exec_assignment),
         "customize-rootfs.sh should use the canonical tool executor path"
+    );
+    assert!(
+        CUSTOMIZE_SCRIPT.contains(&tool_shim_dir_assignment),
+        "customize-rootfs.sh should use the canonical tool shim directory"
+    );
+    assert!(
+        CUSTOMIZE_SCRIPT.contains(&tool_bash_shim_assignment),
+        "customize-rootfs.sh should use the canonical tool bash shim path"
+    );
+    assert!(
+        CUSTOMIZE_SCRIPT
+            .contains(r#"install_chroot_symlink "$TOOL_EXEC_DEST" "$TOOL_EXEC_BASH_SHIM_DEST""#),
+        "customize-rootfs.sh should install the Antigravity bash tool shim symlink"
     );
     assert!(
         CUSTOMIZE_SCRIPT.contains(&claude_hook_command),
@@ -799,6 +816,26 @@ fn rootfs_scripts_install_explicit_runtime_tool_hooks() {
     assert!(
         CUSTOMIZE_SCRIPT.contains(&codex_hook_command),
         "customize-rootfs.sh should configure the Codex tool hook"
+    );
+    assert!(
+        VERIFY_SCRIPT.contains(&tool_exec_assignment),
+        "verify-rootfs.sh should keep TOOL_EXEC_DEST in sync with guest_contracts"
+    );
+    assert!(
+        VERIFY_SCRIPT.contains(&tool_shim_dir_assignment),
+        "verify-rootfs.sh should keep TOOL_EXEC_SHIM_DIR in sync with guest_contracts"
+    );
+    assert!(
+        VERIFY_SCRIPT.contains(&tool_bash_shim_assignment),
+        "verify-rootfs.sh should keep TOOL_EXEC_BASH_SHIM_DEST in sync with guest_contracts"
+    );
+    assert!(
+        VERIFY_SCRIPT.contains("check_required_tool_shim_symlink"),
+        "verify-rootfs.sh should verify the Antigravity bash tool shim symlink"
+    );
+    assert!(
+        VERIFY_SCRIPT.contains("\"0:0:755\""),
+        "verify-rootfs.sh should require root-owned 0755 permissions on the tool shim directory"
     );
     assert!(
         VERIFY_SCRIPT.contains("check_required_file_contains \"$CLAUDE_TOOL_HOOK_DEST\""),
@@ -815,6 +852,98 @@ fn rootfs_scripts_install_explicit_runtime_tool_hooks() {
     assert!(
         VERIFY_SCRIPT.contains(&codex_hook_command),
         "verify-rootfs.sh should require the canonical Codex tool hook command"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_script_validates_tool_shim_symlink_target_and_permissions() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::process::Command;
+
+    let functions_start = VERIFY_SCRIPT
+        .find("resolve_rootfs_path() {")
+        .expect("verify-rootfs.sh should define resolve_rootfs_path");
+    let functions_end = VERIFY_SCRIPT
+        .find("\ncheck_bin() {")
+        .expect("verify-rootfs.sh should define check_bin after executable checks");
+    let verifier_functions = &VERIFY_SCRIPT[functions_start..functions_end];
+
+    let rootfs = tempfile::tempdir().unwrap();
+    let bin_dir = rootfs.path().join("usr/local/bin");
+    let shim_dir = rootfs.path().join("usr/local/lib/okou-tool-shim");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    std::fs::create_dir_all(&shim_dir).unwrap();
+    std::fs::set_permissions(&shim_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let tool_exec = bin_dir.join("guest-tool-exec");
+    std::fs::write(&tool_exec, b"#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&tool_exec, std::fs::Permissions::from_mode(0o755)).unwrap();
+    symlink(
+        guest_contracts::guest_binary::TOOL_EXEC_PATH,
+        shim_dir.join("bash"),
+    )
+    .unwrap();
+
+    let script = format!(
+        r#"
+set -euo pipefail
+{verifier_functions}
+owner="$(id -u):$(id -g)"
+
+# Valid rootfs shim passes when owner and mode match.
+errors=()
+check_required_tool_shim_symlink "{shim_dir}" "{shim_path}" "{tool_exec}" "${{owner}}:755" "tool shim"
+test "${{#errors[@]}}" -eq 0
+
+# Production 0:0:755 policy rejects non-root ownership.
+if [[ "$owner" != "0:0" ]]; then
+  errors=()
+  check_required_tool_shim_symlink "{shim_dir}" "{shim_path}" "{tool_exec}" "0:0:755" "tool shim"
+  test "${{#errors[@]}}" -eq 1
+  grep -Fq "expected 0:0:755" <<< "${{errors[0]}}"
+fi
+
+# World-writable shim dir is rejected.
+chmod 777 "${{MOUNT_DIR}}{shim_dir}"
+errors=()
+check_required_tool_shim_symlink "{shim_dir}" "{shim_path}" "{tool_exec}" "${{owner}}:755" "tool shim"
+test "${{#errors[@]}}" -eq 1
+grep -Fq "expected ${{owner}}:755" <<< "${{errors[0]}}"
+chmod 755 "${{MOUNT_DIR}}{shim_dir}"
+
+# Wrong symlink target is rejected.
+ln -sfn /bin/bash "${{MOUNT_DIR}}{shim_path}"
+errors=()
+check_required_tool_shim_symlink "{shim_dir}" "{shim_path}" "{tool_exec}" "${{owner}}:755" "tool shim"
+test "${{#errors[@]}}" -eq 1
+grep -Fq "targets /bin/bash" <<< "${{errors[0]}}"
+
+# Regular file instead of symlink is rejected.
+rm -f "${{MOUNT_DIR}}{shim_path}"
+printf '#!/bin/sh\n' > "${{MOUNT_DIR}}{shim_path}"
+chmod 755 "${{MOUNT_DIR}}{shim_path}"
+errors=()
+check_required_tool_shim_symlink "{shim_dir}" "{shim_path}" "{tool_exec}" "${{owner}}:755" "tool shim"
+test "${{#errors[@]}}" -eq 1
+grep -Fq "symlink not found" <<< "${{errors[0]}}"
+"#,
+        shim_dir = guest_contracts::guest_binary::TOOL_EXEC_SHIM_DIR,
+        shim_path = guest_contracts::guest_binary::TOOL_EXEC_BASH_SHIM_PATH,
+        tool_exec = guest_contracts::guest_binary::TOOL_EXEC_PATH,
+    );
+
+    let output = Command::new("bash")
+        .arg("-c")
+        .arg(script)
+        .env("MOUNT_DIR", rootfs.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "tool shim verifier test failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
     );
 }
 

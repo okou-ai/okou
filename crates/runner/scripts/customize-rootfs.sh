@@ -158,7 +158,12 @@ fi
 # Enforced by the `ca_constants_in_sync_across_scripts` test in cmd/build.rs.
 CA_CERT_FILE="mitmproxy-ca-cert.pem"
 CA_ROOTFS_DEST="usr/local/share/ca-certificates/vm0-proxy-ca.crt"
+# [sync:tool-shim-constants] Keep in sync with: crates/runner/scripts/verify-rootfs.sh
+# and crates/guest-contracts/src/guest_binary.rs. Enforced by
+# `rootfs_scripts_install_explicit_runtime_tool_hooks` in cmd/build/scripts/tests/mod.rs.
 TOOL_EXEC_DEST="/usr/local/bin/guest-tool-exec"
+TOOL_EXEC_SHIM_DIR="/usr/local/lib/okou-tool-shim"
+TOOL_EXEC_BASH_SHIM_DEST="/usr/local/lib/okou-tool-shim/bash"
 CLAUDE_TOOL_HOOK_DEST="/etc/claude-code/managed-settings.d/90-tool-containment.json"
 CODEX_TOOL_HOOK_DEST="/etc/codex/requirements.toml"
 # [sync:okou-cli-constants] Keep in sync with: crates/runner/scripts/verify-rootfs.sh
@@ -272,6 +277,20 @@ install_inline_file() {
   install_chroot_file "$tmp_path" "$dest" "$mode"
 }
 
+install_chroot_symlink() {
+  local target="$1"
+  local dest="$2"
+  local safe_dest safe_parent
+  safe_dest="$(resolve_chroot_dest "$dest")"
+  safe_parent="${safe_dest%/*}"
+  if [[ -z "$safe_parent" ]]; then
+    safe_parent="/"
+  fi
+  sudo chroot "$MOUNT_DIR" install -d -o 0 -g 0 -m 755 -- "$safe_parent"
+  sudo chroot "$MOUNT_DIR" rm -f -- "$safe_dest"
+  sudo chroot "$MOUNT_DIR" ln -s -- "$target" "$safe_dest"
+}
+
 # Install one versioned Okou CLI bundle from its npm pack tarball.
 #
 # The Runner releases its embedded tarball into a private staging directory,
@@ -361,6 +380,8 @@ if ! sudo chroot "$MOUNT_DIR" test -x "$(resolve_chroot_dest "$TOOL_EXEC_DEST")"
   echo "error: tool executor guest destination is required: ${TOOL_EXEC_DEST}" >&2
   exit 1
 fi
+
+install_chroot_symlink "$TOOL_EXEC_DEST" "$TOOL_EXEC_BASH_SHIM_DEST"
 
 printf '%s\n' \
   '{' \
