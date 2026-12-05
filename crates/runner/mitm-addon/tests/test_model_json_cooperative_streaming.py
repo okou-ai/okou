@@ -28,7 +28,7 @@ def _inline_delivery(sync_usage_executor):
     pass
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat"])
+@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat", "google"])
 @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
 @pytest.mark.parametrize("billable", [False, True])
 async def test_small_wire_callback_yields_before_complete_document_usage(
@@ -74,6 +74,7 @@ async def test_small_wire_callback_yields_before_complete_document_usage(
             "anthropic": "msg_1",
             "responses": "resp_1",
             "chat": "chatcmpl_1",
+            "google": "gresp_1",
         }[protocol]
     )
     assert len(webhook.usage_events()) == (2 if billable else 0)
@@ -93,7 +94,7 @@ def test_parser_step_cannot_reach_error_after_4k_input():
     assert inspector.finish().usage_error is not None
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat"])
+@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat", "google"])
 @pytest.mark.parametrize("encoding", ["", "gzip", "deflate", "br"])
 @pytest.mark.parametrize("chunk_size", [7, None], ids=["split", "whole"])
 @pytest.mark.parametrize("ensure_ascii", [False, True], ids=["utf8", "escaped"])

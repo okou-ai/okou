@@ -15,8 +15,7 @@ from mitmproxy import http
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import model_usage_request
-from usage.model_tokens import MODEL_USAGE_CATEGORIES
-from usage.openai_responses import merge_openai_responses_usage_result
+from usage.model_tokens import MODEL_USAGE_CATEGORIES, merge_partitioned_model_usage
 from usage.quantities import MAX_USAGE_QUANTITY, is_usage_quantity
 
 MAX_RUNS = 256
@@ -64,7 +63,7 @@ class _Flow:
     namespace: str
     flow_id: str
     websocket: bool
-    openai: bool
+    partitioned_input: bool
     response_key: tuple[str, str] | None = None
     finished: bool = False
 
@@ -171,6 +170,17 @@ def admit(flow: http.HTTPFlow, *, namespace: str | None = None) -> None:
     # Model discovery and other read-only HTTP endpoints do not start inference.
     if flow.request.method.upper() != "POST" and not websocket:
         return
+    target = model_usage_request.normalized_target(flow)
+    if model_usage_request.is_non_inference_antigravity_request(
+        flow, namespace=namespace, target=target, websocket=websocket
+    ):
+        return
+    protocol = model_usage_request.explicit_protocol(target)
+    partitioned_input = protocol in (
+        "openai_chat_completions",
+        "openai_responses",
+        "google_generate_content",
+    )
     with _lock:
         run = _runs.get(flow_metadata.run_id(flow.metadata))
         if run is None:
@@ -178,11 +188,9 @@ def admit(flow: http.HTTPFlow, *, namespace: str | None = None) -> None:
         if len(namespace.encode()) > MAX_ID_BYTES or len(run.pending) >= MAX_RESPONSES_PER_RUN:
             _mark(run, "retention_lost")
             return
-        target = model_usage_request.normalized_target(flow)
-        openai = model_usage_request.openai_protocol(target) is not None
-        state = _Flow(run, namespace, flow.id, websocket, openai)
+        state = _Flow(run, namespace, flow.id, websocket, partitioned_input)
         flow.metadata[_FLOW_STATE] = state
-        if not openai and not target.endswith("/messages"):
+        if protocol is None:
             _mark(run, "unsupported_protocol")
         if not websocket:
             run.pending.add(flow.id)
@@ -251,11 +259,11 @@ def observe(
                 _mark(run, "retention_lost")
                 return
             previous = {}
-        if state.openai:
+        if state.partitioned_input:
             updated = dict(previous)
             # Reconstruct and repartition total input when a later snapshot
             # omits cache details. Independent per-category merging overlaps it.
-            merge_openai_responses_usage_result(updated, selected)
+            merge_partitioned_model_usage(updated, selected)
         else:
             updated = previous | selected
         if sum(updated.values()) < sum(previous.values()):
