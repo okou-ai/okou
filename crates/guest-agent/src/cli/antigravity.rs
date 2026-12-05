@@ -25,35 +25,40 @@ const MODEL_ENV: &str = "OKOU_ANTIGRAVITY_MODEL";
 const RUNTIME_DIR: &str = "/tmp/okou-antigravity-runtime";
 const RUNTIME_DIR_MODE: u32 = 0o700;
 const CUSTOM_AGENT_NAME: &str = "okou";
-/// Static custom agent definition loaded via `--agent okou`.
+/// Base tools declared by the custom `--agent okou` definition.
 ///
 /// Using a custom main agent natively omits Antigravity's built-in identity,
 /// `conversation://` transcript rules, and `/goal`-style slash commands while
 /// scoping declared tools to Okou's allowed set. `inheritCustomizations: true`
 /// (without `excludeDefaultComponents: true`) preserves `~/.gemini/skills/`.
-const CUSTOM_AGENT_DEFINITION: &str = "\
----
-name: okou
-description: Okou workspace assistant
-mainAgent: true
-subagent: false
-inheritCustomizations: true
-tools:
-  - read_file
-  - edit_file
-  - write_file
-  - run_command
-  - manage_task
-  - update_steps
-  - invoke_subagent
-  - define_subagent
-  - manage_subagents
-  - send_message
----
-
-# Identity
-You are Okou, the user's personal AI assistant in this workspace.
-";
+/// `search_web` is appended only when native web search is enabled for the Run.
+const CUSTOM_AGENT_BASE_TOOLS: &[&str] = &[
+    "read_file",
+    "edit_file",
+    "write_file",
+    "run_command",
+    "manage_task",
+    "update_steps",
+    "invoke_subagent",
+    "define_subagent",
+    "manage_subagents",
+    "send_message",
+];
+/// Antigravity built-in capabilities always denied via `.agents/hooks.json`
+/// `PreToolUse` across both the main agent and runtime-defined subagents.
+const DEFAULT_DISALLOWED_TOOL_PATTERNS: &[&str] = &[
+    "browser_.*",
+    "capture_browser_console_logs",
+    "capture_browser_screenshot",
+    "click_browser_pixel",
+    "execute_browser_javascript",
+    "generate_image",
+    "list_browser_pages",
+    "open_browser_url",
+    "read_browser_page",
+    "run_workflow",
+    "swarm",
+];
 const EXCLUDED_BUILTIN_SKILLS: &[&str] = &[
     "agy-customizations",
     "antigravity_guide",
@@ -104,7 +109,9 @@ impl Launch {
         #[cfg(feature = "test-support")]
         let binary = runtime.test_antigravity_cli_path.unwrap_or(binary);
 
-        write_custom_agent(&agents_dir)?;
+        let enable_web_search = !runtime.disable_builtin_web_search
+            && !is_tool_disallowed(&runtime.disallowed_tools, "WebSearch");
+        write_custom_agent(&agents_dir, enable_web_search)?;
         write_tool_policy(&agents_dir, &runtime.disallowed_tools)?;
         write_skills_manifest(&agents_dir)?;
 
@@ -243,8 +250,15 @@ fn model_spec(model: Option<&str>, effort: Option<&str>) -> Result<ModelSpec, Ag
     })
 }
 
+fn is_tool_disallowed(disallowed: &str, target: &str) -> bool {
+    disallowed
+        .split(',')
+        .map(str::trim)
+        .any(|tool| tool == target)
+}
+
 fn write_tool_policy(agents_dir: &Path, disallowed: &str) -> Result<(), AgentError> {
-    let mut names = BTreeSet::from(["swarm"]);
+    let mut names: BTreeSet<&str> = DEFAULT_DISALLOWED_TOOL_PATTERNS.iter().copied().collect();
     for tool in disallowed
         .split(',')
         .map(str::trim)
@@ -254,14 +268,15 @@ fn write_tool_policy(agents_dir: &Path, disallowed: &str) -> Result<(), AgentErr
             "CronCreate" | "CronList" | "CronDelete" | "ScheduleWakeup" => &["schedule"],
             "AskUserQuestion" => &["ask_question"],
             "WebSearch" => &["search_web"],
-            "WebFetch" => &["read_url_content"],
-            "Bash" => &["run_command", "send_command_input"],
-            "Skill(loop)" | "Skill(loop *)" => &[],
-            _ => {
-                return Err(AgentError::Execution(
-                    "Unsupported Antigravity tool restriction".into(),
-                ));
-            }
+            "WebFetch" => &["read_url_content", "view_content_chunk"],
+            "Bash" => &["run_command", "send_command_input", "manage_task"],
+            "Read" => &["read_file"],
+            "Write" => &["write_file"],
+            "Edit" | "MultiEdit" => &["edit_file"],
+            // Claude-only restrictions (for example `Skill(loop)`, `NotebookEdit`,
+            // `TodoWrite`, `EnterPlanMode`, `ExitPlanMode`) have no Antigravity
+            // equivalent and are ignored safely instead of aborting Run startup.
+            _ => &[],
         };
         names.extend(targets.iter().copied());
     }
@@ -274,12 +289,38 @@ fn write_tool_policy(agents_dir: &Path, disallowed: &str) -> Result<(), AgentErr
     Ok(())
 }
 
-fn write_custom_agent(agents_dir: &Path) -> Result<(), AgentError> {
+fn custom_agent_definition(enable_web_search: bool) -> String {
+    let mut definition = String::from(
+        "---\n\
+name: okou\n\
+description: Okou workspace assistant\n\
+mainAgent: true\n\
+subagent: false\n\
+inheritCustomizations: true\n\
+tools:\n",
+    );
+    for tool in CUSTOM_AGENT_BASE_TOOLS {
+        definition.push_str("  - ");
+        definition.push_str(tool);
+        definition.push('\n');
+    }
+    if enable_web_search {
+        definition.push_str("  - search_web\n");
+    }
+    definition.push_str(
+        "---\n\n\
+# Identity\n\
+You are Okou, the user's personal AI assistant in this workspace.\n",
+    );
+    definition
+}
+
+fn write_custom_agent(agents_dir: &Path, enable_web_search: bool) -> Result<(), AgentError> {
     let custom_agents_dir = agents_dir.join("agents");
     ensure_private_real_dir(&custom_agents_dir, "agents")?;
     fs::write(
         custom_agents_dir.join(format!("{CUSTOM_AGENT_NAME}.md")),
-        CUSTOM_AGENT_DEFINITION,
+        custom_agent_definition(enable_web_search),
     )?;
     Ok(())
 }
