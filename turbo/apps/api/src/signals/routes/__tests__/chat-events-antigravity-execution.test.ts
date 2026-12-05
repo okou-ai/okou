@@ -961,7 +961,7 @@ describe("Antigravity execution", () => {
             ),
           ].sort();
         };
-        expect(await readThreadRunIds()).toStrictEqual(
+        await expect(readThreadRunIds()).resolves.toStrictEqual(
           [first.runId, continued.runId].sort(),
         );
 
@@ -1052,7 +1052,7 @@ describe("Antigravity execution", () => {
           [200],
         );
         await flushWaitUntilForTest();
-        expect(await readThreadRunIds()).toStrictEqual(
+        await expect(readThreadRunIds()).resolves.toStrictEqual(
           [first.runId, continued.runId, replaced.runId].sort(),
         );
       });
