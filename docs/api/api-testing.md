@@ -481,9 +481,9 @@ case.
 
 API tests must not import the logger or read the logger and telemetry stubs
 (`axiomLogging`, `sdkIngest`, `useRealTelemetry`) through `context.mocks`.
-Assert HTTP responses and their observable effects. Only the suites whose
-subject is the logger, its Axiom transport or the telemetry SDK client are named
-exceptions. Request-log wiring and flush ownership have no route-observable
+Assert HTTP responses and their observable effects. Only a suite whose subject
+is the logger, its Axiom transport or the telemetry SDK client may be named as
+an exception. Request-log wiring and flush ownership have no route-observable
 contract and are not tested.
 
 ### Boundary Test Controls
@@ -529,10 +529,9 @@ so they cannot return. No file is exempt.
 
 Exceptions name exact files with a stated responsibility; globs are rejected.
 `apiTestInfrastructure` covers lifecycle owners such as global setup, the PGlite
-engine, the DB transport binding and connection teardown, plus the API database
-library's own self-tests until they move to an owning package. An exception
-grants only the specific access its entry names and never permits constructing
-or observing business state.
+engine, the DB transport binding and connection teardown. An exception grants
+only the specific access its entry names and never permits constructing or
+observing business state.
 
 The API service-directory test ban has no file exceptions. Loading the lint
 config fails when any listed exception, control or legacy path no longer
