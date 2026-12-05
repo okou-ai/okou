@@ -9,11 +9,9 @@ import {
 } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import {
   runnersHeartbeatContract,
@@ -47,9 +45,9 @@ import { builtinConnectorsAutomaticRoutes } from "../connectors-automatic";
 import { builtinConnectorsOauthDeviceAuthRoutes } from "../connectors-oauth-device-auth";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { featureSwitchesRoutes } from "../feature-switches";
+import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
@@ -127,7 +125,7 @@ const app = setupApp({
     ...featureSwitchesRoutes,
     ...meModelProvidersUpsertRoutes,
     ...runnersRoutes,
-    ...runsRoutes,
+    ...logsRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentFirewallAuthRoutes,
@@ -145,7 +143,7 @@ const oauthCallbackApi = app(builtinConnectorsSlugCallbackContract);
 const oauthStartApi = app(builtinConnectorOauthStartContract);
 const personalModelProvidersApi = app(personalModelProvidersMainContract);
 const runnersHeartbeatApi = app(runnersHeartbeatContract);
-const runsByIdApi = app(runsByIdContract);
+const logsByIdApi = app(logsByIdContract);
 const runsCancelApi = app(runsCancelContract);
 const agentCompleteApi = app(webhookCompleteContract);
 const firewallAuthApi = app(runWebhookContract);
@@ -314,7 +312,7 @@ function createFirewallRunHarness(
           signIn(actor);
           for (const entry of active) {
             const current = await accept(
-              runsByIdApi.getById({
+              logsByIdApi.getById({
                 headers: SESSION_HEADERS,
                 params: { id: entry.runId },
               }),
@@ -2481,7 +2479,7 @@ describe("webhooks-agent-firewall-auth.bdd", () => {
 
       const [runAfterComplete, rejectedAuth] = await Promise.all([
         accept(
-          runsByIdApi.getById({
+          logsByIdApi.getById({
             headers: signIn(actor),
             params: { id: launched.runId },
           }),
@@ -2546,7 +2544,7 @@ describe("webhooks-agent-firewall-auth.bdd", () => {
 
       const [runAfterCancel, rejectedAuth] = await Promise.all([
         accept(
-          runsByIdApi.getById({
+          logsByIdApi.getById({
             headers: signIn(actor),
             params: { id: launched.runId },
           }),

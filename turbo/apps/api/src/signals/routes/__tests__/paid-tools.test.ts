@@ -1,13 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import {
   paidToolsContract,
   type PaidToolId,
 } from "@okouai/api-contracts/contracts/paid-tools";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   webhookClerkContract,
   webhookCompleteContract,
@@ -22,8 +20,8 @@ import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
+import { logsRoutes } from "../logs";
 import { paidToolsRoutes } from "../paid-tools";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
@@ -46,8 +44,8 @@ const webhooksAgentCompleteClient = setupApp({
   context,
   routes: webhooksAgentCompleteRoutes,
 })(webhookCompleteContract);
-const runDetailClient = setupApp({ context, routes: runsRoutes })(
-  runsByIdContract,
+const runDetailClient = setupApp({ context, routes: logsRoutes })(
+  logsByIdContract,
 );
 const runsCancelClient = setupApp({ context, routes: runsCancelRoutes })(
   runsCancelContract,

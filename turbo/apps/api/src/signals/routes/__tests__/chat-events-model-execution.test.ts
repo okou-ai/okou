@@ -1214,10 +1214,7 @@ describe("personal native subscription activation", () => {
       ]);
 
       expect(run.status).toBe("completed");
-      expect(run.source).toMatchObject({
-        providerType: "claude-code-oauth-token",
-        credentialScope: "member",
-      });
+      expect(run.modelProvider).toBe("claude-code-oauth-token");
       expect(
         threadPage.events
           .filter((event) => {
@@ -1309,10 +1306,7 @@ describe("personal native subscription activation", () => {
       ]);
 
       expect(run.status).toBe("completed");
-      expect(run.source).toMatchObject({
-        providerType: "claude-code-oauth-token",
-        credentialScope: "member",
-      });
+      expect(run.modelProvider).toBe("claude-code-oauth-token");
       expect(
         threadPage.events
           .filter((event) => {

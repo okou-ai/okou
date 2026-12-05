@@ -5,10 +5,10 @@ import {
   chatSearchContract,
   chatThreadEventsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
   runRunnerContract,
-  runsByIdContract,
   runsCancelContract,
 } from "@okouai/api-contracts/contracts/run-routes";
 import type {
@@ -40,6 +40,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
+import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersStartupRoutes } from "../runners-startup";
 import { runsRoutes } from "../runs";
@@ -102,8 +103,8 @@ describe("run-lifecycle-chat-events.bdd", () => {
   })(chatSearchContract);
   const runsByIdClient = setupAppWithRoutes({
     context,
-    routes: runsRoutes,
-  })(runsByIdContract);
+    routes: logsRoutes,
+  })(logsByIdContract);
   const runsCancelClient = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,

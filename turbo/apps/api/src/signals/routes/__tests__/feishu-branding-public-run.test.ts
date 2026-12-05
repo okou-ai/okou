@@ -15,7 +15,6 @@ import { settleIncludingAbort } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { feishuConnectRoutes } from "../feishu-connect";
 import { createBddApi } from "./helpers/api-bdd";
-import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createArtifactFeishuInstaller } from "./helpers/feishu-artifact-install";
@@ -131,12 +130,8 @@ async function runHostBrandedDelivery(platform: FeishuPlatform) {
   const sandboxHeaders = {
     authorization: `Bearer ${execution.sandboxToken}`,
   };
-  const [activeRuns] = await Promise.all([
-    createRunReadsApi(context).requestListLogs(
-      admin,
-      { triggerSource: platform, limit: 20 },
-      [200],
-    ),
+  const [activeRun] = await Promise.all([
+    runs.readRun(admin, execution.runId),
     callbacks.requestAgentEvents(
       {
         runId: execution.runId,
@@ -152,11 +147,8 @@ async function runHostBrandedDelivery(platform: FeishuPlatform) {
       [200],
     ),
   ]);
-  expect(
-    activeRuns.body.data.some((entry) => {
-      return entry.id === execution.runId && entry.prompt.includes(prompt);
-    }),
-  ).toBeTruthy();
+  expect(activeRun.triggerSource).toBe(platform);
+  expect(activeRun.prompt).toContain(prompt);
   expect(execution.appendSystemPrompt ?? "").toContain("Your name is Okou.");
 
   await callbacks.requestAgentComplete(

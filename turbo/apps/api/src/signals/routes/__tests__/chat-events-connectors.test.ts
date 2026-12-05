@@ -13,12 +13,10 @@ import {
   customConnectorValuesContract,
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import {
   runWebhookContract,
@@ -46,10 +44,10 @@ import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { builtinConnectorsRoutes } from "../connectors";
 import { customConnectorsRoutes } from "../custom-connectors";
+import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -93,7 +91,7 @@ const app = setupApp({
     ...meModelProvidersUpsertRoutes,
     ...onboardingCompleteRoutes,
     ...runnersRoutes,
-    ...runsRoutes,
+    ...logsRoutes,
     ...runsCancelRoutes,
     ...userModelPreferenceRoutes,
     ...webhooksAgentCompleteRoutes,
@@ -114,7 +112,7 @@ const customConnectorByIdApi = app(customConnectorByIdContract);
 const customConnectorValuesApi = app(customConnectorValuesContract);
 const personalModelProvidersApi = app(personalModelProvidersMainContract);
 const onboardingCompleteApi = app(onboardingCompleteContract);
-const runsByIdApi = app(runsByIdContract);
+const runsByIdApi = app(logsByIdContract);
 const runsCancelApi = app(runsCancelContract);
 const userModelPreferenceApi = app(userModelPreferenceContract);
 const agentCompleteApi = app(webhookCompleteContract);

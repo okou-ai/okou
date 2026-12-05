@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -12,10 +13,7 @@ import {
   type ChatEvent,
   type UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   webhookClerkContract,
   webhookCompleteContract,
@@ -39,7 +37,7 @@ import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { chatThreadRenameRoutes } from "../chat-threads-rename";
-import { runsRoutes } from "../runs";
+import { logsRoutes } from "../logs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
@@ -137,8 +135,8 @@ describe("CHAT-02: shared user message queue", () => {
   })(chatThreadRenameContract);
   const runsByIdClient = setupAppWithRoutes({
     context,
-    routes: runsRoutes,
-  })(runsByIdContract);
+    routes: logsRoutes,
+  })(logsByIdContract);
   const runsCancelClient = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,

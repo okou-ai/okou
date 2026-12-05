@@ -17,7 +17,6 @@ import { secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import {
   okouTokenFromExecution,
   type RunnerExecutionInput,
@@ -31,7 +30,6 @@ const bdd = createBddApi(context);
 const reads = createRunReadsApi(context);
 const runs = createRunsApi(context);
 const callbacks = createWebhookCallbackApi(context);
-const workflows = createWorkflowsBddApi(context);
 const freeCredentials = createRunExecutionCredentials(context, {
   plan: "limited-free",
   preferences: false,
@@ -208,7 +206,7 @@ test(
 );
 
 test(
-  "run-reads.bdd-030 (1/2) lists and reads the earlier cancelled Web Run using the current Agent credential",
+  "run-reads.bdd-030 (1/2) reads the earlier cancelled Web Run using the current Agent credential",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const owner = await publicChatActor(context, { stripeTransport: "http" });
@@ -224,47 +222,12 @@ test(
       isAuthenticated: false,
     });
     const auth = `Bearer ${okouTokenFromExecution(execution)}`;
-    const listed = await reads.requestListLogsAs(auth, {}, [200]);
-    expect(listed.body.data).toContainEqual(
-      expect.objectContaining({
-        id: first.runId,
-        status: "cancelled",
-        triggerSource: "web",
-      }),
-    );
     const detail = await reads.requestReadLogByIdAs(auth, first.runId, [200]);
-    expect(detail.body).toMatchObject({ id: first.runId });
-  },
-);
-
-test(
-  "run-reads.bdd-030 (2/2) lists the earlier cancelled workflow Run as an automation event using the current Agent credential",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const owner = await publicChatActor(context, {
-      tier: "team",
-      stripeTransport: "http",
+    expect(detail.body).toMatchObject({
+      id: first.runId,
+      status: "cancelled",
+      triggerSource: "web",
     });
-    const automated = await owner.run(() => {
-      return workflows.startEventAutomationRun(owner.actor);
-    });
-    await cancel(owner.actor, await owner.executionInput(automated.runId));
-    const live = await owner.sendChatRun(owner.actor, {
-      prompt: "Find the cancelled workflow",
-    });
-    const execution = await owner.executionInput(live.runId);
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const auth = `Bearer ${okouTokenFromExecution(execution)}`;
-    const listed = await reads.requestListLogsAs(auth, {}, [200]);
-    expect(listed.body.data).toContainEqual(
-      expect.objectContaining({
-        id: automated.runId,
-        status: "cancelled",
-        triggerSource: "automation-event",
-      }),
-    );
   },
 );
 

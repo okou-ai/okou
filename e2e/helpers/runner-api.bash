@@ -199,7 +199,7 @@ runner_e2e_wait_for_run_status() {
     local run_status=""
 
     while ((SECONDS - started_at < timeout_seconds)); do
-        if response=$(runner_api_curl "/api/runs/${run_id}" 2>&1); then
+        if response=$(runner_api_curl "/api/logs/${run_id}" 2>&1); then
             run_status=$(jq -r '.status // empty' <<<"$response")
             if [[ "$run_status" == "$expected_status" ]]; then
                 printf '%s\n' "$response"
@@ -510,7 +510,7 @@ runner_e2e_wait_for_active_chat_text() {
             return 0
         fi
 
-        if last_run=$(runner_api_curl "/api/runs/${run_id}" 2>&1); then
+        if last_run=$(runner_api_curl "/api/logs/${run_id}" 2>&1); then
             run_status=$(jq -r '.status // empty' <<<"$last_run")
             case "$run_status" in
                 completed|failed|timeout|cancelled)

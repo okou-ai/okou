@@ -472,16 +472,6 @@ async function canonical(execution: RunnerExecutionInput, actor: ApiTestUser) {
   });
 }
 
-async function active(actor: ApiTestUser) {
-  return (
-    await reads.requestListLogs(
-      actor,
-      { triggerSource: "teams", limit: 20 },
-      [200],
-    )
-  ).body.data;
-}
-
 test(
   "teams-bot-001 opens a historical Teams file only while the sender is a conversation member",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -820,7 +810,12 @@ test(
     await deliver(
       inbox.personal("Wait until a slot frees", "capacity-waiting"),
     );
-    await expect(active(inbox.actor)).resolves.toStrictEqual([]);
+    const queue = await runs.readRunQueue(inbox.actor);
+    expect(
+      queue.body.runningTasks.map(({ runId }) => {
+        return runId;
+      }),
+    ).toStrictEqual([first.runId]);
     expect(inbox.userNotices()).toContainEqual(
       expect.stringContaining(
         "The workspace has reached its concurrent run limit",
@@ -921,8 +916,8 @@ test(
     const execution = await fixture.receive(original);
     await deliver(original);
     expect(
-      (await active(inbox.actor)).map(({ id }) => {
-        return id;
+      runs.receivedDispatches(fixture.owner.runnerGroup).map((dispatch) => {
+        return dispatch.executionContext.runId;
       }),
     ).toStrictEqual([execution.runId]);
     expect(
@@ -1051,7 +1046,7 @@ test(
   },
 );
 
-test("teams-bot-035 gives the connected member a credits reply without creating a Run", async () => {
+test("teams-bot-035 gives the connected member an insufficient credits reply", async () => {
   const inbox = teamsInbox();
   inbox.mockProvider();
   onTestFinished(inbox.remove);
@@ -1064,7 +1059,6 @@ test("teams-bot-035 gives the connected member a credits reply without creating 
   expect(inbox.userNotices()).toContainEqual(
     expect.stringContaining("Insufficient credits"),
   );
-  await expect(active(inbox.actor)).resolves.toStrictEqual([]);
 });
 
 async function teamsNativeSender() {
@@ -1543,14 +1537,14 @@ test(
       computerUseHostId: host.hostId,
     });
 
-    const [lifecycle, projected, entries] = await Promise.all([
+    const [lifecycle, projected, run] = await Promise.all([
       chat.requestThreadEvents(
         actor,
         cursor === undefined ? {} : { sinceSeqId: cursor },
         [200],
       ),
       canonical(execution, actor),
-      active(actor),
+      runs.readRun(actor, execution.runId),
     ]);
     if (lifecycle.status !== 200) {
       throw new Error("Expected the new Teams Chat in the lifecycle");
@@ -1574,9 +1568,10 @@ test(
         },
       },
     ]);
-    expect(entries).toMatchObject([
-      { id: execution.runId, triggerSource: "teams" },
-    ]);
+    expect(run).toMatchObject({
+      id: execution.runId,
+      triggerSource: "teams",
+    });
 
     await desktop.stopComputerUseHost(host.connection);
     await expect(
@@ -1774,18 +1769,9 @@ test(
     const execution = await fixture.receive(
       inbox.personal(prompt, activityId, conversation),
     );
-    const [logs, detail, events] = await Promise.all([
-      active(inbox.actor),
+    const [detail, events] = await Promise.all([
       reads.requestReadLogById(inbox.actor, execution.runId, [200]),
       canonical(execution, inbox.actor),
-    ]);
-    expect(logs).toMatchObject([
-      {
-        id: execution.runId,
-        status: "running",
-        triggerSource: "teams",
-        prompt,
-      },
     ]);
     expect(detail.body).toMatchObject({
       status: "running",

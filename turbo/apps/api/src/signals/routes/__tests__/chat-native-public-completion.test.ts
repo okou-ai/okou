@@ -89,7 +89,7 @@ async function verifyAcceptedCompletion(framework: "claude-code" | "codex") {
   const persisted = await runs.readRun(actor, first.runId);
   expect(persisted).toMatchObject({
     status: "completed",
-    result: { frameworkSessionId: sessionId },
+    sessionId,
   });
   expect(persisted.failureReason).toBeUndefined();
   expect((await complete(first.execution, sessionId)).body).toStrictEqual(
@@ -118,7 +118,7 @@ async function verifyAcceptedCompletion(framework: "claude-code" | "codex") {
   );
   expect(late.body).toStrictEqual(completed);
   const final = await runs.readRun(actor, first.runId);
-  expect(final.result).toStrictEqual(persisted.result);
+  expect(final.sessionId).toBe(persisted.sessionId);
   expect(final.failureReason).toBeUndefined();
   return final;
 }
@@ -141,9 +141,7 @@ async function verifySuccessor(framework: "claude-code" | "codex") {
     completed,
   );
   await flushWaitUntilForTest();
-  expect(
-    (await runs.readRun(actor, second.runId)).result?.frameworkSessionId,
-  ).toBe(successor);
+  expect((await runs.readRun(actor, second.runId)).sessionId).toBe(successor);
   expect((await complete(first.execution, original)).body).toStrictEqual(
     completed,
   );

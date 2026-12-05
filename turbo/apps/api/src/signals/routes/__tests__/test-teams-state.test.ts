@@ -17,7 +17,6 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
 import { teamsConnectRoutes } from "../teams-connect";
 import { createBddApi } from "./helpers/api-bdd";
-import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
@@ -34,7 +33,6 @@ import {
 
 const context = testContext();
 const bdd = createBddApi(context);
-const reads = createRunReadsApi(context);
 const routes = createRouteMocks(context);
 const threadsApi = setupApp({ context, routes: chatThreadRoutes });
 const chatThreads = threadsApi(chatThreadsContract);
@@ -389,10 +387,17 @@ describe("Teams webhook dispatch", () => {
     });
   });
 
-  it("test-teams-state-003 (3/4) rejects an unlinked Teams user with a connect notice and keeps the Run list empty", async () => {
+  it("test-teams-state-003 (3/4) rejects an unlinked Teams user with a connect notice and creates no thread", async () => {
     const member = await createInstalledTeamsMember({ onboarded: true });
     await accept(
       teamsConnect.disconnect({
+        headers: authFor(member.installation),
+        query: {},
+      }),
+      [200],
+    );
+    const baseline = await accept(
+      chatThreads.events({
         headers: authFor(member.installation),
         query: {},
       }),
@@ -407,12 +412,18 @@ describe("Teams webhook dispatch", () => {
       "Please connect your account to use Okou in this Teams workspace.",
     );
 
-    const logs = await reads.requestListLogs(
-      member.actor,
-      { limit: 20 },
+    const events = await accept(
+      chatThreads.events({
+        headers: authFor(member.installation),
+        query: { sinceSeqId: baseline.body.events.at(-1)?.seqId },
+      }),
       [200],
     );
-    expect(logs.body.data).toStrictEqual([]);
+    expect(
+      events.body.events.filter((event) => {
+        return event.kind === "created";
+      }),
+    ).toStrictEqual([]);
   });
 
   it("test-teams-state-003 (4/4) dispatches a personal message and creates a thread for a connected member", async () => {

@@ -1189,7 +1189,7 @@ export const clientContractImportManifest = [
   },
   {
     module: "logs",
-    contracts: ["logsByIdContract", "logsListContract"],
+    contracts: ["logsByIdContract"],
     bindings: [
       {
         name: "logDetailSchema",
@@ -1650,7 +1650,6 @@ export const clientContractImportManifest = [
       "runNetworkLogsContract",
       "runRunnerContract",
       "runTelemetryEventsContract",
-      "runsByIdContract",
       "runsCancelContract",
       "runsQueueContract",
     ],

@@ -8,10 +8,10 @@ import {
   builtinConnectorOauthStartContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
-  runsByIdContract,
   runsCancelContract,
   runsQueueContract,
 } from "@okouai/api-contracts/contracts/run-routes";
@@ -41,6 +41,7 @@ import { codexDeviceAuthRoutes } from "../codex-device-auth";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
+import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { runnersRoutes } from "../runners";
@@ -98,6 +99,7 @@ const app = setupApp({
     ...codexDeviceAuthRoutes,
     ...meModelProvidersUpsertRoutes,
     ...onboardingCompleteRoutes,
+    ...logsRoutes,
     ...runnersRoutes,
     ...runsRoutes,
     ...runsCancelRoutes,
@@ -117,7 +119,7 @@ const codexDeviceAuthApi = app(codexDeviceAuthContract);
 const personalModelProvidersApi = app(personalModelProvidersMainContract);
 const onboardingCompleteApi = app(onboardingCompleteContract);
 const runnerSyncApi = app(runnersConnectorRuntimeSyncContract);
-const runsByIdApi = app(runsByIdContract);
+const runsByIdApi = app(logsByIdContract);
 const runsQueueApi = app(runsQueueContract);
 const runsCancelApi = app(runsCancelContract);
 const agentCompleteApi = app(webhookCompleteContract);

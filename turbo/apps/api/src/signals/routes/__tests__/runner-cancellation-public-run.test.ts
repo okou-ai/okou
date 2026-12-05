@@ -540,9 +540,9 @@ test(
     const metadata = await chat.chat.readThreadMetadata(peer, threadId);
     expect(metadata.id).toBe(threadId);
     await expect(runs.readRun(peer, peerRun.runId)).resolves.toMatchObject({
-      runId: peerRun.runId,
+      id: peerRun.runId,
       status: "running",
-      source: { model: "claude-sonnet-5-5" },
+      selectedModel: "claude-sonnet-5-5",
     });
     await expect(readMode(owned, adminRun)).resolves.toStrictEqual(
       present(adminRun, "hard"),

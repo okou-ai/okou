@@ -369,7 +369,7 @@ runner_wait_for_run() {
     local response="" run_status=""
 
     while (( SECONDS - start < timeout )); do
-        if response="$(runner_api_curl "/api/runs/$run_id" 2>&1)"; then
+        if response="$(runner_api_curl "/api/logs/$run_id" 2>&1)"; then
             run_status="$(jq -r '.status // empty' <<< "$response")"
             case "$run_status" in
                 completed)
@@ -399,7 +399,7 @@ runner_wait_for_run_running() {
     local response="" run_status=""
 
     while (( SECONDS - start < timeout )); do
-        if response="$(runner_api_curl "/api/runs/$run_id" 2>&1)"; then
+        if response="$(runner_api_curl "/api/logs/$run_id" 2>&1)"; then
             run_status="$(jq -r '.status // empty' <<< "$response")"
             case "$run_status" in
                 running)
@@ -572,7 +572,7 @@ runner_chat_steer() {
     run_response="$(runner_wait_for_run "$run_id" "$run_timeout")" || return 1
     if ! jq -e '
         .status == "completed" and
-        (.result.frameworkSessionId | type == "string" and length > 0)
+        (.sessionId | type == "string" and length > 0)
     ' <<< "$run_response" >/dev/null; then
         echo "# Completed steered run did not contain a session id: $run_response" >&2
         return 1
@@ -590,7 +590,7 @@ runner_chat_steer() {
         --arg runId "$run_id" \
         --arg threadId "$thread_id" \
         --arg steerEventId "$steer_event_id" \
-        --arg sessionId "$(jq -er '.result.frameworkSessionId' <<< "$run_response")" \
+        --arg sessionId "$(jq -er '.sessionId' <<< "$run_response")" \
         '{
             runId: $runId,
             threadId: $threadId,
@@ -627,7 +627,7 @@ runner_chat_send_after_completion() {
     run_response="$(runner_wait_for_run "$run_id" "$run_timeout")" || return 1
     if ! jq -e '
         .status == "completed" and
-        (.result.frameworkSessionId | type == "string" and length > 0)
+        (.sessionId | type == "string" and length > 0)
     ' <<< "$run_response" >/dev/null; then
         echo "# Completed successor run did not contain a session id: $run_response" >&2
         return 1
@@ -642,7 +642,7 @@ runner_chat_send_after_completion() {
     jq -cn \
         --arg runId "$run_id" \
         --arg threadId "$thread_id" \
-        --arg sessionId "$(jq -er '.result.frameworkSessionId' <<< "$run_response")" \
+        --arg sessionId "$(jq -er '.sessionId' <<< "$run_response")" \
         '{
             runId: $runId,
             threadId: $threadId,
@@ -667,7 +667,7 @@ _runner_chat_execute() {
     run_response="$(runner_wait_for_run "$run_id")" || return 1
     if ! jq -e '
         .status == "completed" and
-        (.result.frameworkSessionId | type == "string" and length > 0)
+        (.sessionId | type == "string" and length > 0)
     ' <<< "$run_response" >/dev/null; then
         echo "# Completed run did not contain a session id: $run_response" >&2
         return 1
@@ -684,7 +684,7 @@ _runner_chat_execute() {
     jq -cn \
         --arg runId "$run_id" \
         --arg threadId "$resolved_thread_id" \
-        --arg sessionId "$(jq -er '.result.frameworkSessionId' <<< "$run_response")" \
+        --arg sessionId "$(jq -er '.sessionId' <<< "$run_response")" \
         '{
             runId: $runId,
             threadId: $threadId,

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { sshHostsContract } from "@okouai/api-contracts/contracts/ssh-access";
@@ -25,7 +24,6 @@ import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatRemoteAccessRoutes } from "../chat-remote-access";
-import { logsRoutes } from "../logs";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { runnerSshRoutes } from "../runner-ssh";
 import { sshAccessRoutes } from "../ssh-access";
@@ -195,10 +193,6 @@ describe("runner-ssh authority, invalidation and observations", () => {
     context,
     routes: workflowAutomationsRoutes,
   })(workflowAutomationsContract);
-  const logsApi = setupApp({
-    context,
-    routes: logsRoutes,
-  })(logsListContract);
 
   afterEach(() => {
     clearMockNow();
@@ -1523,19 +1517,10 @@ describe("runner-ssh authority, invalidation and observations", () => {
       };
       tracker.track(owner, runId, dispatch.executionContext.sandboxToken);
 
-      const logs = await accept(
-        logsApi.list({
-          headers: sessionHeadersFor(context, owner),
-          query: { limit: 50 },
-        }),
-        [200],
-      );
-      expect(logs.body.data).toContainEqual(
-        expect.objectContaining({
-          id: runId,
-          triggerSource: "automation-event",
-        }),
-      );
+      await expect(runs.readRun(owner, runId)).resolves.toMatchObject({
+        id: runId,
+        triggerSource: "automation-event",
+      });
 
       await accept(
         chatRemoteAccessApi.updateHostDefault({

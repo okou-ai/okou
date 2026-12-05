@@ -27,7 +27,7 @@ import {
   createBddIntegrationApi,
   mockSlackIdentityLookup,
 } from "./helpers/api-bdd-integrations";
-import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRouteMocks } from "./helpers/route-test";
 import { uniqueSlackUserId } from "./helpers/slack-public-install";
 
@@ -35,7 +35,7 @@ const context = testContext();
 const bdd = createBddApi(context);
 const integrations = createBddIntegrationApi(context);
 const agentPhone = createAgentPhoneBddApi(context);
-const runReads = createRunReadsApi(context);
+const chat = createChatFilesBddApi(context);
 const routeMocks = createRouteMocks(context);
 
 const TELEGRAM_OFFICIAL_BOT_ID = "9876543210";
@@ -485,12 +485,15 @@ describe("INT-01: Slack app deep webhook flows", () => {
     });
     await flushWaitUntilForTest();
 
-    const logs = await runReads.requestListLogs(
-      member,
-      { limit: 20, triggerSource: "slack" },
-      [200],
-    );
-    expect(logs.body.data).toStrictEqual([]);
+    const threads = await chat.requestThreadEvents(member, {}, [200]);
+    if (threads.status !== 200) {
+      throw new Error("Expected the member's Chat lifecycle");
+    }
+    expect(
+      threads.body.events.filter((event) => {
+        return event.kind === "created";
+      }),
+    ).toStrictEqual([]);
   });
 
   it("integrations.bdd-045 prompts disconnected Slack users and filters non-actionable messages", async () => {

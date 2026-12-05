@@ -6,7 +6,6 @@ import {
   randomUUID,
 } from "node:crypto";
 import { gunzipSync } from "node:zlib";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import {
@@ -39,7 +38,6 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { githubOauthRoutes } from "../github-oauth";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
 import { userModelPreferenceRoutes } from "../user-model-preference";
@@ -74,7 +72,6 @@ const GITHUB_INSTALL_ROUTES = Object.freeze([...githubOauthRoutes]);
 const WORKFLOW_ROUTES = Object.freeze([
   ...workflowsRoutes,
   ...workflowAutomationsRoutes,
-  ...logsRoutes,
 ]);
 
 const SESSION_HEADERS = Object.freeze({
@@ -250,10 +247,6 @@ describe("POST /api/webhooks/github for workflow automations", () => {
   const bdd = createBddApi(context);
   const runsApi = createRunsApi(context);
   const chatCallbacks = createChatCallbacksApi(context);
-  const logsApi = setupApp({
-    context,
-    routes: logsRoutes,
-  })(logsListContract);
   const personalModelProvidersApi = setupApp({
     context,
     routes: meModelProvidersUpsertRoutes,
@@ -347,7 +340,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       ),
     ]);
 
-    await accept(
+    const automation = await accept(
       appFor(workflowAutomationsContract).create({
         headers: authHeaders,
         params: { workflowId: createdWorkflow.body.id },
@@ -424,7 +417,11 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       return response;
     }
 
-    return { appFor, authHeaders, deliverUntrustedComment };
+    return {
+      authHeaders,
+      chatThreadId: automation.body.chatThreadId,
+      deliverUntrustedComment,
+    };
   }
 
   it("webhooks-github-workflow-002 (1/2) acknowledges an issue comment from outside the trusted-author allowlist with HTTP 200 OK", async () => {
@@ -437,23 +434,26 @@ describe("POST /api/webhooks/github for workflow automations", () => {
     expect(response.body).toBe("OK");
   });
 
-  it("webhooks-github-workflow-002 (2/2) leaves no pending or running runs after ignoring an untrusted issue comment", async () => {
-    const { appFor, authHeaders, deliverUntrustedComment } =
+  it("webhooks-github-workflow-002 (2/2) starts no automation run after ignoring an untrusted issue comment", async () => {
+    const { authHeaders, chatThreadId, deliverUntrustedComment } =
       await givenGithubIssueCommentAutomation();
+    if (!chatThreadId) {
+      throw new Error("Expected automation chatThreadId");
+    }
 
     await deliverUntrustedComment();
 
-    const logs = await accept(
-      appFor(logsListContract).list({
-        headers: authHeaders,
-        query: {},
-      }),
-      [200],
-    );
-    const activeRuns = logs.body.data.filter((item) => {
-      return item.status === "pending" || item.status === "running";
+    const events = await readProjectedChatEvents(context, {
+      threadId: chatThreadId,
+      headers: authHeaders,
     });
-    expect(activeRuns).toStrictEqual([]);
+    const runEvents = events.filter((event) => {
+      return (
+        event.eventType === "input.automation" ||
+        typeof event.runId === "string"
+      );
+    });
+    expect(runEvents).toStrictEqual([]);
   });
 
   function createDirectRunnerForGithubWorkflows() {
@@ -684,14 +684,18 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       if (!threadId) {
         throw new Error("Expected automation chatThreadId");
       }
-      const [logs, events] = await Promise.all([
-        accept(logsApi.list({ headers: SESSION_HEADERS, query: {} }), [200]),
+      const [dispatchedRuns, events] = await Promise.all([
+        Promise.all(
+          runner.acceptedOrder.map((runId) => {
+            return runsApi.readRun(member, runId);
+          }),
+        ),
         readProjectedChatEvents(context, {
           threadId,
           headers: SESSION_HEADERS,
         }),
       ]);
-      const activeRuns = logs.body.data.filter((item) => {
+      const activeRuns = dispatchedRuns.filter((item) => {
         return item.status === "pending" || item.status === "running";
       });
       return { activeRuns, events };

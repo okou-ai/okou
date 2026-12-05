@@ -6,10 +6,10 @@ import {
   billingUsagePackCreditsContract,
 } from "@okouai/api-contracts/contracts/billing";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import {
-  runsByIdContract,
   runsCancelContract,
   runsQueueContract,
 } from "@okouai/api-contracts/contracts/run-routes";
@@ -51,6 +51,7 @@ import { settleIncludingAbort } from "../../utils";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { chatEventsRoutes } from "../chat-events";
+import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runModelsRoutes } from "../run-models";
 import { runnersRoutes } from "../runners";
@@ -253,10 +254,10 @@ describe("webhooks-callbacks.bdd", () => {
     context,
     routes: runnersRoutes,
   })(runnersHeartbeatContract);
-  const runsByIdApi = setupApp({
+  const logsByIdApi = setupApp({
     context,
-    routes: runsRoutes,
-  })(runsByIdContract);
+    routes: logsRoutes,
+  })(logsByIdContract);
   const runsQueueApi = setupApp({
     context,
     routes: runsRoutes,
@@ -3456,7 +3457,7 @@ describe("webhooks-callbacks.bdd", () => {
 
       signInWithProfile(member);
       const cancelledRun = await accept(
-        runsByIdApi.getById({
+        logsByIdApi.getById({
           headers: SESSION_HEADERS,
           params: { id: firstRun.runId },
         }),
@@ -3509,7 +3510,7 @@ describe("webhooks-callbacks.bdd", () => {
         [200],
       );
       const afterCancel = await accept(
-        runsByIdApi.getById({
+        logsByIdApi.getById({
           headers: SESSION_HEADERS,
           params: { id: launched.runId },
         }),
@@ -4453,7 +4454,7 @@ describe("webhooks-callbacks.bdd", () => {
       signInWithProfile(peer);
       const [peerPickedRun] = await Promise.all([
         accept(
-          runsByIdApi.getById({
+          logsByIdApi.getById({
             headers: SESSION_HEADERS,
             params: { id: peerPickedRunId },
           }),

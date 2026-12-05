@@ -1,5 +1,5 @@
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { teamsBotIngressResponseSchema } from "@okouai/api-contracts/contracts/teams-bot";
+import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, test } from "vitest";
@@ -10,7 +10,7 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { logsRoutes } from "../logs";
+import { runsRoutes } from "../runs";
 import { teamsConnectRoutes } from "../teams-connect";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createPublicTeamsDispatchFixture } from "./helpers/public-teams-dispatch-fixture";
@@ -85,14 +85,13 @@ async function readMemberState(fixture: TeamsConnectFixture) {
     ).getStatus({ headers: SESSION }),
     [200],
   );
-  const runs = await accept(
-    setupApp({ context, routes: logsRoutes })(logsListContract).list({
+  const queue = await accept(
+    setupApp({ context, routes: runsRoutes })(runsQueueContract).getQueue({
       headers: SESSION,
-      query: { limit: 20 },
     }),
     [200],
   );
-  return { status: status.body, runs: runs.body.data };
+  return { status: status.body, queue: queue.body };
 }
 
 describe("Teams bot personal message owner", () => {
@@ -140,7 +139,8 @@ describe("Teams bot personal message owner", () => {
       },
     ]);
     const after = await readMemberState(fixture);
-    expect(after.runs).toStrictEqual([]);
+    expect(after.queue.runningTasks).toStrictEqual([]);
+    expect(after.queue.concurrency.active).toBe(0);
     expect(after.status).toStrictEqual(before.status);
   });
 });
@@ -174,19 +174,23 @@ test(
       const prompt = "Summarize the release discussions";
       await teams.dispatch(fixture, prompt);
       const listed = await readMemberState(fixture.installation);
-      expect(listed.runs).toHaveLength(1);
-      const [entry] = listed.runs;
+      expect(listed.queue.runningTasks).toHaveLength(1);
+      const [task] = listed.queue.runningTasks;
+      if (!task?.runId) {
+        throw new Error("Expected the connected member's running Run");
+      }
+      const runs = createRunsApi(context);
+      const entry = await runs.readRun(fixture.actor, task.runId);
       expect(entry).toMatchObject({
         status: "running",
         triggerSource: "teams",
         prompt,
       });
-      if (!entry?.startedAt) {
+      if (!entry.startedAt) {
         throw new Error("Expected the connected member's Run start time");
       }
       expect(fixture.sandboxTokens.has(entry.id)).toBeTruthy();
       expect(graphRequests).toStrictEqual(["Bearer teams-fixture-graph-token"]);
-      const runs = createRunsApi(context);
       await runs.requestCancelRun(fixture.actor, entry.id, [200]);
       await flushWaitUntilForTest();
       const [detail, final] = await Promise.all([
@@ -198,14 +202,7 @@ test(
         prompt: entry.prompt,
         startedAt: entry.startedAt,
       });
-      expect(final.runs).toStrictEqual([
-        expect.objectContaining({
-          id: entry.id,
-          status: "cancelled",
-          prompt: entry.prompt,
-          startedAt: entry.startedAt,
-        }),
-      ]);
+      expect(final.queue.runningTasks).toStrictEqual([]);
     });
   },
 );

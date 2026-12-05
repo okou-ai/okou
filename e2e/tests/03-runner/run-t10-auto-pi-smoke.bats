@@ -47,11 +47,10 @@ teardown() {
     assert_success
     run jq -e '
         .status == "completed" and
-        (.result.frameworkSessionId | type == "string" and length > 0) and
-        .source.providerType == "built-in" and
-        .source.runtimeProviderType == "openrouter-codex" and
-        .source.model == "auto" and
-        .source.credentialScope == "org"
+        (.sessionId | type == "string" and length > 0) and
+        .modelProvider == "built-in" and
+        .modelRuntimeProvider == "openrouter-codex" and
+        .selectedModel == "auto"
     ' <<<"$output"
     assert_success
     run _wait_for_runner_chat_completion "$THREAD_ID" "$RUN_ID" 60

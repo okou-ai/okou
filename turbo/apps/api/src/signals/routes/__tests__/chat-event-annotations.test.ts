@@ -12,7 +12,6 @@ import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
-import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import {
   executionEnvironment,
   okouTokenFromExecution,
@@ -277,18 +276,14 @@ test(
       computerUseHostId: host.hostId,
     });
 
-    const [after, events, logs, metadata] = await Promise.all([
+    const [after, events, run, metadata] = await Promise.all([
       chat.requestThreadEvents(
         actor,
         cursor === undefined ? {} : { sinceSeqId: cursor },
         [200],
       ),
       chat.listThreadEvents(actor, threadId),
-      createRunReadsApi(context).requestListLogs(
-        actor,
-        { triggerSource: "slack" },
-        [200],
-      ),
+      runs.readRun(actor, execution.runId),
       chat.readThreadMetadata(actor, threadId),
     ]);
     if (after.status !== 200) {
@@ -307,9 +302,10 @@ test(
     expect(sourcesOf(inputs)).toMatchObject([
       { type: "source", kind: "slack" },
     ]);
-    expect(logs.body.data).toMatchObject([
-      { id: execution.runId, triggerSource: "slack" },
-    ]);
+    expect(run).toMatchObject({
+      id: execution.runId,
+      triggerSource: "slack",
+    });
     expect(metadata.computerUseHostId).toBe(host.hostId);
     await callbacks.requestAgentComplete(
       {

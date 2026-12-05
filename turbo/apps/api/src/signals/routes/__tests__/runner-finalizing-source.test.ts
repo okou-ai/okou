@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import {
   runRunnerContract,
-  runsByIdContract,
   runsCancelContract,
 } from "@okouai/api-contracts/contracts/run-routes";
 import {
@@ -34,6 +34,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
+import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
 import { runsRoutes } from "../runs";
@@ -119,10 +120,10 @@ const runnersHeartbeatApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersHeartbeatContract);
-const runsByIdApi = setupApp({
+const logsByIdApi = setupApp({
   context,
-  routes: runsRoutes,
-})(runsByIdContract);
+  routes: logsRoutes,
+})(logsByIdContract);
 const runRunnerApi = setupApp({
   context,
   routes: runsRoutes,
@@ -244,7 +245,7 @@ function createRunTracker() {
       const cleaned = await settleIncludingAbort(async () => {
         signIn(entry.actor);
         const current = await accept(
-          runsByIdApi.getById({
+          logsByIdApi.getById({
             headers: SESSION_HEADERS,
             params: { id: entry.runId },
           }),
@@ -660,7 +661,7 @@ async function setupTerminalPredecessor(
   async function readRunStatus(runId: string) {
     signIn(actor);
     const response = await accept(
-      runsByIdApi.getById({
+      logsByIdApi.getById({
         headers: SESSION_HEADERS,
         params: { id: runId },
       }),

@@ -2,13 +2,11 @@ import {
   array,
   boolean,
   coerce,
-  discriminatedUnion,
   literal,
   number,
   object,
   preprocess,
   string,
-  uuid,
   enum as zEnum,
   ZodIssueCode,
   unknown as zUnknown,
@@ -17,10 +15,6 @@ import {
 
 import { timestampQueryNumberSchema } from "./base";
 import { knownRunFailureReasonSchema } from "./run-failure-reasons";
-import {
-  modelProviderCredentialScopeSchema,
-  modelProviderTypeSchema,
-} from "./model-providers";
 import {
   networkLogActionSchema,
   modelCatalogCacheStatusSchema,
@@ -87,38 +81,6 @@ export const ALL_RUN_STATUSES = [
  * Run status enum
  */
 const runStatusSchema = zEnum(ALL_RUN_STATUSES);
-
-/**
- * Get run response schema
- */
-const getRunResponseSchema = object({
-  runId: string(),
-  status: runStatusSchema,
-  prompt: string(),
-  sandboxId: string().optional(),
-  result: object({
-    output: string().optional(),
-    executionTimeMs: number().optional(),
-  })
-    .passthrough()
-    .optional(),
-  failureReason: knownRunFailureReasonSchema.optional(),
-  createdAt: string(),
-  startedAt: string().optional(),
-  completedAt: string().optional(),
-  /** Stored run identity. Never a current route projection. */
-  source: object({
-    providerType: modelProviderTypeSchema.nullable(),
-    runtimeProviderType: modelProviderTypeSchema.nullable(),
-    model: string().nullable(),
-    credentialScope: modelProviderCredentialScopeSchema.nullable(),
-    account: discriminatedUnion("status", [
-      object({ status: literal("unknown") }),
-      object({ status: literal("unavailable") }),
-      object({ status: literal("connected"), id: uuid() }),
-    ]),
-  }),
-});
 
 /**
  * Run event schema
@@ -454,7 +416,6 @@ const networkLogsResponseSchema = object({
 // Export schemas for reuse
 export {
   runStatusSchema,
-  getRunResponseSchema,
   runListItemSchema,
   runsListResponseSchema,
   cancelRunResponseSchema,
@@ -482,7 +443,6 @@ export type RunStatus = zInfer<typeof runStatusSchema>;
 export type RunResult = zInfer<typeof runResultSchema>;
 export type RunState = zInfer<typeof runStateSchema>;
 export type RunEvent = zInfer<typeof runEventSchema>;
-export type GetRunResponse = zInfer<typeof getRunResponseSchema>;
 export type RunListItem = zInfer<typeof runListItemSchema>;
 export type RunsListResponse = zInfer<typeof runsListResponseSchema>;
 export type CancelRunResponse = zInfer<typeof cancelRunResponseSchema>;

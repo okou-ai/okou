@@ -244,9 +244,9 @@ test(
       ]),
     );
     expect(current.body).toStrictEqual(prior.body);
-    expect(run.source).toMatchObject({
-      model: "claude-fable-5-1",
-      providerType: "claude-code-oauth-token",
+    expect(run).toMatchObject({
+      selectedModel: "claude-fable-5-1",
+      modelProvider: "claude-code-oauth-token",
     });
   },
 );

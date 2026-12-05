@@ -1,6 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import {
   integrationsTelegramMessageContract,
@@ -28,7 +27,6 @@ import { integrationsTelegramRoutes } from "../integrations-telegram";
 import { integrationsTelegramMessageRoutes } from "../integrations-telegram-message";
 import { integrationsTelegramUploadCompleteRoutes } from "../integrations-telegram-upload-complete";
 import { integrationsTelegramUploadInitRoutes } from "../integrations-telegram-upload-init";
-import { logsRoutes } from "../logs";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -552,7 +550,7 @@ test(
     expect(continued.execution.prompt).toBe("continue");
     telegram.phone.session();
     const headers = { authorization: "Bearer clerk-session" };
-    const [thread, preference, logs] = await Promise.all([
+    const [thread, preference, firstRun, continuedRun] = await Promise.all([
       chat.readThreadMetadata(telegram.phone.actor, first.threadId),
       accept(
         setupApp({ context, routes: userModelPreferenceRoutes })(
@@ -560,29 +558,14 @@ test(
         ).get({ headers }),
         [200],
       ),
-      accept(
-        setupApp({ context, routes: logsRoutes })(logsListContract).list({
-          headers,
-          query: {},
-        }),
-        [200],
-      ),
+      runners.readRun(telegram.phone.actor, first.execution.runId),
+      runners.readRun(telegram.phone.actor, continued.execution.runId),
     ]);
     expect(thread).toMatchObject({ selectedModel: "auto" });
     expect(preference.body).toMatchObject({
       selectedModel: "claude-fable-5-1",
     });
-    expect(logs.body).toMatchObject({
-      data: expect.arrayContaining([
-        expect.objectContaining({
-          id: first.execution.runId,
-          triggerSource: "telegram",
-        }),
-        expect.objectContaining({
-          id: continued.execution.runId,
-          triggerSource: "telegram",
-        }),
-      ]),
-    });
+    expect(firstRun).toMatchObject({ triggerSource: "telegram" });
+    expect(continuedRun).toMatchObject({ triggerSource: "telegram" });
   },
 );

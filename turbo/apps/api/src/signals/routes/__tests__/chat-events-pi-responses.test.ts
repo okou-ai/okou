@@ -204,9 +204,9 @@ describe("chat-events-pi-responses", () => {
       );
       for (const storedRun of [storedRun1, storedRun2]) {
         expect(storedRun.status).toBe("completed");
-        expect(storedRun.result).toMatchObject({
+        expect(storedRun).toMatchObject({
           framework: "pi",
-          frameworkSessionId: run1.threadId,
+          sessionId: run1.threadId,
         });
       }
       expect(visibleConversationPairs(history.events)).toStrictEqual([
@@ -290,9 +290,9 @@ describe("chat-events-pi-responses", () => {
       );
       for (const storedRun of [storedRun1, storedRun2]) {
         expect(storedRun.status).toBe("completed");
-        expect(storedRun.result).toMatchObject({
+        expect(storedRun).toMatchObject({
           framework: "pi",
-          frameworkSessionId: run1.threadId,
+          sessionId: run1.threadId,
         });
       }
       expect(visibleConversationPairs(history.events)).toStrictEqual([

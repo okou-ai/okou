@@ -233,13 +233,9 @@ describe("chat-events-pi-activity", () => {
       expect(execution.appendSystemPrompt).not.toContain(
         "# Antigravity Runtime Overrides",
       );
-      const selectedMemory = execution.startupInputs.memory;
-      expect(selectedMemory).toMatchObject({
+      expect(execution.startupInputs.memory).toMatchObject({
         missingRootPolicy: "preserveParentVersion",
       });
-      if (!selectedMemory) {
-        throw new Error("Expected a selected writeback Memory mount");
-      }
 
       const cliCommand = "ls -la /home/user/workspace";
       const fileName = "workspace-audit.md";
@@ -396,16 +392,9 @@ describe("chat-events-pi-activity", () => {
       ).toStrictEqual([beforeToolsText, afterToolsText]);
 
       expect(storedRun.status).toBe("completed");
-      expect(storedRun.result).toMatchObject({
+      expect(storedRun).toMatchObject({
         framework: "pi",
-        frameworkSessionId: run.threadId,
-        storageOutputs: [
-          expect.objectContaining({
-            name: "memory",
-            version: selectedMemory.versionId,
-            missingRootPolicy: "preserveParentVersion",
-          }),
-        ],
+        sessionId: run.threadId,
       });
     },
   );
@@ -464,7 +453,6 @@ describe("chat-events-pi-activity", () => {
       });
       await flushWaitUntilForTest();
 
-      const storedRun = await fixture.api.readRun(actor, run.runId);
       const outputReplay = await chatActor.run(() => {
         return fixture.webhooks.requestAgentRunOutputs(
           { runId: run.runId, ...completion },
@@ -520,7 +508,10 @@ describe("chat-events-pi-activity", () => {
       });
 
       const unchangedRun = await fixture.api.readRun(actor, run.runId);
-      expect(unchangedRun.result).toStrictEqual(storedRun.result);
+      expect(unchangedRun).toMatchObject({
+        framework: "pi",
+        sessionId: run.threadId,
+      });
     },
   );
 

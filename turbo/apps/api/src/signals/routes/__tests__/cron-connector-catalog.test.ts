@@ -8,11 +8,9 @@ import {
   builtinConnectorOpenIdStartContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   runWebhookContract,
   webhookClerkContract,
@@ -40,8 +38,8 @@ import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsExternalCodeRoutes } from "../connectors-external-code";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
+import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
@@ -102,7 +100,7 @@ const app = setupApp({
     ...chatEventsRoutes,
     ...connectorAccountRoutes,
     ...meModelProvidersUpsertRoutes,
-    ...runsRoutes,
+    ...logsRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentFirewallAuthRoutes,
@@ -116,7 +114,7 @@ const externalCodeApi = app(builtinConnectorExternalCodeSessionContract);
 const chatEventsApi = app(chatEventsContract);
 const connectorAccountsApi = app(connectorAccountsContract);
 const personalModelProvidersApi = app(personalModelProvidersMainContract);
-const runByIdApi = app(runsByIdContract);
+const runByIdApi = app(logsByIdContract);
 const runCancelApi = app(runsCancelContract);
 const agentCompleteApi = app(webhookCompleteContract);
 const firewallAuthApi = app(runWebhookContract);

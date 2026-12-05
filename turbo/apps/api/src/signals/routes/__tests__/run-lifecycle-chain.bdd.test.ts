@@ -16,11 +16,11 @@ import {
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import {
   runContextContract,
-  runsByIdContract,
   runsCancelContract,
   runsQueueContract,
 } from "@okouai/api-contracts/contracts/run-routes";
@@ -68,6 +68,7 @@ import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback
 import { customConnectorsRoutes } from "../custom-connectors";
 import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
 import { featureSwitchesRoutes } from "../feature-switches";
+import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runDetailRoutes } from "../run-detail";
 import { runnersRoutes } from "../runners";
@@ -179,10 +180,10 @@ const runnersHeartbeatApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersHeartbeatContract);
-const runsByIdApi = setupApp({
+const logsByIdApi = setupApp({
   context,
-  routes: runsRoutes,
-})(runsByIdContract);
+  routes: logsRoutes,
+})(logsByIdContract);
 const runsQueueApi = setupApp({
   context,
   routes: runsRoutes,
@@ -346,7 +347,7 @@ function createRunTracker() {
       const cleaned = await settleIncludingAbort(async () => {
         signIn(entry.actor);
         const current = await accept(
-          runsByIdApi.getById({
+          logsByIdApi.getById({
             headers: SESSION_HEADERS,
             params: { id: entry.runId },
           }),
@@ -767,7 +768,7 @@ async function setupNativeRunMember(
   async function readRun(runId: string, reader: ApiTestUser = actor) {
     signIn(reader);
     const response = await accept(
-      runsByIdApi.getById({
+      logsByIdApi.getById({
         headers: SESSION_HEADERS,
         params: { id: runId },
       }),
@@ -874,9 +875,9 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       );
 
       const continuedRun = await setup.readRun(sameModelContinuation.runId);
-      expect(continuedRun.source.model).toBe(CODEX_MODEL);
-      expect(continuedRun.source.providerType).toBe("codex-oauth-token");
-      expect(continuedRun.source.runtimeProviderType).toBe("codex-oauth-token");
+      expect(continuedRun.selectedModel).toBe(CODEX_MODEL);
+      expect(continuedRun.modelProvider).toBe("codex-oauth-token");
+      expect(continuedRun.modelRuntimeProvider).toBe("codex-oauth-token");
 
       await setup.cancelAndFinishRun(sameModelContinuation);
 
@@ -1456,7 +1457,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       first.trackedEntry.done = true;
 
       const completedFirst = await setup.readRun(first.runId);
-      expect(completedFirst.result?.frameworkSessionId).toBe(firstSessionId);
+      expect(completedFirst.sessionId).toBe(firstSessionId);
 
       const continuation = await setup.launchChatRun({
         prompt: "Continue thread and verify skill bundles and Memory version",
@@ -1686,7 +1687,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       const [activeQueue, runningDetail] = await Promise.all([
         accept(runsQueueApi.getQueue({ headers: SESSION_HEADERS }), [200]),
         accept(
-          runsByIdApi.getById({
+          logsByIdApi.getById({
             headers: SESSION_HEADERS,
             params: { id: launched.runId },
           }),
@@ -1763,7 +1764,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       const [completedDetail, drainedQueue, cancelAfterComplete] =
         await Promise.all([
           accept(
-            runsByIdApi.getById({
+            logsByIdApi.getById({
               headers: SESSION_HEADERS,
               params: { id: launched.runId },
             }),
@@ -1783,7 +1784,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(completedDetail.body.completedAt).toStrictEqual(
         expect.any(String),
       );
-      expect(completedDetail.body.result?.frameworkSessionId).toBe(sessionId);
+      expect(completedDetail.body.sessionId).toBe(sessionId);
       expect(drainedQueue.body.concurrency.active).toBe(0);
       expect(cancelAfterComplete.status).toBe(400);
     },
@@ -1860,8 +1861,8 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         setup.readRun(first.runId),
         setup.readRun(continued.runId),
       ]);
-      expect(firstAfter.result?.frameworkSessionId).toBe(cliSessionId);
-      expect(continuedAfter.result?.frameworkSessionId).toBe(cliSessionId);
+      expect(firstAfter.sessionId).toBe(cliSessionId);
+      expect(continuedAfter.sessionId).toBe(cliSessionId);
 
       signIn(colleague);
       const colleagueSend = await accept(

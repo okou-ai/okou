@@ -18,13 +18,10 @@ import {
   type ChatEvent,
   type UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runsByIdContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
@@ -49,7 +46,6 @@ import { chatThreadRoutes } from "../chat-threads";
 import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsMultipartRoutes } from "../uploads-multipart";
@@ -505,20 +501,15 @@ describe("private attachments through normal chat send", () => {
     routes: userModelPreferenceRoutes,
   })(userModelPreferenceContract);
 
-  const runsByIdClient = setupAppWithRoutes({
+  const logsByIdClient = setupAppWithRoutes({
     context,
-    routes: runsRoutes,
-  })(runsByIdContract);
+    routes: logsRoutes,
+  })(logsByIdContract);
 
   const runsCancelClient = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,
   })(runsCancelContract);
-
-  const logsListClient = setupAppWithRoutes({
-    context,
-    routes: logsRoutes,
-  })(logsListContract);
 
   const threadByIdClient = setupAppWithRoutes({
     context,
@@ -553,7 +544,7 @@ describe("private attachments through normal chat send", () => {
   ): void {
     onTestFinished(async () => {
       const current = await accept(
-        runsByIdClient.getById({
+        logsByIdClient.getById({
           headers: sessionHeaders(actor),
           params: { id: runId },
         }),
@@ -770,7 +761,7 @@ describe("private attachments through normal chat send", () => {
 
   async function readRun(actor: ApiTestUser, runId: string) {
     const response = await accept(
-      runsByIdClient.getById({
+      logsByIdClient.getById({
         headers: sessionHeaders(actor),
         params: { id: runId },
       }),
@@ -871,7 +862,7 @@ describe("private attachments through normal chat send", () => {
       body: { error: "Internal server error" },
     });
 
-    const [threadRead, logsRead, fileUrl] = await Promise.all([
+    const [threadRead, fileUrl] = await Promise.all([
       accept(
         threadByIdClient.get({
           headers: sessionHeaders(actor),
@@ -879,22 +870,10 @@ describe("private attachments through normal chat send", () => {
         }),
         [404],
       ),
-      accept(
-        logsListClient.list({
-          headers: sessionHeaders(actor),
-          query: { limit: 100 },
-        }),
-        [200],
-      ),
       resolveWebFileUrl(actor, completed.id),
     ]);
 
     expect(threadRead.status).toBe(404);
-    expect(
-      logsRead.body.data.some((entry) => {
-        return entry.prompt.includes(promptText);
-      }),
-    ).toBeFalsy();
     expect(resolvedObjectKeyFromSignedUrl(fileUrl.url)).toBe(
       `private-artifacts/${completed.id}/${completed.filename}`,
     );
@@ -957,7 +936,7 @@ describe("private attachments through normal chat send", () => {
       body: { error: "Internal server error" },
     });
 
-    const [threadRead, logsRead, fileUrl] = await Promise.all([
+    const [threadRead, fileUrl] = await Promise.all([
       accept(
         threadByIdClient.get({
           headers: sessionHeaders(actor),
@@ -965,22 +944,10 @@ describe("private attachments through normal chat send", () => {
         }),
         [404],
       ),
-      accept(
-        logsListClient.list({
-          headers: sessionHeaders(actor),
-          query: { limit: 100 },
-        }),
-        [200],
-      ),
       resolveWebFileUrl(actor, owned.id),
     ]);
 
     expect(threadRead.status).toBe(404);
-    expect(
-      logsRead.body.data.some((entry) => {
-        return entry.prompt.includes(promptText);
-      }),
-    ).toBeFalsy();
     expect(resolvedObjectKeyFromSignedUrl(fileUrl.url)).toBe(
       `private-artifacts/${owned.id}/${owned.filename}`,
     );

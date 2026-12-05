@@ -26,10 +26,10 @@ import type { UpsertModelProviderRequest } from "@okouai/api-contracts/contracts
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import {
   runContextContract,
   runRunnerContract,
-  runsByIdContract,
   runsCancelContract,
   runsQueueContract,
 } from "@okouai/api-contracts/contracts/run-routes";
@@ -59,6 +59,7 @@ import { billingUsagePackCreditsRoutes } from "../../billing-usage-pack-credits"
 import { cliAuthRoutes } from "../../cli-auth";
 import { cronProcessUsageEventsRoutes } from "../../cron-process-usage-events";
 import { cronTelegramCleanupRoutes } from "../../cron-telegram-cleanup";
+import { logsRoutes } from "../../logs";
 import { meModelProvidersUpsertRoutes } from "../../me-model-providers-upsert";
 import { runDetailRoutes } from "../../run-detail";
 import { runModelsRoutes } from "../../run-models";
@@ -120,6 +121,7 @@ const runRoutes = [
   ...webhooksStripeRoutes,
   ...billingStatusRoutes,
   ...billingUsagePackCreditsRoutes,
+  ...logsRoutes,
   ...runModelsRoutes,
   ...meModelProvidersUpsertRoutes,
   ...runDetailRoutes,
@@ -413,7 +415,7 @@ export function createRunsApi(context: TestContext) {
       throw new Error("Expected the Thread run send to launch a run");
     }
     const run = await accept(
-      runApp(context)(runsByIdContract).getById({
+      runApp(context)(logsByIdContract).getById({
         headers: authenticate(context, actor),
         params: { id: runId },
       }),
@@ -1119,7 +1121,7 @@ export function createRunsApi(context: TestContext) {
 
     async readRun(actor: ApiTestUser, runId: string) {
       const response = await accept(
-        runApp(context)(runsByIdContract).getById({
+        runApp(context)(logsByIdContract).getById({
           headers: authenticate(context, actor),
           params: { id: runId },
         }),
@@ -1131,10 +1133,10 @@ export function createRunsApi(context: TestContext) {
     async requestReadRun(
       actor: ApiTestUser | null,
       runId: string,
-      statuses: readonly (200 | 400 | 401 | 403 | 404)[],
+      statuses: readonly (200 | 401 | 403 | 404)[],
     ) {
       return await accept(
-        runApp(context)(runsByIdContract).getById({
+        runApp(context)(logsByIdContract).getById({
           headers: authenticate(context, actor),
           params: { id: runId },
         }),

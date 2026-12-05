@@ -8,9 +8,9 @@ import {
   runnerAppStateContract,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import {
   runContextContract,
-  runsByIdContract,
   runsCancelContract,
 } from "@okouai/api-contracts/contracts/run-routes";
 import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
@@ -40,12 +40,12 @@ import { chatEventsRoutes } from "../chat-events";
 import { chatRemoteAccessRoutes } from "../chat-remote-access";
 import { computerUseRoutes } from "../computer-use";
 import { featureSwitchesRoutes } from "../feature-switches";
+import { logsRoutes } from "../logs";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { runDetailRoutes } from "../run-detail";
 import { runnerAppStateRoutes } from "../runner-app-state";
 import { runnerSshRoutes } from "../runner-ssh";
 import { runnerVncRoutes } from "../runner-vnc";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { sshConnectionsRoutes } from "../ssh-connections";
 import { vncConnectionsRoutes } from "../vnc-connections";
@@ -199,10 +199,10 @@ describe("Runner runtime operations", () => {
     context,
     routes: runnerVncRoutes,
   })(runnerVncContract);
-  const runsByIdApi = setupAppWithRoutes({
+  const logsByIdApi = setupAppWithRoutes({
     context,
-    routes: runsRoutes,
-  })(runsByIdContract);
+    routes: logsRoutes,
+  })(logsByIdContract);
   const runsCancelApi = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,
@@ -835,21 +835,21 @@ describe("Runner runtime operations", () => {
 
         // All three Runs remain running when read by their authorized members.
         const ownerStatus = await accept(
-          runsByIdApi.getById({
+          logsByIdApi.getById({
             headers: sessionHeadersFor(ownerActor),
             params: { id: ownerRun.runId },
           }),
           [200],
         );
         const peerStatus = await accept(
-          runsByIdApi.getById({
+          logsByIdApi.getById({
             headers: sessionHeadersFor(peerActor),
             params: { id: peerRun.runId },
           }),
           [200],
         );
         const otherOrgStatus = await accept(
-          runsByIdApi.getById({
+          logsByIdApi.getById({
             headers: sessionHeadersFor(otherOrgActor),
             params: { id: otherOrgRun.runId },
           }),
@@ -1132,14 +1132,14 @@ describe("Runner runtime operations", () => {
 
         const [ownerStatus1, ownerStatus2] = await Promise.all([
           accept(
-            runsByIdApi.getById({
+            logsByIdApi.getById({
               headers: sessionHeadersFor(ownerActor),
               params: { id: ownerRun1.runId },
             }),
             [200],
           ),
           accept(
-            runsByIdApi.getById({
+            logsByIdApi.getById({
               headers: sessionHeadersFor(ownerActor),
               params: { id: ownerRun2.runId },
             }),
