@@ -475,6 +475,25 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
             expected_reason: Some(FailureReason::ProviderOverloaded),
             expected_message: "Antigravity's model provider is overloaded",
         },
+        PromptErrorCase {
+            chunks: &[
+                "Partial answer.\n⚠ agent executor error: generating and executing: A response attempt was discarded because its combined reasoning and output exceeded the output token limit (private-provider-detail)\n",
+                "Output retries ",
+                "exhausted after 4 attempts\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::OutputTokenLimit),
+            expected_message: "Antigravity exceeded the model output token limit",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "\n⚠ A pre-invocation hook stopped the run:\n",
+                "blocked by private-provider-detail\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
     ];
     let masker = crate::masker::SecretMasker::from_raw("");
     for case in &cases {
@@ -543,6 +562,8 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
             "For example:\n⚠ failed to construct executor: demo",
             "\nThis is only an example.\n",
         ],
+        &["For example:\n⚠ A pre-invocation hook stopped the run:   \n"],
+        &["For example:\n⚠ agent executor error:   \n"],
     ];
     let masker = crate::masker::SecretMasker::from_raw("");
     for chunks in cases {
@@ -582,6 +603,96 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
         .project_notification(&agent_text("x"))
         .expect_err("buffered pending notice bytes must enforce the guest message limit");
     assert!(overflow.to_string().contains("guest message limit"));
+}
+
+#[test]
+fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_errors() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+
+    // A duplicate tool_call must not strip buffered trailing prose (such as `\n`)
+    // from the active text block being flushed.
+    let mut prose_projector = EventProjector::new(MODEL, None, &masker);
+    prose_projector.begin_session(SESSION_ID.into());
+    let tool = session_update(json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "tc-dup",
+        "name": "run_command",
+        "rawInput": {"CommandLine": "true"},
+        "status": "in_progress",
+    }));
+    assert_eq!(
+        prose_projector.project_notification(&tool).unwrap().len(),
+        1
+    );
+    prose_projector
+        .project_notification(&agent_text("Line ending with newline\n"))
+        .unwrap();
+    let flushed = prose_projector.project_notification(&tool).unwrap();
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(
+        flushed[0]["message"]["content"][0]["text"],
+        "Line ending with newline\n"
+    );
+
+    // A duplicate tool_call must still keep a complete terminal error suppressed.
+    let mut err_projector = EventProjector::new(MODEL, None, &masker);
+    err_projector.begin_session(SESSION_ID.into());
+    assert_eq!(err_projector.project_notification(&tool).unwrap().len(), 1);
+    err_projector
+        .project_notification(&agent_text(
+            "\n⚠ failed to construct executor: private-provider-detail\n",
+        ))
+        .unwrap();
+    assert!(
+        err_projector
+            .project_notification(&tool)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        err_projector
+            .record_prompt_response(&json!({"stopReason": "end_turn"}))
+            .is_empty()
+    );
+    let (_events, diagnostic) = err_projector.finish_settled();
+    assert!(diagnostic.is_some());
+
+    // An RPC error after a buffered terminal notice must drop the raw notice,
+    // while preserving partial assistant prose ending in `\n`.
+    let mut rpc_err_projector = EventProjector::new(MODEL, None, &masker);
+    rpc_err_projector.begin_session(SESSION_ID.into());
+    rpc_err_projector
+        .project_notification(&agent_text(
+            "Partial answer.\n⚠ agent executor error: private-provider-detail\n",
+        ))
+        .unwrap();
+    let (events, _diag) = rpc_err_projector.finish_rpc_error(&JsonRpcError {
+        code: -32603,
+        message: "internal".into(),
+        data: None,
+    });
+    assert_eq!(events.len(), 2);
+    assert_eq!(
+        events[0]["message"]["content"][0]["text"],
+        "Partial answer."
+    );
+    assert!(!events[0].to_string().contains("private-provider-detail"));
+
+    let mut rpc_prose_projector = EventProjector::new(MODEL, None, &masker);
+    rpc_prose_projector.begin_session(SESSION_ID.into());
+    rpc_prose_projector
+        .project_notification(&agent_text("Partial line.\n"))
+        .unwrap();
+    let (events, _diag) = rpc_prose_projector.finish_rpc_error(&JsonRpcError {
+        code: -32603,
+        message: "internal".into(),
+        data: None,
+    });
+    assert_eq!(events.len(), 2);
+    assert_eq!(
+        events[0]["message"]["content"][0]["text"],
+        "Partial line.\n"
+    );
 }
 
 #[test]

@@ -246,7 +246,11 @@ impl<'a> EventProjector<'a> {
         &mut self,
         error: &JsonRpcError,
     ) -> (Vec<Value>, CliFailureDiagnostic) {
-        self.release_pending_notice();
+        if terminal_notice_detail(&self.pending_notice).is_some() {
+            self.pending_notice.clear();
+        } else {
+            self.release_pending_notice();
+        }
         let mut events = Vec::new();
         if let Some(text_event) = self.flush_active_text() {
             events.push(text_event);
@@ -316,11 +320,6 @@ impl<'a> EventProjector<'a> {
                 "Antigravity response exceeded the guest message limit".into(),
             ));
         }
-        if terminal_notice_detail(&self.pending_notice).is_some() {
-            // More assistant text arrived after a complete `"\n⚠ ...\n"` line,
-            // so the held notice was quoted/mid-turn prose rather than terminal.
-            self.release_pending_notice();
-        }
         if self.pending_notice.is_empty() && !delta.contains('\n') {
             self.append_text_delta(delta);
             return Ok(());
@@ -369,7 +368,7 @@ impl<'a> EventProjector<'a> {
         };
         let duplicate =
             self.completed_tools.contains(tool_call_id) || self.active_tools.contains(tool_call_id);
-        if !duplicate {
+        if !duplicate || terminal_notice_detail(&self.pending_notice).is_none() {
             self.release_pending_notice();
         }
         let mut events = Vec::new();
@@ -568,8 +567,8 @@ fn is_potential_terminal_notice(buf: &str) -> bool {
     if after_start.contains(TERMINAL_NOTICE_START) {
         return false;
     }
-    if buf.ends_with('\n') {
-        return terminal_notice_detail(buf).is_some();
+    if buf.ends_with('\n') && terminal_notice_detail(buf).is_some() {
+        return true;
     }
     is_recognized_prompt_error_prefix(after_start)
 }
@@ -583,7 +582,7 @@ fn is_recognized_prompt_error(detail: &str) -> bool {
     }
     if let Some(rest) = detail.strip_prefix(PRE_INVOCATION_HOOK_STOP_PREFIX) {
         let rest = rest.strip_prefix('\n').unwrap_or(rest);
-        return !rest.is_empty() && !rest.contains('\n');
+        return !rest.trim().is_empty() && !rest.contains('\n');
     }
     if PROMPT_ERROR_PREFIXES.iter().any(|prefix| {
         detail
@@ -596,15 +595,17 @@ fn is_recognized_prompt_error(detail: &str) -> bool {
 }
 
 fn is_valid_executor_error_body(body: &str) -> bool {
-    if body.is_empty() {
+    if body.trim().is_empty() {
         return false;
     }
     match body.split_once('\n') {
         None => true,
         Some((first, second)) => {
-            !first.is_empty()
+            !first.trim().is_empty()
                 && !second.contains('\n')
-                && second.starts_with(OUTPUT_RETRIES_EXHAUSTED_PREFIX)
+                && second
+                    .strip_prefix(OUTPUT_RETRIES_EXHAUSTED_PREFIX)
+                    .is_some_and(|rest| !rest.trim().is_empty())
         }
     }
 }
@@ -613,7 +614,7 @@ fn is_valid_executor_error_body_prefix(body: &str) -> bool {
     match body.split_once('\n') {
         None => true,
         Some((first, second)) => {
-            !first.is_empty()
+            !first.trim().is_empty()
                 && !second.contains('\n')
                 && (OUTPUT_RETRIES_EXHAUSTED_PREFIX.starts_with(second)
                     || second.starts_with(OUTPUT_RETRIES_EXHAUSTED_PREFIX))
