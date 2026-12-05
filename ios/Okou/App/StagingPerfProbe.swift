@@ -194,9 +194,11 @@ enum PerfTrace {
     /// Measurement-only: logs one detail line, timed from the last thread switch start.
     func note(_ message: String) {
       guard enabled else { return }
-      let sinceMs = openWindow.map { (CACurrentMediaTime() - $0.startTime) * 1000.0 } ?? -1
+      let now = CACurrentMediaTime()
+      let sinceMs = openWindow.map { (now - $0.startTime) * 1000.0 } ?? -1
+      let tMs = (now - startedAt) * 1000.0
       log.notice(
-        "event=perf.\(message, privacy: .public) idx=\(self.switchIndex, privacy: .public) since_switch_ms=\(Self.fmt(sinceMs), privacy: .public)"
+        "event=perf.\(message, privacy: .public) idx=\(self.switchIndex, privacy: .public) since_switch_ms=\(Self.fmt(sinceMs), privacy: .public) t_ms=\(Self.fmt(tMs), privacy: .public)"
       )
     }
 
@@ -362,8 +364,9 @@ enum PerfTrace {
         tbt16Ms += durationMs - 16.67
         if durationMs >= 50.0 { block50Ms += 1 }
         if durationMs >= 100.0 { block100Ms += 1 }
+        let tMs = (CACurrentMediaTime() - startedAt) * 1000.0
         log.notice(
-          "event=perf.main_block phase=\(self.activePhase, privacy: .public) duration_ms=\(Self.fmt(durationMs), privacy: .public)"
+          "event=perf.main_block phase=\(self.activePhase, privacy: .public) duration_ms=\(Self.fmt(durationMs), privacy: .public) t_ms=\(Self.fmt(tMs), privacy: .public)"
         )
       }
     }

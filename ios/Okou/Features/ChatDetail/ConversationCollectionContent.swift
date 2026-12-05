@@ -46,6 +46,14 @@ final class ConversationCollectionContent<Content: View> {
       guard let row = input.rows[id], let measurement = input.measurements[id] else {
         preconditionFailure("Every displayed conversation row must have a measurement")
       }
+      #if DEBUG || STAGING
+        if let frame = collection.layoutAttributesForItem(at: index)?.frame {
+          let bounds = collection.bounds
+          PerfTrace.note(
+            "cell_dequeue id=\(id.suffix(8)) y=\(Int(frame.minY - bounds.minY)) h=\(Int(frame.height)) viewport=\(Int(bounds.height)) offset=\(Int(bounds.minY))"
+          )
+        }
+      #endif
       configure(cell, row: row, measurement: measurement)
       return cell
     }
@@ -95,6 +103,16 @@ final class ConversationCollectionContent<Content: View> {
   ) {
     let cellToken = PerfTrace.begin("conversation.cell_configure")
     defer { PerfTrace.end(cellToken) }
+    #if DEBUG || STAGING
+      let probeStart = CACurrentMediaTime()
+      var probePath = "none"
+      defer {
+        let elapsed = (CACurrentMediaTime() - probeStart) * 1000.0
+        PerfTrace.note(
+          "cell \(Self.probeDescription(row)) path=\(probePath) cfg_ms=\(String(format: "%.2f", elapsed))"
+        )
+      }
+    #endif
     guard let input = input() else { return }
     let source = input.source
     cell.representedRowID = row.id
@@ -102,10 +120,16 @@ final class ConversationCollectionContent<Content: View> {
     cell.quote = source.quote
     cell.fork = source.fork
     cell.clipsToBounds = true
+    #if DEBUG || STAGING
+      let probePooled = prefetchedContent[row.id] != nil
+    #endif
     recycleInstalledContent(row.id, for: cell, in: input.collection)
     let prepared = prefetchedContent.removeValue(forKey: row.id)
     contentOrder.removeAll { $0 == row.id }
     if let prepared, matchesContent(prepared) {
+      #if DEBUG || STAGING
+        probePath = probePooled ? "retained" : "recycled"
+      #endif
       showContent(prepared, in: cell)
       if let height = prepared.observation.height {
         didObserveHeight(height, measurement)
@@ -116,6 +140,9 @@ final class ConversationCollectionContent<Content: View> {
       observation.cell = cell
       let configuration = messageConfiguration(row, measurement, observation, source: source)
       if canRetainContent(for: row) {
+        #if DEBUG || STAGING
+          probePath = prepared == nil ? "rebuilt_retainable" : "rebuilt_stale"
+        #endif
         // Preserve the rendered tree as well as its size when UIKit recycles the cell.
         showContent(
           PrefetchedContent(
@@ -123,6 +150,9 @@ final class ConversationCollectionContent<Content: View> {
             view: configuration.makeContentView(),
             observation: observation), in: cell)
       } else {
+        #if DEBUG || STAGING
+          probePath = "rebuilt_unretainable"
+        #endif
         cell.setMessageConfiguration(configuration)
       }
     }
@@ -309,19 +339,53 @@ final class ConversationCollectionContent<Content: View> {
         let source = input.source
         let displayedRows = input.rows
         let measurements = input.measurements
+        #if DEBUG || STAGING
+          if prefetchedContent[id] == nil, hasRenderedContent(id), let row = displayedRows[id] {
+            PerfTrace.note("cell_prefetch_skip \(Self.probeDescription(row)) reason=installed")
+          }
+        #endif
         guard !hasRenderedContent(id), let row = displayedRows[id],
           let measurement = measurements[id]
         else { continue }
         let observation = CellHeightObservation()
+        #if DEBUG || STAGING
+          let probeStart = CACurrentMediaTime()
+        #endif
         let content = messageConfiguration(row, measurement, observation, source: source)
           .makeContentView()
         retainContent(
           .init(
             measurement: measurement, context: row.message.map(source.renderContext),
             view: content, observation: observation))
+        #if DEBUG || STAGING
+          let elapsed = (CACurrentMediaTime() - probeStart) * 1000.0
+          PerfTrace.note(
+            "cell_prefetch \(Self.probeDescription(row)) make_ms=\(String(format: "%.2f", elapsed))"
+          )
+        #endif
       }
     }
   }
+
+  #if DEBUG || STAGING
+    /// Measurement-only: a content-free description of a row for the scroll probe.
+    private static func probeDescription(_ row: ConversationCollectionRow) -> String {
+      let id = String(row.id.suffix(8))
+      switch row.content {
+      case .message(let message, _, _, _, _, let isWorkHistory, let showsActions, let sources):
+        return
+          "kind=\(message.role.rawValue) id=\(id) bytes=\(message.text.utf8.count) sources=\(sources.count) history=\(isWorkHistory) actions=\(showsActions)"
+      case .work(_, let expanded, _, _): return "kind=work id=\(id) expanded=\(expanded)"
+      case .usage(_, let answer): return "kind=usage id=\(id) actions=\(answer != nil)"
+      case .footer: return "kind=footer id=\(id)"
+      case .finished: return "kind=finished id=\(id)"
+      case .failure: return "kind=failure id=\(id)"
+      case .share: return "kind=share id=\(id)"
+      case .dateDivider: return "kind=date id=\(id)"
+      case .earlier: return "kind=earlier id=\(id)"
+      }
+    }
+  #endif
 
   private func contentPrefetchHost(in collection: UICollectionView) -> UIView {
     if let contentPrefetchContainer { return contentPrefetchContainer }
