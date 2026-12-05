@@ -45,7 +45,11 @@ def expect_resume(session_id, append):
     assert req["method"] == "session/resume"
     assert req["params"]["sessionId"] == session_id
     if append:
-        assert req["params"]["_meta"]["antigravity"]["systemPrompt"]["append"] == append
+        actual = req["params"]["_meta"]["antigravity"]["systemPrompt"]["append"]
+        if mode in ("memory", "resume-memory"):
+            (directory / "startup-append").write_text(actual)
+        else:
+            assert actual == append
     else:
         assert "_meta" not in req["params"]
     return req["id"]
@@ -138,9 +142,10 @@ send_result(
 
 # 2. Resume retained history, or create a session before applying Run rules.
 rule = "Use the run-specific system rule."
+retained_session = mode in ("resume", "resume-memory", "resume-mismatch")
 if mode.startswith("resume"):
     req_id = expect_resume(session, "")
-    if mode in ("resume", "resume-mismatch"):
+    if retained_session:
         send_result(req_id, {"sessionId": session})
         close_id = expect_close(session)
         send_update(
@@ -167,14 +172,15 @@ if mode.startswith("resume"):
             assert read_msg() is None
             sys.exit(0)
 
-if mode != "resume":
+if not retained_session:
     req = read_msg()
     assert req["method"] == "session/new"
     assert "_meta" not in req["params"]
     if mode == "auth":
         send_error(req["id"], -32000, "Authentication required")
         sys.exit(0)
-    session = "22222222-2222-4222-8222-222222222222"
+    if mode != "memory":
+        session = "22222222-2222-4222-8222-222222222222"
     send_result(req["id"], {"sessionId": session})
     if mode in ("recovery", "resume-missing"):
         rule += "\n\nPrevious chat messages go here."
