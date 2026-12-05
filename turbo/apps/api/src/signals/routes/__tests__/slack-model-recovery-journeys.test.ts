@@ -700,7 +700,8 @@ test(
     expect(saved).toMatchObject({
       status: "failed",
       failureReason: "usage_limit",
-      source: { providerType: "codex-oauth-token", model: "gpt-6-astra" },
+      modelProvider: "codex-oauth-token",
+      selectedModel: "gpt-6-astra",
     });
     const replies = context.mocks.slack.chat.postMessage.mock.calls
       .slice(previouslySent)

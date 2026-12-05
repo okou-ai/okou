@@ -961,7 +961,7 @@ test(
 
     expect(threadIdOf(second)).toBe(threadIdOf(first));
     expect(metadata).toMatchObject({ selectedModel: "claude-fable-5-1" });
-    expect(run).toMatchObject({ source: { model: "claude-fable-5-1" } });
+    expect(run).toMatchObject({ selectedModel: "claude-fable-5-1" });
     expect(second.prompt).toContain("Add the migration steps");
   },
 );
@@ -1002,7 +1002,7 @@ test(
 
     expect(threadIdOf(second)).toBe(threadIdOf(first));
     expect(metadata).toMatchObject({ selectedModel: "claude-opus-5-5" });
-    expect(run).toMatchObject({ source: { model: "claude-opus-5-5" } });
+    expect(run).toMatchObject({ selectedModel: "claude-opus-5-5" });
     expect(second.prompt).toContain("Summarize the next steps");
     expect(
       `${second.prompt}\n${second.appendSystemPrompt ?? ""}`,
@@ -1122,7 +1122,7 @@ test(
       OKOU_CODEX_SERVICE_TIER: "fast",
     });
     expect(next.cliAgentType).toBe("codex");
-    expect(launched).toMatchObject({ source: { model: "gpt-6-astra" } });
+    expect(launched).toMatchObject({ selectedModel: "gpt-6-astra" });
   },
 );
 
@@ -1210,7 +1210,7 @@ test(
     expect(executionEnvironment(next)).toMatchObject({
       OKOU_CODEX_SERVICE_TIER: "fast",
     });
-    expect(run).toMatchObject({ source: { model: "gpt-6-astra" } });
+    expect(run).toMatchObject({ selectedModel: "gpt-6-astra" });
     expect(metadata).toMatchObject({
       selectedModel: "gpt-6-astra",
       serviceTier: "priority",

@@ -260,10 +260,8 @@ function failedRun(failureReason: KnownRunFailureReason) {
   return {
     status: "failed",
     failureReason,
-    source: {
-      providerType: "claude-code-oauth-token",
-      model: "claude-fable-5-1",
-    },
+    modelProvider: "claude-code-oauth-token",
+    selectedModel: "claude-fable-5-1",
   };
 }
 
@@ -354,7 +352,7 @@ test(
       message: "Run cancelled successfully",
     });
     await expect(runs.readRun(actor, run.runId)).resolves.toMatchObject({
-      runId: run.runId,
+      id: run.runId,
       status: "cancelled",
     });
     const duplicate = await runs.requestCancelRun(
@@ -384,7 +382,7 @@ test(
     );
     expect(denied.body).toMatchObject({ error: { code: "NOT_FOUND" } });
     await expect(runs.readRun(owner.actor, run.runId)).resolves.toMatchObject({
-      runId: run.runId,
+      id: run.runId,
       status: "completed",
     });
   },

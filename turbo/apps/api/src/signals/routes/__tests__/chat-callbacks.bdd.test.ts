@@ -254,7 +254,7 @@ describe("CHAT-02: failed chat callbacks", () => {
       expect(reads.detail).toMatchObject({
         status: "failed",
         failureReason: "invalid_credentials",
-        source: { providerType: "claude-code-oauth-token" },
+        modelProvider: "claude-code-oauth-token",
       });
     },
   );
@@ -279,7 +279,7 @@ describe("CHAT-02: failed chat callbacks", () => {
       expect(reads.detail).toMatchObject({
         status: "failed",
         failureReason: "reconnect_required",
-        source: { providerType: "claude-code-oauth-token" },
+        modelProvider: "claude-code-oauth-token",
       });
       const { owner } = reads;
       createRouteMocks(context).clerk.session(
@@ -367,7 +367,8 @@ describe("CHAT-02: failed chat callbacks", () => {
       expect(reads.detail).toMatchObject({
         status: "failed",
         failureReason: "usage_limit",
-        source: { providerType: "codex-oauth-token", model: "gpt-6-astra" },
+        modelProvider: "codex-oauth-token",
+        selectedModel: "gpt-6-astra",
       });
     },
   );
