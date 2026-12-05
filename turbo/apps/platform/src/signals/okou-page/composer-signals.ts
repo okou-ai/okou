@@ -25,9 +25,10 @@ import {
   templatePaidTool,
   type AvailablePaidToolId,
 } from "./paid-tools.ts";
+import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
 import {
   createComposerImageModelPicker,
-  pendingComposerImageModelSave$,
+  composerImageModelForRun$,
 } from "./composer-image-model.ts";
 import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
@@ -1023,32 +1024,6 @@ interface SubmitCurrentInputOptions {
   readonly taskChips: ComposerTaskChipsSignals;
 }
 
-function createSubmitComposerMessage(
-  submitMessage$: CreateComposerSignalsOptions["submitMessage$"],
-) {
-  return command(
-    async (
-      { get, set },
-      action: ComposerSubmissionAction,
-      submission: ComposerSubmission,
-      imageModelSaveOnInvocation: Promise<void> | undefined,
-      signal: AbortSignal,
-    ): Promise<boolean> => {
-      const imageModelSave =
-        imageModelSaveOnInvocation ??
-        get(pendingComposerImageModelSave$)?.promise;
-      if (imageModelSave) {
-        const [result] = await Promise.allSettled([imageModelSave]);
-        signal.throwIfAborted();
-        if (result.status === "rejected") {
-          return false;
-        }
-      }
-      return await set(submitMessage$, action, submission, signal);
-    },
-  );
-}
-
 function createSubmitCurrentInput({
   options,
   workflowComposer,
@@ -1057,7 +1032,6 @@ function createSubmitCurrentInput({
   taskChips,
 }: SubmitCurrentInputOptions) {
   const draft = options.draft.signals;
-  const submitMessage$ = createSubmitComposerMessage(options.submitMessage$);
   return command(
     async (
       { get, set },
@@ -1069,9 +1043,6 @@ function createSubmitCurrentInput({
       if (action !== "send" && action !== "queue") {
         return false;
       }
-      const pendingImageModelSave = get(
-        pendingComposerImageModelSave$,
-      )?.promise;
       const menuRevision = get(taskChips.home.menuRevision$);
       if (!(await get(draft.attachmentUploadsReady$))) {
         return false;
@@ -1111,6 +1082,9 @@ function createSubmitCurrentInput({
       signal.throwIfAborted();
       const mode = get(create.mode$);
       const selection = get(taskChips.selection$);
+      const imageModel =
+        mode === "image" ? await get(composerImageModelForRun$) : undefined;
+      signal.throwIfAborted();
       const visualization =
         selection.task === "visualization"
           ? get(taskChips.visualization.preferences$)
@@ -1136,6 +1110,7 @@ function createSubmitCurrentInput({
               additionalInfo,
               voiceClipIds,
               selection.format,
+              imageModel ? imageModelContextPart(imageModel) : undefined,
             )
           : submission.editorDocument;
       const nextSubmission: ComposerSubmission = {
@@ -1155,10 +1130,9 @@ function createSubmitCurrentInput({
       );
       const recencySignal = get(rootSignal$);
       const submitted = await set(
-        submitMessage$,
+        options.submitMessage$,
         action,
         nextSubmission,
-        pendingImageModelSave,
         signal,
       );
       if (submitted && workflowUse) {

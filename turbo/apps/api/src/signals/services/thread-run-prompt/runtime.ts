@@ -1,15 +1,19 @@
+import { readImageModelContext } from "@okouai/api-contracts/contracts/image-model-context";
 import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
 import { computed, type Computed } from "ccstate";
+import type { AgentRunContextSignals } from "../agent-run-context.signals";
 import type { ExecutionMemberMetadata } from "../execution-member-metadata.service";
-import type { ExecutionOrgPlan } from "../execution-org-context.service";
 import type { LaunchFramework } from "../launch-framework";
 import type { RunPrompt } from "../run-prompt-and-skills";
+import type { PickedThreadInputEvent } from "./types";
 
 const ANTIGRAVITY_RUNTIME_OVERRIDES_PROMPT = [
   "# Antigravity Runtime Overrides",
@@ -39,41 +43,61 @@ function builtInImageModelPrompt(model: ImageModel): string {
   return [
     "# Built-in image model",
     "",
-    `Built-in image generation uses \`${alias}\`, from the user's image model setting in Settings › Built-in tools.`,
-    "- The model cannot be changed per request. Do not pass `--model` to image generation commands.",
-    "- If the user asks for a different built-in image model, tell them to change it in Settings › Built-in tools.",
+    `Built-in image generation uses \`${alias}\` for this run.`,
+    "- This model is fixed for the run. Do not pass `--model` to image generation commands.",
+    "- The user can change their default image model in Settings › Built-in tools.",
     "- Image generation through a connected third-party service chooses its model separately; this setting does not apply to that path.",
   ].join("\n");
 }
 
 export function createRuntimePrompt(
   memberMetadata$: Computed<Promise<ExecutionMemberMetadata>>,
-  disabledPaidTools$: Computed<Promise<readonly string[]>>,
-  plan$: Computed<Promise<ExecutionOrgPlan | null>>,
-  framework$: Computed<Promise<LaunchFramework>>,
+  resources: {
+    readonly disabledPaidTools$: Computed<Promise<readonly string[]>>;
+    readonly framework$: Computed<Promise<LaunchFramework>>;
+  },
+  workspace: Pick<AgentRunContextSignals, "plan$" | "featureSwitches$">,
+  pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
 ): Computed<
   Promise<{
     readonly prompt: RunPrompt;
     readonly selectedImageModel: ImageModel | null;
   }>
 > {
+  const requestedImageModel$ = computed(async (get) => {
+    const event = await get(pickedEvent$);
+    if (
+      event?.contextType !== "web" ||
+      event.eventType !== "input.prompt" ||
+      !event.userMessage
+    ) {
+      return undefined;
+    }
+    const model = readImageModelContext(event.userMessage);
+    return model &&
+      isFeatureEnabled(
+        FeatureSwitchKey.ComposerImageModelPicker,
+        await get(workspace.featureSwitches$),
+      )
+      ? model
+      : undefined;
+  });
   return computed(async (get) => {
     const [disabledPaidTools, framework] = await Promise.all([
-      get(disabledPaidTools$),
-      get(framework$),
+      get(resources.disabledPaidTools$),
+      get(resources.framework$),
     ]);
     let selectedImageModel: ImageModel | null = null;
     if (!disabledPaidTools.includes("image-generation")) {
-      const stored = (await get(memberMetadata$)).preferences
-        ?.selectedImageModel;
-      selectedImageModel = isImageModelId(stored)
-        ? stored
-        : DEFAULT_IMAGE_MODEL;
+      const model =
+        (await get(requestedImageModel$)) ??
+        (await get(memberMetadata$)).preferences?.selectedImageModel;
+      selectedImageModel = isImageModelId(model) ? model : DEFAULT_IMAGE_MODEL;
       if (
         isImageModelRestrictedForPlan(selectedImageModel, null) &&
         isImageModelRestrictedForPlan(
           selectedImageModel,
-          (await get(plan$))?.planKey ?? null,
+          (await get(workspace.plan$))?.planKey ?? null,
         )
       ) {
         selectedImageModel = DEFAULT_IMAGE_MODEL;

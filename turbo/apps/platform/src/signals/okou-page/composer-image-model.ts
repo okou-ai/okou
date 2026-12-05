@@ -1,11 +1,8 @@
 import { userModelPreferenceContract } from "@okouai/api-contracts/client/user-model-preference";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
-import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
-import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
-import { isNetworkRequestError } from "../../lib/network-error.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
   authenticatedSessionGuard$,
@@ -43,27 +40,47 @@ export function createComposerImageModelPicker(
   };
 }
 
-const imageModelSave$ = state<{
+const imageModelChoice$ = state<{
   readonly sessionKey: string;
   readonly model: ImageModel;
-  readonly promise: Promise<void>;
+  readonly save: Promise<void> | null;
+  readonly saved: boolean;
 } | null>(null);
 
-export const pendingComposerImageModelSave$ = computed((get) => {
-  const pending = get(imageModelSave$);
-  return pending?.sessionKey === get(authenticatedSessionKey$) ? pending : null;
+const currentImageModelChoice$ = computed((get) => {
+  const choice = get(imageModelChoice$);
+  return choice?.sessionKey === get(authenticatedSessionKey$) ? choice : null;
 });
 
 export const composerImageModelSelection$ = computed((get) => {
-  return (
-    get(pendingComposerImageModelSave$)?.model ?? get(effectiveImageModel$)
-  );
+  const choice = get(currentImageModelChoice$);
+  return choice && !choice.saved ? choice.model : get(effectiveImageModel$);
+});
+
+export const composerImageModelForRun$ = computed(async (get) => {
+  if (
+    !get(currentImageModelChoice$) ||
+    !(await get(composerImageModelPickerAvailable$))
+  ) {
+    return undefined;
+  }
+  return await get(composerImageModelSelection$);
 });
 
 const saveImageModel$ = command(
-  async ({ get, set }, model: ImageModel, signal: AbortSignal) => {
+  async (
+    { get, set },
+    model: ImageModel,
+    previous: Promise<void> | null,
+    signal: AbortSignal,
+  ) => {
     const assertCurrent = await get(authenticatedSessionGuard$);
     signal.throwIfAborted();
+    // Serialize the writes so a slower request cannot overwrite a later selection.
+    if (previous) {
+      await Promise.allSettled([previous]);
+      signal.throwIfAborted();
+    }
     assertCurrent();
     const client = get(apiClient$)(userModelPreferenceContract, {
       apiBase: "api",
@@ -79,6 +96,7 @@ const saveImageModel$ = command(
       }),
       [200],
       signal,
+      { showErrorToast: false },
     );
     signal.throwIfAborted();
     assertCurrent();
@@ -92,35 +110,22 @@ export const selectComposerImageModel$ = command(
   async ({ get, set }, model: ImageModel, signal: AbortSignal) => {
     signal.throwIfAborted();
     const sessionKey = get(authenticatedSessionKey$);
-    if (!sessionKey || get(pendingComposerImageModelSave$)) {
+    if (!sessionKey) {
       return;
     }
-    const promise = set(saveImageModel$, model, signal);
-    const pending = { sessionKey, model, promise };
-    set(imageModelSave$, pending);
-    using _clearPending = {
-      [Symbol.dispose]() {
-        if (get(imageModelSave$) === pending) {
-          set(imageModelSave$, null);
-        }
-      },
-    };
-    const [result] = await Promise.allSettled([promise]);
+    const previous = get(currentImageModelChoice$)?.save ?? null;
+    const save = set(saveImageModel$, model, previous, signal);
+    const pending = { sessionKey, model, save, saved: false };
+    set(imageModelChoice$, pending);
+    const [result] = await Promise.allSettled([save]);
     signal.throwIfAborted();
-    if (result.status === "rejected") {
-      // The shared API boundary handles HTTP errors. Network failures need
-      // local feedback because the composer restores its previous selection.
-      if (
-        get(authenticatedSessionKey$) === sessionKey &&
-        isNetworkRequestError(result.reason)
-      ) {
-        toast.error(
-          i18n.t(($) => {
-            return $.settings.paidTools.imageModel.saveError;
-          }),
-        );
-      }
-      throw result.reason;
+    if (get(imageModelChoice$) === pending) {
+      set(imageModelChoice$, {
+        sessionKey,
+        model,
+        save: null,
+        saved: result.status === "fulfilled",
+      });
     }
   },
 );

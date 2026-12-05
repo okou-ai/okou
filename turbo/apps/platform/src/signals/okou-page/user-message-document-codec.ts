@@ -645,6 +645,7 @@ export function createEditorDocumentSnapshot(
   additionalInfo?: string,
   defaultVoiceClipIds?: readonly string[],
   presentationFormat?: PresentationOutputFormat | null,
+  promptContext?: Extract<UserMessagePart, { type: "additional_info" }>,
 ): EditorDocumentSnapshot {
   const toDraft = (
     context: EditorDocumentContext = {},
@@ -654,14 +655,17 @@ export function createEditorDocumentSnapshot(
       ...context,
       ...(voiceClipIds ? { voiceClipIds } : {}),
     });
-    if (!draft || !additionalInfo) {
+    if (!draft || (!additionalInfo && !promptContext)) {
       return draft;
     }
     return {
       userMessage: withoutPresentationPreferenceContext({
         ...draft.userMessage,
         parts: [
-          { type: "additional_info" as const, text: additionalInfo },
+          ...(promptContext ? [promptContext] : []),
+          ...(additionalInfo
+            ? [{ type: "additional_info" as const, text: additionalInfo }]
+            : []),
           ...(presentationFormat
             ? withPresentationFormat(
                 draft.userMessage.parts,

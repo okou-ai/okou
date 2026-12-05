@@ -313,9 +313,9 @@ export function createPromptAndPackageSignals(
   const rotatedPrompt$ = createRotatedPrompt(threadContext.incompleteContext$);
   const runtimePrompt$ = createRuntimePrompt(
     memberMetadata$,
-    disabledPaidTools$,
-    plan$,
-    framework$,
+    shared,
+    bootstrap,
+    pickedEvent$,
   );
   const prompt$ = computed(async (get): Promise<PreparedRunPrompt> => {
     const contextType = await get(contextType$);

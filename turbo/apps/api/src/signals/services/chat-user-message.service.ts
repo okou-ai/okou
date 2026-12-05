@@ -3,6 +3,7 @@ import {
   type ChatRunReference,
 } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
+import { isImageModelContext } from "@okouai/api-contracts/contracts/image-model-context";
 import {
   isPresentationPreferenceContext,
   readPresentationPreferenceContext,
@@ -719,6 +720,7 @@ export function projectUserMessage(
     if (part.type === "additional_info") {
       if (
         !isPresentationPreferenceContext(part) &&
+        !isImageModelContext(part) &&
         !readSuggestionContext(part)
       ) {
         additionalInfo.push(part.text);
