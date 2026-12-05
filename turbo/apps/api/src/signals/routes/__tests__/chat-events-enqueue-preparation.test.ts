@@ -280,4 +280,79 @@ describe("chat enqueue preparation receipts", () => {
 
     await cancelChatRun(actor, queuedRunId, queuedExecution.sandboxHeaders);
   });
+
+  it("records publication pool and query timing dimensions in the enqueue telemetry batch without changing pre-publication rejection precedence", async () => {
+    const { actor } = await entitledNativeChatActor();
+    const thread = await chat.createThread(actor, {
+      model: "claude-fable-5-1",
+    });
+
+    const recordedEvents: Record<string, unknown>[] = [];
+    context.mocks.axiom.ingest.mockImplementation(
+      (dataset: unknown, events: unknown) => {
+        if (
+          typeof dataset === "string" &&
+          dataset.includes("vm0-sandbox-op-log") &&
+          Array.isArray(events)
+        ) {
+          for (const event of events) {
+            if (typeof event === "object" && event !== null) {
+              recordedEvents.push(event as Record<string, unknown>);
+            }
+          }
+        }
+        return true;
+      },
+    );
+
+    const sent = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      prompt: "measure enqueue publication checkout and sql timing",
+    });
+    await flushWaitUntilForTest();
+    const execution = await runExecution(sent.runId);
+
+    const publicationEvent = recordedEvents.find((event) => {
+      return event.op_type === "chat_enqueue_publication";
+    });
+    expect(publicationEvent).toBeDefined();
+    expect(publicationEvent).toMatchObject({
+      op_type: "chat_enqueue_publication",
+      enqueue_kind: "normal",
+      enqueue_outcome: "accepted",
+      enqueue_thread_kind: "existing",
+      publication_pool_acquire_count: 1,
+      publication_client_call_count: 1,
+      publication_query_ms: expect.any(Number),
+      publication_pool_acquire_ms: expect.any(Number),
+      publication_client_call_ms: expect.any(Number),
+      publication_query_remainder_ms: expect.any(Number),
+    });
+    expect(["idle", "new", "queued"]).toContain(
+      publicationEvent?.publication_pool_acquire_path,
+    );
+    expect(["spare_idle", "on_acquire"]).toContain(
+      publicationEvent?.publication_admit_prefetch_start,
+    );
+
+    recordedEvents.length = 0;
+    await chat.requestSendEvent(
+      actor,
+      {
+        threadId: "00000000-0000-4000-8000-000000000000",
+        model: "unknown-model-after-missing-thread",
+        prompt: "missing thread should reject before publication",
+      },
+      [404],
+    );
+    await flushWaitUntilForTest();
+    expect(
+      recordedEvents.some((event) => {
+        return event.op_type === "chat_enqueue_publication";
+      }),
+    ).toBeFalsy();
+
+    await cancelChatRun(actor, sent.runId, execution.sandboxHeaders);
+  });
 });

@@ -33,6 +33,8 @@ type ContextDependency =
   | "model_catalog"
   | "model_inputs"
   | "source_run";
+type PublicationAdmitPrefetchStart =
+  "spare_idle" | "on_acquire" | "post_publication";
 
 /** One HTTP request owns these observations, including sends that create no Run. */
 export class ChatEnqueueTimingCollector {
@@ -47,6 +49,7 @@ export class ChatEnqueueTimingCollector {
   private outcome: "accepted" | "replayed" = "accepted";
   private attachmentDetails: Record<string, unknown> = {};
   private readonly contextTiming: Record<string, string | number> = {};
+  private readonly publicationTiming: Record<string, string | number> = {};
   private readonly dependencyReadyAt: Partial<
     Record<ContextDependency, number>
   > = {};
@@ -123,6 +126,56 @@ export class ChatEnqueueTimingCollector {
 
   recordVoiceValidationStarted(): void {
     this.contextTiming.context_voice_validation_entered = 1;
+  }
+
+  setPublicationAdmitPrefetchStart(mode: PublicationAdmitPrefetchStart): void {
+    this.publicationTiming.publication_admit_prefetch_start = mode;
+  }
+
+  async observePublicationQuery<T>(
+    execute: () => PromiseLike<T>,
+    options?: { readonly onAcquire?: () => void },
+  ): Promise<T> {
+    const pool: PgPoolAcquisitionCapture = {
+      acquisitions: [],
+      ...(options?.onAcquire ? { onAcquire: options.onAcquire } : {}),
+    };
+    const client: PgQueryExecutionCapture = { executions: [] };
+    const startedAt = monotonicNow();
+    return await withPgPoolAcquisitionCapture(pool, () => {
+      return withPgQueryExecutionCapture(client, async () => {
+        return await execute();
+      });
+    }).finally(() => {
+      safeSync(() => {
+        const durationMs = monotonicNow() - startedAt;
+        const checkout =
+          pool.acquisitions.length === 1 ? pool.acquisitions[0] : undefined;
+        const query =
+          client.executions.length === 1 ? client.executions[0] : undefined;
+        Object.assign(this.publicationTiming, {
+          publication_query_ms: durationMs,
+          publication_pool_acquire_count: pool.acquisitions.length,
+          publication_client_call_count: client.executions.length,
+          ...(checkout
+            ? {
+                publication_pool_acquire_ms: checkout.durationMs,
+                publication_pool_acquire_path: checkout.path,
+              }
+            : {}),
+          ...(query ? { publication_client_call_ms: query.durationMs } : {}),
+          ...(checkout && query
+            ? {
+                // Client wall time includes network and driver parsing.
+                publication_query_remainder_ms: Math.max(
+                  0,
+                  durationMs - checkout.durationMs - query.durationMs,
+                ),
+              }
+            : {}),
+        });
+      });
+    });
   }
 
   private contextReadyDimensions(
@@ -222,7 +275,9 @@ export class ChatEnqueueTimingCollector {
         success,
         stage === "context_ready"
           ? { dimensions: this.contextReadyDimensions(startedAt) }
-          : undefined,
+          : stage === "publication"
+            ? { dimensions: { ...this.publicationTiming } }
+            : undefined,
       );
     });
   }
