@@ -89,7 +89,9 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
             row.performClick()
 
             compose.waitUntilExactlyOneExists(hasText("Native history", substring = true), 5_000)
-            compose.waitUntil(5_000) { compose.runOnIdle { fixture.readRequests.get() == 1 } }
+            compose.waitUntil(5_000) {
+                compose.runOnIdle { syncRequested.count == 0L && fixture.readRequests.get() == 1 }
+            }
             assertNull(chatsModel().history.uiState.value.confirmation)
 
             compose.onNodeWithContentDescription("Back").performClick()
@@ -116,6 +118,7 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
         val app = compose.activity.application as ChatListApplication
         val fixture = app.fixture
         val syncGate = CountDownLatch(1)
+        val receiptRequested = CountDownLatch(1)
         val receiptGate = CountDownLatch(1)
         val unread = AtomicBoolean(true)
         fixture.indicators = {
@@ -127,6 +130,7 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
         }
         val markReadResponse = fixture.historyMarkRead
         fixture.historyMarkRead = {
+            receiptRequested.countDown()
             receiptGate.await()
             unread.set(false)
             markReadResponse()
@@ -160,7 +164,10 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
 
             compose.waitUntilExactlyOneExists(hasText("Native history", substring = true), 5_000)
             compose.waitUntil(5_000) {
-                compose.runOnIdle { !chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT) }
+                compose.runOnIdle {
+                    receiptRequested.count == 0L &&
+                        !chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT)
+                }
             }
             assertNull(chatsModel().history.uiState.value.confirmation)
             projectChat.assertIsDisplayed().assert(!unreadRow)
@@ -354,6 +361,11 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
         }
         val rowsResponse = fixture.historyRows
         val snapshotResponse = fixture.historySnapshot
+        val markReadResponse = fixture.historyMarkRead
+        fixture.historyMarkRead = {
+            unread.set(false)
+            markReadResponse()
+        }
         val syncGate = CountDownLatch(1)
         app.responseGate.countDown()
         awaitListAndNames()
@@ -415,6 +427,7 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
             syncGate.countDown()
             fixture.historyRows = rowsResponse
             fixture.historySnapshot = snapshotResponse
+            fixture.historyMarkRead = markReadResponse
         }
     }
 }
