@@ -15,20 +15,28 @@ final class MessageArtifactResourceTests: XCTestCase {
     let fixture = try await ArtifactReadFixture.make(owner: self)
     let first = fixture.artifact()
     let second = fixture.artifact("image00002.png")
-    let cover = try await fixture.viewer.card(second, thumbnail: true)
-    let thumbnail = try XCTUnwrap(cover.thumbnail)
     fixture.viewer.open(first, images: [first, second])
     let original = try XCTUnwrap(fixture.viewer.preview)
     let firstContent = try await original.store.get(original.value).value
+    let firstFile = try XCTUnwrap(firstContent.file)
+    fixture.state.value.withLock { $0.name = "Second.png" }
+    let cover = try await fixture.viewer.card(second, thumbnail: true)
+    let thumbnail = try XCTUnwrap(cover.thumbnail)
 
     fixture.viewer.navigateImage(
       1, content: firstContent, previewID: original.id, thumbnail: thumbnail)
     let selected = try XCTUnwrap(fixture.viewer.preview)
-    XCTAssertEqual(selected.galleryID, original.galleryID)
+    XCTAssertEqual(selected.thumbnail, thumbnail)
     let secondContent = try await selected.store.get(selected.value).value
     XCTAssertEqual(secondContent.artifact.id, second.id)
-    XCTAssertNotNil(secondContent.file)
-    XCTAssertEqual(selected.thumbnail, thumbnail)
+    let secondFile = try XCTUnwrap(secondContent.file)
+    fixture.viewer.share(firstFile, previewID: original.id)
+    XCTAssertNil(fixture.viewer.sharing)
+    fixture.viewer.share(secondFile, previewID: selected.id)
+    let shared = try XCTUnwrap(fixture.viewer.sharing?.file)
+    XCTAssertEqual(shared.url.lastPathComponent, "Second.png")
+    XCTAssertEqual(try Data(contentsOf: shared.url), try Data(contentsOf: secondFile.url))
+    fixture.viewer.dismissSharing()
 
     fixture.viewer.navigateImage(-1, content: secondContent, previewID: original.id)
     XCTAssertEqual(fixture.viewer.preview?.artifact.id, second.id)
@@ -38,7 +46,7 @@ final class MessageArtifactResourceTests: XCTestCase {
     fixture.viewer.navigateImage(-1, content: secondContent, previewID: selected.id)
     let returned = try await artifactPreviewTask(fixture.viewer).value
     XCTAssertEqual(returned.artifact.id, first.id)
-    XCTAssertNotNil(returned.file)
+    XCTAssertEqual(returned.file?.url, firstFile.url)
   }
 
   func testOrdinaryMixedResultsWaitForImageResolution() async throws {
