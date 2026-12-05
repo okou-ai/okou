@@ -162,6 +162,25 @@ class TestGoogleGenerateContentJsonUsage:
         assert result.usage is None
         assert result.usage_error == JSON_INTEGER_VALUE_LIMIT_EXCEEDED
 
+    def test_envelope_selection_keeps_wrapped_and_unwrapped_fields_separate(self):
+        non_object_wrapper = _inspect_json(
+            {
+                "response": None,
+                "usageMetadata": {"promptTokenCount": 14, "candidatesTokenCount": 6},
+            }
+        )
+        assert non_object_wrapper.usage_error is None
+        assert non_object_wrapper.usage == {"tokens.input": 14, "tokens.output": 6}
+
+        wrapped_without_usage = _inspect_json(
+            {
+                "response": {},
+                "usageMetadata": {"promptTokenCount": 14, "candidatesTokenCount": 6},
+            }
+        )
+        assert wrapped_without_usage.usage is None
+        assert wrapped_without_usage.usage_error is None
+
     def test_bytewise_feed_steps_match_whole_document(self):
         inspector = usage.create_model_json_response_inspector("google_generate_content")
         body = json.dumps(
@@ -319,16 +338,25 @@ class TestGoogleGenerateContentSseUsage:
         assert "message_id" not in acc_late
         assert acc_late["tokens.output"] == 3
 
-        # Case 3: conflicting responseId surfaces to on_usage without mutating accumulator.
+        # Case 3: conflicting responseId surfaces to on_usage without mutating accumulator
+        # or letting the foreign response satisfy terminal completion.
         conflict_obs: list[tuple[dict, bool]] = []
+        conflict_done = 0
+
+        def on_conflict_done() -> None:
+            nonlocal conflict_done
+            conflict_done += 1
+
         scanner_conflict, acc_conflict = usage.create_google_generate_content_sse_usage_extractor(
             on_usage=lambda snapshot, terminal: conflict_obs.append((dict(snapshot), terminal)),
+            on_done=on_conflict_done,
         )
         scanner_conflict.feed(
             b'data: {"responseId":"resp-a","usageMetadata":'
             b'{"promptTokenCount":10,"candidatesTokenCount":2}}\n\n'
-            b'data: {"responseId":"resp-b","usageMetadata":'
-            b'{"promptTokenCount":99,"candidatesTokenCount":99}}\n\n'
+            b'data: {"responseId":"resp-b","candidates":[{"finishReason":"STOP"}],'
+            b'"usageMetadata":{"promptTokenCount":99,"candidatesTokenCount":99}}\n\n'
+            b'data: {"responseId":"resp-c","candidates":[{"finishReason":"STOP"}]}\n\n'
         )
         scanner_conflict.finish()
         assert acc_conflict == {
@@ -336,7 +364,11 @@ class TestGoogleGenerateContentSseUsage:
             "tokens.output": 2,
             "message_id": "resp-a",
         }
-        assert conflict_obs[1][0]["message_id"] == "resp-b"
+        assert conflict_obs[1] == (
+            {"tokens.input": 99, "tokens.output": 99, "message_id": "resp-b"},
+            False,
+        )
+        assert conflict_done == 0
 
     def test_malformed_or_overflow_frame_preserves_prior_accepted_usage(self):
         errors: list[tuple[str, str]] = []

@@ -28,34 +28,41 @@ class _ModelJsonUsageRegistration(NamedTuple):
     scalar_fields: Callable[[], Mapping[JsonPath, ScalarField]]
     object_presence_paths: Callable[[], set[JsonPath]]
     value_presence_paths: Callable[[], set[JsonPath]]
-    usage_from_result: Callable[[JsonExtractionResult], dict | None]
-    inspect_result: Callable[[JsonExtractionResult], tuple[dict | None, str | None]] | None = None
+    inspect_result: Callable[[JsonExtractionResult], tuple[dict | None, str | None]]
+
+
+def _usage_only(
+    usage_from_result: Callable[[JsonExtractionResult], dict | None],
+) -> Callable[[JsonExtractionResult], tuple[dict | None, str | None]]:
+    def inspect_result(result: JsonExtractionResult) -> tuple[dict | None, str | None]:
+        return usage_from_result(result), None
+
+    return inspect_result
 
 
 _ANTHROPIC_MESSAGES_REGISTRATION = _ModelJsonUsageRegistration(
     scalar_fields=anthropic_messages.model_json_scalar_fields,
     object_presence_paths=set,
     value_presence_paths=set,
-    usage_from_result=anthropic_messages.model_json_usage_from_result,
+    inspect_result=_usage_only(anthropic_messages.model_json_usage_from_result),
 )
 _GOOGLE_GENERATE_CONTENT_REGISTRATION = _ModelJsonUsageRegistration(
     scalar_fields=google_generate_content.model_json_scalar_fields,
     object_presence_paths=google_generate_content.model_json_object_presence_paths,
     value_presence_paths=set,
-    usage_from_result=lambda result: google_generate_content.model_json_inspect_result(result)[0],
     inspect_result=google_generate_content.model_json_inspect_result,
 )
 _OPENAI_CHAT_COMPLETIONS_REGISTRATION = _ModelJsonUsageRegistration(
     scalar_fields=openai_chat_completions.model_json_scalar_fields,
     object_presence_paths=openai_chat_completions.model_json_object_presence_paths,
     value_presence_paths=openai_chat_completions.model_json_value_presence_paths,
-    usage_from_result=openai_chat_completions.model_json_usage_from_result,
+    inspect_result=_usage_only(openai_chat_completions.model_json_usage_from_result),
 )
 _OPENAI_RESPONSES_REGISTRATION = _ModelJsonUsageRegistration(
     scalar_fields=openai_responses.model_json_scalar_fields,
     object_presence_paths=set,
     value_presence_paths=set,
-    usage_from_result=openai_responses.model_json_usage_from_result,
+    inspect_result=_usage_only(openai_responses.model_json_usage_from_result),
 )
 
 
@@ -133,10 +140,8 @@ class ModelJsonResponseInspector:
         result = self._extractor.finish()
         if not result.complete:
             return ModelJsonResponseInspection(None, result.error)
-        if self._registration.inspect_result is not None:
-            usage, usage_error = self._registration.inspect_result(result)
-            return ModelJsonResponseInspection(usage, usage_error)
-        return ModelJsonResponseInspection(self._registration.usage_from_result(result), None)
+        usage, usage_error = self._registration.inspect_result(result)
+        return ModelJsonResponseInspection(usage, usage_error)
 
 
 def create_model_json_response_inspector(

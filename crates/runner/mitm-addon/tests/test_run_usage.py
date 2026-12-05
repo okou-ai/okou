@@ -1245,8 +1245,11 @@ async def test_antigravity_overlap_overflow_and_conflicting_response_id_mark_par
     final = read_usage(control)
     assert final["observedResponses"] == 2
     assert final["totals"]["total"] == 75
-    assert {"ambiguous_response", "missing_categories", "missing_usage", "parse_error"} <= set(
-        final["reasons"]
-    )
+    assert {
+        "ambiguous_response",
+        "interrupted",
+        "missing_categories",
+        "missing_usage",
+        "parse_error",
+    } <= set(final["reasons"])
     assert "unsupported_protocol" not in final["reasons"]
-    assert "interrupted" not in final["reasons"]

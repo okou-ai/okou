@@ -214,16 +214,21 @@ class _GoogleGenerateContentSseUsageHandler:
         ):
             self._seen_response_id = chunk_response_id
 
+        conflicting_response_id = (
+            self._observed_message_id is not None
+            and chunk_response_id is not None
+            and chunk_response_id != self._observed_message_id
+        )
         terminal = _is_terminal_event(result)
         snapshot, error = _extract_usage_snapshot(result)
         if error is not None:
             if self._on_parse_error is not None:
                 self._on_parse_error(event_name or "eventless", error)
-            if terminal and self._on_done is not None:
+            if terminal and not conflicting_response_id and self._on_done is not None:
                 self._on_done()
             return
         if snapshot is None:
-            if terminal and self._on_done is not None:
+            if terminal and not conflicting_response_id and self._on_done is not None:
                 self._on_done()
             return
 
@@ -236,12 +241,11 @@ class _GoogleGenerateContentSseUsageHandler:
         elif self._observed_message_id is None:
             # Keep flow-scoped identity once usage was observed without a responseId.
             snapshot.pop("message_id", None)
-        elif chunk_response_id is not None and chunk_response_id != self._observed_message_id:
-            # Surface conflicting responseId values without corrupting prior state.
+        elif conflicting_response_id:
+            # Surface conflicting responseId values without corrupting prior state
+            # or letting a foreign response satisfy terminal completion.
             if self._on_usage is not None:
-                self._on_usage(snapshot, terminal)
-            elif terminal and self._on_done is not None:
-                self._on_done()
+                self._on_usage(snapshot, False)
             return
 
         target_has_positive = has_positive_model_provider_usage(self._usage)

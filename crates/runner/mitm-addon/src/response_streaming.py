@@ -154,7 +154,7 @@ def model_usage_protocol(flow: http.HTTPFlow) -> usage.ModelUsageProtocol | None
             flow, namespace=firewall_name, target=target
         ):
             return None
-        return model_usage_request.google_generate_content_protocol(target)
+        return model_usage_request.explicit_protocol(target)
     protocol = model_usage_request.explicit_protocol(target)
     if protocol is not None:
         return protocol
