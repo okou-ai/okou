@@ -406,7 +406,7 @@ internal fun ChatConnectorOptionsButton(
     val actionFeedback = conversationSnackbar.takeIf { feedbackInOptions }
     SettingsSheet(
         title = title,
-        onDismiss = ::close,
+        onDismiss = { close() },
         modifier = Modifier.testTag(if (showingModel) "model-picker" else "connector-sheet"),
         actions = footer,
         pinActions = true,
@@ -419,7 +419,7 @@ internal fun ChatConnectorOptionsButton(
                 (coldFailure == ConnectorReadFailure.Network ||
                     coldFailure == ConnectorReadFailure.Sustained),
         fullScreenInShortWindow = true,
-        onBack = if (showingSubpage) ::back else null,
+        onBack = if (showingSubpage) ({ back() }) else null,
         backFocus = modelBackFocus.takeIf { showingModel },
         snackbar = actionFeedback ?: readSnackbar,
         popupSnackbarInBody = hasReadContent && actionFeedback == null,
