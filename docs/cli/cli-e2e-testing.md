@@ -145,8 +145,8 @@ The Auto smoke, steering, billing and continuation cases exercise the fixed
 OpenRouter preset; personal native-harness cases keep their subscription choices.
 The shared mock-runner identity starts with `UTC` as its timezone.
 Runner BATS must not write conflicting shared account-level preferences from
-parallel shards. Explicit chat model selection also persists the member default;
-the ordinary real cases all select or inherit Auto. Coverage that requires a
+parallel shards. Chat sends never change the member default; the ordinary real
+cases all select or inherit Auto. Coverage that requires a
 different default or other conflicting account-level state needs a dedicated
 identity or a serialized lane. Historical Runner role markers remain recognized
 by cleanup so retained attempts can still be removed.

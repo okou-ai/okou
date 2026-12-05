@@ -9,8 +9,6 @@ extension ConversationStore {
     let createdAt: Date
     let attachments: [ChatAttachment]
     var document: ChatDraftDocument?
-    var modelSelection: ChatModelSelection?
-    var reasoningEffort: String?
     var computerAccess: ChatComputerAccess?
     var needsRetry = false
 

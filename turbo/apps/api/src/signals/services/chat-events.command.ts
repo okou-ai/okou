@@ -74,7 +74,6 @@ import {
 } from "@okouai/db/schema/chat-event";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { chatNetworkBodyCaptures } from "@okouai/db/schema/chat-network-body-capture";
-import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { command, computed } from "ccstate";
 import {
@@ -1424,55 +1423,6 @@ function existingSendThreadUpdatePlan(
     events: [...modelEvents, ...accessEvents],
   };
 }
-/** Ordinary sends can set the member default. A destination's model belongs to the new chat. */
-function userModelPreferencePlan(
-  args: NormalSendArgs,
-  runSettings: ThreadRunSettings,
-) {
-  if (
-    args.body.model === undefined ||
-    args.firstInputDestination !== undefined
-  ) {
-    return null;
-  }
-  // The captured selection: a replaced model is stored as its successor.
-  const selectedModel = runSettings.selectedModel;
-  // Ultrafast is scoped to this conversation.
-  const serviceTier: "priority" | null =
-    runSettings.codexServiceTier === "fast" ? "priority" : null;
-  const patch = runSettings.modelSettingsPatch;
-  const nowValue = nowDate();
-  return {
-    values: {
-      orgId: args.orgId,
-      userId: args.userId,
-      selectedModel,
-      serviceTier,
-      ...(patch === undefined
-        ? {}
-        : { modelSettings: { [patch.model]: { effort: patch.effort } } }),
-      createdAt: nowValue,
-      updatedAt: nowValue,
-    },
-    conflict: {
-      target: [orgMembersMetadata.orgId, orgMembersMetadata.userId],
-      set: {
-        selectedModel,
-        serviceTier,
-        ...(patch === undefined
-          ? {}
-          : {
-              modelSettings: sql`${orgMembersMetadata.modelSettings} || jsonb_build_object(
-                cast(${patch.model} as text),
-                COALESCE(${orgMembersMetadata.modelSettings} -> cast(${patch.model} as text), '{}'::jsonb)
-                  || jsonb_build_object('effort', cast(${patch.effort} as text))
-              )`,
-            }),
-        updatedAt: nowValue,
-      },
-    },
-  };
-}
 /** Reject a server-owned Official Workflow claim that cannot be authoritative. */
 function assertOfficialSourceClaim(
   args: Pick<NormalSendArgs, "auth" | "requiredOfficialWorkflowIds">,
@@ -1706,7 +1656,6 @@ function normalSendInputPlan(args: NormalSendArgs, input: NormalSendInput) {
         ),
       },
     },
-    preferencePlan: userModelPreferencePlan(args, thread.runSettings),
     attachments: input.attachFileMetadata,
   };
 }
@@ -1979,12 +1928,12 @@ function normalSendBasePublication(
     after,
   };
 }
-function normalSendSelectionWrites(
+function normalSendCaptureWrites(
   args: NormalSendArgs,
   input: NormalInputPlan,
   previous?: string,
 ) {
-  const { thread, event, preferencePlan } = input;
+  const { thread, event } = input;
   const writes: NormalChatInputWrite[] = [];
   let after = previous;
   if (args.body.captureNetworkBodies) {
@@ -1998,22 +1947,6 @@ function normalSendSelectionWrites(
       ),
     });
     after = "normal_send_capture";
-  }
-  if (preferencePlan) {
-    writes.push({
-      name: "normal_send_preference",
-      statement: normalChatInputInsertSql(
-        orgMembersMetadata,
-        preferencePlan.values,
-        normalChatInputWriteGate(after),
-        normalChatInputConflictSql(
-          orgMembersMetadata,
-          preferencePlan.conflict.target,
-          preferencePlan.conflict.set,
-        ),
-      ),
-    });
-    after = "normal_send_preference";
   }
   return { writes, after };
 }
@@ -2133,8 +2066,8 @@ function normalSendPreparedPublication(
 ) {
   const thread = input.thread;
   const base = normalSendBasePublication(args, input, target);
-  const selection = normalSendSelectionWrites(args, input, base.after);
-  const assets = normalSendAssetWrites(args, input, selection.after);
+  const capture = normalSendCaptureWrites(args, input, base.after);
+  const assets = normalSendAssetWrites(args, input, capture.after);
   const source = input.relationSource;
   const relation =
     source && source.threadId !== thread.threadId
@@ -2175,7 +2108,7 @@ function normalSendPreparedPublication(
       threadWrite: base.threadPublication?.write,
       listEvents: base.listEvents,
       writes: [
-        ...selection.writes,
+        ...capture.writes,
         ...assets.writes,
         ...normalSendFinalWrites(args, input, claimId, assets.after),
       ],

@@ -509,7 +509,6 @@ final class WorkspaceStore {
     sourceComposer.requestSync()
     await conversation.send(
       initialMessage: submission.message,
-      initialSelection: ChatModelSelection(thread: created),
       initialComputerAccess: options.computerAccess,
       willSend: { [weak self] id in
         guard let submission = self?.newChatSubmission, submission.message.id == id else { return }

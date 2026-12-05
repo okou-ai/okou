@@ -1032,10 +1032,29 @@ test(
       }
       await auth.requestCodexComplete(actor, started.body.sessionToken, [200]);
     }
+    const preference = setupApp({ context, routes: userModelPreferenceRoutes })(
+      userModelPreferenceContract,
+    );
+    async function readDefault() {
+      createRouteMocks(context).clerk.session(
+        inbox.linked.userId,
+        inbox.linked.orgId,
+        "org:admin",
+      );
+      return (
+        await accept(
+          preference.get({
+            headers: { authorization: "Bearer clerk-session" },
+          }),
+          [200],
+        )
+      ).body;
+    }
     await authorizeCodex();
     expect((await inbox.receive(direct)).body.outcome).toBe("accepted");
     const busy = await inbox.nextExecution();
     const threadId = threadIdOf(busy);
+    const prior = await readDefault();
 
     const chat = createChatFilesBddApi(context);
     const sent = await chat.requestSendEvent(
@@ -1051,25 +1070,10 @@ test(
     if (sent.status !== 201) {
       throw new Error("Expected the Web send to be accepted");
     }
-    const preference = setupApp({ context, routes: userModelPreferenceRoutes })(
-      userModelPreferenceContract,
-    );
-    const [waiting, metadata, global] = await Promise.all([
+    const [waiting, metadata, defaults] = await Promise.all([
       chat.listThreadEvents(actor, threadId),
       chat.readThreadMetadata(actor, threadId),
-      (() => {
-        createRouteMocks(context).clerk.session(
-          inbox.linked.userId,
-          inbox.linked.orgId,
-          "org:admin",
-        );
-        return accept(
-          preference.get({
-            headers: { authorization: "Bearer clerk-session" },
-          }),
-          [200],
-        );
-      })(),
+      readDefault(),
     ]);
     await completeDiscordRun(busy);
     const next = await inbox.nextExecution();
@@ -1106,10 +1110,12 @@ test(
       selectedModel: "gpt-6-astra",
       serviceTier: "priority",
     });
-    expect(global.body).toMatchObject({
-      selectedModel: "gpt-6-astra",
-      serviceTier: "priority",
+    // The Web send changes this chat only; the member default stays as it was.
+    expect(defaults).toMatchObject({
+      selectedModel: prior.selectedModel,
+      serviceTier: prior.serviceTier,
     });
+    expect(prior).toMatchObject({ selectedModel: "claude-fable-5-1" });
     expect(threadIdOf(next)).toBe(threadId);
     expect(next.prompt).toBe("Check the rollback steps too");
     expect(executionEnvironment(next)).toMatchObject({
