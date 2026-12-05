@@ -271,6 +271,12 @@ class ScreenshotScenario {
 
             runThemePass(UserPreferencesTheme.DARK) {
                 text(artifacts.sourceTitle).click()
+                val jumpLatest = By.pkg(app.packageName).desc(app.getString(R.string.conversation_jump_latest))
+                await("Dark conversation opens") {
+                    device.hasObject(jumpLatest) ||
+                        device.hasObject(By.pkg(app.packageName).desc("Portrait clip"))
+                }
+                device.findObject(jumpLatest)?.click()
                 await("Dark inline video tiles are ready") {
                     landscapeGrants.get() >= 1 &&
                         portraitGrants.get() >= 1 &&
