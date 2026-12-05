@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
@@ -203,7 +202,6 @@ internal fun ChatDraftAttachmentsSheet(dismiss: () -> Unit, content: @Composable
             }
         },
         pinActions = true,
-        scroll = SettingsSheetScroll.Panel,
         animateSize = true,
         fullScreenInShortWindow = true,
         onBack = dismiss,
@@ -534,7 +532,6 @@ private fun DraftAttachmentPreview(
         onDismiss = close,
         titleMaxLines = 1,
         pinActions = true,
-        scroll = SettingsSheetScroll.Panel,
         fullScreenInShortWindow = true,
         outsideSnackbar = snackbar,
         popupSnackbarInBody = true,

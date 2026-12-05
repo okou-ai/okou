@@ -221,7 +221,6 @@ internal fun ModelPickerSheet(
         title = title,
         onDismiss = dismiss,
         modifier = Modifier.testTag("model-picker"),
-        pinActions = true,
         animateSize = true,
         fullScreenInShortWindow = true,
         showBack = true,

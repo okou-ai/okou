@@ -688,7 +688,8 @@ internal fun SettingsSheet(
     val fullScreen = compactHeight && fullScreenInShortWindow
     val hasHeaderBack = showBack || onBack != null
     val headerBackAction = onBack ?: onDismiss
-    val scrollWholePanel = scroll == SettingsSheetScroll.Panel && !fullScreen
+    val useFeedbackBody = pinActions || (actions == null && scroll == SettingsSheetScroll.Body)
+    val scrollWholePanel = scroll == SettingsSheetScroll.Panel && !fullScreen && !useFeedbackBody
     val scrollModifier =
         if (scroll == SettingsSheetScroll.None) Modifier
         else Modifier.verticalScroll(retainedScroll ?: key(title) { rememberScrollState() })
@@ -724,7 +725,7 @@ internal fun SettingsSheet(
                 val backFocusModifier =
                     if (backFocus != null) Modifier.focusRequester(backFocus) else Modifier
                 if (fullScreen) {
-                    Box(Modifier.padding(bottom = if (pinActions) 8.dp else 0.dp)) {
+                    Box(Modifier.padding(bottom = if (useFeedbackBody) 8.dp else 0.dp)) {
                         CompactPanelTopAppBar(
                             title,
                             back = headerBackAction,
@@ -736,8 +737,8 @@ internal fun SettingsSheet(
                 } else if (hasHeaderBack) {
                     Row(
                         Modifier.fillMaxWidth()
-                            .padding(bottom = if (pinActions) 8.dp else 0.dp)
-                            .heightIn(min = if (pinActions) 48.dp else 64.dp),
+                            .padding(bottom = if (useFeedbackBody) 8.dp else 0.dp)
+                            .heightIn(min = if (useFeedbackBody) 48.dp else 64.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(
@@ -783,7 +784,7 @@ internal fun SettingsSheet(
                 )
             } else Modifier
         val frame = if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
-        if (pinActions) {
+        if (useFeedbackBody) {
             BoxWithConstraints(
                 modifier
                     .then(frame)
@@ -926,7 +927,12 @@ internal fun SettingsSheet(
                     ) {
                         Column(bodyModifier) {
                             Column(
-                                Modifier.fillMaxWidth(),
+                                if (snackbarBodyBottom != null)
+                                    Modifier.fillMaxWidth().onGloballyPositioned {
+                                        snackbarBodyBottom.value =
+                                            it.boundsInWindow().bottom.toInt()
+                                    }
+                                else Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 content = content,
                             )
@@ -1044,12 +1050,14 @@ private fun SettingsSheetFeedbackBody(
             )
         }
     }
-    Box(Modifier.fillMaxWidth().then(viewport), propagateMinConstraints = true) {
+    Box(Modifier.fillMaxWidth().then(viewport)) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides feedbackBringIntoViewSpec) {
             Column(
-                Modifier.padding(bottom = appliedClearance).then(modifier).onPlaced {
-                    settledClearancePx[0] = currentAppliedClearancePx.value
-                },
+                (if (fullScreen && !scrollTogether) Modifier.fillMaxSize()
+                    else Modifier.fillMaxWidth())
+                    .padding(bottom = appliedClearance)
+                    .then(modifier)
+                    .onPlaced { settledClearancePx[0] = currentAppliedClearancePx.value },
             ) {
                 CompositionLocalProvider(
                     LocalBringIntoViewSpec provides defaultBringIntoViewSpec,
@@ -1074,16 +1082,12 @@ private fun SettingsSheetFeedbackBody(
         }
         if (snackbar != null) {
             if (popupSnackbar) {
-                Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
-                    // Anchor the popup at the bottom of the body.
-                    Box(Modifier.fillMaxWidth()) {
-                        SettingsModalSnackbar(snackbar, availableWidth, above = true)
-                    }
+                // Anchor the popup at the bottom of the body.
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    SettingsModalSnackbar(snackbar, availableWidth, above = true)
                 }
             } else if (!scrollNotice) {
-                Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
-                    notice(snackbar)
-                }
+                Box(Modifier.align(Alignment.BottomCenter)) { notice(snackbar) }
             }
         }
     }

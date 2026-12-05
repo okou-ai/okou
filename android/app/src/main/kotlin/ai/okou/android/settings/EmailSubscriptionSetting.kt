@@ -103,7 +103,6 @@ private fun EmailSubscriptionSheet(
     SettingsSheet(
         title = title,
         onDismiss = ::close,
-        pinActions = true,
         animateSize = true,
         titleInset = 8.dp,
         snackbar = snackbar,

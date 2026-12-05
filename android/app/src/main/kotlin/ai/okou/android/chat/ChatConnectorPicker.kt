@@ -5,7 +5,6 @@ import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
@@ -479,7 +478,6 @@ internal fun ChatConnectorOptionsButton(
             modifier = Modifier.testTag("connector-sheet"),
             actions = footer,
             pinActions = true,
-            scroll = SettingsSheetScroll.Panel,
             retainedScroll = overviewScroll.takeIf { showingOverview },
             animateSize = true,
             centerCompactContent =

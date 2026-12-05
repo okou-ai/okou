@@ -8,7 +8,6 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ContentReadFeedback
 import ai.okou.android.isShortWindowHeight
@@ -585,7 +584,6 @@ internal fun ConnectorSheet(
         modifier = Modifier.testTag("connector-sheet"),
         actions = actions,
         pinActions = true,
-        scroll = SettingsSheetScroll.Panel,
         animateSize = true,
         dismissible = dismissible,
         fullScreenInShortWindow = true,

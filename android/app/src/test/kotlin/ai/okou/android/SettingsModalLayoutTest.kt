@@ -38,6 +38,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w1180dp-h820dp")
@@ -195,6 +196,43 @@ class SettingsModalLayoutTest {
         assertTrue(
             "Progress $progressBounds overlaps title $titleBounds or body $firstRowBounds",
             progressBounds.top >= titleBounds.bottom && progressBounds.bottom <= firstRowBounds.top,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun emptySheetBodyStillDisplaysInlineFeedbackBelowHeader() {
+        val snackbar = SnackbarHostState()
+        lateinit var triggerNotice: () -> Unit
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                triggerNotice = {
+                    scope.launch { snackbar.showFeedbackFailure("Could not load options.") }
+                }
+            }
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = "Model",
+                    onDismiss = {},
+                    showBack = true,
+                    snackbar = snackbar,
+                ) {}
+            }
+        }
+
+        val title = compose.onNodeWithText("Model").assertIsDisplayed()
+        compose.runOnIdle { triggerNotice() }
+        val noticeBounds =
+            compose
+                .onNodeWithText("Could not load options.")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val titleBounds = title.assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(
+            "Feedback $noticeBounds overlaps header $titleBounds or has zero height",
+            noticeBounds.top >= titleBounds.bottom && noticeBounds.bottom > noticeBounds.top,
         )
     }
 }
