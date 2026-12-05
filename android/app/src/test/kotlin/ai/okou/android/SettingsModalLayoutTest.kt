@@ -164,12 +164,15 @@ class SettingsModalLayoutTest {
 
     @Test
     fun pinnedSheetHeaderKeepsProgressBetweenTitleAndBody() {
+        val snackbar = SnackbarHostState()
+        var bodyCompositions = 0
         compose.setContent {
             OkouTheme(false) {
                 SettingsSheet(
                     title = "Why isn’t this helpful?",
                     onDismiss = {},
                     pinActions = true,
+                    snackbar = snackbar,
                     progress = {
                         ContentReadProgress(
                             R.string.settings_email_refreshing,
@@ -179,6 +182,7 @@ class SettingsModalLayoutTest {
                     },
                     actions = { TextButton(onClick = {}) { Text("Cancel") } },
                 ) {
+                    SideEffect { bodyCompositions++ }
                     Text("Reason 1", Modifier.height(48.dp))
                 }
             }
@@ -193,6 +197,7 @@ class SettingsModalLayoutTest {
             compose.onNodeWithTag("sheet-progress").assertIsDisplayed().getUnclippedBoundsInRoot()
         val firstRowBounds =
             compose.onNodeWithText("Reason 1").assertIsDisplayed().getUnclippedBoundsInRoot()
+        compose.runOnIdle { assertEquals(1, bodyCompositions) }
         assertTrue(
             "Progress $progressBounds overlaps title $titleBounds or body $firstRowBounds",
             progressBounds.top >= titleBounds.bottom && progressBounds.bottom <= firstRowBounds.top,
