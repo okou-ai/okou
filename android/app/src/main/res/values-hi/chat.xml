@@ -87,8 +87,6 @@
     <string name="chat_project_delete">प्रोजेक्ट हटाएँ</string>
     <string name="chat_project_delete_title">प्रोजेक्ट हटाएँ?</string>
     <string name="chat_project_delete_description">“%1$s” की चैट प्रोजेक्ट से बाहर चली जाएँगी। चल रहे काम जारी रहेंगे।</string>
-    <string name="chat_project_delete_pending">प्रोजेक्ट हटाया जा रहा है…</string>
-    <string name="chat_delete_pending">हटाया जा रहा है…</string>
     <string name="chat_project_delete_rejected">प्रोजेक्ट हटाया नहीं जा सका।</string>
     <string name="chat_row_action_rejected_named">“%1$s” पूरा नहीं किया जा सका।</string>
     <string name="chat_row_action_offline_named">“%1$s” पूरा नहीं किया जा सका। कनेक्शन जाँचें और फिर कोशिश करें।</string>

@@ -1,11 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.ReorderProjectRequestSide
 import ai.okou.android.nextPaneFeedbackOrder
-import androidx.annotation.StringRes
 import java.util.UUID
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
@@ -39,14 +38,8 @@ internal data class ProjectCreation(val id: String, val name: String, val phase:
 
 data class ProjectRenameRejection internal constructor(val projectId: String, val eventId: String)
 
-enum class ProjectDeleteStatus(@StringRes internal val label: Int) {
-    Rejected(R.string.chat_project_delete_rejected),
-    ConnectionFailed(R.string.chat_action_connection_failed),
-}
-
 @ConsistentCopyVisibility
-data class ProjectDeleteFeedback
-internal constructor(val projectId: String, val eventId: String, val status: ProjectDeleteStatus) {
+data class ProjectDeleteFeedback internal constructor(val projectId: String, val eventId: String) {
     internal val feedbackOrder = nextPaneFeedbackOrder()
 }
 
@@ -77,7 +70,15 @@ internal constructor(
     internal val canOrganize: Boolean
         get() = canRename && hasArchiveMetadata
 
-    // Acknowledged deletes can still be visible until the metadata feed catches up.
+    internal val deletingProjectIds: Set<String>
+        get() =
+            when {
+                deletingId == null -> confirmedDeleteIds
+                confirmedDeleteIds.isEmpty() -> setOf(deletingId)
+                else -> confirmedDeleteIds + deletingId
+            }
+
+    // Pending and acknowledged deletes stay hidden until both Project and chat feeds catch up.
     internal fun isDeleting(id: String): Boolean = deletingId == id || id in confirmedDeleteIds
 }
 
@@ -110,6 +111,7 @@ internal class ProjectListOwner(
     private val dispatcher: CoroutineDispatcher,
     private val wallMillis: () -> Long,
     private val syncChatsAfterDelete: suspend () -> Unit,
+    private val hasConfirmedProjectChildren: (String) -> Boolean,
     private val isListPaneOpen: () -> Boolean,
     private val visibleListFeedbackScope: () -> Any?,
     private val readState: () -> ProjectListUiState,
@@ -499,6 +501,10 @@ internal class ProjectListOwner(
         }
     }
 
+    private fun isDeletionConfirmedByFeed(id: String, eventId: String): Boolean =
+        hasProjectReceipt(eventId) ||
+            (state.source == ChatListSource.Network && confirmedRows().none { it.id == id })
+
     fun deleteProject(id: String) {
         val snapshot = state
         if (
@@ -509,53 +515,111 @@ internal class ProjectListOwner(
         )
             return
         val eventId = newProjectOperationId(wallMillis())
-        state =
+        publishProjects(
             snapshot.copy(
                 deletingId = id,
                 deleteFeedback = snapshot.deleteFeedback.filterNot { it.projectId == id },
-            )
+            ),
+        )
         scope.launch {
             try {
-                val failure =
+                var retries = 0
+                var failure: Exception? = null
+                while (true) {
+                    requireCurrent()
+                    if (isDeletionConfirmedByFeed(id, eventId)) {
+                        failure = null
+                        break
+                    }
+                    if (retries > 0 && !isFreshProjectOperationId(eventId, wallMillis())) break
                     try {
                         service.deleteProject(id, eventId)
-                        null
+                        failure = null
+                        break
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
                         requireCurrent()
-                        if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
-                        error
+                        if (isDeletionConfirmedByFeed(id, eventId)) {
+                            failure = null
+                            break
+                        }
+                        val now = wallMillis()
+                        val wait =
+                            if (isFreshProjectOperationId(eventId, now))
+                                error.boundedApiRetryDelayMillis(retries)
+                            else null
+                        if (
+                            wait != null &&
+                                wait <= Long.MAX_VALUE - now &&
+                                isFreshProjectOperationId(eventId, now + wait)
+                        ) {
+                            failure = error
+                            retries++
+                            delay(wait)
+                            continue
+                        }
+                        failure = error
+                        break
                     }
+                }
                 requireCurrent()
-                val snapshot = state
-                val projectStillListed = snapshot.rows.any { it.id == id }
-                val confirmed =
-                    failure == null ||
-                        hasProjectReceipt(eventId) ||
-                        (snapshot.source == ChatListSource.Network && !projectStillListed)
+                if (failure != null && (failure !is ApiFailure.Http || failure.status != 404)) {
+                    onFailure(failure)
+                    requireCurrent()
+                }
+                if (
+                    failure is ApiFailure.Http &&
+                        failure.status == 404 &&
+                        !isDeletionConfirmedByFeed(id, eventId)
+                ) {
+                    // A concurrent deletion can remove the Project before the feed catches up.
+                    projectsJob?.join()
+                    requireCurrent()
+                    if (!isDeletionConfirmedByFeed(id, eventId)) {
+                        refresh(reportFailure = false)
+                        projectsJob?.join()
+                        requireCurrent()
+                    }
+                }
+                val confirmed = failure == null || isDeletionConfirmedByFeed(id, eventId)
+                val latest = state
                 if (confirmed) {
-                    if (projectStillListed)
-                        state = snapshot.copy(confirmedDeleteIds = snapshot.confirmedDeleteIds + id)
+                    createReceipts.remove(id)
+                    renameReceipts.remove(id)
+                    val needsOverlay =
+                        latest.source != ChatListSource.Network ||
+                            confirmedRows().any { it.id == id } ||
+                            hasConfirmedProjectChildren(id)
+                    publishProjects(
+                        latest.copy(
+                            deletingId = latest.deletingId.takeUnless { it == id },
+                            confirmedDeleteIds =
+                                if (needsOverlay) latest.confirmedDeleteIds + id
+                                else latest.confirmedDeleteIds,
+                            renameRejection =
+                                latest.renameRejection?.takeUnless { it.projectId == id },
+                        ),
+                    )
                     // Catch up chats first, then use the normal retrying Project read.
                     syncChatsAfterDelete()
                     requireCurrent()
                     invalidate()
-                } else if (isListPaneOpen()) {
-                    val status =
-                        if (failure is ApiFailure.Network && failure.connectionFailed)
-                            ProjectDeleteStatus.ConnectionFailed
-                        else ProjectDeleteStatus.Rejected
-                    state =
-                        snapshot.copy(
-                            deletingId = null,
+                } else {
+                    publishProjects(
+                        latest.copy(
+                            deletingId = latest.deletingId.takeUnless { it == id },
                             deleteFeedback =
-                                snapshot.deleteFeedback +
-                                    ProjectDeleteFeedback(id, eventId, status),
-                        )
+                                if (isListPaneOpen())
+                                    latest.deleteFeedback + ProjectDeleteFeedback(id, eventId)
+                                else latest.deleteFeedback,
+                        ),
+                    )
                 }
             } finally {
-                if (current() && state.deletingId == id) state = state.copy(deletingId = null)
+                if (current() && state.deletingId == id) {
+                    publishProjects(state.copy(deletingId = null))
+                }
             }
         }
     }
@@ -563,6 +627,33 @@ internal class ProjectListOwner(
     fun dismissProjectDeleteFeedback(feedback: ProjectDeleteFeedback) {
         if (current() && feedback in state.deleteFeedback)
             state = state.copy(deleteFeedback = state.deleteFeedback - feedback)
+    }
+
+    fun authoritativeProjects(
+        projectList: ProjectListUiState = state,
+    ): List<ConfirmedProject> {
+        val confirmed = confirmedRows(projectList.source)
+        val confirmedDeletes = projectList.confirmedDeleteIds
+        return if (confirmedDeletes.isEmpty()) confirmed
+        else confirmed.filterNot { it.id in confirmedDeletes }
+    }
+
+    fun reconcileConfirmedDeletes() {
+        val snapshot = state
+        if (
+            !current() ||
+                snapshot.source != ChatListSource.Network ||
+                snapshot.confirmedDeleteIds.isEmpty()
+        )
+            return
+        val confirmed = confirmedRows(snapshot.source)
+        val remaining =
+            snapshot.confirmedDeleteIds.filterTo(mutableSetOf()) { id ->
+                confirmed.any { it.id == id } || hasConfirmedProjectChildren(id)
+            }
+        if (remaining != snapshot.confirmedDeleteIds) {
+            publishProjects(snapshot.copy(confirmedDeleteIds = remaining))
+        }
     }
 
     private fun hasProjectReceipt(
@@ -581,7 +672,19 @@ internal class ProjectListOwner(
     }
 
     private fun publishProjects(snapshot: ProjectListUiState) {
-        val rows = projectOrganization(confirmedRows(snapshot.source))
+        val confirmed = projectOrganization(confirmedRows(snapshot.source))
+        val confirmedDeletes =
+            if (
+                snapshot.source == ChatListSource.Network &&
+                    snapshot.confirmedDeleteIds.isNotEmpty()
+            )
+                snapshot.confirmedDeleteIds.filterTo(mutableSetOf()) { id ->
+                    confirmed.any { it.id == id } || hasConfirmedProjectChildren(id)
+                }
+            else snapshot.confirmedDeleteIds
+        val rows =
+            if (snapshot.deletingId == null && confirmedDeletes.isEmpty()) confirmed
+            else confirmed.filterNot { it.id == snapshot.deletingId || it.id in confirmedDeletes }
         val pending = projectRename
         val creation = snapshot.creation
         // A create and subsequent delete can arrive in the same batch.
@@ -589,7 +692,7 @@ internal class ProjectListOwner(
             if (
                 creation != null &&
                     createRequest != null &&
-                    (rows.any { it.id == creation.id } || hasProjectReceipt(creation.id))
+                    (confirmed.any { it.id == creation.id } || hasProjectReceipt(creation.id))
             ) {
                 createRequest = null
                 creation.copy(phase = ProjectCreatePhase.Confirmed)
@@ -597,15 +700,7 @@ internal class ProjectListOwner(
         state =
             snapshot.copy(
                 creation = settledCreation,
-                confirmedDeleteIds =
-                    if (
-                        snapshot.source == ChatListSource.Network &&
-                            snapshot.confirmedDeleteIds.isNotEmpty()
-                    )
-                        snapshot.confirmedDeleteIds.filterTo(mutableSetOf()) { id ->
-                            rows.any { it.id == id }
-                        }
-                    else snapshot.confirmedDeleteIds,
+                confirmedDeleteIds = confirmedDeletes,
                 rows =
                     if (renameReceipts.isEmpty()) rows
                     else

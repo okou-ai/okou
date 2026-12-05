@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -42,6 +43,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -540,5 +542,111 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.waitUntilDoesNotExist(hasTestTag("composer_destination"), 10_000)
         hint.assertDoesNotExist()
         compose.onNodeWithText("Research").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun deletingTheTargetedProjectRecoversAnUnsentNewChatDraftToWorkspaceNewChat() {
+        val app = compose.activity.application as ProjectComposerRootApplication
+        val fallback = app.fixture.chats.commandResponse
+        val deleteStarted = CountDownLatch(1)
+        val releaseDelete = CountDownLatch(1)
+        app.fixture.chats.commandResponse = { request ->
+            val path = request.requestUrl?.encodedPath
+            when {
+                request.method == "DELETE" && path == "/api/projects/$CHAT_PROJECT" -> {
+                    deleteStarted.countDown()
+                    releaseDelete.await()
+                    MockResponse().setResponseCode(409)
+                }
+                request.method == "DELETE" && path == "/api/projects/$SecondProject" ->
+                    MockResponse().setResponseCode(204)
+                else -> fallback(request)
+            }
+        }
+        app.contextGate.countDown()
+        val sheetSecondProject =
+            hasText(LongProjectName) and !hasAnyAncestor(hasTestTag("chat_list"))
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        hint.performTouchInput { click() }
+        compose.waitUntilExactlyOneExists(sheetSecondProject, 10_000)
+        compose.onNode(sheetSecondProject).performClick()
+        assertDestination(LongProjectName)
+        openProjectDraft("Research")
+
+        val draft = "Keep my unsent Project draft"
+        val selection = TextRange(5, 14)
+        input.performTextInput(draft)
+        input.performTextInputSelection(selection)
+        val editorId = input.fetchSemanticsNode().id
+        assertDestination("Research")
+        try {
+            compose
+                .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
+                .performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.onNodeWithText("Delete Project").performClick()
+            compose.onNodeWithText("Delete Project").performClick()
+            compose.waitUntil(10_000) { deleteStarted.count == 0L }
+            compose.onNodeWithText("Delete Project?").assertDoesNotExist()
+            compose
+                .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
+                .assertDoesNotExist()
+            compose.waitUntilExactlyOneExists(
+                hasTestTag("composer_destination") and
+                    hasContentDescription("Send to Outside Projects"),
+                10_000,
+            )
+            assertDestination("Outside Projects")
+            input.assertTextContains(draft)
+            assertEquals(editorId, input.fetchSemanticsNode().id)
+            assertEquals(
+                selection,
+                input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
+        } finally {
+            releaseDelete.countDown()
+        }
+        val inListFeedback = hasAnyAncestor(hasTestTag("chat_list_feedback"))
+        compose.waitUntilExactlyOneExists(
+            hasText("Could not delete the Project.") and inListFeedback,
+            10_000,
+        )
+        compose
+            .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
+            .assertIsDisplayed()
+        assertDestination("Outside Projects")
+        input.assertTextContains(draft)
+        assertEquals(editorId, input.fetchSemanticsNode().id)
+        assertEquals(
+            selection,
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+
+        openProjectDraft("Research")
+        assertDestination("Research")
+        input.performTextInputSelection(selection)
+        val secondEditorId = input.fetchSemanticsNode().id
+        hint.performTouchInput { click() }
+        compose.waitUntilExactlyOneExists(sheetSecondProject, 10_000)
+        compose.onNode(sheetSecondProject).performClick()
+        assertDestination(LongProjectName)
+        compose
+            .onNode(hasText(LongProjectName) and hasAnyAncestor(hasTestTag("chat_list")))
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithText("Delete Project").performClick()
+        compose.onNodeWithText("Delete Project").performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("composer_destination") and
+                hasContentDescription("Send to Outside Projects"),
+            10_000,
+        )
+        assertDestination("Outside Projects")
+        input.assertTextContains(draft)
+        assertEquals(secondEditorId, input.fetchSemanticsNode().id)
+        assertEquals(
+            selection,
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
     }
 }

@@ -240,24 +240,33 @@ Use the latest toggle if recovery finishes after the user has changed it.
   `Saving…` in place. Confirmation closes the form and updates list,
   search and app bars. Failure keeps new input and confirmed title and
   uses field guidance `Could not save. Your changes are still here.`.
-- Project deletion's confirmation explains that its chats move outside
-  the Project and running tasks continue. Show `Deleting…` in the
-  action, or pending feedback under the row if the dialog closed.
-  On confirmation keep chat messages, drafts, runs and original pin
-  order. Recover an unsent Project conversation from workspace New Chat.
-  On failure preserve confirmed membership and explain above actions
-  in the open dialog or by Snackbar if back on list.
+- Project deletion uses the same destructive confirmation flow as
+  [Delete Chat](#list-writes-and-undo): explain that its chats move outside
+  Projects and running tasks continue. Confirming closes the dialog
+  immediately and optimistically projects the removal—hiding the Project
+  group and moving its chats outside Projects while preserving messages,
+  drafts, active runs, original global pin order, filter visibility, and
+  conversation app-bar Project subtitle synchronization. Recover an unsent
+  Project new-chat draft in workspace New Chat (`Outside Projects`) without
+  losing draft content. Recoverable safe-to-replay failures use the shared
+  bounded automatic retries with the same idempotent operation identity. On
+  terminal failure or unknown result without confirmation, remove only the
+  unconfirmed deletion projection while retaining newer confirmed state,
+  restore the Project group and child membership and order, show one
+  `Could not delete the Project.` Snackbar in the originating list pane,
+  and continue normal sync.
 
 ## List writes and Undo
 
 Project expected changes for archive/restore, pin/unpin and pin order,
-mute/unmute, explicit read/unread, and chat move immediately. Coalesce
-the same pending action on the same object. Continue normal sync under
-the projection. On bounded failure or unknown result remove just the
-failed projection and keep newer confirmed state. Restore the row by
-current filter and order. A separately confirmed matching result settles
-the operation. Show one failure Snackbar from the source pane for a
-failed intended change. See [shared write results](../shared/state-and-feedback.md#write-results-and-reconciliation).
+mute/unmute, explicit read/unread, chat move, and Project organization
+and deletion immediately. Coalesce the same pending action on the same
+object. Continue normal sync under the projection. On bounded failure or
+unknown result remove just the failed projection and keep newer confirmed
+state. Restore the row or Project group by current filter and order. A
+separately confirmed matching result settles the operation. Show one
+failure Snackbar from the source pane for a failed intended change. See
+[shared write results](../shared/state-and-feedback.md#write-results-and-reconciliation).
 
 On confirmed chat archive or restore show `Chat archived` / `Chat unarchived` with
 Undo. On manual read within Unread show `Chat marked as read` with Undo after
@@ -350,9 +359,16 @@ position and focus.
   Exercise each available direction and check clipping, focus, delayed action,
   confirmed Undo and rollback to a concurrently updated list.
 - Create, rename, reorder, archive and restore a Project with an empty
-  or expanded child group and hidden neighbors. Check Project deletion
-  preserves children and pending drafts, and that a failed operation
-  recovers the latest confirmed membership and order. Lose the standalone
+  or expanded child group and hidden neighbors. Confirming Project deletion
+  closes the dialog immediately, removes the Project group with no inline
+  pending row, moves child chats outside Projects while keeping original
+  pin order, active runs, filter visibility, and conversation subtitle
+  sync, and recovers an unsent Project draft in workspace New Chat. Retry
+  recoverable transient deletion failures within the shared bounded budget
+  using the same operation identity; on terminal failure or unknown result
+  without confirmation, restore the latest confirmed Project, child
+  membership, and order with one `Could not delete the Project.` Snackbar
+  in the list pane. Lose the standalone
   creation receipt and exhaust the checks. Verify the failure message and
   retained name. Resubmit that name in the same editor. Cover both a check
   that finds the created Project and a safe replay of the original request.

@@ -87,8 +87,6 @@
     <string name="chat_project_delete">Supprimer le projet</string>
     <string name="chat_project_delete_title">Supprimer le projet\u202F?</string>
     <string name="chat_project_delete_description">Les conversations de «\u00A0%1$s\u00A0» seront déplacées hors des projets. Les tâches en cours continueront.</string>
-    <string name="chat_project_delete_pending">Suppression du projet…</string>
-    <string name="chat_delete_pending">Suppression…</string>
     <string name="chat_project_delete_rejected">Impossible de supprimer le projet.</string>
     <string name="chat_row_action_rejected_named">Impossible de terminer «\u00A0%1$s\u00A0».</string>
     <string name="chat_row_action_offline_named">Impossible de terminer «\u00A0%1$s\u00A0». Vérifiez votre connexion, puis réessayez.</string>
