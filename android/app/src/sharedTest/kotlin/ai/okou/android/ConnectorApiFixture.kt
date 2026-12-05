@@ -81,8 +81,11 @@ internal class ConnectorApiFixture(
     val policyReadReplyStarted = CountDownLatch(1)
     @Volatile var policyWriteReplyGate: CountDownLatch? = null
     @Volatile var rejectPolicyWrite: Int? = null
+    @Volatile var losePolicyReply = false
     val policyWriteReplyStarted = CountDownLatch(1)
     @Volatile var overviewReplyGate: CountDownLatch? = null
+    @Volatile var overviewReplyStarted: CountDownLatch? = null
+    @Volatile var accountsReplyGate: CountDownLatch? = null
     @Volatile var inspectionReplyGate: CountDownLatch? = null
     @Volatile var failChatOverview = false
     val chatConnectorReads = CopyOnWriteArrayList<Pair<String, String?>>()
@@ -226,8 +229,8 @@ internal class ConnectorApiFixture(
                                 url.encodedPath to url.queryParameter("connectorSlug"),
                             )
                     }
-                    if (url.encodedPath == "/api/connector-account-access")
-                        overviewReplyGate?.await()
+                    if (url.encodedPath == "/api/connector-accounts/connections")
+                        accountsReplyGate?.await()
                     if (url.encodedPath == "/api/connector-catalog/discovery") {
                         val keyword = url.queryParameter("keyword")
                         discoveryRequested.countDown()
@@ -290,6 +293,11 @@ internal class ConnectorApiFixture(
                         }
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (url.encodedPath == "/api/connector-account-access") {
+                        val gate = overviewReplyGate
+                        overviewReplyStarted?.countDown()
+                        gate?.await()
+                    }
                     if (url.pathSegments.getOrNull(2) == "oauth-completions")
                         oauthCompletionReplyGate?.await()
                     if (url.encodedPath == "/api/connector-accounts/inspect")
@@ -407,7 +415,7 @@ internal class ConnectorApiFixture(
         val parts = url.pathSegments
         val querySlug = url.queryParameter("connectorSlug")
         return when {
-            path == "/api/feature-switches" -> jsonResponse("""{"effectiveSwitches":{}}""")
+            path == "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
             path == "/api/connector-account-access" -> {
                 if (failChatOverview) return rejected(503).setHeader("Retry-After", 0)
                 json(
@@ -583,7 +591,7 @@ internal class ConnectorApiFixture(
                     }
                 val expiresAt = hours?.let { (Clock.System.now() + it.hours).toString() }
                 memberPolicies[id] = (choice != "deny") to expiresAt
-                json(policy(id))
+                if (losePolicyReply) rejected(503) else json(policy(id))
             }
             parts.getOrNull(1) == "connector-accounts" &&
                 parts.getOrNull(2) == "oauth-completions" -> {
@@ -764,6 +772,7 @@ internal class ConnectorApiFixture(
         discoveryGate?.countDown()
         detailReplyGate?.countDown()
         overviewReplyGate?.countDown()
+        accountsReplyGate?.countDown()
         inspectionReplyGate?.countDown()
         policyReadReplyGate?.countDown()
         policyWriteReplyGate?.countDown()

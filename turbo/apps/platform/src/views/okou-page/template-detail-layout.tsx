@@ -1,9 +1,9 @@
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
+  ScrollArea,
 } from "@okouai/ui";
 import { cn } from "@okouai/ui/lib/utils";
 import {
@@ -164,11 +164,7 @@ export function TemplateDetailFilmstrip({
   return (
     <ScrollArea.Root className="group relative -mx-0.5 min-w-0 lg:col-span-2 lg:row-start-2 lg:h-full">
       <ScrollArea.Viewport
-        data-slot="scroll-area-viewport"
-        className={cn(
-          SCROLL_FADE_X_WHEN_OVERFLOWING,
-          "focus-visible:outline-none lg:h-full",
-        )}
+        className={cn(SCROLL_FADE_X_WHEN_OVERFLOWING, "lg:h-full")}
       >
         <ScrollArea.Content
           className="flex w-max gap-2 p-0.5 lg:h-full"

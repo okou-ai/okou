@@ -955,11 +955,7 @@ def _requestheaders_after_authority(
                 )
                 _terminate_classified_requestheaders(flow)
                 return None
-            try:
-                auth_base_forwarder.attach_forward_request_admission_to_flow(flow, admission)
-            except BaseException:
-                auth_base_forwarder.release_forward_request_admission(admission)
-                raise
+            admission.transfer_to_flow(flow)
             return None
 
         if firewall_auth_config.uses_aws_sigv4(allow.api_entry.get("auth", {})):
@@ -1209,11 +1205,7 @@ def _admit_buffered_public_destination_request(
         ):
             error = "public_destination_request_body_admission_saturated"
         else:
-            try:
-                public_destination_body_admission.attach_to_flow(flow, admission)
-            except BaseException:
-                public_destination_body_admission.release(admission)
-                raise
+            admission.transfer_to_flow(flow)
             return
     elif body_check.kind == "too_large":
         error = "public_destination_request_body_too_large"
@@ -1245,11 +1237,7 @@ def _admit_buffered_aws_sigv4_request(
         except aws_sigv4_body_admission.AwsSigV4BodyAdmissionSaturatedError:
             pass
         else:
-            try:
-                aws_sigv4_body_admission.attach_to_flow(flow, admission)
-            except BaseException:
-                aws_sigv4_body_admission.release(admission)
-                raise
+            admission.transfer_to_flow(flow)
             return
 
     _start_request_timing(flow)

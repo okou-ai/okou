@@ -1,63 +1,74 @@
 import { randomUUID } from "node:crypto";
+import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
 import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { marketingRewardSettlementContract } from "@okouai/api-contracts/contracts/marketing-reward-settlement";
-
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
-
+import { mockNow } from "../../../lib/time";
+import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { getStartedRoutes } from "../get-started";
 import { marketingRewardSettlementRoutes } from "../marketing-reward-settlement";
 import { campaignRequest } from "./helpers/marketing-reward-consumer";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const mocks = createRouteMocks(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
-const settlementSecret = "financial-routing-test-1234567890123456789012345";
-function financialClient() {
-  mockEnv("MARKETING_REWARDS_SETTLEMENT_SECRET", settlementSecret);
-  return setupApp({ context, routes: marketingRewardSettlementRoutes })(
-    marketingRewardSettlementContract,
-  );
-}
 
-test("a native check-in cannot be funded using the legacy settlement API", async () => {
-  const actor = {
-    orgId: "org_" + randomUUID(),
-    userId: "user_" + randomUUID(),
-  };
-  mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
-  const local = setupApp({ context, routes: getStartedRoutes })(
+test("marketing-reward-routing-002 a native check-in cannot fabricate credits or be funded through the legacy settlement API", async () => {
+  mockEnv("ENV", "development");
+  const settlementSecret = `settlement-${randomUUID()}-${randomUUID()}`;
+  mockEnv("MARKETING_REWARDS_SETTLEMENT_SECRET", settlementSecret);
+  const userId = `user_${randomUUID()}`;
+  const orgId = `org_${randomUUID()}`;
+  const checkedInAt = new Date("2026-09-21T10:00:00.000Z");
+  mockNow(checkedInAt);
+  createRouteMocks(context).clerk.session(userId, orgId, "org:member");
+  const getStarted = setupApp({ context, routes: getStartedRoutes })(
     getStartedContract,
   );
-  const { body } = await accept(
-    local.checkin({ headers, query: { receipt: "completion" } }),
+  const credits = setupApp({ context, routes: billingUsagePackCreditsRoutes })(
+    billingUsagePackCreditsContract,
+  );
+  const settlement = setupApp({
+    context,
+    routes: marketingRewardSettlementRoutes,
+  })(marketingRewardSettlementContract);
+
+  const pending = await accept(
+    getStarted.checkin({ headers, query: { receipt: "completion" } }),
     [202],
   );
-  const at = body.checkin?.utcDay;
-  if (!at) {
-    throw new Error("Expected the recorded day");
-  }
+  const unfunded = await accept(credits.get({ headers }), [200]);
+
+  expect(pending.body).toMatchObject({
+    status: "pending",
+    checkin: { utcDay: "2026-09-21", checkedInToday: true, streak: 1 },
+  });
+  expect(unfunded.body.bonusCredits).toBe(0);
+
   const intent = campaignRequest({
     version: 1,
     environment: "development",
     policy: "get-started-v1",
-    sourceEventId: body.requestId,
+    sourceEventId: pending.body.requestId,
     questKey: "checkin",
-    sourceKey: at,
-    rewardKey: "checkin:" + actor.userId + ":" + at,
-    orgId: actor.orgId,
-    actorUserId: actor.userId,
-    beneficiaryUserId: actor.userId,
+    sourceKey: "2026-09-21",
+    rewardKey: `checkin:${userId}:2026-09-21`,
+    orgId,
+    actorUserId: userId,
+    beneficiaryUserId: userId,
     rewardTarget: "user",
     rewardAmount: 100,
-    completedAt: at + "T00:00:00.000Z",
+    completedAt: checkedInAt.toISOString(),
   });
-  const result = await financialClient().settle({
-    headers: { authorization: "Bearer " + settlementSecret },
+  const legacyAttempt = await settlement.settle({
+    headers: { authorization: `Bearer ${settlementSecret}` },
     body: intent,
   });
-  expect(result.status).toBe(404);
+  expect(legacyAttempt.status).toBe(404);
+  expect(
+    (await accept(credits.get({ headers }), [200])).body.bonusCredits,
+  ).toBe(0);
 });

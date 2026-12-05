@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_model_changed">Model diganti menjadi %1$s</string>
+    <string name="conversation_next_model">Model %1$s yang Anda pilih akan berlaku setelah eksekusi ini</string>
+    <string name="conversation_speed_changed">Kecepatan diubah ke %1$s</string>
+    <string name="conversation_fast_on">Mode cepat aktif</string>
+    <string name="conversation_fast_off">Mode cepat nonaktif</string>
+    <string name="conversation_fast_will_be_on">Mode cepat akan aktif</string>
+    <string name="conversation_fast_will_be_off">Mode cepat akan nonaktif</string>
+    <string name="conversation_model_fast">%1$s Fast</string>
+    <string name="conversation_model_ultrafast">%1$s · Ultrafast</string>
+    <string name="conversation_speed_ultrafast">Ultrafast</string>
+    <string name="conversation_speed_fast">Cepat</string>
+    <string name="conversation_speed_standard">Standar</string>
+</resources>

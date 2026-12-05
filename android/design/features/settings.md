@@ -29,10 +29,11 @@ padding, 20dp leading icon and 18dp trailing chevron. Title is 16/24sp,
 value and supporting text 14/20sp. Align value at end or below title
 at narrow widths and large text sizes. Preserve disabled value and position.
 
-Use 20dp Material Symbols Outlined: a chip for default and image models,
-person circle for model accounts, shield for security, `paid` for credits,
-sparkle for proactive features, sunrise for Morning Brief, and lightbulb
-for suggestions. Title conveys each setting. Palette panel has 24dp
+Use 20dp Material Symbols Outlined. Use `memory` for default and image
+models, `account_circle` for model accounts, `verified_user` for security,
+`paid` for credits, `auto_awesome` for proactive features, `wb_twilight`
+for Morning Brief, and `lightbulb` for suggestions. Title conveys each
+setting. Palette panel has 24dp
 swatches and 8dp option gaps, becoming one column when constrained.
 Use the [shared switch and choice layouts](../shared/components.md#switches-and-single-choices)
 with system Back and motion. Keep setting row size and focus during changes.
@@ -148,7 +149,12 @@ it without affecting content position or focus.
 
 ## Model accounts and quota
 
-Show personal workspace subscriptions grouped ChatGPT then Claude.
+Show personal workspace subscriptions in ChatGPT, Claude, then Google AI
+order. Show Google AI only when the workspace's effective
+`_geminiAntigravity` switch is enabled and at least one linked account is
+available. Recheck the switch on account refresh and before switching a
+Google AI account. Keep the loading skeletons and per-provider
+`No accounts connected` rows limited to ChatGPT and Claude.
 Rows display email or recognizable name, available plan, quota
 and `Currently in use` as confirmed. Align them on the same start line. Tap a
 different whole row and show `Switching…` immediately with stable order and
@@ -159,10 +165,11 @@ server-scheduled continuation follows ordinary recovery.
 Display scoped account and quota cache and refresh on open, foreground
 or Web return. On failure restore confirmed account and
 `Unable to switch model accounts.` via Settings Snackbar. Connection, reauthorization,
-and standalone usage reset use Web. An unconnected provider keeps
-its header and `No accounts connected` with the common management link. When
-both confirmed absent, use shared empty `No model accounts connected` and explain
-that linking ChatGPT or Claude enables quota and account choice.
+and standalone usage reset use Web. An unconnected ChatGPT or Claude
+provider keeps its header and `No accounts connected` with the common management link.
+When no visible account remains after a read, use shared empty
+`No model accounts connected` and explain that linking ChatGPT or Claude
+enables quota and account choice.
 Use the default `TextButton` for the Web manage or connect action.
 Keep prior available data through reads, with shared first-read
 and top bar feedback.
@@ -237,10 +244,14 @@ In Image Generation put the switch above the model row. Off retains
 confirmed model with that row disabled. When unset and confirmed,
 the directory's default is GPT Image 2. Use the shared
 public catalog's order, names, and relative prices ($, $$, $$$).
-Keep a saved discontinued model at end as selected until replacement
-confirms. Actual credits are server-determined. Image model choice
-updates immediately, saves separately from text model and advanced
-settings, and restores confirmed value with Snackbar on error.
+Keep a saved model that remains supported in the server catalog but is
+omitted from the public list at the end as selected, keeping it in the
+list until a replacement confirms. When a saved model is retired and
+treated as unset by the server, use GPT Image 2 once confirmed and do
+not keep the retired model in the list. Actual credits are
+server-determined. Image model choice updates immediately, saves
+separately from text model and advanced settings, and restores
+confirmed value with Snackbar on error.
 
 ## Email updates
 
@@ -251,13 +262,18 @@ loading and failure and the line below the panel title for refresh.
 Reserve the layout based on explanation and toggle. Unknown state
 waits for confirmation.
 
-Use a shared switch with stable thumb position reflecting the
-projected value, and the default disabled colors while writing.
-Use a reserved status line for `Updating email subscription…` then
-`Could not update email subscription.` in `Error` when the write fails or remains unclear.
-Restore the original confirmed value. If the panel closed, report one
-Settings Snackbar. Without a deliverable address, use `Email unavailable`
-and direct the user to verify the account email.
+Use the shared optimistic switch and write rules from
+[Synchronization and feedback](#synchronization-and-feedback). Toggle
+changes apply optimistically while keeping normal enabled colors and
+allowing consecutive toggles. Coalesce consecutive changes to the
+latest remaining target value, settling only the submitted write while
+preserving newer edits, and save silently in the background with
+bounded retry for safe failures. On refusal, exhaustion or unknown
+result restore the latest confirmed value and show one
+`Could not update email subscription.` Snackbar in the open panel, or
+one Settings Snackbar if the panel closed. Without a deliverable
+address, use `Email unavailable` and direct the user to verify the
+account email.
 
 ## Acceptance scenarios
 
@@ -274,6 +290,20 @@ and direct the user to verify the account email.
 - Confirm a catalog with only Auto. Open the picker from a saved specific
   model and select Auto. Keep the picker open after confirmation. Dismiss
   it and verify that the entry is hidden.
+- Open the image model picker with a saved model that remains supported
+  in the server catalog but is omitted from the public list, and verify
+  it appears at the end as selected and stays in the list until a
+  replacement confirms. With a retired model, including one briefly
+  restored from local cache, verify it never appears in the list and
+  resolves to GPT Image 2 once the server confirms it as unset.
 - Check valid zero, missing data, and one or two quota windows,
   unauthorized workspace balance, and a timezone with a fractional
-  offset. Verify mail and tool failures in their original slots.
+  offset. Verify tool failures in their original slots, undeliverable
+  email status with its account-verification entry, and email
+  subscription write failure rollback with a panel Snackbar while open
+  or a Settings Snackbar after close.
+- Open Model accounts before any data arrives, with the pilot off and cached
+  Google AI accounts, and with the pilot on and no linked Google AI account.
+  Verify the Google AI group appears only with both pilot access and linked
+  accounts. With access, verify plan, quota, reconnect and account switching
+  in the Google AI group below Claude.

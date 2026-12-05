@@ -1,613 +1,365 @@
 import { randomUUID } from "node:crypto";
-
-import { MsgPack } from "ably/modular";
-import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
-import { array, literal, object, string } from "zod";
 import {
   chatThreadMarkReadContract,
+  chatThreadMarkUnreadContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { createProjectOperationId } from "@okouai/core/project-operation-id";
-
-import { testContext, accept } from "../../../__tests__/test-context";
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
-import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { createDeferredPromise, joinAll } from "../../utils";
+import { chatThreadRoutes } from "../chat-threads";
+import { chatThreadMarkReadRoutes } from "../chat-threads-mark-read";
+import { chatThreadMarkUnreadRoutes } from "../chat-threads-mark-unread";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createMcpWebApi } from "./helpers/mcp-web-api";
-import { setupApp } from "../../../__tests__/test-helpers";
-import { chatThreadMarkReadRoutes } from "../chat-threads-mark-read";
-import { createChatIndicatorsRoute } from "../chat-threads";
-import { projectRoutes } from "../projects";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { publicChatActor } from "./helpers/public-chat-actor";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const bdd = createBddApi(context);
-const chat = createChatFilesBddApi(context);
-const runs = createRunsApi(context);
-const chatCallbacks = createChatCallbacksApi(context);
-const webhooks = createWebhookCallbackApi(context);
+const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
 
-beforeEach(() => {
-  // The REST client can cache this key during a case's setup traffic.
-  mockEnv("ABLY_API_KEY", "readcursor.key:fixture-secret");
-});
-
-interface CursorFixture {
-  readonly actor: ApiTestUser;
-  readonly threadId: string;
+interface Member {
+  readonly userId: string;
   readonly orgId: string;
 }
 
-interface AblyPublishRequest {
-  readonly channel: string;
-  readonly request: Request;
+function newMember(orgId = `org_${randomUUID()}`): Member {
+  return { userId: `user_${randomUUID()}`, orgId };
 }
 
-const ablyCursorMessages = array(
-  object({
-    name: string(),
-    encoding: literal("json"),
-    data: string().transform((data): unknown => {
-      return JSON.parse(data);
-    }),
-  }),
-);
+function signIn(member: Member): void {
+  createRouteMocks(context).clerk.session(member.userId, member.orgId);
+}
 
-function captureAblyPublishes(): AblyPublishRequest[] {
-  const requests: AblyPublishRequest[] = [];
-  server.use(
-    http.post(
-      "https://main.realtime.ably.net/channels/:channelName/messages",
-      ({ request, params }) => {
-        requests.push({ channel: String(params.channelName), request });
-        return HttpResponse.json({ serials: [null] }, { status: 201 });
-      },
+async function createThread(member: Member): Promise<string> {
+  signIn(member);
+  const created = await accept(
+    setupApp({ context, routes: chatThreadRoutes })(chatThreadsContract).create(
+      { headers: sessionHeaders, body: {} },
     ),
+    [201],
   );
-  context.mocks.ably.useRealPublish.mockReturnValue(true);
-  return requests;
+  return created.body.id;
 }
 
-async function expectReadCursorPublish(
-  requests: AblyPublishRequest[],
-  { actor, orgId, threadId }: CursorFixture,
-  lastReadAt: string | null,
-): Promise<void> {
-  await flushWaitUntilForTest();
-  if (
-    typeof MsgPack !== "object" ||
-    MsgPack === null ||
-    !("decode" in MsgPack) ||
-    typeof MsgPack.decode !== "function"
-  ) {
-    throw new Error("Expected the Ably MessagePack codec");
-  }
-  const { decode } = MsgPack;
-  const publications = await joinAll(
-    requests.splice(0).map(async ({ channel, request }) => {
-      const body = await request.arrayBuffer();
-      return { channel, messages: ablyCursorMessages.parse(decode(body)) };
-    }),
-  );
-  expect(publications).toStrictEqual([
-    {
-      channel: `user-org:${actor.userId}:${orgId}`,
-      messages: [
-        {
-          name: "chatThreadReadCursorUpdated",
-          encoding: "json",
-          data: { threadId, lastReadAt },
-        },
-      ],
-    },
-  ]);
-}
-
-async function countAblyPublishes(
-  requests: readonly AblyPublishRequest[],
-): Promise<number> {
-  await flushWaitUntilForTest();
-  return requests.length;
-}
-
-function actorOrgId(actor: ApiTestUser): string {
-  const { orgId } = actor;
-  if (orgId === null) {
-    throw new Error("Expected the seeded actor to belong to an org");
-  }
-  return orgId;
-}
-
-/**
- * An owned thread whose creation cursor is already set and which carries no
- * terminal Run event. Mark-read on it is an accepted 200 that advances
- * nothing, which is the success a denial must not be confused with.
- */
-async function createCursorFixture(): Promise<CursorFixture> {
-  const actor = bdd.user();
-  const thread = await chat.createThread(actor, {
-    title: `Read cursor ${randomUUID()}`,
-  });
-  return {
-    actor,
-    threadId: thread.id,
-    orgId: actorOrgId(actor),
-  };
-}
-
-async function prepareChatRuntime(): Promise<void> {
-  await runs.configureRunnerGroup();
-  runs.acceptStorageDownloads();
-  runs.acceptTelemetryIngest();
-  chatCallbacks.acceptChatObjectStorage();
-  chatCallbacks.disableVapid();
-  mockOptionalEnv("OPENROUTER_API_KEY", undefined);
-}
-
-/**
- * An owned thread carrying one terminal Run event newer than its creation
- * cursor, so an admitted mark-read actually advances the persisted cursor and
- * clears the thread's unread indicator.
- */
-async function createUnreadCursorFixture(): Promise<CursorFixture> {
-  await prepareChatRuntime();
-  const actor = bdd.user();
-  await runs.grantProEntitlement(actor);
-  // The Run must still be active when it is cancelled, so it uses Fable,
-  // whose personal subscription route queues it for the native Runner, not Pi.
-  await runs.ensurePersonalSubscriptionModel(actor, {
-    model: "claude-fable-5-1",
-  });
-  const { runId, threadId } = await chat.sendAndLaunch(actor, {
-    prompt: `read cursor ${randomUUID()}`,
-  });
-  await runs.requestCancelRun(actor, runId, [200]);
-  await flushWaitUntilForTest();
-
-  await flushWaitUntilForTest();
-  await expect(
-    (async () => {
-      return await chat.listUnreadChatThreadIds(actor);
-    })(),
-  ).resolves.toContain(threadId);
-  return { actor, threadId, orgId: actorOrgId(actor) };
-}
-
-/** The persisted cursor a production thread reader returns. */
-async function readCursor(fixture: CursorFixture): Promise<string | null> {
-  const detail = await chat.readThread(fixture.actor, fixture.threadId);
-  return detail.lastReadAt;
-}
-
-/** The thread ids the sidebar currently shows as unread for this owner. */
-async function unreadThreadIds(
-  fixture: CursorFixture,
-): Promise<readonly string[]> {
-  return await chat.listUnreadChatThreadIds(fixture.actor);
-}
-
-function headers(actor: ApiTestUser) {
-  createRouteMocks(context).clerk.session(
-    actor.userId,
-    actor.orgId,
-    actor.orgRole,
-  );
-  return { authorization: "Bearer clerk-session" };
-}
-
-function readClient() {
+function markRead(member: Member, threadId: string) {
+  signIn(member);
   return setupApp({ context, routes: chatThreadMarkReadRoutes })(
     chatThreadMarkReadContract,
-  );
+  ).markRead({ headers: sessionHeaders, params: { id: threadId } });
 }
 
-function confirmDisplayed(
-  actor: ApiTestUser,
-  threadId: string,
-  throughEventId: string,
-) {
-  return readClient().markRead({
-    headers: headers(actor),
-    params: { id: threadId },
-    query: { throughEventId },
-  });
-}
-
-/** Let another public operation finish while the request awaits Clerk. */
-async function duringAuthentication<T, R>(
-  request: () => Promise<T>,
-  action: () => Promise<R>,
-) {
-  const authenticate = context.mocks.clerk.authenticateRequest;
-  const currentSession = authenticate.getMockImplementation();
-  const entered = createDeferredPromise<void>(context.signal);
-  const resumed = createDeferredPromise<void>(context.signal);
-  authenticate.mockImplementationOnce(async (...args) => {
-    entered.resolve(undefined);
-    await resumed.promise;
-    return currentSession?.(...args);
-  });
-  const response = request();
-  const concurrent = (async () => {
-    await Promise.race([
-      entered.promise,
-      response.then(() => {
-        throw new Error("Expected the read confirmation to wait for Clerk");
-      }),
-    ]);
-    return await action();
-  })().finally(() => {
-    if (!resumed.settled()) {
-      resumed.resolve(undefined);
-    }
-  });
-  return await joinAll([response, concurrent]);
-}
-
-async function createReplyThread(args: { readonly inProject?: boolean } = {}) {
-  await prepareChatRuntime();
-  const actor = bdd.user();
-  await runs.grantProEntitlement(actor);
-  await runs.ensurePersonalSubscriptionModel(actor, {
-    model: "claude-fable-5-1",
-  });
-  const projectId = args.inProject
-    ? createProjectOperationId(now(), randomUUID())
-    : undefined;
-  if (projectId !== undefined) {
-    await accept(
-      setupApp({ context, routes: projectRoutes })(projectsContract).create({
-        headers: headers(actor),
-        body: { id: projectId, eventId: projectId, name: "Research" },
-      }),
-      [201],
-    );
-  }
-  const { id: threadId } = await chat.createThread(actor, {
-    title: "Displayed replies",
-    model: "claude-fable-5-1",
-    projectId,
-  });
-  return { actor, threadId, projectId };
-}
-
-async function startReply(actor: ApiTestUser, threadId: string, reply: string) {
-  return await chat.sendAndLaunch(actor, {
-    threadId,
-    prompt: `Draft reply ${reply}`,
-    model: "claude-fable-5-1",
-  });
-}
-
-async function finishReply(
-  actor: ApiTestUser,
-  run: { readonly runId: string; readonly threadId: string },
-  reply: string,
-) {
-  const { sandboxToken } = await runs.executionInput(run.runId);
-  const sandboxHeaders = { authorization: `Bearer ${sandboxToken}` };
-  await webhooks.requestAgentEvents(
-    {
-      runId: run.runId,
-      events: [
-        {
-          type: "assistant",
-          sequenceNumber: 0,
-          message: { content: [{ type: "text", text: reply }] },
-        },
-      ],
-    },
-    sandboxHeaders,
-    [200],
-  );
-  await webhooks.requestAgentComplete(
-    {
-      runId: run.runId,
-      exitCode: 0,
-      lastEventSequence: 0,
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: `bdd-cli-${run.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
-    },
-    sandboxHeaders,
-    [200],
-  );
-  await flushWaitUntilForTest();
-  const history = await chat.listThreadEventRows(actor, run.threadId);
-  expect(history).toContainEqual(
-    expect.objectContaining({
-      eventType: "output.message",
-      runId: run.runId,
-      payload: { content: reply },
-    }),
-  );
-  const terminal = history.find((row) => {
-    return row.eventType === "run.completed" && row.runId === run.runId;
-  });
-  if (!terminal) {
-    throw new Error(
-      "Expected the completed reply's terminal in private history",
-    );
-  }
-  return terminal;
-}
-
-async function readIndicators(actor: ApiTestUser) {
-  const { body } = await accept(
-    setupApp({ context, routes: [createChatIndicatorsRoute(50)] })(
-      chatThreadsContract,
-    ).indicators({
-      headers: headers(actor),
-      query: { includeActiveUnread: "true" },
-    }),
-    [200],
-  );
-  return body;
+function markUnread(member: Member, threadId: string) {
+  signIn(member);
+  return setupApp({ context, routes: chatThreadMarkUnreadRoutes })(
+    chatThreadMarkUnreadContract,
+  ).markUnread({ headers: sessionHeaders, params: { id: threadId } });
 }
 
 describe("chat thread read cursor", () => {
-  it("advances the native read watermark with OAuth chat read scope", async () => {
-    const fixture = await createUnreadCursorFixture();
-    const before = await readCursor(fixture);
-    const token = createMcpWebApi(context).authorize(fixture.actor)({
-      scope: "user:org:read okou:chat:read",
-    });
-    const marked = await accept(
-      setupApp({ context, routes: chatThreadMarkReadRoutes })(
-        chatThreadMarkReadContract,
-      ).markRead({
-        headers: { authorization: `Bearer ${token}` },
-        params: { id: fixture.threadId },
-      }),
-      [200],
-    );
-    expect(marked.body.lastReadAt).not.toBe(before);
-    await expect(readCursor(fixture)).resolves.toBe(marked.body.lastReadAt);
-    await expect(unreadThreadIds(fixture)).resolves.not.toContain(
-      fixture.threadId,
-    );
+  it("chat-thread-read-cursor-005 hides another member's thread and an unknown thread from read state changes", async () => {
+    const owner = newMember();
+    const peer = newMember(owner.orgId);
+    const threadId = await createThread(owner);
+
+    await accept(markRead(peer, threadId), [404]);
+    await accept(markUnread(peer, threadId), [404]);
+
+    const unknownThreadId = randomUUID();
+    await accept(markRead(owner, unknownThreadId), [404]);
+    await accept(markUnread(owner, unknownThreadId), [404]);
+
+    await flushWaitUntilForTest();
+    expect(
+      channelsPublishedTo(context.mocks, "chatThreadReadCursorUpdated"),
+    ).toStrictEqual([]);
   });
 
-  it("advances a read to the latest terminal marker and repeats without a second invalidation", async () => {
-    const fixture = await createUnreadCursorFixture();
-    const before = await readCursor(fixture);
-    const publications = captureAblyPublishes();
+  it(
+    "pf-339 keeps the read cursor when the displayed event ID is malformed, unknown, nonterminal or not the caller's",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const { actor } = owner;
+      const chat = createChatFilesBddApi(context);
+      const sent = await owner.sendChatRun(actor, {
+        prompt: "Summarize the release blockers",
+      });
+      await owner.run(async () => {
+        await createRunsApi(context).requestCancelRun(actor, sent.runId, [200]);
+        await flushWaitUntilForTest();
+      });
+      const threadId = sent.threadId;
+      const rows = await chat.listThreadEventRows(actor, threadId);
+      const terminal = rows.find(({ eventType }) => {
+        return eventType === "run.cancelled";
+      });
+      const input = rows.find(({ eventType }) => {
+        return eventType === "input.prompt";
+      });
+      if (!terminal || !input) {
+        throw new Error("Expected the cancelled Run's prompt and terminal");
+      }
+      const bdd = createBddApi(context);
+      const peer = bdd.user({ orgId: actor.orgId });
+      const elsewhere = bdd.user({ userId: actor.userId });
+      const [before, unreadBefore, otherThread] = await Promise.all([
+        chat.readThread(actor, threadId),
+        chat.listUnreadChatThreadIds(actor),
+        chat.createThread(actor, { title: "Another chat" }),
+      ]);
+      context.mocks.ably.publish.mockClear();
+      function confirm(
+        member: ApiTestUser,
+        id: string,
+        throughEventId: string,
+      ) {
+        createRouteMocks(context).clerk.session(
+          member.userId,
+          member.orgId,
+          member.orgRole,
+        );
+        return setupApp({ context, routes: chatThreadMarkReadRoutes })(
+          chatThreadMarkReadContract,
+        ).markRead({
+          headers: sessionHeaders,
+          params: { id },
+          query: { throughEventId },
+        });
+      }
 
-    const first = await chat.markThreadRead(fixture.actor, fixture.threadId);
-    expect(first.lastReadAt).not.toBe(before);
-    await expectReadCursorPublish(publications, fixture, first.lastReadAt);
+      await accept(confirm(actor, threadId, "not-a-uuid"), [400]);
+      for (const [member, id, eventId] of [
+        [actor, threadId, randomUUID()],
+        [actor, threadId, input.id],
+        [actor, otherThread.id, terminal.id],
+        [peer, threadId, terminal.id],
+        [elsewhere, threadId, terminal.id],
+      ] as const) {
+        await accept(confirm(member, id, eventId), [404]);
+      }
+      await flushWaitUntilForTest();
+      const [after, unreadAfter] = await Promise.all([
+        chat.readThread(actor, threadId),
+        chat.listUnreadChatThreadIds(actor),
+      ]);
 
-    // The repeat advances nothing, so it reports the stored cursor and
-    // publishes no second invalidation.
-    const repeated = await chat.markThreadRead(fixture.actor, fixture.threadId);
-    expect(repeated.lastReadAt).toBe(first.lastReadAt);
-    await expect(countAblyPublishes(publications)).resolves.toBe(0);
-    await expect(readCursor(fixture)).resolves.toBe(first.lastReadAt);
-  });
+      expect(unreadBefore).toContain(threadId);
+      expect(unreadAfter).toContain(threadId);
+      expect(after.lastReadAt).toBe(before.lastReadAt);
+      expect(
+        channelsPublishedTo(context.mocks, "chatThreadReadCursorUpdated"),
+      ).toStrictEqual([]);
+    },
+  );
 
-  it("accepts competing marks and publishes only the committed cursor advance", async () => {
-    const fixture = await createUnreadCursorFixture();
-    const before = await readCursor(fixture);
-    const publications = captureAblyPublishes();
+  it(
+    "pf-338 refuses to confirm an earlier terminal that shares its timestamp with a later one",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(now());
+      const owner = await publicChatActor(context);
+      const { actor } = owner;
+      const chat = createChatFilesBddApi(context);
+      const callbacks = createWebhookCallbackApi(context);
+      async function reply(prompt: string, threadId?: string) {
+        const sent = await owner.sendChatRun(actor, {
+          prompt,
+          ...(threadId === undefined ? {} : { threadId }),
+        });
+        const execution = await owner.executionInput(sent.runId);
+        await owner.run(async () => {
+          await callbacks.requestAgentComplete(
+            {
+              runId: sent.runId,
+              exitCode: 0,
+              completion: {
+                cliAgentType: execution.cliAgentType ?? "claude-code",
+                cliAgentSessionId:
+                  execution.cliAgentType === "pi"
+                    ? sent.threadId
+                    : `read-cursor-${sent.runId}`,
+                cliAgentSessionHistoryDisposition: "native_only",
+              },
+            },
+            { authorization: `Bearer ${execution.sandboxToken}` },
+            [200],
+          );
+          await flushWaitUntilForTest();
+        });
+        return sent;
+      }
+      const first = await reply("Draft the first summary");
+      const second = await reply("Draft the second summary", first.threadId);
+      const threadId = first.threadId;
+      const terminals = (
+        await chat.listThreadEventRows(actor, threadId)
+      ).filter(({ eventType }) => {
+        return eventType === "run.completed";
+      });
+      const earlier = terminals.find(({ runId }) => {
+        return runId === first.runId;
+      });
+      const later = terminals.find(({ runId }) => {
+        return runId === second.runId;
+      });
+      if (!earlier || !later) {
+        throw new Error("Expected both completed Run terminals");
+      }
+      await chat.markThreadUnread(actor, threadId);
+      function confirm(throughEventId: string) {
+        createRouteMocks(context).clerk.session(
+          actor.userId,
+          actor.orgId,
+          actor.orgRole,
+        );
+        return setupApp({ context, routes: chatThreadMarkReadRoutes })(
+          chatThreadMarkReadContract,
+        ).markRead({
+          headers: sessionHeaders,
+          params: { id: threadId },
+          query: { throughEventId },
+        });
+      }
+      async function unreadAt() {
+        return (await chat.listThreadUnreads(actor)).find((entry) => {
+          return entry.threadId === threadId;
+        })?.unreadAt;
+      }
 
-    const responses = await joinAll([
-      chat.markThreadRead(fixture.actor, fixture.threadId),
-      chat.markThreadRead(fixture.actor, fixture.threadId),
-    ]);
-    const stored = await readCursor(fixture);
-    expect(stored).not.toBe(before);
-    expect(responses).toContainEqual({ lastReadAt: stored });
-    // A loser may return its pre-read cursor; do not require a race refresh.
-    for (const response of responses) {
-      expect([before, stored]).toContain(response.lastReadAt);
-    }
-    await expectReadCursorPublish(publications, fixture, stored);
-    await expect(unreadThreadIds(fixture)).resolves.not.toContain(
-      fixture.threadId,
-    );
-  });
+      const rejected = await accept(confirm(earlier.id), [400]);
+      const [unreadAfterRejection, afterRejection] = await Promise.all([
+        unreadAt(),
+        chat.readThread(actor, threadId),
+      ]);
+      const confirmed = await accept(confirm(later.id), [200]);
+      const unreadAfterConfirmation = await unreadAt();
 
-  it("requires the thread's organization for read cursor writes", async () => {
-    const fixture = await createUnreadCursorFixture();
-    const before = await readCursor(fixture);
-    const orgless = bdd.user({ userId: fixture.actor.userId, orgId: null });
-    const otherOrg = bdd.user({ userId: fixture.actor.userId });
-    const publications = captureAblyPublishes();
+      expect(later.createdAt).toBe(earlier.createdAt);
+      expect(later.seqId).toBeGreaterThan(earlier.seqId);
+      expect(rejected.body).toMatchObject({
+        error: { message: "Read boundary overlaps a later terminal event" },
+      });
+      expect(unreadAfterRejection).toBe(later.createdAt);
+      expect(afterRejection.lastReadAt).toBeNull();
+      expect(confirmed.body).toMatchObject({ lastReadAt: later.createdAt });
+      expect(unreadAfterConfirmation).toBeUndefined();
+    },
+  );
 
-    await chat.requestMarkThreadRead(orgless, fixture.threadId, [400]);
-    await chat.requestMarkThreadUnread(orgless, fixture.threadId, [400]);
-    await chat.requestMarkThreadRead(otherOrg, fixture.threadId, [404]);
-    await chat.requestMarkThreadUnread(otherOrg, fixture.threadId, [404]);
-    await expect(countAblyPublishes(publications)).resolves.toBe(0);
-    await expect(readCursor(fixture)).resolves.toBe(before);
-  });
+  it(
+    "pf-337 keeps a later reply unread when an earlier displayed reply is confirmed after it finishes",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const { actor } = owner;
+      const chat = createChatFilesBddApi(context);
+      const callbacks = createWebhookCallbackApi(context);
+      async function start(prompt: string, threadId?: string) {
+        const sent = await owner.sendChatRun(actor, {
+          prompt,
+          ...(threadId === undefined ? {} : { threadId }),
+        });
+        return { sent, execution: await owner.executionInput(sent.runId) };
+      }
+      async function finish(started: Awaited<ReturnType<typeof start>>) {
+        const { sent, execution } = started;
+        await owner.run(async () => {
+          await callbacks.requestAgentComplete(
+            {
+              runId: sent.runId,
+              exitCode: 0,
+              completion: {
+                cliAgentType: execution.cliAgentType ?? "claude-code",
+                cliAgentSessionId:
+                  execution.cliAgentType === "pi"
+                    ? sent.threadId
+                    : `read-cursor-${sent.runId}`,
+                cliAgentSessionHistoryDisposition: "native_only",
+              },
+            },
+            { authorization: `Bearer ${execution.sandboxToken}` },
+            [200],
+          );
+          await flushWaitUntilForTest();
+        });
+        const terminal = (
+          await chat.listThreadEventRows(actor, sent.threadId)
+        ).find(({ eventType, runId }) => {
+          return eventType === "run.completed" && runId === sent.runId;
+        });
+        if (!terminal) {
+          throw new Error("Expected the completed reply terminal");
+        }
+        return terminal;
+      }
+      function confirm(threadId: string, throughEventId: string) {
+        createRouteMocks(context).clerk.session(
+          actor.userId,
+          actor.orgId,
+          actor.orgRole,
+        );
+        return setupApp({ context, routes: chatThreadMarkReadRoutes })(
+          chatThreadMarkReadContract,
+        ).markRead({
+          headers: sessionHeaders,
+          params: { id: threadId },
+          query: { throughEventId },
+        });
+      }
+      const replyA = await start("Draft reply A");
+      const threadId = replyA.sent.threadId;
+      const displayedA = await finish(replyA);
+      const replyB = await start("Draft reply B", threadId);
+      const completedB = await finish(replyB);
+      context.mocks.ably.publish.mockClear();
 
-  it("returns 404 for another user's thread and for a missing thread", async () => {
-    const fixture = await createCursorFixture();
-    const foreign = bdd.user({ orgId: fixture.orgId });
-    const publications = captureAblyPublishes();
+      const confirmedA = await accept(confirm(threadId, displayedA.id), [200]);
+      const publishedForA = channelsPublishedTo(
+        context.mocks,
+        "chatThreadReadCursorUpdated",
+      ).length;
+      const [afterA, unreadAfterA] = await Promise.all([
+        chat.readThread(actor, threadId),
+        chat.listThreadUnreads(actor),
+      ]);
+      context.mocks.ably.publish.mockClear();
+      const repeated = await accept(confirm(threadId, displayedA.id), [200]);
+      const publishedForRepeat = channelsPublishedTo(
+        context.mocks,
+        "chatThreadReadCursorUpdated",
+      ).length;
+      const confirmedB = await accept(confirm(threadId, completedB.id), [200]);
+      const unreadAfterB = await chat.listThreadUnreads(actor);
 
-    await chat.requestMarkThreadRead(foreign, fixture.threadId, [404]);
-    await chat.requestMarkThreadUnread(foreign, fixture.threadId, [404]);
-    await chat.requestMarkThreadRead(fixture.actor, randomUUID(), [404]);
-    await chat.requestMarkThreadUnread(fixture.actor, randomUUID(), [404]);
-
-    await expect(countAblyPublishes(publications)).resolves.toBe(0);
-  });
-
-  it("clears the cursor on mark-unread and shows the thread as unread again", async () => {
-    const fixture = await createUnreadCursorFixture();
-    await chat.markThreadRead(fixture.actor, fixture.threadId);
-    await expect(unreadThreadIds(fixture)).resolves.not.toContain(
-      fixture.threadId,
-    );
-
-    await chat.markThreadUnread(fixture.actor, fixture.threadId);
-
-    await expect(readCursor(fixture)).resolves.toBeNull();
-    await expect(unreadThreadIds(fixture)).resolves.toContain(fixture.threadId);
-  });
-});
-
-describe("displayed chat read boundary", () => {
-  it("leaves B unread across confirmation and realtime readback when B completes before A is processed", async () => {
-    const { actor, threadId, projectId } = await createReplyThread({
-      inProject: true,
-    });
-    const fixture = { actor, threadId, orgId: actorOrgId(actor) };
-    const replyA = await startReply(actor, threadId, "A");
-    const displayedA = await finishReply(actor, replyA, "A");
-    const replyB = await startReply(actor, threadId, "B");
-    await chat.markThreadUnread(actor, threadId);
-    expect((await readIndicators(actor)).unreadAt[threadId]).toBe(
-      displayedA.createdAt,
-    );
-
-    const [response, { completedB, publications }] = await duringAuthentication(
-      () => {
-        return confirmDisplayed(actor, threadId, displayedA.id);
-      },
-      async () => {
-        const completedB = await finishReply(actor, replyB, "B");
-        return { completedB, publications: captureAblyPublishes() };
-      },
-    );
-    expect(completedB.seqId).toBeGreaterThan(displayedA.seqId);
-    expect(response).toMatchObject({
-      status: 200,
-      body: { lastReadAt: displayedA.createdAt },
-    });
-    await expectReadCursorPublish(publications, fixture, displayedA.createdAt);
-    await expect(chat.readThread(actor, threadId)).resolves.toMatchObject({
-      lastReadAt: displayedA.createdAt,
-    });
-    const afterA = await readIndicators(actor);
-    expect(afterA.threads[threadId]).toBe("unread");
-    expect(afterA.unreadAt[threadId]).toBe(completedB.createdAt);
-    const list = await accept(
-      chat.requestThreadEvents(actor, {}, [200]),
-      [200],
-    );
-    expect(list.body.events).toContainEqual(
-      expect.objectContaining({
-        kind: "created",
-        chatThreadId: threadId,
-        projectId,
-      }),
-    );
-
-    const repeat = await accept(
-      confirmDisplayed(actor, threadId, displayedA.id),
-      [200],
-    );
-    expect(repeat.body).toStrictEqual({ lastReadAt: displayedA.createdAt });
-    await expect(countAblyPublishes(publications)).resolves.toBe(0);
-    expect((await readIndicators(actor)).unreadAt[threadId]).toBe(
-      completedB.createdAt,
-    );
-
-    const token = createMcpWebApi(context).authorize(actor)({
-      scope: "user:org:read okou:chat:read",
-    });
-    const confirmedB = await accept(
-      readClient().markRead({
-        headers: { authorization: `Bearer ${token}` },
-        params: { id: threadId },
-        query: { throughEventId: completedB.id },
-      }),
-      [200],
-    );
-    expect(confirmedB.body).toStrictEqual({ lastReadAt: completedB.createdAt });
-    await expectReadCursorPublish(publications, fixture, completedB.createdAt);
-
-    const lateA = await accept(
-      confirmDisplayed(actor, threadId, displayedA.id),
-      [200],
-    );
-    expect(lateA.body).toStrictEqual({ lastReadAt: displayedA.createdAt });
-    await expect(countAblyPublishes(publications)).resolves.toBe(0);
-    await expect(chat.readThread(actor, threadId)).resolves.toMatchObject({
-      lastReadAt: completedB.createdAt,
-    });
-    expect((await readIndicators(actor)).unreadAt[threadId]).toBeUndefined();
-  });
-
-  it("rejects an older displayed terminal when its timestamp also covers a later terminal", async () => {
-    mockNow(now());
-    const { actor, threadId } = await createReplyThread();
-    const a = await finishReply(
-      actor,
-      await startReply(actor, threadId, "A"),
-      "A",
-    );
-    const b = await finishReply(
-      actor,
-      await startReply(actor, threadId, "B"),
-      "B",
-    );
-    expect(b.createdAt).toBe(a.createdAt);
-    expect(b.seqId).toBeGreaterThan(a.seqId);
-    await chat.markThreadUnread(actor, threadId);
-    const rejected = await accept(
-      confirmDisplayed(actor, threadId, a.id),
-      [400],
-    );
-    expect(rejected.body.error.message).toBe(
-      "Read boundary overlaps a later terminal event",
-    );
-    expect((await readIndicators(actor)).unreadAt[threadId]).toBe(b.createdAt);
-    expect((await chat.readThread(actor, threadId)).lastReadAt).toBeNull();
-    const accepted = await accept(
-      confirmDisplayed(actor, threadId, b.id),
-      [200],
-    );
-    expect(accepted.body.lastReadAt).toBe(b.createdAt);
-    expect((await readIndicators(actor)).unreadAt[threadId]).toBeUndefined();
-  });
-
-  it("rejects malformed, unavailable, nonterminal and unowned event IDs without an advance", async () => {
-    const { actor, threadId, orgId } = await createUnreadCursorFixture();
-    const history = await chat.listThreadEventRows(actor, threadId);
-    const terminal = history.find((row) => {
-      return row.eventType === "run.cancelled";
-    })!;
-    const input = history.find((row) => {
-      return row.eventType === "input.prompt";
-    })!;
-    const detail = await chat.readThread(actor, threadId);
-    const otherThread = await chat.createThread(actor, {
-      title: "Another chat",
-    });
-    const otherOwner = bdd.user({ orgId });
-    const otherWorkspace = bdd.user({ userId: actor.userId });
-    const publications = captureAblyPublishes();
-
-    await accept(confirmDisplayed(actor, threadId, "not-a-uuid"), [400]);
-    await accept(confirmDisplayed(actor, threadId, randomUUID()), [404]);
-    await accept(confirmDisplayed(actor, threadId, input.id), [404]);
-    await accept(confirmDisplayed(actor, otherThread.id, terminal.id), [404]);
-    await accept(confirmDisplayed(otherOwner, threadId, terminal.id), [404]);
-    await accept(
-      confirmDisplayed(otherWorkspace, threadId, terminal.id),
-      [404],
-    );
-    await expect(countAblyPublishes(publications)).resolves.toBe(0);
-    await expect(chat.readThread(actor, threadId)).resolves.toStrictEqual(
-      detail,
-    );
-    expect((await readIndicators(actor)).unreadAt[threadId]).toBe(
-      terminal.createdAt,
-    );
-  });
+      expect(completedB.seqId).toBeGreaterThan(displayedA.seqId);
+      expect(confirmedA.body).toStrictEqual({
+        lastReadAt: displayedA.createdAt,
+      });
+      expect(publishedForA).toBe(1);
+      expect(afterA.lastReadAt).toBe(displayedA.createdAt);
+      expect(unreadAfterA).toContainEqual({
+        threadId,
+        unreadAt: completedB.createdAt,
+      });
+      expect(repeated.body).toStrictEqual({ lastReadAt: displayedA.createdAt });
+      expect(publishedForRepeat).toBe(0);
+      expect(confirmedB.body).toStrictEqual({
+        lastReadAt: completedB.createdAt,
+      });
+      expect(
+        unreadAfterB.some((entry) => {
+          return entry.threadId === threadId;
+        }),
+      ).toBeFalsy();
+    },
+  );
 });

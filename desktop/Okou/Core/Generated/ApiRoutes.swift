@@ -97,6 +97,9 @@ public enum ApiRoutes {
   /// Get Ably token for platform push notifications
   public static let platformRealtimeToken = ApiRoute(method: "POST", path: "/api/realtime/token")
 
+  /// Get Ably JWT for platform push notifications
+  public static let platformRealtimeJwt = ApiRoute(method: "GET", path: "/api/realtime/token")
+
   /// Get current user information
   public static let authMe = ApiRoute(method: "GET", path: "/api/auth/me")
 
@@ -105,6 +108,11 @@ public enum ApiRoutes {
 
   /// Get feature switch overrides
   public static let featureSwitches = ApiRoute(method: "GET", path: "/api/feature-switches")
+
+  /// Get enabled feature switch keys
+  public static let enabledFeatureSwitches = ApiRoute(
+    method: "GET", path: "/api/feature-switches/enabled"
+  )
 
   private static let pathSegmentAllowed = CharacterSet.urlPathAllowed.subtracting(
     CharacterSet(charactersIn: "/"))

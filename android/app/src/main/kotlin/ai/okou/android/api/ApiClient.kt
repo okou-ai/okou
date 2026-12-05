@@ -34,7 +34,6 @@ import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectEvents
 import ai.okou.android.api.generated.ProjectSnapshot
-import ai.okou.android.api.generated.RealtimeTokenRequest
 import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
@@ -281,7 +280,11 @@ class ApiClient(
 
     internal suspend fun chatThreadMetadata(id: String) = read { chatThreadMetadata(it, id) }
 
-    suspend fun realtimeToken() = write { realtimeToken(it, RealtimeTokenRequest) }
+    suspend fun realtimeToken(): String {
+        val token = read { realtimeJwt(it) }.token
+        if (token.isEmpty()) throw ApiFailure.IncompatibleResponse()
+        return token
+    }
 
     suspend fun personalInstructions(): PersonalInstructions = read {
         personalInstructions(it)
@@ -334,9 +337,7 @@ class ApiClient(
 
     internal suspend fun resolveChatUpload(id: String) = read { chatUploadedFile(it, id) }
 
-    suspend fun recoveryCatalog() = read { recoveryCatalog(it) }
-
-    suspend fun recoveryModels() = read { recoveryModels(it) }
+    suspend fun userModels() = read { userModels(it) }
 
     suspend fun recoverySubscriptions() = read { recoverySubscriptions(it) }
 
@@ -508,8 +509,6 @@ class ApiClient(
 
     suspend fun preferences(): UserPreferences = read { preferences(it) }
 
-    suspend fun defaultModelPreference() = read { defaultModelPreference(it) }
-
     suspend fun updateDefaultModelPreference(update: UpdateDefaultModelPreference) = write {
         updateDefaultModelPreference(it, update)
     }
@@ -520,7 +519,7 @@ class ApiClient(
         updateEmailSubscription(it, UpdateEmailSubscriptionRequest(subscribed))
     }
 
-    suspend fun featureSwitches() = read { featureSwitches(it) }
+    suspend fun featureSwitches() = read { enabledFeatureSwitches(it) }
 
     internal suspend fun morningBriefPreference() = read { morningBriefPreference(it) }
 

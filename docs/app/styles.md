@@ -792,11 +792,17 @@ configured exemption.
 
 ### Chat scrollbars
 
-`ScrollBar` from `@okouai/ui` owns the shadcn Base UI scrollbar styling shared
-by the chat sidebar and message pane. Compose it with Base UI's
-`ScrollArea.Root`, `ScrollArea.Viewport`, and `ScrollArea.Content`. The vertical
-track is 10px wide with 1px padding, a transparent left border, and a flexible
-rounded `bg-border` thumb. Base UI hides it when content does not overflow.
+Compose `ScrollArea.Root`, `ScrollArea.Viewport`, `ScrollArea.Content`, and
+`ScrollBar` from `@okouai/ui`. The viewport supplies a 2px inset focus outline
+only when it is in the keyboard tab order (explicit `tabIndex >= 0`, or Base
+UI's default `tabIndex={0}` while overflowing); programmatic full-pane
+scrollers (`tabIndex={-1}`, such as the chat transcript and `PageScrollArea`)
+keep `outline-none` so clicking inside the pane and pressing a keyboard
+shortcut does not flash a viewport-wide ring. Suspend a tabbable viewport's
+edge mask while that viewport matches `:focus-visible` so its outline can paint
+in full. The vertical track is 10px wide with 1px padding, a transparent left
+border, and a flexible rounded `bg-border` thumb. Base UI hides it when content
+does not overflow.
 
 Visibility follows [Base UI's official Tailwind example](https://github.com/mui/base-ui/blob/v1.7.0/docs/src/app/%28docs%29/react/components/scroll-area/demos/hero/tailwind/index.tsx):
 idle scrollbars are transparent and ignore pointer events; `data-hovering` or

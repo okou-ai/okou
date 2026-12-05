@@ -90,7 +90,7 @@ final class WorkspaceStartupModelTests: XCTestCase {
     let began = expectation(description: "The initial model read is pending")
     let modelReads = Mutex(0)
     let fixture = WorkspaceStartupFixture(beforeModelRead: { path in
-      guard path == "/api/model-catalog" else { return }
+      guard path == "/api/v2/models" else { return }
       let count = modelReads.withLock { value in
         value += 1
         return value
@@ -173,10 +173,10 @@ final class WorkspaceStartupFixture: Sendable {
       count: 2,
       additional: { request in
         let path = request.url!.path
-        if var response = ModelHTTPFixtures.response(path) {
+        if var response = ModelHTTPFixtures.matchingResponse(request) {
           state.requests.withLock { $0[path, default: 0] += 1 }
           try await beforeModelRead?(path)
-          if path == "/api/user-model-preference" {
+          if path == "/api/v2/models" {
             response.body = response.body.replacingOccurrences(
               of: "\"selectedModel\":\"codex-model\"",
               with: "\"selectedModel\":\"\(state.remoteModel.withLock { $0 })\"")
@@ -218,10 +218,7 @@ final class WorkspaceStartupFixture: Sendable {
   func setRemoteModel(_ value: String) { state.remoteModel.withLock { $0 = value } }
 
   func expectedModelRequests(rounds: Int) -> [String: Int] {
-    [
-      "/api/user-model-preference": rounds, "/api/run-models": rounds,
-      "/api/model-catalog": rounds, "/api/feature-switches": rounds
-    ]
+    ["/api/v2/models": rounds, "/api/feature-switches/enabled": rounds]
   }
 }
 

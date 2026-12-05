@@ -296,7 +296,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
       return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(body.threadId)\"}")
     }
-    if let response = ModelHTTPFixtures.response(path) { return response }
+    if let response = ModelHTTPFixtures.matchingResponse(request) { return response }
     throw URLError(.unsupportedURL)
   }
 

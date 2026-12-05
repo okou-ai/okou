@@ -23,6 +23,11 @@ import {
 } from "../../lib/db-structured-result";
 import { writeDb$ } from "../external/db";
 import { buildFinalizedUsageRelation } from "./finalized-usage-relation";
+import {
+  modelCatalog$,
+  resolveUsageModelDisplayName,
+  type ModelCatalog,
+} from "./model-catalog.service";
 
 const TERMINAL_RUN_STATUSES = ["completed", "failed", "cancelled"] as const;
 
@@ -138,7 +143,11 @@ interface RunUsageRow {
   readonly settledAt: Date;
 }
 
-function groupRunUsage(rows: readonly RunUsageRow[]) {
+function isModelUsageKind(kind: string): boolean {
+  return kind === "model" || kind.startsWith("model/");
+}
+
+function groupRunUsage(rows: readonly RunUsageRow[], catalog?: ModelCatalog) {
   const grouped = new Map<
     string,
     {
@@ -163,6 +172,15 @@ function groupRunUsage(rows: readonly RunUsageRow[]) {
       },
     };
     const credits = Math.max(0, row.credits);
+    const displayName =
+      catalog && isModelUsageKind(row.kind)
+        ? resolveUsageModelDisplayName(catalog, row.provider)
+        : undefined;
+    const providerEntry = {
+      provider: row.provider,
+      ...(displayName !== undefined ? { displayName } : {}),
+      credits,
+    };
     const kind = run.usage.breakdown.find((item) => {
       return item.kind === row.kind;
     });
@@ -172,10 +190,7 @@ function groupRunUsage(rows: readonly RunUsageRow[]) {
             ? {
                 ...item,
                 credits: item.credits + credits,
-                providers: [
-                  ...item.providers,
-                  { provider: row.provider, credits },
-                ],
+                providers: [...item.providers, providerEntry],
               }
             : item;
         })
@@ -184,7 +199,7 @@ function groupRunUsage(rows: readonly RunUsageRow[]) {
           {
             kind: row.kind,
             credits,
-            providers: [{ provider: row.provider, credits }],
+            providers: [providerEntry],
           },
         ];
     grouped.set(row.runId, {
@@ -200,7 +215,7 @@ function groupRunUsage(rows: readonly RunUsageRow[]) {
 }
 
 export const readSettledRunUsage$ = command(
-  async ({ set }, args: RunUsageScope, signal: AbortSignal) => {
+  async ({ get, set }, args: RunUsageScope, signal: AbortSignal) => {
     if (
       args.runIds.length === 0 ||
       args.runIds.length > CHAT_THREAD_USAGE_RUN_LIMIT
@@ -210,7 +225,13 @@ export const readSettledRunUsage$ = command(
     const db = set(writeDb$);
     const rows = await db.select().from(settledRunUsageQuery(args));
     signal.throwIfAborted();
-    return groupRunUsage(rows);
+    const catalog = rows.some((row) => {
+      return isModelUsageKind(row.kind);
+    })
+      ? await get(modelCatalog$)
+      : undefined;
+    signal.throwIfAborted();
+    return groupRunUsage(rows, catalog);
   },
 );
 

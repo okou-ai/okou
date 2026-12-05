@@ -27,7 +27,7 @@ import {
   artifactDeliveryKey,
   artifactDeliveryRecordSchema,
 } from "@okouai/api-contracts/contracts/artifact-delivery";
-import { PRESIGNED_URL_TTL_SECONDS } from "@okouai/api-contracts/contracts/presigned-urls";
+import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
 import { env } from "../../lib/env";
 import { createLazyS3Client } from "../../lib/s3-client";
 import { detach, Mechanism, settle } from "../utils";

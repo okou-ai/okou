@@ -88,6 +88,10 @@ final class ThreadActionsFixture: Sendable {
         return ChatHTTPResponse(
           body: "{\"threadId\":\"\(Self.thread)\",\"projectId\":\(project)}")
       }
+      if path == "/api/v2/models" {
+        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+        return userModelsResponse()
+      }
       if request.httpMethod == "POST", path == "/api/chat-threads" {
         let (gate, requested) = state.value.withLock { state in
           state.writes.append(Write(action: "create", eventID: nil, title: nil))
@@ -189,13 +193,6 @@ final class ThreadActionsFixture: Sendable {
     _ request: URLRequest, path: String, state: StateBox, muted: Bool
   ) throws -> ChatHTTPResponse {
     switch path {
-    case "/api/user-model-preference":
-      return ChatHTTPResponse(
-        body:
-          "{\"selectedModel\":null,\"serviceTier\":null,\"modelSettings\":{},\"selectedImageModel\":null,\"updatedAt\":null}"
-      )
-    case "/api/run-models": return runModelsResponse()
-    case "/api/model-catalog": return modelCatalogResponse()
     case "/api/chat-threads/\(Self.thread)/metadata":
       return ChatHTTPResponse(
         body:
@@ -241,8 +238,8 @@ final class ThreadActionsFixture: Sendable {
       return parentResponse(state: state)
     case "/api/chat-threads/\(Self.thread)/connector-selections":
       return ChatHTTPResponse(body: "{\"selections\":[]}")
-    case "/api/feature-switches":
-      return ChatHTTPResponse(body: "{\"effectiveSwitches\":{}}")
+    case "/api/feature-switches/enabled":
+      return ChatHTTPResponse(body: "{\"enabled\":[]}")
     case "/api/chat-threads/snapshot":
       if !state.value.withLock({ $0.snapshotIncludesThread }) {
         return ChatHTTPResponse(

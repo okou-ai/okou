@@ -44,11 +44,8 @@ function menuItem(name: string, menu: HTMLElement): HTMLElement {
   return item;
 }
 
-function collection(name: string): HTMLElement {
-  return getRadioByName(
-    name,
-    screen.getByRole("radiogroup", { name: "Artifact collections" }),
-  );
+function favoritesToggle(): HTMLElement {
+  return getButtonByName("Favorites", getCatalogMain());
 }
 
 function categoryTab(name: string): HTMLElement {
@@ -176,11 +173,7 @@ test.each(["Grid view", "List view"])(
         getButtonByName(`Preview ${firstPage.title}`, viewport),
       ).toBeInTheDocument();
       expect(getButtonByName("More artifact actions", item)).toBeEnabled();
-      expect(collection("Your artifacts")).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-      expect(collection("Favorites")).toHaveAttribute("aria-checked", "false");
+      expect(favoritesToggle()).toHaveAttribute("aria-pressed", "false");
       expect(location.pathname).toBe("/artifacts");
       expect(location.search).toBe("");
       expect(
@@ -338,9 +331,9 @@ test("Returning to Favorites shows the cached card while its cover permission is
   await waitFor(() => {
     expect(cover()).toHaveAttribute("src", initialCover);
   });
-  click(collection("Your artifacts"));
+  click(favoritesToggle());
   await findArtifactAction("Own notes.txt");
-  click(collection("Favorites"));
+  click(favoritesToggle());
   await expect(findArtifactAction(title)).resolves.toBeEnabled();
   await renewStarted.promise;
   releaseRenewal.resolve();
@@ -394,7 +387,7 @@ test("Library menus toggle a favorite and only the toast action opens Favorites"
   expect(new URLSearchParams(location.search).get("collection")).toBeNull();
   click(getButtonByName("View favorites"));
   await waitFor(() => {
-    expect(collection("Favorites")).toHaveAttribute("aria-checked", "true");
+    expect(favoritesToggle()).toHaveAttribute("aria-pressed", "true");
   });
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
   expect(getRadioByName("Grid view", getCatalogMain())).toHaveAttribute(
@@ -536,7 +529,7 @@ test.each(["Grid view", "List view"])(
       expect(confirmation).not.toBeInTheDocument();
       expect(getCatalogViewport()).toHaveFocus();
     });
-    expect(collection("Favorites")).toHaveAttribute("aria-checked", "true");
+    expect(favoritesToggle()).toHaveAttribute("aria-pressed", "true");
   },
 );
 
@@ -875,7 +868,7 @@ test("Switching collections shows the loading skeleton until the new collection 
   ).toBeEnabled();
   expect(getButtonByName("Load more", getCatalogMain())).toBeInTheDocument();
 
-  click(collection("Favorites"));
+  click(favoritesToggle());
 
   // Neither the previous collection nor a premature empty state stands in
   // for Favorites while they load.
@@ -898,9 +891,9 @@ test("Switching collections shows the loading skeleton until the new collection 
   expect(
     screen.queryByRole("status", { name: "Loading artifacts" }),
   ).not.toBeInTheDocument();
-  expect(collection("Favorites")).toHaveAttribute("aria-checked", "true");
+  expect(favoritesToggle()).toHaveAttribute("aria-pressed", "true");
 
-  click(collection("Your artifacts"));
+  click(favoritesToggle());
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
   expect(
     getButtonByName("Created Sort ascending", getCatalogMain()),

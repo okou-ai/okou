@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -40,20 +41,126 @@ def send_update(session_id, update):
     )
 
 
+def expect_resume(session_id, append):
+    req = read_msg()
+    assert req["method"] == "session/resume"
+    assert req["params"]["sessionId"] == session_id
+    if append:
+        actual = req["params"]["_meta"]["antigravity"]["systemPrompt"]["append"]
+        if mode in ("memory", "resume-memory"):
+            (directory / "startup-append").write_text(actual)
+        else:
+            assert actual == append
+    else:
+        assert "_meta" not in req["params"]
+    return req["id"]
+
+
+def expect_close(session_id):
+    req = read_msg()
+    assert req["method"] == "session/close"
+    assert req["params"] == {"sessionId": session_id}
+    return req["id"]
+
+
+def finish(session_id):
+    req_id = expect_close(session_id)
+    if mode == "close-eof":
+        # The provider stops writing ACP responses before its stdin-EOF checkpoint.
+        os.close(sys.stdout.fileno())
+    elif mode == "empty-append":
+        send_error(req_id, -32603, "close failed after turn settled")
+    else:
+        send_result(req_id, {})
+    assert read_msg() is None
+    (directory / "checkpointed-session").write_text(session_id)
+
+
 session = "ec30d0a7-1690-4e41-9da9-34dbca47bb8a"
 mode = os.environ["AGY_TEST_CASE"]
 directory = Path(os.environ["AGY_TEST_DIR"])
 
 assert args[0] == "acp"
+assert "--agent" in args
+assert args[args.index("--agent") + 1] == "okou"
 assert "--dangerously-skip-permissions" in args
 assert "--disable-telemetry" in args
+assert "--include-default-customizations=false" in args
 add_dirs = [args[i + 1] for i, a in enumerate(args) if a == "--add-dir"]
 assert "/home/user/workspace" in add_dirs
 rules = Path(add_dirs[0])
+assert rules == Path(os.environ["HOME"]) / ".okou-antigravity-runtime"
 (directory / "rules-dir").write_text(str(rules))
 assert Path.cwd() == Path("/home/user/workspace")
 
-settings_path = Path(os.environ["HOME"]) / ".gemini" / "antigravity-cli" / "settings.json"
+custom_agent = (rules / ".agents" / "agents" / "okou.md").read_text()
+assert "name: okou" in custom_agent
+assert "mainAgent: true" in custom_agent
+assert "inheritCustomizations: true" in custom_agent
+assert "excludeDefaultComponents" not in custom_agent
+assert "- view_content_chunk" not in custom_agent
+
+hooks = json.loads((rules / ".agents" / "hooks.json").read_text())
+matcher = hooks["okou-tool-policy"]["PreToolUse"][0]["matcher"]
+assert matcher.startswith("^(") and matcher.endswith(")$")
+patterns = set(matcher[2:-2].split("|"))
+for builtin_denied in (
+    "browser_.*",
+    "generate_image",
+    "open_browser_url",
+    "read_browser_page",
+    "run_workflow",
+    "swarm",
+):
+    assert builtin_denied in patterns, (mode, builtin_denied, patterns)
+for blocked_tool in (
+    "browser_subagent",
+    "browser_click_element",
+    "open_browser_url",
+    "read_browser_page",
+    "execute_browser_javascript",
+    "capture_browser_screenshot",
+    "generate_image",
+    "run_workflow",
+    "swarm",
+):
+    assert re.fullmatch(matcher, blocked_tool), (mode, blocked_tool, matcher)
+for allowed_tool in (
+    "read_file",
+    "edit_file",
+    "write_file",
+    "run_command",
+    "manage_task",
+    "mcp_browser_tool",
+    "mcp_generate_image",
+):
+    assert not re.fullmatch(matcher, allowed_tool), (mode, allowed_tool, matcher)
+if mode == "web-search-enabled":
+    assert "- search_web\n" in custom_agent
+    assert "search_web" not in patterns
+    assert not re.fullmatch(matcher, "search_web")
+    assert {"schedule", "read_url_content", "view_content_chunk"}.issubset(patterns)
+    assert re.fullmatch(matcher, "view_content_chunk")
+else:
+    assert "- search_web" not in custom_agent
+    assert "search_web" in patterns
+    assert re.fullmatch(matcher, "search_web")
+
+skills_manifest = json.loads((rules / ".agents" / "skills.json").read_text())
+for builtin in (
+    "agy-customizations",
+    "antigravity_guide",
+    "conversations",
+    "run-workflow",
+    "swarm_monitor",
+    "swarm_pane",
+):
+    assert builtin in skills_manifest["exclude"]
+
+
+settings_path = (
+    Path(os.environ["HOME"]) / ".gemini" / "antigravity-cli" / "settings.json"
+)
 settings = json.loads(settings_path.read_text())
 assert settings["modelProvider"] == "" and settings["useG1Credits"] is False
 assert settings["enableTerminalSandbox"] is False
@@ -77,81 +184,52 @@ send_result(
     },
 )
 
-# 2. session/new or session/resume
-session_req = read_msg()
-if mode == "resume":
-    assert session_req["method"] == "session/resume"
-    assert session_req["params"]["sessionId"] == session
-    append_prompt = (
-        session_req["params"]
-        .get("_meta", {})
-        .get("antigravity", {})
-        .get("systemPrompt", {})
-        .get("append", "")
-    )
-    assert append_prompt == "Use the run-specific system rule."
-    assert "Previous chat messages go here." not in append_prompt
-    send_result(session_req["id"], {"sessionId": session})
-    mode = "success"
-elif mode == "resume-missing":
-    assert session_req["method"] == "session/resume"
-    assert session_req["params"]["sessionId"] == session
-    send_error(
-        session_req["id"],
-        -32603,
-        f"Failed to read session {session}; retry, or load it with session/load",
-    )
-    fallback_req = read_msg()
-    assert fallback_req["method"] == "session/new"
-    append_prompt = (
-        fallback_req["params"]
-        .get("_meta", {})
-        .get("antigravity", {})
-        .get("systemPrompt", {})
-        .get("append", "")
-    )
-    assert append_prompt.startswith("Use the run-specific system rule.")
-    assert "Previous chat messages go here." in append_prompt
-    send_result(fallback_req["id"], {"sessionId": session})
-    mode = "success"
-elif mode == "resume-mismatch":
-    assert session_req["method"] == "session/resume"
-    assert session_req["params"]["sessionId"] == session
-    send_result(
-        session_req["id"],
-        {"sessionId": "11111111-1111-4111-8111-111111111111"},
-    )
-    assert read_msg() is None
-    sys.exit(0)
-elif mode in ("resume-missing-no-recovery", "resume-missing-empty-recovery"):
-    assert session_req["method"] == "session/resume"
-    assert session_req["params"]["sessionId"] == session
-    send_error(
-        session_req["id"],
-        -32603,
-        f"Failed to read session {session}; retry, or load it with session/load",
-    )
-    assert read_msg() is None
-    sys.exit(0)
-else:
-    assert session_req["method"] == "session/new"
-    append_prompt = (
-        session_req["params"]
-        .get("_meta", {})
-        .get("antigravity", {})
-        .get("systemPrompt", {})
-        .get("append", "")
-    )
-    assert append_prompt.startswith("Use the run-specific system rule.")
-    if mode == "recovery":
-        assert "Previous chat messages go here." in append_prompt
-        mode = "success"
+# 2. Resume retained history, or create a session before applying Run rules.
+rule = "Use the run-specific system rule."
+retained_session = mode in ("resume", "resume-memory", "resume-mismatch")
+if mode.startswith("resume"):
+    req_id = expect_resume(session, "")
+    if retained_session:
+        send_result(req_id, {"sessionId": session})
+        close_id = expect_close(session)
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "previous executor output"},
+            },
+        )
+        send_result(close_id, {})
+        req_id = expect_resume(session, rule)
+        if mode == "resume-mismatch":
+            send_result(req_id, {"sessionId": "11111111-1111-4111-8111-111111111111"})
+            assert read_msg() is None
+            sys.exit(0)
+        send_result(req_id, {})
+    else:
+        send_error(
+            req_id,
+            -32603,
+            f"Failed to read session {session}; retry, or load it with session/load",
+        )
+        if mode != "resume-missing":
+            assert read_msg() is None
+            sys.exit(0)
 
+if not retained_session:
+    req = read_msg()
+    assert req["method"] == "session/new"
+    assert "_meta" not in req["params"]
     if mode == "auth":
-        send_error(session_req["id"], -32000, "Authentication required")
+        send_error(req["id"], -32000, "Authentication required")
         sys.exit(0)
-
-    send_result(session_req["id"], {"sessionId": session})
+    if mode != "memory":
+        session = "22222222-2222-4222-8222-222222222222"
+    send_result(req["id"], {"sessionId": session})
+    if mode in ("recovery", "resume-missing"):
+        rule += "\n\nPrevious chat messages go here."
+    if mode != "empty-append":
+        send_result(expect_resume(session, rule), {})
 
 # 3. session/set_mode & session/set_config_option
 mode_req = read_msg()
@@ -199,7 +277,7 @@ if mode == "cancel":
     assert cancel_msg["method"] == "session/cancel"
     assert cancel_msg["params"] == {"sessionId": session}
     send_result(prompt_req["id"], {"stopReason": "cancelled"})
-    read_msg()
+    finish(session)
     sys.exit(0)
 
 if mode == "quota":
@@ -215,7 +293,61 @@ if mode == "quota":
         },
     )
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
-    read_msg()
+    finish(session)
+    sys.exit(0)
+
+if mode == "executor-error":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": (
+                    "\n⚠ agent executor error: generating and executing: Error 401, "
+                    "Message: provider-private-marker, Status: UNAUTHENTICATED, Details: []\n"
+                ),
+            },
+        },
+    )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "executor-construct-split":
+    for chunk in (
+        "\n",
+        "⚠ ",
+        "failed to construct ",
+        "executor: plan model not specified (provider-private-marker)\n",
+    ):
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": chunk},
+            },
+        )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "executor-overloaded":
+    for chunk in (
+        "Partial answer.\n",
+        "⚠ agent executor error: generating and executing: Error 503, "
+        "Message: No capacity available (provider-private-marker), "
+        "Status: UNAVAILABLE, Details: [MODEL_CAPACITY_EXHAUSTED]\n",
+    ):
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": chunk},
+            },
+        )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
     sys.exit(0)
 
 if mode == "steer":
@@ -268,7 +400,7 @@ if mode == "steer":
             "usage": {"inputTokens": 20, "outputTokens": 6, "totalTokens": 26},
         },
     )
-    read_msg()
+    finish(session)
     sys.exit(0)
 
 # Default "success" scenario
@@ -315,4 +447,4 @@ send_result(
         "usage": {"inputTokens": 12, "outputTokens": 4, "totalTokens": 16},
     },
 )
-read_msg()
+finish(session)

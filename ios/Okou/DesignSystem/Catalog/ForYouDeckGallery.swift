@@ -83,10 +83,8 @@
       // Paths are recognised by comparison: this fixture answers requests, it never sends one.
       let isItems = path == "/api/feed/items"
       let isSummary = path == "/api/feed/summary"
-      let isPreference = path == "/api/user-model-preference"
-      let isRunModels = path == "/api/run-models"
-      let isCatalog = path == "/api/model-catalog"
-      let isSwitches = path == "/api/feature-switches"
+      let isModels = path == "/api/v2/models"
+      let isSwitches = path == "/api/feature-switches/enabled"
       switch (request.httpMethod ?? "GET", path) {
       case ("GET", _) where isItems && Self.isFailing:
         status = 503
@@ -103,14 +101,10 @@
         body = "{\"items\":[\(items.joined(separator: ","))]}"
       case ("GET", _) where isSummary:
         body = "{\"hasUnread\":false}"
-      case ("GET", _) where isPreference:
-        body = "{}"
-      case ("GET", _) where isRunModels:
-        body = Self.runModels
-      case ("GET", _) where isCatalog:
-        body = Self.modelCatalog
+      case ("GET", _) where isModels:
+        body = Self.v2Models
       case ("GET", _) where isSwitches:
-        body = "{\"effectiveSwitches\":{}}"
+        body = "{\"enabled\":[]}"
       case ("POST", _) where path.hasSuffix("/suggestion/feedback"):
         if segments.count > 3 {
           Self.settled.withLock { _ = $0[host, default: []].insert(segments[3]) }
@@ -150,14 +144,9 @@
     private static let isFailing = ProcessInfo.processInfo.arguments.contains(
       "--for-you-deck-failure")
     private static let slowLoad: TimeInterval = 4
-    private static let runModels = """
-      {"models":[{"model":null,"modelLabel":"Auto","modelProviderId":null,\
-      "memberEffective":{"providerType":"built-in","runtimeProviderType":"openrouter-codex",\
-      "credentialScope":"org","availability":"available","accountSelection":"not_applicable"}}]}
-      """
-    private static let modelCatalog = """
-      {"systemDefaultModel":"okou-1.0","models":[{"model":"okou-1.0","displayName":"Auto",\
-      "sortOrder":0,"replacedBy":null,"resolvedModel":"okou-1.0"}],"routes":[]}
+    private static let v2Models = """
+      {"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},\
+      "models":[{"id":"auto","name":"Auto","provider":"built-in"}]}
       """
 
     private struct Card {

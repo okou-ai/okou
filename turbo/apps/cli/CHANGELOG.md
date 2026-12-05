@@ -1,5 +1,110 @@
 # Changelog
 
+## [10.56.3](https://github.com/okou-ai/okou/compare/cli-v10.56.2...cli-v10.56.3) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.167.2
+    * @okouai/core bumped to 8.915.6
+    * @okouai/pi-agent-runtime bumped to 1.52.169
+
+## [10.56.2](https://github.com/okou-ai/okou/compare/cli-v10.56.1...cli-v10.56.2) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.167.1
+    * @okouai/core bumped to 8.915.5
+    * @okouai/pi-agent-runtime bumped to 1.52.168
+
+## [10.56.1](https://github.com/okou-ai/okou/compare/cli-v10.56.0...cli-v10.56.1) (2026-12-05)
+
+
+### Documentation
+
+* include antigravity in local agent session search guidance ([#54394](https://github.com/okou-ai/okou/issues/54394)) ([35ac90d](https://github.com/okou-ai/okou/commit/35ac90da5998af1d4f5e1b0ff667f811db32aafd))
+
+## [10.56.0](https://github.com/okou-ai/okou/compare/cli-v10.55.11...cli-v10.56.0) (2026-12-05)
+
+
+### Features
+
+* **antigravity:** surface personal memory under dedicated mount ([#54335](https://github.com/okou-ai/okou/issues/54335)) ([c5af491](https://github.com/okou-ai/okou/commit/c5af4911be7c45410afe064f6d1a85696fb9d6c3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.167.0
+    * @okouai/core bumped to 8.915.4
+    * @okouai/pi-agent-runtime bumped to 1.52.167
+
+## [10.55.11](https://github.com/okou-ai/okou/compare/cli-v10.55.10...cli-v10.55.11) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.166.3
+    * @okouai/core bumped to 8.915.3
+    * @okouai/pi-agent-runtime bumped to 1.52.166
+
+## [10.55.10](https://github.com/okou-ai/okou/compare/cli-v10.55.9...cli-v10.55.10) (2026-12-04)
+
+
+### Bug Fixes
+
+* support google ai subscription management ([#54291](https://github.com/okou-ai/okou/issues/54291)) ([f45b9b1](https://github.com/okou-ai/okou/commit/f45b9b1421236996c818fd71c5cc3aa491c42d8e))
+
+
+### Performance Improvements
+
+* **models:** unify startup model endpoints into get /api/v2/models ([#54280](https://github.com/okou-ai/okou/issues/54280)) ([ceaa263](https://github.com/okou-ai/okou/commit/ceaa263c5acec9ce1d5f8b8c675e1db0c04bfc10))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.166.2
+    * @okouai/connectors bumped to 3.30.2
+    * @okouai/core bumped to 8.915.2
+    * @okouai/pi-agent-runtime bumped to 1.52.165
+
+## [10.55.9](https://github.com/okou-ai/okou/compare/cli-v10.55.8...cli-v10.55.9) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.166.1
+    * @okouai/core bumped to 8.915.1
+    * @okouai/pi-agent-runtime bumped to 1.52.164
+
+## [10.55.8](https://github.com/okou-ai/okou/compare/cli-v10.55.7...cli-v10.55.8) (2026-12-04)
+
+
+### Performance Improvements
+
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.166.0
+    * @okouai/core bumped to 8.915.0
+    * @okouai/pi-agent-runtime bumped to 1.52.163
+
 ## [10.55.7](https://github.com/okou-ai/okou/compare/cli-v10.55.6...cli-v10.55.7) (2026-12-04)
 
 

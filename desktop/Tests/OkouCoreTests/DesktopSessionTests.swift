@@ -111,11 +111,10 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
       ]))
   case "/api/org":
     connection.reply(.object(["id": .string(org), "name": .string("Loaded workspace")]))
-  case "/api/feature-switches":
+  case "/api/feature-switches/enabled":
     connection.reply(
       .object([
-        "switches": .object([:]),
-        "effectiveSwitches": .object(["_debug": .bool(org == "org_a")]),
+        "enabled": .array(org == "org_a" ? [.string("_debug")] : []),
       ]))
   default: XCTFail("Unexpected HTTP request: \(connection.request.url!.path)")
   }
@@ -170,12 +169,12 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await fulfillment(of: [renamed], timeout: 1)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 1)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/org"), 1)
-    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches"), 1)
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches/enabled"), 1)
     let currentToken = try await coordinator.token(forceRefresh: false)
     XCTAssertEqual(currentToken, "token-a")
     await coordinator.synchronize()
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 2)
-    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches"), 2)
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches/enabled"), 2)
     XCTAssertTrue(SessionURLProtocol.boundary.captured.allSatisfy { $0.httpMethod == "GET" })
     await coordinator.stop()
   }
@@ -215,7 +214,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await foreground.value
     await wake.value
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 1)
-    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches"), 1)
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches/enabled"), 1)
     await coordinator.stop()
   }
 
@@ -254,7 +253,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     let recovered = expectation(description: "Configuration recovers through bounded retry")
     let count = SessionRequestCount()
     SessionURLProtocol.boundary.set { connection in
-      if connection.request.url!.path == "/api/feature-switches", count.next() == 1 {
+      if connection.request.url!.path == "/api/feature-switches/enabled", count.next() == 1 {
         connection.reply(.object([:]), status: 503)
       } else {
         replySessionRequest(connection)
@@ -275,7 +274,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       ("recovered", { $0.developerToolsAvailable && $0.error == nil }, recovered)
     ]
     await fulfillment(of: [recovered], timeout: 4)
-    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches"), 2)
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches/enabled"), 2)
     await coordinator.stop()
   }
 
@@ -594,7 +593,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
   @MainActor
   func testForbiddenFeatureSwitchReadKeepsTheAccountAndHostAuthentication() async throws {
     SessionURLProtocol.boundary.set { connection in
-      if connection.request.url!.path == "/api/feature-switches" {
+      if connection.request.url!.path == "/api/feature-switches/enabled" {
         connection.reply(.object([:]), status: 403)
       } else {
         replySessionRequest(connection)

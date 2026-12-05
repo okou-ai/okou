@@ -4,7 +4,6 @@
     <string name="auth_check_failed">Couldn’t check workspace access.</string>
     <string name="auth_selection_failed">Couldn’t open this workspace.</string>
     <string name="auth_sign_out_failed">Couldn’t sign out.</string>
-    <string name="composer_restore_draft">Restore retained draft</string>
     <string name="controls_stop">Stop task</string>
     <string name="controls_stop_failed">Could not stop the task.</string>
     <string name="app_name" translatable="false">Okou</string>
@@ -66,7 +65,6 @@
     <string name="instructions_draft_clear_failed">Couldn’t clear the local draft.</string>
     <string name="instructions_save_rejected">Couldn’t save. Your changes are kept.</string>
     <string name="instructions_invalid">The text contains an unsupported character.</string>
-    <string name="instructions_checking">Checking the save result…</string>
     <string name="instructions_save">Save</string>
     <string name="instructions_discard">Discard changes</string>
     <string name="composer_new">New chat</string>
@@ -78,7 +76,6 @@
     <string name="composer_project_target_unavailable">This project is unavailable. Choose another destination.</string>
     <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
     <string name="composer_project_destination">%1$s. Send to %2$s</string>
-    <string name="composer_local_failed">Draft changes could not be saved on this device.</string>
     <string name="composer_sending">Sending…</string>
     <string name="composer_retry">Retry this same message</string>
     <string name="updates_title">App updates</string>

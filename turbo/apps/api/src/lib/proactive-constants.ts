@@ -1,0 +1,14 @@
+import {
+  MORNING_BRIEF_PREFERENCES_FOCUS,
+  MORNING_BRIEF_PREFERENCES_ROUTE,
+  MORNING_BRIEF_PREFERENCES_SECTION,
+} from "@okouai/api-contracts/validators/morning-brief-preference";
+
+export const PROACTIVE_LEARNING_DEFINITION_NAME = "proactive-learning";
+export const PROACTIVE_LEARNING_BLUEPRINT_KEY = "nightly-learning";
+
+export const PROACTIVE_SUGGESTIONS_DEFINITION_NAME = "agent-suggestions";
+export const PROACTIVE_SUGGESTIONS_BLUEPRINT_KEY = "hourly-check";
+
+export const MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY = "daily-delivery";
+export const MORNING_BRIEF_PREFERENCES_PATH = `${MORNING_BRIEF_PREFERENCES_ROUTE}?settings=${MORNING_BRIEF_PREFERENCES_SECTION}&focus=${MORNING_BRIEF_PREFERENCES_FOCUS}`;

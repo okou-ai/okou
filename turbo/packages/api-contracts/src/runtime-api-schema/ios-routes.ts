@@ -77,6 +77,7 @@ import { instructionsContract } from "../contracts/instructions";
 import { iosLiveActivitiesContract } from "../contracts/ios-live-activities";
 import { iosPushRegistrationsContract } from "../contracts/ios-push-registrations";
 import { modelCatalogContract } from "../contracts/model-catalog";
+import { modelsV2Contract } from "../contracts/models";
 import { orgContract } from "../contracts/org-routes";
 import {
   personalModelProviderAccountsByIdContract,
@@ -503,6 +504,10 @@ export const iosClientContracts: readonly {
     route: customConnectorsContract.list,
   },
   { id: "ios.featureSwitchesContract.get", route: featureSwitchesContract.get },
+  {
+    id: "ios.featureSwitchesContract.enabled",
+    route: featureSwitchesContract.enabled,
+  },
   { id: "ios.hostContract.sitePreview", route: hostContract.sitePreview },
   {
     id: "ios.iosNotificationsContract.prefetch",
@@ -533,6 +538,7 @@ export const iosClientContracts: readonly {
     route: chatSearchContract.search,
   },
   { id: "ios.modelCatalogContract.get", route: modelCatalogContract.get },
+  { id: "ios.modelsV2Contract.list", route: modelsV2Contract.list },
   { id: "ios.orgContract.get", route: orgContract.get },
   {
     id: "ios.personalModelProviderAccountsByIdContract.activate",
@@ -546,9 +552,15 @@ export const iosClientContracts: readonly {
     id: "ios.personalModelProviderAccountsByIdContract.resetSubscriptionUsage",
     route: personalModelProviderAccountsByIdContract.resetSubscriptionUsage,
   },
+  // Retain the legacy route in the compatibility inventory until the supported
+  // iOS floor excludes builds calling POST /api/realtime/token.
   {
     id: "ios.platformRealtimeTokenContract.create",
     route: platformRealtimeTokenContract.create,
+  },
+  {
+    id: "ios.platformRealtimeTokenContract.get",
+    route: platformRealtimeTokenContract.get,
   },
   { id: "ios.projectsContract.list", route: projectsContract.list },
   { id: "ios.projectsContract.snapshot", route: projectsContract.snapshot },
@@ -568,6 +580,14 @@ export const iosClientContracts: readonly {
   {
     id: "ios.remoteDevicesContract.create",
     route: remoteDevicesContract.create,
+  },
+  {
+    id: "ios.remoteDevicesContract.rename",
+    route: remoteDevicesContract.rename,
+  },
+  {
+    id: "ios.remoteDevicesContract.delete",
+    route: remoteDevicesContract.delete,
   },
   {
     id: "ios.remoteDevicesContract.moveChannel",

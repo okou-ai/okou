@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.ProactiveSettingsApiFixture
 import ai.okou.android.R
@@ -23,7 +24,9 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -61,6 +64,7 @@ class ProactiveSettingsTestApplication : TestOkouApplication() {
 
     override fun onCreate() {
         transport = ChatListApiFixture()
+        DefaultModelApiFixture(transport).apply { selectAutoElsewhere() }
         proactive = ProactiveSettingsApiFixture(transport)
         chatService = transport.service
         proactivePreferencesService = transport.service.proactivePreferences
@@ -357,6 +361,57 @@ class ProactiveSettingsPageTest {
     }
 
     @Test
+    fun optimisticTogglesKeepTheirDescriptionsAndReportRejectionWithSnackbar() {
+        val started = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val previous = app.transport.commandResponse
+        app.proactive.morningWriteStatus = 400
+        app.transport.commandResponse = { request ->
+            if (
+                request.method == "PUT" &&
+                    request.requestUrl?.encodedPath in
+                        setOf(
+                            "/api/preferences/morning-brief",
+                            "/api/preferences/proactive-suggestions/with-feed",
+                        )
+            ) {
+                started.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+            }
+            previous(request)
+        }
+        try {
+            openOverview()
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            val morningSwitch = hasText("Morning Brief") and nativeSwitch and isEnabled()
+            val suggestionsSwitch = hasText("Suggestions") and nativeSwitch and isEnabled()
+            compose.waitUntilExactlyOneExists(morningSwitch, 10_000)
+            compose.waitUntilExactlyOneExists(suggestionsSwitch, 10_000)
+            val morning = compose.onNode(morningSwitch)
+            val suggestions = compose.onNode(suggestionsSwitch)
+            val morningDetail = app.getString(R.string.settings_morning_brief_detail)
+            val suggestionsDetail = app.getString(R.string.settings_suggestions_detail)
+            val morningBounds = morning.assertIsOff().getUnclippedBoundsInRoot()
+            val suggestionsBounds = suggestions.assertIsOff().getUnclippedBoundsInRoot()
+
+            morning.performClick().assertIsOn().assertTextContains(morningDetail)
+            suggestions.performClick().assertIsOn().assertTextContains(suggestionsDetail)
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            compose.onNodeWithText("Saving…").assertDoesNotExist()
+            assertEquals(morningBounds, morning.getUnclippedBoundsInRoot())
+            assertEquals(suggestionsBounds, suggestions.getUnclippedBoundsInRoot())
+
+            release.countDown()
+            val failure = hasText(app.getString(R.string.settings_morning_brief_save_failed))
+            compose.waitUntilExactlyOneExists(failure, 10_000)
+            morning.assertIsOff().assertTextContains(morningDetail)
+            suggestions.assertIsOn().assertTextContains(suggestionsDetail)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun partialSuggestionsUseTheLinkedChoice() {
         val fixture = app.proactive
         fixture.cardsEnabled = true
@@ -376,6 +431,8 @@ class ProactiveSettingsPageTest {
         compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
         compose.openChatListSettings()
         compose.waitUntilExactlyOneExists(hasText(title), 10_000)
+        // Wait for Default model above Proactive services so its async catalog load settles first.
+        compose.waitUntilExactlyOneExists(hasText("Default model") and hasClickAction(), 10_000)
     }
 
     private fun openProactiveWithMissingTimezone() {

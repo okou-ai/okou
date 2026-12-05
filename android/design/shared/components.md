@@ -11,9 +11,9 @@
 | Runtime data                | Actual content, capabilities, resource permissions, versions, progress, quota and model multipliers                                                                                                                       |
 
 The shared component audit used [Compose Material 3
-1.5.0](https://dl.google.com/dl/android/maven2/androidx/compose/material3/material3-android/1.5.0/material3-android-1.5.0-sources.jar),
-resolved by BOM 2026.11.01. Use the repository's resolved native components and
-evaluate their defaults when upgrading.
+1.5.0](https://dl.google.com/dl/android/maven2/androidx/compose/material3/material3-android/1.5.0/material3-android-1.5.0-sources.jar).
+Use the repository's resolved native components and evaluate their defaults
+when upgrading.
 
 ## Type, shape, and accessibility
 
@@ -31,7 +31,8 @@ labels, titles, and status, including text ellipsized on screen.
 | Settings, tools, preview bars, and compact confirmation titles | 20/28sp                                    |
 | Main body, default list title, and setting choice              | `bodyLarge`, 16/24sp                       |
 | Standard supporting copy and Snackbar                          | `bodyMedium`, 14/20sp                      |
-| Compact supporting text, filter and activity label             | 13/20sp                                    |
+| Scope and type filter chips                                    | `labelLarge`, 14/20sp                      |
+| Compact supporting text and activity labels                    | 13/20sp                                    |
 | Field supporting text and compact label                        | 12/16sp                                    |
 | Conversation text, composer text, and search                   | 16/28sp, 16/26sp, and 16/24sp respectively |
 
@@ -86,17 +87,20 @@ The table records intentional treatments. Evaluate other standard controls
 using their Material 3 defaults. Inspect color arguments, overridden theme
 scopes, borders, and backgrounds when changing these surfaces.
 
-| Control                                                                                                       | Treatment and scope                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Confirm delete or disconnect                                                                                  | Enabled destructive `TextButton` uses `Error`. Disabled uses `TextButton` defaults.                                                                                                                                                                                                       |
-| [Queue count](../features/composer.md#send-and-queue) and [For You count](../features/for-you.md#inbox-entry) | `Primary` container and `OnPrimary` number                                                                                                                                                                                                                                                |
-| [For You feedback reasons](../features/for-you.md#feedback)                                                   | Single-line `ListItem` has a transparent normal and disabled container to show the shared panel surface. Text, icons, shape, and state layers follow `ListItem` defaults.                                                                                                                 |
-| [Composer](../features/composer.md#input-layout)                                                              | `SurfaceContainerLow` with `Outline` for a recognizable input boundary                                                                                                                                                                                                                    |
-| [Draft image remove](../features/composer.md#attachments)                                                     | Circular `SurfaceContainerLow` backing with `OutlineVariant` edge and `OnSurface` glyph over the thumbnail. Clip default state layers to the circle.                                                                                                                                      |
-| [Return to latest](../features/conversation.md#reading-and-live-history)                                      | `SurfaceContainerLow` with `Outline` to distinguish the floating control from content                                                                                                                                                                                                     |
-| Selected tool and connector filters                                                                           | `SecondaryContainer` and `OnSecondaryContainer`                                                                                                                                                                                                                                           |
-| [Settings group](../features/settings.md#settings-layout)                                                     | `SurfaceContainerLow` and `OutlineVariant` express grouping                                                                                                                                                                                                                               |
-| Selected and current rows                                                                                     | Settings, workspaces, models, accounts, multi-select, current two-pane row, and workflow candidates use `SecondaryContainer` with `OnSecondaryContainer` across the row. Hover on a selected row adds 8% `OnSecondaryContainer`. Preserve selection marker and default control semantics. |
+| Control                                                                                                       | Treatment and scope                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Confirm delete or disconnect                                                                                  | Enabled destructive `TextButton` uses `Error`. Disabled uses `TextButton` defaults.                                                                                                                                                                                         |
+| [Queue count](../features/composer.md#send-and-queue) and [For You count](../features/for-you.md#inbox-entry) | `Primary` container and `OnPrimary` number                                                                                                                                                                                                                                  |
+| [For You feedback reasons](../features/for-you.md#feedback)                                                   | Single-line `ListItem` has a transparent normal and disabled container to show the shared panel surface. Text, icons, shape, and state layers follow `ListItem` defaults.                                                                                                   |
+| [Composer](../features/composer.md#input-layout)                                                              | `SurfaceContainerLow` with `Outline` for a recognizable input boundary                                                                                                                                                                                                      |
+| [Draft image remove](../features/composer.md#attachments)                                                     | Circular `SurfaceContainerLow` backing with `OutlineVariant` edge and `OnSurface` glyph over the thumbnail. Clip default state layers to the circle.                                                                                                                        |
+| [Return to latest](../features/conversation.md#reading-and-live-history)                                      | `SurfaceContainerLow` with `Outline` to distinguish the floating control from content                                                                                                                                                                                       |
+| Selected tool and connector filters                                                                           | `SecondaryContainer` and `OnSecondaryContainer`                                                                                                                                                                                                                             |
+| [Settings group](../features/settings.md#settings-layout)                                                     | `SurfaceContainerLow` and `OutlineVariant` express grouping                                                                                                                                                                                                                 |
+| Selected and current rows                                                                                     | Settings, workspaces, models, accounts, current two-pane row, and workflow candidates use `SecondaryContainer` with `OnSecondaryContainer` across the row. Hover on a selected row adds 8% `OnSecondaryContainer`. Preserve selection marker and default control semantics. |
+| [For You read-only Send to](../features/for-you.md#directions-and-send-outcomes)                              | The read-only `InputChip` retains the enabled selected colors, including its `SecondaryContainer` background, throughout editing and submission.                                                                                                                            |
+| [App update preparing and downloading action](../features/app-updates.md#action-and-progress-appearance)      | Keep the primary button frame with a `SurfaceContainerHigh` container and `OnSurface` label. Once byte progress is known, show a 2dp line along the bottom with `Primary` fill on a `SecondaryContainer` track.                                                             |
+| [Workflow command label](../features/workflows.md#catalog-and-detail)                                         | Detail command badge uses `TertiaryContainer` container and `OnTertiaryContainer` text.                                                                                                                                                                                     |
 
 Clerk's native fields obtain their surface and focus styling through its SDK
 theme integration. See [Clerk sign-in](../features/workspace.md#clerk-sign-in).
@@ -146,20 +150,34 @@ focus. Update results once IME composition commits. Give the field a localized
 name that includes the search scope. In a reference panel, keep the field
 under the title and 8dp above the independently scrolling results.
 
-Use [list rows](#list-rows) for results. Group headers use 13/20sp.
-“View all” and “Search all types” use `TextButton` defaults. The latter
-returns focus to All. A horizontal filter option is at least 48dp high with
-12dp corners, 13/20sp text and 6dp gaps. Selection changes color while
-preserving geometry and weight. In a narrow viewport, allow horizontal scroll
-with a 16dp fade on the side that has more options. Bring the chosen or
-keyboard-focused filter into view.
+Use [list rows](#list-rows) for results. Group headers use 13/20sp with 0dp
+bottom padding above `ListItem` rows, 8dp top padding on a leading group, and
+12dp top padding on subsequent groups. “View all” and “Search all types” use
+`TextButton` defaults, offsetting a trailing “View all” button by 4dp from the
+pane edge so its label aligns with the 16dp content inset. “Search all types”
+returns focus to All. Horizontal scope and type filters use Material 3
+`FilterChip` without a leading check icon so selection changes color while
+preserving geometry. Chips use their default 32dp visual height, 48 × 48dp
+minimum touch target, 8dp corners, `labelLarge` text, `SecondaryContainer` /
+`OnSecondaryContainer` selected roles, `OutlineVariant` unselected border, and
+8dp horizontal gaps. In a narrow viewport, allow horizontal scroll with a 16dp
+fade on the side that has more options. Bring the chosen or keyboard-focused
+filter into view.
 
 ## Tool directory and actions
 
-Workflow, connector, and artifact catalogs use [list rows](#list-rows) in a
-container with 16dp horizontal padding. The leading icon or thumbnail region
+Workflow, connector, and artifact catalog rows and loading placeholders fill
+the pane and use the native [list row](#list-rows) padding. Omit the app bar
+divider above a fixed search header. Inset the search and filter controls by
+16dp so their outer edges align with the leading tile and trailing icon slot.
+Align group headings with the leading tile.
+The leading icon or thumbnail region
 is 40 × 40dp with 12dp corners, a 20dp symbol, and a 12dp gap to the title.
-Use the shared search bar with an 8dp gap to filters. Filter and query updates
+Place the shared search bar 4dp below the toolbar, leave a 4dp layout gap to
+the `FilterChip` strip (12dp visual gap to the 32dp chip container), and start
+the scrolling results immediately below the strip's 48dp touch bounds. A
+leading group heading uses 8dp top padding (16dp visual gap below the chip),
+and subsequent group headings use 12dp top padding. Filter and query updates
 replace results in place. In an empty detail pane, center 14/20sp
 `OnSurfaceVariant` guidance within 16dp padding.
 
@@ -172,7 +190,10 @@ text-height growth.
 Filled and outlined buttons use 8dp vertical and 24dp horizontal padding at
 the baseline. Leading icons use 16dp start and 24dp end padding. Text buttons
 use 12dp horizontally, with 16dp at the end when leading with an icon.
-`ButtonDefaults.IconSize` is 18dp with an 8dp label gap.
+`ButtonDefaults.IconSize` is 18dp with an 8dp label gap. The
+[conversation follow-up chip](../features/conversation.md#completion-and-follow-ups)
+uses a standard outlined `SuggestionChip` with 4dp top and bottom inner
+padding to fit single-line and two-line labels.
 
 Workflow and connector details use a 730dp maximum body and action container
 with the same insets, 20dp per side in one pane and 32dp per side in two.
@@ -192,8 +213,8 @@ outline, default indicator motion, arrow navigation, and accessibility state.
 
 ## Switches and single choices
 
-Use Material 3 `Switch` for settings, chat options, connector defaults,
-and model fast mode, with one row-owned `toggleable` action and role.
+Use Material 3 `Switch` for settings and model fast mode, with one row-owned
+`toggleable` action and role.
 Use the component defaults for interaction and animation. Its reference
 track is 52 × 32dp with 16dp corners. Off thumb is 16dp with 8dp end
 inset and on thumb is 24dp with 4dp inset. During an enabled press the
@@ -281,7 +302,7 @@ label and value use 38% `OnSurface`, disabled outline uses 12%. Show field
 failure via `isError`, which colors the label, hint, outline, and cursor with
 `Error` while the value stays readable in `OnSurface`.
 
-Outlined selectors for settings, workflow schedules, and task options use
+Outlined selectors for settings, workflow schedules, and connector access policies use
 the same field frame and above-label rules. The time field launches the
 platform time picker and shows an `OnSurfaceVariant` clock. Secure inputs
 and Clerk follow their owning component.
@@ -322,27 +343,39 @@ and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.m
 
 ## Icons
 
-Use Material Symbols Outlined by default. The named update icons use Rounded.
-Use Google's 24dp Android vectors with weight 400, grade 0, fill 0, and
-component-provided tint. Use native `Icon(painterResource(...))`, preserve
-the asset viewport, and auto-mirror directional navigation. A toolbar icon
-is 24dp and the stop icon is 20dp. Standalone icons have localized action
-names. Decorative icons inherit a visible label or parent semantics.
+Use Material Symbols Outlined. Use Google's 24dp Android vectors with weight
+400, grade 0, fill 0, and component-provided tint. Use native
+`Icon(painterResource(...))`. Preserve the source viewport and
+`android:autoMirrored` setting. Directional navigation mirrors in RTL.
+A toolbar icon is 24dp and the stop icon is 20dp.
+Standalone icons have localized action names. Decorative icons inherit a
+visible label or parent semantics.
 
-| Use                                         | Symbol                                                                         |
-| ------------------------------------------- | ------------------------------------------------------------------------------ |
-| Filter, Search, Settings, More              | `filter_list`, `search`, `settings`, `more_horiz`                              |
-| Insert, Photo/video, File, Remove           | `add`, `image`, `folder`, `close`                                              |
-| Back, New chat, Send, Latest, Source chat   | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward` |
-| Archive, Pin, Mute, Mark all read           | `archive`, `keep`, `notifications_off`, `done_all`                             |
-| Read and unread actions                     | `mark_chat_read`, `mark_chat_unread`                                           |
-| Inbox, Unread, Archived, Muted filters      | `inbox`, `mail`, `archive`, `notifications_off`                                |
-| Draft attachment and local status           | `folder_open`, `info`                                                          |
-| Draft, New Project, closed/open Project     | `edit_note`, `create_new_folder`, `folder`, `folder_open`                      |
-| Reply actions, Copy, Share, Quote, New chat | `more_vert`, `content_copy`, `share`, `chat_bubble`, `edit_square`             |
-| Stop, Stopped, Follow-up, Done selecting    | `stop_circle`, `stop`, `chat_bubble`, `check`                                  |
-| Workflow, Connector, Artifact, Schedule     | `account_tree`, `extension`, `inventory_2`, `event`                            |
-| For You, Mode, Palette, Language            | `volunteer_activism`, `contrast`, `palette`, `translate`                       |
+| Use                                                                       | Symbol                                                                                       |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Filter, Search, Settings, More                                            | `filter_list`, `search`, `settings`, `more_horiz`                                            |
+| Insert, Photo/video, File, Remove                                         | `add`, `image`, `folder`, `close`                                                            |
+| Back or previous card, New chat, Send, Latest, Source chat or next card   | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward`               |
+| Archive/Unarchive, Pin/Unpin, Mute/Unmute, Mark all read                  | `archive`, `unarchive`, `keep`, `keep_off`, `notifications_off`, `notifications`, `done_all` |
+| Read and unread actions                                                   | `mark_chat_read`, `mark_chat_unread`                                                         |
+| Inbox, Unread, Archived, Muted filters                                    | `inbox`, `mail`, `archive`, `notifications_off`                                              |
+| Compact draft attachment count, Rename/Edit, Delete, Disclosure chevrons  | `folder_open`, `edit`, `delete`, `chevron_right`, `expand_more`                              |
+| Draft, New Project, closed/open Project                                   | `edit_note`, `create_new_folder`, `folder`, `folder_open`                                    |
+| Reply actions, Copy, Share                                                | `more_vert`, `content_copy`, `share`                                                         |
+| Stop, Stopped, Follow-up, Selected choice                                 | `stop_circle`, `stop`, `lightbulb`, `check`                                                  |
+| Queued, Replying, Completed, Rejected send or failed reply                | `schedule`, `manufacturing`, `check_circle`, `error`                                         |
+| Enter or exit fullscreen in a viewer or full-code panel                   | `fullscreen`, `fullscreen_exit`                                                              |
+| Open externally, Play, Pause, Chat link                                   | `open_in_new`, `play_arrow`, `pause`, `chat`                                                 |
+| Document, Website, Presentation, Video, Audio artifacts                   | `description`, `language`, `slideshow`, `videocam`, `audio_file`                             |
+| Workflow, Connector, Artifact                                             | `account_tree`, `extension`, `inventory_2`                                                   |
+| Workflow catalog triggers (schedule/calendar, chat, Gmail, other events)  | `event`, `chat_bubble`, `mail`, `bolt`                                                       |
+| For You, Send to existing chat, Acknowledge expiring credits              | `volunteer_activism`, `chat_bubble`, `check_circle`                                          |
+| Already done, Unplanned, Later, Fewer similar, Dismiss (For You feedback) | `check_circle`, `block`, `schedule`, `thumb_down`, `close`                                   |
+| Mode, Palette, Language, Time zone                                        | `brightness_6`, `palette`, `translate`, `schedule`                                           |
+| Credits, Model, Accounts, Security, Sign out                              | `paid`, `memory`, `account_circle`, `verified_user`, `logout`                                |
+| Cloud Browser, Built-in tools, Proactive, Morning brief                   | `language`, `build`, `auto_awesome`, `wb_twilight`                                           |
+| Contacts or creators, Places and weather                                  | `contacts`, `location_on`                                                                    |
+| Update status or loop trigger, Download                                   | `update`, `download`                                                                         |
 
 [Material Symbols](https://fonts.google.com/icons) · [Android icon engineering](../../../docs/android/android-development.md#interface-icons)
 

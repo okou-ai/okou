@@ -5,24 +5,29 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
   getAction,
 } from "./connector-integrations-test-helpers.ts";
 import { providerGroup } from "./personal-account-settings-fixtures.ts";
-import { buildRunModel } from "./chat-model-builders.ts";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { composerModelTrigger } from "./chat-composer-test-helpers.ts";
-import { modelCatalogContract } from "@okouai/api-contracts/contracts/model-catalog";
-import { getMockModelCatalog } from "../../../mocks/handlers/api-model-catalog.ts";
 
 const context = testContext();
 const browserUrl =
   "https://accounts.google.com/o/oauth2/v2/auth?client_id=agy&state=state-1";
 const redirect =
   "http://localhost:51121/oauth-callback?state=state-1&code=4/0AeaYSHB-code";
-function antigravityAccount(): ModelProviderResponse {
+function antigravityAccount(
+  overrides: Partial<ModelProviderResponse> = {},
+): ModelProviderResponse {
   return {
     id: "da000062-0000-4000-8000-000000000071",
     type: "antigravity",
@@ -33,6 +38,7 @@ function antigravityAccount(): ModelProviderResponse {
     lastRefreshErrorCode: null,
     createdAt: "2026-11-25T00:00:00Z",
     updatedAt: "2026-11-25T00:00:00Z",
+    ...overrides,
   };
 }
 
@@ -178,58 +184,150 @@ test("keeps connected accounts visible without offering to add another", async (
   expect(group.queryByText("Connect account")).toBeNull();
 });
 
-function catalogWithGemini() {
-  const catalog = getMockModelCatalog();
-  const model = catalog.models.find((entry) => {
-    return entry.model === "gpt-6-luna";
-  });
-  const route = catalog.routes.find((entry) => {
-    return entry.model === "gpt-6-luna";
-  });
-  if (!model || !route) {
-    throw new Error("The mock catalog lacks its subscription fixture");
-  }
-  return {
-    ...catalog,
-    models: [
-      ...catalog.models,
-      {
-        ...model,
-        model: "gemini-4-neon",
-        displayName: "Gemini 4 Neon",
-        resolvedModel: "gemini-4-neon",
-        sortOrder: 230,
+test("the composer shows the Google AI icon and tighter remaining quota for Gemini models", async () => {
+  const account = antigravityAccount({
+    subscriptionUsage: {
+      fiveHour: {
+        usedPercent: 75,
+        remainingPercent: 25,
+        resetAt: "2026-12-05T15:00:00Z",
+        windowSeconds: 18_000,
       },
-    ],
-    routes: [
-      ...catalog.routes,
-      {
-        ...route,
-        model: "gemini-4-neon",
-        providerType: "antigravity",
-        concreteProviderType: "antigravity",
-        subscriptionType: "antigravity",
-        upstreamModel: "gemini-4-neon",
+      weekly: {
+        usedPercent: 20,
+        remainingPercent: 80,
+        resetAt: "2026-12-10T00:00:00Z",
+        windowSeconds: 604_800,
       },
-    ],
-  };
-}
-
-test("the composer lists Gemini models under the Google AI plan", async () => {
-  const account = antigravityAccount();
-  context.mocks.api(modelCatalogContract.get, ({ respond }) => {
-    return respond(200, catalogWithGemini());
+    },
   });
   context.mocks.data.personalModelProviders([account]);
-  context.mocks.data.availableRunModels([
-    buildRunModel({ model: null }),
-    buildRunModel({
-      model: "gemini-4-neon",
-      modelLabel: "Gemini 4 Neon",
-      providerType: "antigravity",
-      modelProviderId: account.id,
-    }),
-  ]);
+  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+    return respond(200, {
+      preference: {
+        selectedModel: null,
+        serviceTier: null,
+        modelSettings: {},
+        selectedImageModel: null,
+      },
+      models: [
+        { id: "auto", name: "Auto", provider: "built-in" },
+        { id: "gemini-4-neon", name: "Gemini 4 Neon", provider: "antigravity" },
+      ],
+    });
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.GeminiAntigravity]: false,
+      [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
+    },
+    auth: {
+      user: { id: "user_antigravity_pilot", fullName: "Pilot member" },
+      organization: {
+        activeOrg: { id: staffOrg, name: "Staff" },
+        memberships: [{ id: staffOrg }],
+      },
+    },
+  });
+  click(await composerModelTrigger("Auto"));
+  const panelEl = await screen.findByRole("dialog", { name: "Chat models" });
+  const panel = within(panelEl);
+  expect(panel.getByText("Your Google AI plan")).toBeInTheDocument();
+  const quota = await panel.findByText("25% left");
+  expect(quota.parentElement).toHaveTextContent("5h · 25% left");
+
+  const geminiRow = queryAllByRoleFast("radio", panelEl).find((row) => {
+    return row.textContent?.includes("Gemini 4 Neon");
+  });
+  if (!geminiRow) {
+    throw new Error("Expected Gemini 4 Neon radio option");
+  }
+  expect(geminiRow.querySelector("img")).toHaveAttribute(
+    "src",
+    expect.stringContaining("google-one-"),
+  );
+
+  click(geminiRow);
+  const trigger = await composerModelTrigger("Gemini 4 Neon");
+  const triggerIcons = Array.from(trigger.querySelectorAll("img"));
+  expect(triggerIcons.length).toBeGreaterThan(0);
+  for (const icon of triggerIcons) {
+    expect(icon).toHaveAttribute("src", expect.stringContaining("google-one-"));
+  }
+});
+
+test("the unlinked composer menu keeps quick-connect entries restricted to ChatGPT and Claude", async () => {
+  context.mocks.data.personalModelProviders([]);
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.GeminiAntigravity]: false,
+      [FeatureSwitchKey.SubscriptionLinkingEntry]: true,
+    },
+  });
+  click(await findAction("button", "Use more models"));
+  const menu = await screen.findByRole("menu", { name: "Use more models" });
+  const providers = queryAllByRoleFast("menuitem", menu).map((item) => {
+    return item.getAttribute("aria-label");
+  });
+  expect(providers).toStrictEqual(["ChatGPT (Codex)", "Claude"]);
+});
+
+test("reconnecting a Google AI model from the composer opens the Google AI sign-in dialog", async () => {
+  let needsReconnect = true;
+  const staleAccount = antigravityAccount({ needsReconnect: true });
+  const calls = {
+    start: [] as { mode?: string; modelProviderId?: string }[],
+  };
+  context.mocks.api(
+    antigravityDeviceAuthContract.start,
+    ({ body, respond }) => {
+      calls.start.push(body);
+      return respond(200, {
+        sessionToken: "session-reconnect-1",
+        type: "antigravity",
+        status: "pending",
+        browserUrl,
+        expiresIn: 900,
+      });
+    },
+  );
+  context.mocks.api(antigravityDeviceAuthContract.complete, ({ respond }) => {
+    needsReconnect = false;
+    return respond(200, {
+      status: "complete",
+      created: false,
+      provider: antigravityAccount({ needsReconnect: false }),
+    });
+  });
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      subscriptions: [antigravityAccount({ needsReconnect })],
+    });
+  });
+  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+    return respond(200, {
+      preference: {
+        selectedModel: "gemini-4-neon",
+        serviceTier: null,
+        modelSettings: {},
+        selectedImageModel: null,
+      },
+      models: [
+        { id: "auto", name: "Auto", provider: "built-in" },
+        {
+          id: "gemini-4-neon",
+          name: "Gemini 4 Neon",
+          provider: "antigravity",
+          ...(needsReconnect ? { availability: "reconnect_required" } : {}),
+        },
+      ],
+    });
+  });
+
   await setupPage({
     context,
     path: "/",
@@ -242,10 +340,40 @@ test("the composer lists Gemini models under the Google AI plan", async () => {
       },
     },
   });
-  click(await composerModelTrigger("Auto"));
-  const panel = within(
-    await screen.findByRole("dialog", { name: "Chat models" }),
+
+  await composerModelTrigger("Gemini 4 Neon");
+  await fill(screen.getByRole("textbox", { name: "Message" }), "Hello.");
+  const configure = await findAction("button", "Configure model");
+  const send = await screen.findByLabelText("Send");
+  expect(send).toBeDisabled();
+
+  click(configure);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Reconnect Google AI",
+  });
+  const signIn = await findAction("link", "Open Google sign-in", dialog);
+  expect(signIn).toHaveAttribute("href", browserUrl);
+  expect(calls.start).toStrictEqual([
+    { mode: "reconnect", modelProviderId: staleAccount.id },
+  ]);
+
+  await fill(
+    within(dialog).getByRole("textbox", { name: "Address from your browser" }),
+    redirect,
   );
-  expect(panel.getByText("Your Google AI plan")).toBeVisible();
-  expect(panel.getByText("Gemini 4 Neon")).toBeVisible();
+  click(getAction("button", "Connect", dialog));
+  await waitFor(() => {
+    return expect(dialog).not.toBeInTheDocument();
+  });
+  await expect(
+    screen.findByText("Google AI account connected"),
+  ).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(screen.getByLabelText("Send")).toBeEnabled();
+  });
+  expect(
+    queryAllByRoleFast("button").find((button) => {
+      return button.textContent?.trim() === "Configure model";
+    }),
+  ).toBeUndefined();
 });

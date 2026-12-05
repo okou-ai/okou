@@ -22,7 +22,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
           ? ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Connection lost\"}}")
           : ChatHTTPResponse(body: "{\"outcome\":\"alreadyRedeemed\"}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
     defer { store.close() }
@@ -43,7 +43,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
         return ChatHTTPResponse(
           status: 503, body: "{\"error\":{\"message\":\"Accounts unavailable\"}}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
     defer { store.close() }
@@ -61,24 +61,26 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let quotaGate = ModelResponseGate()
     let quotaStarted = expectation(description: "Quota is still loading after model refresh")
     let linked = Mutex(false)
+    let sessions = "/api/model-providers/claude-code/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
-      let path = request.url!.path
-      if path.hasSuffix("/sessions") { return authSession(code: false) }
-      if path.hasSuffix("/complete") {
+      switch (request.httpMethod, request.url?.path) {
+      case ("POST", sessions):
+        return authSession(code: false)
+      case ("POST", sessions + "/complete"):
         linked.withLock { $0 = true }
         return ChatHTTPResponse(body: "{\"status\":\"complete\"}")
-      }
-      if path == "/api/me/3rd-party-subscriptions" {
+      case ("GET", "/api/me/3rd-party-subscriptions"):
         quotaStarted.fulfill()
         await quotaGate.wait()
         return ChatHTTPResponse(body: ModelHTTPFixtures.subscriptions)
+      default:
+        var response = try ModelHTTPFixtures.response(request)
+        if request.url?.path == "/api/v2/models", linked.withLock({ $0 }) {
+          response.body = response.body.replacingOccurrences(
+            of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
+        }
+        return response
       }
-      var response = try XCTUnwrap(ModelHTTPFixtures.response(path))
-      if path == "/api/user-model-preference", linked.withLock({ $0 }) {
-        response.body = response.body.replacingOccurrences(
-          of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
-      }
-      return response
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -123,7 +125,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
         completed.fulfill()
         return ChatHTTPResponse(body: "{\"status\":\"complete\"}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(path))
+      return try ModelHTTPFixtures.response(request)
     }
     let store = PersonalSubscriptionStore(
       client: fixture.client, authNow: { clock.now }, authSleep: clock.sleep, didFail: { _ in })
@@ -152,7 +154,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
         submitted.withLock { $0 = (try? authBody(request)) ?? [:] }
         return ChatHTTPResponse(body: "{\"status\":\"complete\"}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
     defer { store.close() }

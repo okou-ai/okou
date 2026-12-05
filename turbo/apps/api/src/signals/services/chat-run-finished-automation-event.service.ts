@@ -6,7 +6,7 @@ import {
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { chatRunFinishedEventConfigSchema } from "@okouai/api-contracts/contracts/workflows";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import {
   workflows,
   workflowUserAutomationThreads,
@@ -34,7 +34,10 @@ import {
 } from "./chat-thread-queue-drain.service";
 import { waitUntil } from "../context/wait-until";
 import { chatRunSourceTitleSnapshot } from "./chat-user-message.service";
-import type { WorkflowAutomationContext } from "./workflow-automation-context.service";
+import {
+  EVENT_NOTES,
+  type WorkflowAutomationContext,
+} from "./workflow-automation-context.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 import {
   ChatRunFinishedAutomationAlreadyAdmittedError,
@@ -173,9 +176,7 @@ function chatRunFinishedTriggerContext(args: {
     workflowName: args.workflowName,
     eventType: "chat-run-finished",
     trigger: `run ${args.event.runId} in watched chat thread ${args.event.chatThreadId} finished with status "${args.event.runStatus}".`,
-    notes: [
-      'Not included below: the finished run\'s full transcript, and its final output beyond the excerpt. `okou search "<runId>" --source agent-session` prints both local session-file locations for direct analysis.',
-    ],
+    notes: EVENT_NOTES["chat-run-finished"],
     event: {
       automationId: args.automationId,
       eventType: CHAT_RUN_FINISHED_EVENT_TYPE,

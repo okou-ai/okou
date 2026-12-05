@@ -9,7 +9,7 @@ import {
   type RustConstantValue,
   rustConstantBindings,
 } from "../constants";
-import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "../../contracts/model-provider-firewalls";
+import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "../../contracts/model-provider-env-placeholders";
 import {
   ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR,
   ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
@@ -44,15 +44,20 @@ import {
   GUEST_EXEC_TERMINAL_CLEANUP_BUDGET_MS,
   BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION,
   BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
+  CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+  CANONICAL_ANTIGRAVITY_SKILLS_DIR,
   CANONICAL_CLAUDE_CONFIG_DIR,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
+  CANONICAL_CLAUDE_SKILLS_DIR,
   CANONICAL_CODEX_HOME_DIR,
   CANONICAL_CODEX_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_SESSIONS_DIR,
+  CANONICAL_CODEX_SKILLS_DIR,
   CANONICAL_GUEST_HOME_DIR,
   CANONICAL_PI_MEMORY_MOUNT_PATH,
   CANONICAL_PI_SESSION_DIR,
   PI_AGENT_DIR,
+  PI_SKILLS_ROOT,
   CANONICAL_WORKING_DIR,
   CANCELLATION_RECOVERY_STALE_AFTER_MS,
   CONNECTOR_RUNTIME_SYNC_TARGETS_MAX,
@@ -537,6 +542,38 @@ const expectedBindings = [
   },
   {
     rustModulePath: ["runners", "paths"],
+    rustConstName: "CANONICAL_ANTIGRAVITY_SKILLS_DIR",
+    value: rustString(CANONICAL_ANTIGRAVITY_SKILLS_DIR),
+    rustDoc: [
+      "Canonical directory for Okou-managed Antigravity Skills inside runner guests.",
+    ],
+  },
+  {
+    rustModulePath: ["runners", "paths"],
+    rustConstName: "CANONICAL_CLAUDE_SKILLS_DIR",
+    value: rustString(CANONICAL_CLAUDE_SKILLS_DIR),
+    rustDoc: [
+      "Canonical directory for Okou-managed Claude Code Skills inside runner guests.",
+    ],
+  },
+  {
+    rustModulePath: ["runners", "paths"],
+    rustConstName: "CANONICAL_CODEX_SKILLS_DIR",
+    value: rustString(CANONICAL_CODEX_SKILLS_DIR),
+    rustDoc: [
+      "Canonical directory for Okou-managed Codex Skills inside runner guests.",
+    ],
+  },
+  {
+    rustModulePath: ["runners", "paths"],
+    rustConstName: "PI_SKILLS_ROOT",
+    value: rustString(PI_SKILLS_ROOT),
+    rustDoc: [
+      "Canonical directory for Okou-managed Pi Skills inside runner guests.",
+    ],
+  },
+  {
+    rustModulePath: ["runners", "paths"],
     rustConstName: "CANONICAL_CLAUDE_CONFIG_DIR",
     value: rustString(CANONICAL_CLAUDE_CONFIG_DIR),
     rustDoc: canonicalClaudeConfigDirDoc,
@@ -575,6 +612,10 @@ const expectedBindings = [
   },
   ...(
     [
+      [
+        "CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH",
+        CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+      ],
       [
         "CANONICAL_CLAUDE_MEMORY_MOUNT_PATH",
         CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,

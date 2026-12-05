@@ -212,6 +212,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "builtin-templates",
+    contracts: ["builtinTemplatesContract"],
+    bindings: [],
+  },
+  {
     module: "chat-connector-access",
     contracts: ["chatConnectorAccessContract"],
     bindings: [],
@@ -658,6 +663,7 @@ export const clientContractImportManifest = [
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
       "cronProjectChatEventSearchContract",
+      "cronPruneMemoryVersionsContract",
       "cronPruneStoragePresignedUrlsContract",
       "cronReconcileBillingEntitlementsContract",
       "cronReconcileImageGenerationsContract",
@@ -670,8 +676,6 @@ export const clientContractImportManifest = [
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
-      "cronVercelInstallationBackfillContract",
-      "vercelInstallationMigrationContract",
     ],
     bindings: [],
   },
@@ -1185,7 +1189,7 @@ export const clientContractImportManifest = [
   },
   {
     module: "logs",
-    contracts: ["logsByIdContract", "logsListContract"],
+    contracts: ["logsByIdContract"],
     bindings: [
       {
         name: "logDetailSchema",
@@ -1288,6 +1292,42 @@ export const clientContractImportManifest = [
         name: "isPiRouteClass",
         source: "validators/model-catalog",
         imported: "isPiRouteClass",
+      },
+    ],
+  },
+  {
+    module: "models",
+    contracts: ["modelsV2Contract"],
+    bindings: [
+      {
+        name: "isV2ModelAvailable",
+        source: "contracts/v2-model-helpers",
+        imported: "isV2ModelAvailable",
+      },
+      {
+        name: "isV2ModelConfigurable",
+        source: "contracts/v2-model-helpers",
+        imported: "isV2ModelConfigurable",
+      },
+      {
+        name: "subscriptionTypeToV2ModelProvider",
+        source: "contracts/v2-model-helpers",
+        imported: "subscriptionTypeToV2ModelProvider",
+      },
+      {
+        name: "v2ModelAvailability",
+        source: "contracts/v2-model-helpers",
+        imported: "v2ModelAvailability",
+      },
+      {
+        name: "v2ModelProviderToSubscriptionType",
+        source: "contracts/v2-model-helpers",
+        imported: "v2ModelProviderToSubscriptionType",
+      },
+      {
+        name: "v2ModelSupportsTier",
+        source: "contracts/v2-model-helpers",
+        imported: "v2ModelSupportsTier",
       },
     ],
   },
@@ -1610,7 +1650,6 @@ export const clientContractImportManifest = [
       "runNetworkLogsContract",
       "runRunnerContract",
       "runTelemetryEventsContract",
-      "runsByIdContract",
       "runsCancelContract",
       "runsQueueContract",
     ],
@@ -1748,13 +1787,7 @@ export const clientContractImportManifest = [
   {
     module: "skill-import",
     contracts: ["skillImportSessionsContract", "skillImportSkillsContract"],
-    bindings: [
-      {
-        name: "SKILL_IMPORT_SESSION_TTL_SECONDS",
-        source: "contracts/skill-import-session",
-        imported: "SKILL_IMPORT_SESSION_TTL_SECONDS",
-      },
-    ],
+    bindings: [],
   },
   {
     module: "slack-channels",

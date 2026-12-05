@@ -13,7 +13,7 @@ remains current and authorized.
 | Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workflow management, automations, and connectors. Evaluate freshness at reopen per scope.                                                       |
 | Process-memory cache by reply event            | [Conversation follow-ups](../features/conversation.md#completion-and-follow-ups). Keep the latest usable result per chat in the current authorized account and workspace. Reuse it while its completed input is still eligible. |
 | On-demand query                                | Workspace search and Find. Keep usable results for the same query. Report which part is unavailable when one source fails.                                                                                                      |
-| One operation with bounded retry               | Preview, link creation, access changes and export preparation. Retry safe steps. Use confirmed server values for address and access scope.                                                                                      |
+| One operation with bounded retry               | Preview, link and access reads, access changes, and export preparation. Retry safe steps. Use confirmed server values for address and access scope.                                                                             |
 | Local view state                               | Filters, expanded Projects, scroll and reading position. Restore by account and scope. Read markers are synchronized business data.                                                                                             |
 
 Show usable persisted data as soon as the account and previously confirmed
@@ -23,6 +23,14 @@ at the feature's triggers. Confirmed loss of access or deletion clears the
 affected content and cache, stops pending retries, and prevents late results
 from restoring access. A write rejection on a still-readable resource leaves
 its authorized content available. See [workspace entry](../features/workspace.md).
+
+Media bytes are an application-owned disposable cache, separate from
+permission-scoped business snapshots. Keep cached images and thumbnails
+across restarts and authorization changes; the image library owns memory
+and disk LRU eviction. Canonical resource resolution still selects the
+current file revision and terminal unavailable presentation. Media requests
+carry no account cookies, authorization or client identity headers. See
+[shared image cache](../features/artifacts-and-sharing.md#shared-image-cache).
 
 Show predictable local changes immediately. Keep unconfirmed reversible
 projections and [pending sends](../features/composer.md#send-and-queue)
@@ -111,7 +119,7 @@ Snackbar in the originating pane.
   synchronization share one bar below the conversation app bar. Paging wins
   the accessible label `Loading earlier messages…`. Other sync uses `Syncing messages…`.
   A third consecutive new-message sync failure shows the bar immediately.
-  Active send, queue, processing, reply, confirmation and recovery feedback
+  Active send, queue, processing, reply and recovery feedback
   can supersede a freshness-only bar before it appears. Once visible the bar
   completes the same read lifecycle as usual.
 - Workspace search with partial results shows the bar after 250ms of waiting
@@ -214,7 +222,7 @@ workspace entry.
   the edit and restores eligibility based on the current value.
 
 Use field supporting text for single-field validation and save failures.
-For multi-field, task, or fieldless actions use a 14/20sp status row 8dp above
+For multi-field or fieldless actions use a 14/20sp status row 8dp above
 the controls, measured for the longest status. Use supporting color for
 reconciliation and `Error` for confirmed failure. Use the original button
 for progress, or the status row for controls without a label. Keep the
@@ -233,17 +241,15 @@ target, remaining budget, and a known-unexecuted attempt or the specific
 safe-resend guarantee for an exception. Queries and normal sync leave the
 write budget intact.
 
-| Exception                                                                             | Original operation checked                                                                         |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| [Send in an existing chat](../features/composer.md#send-and-queue)                    | Same message receipt or delivery, safely resendable under deduplication or confirmed nonexecution  |
-| [Standalone Project creation](../features/inbox.md#project-management)                | Same creation and Project identity                                                                 |
-| [First send in a new chat](../features/composer.md#first-send-confirmation)           | Original chat, message, and any new Project. Reuse the in-memory submission and keep newer drafts. |
-| [Create chat share snapshot](../features/conversation.md#copy-quote-select-and-share) | Same creation and permitted confirmed snapshot link                                                |
-| [Browser input](../features/conversation.md#task-confirmations)                       | Original operation's completion, cancellation or expiry                                            |
-| [Reset usage and continue](../features/conversation.md#failed-replies-and-recovery)   | Original reset for the same account, consuming at most one allowance across retries                |
-| [Connector authorization](../features/connectors.md#authorization)                    | Original OAuth or device-code attempt and its confirmed account                                    |
+| Exception                                                                           | Original operation checked                                                                         |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [Send in an existing chat](../features/composer.md#send-and-queue)                  | Same message receipt or delivery, safely resendable under deduplication or confirmed nonexecution  |
+| [Standalone Project creation](../features/inbox.md#project-management)              | Same creation and Project identity                                                                 |
+| [First send in a new chat](../features/composer.md#first-send-confirmation)         | Original chat, message, and any new Project. Reuse the in-memory submission and keep newer drafts. |
+| [Reset usage and continue](../features/conversation.md#failed-replies-and-recovery) | Original reset for the same account, consuming at most one allowance across retries                |
+| [Connector authorization](../features/connectors.md#authorization)                  | Original OAuth or device-code attempt and its confirmed account                                    |
 
-Use actionable copy at the affected field, attachment, task card, operation
+Use actionable copy at the affected field, attachment, recovery card, operation
 group or pane. Express partial completion with confirmed effects and an
 appropriate next action. Explain permission use in the feature that needs it.
 After user cancellation return to the origin and preserve content and

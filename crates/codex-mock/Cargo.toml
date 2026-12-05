@@ -1,6 +1,6 @@
 [package]
 name = "codex-mock"
-version = "0.12.136"
+version = "0.12.138"
 edition.workspace = true
 
 [dependencies]

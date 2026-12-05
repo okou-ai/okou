@@ -108,7 +108,7 @@ EOF
     public_surfaces+="$first_run_response"$'\n'
     local first_session_id
     first_session_id=$(jq -er \
-        '.result.frameworkSessionId | select(type == "string" and length > 0)' \
+        '.sessionId | select(type == "string" and length > 0)' \
         <<<"$first_run_response")
 
     run runner_e2e_wait_for_chat_text \
@@ -175,7 +175,7 @@ EOF
     public_surfaces+="$updated_run_response"$'\n'
     local updated_session_id
     updated_session_id=$(jq -er \
-        '.result.frameworkSessionId | select(type == "string" and length > 0)' \
+        '.sessionId | select(type == "string" and length > 0)' \
         <<<"$updated_run_response")
     [[ "$updated_session_id" == "$first_session_id" ]]
 

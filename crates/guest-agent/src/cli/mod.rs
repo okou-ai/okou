@@ -351,12 +351,16 @@ impl<'a> CliRuntimeConfig<'a> {
             .native_continuation
             .and_then(|native| native.recovery_prompt.as_deref())
         {
-            self.append_system_prompt = Cow::Owned(if self.append_system_prompt.is_empty() {
-                prompt.to_owned()
-            } else {
-                format!("{}\n\n{prompt}", self.append_system_prompt)
-            });
+            self.append_system_prompt(prompt);
         }
+    }
+
+    fn append_system_prompt(&mut self, prompt: &str) {
+        self.append_system_prompt = Cow::Owned(if self.append_system_prompt.is_empty() {
+            prompt.to_owned()
+        } else {
+            [self.append_system_prompt.as_ref(), "\n\n", prompt].concat()
+        });
     }
 
     fn from_config(
@@ -995,6 +999,12 @@ pub async fn execute_cli_with_controls_for_config_started_at(
     execution_started_at: Instant,
 ) -> Result<CliExecutionResult, AgentError> {
     let mut runtime = CliRuntimeConfig::from_config(config, paths, execution_started_at)?;
+    #[cfg(target_os = "linux")]
+    if runtime.framework == env::Framework::Antigravity
+        && let Some(recall) = antigravity::recall_prompt(&config.artifacts)
+    {
+        runtime.append_system_prompt(&recall);
+    }
     if let Some(native) = runtime.native_continuation {
         if native.session_id.is_some() != native.generation_run_id.is_some() {
             return Err(AgentError::Execution(

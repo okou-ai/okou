@@ -3,6 +3,7 @@
     <string name="recovery_loading">Wiederherstellungsoptionen werden geladen…</string>
     <string name="recovery_read_failed">Wiederherstellungsoptionen sind nicht verfügbar.</string>
     <string name="recovery_continue">Fortsetzen</string>
+    <string name="recovery_retry">Erneut versuchen</string>
     <string name="recovery_reset">Nutzung zurücksetzen und fortfahren</string>
     <string name="recovery_reset_confirmation">Dadurch wird ein Zurücksetzungsguthaben für %1$s verbraucht.</string>
     <string name="recovery_reset_unknown">Das Ergebnis der ursprünglichen Zurücksetzung ist noch unbestätigt.</string>

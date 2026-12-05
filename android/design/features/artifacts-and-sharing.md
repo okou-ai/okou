@@ -2,23 +2,28 @@
 
 ## Artifact catalog
 
-Use the [shared directory](../shared/components.md#tool-directory-and-actions).
-Show authorized artifacts by local generation date, with Today, Yesterday,
-and Earlier groups, most recent first. Today and Yesterday rows show a
-time, older ones a date. Use only nonempty groups. Headers use 13/20sp
-supporting color aligned to content with 8dp above and 4dp before the
-first row. Name search uses one descending result list with date or
-relative time. Clearing search restores date groups for the selected type.
-Show available thumbnails or type symbols in the same slot. Back restores
-query, category, position and source focus.
+Use the [shared directory](../shared/components.md#tool-directory-and-actions)
+within the shared 730dp directory width cap. Place the full-width search field
+labeled `Search artifacts` first, followed by the shared `FilterChip` strip in
+order: `All`, `Files`, `Websites`, `Images`, and `Presentations`. Show
+authorized artifacts by local generation date, with Today, Yesterday, and
+Earlier groups, most recent first. Today and Yesterday rows show a time, older
+ones a date. Use only nonempty groups. Headers use 13/20sp supporting color
+aligned to content, with 0dp bottom padding before `ListItem` rows, 8dp top
+padding on the first heading, and 12dp above subsequent headings. Name search
+uses one descending result list with date or relative time. Clearing search
+restores date groups for the selected filter. Show available thumbnails or type
+symbols in the same slot. Back restores query, filter, position and source
+focus.
 
-When Artifact Library is off, Images uses Image-kind directory results
-and Files uses File-kind results. File-kind photos and videos returned
-by All or Files keep the file row type and icon. Open based on detail
-MIME type, using the image viewer or video preview. Continue the same
-directory query with server order. Audio stays reachable in All, search
-and mixed message sequences when it has a preview. Reuse available
-same-query rows and use shared feedback for new reads and paging.
+`All` queries without a `kind` restriction; `Files`, `Websites`, `Images`, and
+`Presentations` query `FILE`, `HOSTED_SITE`, `IMAGE`, and `PRESENTATION`
+directory results respectively. `FILE`-kind photos and videos returned by `All`
+or `Files` keep the file row type and icon, and open based on detail MIME type
+using the image viewer or video preview. Continue the same directory query with
+server order. Audio stays reachable in `All`, search, and mixed message
+sequences when it has a preview. Reuse available same-query rows and use shared
+feedback for new reads and paging.
 
 ## Artifact previews
 
@@ -57,7 +62,7 @@ through background refresh.
 | Conversation resources and workspace search | Current artifact results, preserving order. Search stays within that result set.                                                                                                                |
 | Okou reply                                  | Visible inline images and artifact previews in that reply's body order, including earlier replies in their own groups. Ordinary links and images with outer links retain link navigation.       |
 | User message                                | Same attached previewable media and files in reading order, with the same sequence before and after acceptance.                                                                                 |
-| Draft, Markdown reader and shared snapshot  | Use readable draft image addition order, clickable images within one document, or accessible images in the snapshot message. Share review uses static thumbnails.                               |
+| Draft and Markdown reader                   | Use readable draft image addition order, or clickable images within one document.                                                                                                               |
 
 Use the viewer's 64dp small app bar with Back and appropriate end
 actions. In the center show one identifying scope label only when useful:
@@ -87,11 +92,28 @@ Prioritize the current item. Prepare the immediately adjacent items'
 first-screen preview and metadata. Use ready art or thumbnail in the
 moving page and the type's stable loading frame otherwise. Adjacent
 audio/video stays paused. Upgrade original image after settling and
-reuse ongoing reads. Save reading and playback position on departure.
-A different image starts at fit. Cancel work outside the current or
-adjacent range. Terminal failure or single-item access loss removes
-restricted content and actions but retains page, Back and page
-navigation. Full scope revocation leaves the restricted range.
+reuse ongoing reads. Use the [shared image cache](#shared-image-cache).
+When returning to an image, immediately show its best authorized cached
+preview. A thumbnail read fills an empty image preview. Reuse a
+disk-cached original for the same confirmed file version, including on
+adjacent pages without downloading. If the original has been evicted
+from disk, keep the available preview visible while reading it again.
+
+Prefer the dedicated thumbnail when available. A thumbnail link that
+points to the artifact itself reuses the authorized original in the list
+and viewer. A separate thumbnail follows its own file version and
+access. If it becomes unavailable, the user can still open the
+authorized original. After a temporary thumbnail failure, keep the last
+confirmed image while its original version still matches.
+
+A confirmed replacement drops the replaced preview and loads the new
+version. Terminal failure or single-item access loss removes restricted
+content and actions while retaining the page, Back and page navigation.
+Full scope revocation leaves the restricted range. When an inline image
+lookup confirms access again, chat and document galleries include that
+source at every display size. Save reading and playback position on
+departure. A different image starts at fit. Cancel work outside the
+current or adjacent range.
 
 At a loaded boundary, request a page once per direction when available.
 Use that direction's existing pagination position. Android loads
@@ -109,15 +131,46 @@ item and focus. Closing the whole viewer returns to the first clicked
 thumbnail, row or card even after paging. Fall back to the owning
 reply or the nearest remaining row if the entry disappeared.
 
+## Shared image cache
+
+Catalog rows, website covers, chat and document images, connector icons
+and the image viewer share the application-level Coil image loader,
+using Coil's default memory cache and a 256 MiB raw-byte disk LRU under
+Android's disposable app cache. Cached bytes survive app restarts,
+sign-out and workspace changes. Stable file and delivery identities
+ignore rotating URL signatures while distinguishing content revisions
+and thumbnail transforms. Foreground reauthorization for the same
+version reuses retained memory and disk entries.
+
+Keep an actively read or viewed original file readable through an open
+disk cache snapshot for fitted decoding and zoom subsampling tiles. If
+disk-cache retention is unavailable, keep serving active readers from a
+temporary working file under disposable app cache until they release it.
+Reuse a same-size thumbnail still in memory after its disk entry is
+evicted, and reuse a viewport-size fitted decode from memory. Discard
+unreadable or corrupt cached entries from disk and memory so subsequent
+reads can recover.
+
+A replacement selects a new immutable cache key. Permission denial or
+revocation retires visible images, previews, metadata and actions without
+erasing local media caches; see
+[data patterns](../shared/state-and-feedback.md#data-patterns). Startup
+discards legacy image cache directories with no migration or
+compatibility read.
+
 ## Image viewer
+
+Original images and thumbnails use the
+[shared image cache](#shared-image-cache). The viewer retains file-backed
+subsampling, progressive thumbnail upgrade and viewpoint restoration.
 
 ### Frame and app bar
 
 Use `Surface` through system bars and in the safe viewport. The small
 app bar has a 64dp baseline, 12dp side insets and 4dp action gaps.
 Use `arrow_back` in `OnSurface`. End actions in order are
-`fullscreen` or `fullscreen_exit`, draft `edit` for markup when
-available, and `more_vert` for image actions. Use `OnSurfaceVariant`
+`fullscreen` or `fullscreen_exit` and `more_vert` for image actions.
+Use `OnSurfaceVariant`
 and standard `IconButton` with 24dp glyph, 40dp circular state layer,
 and 48 × 48dp target. Reserve end slots in a sequence, keeping the
 scope label stable if an action loses eligibility.
@@ -170,7 +223,7 @@ rotation and system panel return, constrained to the new viewport.
 The view session owns item and image point. Source provides item
 identity, order, description, authorized thumbnail and original, and
 return position. Fit and original decode belong to the single-image
-component. Save, Share and draft Markup belong to the item. Maintain
+component. Save and Share belong to the item. Maintain
 these behaviors if the library changes. Verify long and large images,
 EXIF orientation, region decode and peak memory on a device.
 
@@ -195,9 +248,7 @@ File copies and later link access follow their own permissions.
 Changing link scope applies to future link access. Already delivered
 copies are held by their recipients. An image operation applies to
 the current page and source. A website uses its provided current or
-selected-version link. A chat attachment opened in a share snapshot
-uses that snapshot's context. Only saved, shareable content enters a
-[conversation snapshot](conversation.md#copy-quote-select-and-share).
+selected-version link.
 
 Use standard `IconButton`, `DropdownMenu` and the shared adaptive panels.
 Visibility uses whole-row Material 3 `RadioButton` choices. Current scope
@@ -236,6 +287,5 @@ cancelling system UI restores item, zoom, scroll and focus.
   Preserve allowed content and Back. Change pages during a pending
   save or share and verify it remains bound to the origin.
 - Compare a private original export, workspace link, and preview-only
-  resource. Verify the confirmed permission and selected version, lost
-  snapshot response and same-attempt recovery, and dismissal of the
-  native chooser to the same view.
+  resource. Verify the confirmed permission and selected version, and
+  dismissal of the native chooser to the same view.

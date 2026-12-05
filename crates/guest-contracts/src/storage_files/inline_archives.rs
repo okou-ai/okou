@@ -75,6 +75,33 @@ pub fn split_mixed_payload(payload: &[u8]) -> io::Result<Option<MixedInput<'_>>>
     }))
 }
 
+fn ordered_payload_sizes<'a>(
+    manifest_len: usize,
+    sources: impl ExactSizeIterator<Item = (&'a str, &'a [u8])>,
+    decoded: &PreparedInput<'_>,
+) -> Option<(usize, usize)> {
+    if manifest_len > MAX_MANIFEST_BYTES {
+        return None;
+    }
+    let archives_len = encoded_payload_len(sources)?;
+    let payload_len = ORDERED_TAG.len()
+        + 2 * size_of::<u32>()
+        + archives_len
+        + decoded.manifest_len()
+        + decoded.payload_len();
+    (payload_len <= MAX_PAYLOAD_BYTES).then_some((archives_len, payload_len))
+}
+
+/// Return the encoded ordered payload size when the archive batch and decoded
+/// batch fit within the existing single-request byte budget.
+pub fn encoded_ordered_payload_len<'a>(
+    manifest_len: usize,
+    sources: impl ExactSizeIterator<Item = (&'a str, &'a [u8])>,
+    decoded: &PreparedInput<'_>,
+) -> Option<usize> {
+    ordered_payload_sizes(manifest_len, sources, decoded).map(|(_, payload_len)| payload_len)
+}
+
 /// Carry two ready batches within the existing single-request byte budget.
 /// The outer manifest owns the first, inline archive batch. The second
 /// manifest and decoded files retain their individual codec limits.
@@ -83,18 +110,8 @@ pub fn encode_ordered_input(
     sources: &[(&str, &[u8])],
     decoded: &PreparedInput<'_>,
 ) -> Option<Vec<u8>> {
-    if manifest.len() > MAX_MANIFEST_BYTES {
-        return None;
-    }
-    let archives_len = encoded_payload_len(sources.iter().copied())?;
-    let payload_len = ORDERED_TAG.len()
-        + 2 * size_of::<u32>()
-        + archives_len
-        + decoded.manifest_len()
-        + decoded.payload_len();
-    if payload_len > MAX_PAYLOAD_BYTES {
-        return None;
-    }
+    let (archives_len, payload_len) =
+        ordered_payload_sizes(manifest.len(), sources.iter().copied(), decoded)?;
     let mut output = Vec::with_capacity(16 + manifest.len() + payload_len);
     encode_header(&mut output, manifest, payload_len);
     output.extend_from_slice(&ORDERED_TAG);

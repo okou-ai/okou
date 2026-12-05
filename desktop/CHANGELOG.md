@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.58.6](https://github.com/okou-ai/okou/compare/desktop-v0.58.5...desktop-v0.58.6) (2026-12-04)
+
+
+### Bug Fixes
+
+* **desktop:** report helper sigterm during app quit as teardown ([#54304](https://github.com/okou-ai/okou/issues/54304)) ([d7704e3](https://github.com/okou-ai/okou/commit/d7704e3088883e265e49f5e889237c0e715684b6)) [#54120](https://github.com/okou-ai/okou/issues/54120)
+
+## [0.58.5](https://github.com/okou-ai/okou/compare/desktop-v0.58.4...desktop-v0.58.5) (2026-12-04)
+
+
+### Performance Improvements
+
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+
 ## [0.58.4](https://github.com/okou-ai/okou/compare/desktop-v0.58.3...desktop-v0.58.4) (2026-12-04)
 
 

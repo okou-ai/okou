@@ -16,9 +16,9 @@ import {
 } from "@okouai/api-contracts/contracts/runs";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { command, computed } from "ccstate";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { logger } from "../../lib/log";
@@ -289,10 +289,10 @@ function completionPublicationCommit(
 function completionResponse(
   runId: string,
   commit: ReleasedCompletionCommit,
-  redriveTerminalChatCallback: boolean,
+  dispatchUnattemptedChatCallback: boolean,
 ): CompletionResponse {
   let sideEffects: CompleteSideEffectsInput | undefined;
-  if (commit.transitioned || redriveTerminalChatCallback) {
+  if (commit.transitioned || dispatchUnattemptedChatCallback) {
     sideEffects = {
       kind: "terminal",
       firstTerminalTransition: commit.transitioned,
@@ -587,7 +587,8 @@ function recordCompletionCommitOutcome(
   }
 }
 
-function createCompletionTerminalRedrive(runId: string) {
+/** A retried completion only dispatches a chat callback nobody has attempted. */
+function createUnattemptedTerminalChatCallback(runId: string) {
   return computed(async (get): Promise<string | undefined> => {
     const db = get(db$);
     const [callback] = await db
@@ -597,7 +598,8 @@ function createCompletionTerminalRedrive(runId: string) {
         and(
           eq(agentRunCallbacks.runId, runId),
           eq(agentRunCallbacks.internalKind, "chat"),
-          inArray(agentRunCallbacks.status, ["pending", "failed"]),
+          eq(agentRunCallbacks.status, "pending"),
+          eq(agentRunCallbacks.attempts, 0),
         ),
       )
       .limit(1);
@@ -608,8 +610,8 @@ function createCompletionTerminalRedrive(runId: string) {
 /** One validated completion request owns this graph and its lazy post-commit read. */
 export function createAgentRunCompletion(runId: string, userId: string) {
   const initialRun$ = createInitialCompletionRun(runId, userId);
-  const undeliveredTerminalChatCallback$ =
-    createCompletionTerminalRedrive(runId);
+  const unattemptedTerminalChatCallback$ =
+    createUnattemptedTerminalChatCallback(runId);
   const complete$ = command(
     async (
       { get, set },
@@ -715,15 +717,15 @@ export function createAgentRunCompletion(runId: string, userId: string) {
       );
 
       recordCompletionCommitOutcome(input, commit);
-      const redriveTerminalChatCallback =
+      const dispatchUnattemptedChatCallback =
         !commit.transitioned &&
         (commit.run.status === "completed" || commit.run.status === "failed") &&
-        (await get(undeliveredTerminalChatCallback$)) !== undefined;
+        (await get(unattemptedTerminalChatCallback$)) !== undefined;
       signal.throwIfAborted();
       return completionResponse(
         input.body.runId,
         commit,
-        redriveTerminalChatCallback,
+        dispatchUnattemptedChatCallback,
       );
     },
   );

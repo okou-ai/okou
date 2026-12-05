@@ -1,20 +1,15 @@
 package ai.okou.android.settings
 
-import ai.okou.android.CompactPanelTopAppBar
 import ai.okou.android.R
 import ai.okou.android.SettingsChoiceFocus
 import ai.okou.android.SettingsIcon
-import ai.okou.android.SettingsModal
 import ai.okou.android.SettingsRadioRow
 import ai.okou.android.SettingsRow
+import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
-import ai.okou.android.WorkspaceFeedbackHost
-import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.settingsPanelContentPadding
 import ai.okou.android.state.rememberSettingsChoiceFocus
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,19 +17,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
@@ -46,7 +35,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -61,16 +49,12 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -78,7 +62,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 import kotlin.math.roundToInt
@@ -189,11 +172,6 @@ private fun DefaultModelSheet(
         dismiss = dismiss,
         snackbar = snackbar,
         catalogReadStartedAt = state.catalogReadStartedAt,
-        footer = {
-            val saving = stringResource(R.string.settings_saving)
-            val status = if (state.save != null) saving else ""
-            SettingsWriteStatus(status, listOf(saving), Modifier.padding(top = 8.dp))
-        },
     )
 }
 
@@ -211,196 +189,129 @@ internal fun ModelPickerSheet(
     catalogUnavailable: Boolean = false,
     catalogReadStartedAt: TimeMark? = null,
     snackbar: SnackbarHostState? = null,
-    footerHasAction: Boolean = false,
-    footer: @Composable () -> Unit = {},
 ) {
-    val fullScreen = isShortWindowHeight()
-    val scroll = rememberScrollState()
     val focusedModel = rememberSettingsChoiceFocus()
-    val contentPadding = settingsPanelContentPadding(compactHeight = fullScreen)
-    var footerHeight by remember { mutableIntStateOf(0) }
     val selected = choices?.firstOrNull { it.id == selectedId }
     val advancedModel = selected?.takeIf { it.canSelect }
     val showEffort = advancedModel != null && advancedModel.efforts.isNotEmpty()
     val showEffortSlider = advancedModel != null && advancedModel.efforts.size > 1
     val fastMultiplier = advancedModel?.fastMultiplier
+    val selectedFocus = remember { FocusRequester() }
+    val backFocus = remember { FocusRequester() }
+    var effortFocused by remember { mutableStateOf(false) }
+    var fastFocused by remember { mutableStateOf(false) }
+    // Capture focus before Compose detaches a hidden control.
+    val restoreFocus =
+        (!showEffortSlider && effortFocused) || (fastMultiplier == null && fastFocused)
+    LaunchedEffect(showEffortSlider, fastMultiplier != null) {
+        if (restoreFocus) {
+            effortFocused = false
+            fastFocused = false
+            val selectedAvailable =
+                choices != null && (selectedId == null || selected?.canSelect == true)
+            if (!selectedAvailable || !selectedFocus.requestFocus()) backFocus.requestFocus()
+        }
+    }
     fun activateModel(id: String?) {
         // A pointer activation can select a row without a keyboard focus event.
         focusedModel.value = id.orEmpty()
         select(id)
     }
-    val panel: @Composable (Boolean) -> Unit = { centered ->
-        val selectedFocus = remember { FocusRequester() }
-        val backFocus = remember { FocusRequester() }
-        var effortFocused by remember { mutableStateOf(false) }
-        var fastFocused by remember { mutableStateOf(false) }
-        // Capture focus before Compose detaches a hidden control.
-        val restoreFocus =
-            (!showEffortSlider && effortFocused) || (fastMultiplier == null && fastFocused)
-        LaunchedEffect(showEffortSlider, fastMultiplier != null) {
-            if (restoreFocus) {
-                effortFocused = false
-                fastFocused = false
-                val selectedAvailable =
-                    choices != null && (selectedId == null || selected?.canSelect == true)
-                if (!selectedAvailable || !selectedFocus.requestFocus()) backFocus.requestFocus()
-            }
+    SettingsSheet(
+        title = title,
+        onDismiss = dismiss,
+        modifier = Modifier.testTag("model-picker"),
+        animateSize = true,
+        fullScreenInShortWindow = true,
+        showBack = true,
+        backFocus = backFocus,
+        snackbar = snackbar,
+        manageSnackbarTimeout = false,
+    ) {
+        if (catalogUnavailable)
+            Text(
+                stringResource(R.string.chat_list_first_load_failed),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        if (choices == null) {
+            if (!catalogUnavailable)
+                SettingsPlaceholder(
+                    visible = rememberContentReadSkeleton(catalogReadStartedAt),
+                )
+            return@SettingsSheet
         }
-        val size =
-            if (fullScreen) Modifier.fillMaxHeight()
-            else
-                Modifier.animateContentSize(
-                    alignment = if (centered) Alignment.Center else Alignment.BottomCenter,
-                )
-        Column(
-            Modifier.fillMaxWidth()
-                .then(size)
-                .padding(contentPadding)
-                .padding(top = if (centered && !fullScreen) 16.dp else 0.dp),
-        ) {
-            if (fullScreen) {
-                CompactPanelTopAppBar(
-                    title,
-                    back = dismiss,
-                    backFocus = backFocus,
-                )
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = dismiss,
-                        modifier = Modifier.size(48.dp).focusRequester(backFocus),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            stringResource(R.string.back),
-                        )
-                    }
-                    Text(
-                        title,
-                        Modifier.semantics { heading() },
-                        style =
-                            MaterialTheme.typography.titleLarge.copy(
-                                fontSize = 22.sp,
-                                lineHeight = 28.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                    )
-                }
+        SettingsChoiceFocus(
+            focusedModel,
+            initialKey = advancedModel?.id.orEmpty(),
+            isAvailable = { id ->
+                id.isEmpty() || choices.any { it.id == id && it.canSelect }
+            },
+            revealOnOpen = true,
+        ) { optionFocus ->
+            fun rowFocus(id: String?, enabled: Boolean = true): Modifier {
+                val position = optionFocus(id.orEmpty())
+                return if (id == selectedId && enabled) position.focusRequester(selectedFocus)
+                else position
             }
-            Column(
-                Modifier.weight(1f, fill = false).verticalScroll(scroll),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) body@{
-                if (catalogUnavailable)
-                    Text(
-                        stringResource(R.string.chat_list_first_load_failed),
-                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                if (choices == null) {
-                    if (!catalogUnavailable)
-                        SettingsPlaceholder(
-                            visible = rememberContentReadSkeleton(catalogReadStartedAt),
-                        )
-                    return@body
-                }
-                SettingsChoiceFocus(
-                    focusedModel,
-                    initialKey = advancedModel?.id.orEmpty(),
-                    isAvailable = { id ->
-                        id.isEmpty() || choices.any { it.id == id && it.canSelect }
-                    },
-                    revealOnOpen = true,
-                ) { optionFocus ->
-                    fun rowFocus(id: String?, enabled: Boolean = true): Modifier {
-                        val position = optionFocus(id.orEmpty())
-                        return if (id == selectedId && enabled)
-                            position.focusRequester(selectedFocus)
-                        else position
-                    }
-                    Column(Modifier.fillMaxWidth().selectableGroup()) {
+            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                SettingsRadioRow(
+                    stringResource(R.string.settings_auto_model),
+                    selected = selectedId == null,
+                    enabled = true,
+                    supportingText = stringResource(R.string.settings_auto_model_detail),
+                    modifier = rowFocus(null),
+                    onClick = { activateModel(null) },
+                )
+                for (choice in choices) {
+                    key(choice.id) {
                         SettingsRadioRow(
-                            stringResource(R.string.settings_auto_model),
-                            selected = selectedId == null,
-                            enabled = true,
-                            supportingText = stringResource(R.string.settings_auto_model_detail),
-                            modifier = rowFocus(null),
-                            onClick = { activateModel(null) },
+                            choice.label,
+                            selected = choice.id == selected?.id,
+                            enabled = choice.canSelect,
+                            supportingText =
+                                if (choice.canSelect) null
+                                else stringResource(R.string.settings_model_plan_restricted),
+                            modifier = rowFocus(choice.id, choice.canSelect),
+                            onClick = { activateModel(choice.id) },
                         )
-                        for (choice in choices) {
-                            key(choice.id) {
-                                SettingsRadioRow(
-                                    choice.label,
-                                    selected = choice.id == selected?.id,
-                                    enabled = choice.canSelect,
-                                    supportingText =
-                                        if (choice.canSelect) null
-                                        else
-                                            stringResource(R.string.settings_model_plan_restricted),
-                                    modifier = rowFocus(choice.id, choice.canSelect),
-                                    onClick = { activateModel(choice.id) },
-                                )
-                            }
-                        }
-                    }
-                }
-                if (advancedModel != null && (showEffort || fastMultiplier != null)) {
-                    HorizontalDivider()
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (showEffort) {
-                            EffortControl(
-                                advancedModel,
-                                effort,
-                                selectEffort,
-                                Modifier.onFocusChanged { effortFocused = it.isFocused },
-                            )
-                        }
-                        fastMultiplier?.let { multiplier ->
-                            val usage = multiplier.toBigDecimal()
-                            val value =
-                                NumberFormat.getNumberInstance(
-                                        LocalLocale.current.platformLocale,
-                                    )
-                                    .apply {
-                                        maximumFractionDigits = usage.scale().coerceAtLeast(0)
-                                    }
-                                    .format(usage)
-                            SettingsSwitchRow(
-                                stringResource(R.string.settings_model_fast),
-                                leading = {},
-                                checked = fast,
-                                onCheckedChange = selectFast,
-                                modifier = Modifier.onFocusChanged { fastFocused = it.isFocused },
-                                supportingText =
-                                    stringResource(
-                                        R.string.settings_model_fast_usage,
-                                        value,
-                                    ),
-                            )
-                        }
                     }
                 }
             }
-            if (footerHasAction) {
-                Column(Modifier.onSizeChanged { footerHeight = it.height }) { footer() }
-            } else footer()
         }
-    }
-    SettingsModal(dismiss, fullScreen = fullScreen, fitContentInsets = fullScreen) { centered ->
-        Box(Modifier.testTag("model-picker"), propagateMinConstraints = true) {
-            panel(centered)
-            if (snackbar != null) {
-                val footerInset =
-                    if (footerHasAction) {
-                        with(LocalDensity.current) { footerHeight.toDp() } +
-                            contentPadding.calculateBottomPadding()
-                    } else 0.dp
-                Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
-                    WorkspaceFeedbackHost(
-                        snackbar,
-                        Modifier.padding(bottom = 8.dp + footerInset),
-                        manageTimeout = false,
+        if (advancedModel != null && (showEffort || fastMultiplier != null)) {
+            HorizontalDivider()
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (showEffort) {
+                    EffortControl(
+                        advancedModel,
+                        effort,
+                        selectEffort,
+                        Modifier.onFocusChanged { effortFocused = it.isFocused },
+                    )
+                }
+                fastMultiplier?.let { multiplier ->
+                    val usage = multiplier.toBigDecimal()
+                    val value =
+                        NumberFormat.getNumberInstance(
+                                LocalLocale.current.platformLocale,
+                            )
+                            .apply {
+                                maximumFractionDigits = usage.scale().coerceAtLeast(0)
+                            }
+                            .format(usage)
+                    SettingsSwitchRow(
+                        stringResource(R.string.settings_model_fast),
+                        leading = {},
+                        checked = fast,
+                        onCheckedChange = selectFast,
+                        modifier = Modifier.onFocusChanged { fastFocused = it.isFocused },
+                        supportingText =
+                            stringResource(
+                                R.string.settings_model_fast_usage,
+                                value,
+                            ),
                     )
                 }
             }

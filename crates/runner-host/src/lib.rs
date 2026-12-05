@@ -1,6 +1,7 @@
 //! Runner host filesystem, process registry, local control IPC, locks, paths, and logging primitives.
 
 mod blocking;
+mod directory_entry;
 
 pub mod bounded_command;
 pub mod byte_size;

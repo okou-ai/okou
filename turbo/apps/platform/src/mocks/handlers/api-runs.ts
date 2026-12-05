@@ -1,5 +1,4 @@
 import {
-  runsByIdContract,
   runTelemetryEventsContract,
   runsQueueContract,
   runsCancelContract,
@@ -10,28 +9,6 @@ import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads
 import { mockApi } from "../msw-contract.ts";
 
 export const apiRunsHandlers = [
-  // GET /api/runs/:id
-  mockApi(runsByIdContract.getById, ({ respond }) =>
-    respond(200, {
-      runId: "a0000000-0000-4000-a000-000000000001",
-      status: "completed",
-      prompt: "Test prompt",
-      source: {
-        providerType: null,
-        runtimeProviderType: null,
-        model: null,
-        credentialScope: null,
-        account: { status: "unknown" },
-      },
-      result: {
-        framework: "pi",
-        frameworkSessionId: "native-session-1",
-        output: "",
-      },
-      createdAt: "2026-03-10T00:00:00Z",
-    }),
-  ),
-
   // GET /api/runs/:id/telemetry/events
   mockApi(runTelemetryEventsContract.getTelemetryEvents, ({ respond }) =>
     respond(200, {

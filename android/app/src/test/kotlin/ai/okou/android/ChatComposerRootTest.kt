@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
@@ -67,7 +68,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -220,6 +223,24 @@ internal abstract class ChatComposerRootTestFixture {
 )
 internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
     @Test
+    fun selectionFromThePreviousFramePreservesAReplacedDraft() {
+        compose.onNodeWithText("New chat").performClick()
+        val input = compose.onNodeWithTag("message_input")
+        input.performTextReplacement("Earlier text")
+        captureOwners()
+        val select =
+            checkNotNull(input.fetchSemanticsNode().config[SemanticsActions.SetSelection].action)
+        val target = ComposerTarget()
+        val composer = checkNotNull(editor)
+        compose.runOnIdle {
+            composer.edit(target, "Restored draft")
+            assertTrue(select(1, 1, false))
+            assertEquals("Restored draft", composer.uiState.value.entry(target).text)
+        }
+        input.assertTextContains("Restored draft")
+    }
+
+    @Test
     fun nextDraftStaysEditableUntilTheAcceptedChatAppearsInTheList() {
         val app = compose.activity.application as ComposerRootApplication
         val listRequested = CountDownLatch(1)
@@ -303,6 +324,90 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
     @Test
     @Config(application = DraftModelRootApplication::class)
+    fun effortEditsPreserveUltrafastOnlyWhileTheSelectedModelOffersIt() {
+        val app = compose.activity.application as DraftModelRootApplication
+        app.contextGate.countDown()
+        app.modelFixture.gptFastAvailable = false
+        app.modelFixture.gptUltrafastAvailable = true
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
+        val ready = compose.runOnIdle {
+            checkNotNull(
+                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
+            )
+        }
+        val tail = app.fixture.chats.rowEventTail()
+        fun addChange(seq: Long, kind: String, field: String, value: String) {
+            val event = chatEventWire(id = UUID.randomUUID().toString(), seq = seq, kind = kind)
+            val fields = Json.parseToJsonElement(event).jsonObject
+            tail += seq to JsonObject(fields + (field to JsonPrimitive(value))).toString()
+        }
+        addChange(24, "model_selection_updated", "selectedModel", "gpt-test")
+        addChange(25, "service_tier_updated", "serviceTier", "ultrafast")
+        compose.runOnIdle { ready.chats.refresh() }
+        awaitConversation {
+            ready.chats.uiState.value.confirmedThreads
+                .firstOrNull { it.id == CHAT_PERSONAL }
+                ?.serviceTier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
+        }
+
+        val writes = ConcurrentLinkedQueue<JsonObject>()
+        val previous = app.fixture.chats.commandResponse
+        app.fixture.chats.commandResponse = { request ->
+            if (
+                request.requestUrl?.encodedPath ==
+                    "/api/chat-threads/$CHAT_PERSONAL/model-selection"
+            ) {
+                writes += Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                MockResponse().setResponseCode(204)
+            } else previous(request)
+        }
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-button") and isEnabled(), 8_000)
+        compose.onNodeWithTag("chat-options-button").performClick()
+        val modelRow = hasTestTag("chat-options-model") and isEnabled()
+        compose.waitUntilExactlyOneExists(modelRow, 8_000)
+        compose.onNode(modelRow).performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Reasoning effort"), 8_000)
+        compose.waitUntilDoesNotExist(hasText("Fast mode"), 8_000)
+        setReasoningEffort(0.05f)
+        awaitConversation { writes.size == 1 }
+        assertEquals("high", writes.first().getValue("reasoningEffort").jsonPrimitive.content)
+        assertTrue(
+            "Eligible Ultrafast was cleared: ${writes.first()}",
+            "codexServiceTier" !in writes.first(),
+        )
+
+        fun offerOnly(tier: ChatArchiveChatThreadsItemServiceTier) {
+            val ultrafast = tier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
+            compose.runOnIdle {
+                ready.settings.defaultModel.foreground(false)
+                app.modelFixture.gptUltrafastAvailable = ultrafast
+                app.modelFixture.gptFastAvailable = !ultrafast
+                ready.settings.defaultModel.foreground(true)
+            }
+            val fast = hasText("Fast mode")
+            if (ultrafast) compose.waitUntilDoesNotExist(fast, 8_000)
+            else compose.waitUntilExactlyOneExists(fast, 8_000)
+        }
+        offerOnly(ChatArchiveChatThreadsItemServiceTier.PRIORITY)
+        setReasoningEffort(0.95f)
+        awaitConversation { writes.size == 2 }
+        assertEquals("medium", writes.last().getValue("reasoningEffort").jsonPrimitive.content)
+        assertEquals(JsonNull, writes.last().getValue("codexServiceTier"))
+
+        // The server can have a newer speed while Android still shows Standard.
+        offerOnly(ChatArchiveChatThreadsItemServiceTier.ULTRAFAST)
+        setReasoningEffort(0.05f)
+        awaitConversation { writes.size == 3 }
+        assertEquals("high", writes.last().getValue("reasoningEffort").jsonPrimitive.content)
+        assertTrue(
+            "An effort edit from Standard sent a speed: ${writes.last()}",
+            "codexServiceTier" !in writes.last(),
+        )
+    }
+
+    @Test
+    @Config(application = DraftModelRootApplication::class)
     fun conversationModelUpdatesImmediatelyAndSendUsesServerSettings() {
         val app = compose.activity.application as DraftModelRootApplication
         app.modelFixture.gptFastMultiplier = 2.75
@@ -313,8 +418,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val release = CountDownLatch(1)
         val releaseUncertainSave = CountDownLatch(1)
         val requests = ConcurrentLinkedQueue<JsonObject>()
-        val events = app.fixture.chats.rowEventTail()
-        val delayedEvents = ConcurrentLinkedQueue<Pair<Long, String>>()
         val previous = app.fixture.chats.commandResponse
         app.fixture.chats.commandResponse = { request ->
             if (
@@ -336,46 +439,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                             release.await()
                         }
                         4 -> releaseUncertainSave.await()
-                    }
-                    val seq = 100L + attempt * 2
-                    val model =
-                        chatEventWire(
-                            id = body.getValue("eventId").jsonPrimitive.content,
-                            seq = seq,
-                            kind = "model_selection_updated",
-                        )
-                    val modelFields = buildMap {
-                        put("selectedModel", body.getValue("model"))
-                        body["reasoningEffort"]?.let { effort ->
-                            put(
-                                "modelSettingsPatch",
-                                JsonObject(
-                                    mapOf("model" to body.getValue("model"), "effort" to effort),
-                                ),
-                            )
-                        }
-                    }
-                    val resultEvents = if (attempt == 4) delayedEvents else events
-                    resultEvents +=
-                        seq to
-                            JsonObject(Json.parseToJsonElement(model).jsonObject + modelFields)
-                                .toString()
-                    body["codexServiceTier"]?.let { tier ->
-                        val tierEvent =
-                            chatEventWire(
-                                id = body.getValue("serviceTierEventId").jsonPrimitive.content,
-                                seq = seq + 1,
-                                kind = "service_tier_updated",
-                            )
-                        val serviceTier =
-                            if (tier == JsonNull) JsonNull else JsonPrimitive("priority")
-                        resultEvents +=
-                            (seq + 1) to
-                                JsonObject(
-                                        Json.parseToJsonElement(tierEvent).jsonObject +
-                                            ("serviceTier" to serviceTier),
-                                    )
-                                    .toString()
                     }
                     MockResponse().setResponseCode(204).apply {
                         if (attempt == 4) setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
@@ -410,16 +473,21 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val auto = compose.onNodeWithText("Auto")
             val gpt = compose.onNodeWithText("GPT 5.6 Sol")
             val fast = compose.onNodeWithText("Fast mode")
+            val picker = compose.onNodeWithTag("model-picker")
+            val saving = hasText("Saving…")
             auto.assertIsSelected()
             fast.assertDoesNotExist()
             gpt.performClick().assertIsSelected()
             fast.assertIsOff()
             compose.onNodeWithText("2.75×", substring = true).assertExists()
             assertTrue(started.await(5, TimeUnit.SECONDS))
+            val pickerBounds = picker.getUnclippedBoundsInRoot()
             fast.performClick().assertIsOn()
             setReasoningEffort(0.05f)
             assertReasoningEffort("High")
             assertEquals(1, requests.size)
+            compose.onNode(saving).assertDoesNotExist()
+            assertEquals(pickerBounds, picker.getUnclippedBoundsInRoot())
 
             closeModel()
             val send = compose.onNodeWithContentDescription("Send")
@@ -434,8 +502,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
             val saveFailure = hasText("Couldn’t save the model for this chat.")
             val inModelPicker = hasAnyAncestor(hasTestTag("model-picker"))
-            val needsCheck = hasText("Couldn’t check the saved model.")
-            val saving = hasText("Saving…") or hasText("Checking the save result…")
             val conversationFeedback = hasTestTag("conversation_feedback")
             openModel()
             release.countDown()
@@ -445,7 +511,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             gpt.assertIsSelected()
             assertReasoningEffort("High")
 
-            // The rejection Snackbar can cover the switch once the save footer is gone.
             compose
                 .onNode(
                     SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
@@ -453,19 +518,25 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                         hasAnyDescendant(saveFailure),
                 )
                 .performSemanticsAction(SemanticsActions.Dismiss)
-            compose.waitUntilDoesNotExist(saveFailure or saving or needsCheck, 8_000)
+            compose.waitUntilDoesNotExist(saveFailure, 8_000)
             assertEquals(3, requests.size)
             fast.performClick().assertIsOn()
             awaitConversation { requests.size == 4 }
             val uncertainWrite = requests.elementAt(3)
             assertEquals("fast", uncertainWrite.getValue("codexServiceTier").jsonPrimitive.content)
+            closeModel()
             releaseUncertainSave.countDown()
-            compose.waitUntilExactlyOneExists(needsCheck, 8_000)
-            fast.assertIsOn()
-            events.addAll(delayedEvents)
-            compose.onNodeWithText("Try again").performClick()
-            compose.waitUntilDoesNotExist(needsCheck or saving, 8_000)
-            fast.assertIsOn()
+            compose.waitUntilExactlyOneExists(
+                saveFailure and hasAnyAncestor(conversationFeedback),
+                8_000,
+            )
+            compose.onAllNodes(saveFailure).assertCountEquals(1)
+            compose.onNodeWithText("Try again").assertDoesNotExist()
+            compose.waitUntilDoesNotExist(saveFailure, 8_000)
+            openModel()
+            fast.assertIsOff()
+            gpt.assertIsSelected()
+            assertReasoningEffort("High")
             assertEquals(4, requests.size)
             fast.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             fast.assertIsFocused()
@@ -724,10 +795,11 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun unversionedJournalShowsStorageFailureWithoutBlockingHistoryOrNavigation() {
+    fun unversionedJournalFallsBackSilentlyAndKeepsComposerEditableAndSendable() {
         val app = compose.activity.application as ComposerRootApplication
         cleanupApplication = app
         app.contextGate.countDown()
+        app.sendGate.countDown()
         compose.onNodeWithText("New chat").performClick()
         compose.onNodeWithTag("message_input").performTextInput("Retained draft before retirement")
         captureOwners()
@@ -742,29 +814,33 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         runBlocking { checkNotNull(app.journalStore).close() }
         val file = checkNotNull(app.journalDirectory.listFiles()).single { it.extension == "json" }
         file.writeText("{}")
-        app.journalStore = ComposerJournalStore(app, app.journalDirectory)
-        val fresh = ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java))
-        replacement = fresh
-        compose.onNodeWithText("New chat").performClick()
+        val disk = Dispatchers.IO.limitedParallelism(1)
+        val read = CountDownLatch(1)
+        disk.dispatch(EmptyCoroutineContext) { read.await() }
         var activity: MainActivity? = null
-        fresh.onActivity { activity = it }
-        captureOwners(checkNotNull(activity))
-        fun assertStorageFailure() {
-            compose.waitUntil(10_000) {
-                compose
-                    .onAllNodesWithText("Draft changes could not be saved on this device.")
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            compose
-                .onNodeWithText("Draft changes could not be saved on this device.")
-                .assertExists()
-            compose.onNodeWithTag("message_input").assertIsNotEnabled()
-            compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+        val early = "Typed before local storage responded"
+        try {
+            app.journalStore = ComposerJournalStore(app, app.journalDirectory, disk)
+            val fresh = ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java))
+            replacement = fresh
+            compose.onNodeWithText("New chat").performClick()
+            fresh.onActivity { activity = it }
+            captureOwners(checkNotNull(activity))
+            compose.onNodeWithTag("message_input").assertIsEnabled().performTextInput(early)
+            compose.onNodeWithTag("message_input").assertTextContains(early)
+            assertEquals(null, editor?.uiState?.value?.journal)
+            assertEquals("{}", file.readText())
+        } finally {
+            read.countDown()
         }
-        assertStorageFailure()
-        compose.onNodeWithText("Try again").performClick()
-        assertStorageFailure()
+        awaitConversation {
+            editor?.uiState?.value?.let {
+                it.persistence == ComposerPersistence.Durable && it.canSend(ComposerTarget())
+            } == true
+        }
+        compose.onNodeWithTag("message_input").assertTextContains(early)
+        compose.onNodeWithContentDescription("Send").assertIsEnabled()
+        compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
         val chats = compose.runOnIdle {
             checkNotNull(
                     ViewModelProvider(checkNotNull(activity))[SessionModel::class.java]
@@ -785,12 +861,29 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onAllNodesWithText("No messages yet.").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("No messages yet.").assertExists()
-        compose.onNodeWithTag("message_input").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithContentDescription("Chats").assertExists()
-        assertEquals("{}", file.readText())
-        assertEquals(0, app.fixture.requests.count { it.method == "POST" })
+        val input = compose.onNodeWithTag("message_input").assertIsEnabled()
+        val send = compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+
+        // Block AtomicFile from creating either a journal or its temporary file.
+        val directory = app.journalDirectory
+        val saved = directory.resolveSibling(directory.name + "-saved")
+        assertTrue(directory.renameTo(saved))
+        directory.writeText("storage unavailable")
+        try {
+            val prompt = "Sent with failed local draft storage"
+            input.performTextInput(prompt)
+            input.assertTextContains(prompt)
+            compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
+            send.assertIsEnabled().performClick()
+            awaitConversation { app.fixture.inputs.size == 1 }
+            assertEquals(
+                prompt,
+                app.fixture.inputs.values.single().getValue("prompt").jsonPrimitive.content,
+            )
+        } finally {
+            assertTrue(directory.delete())
+            assertTrue(saved.renameTo(directory))
+        }
     }
 
     @Test

@@ -4,7 +4,6 @@
     <string name="auth_check_failed">Akses ruang kerja tidak dapat diperiksa.</string>
     <string name="auth_selection_failed">Ruang kerja ini tidak dapat dibuka.</string>
     <string name="auth_sign_out_failed">Tidak dapat keluar.</string>
-    <string name="composer_restore_draft">Pulihkan draf tersimpan</string>
     <string name="controls_stop">Hentikan pekerjaan berjalan</string>
     <string name="controls_stop_failed">Tugas tidak dapat dihentikan.</string>
     <string name="settings">Setelan</string>
@@ -65,7 +64,6 @@
     <string name="instructions_draft_clear_failed">Tidak dapat menghapus draf lokal.</string>
     <string name="instructions_save_rejected">Gagal menyimpan. Perubahan Anda masih ada.</string>
     <string name="instructions_invalid">Teks berisi karakter yang tidak didukung.</string>
-    <string name="instructions_checking">Memeriksa hasil penyimpanan…</string>
     <string name="instructions_save">Simpan</string>
     <string name="instructions_discard">Buang perubahan</string>
     <string name="composer_new">Chat baru</string>
@@ -77,7 +75,6 @@
     <string name="composer_project_target_unavailable">Proyek ini tidak tersedia. Pilih tujuan lain.</string>
     <string name="composer_first_send_rejected">Pesan tidak dapat dikirim. Draf Anda tetap tersimpan.</string>
     <string name="composer_project_destination">%1$s. Kirim ke %2$s</string>
-    <string name="composer_local_failed">Perubahan draf tidak dapat disimpan di perangkat ini.</string>
     <string name="composer_sending">Mengirim…</string>
     <string name="composer_retry">Coba lagi pesan yang sama</string>
     <string name="updates_title">Pembaruan aplikasi</string>

@@ -4257,6 +4257,34 @@
       "when": 1796367969063,
       "tag": "1686_free_workspace_member_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 1687,
+      "version": "7",
+      "when": 1796377504406,
+      "tag": "1687_add_subscription_usage_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 1688,
+      "version": "7",
+      "when": 1796438293236,
+      "tag": "1688_add_memory_version_retiring_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 1689,
+      "version": "7",
+      "when": 1796441424403,
+      "tag": "1689_delete_revoked_desktop_hosts",
+      "breakpoints": true
+    },
+    {
+      "idx": 1690,
+      "version": "7",
+      "when": 1796446125907,
+      "tag": "1690_drop_dead_run_storage",
+      "breakpoints": true
     }
   ]
 }

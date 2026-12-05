@@ -6,6 +6,7 @@ import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import {
   billing,
@@ -174,4 +175,48 @@ test("marketing-checkout-003 confirming an expired Pro quote keeps both quoted a
   await within(dialog).findByText("Could not prepare the subscription change.");
   expect(within(dialog).getAllByText("$20.00")).toHaveLength(2);
   expect(confirm).toBeEnabled();
+});
+
+test("marketing-checkout-004 Safari releases page work on unload while the checkout receipt keeps sending", async () => {
+  context.mocks.browser.userAgent(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+  );
+  installPlatformLifecycle(context.signal);
+  const stripe = "https://checkout.example.test/stripe/harbor",
+    event = context.mocks.deferred<Request>(),
+    gate = context.mocks.deferred<void>();
+  context.mocks.http.get(stripe, () => {
+    return new HttpResponse("<title>Harbor checkout</title>", {
+      headers: { "Content-Type": "text/html" },
+    });
+  });
+  context.mocks.http.post("*/api/events", async ({ request }) => {
+    const body = (await request.clone().json()) as { tag: string };
+    if (body.tag === "checkout-start") {
+      event.resolve(request);
+      await gate.promise;
+    }
+    return HttpResponse.json({ ok: true });
+  });
+  context.mocks.api(billingUsagePackCheckoutContract.create, ({ respond }) => {
+    return respond(200, { url: stripe });
+  });
+  const tabs = vi.spyOn(DetachedBrowserContext.prototype, "newPage"),
+    upgrade = await paywall();
+  fireEvent.click(upgrade, { ctrlKey: true });
+  const request = await event.promise;
+  await waitFor(() => {
+    expect(
+      tabs.mock.results.some((r) => {
+        return r.value.url === stripe;
+      }),
+    ).toBeTruthy();
+  });
+  window.dispatchEvent(new Event("unload"));
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
+  expect(request.signal.aborted).toBeFalsy();
+  gate.resolve();
+  for (const entry of tabs.mock.results) {
+    await entry.value.close();
+  }
 });

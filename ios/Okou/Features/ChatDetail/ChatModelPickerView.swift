@@ -70,7 +70,7 @@ private struct ChatModelPickerButtonContent: View {
         ? String(localized: "Loading model settings")
         : String(localized: "Model settings unavailable")
     }
-    var parts = [configuration.catalog.name(presentation.selection.model)]
+    var parts = [configuration.name(presentation.selection.model)]
     if let effort = presentation.effectiveEffort { parts.append(effortLabel(effort)) }
     if presentation.selection.serviceTier == "priority" {
       parts.append(String(localized: "Fast mode"))
@@ -79,20 +79,18 @@ private struct ChatModelPickerButtonContent: View {
     return parts.joined(separator: " · ")
   }
 
-  /// As Web's narrow composer marks it: Auto is Okou's, a model with an enabled route through
-  /// a company's subscription is that company's, another catalog model is Okou's, and a model
-  /// the catalog cannot name yet is the generic `cpu`.
+  /// As Web's narrow composer marks it: Auto is Okou's, a model from a personal
+  /// subscription uses that company's mark, another model is Okou's, and a model
+  /// not yet loaded is the generic `cpu`.
   private var mark: OkouComposerModelMark.Mark {
-    guard let model = presentation.selection.model else { return .okou }
-    guard let catalog = configuration?.catalog,
-      catalog.models.contains(where: { $0.model == model })
-    else { return .icon("cpu") }
-    let providers = Set(
-      catalog.routes.filter { $0.enabled && $0.model == model }.map(\.concreteProviderType))
-    if providers.contains("claude-code-oauth-token") { return .company("AnthropicMark") }
-    if providers.contains("codex-oauth-token") { return .company("OpenAIMark") }
-    if providers.contains("antigravity") { return .company("AuthProvider-google") }
-    return .okou
+    guard presentation.selection.model != nil else { return .okou }
+    guard let row = configuration?.row(for: presentation.selection) else { return .icon("cpu") }
+    switch row.provider {
+    case "claude": return .company("AnthropicMark")
+    case "codex": return .company("OpenAIMark")
+    case "antigravity": return .company("AuthProvider-google")
+    default: return .okou
+    }
   }
 
   var body: some View {
@@ -275,7 +273,7 @@ private struct ChatModelPickerContent: View {
     let effort = configuration.effectiveEffort(for: choice)
     return Section {
       NavigationLink(value: Page.models) {
-        OkouValueRow(value: Text(verbatim: configuration.catalog.name(choice.model))) {
+        OkouValueRow(value: Text(verbatim: configuration.name(choice.model))) {
           Text("Model")
         }
       }
@@ -368,10 +366,10 @@ private struct ChatModelPickerContent: View {
   @ViewBuilder
   private func availabilityNotice(_ configuration: ChatModelConfiguration) -> some View {
     if let row = configuration.row(for: choice) {
-      if row.memberEffective.availability == "reconnect_required" {
+      if row.effectiveAvailability == "reconnect_required" {
         Section {
           Text("Reconnect your subscription to use this model.")
-          if let type = PersonalSubscriptionType(rawValue: row.memberEffective.providerType),
+          if let type = PersonalSubscriptionType(rawValue: row.providerType),
             type.supportsDeviceAuth
           {
             Button("Reconnect") {
@@ -382,7 +380,7 @@ private struct ChatModelPickerContent: View {
                 || presentation.isBusy)
           }
         }
-      } else if row.memberEffective.availability != "available" {
+      } else if row.effectiveAvailability != "available" {
         Section { Text("This model is restricted by your plan.") }
       }
     } else {
@@ -412,11 +410,10 @@ private struct ChatModelPickerContent: View {
   private func modelSections(_ configuration: ChatModelConfiguration) -> some View {
     List {
       ForEach(
-        ["built-in"] + PersonalSubscriptionType.allCases.map(\.rawValue) + ["antigravity"],
-        id: \.self
+        ["built-in"] + PersonalSubscriptionType.allCases.map(\.rawValue), id: \.self
       ) { type in
         let rows = configuration.models.filter {
-          ($0.selectedModel == nil ? "built-in" : $0.memberEffective.providerType) == type
+          ($0.selectedModel == nil ? "built-in" : $0.providerType) == type
         }
         if !rows.isEmpty {
           Section {
@@ -427,14 +424,6 @@ private struct ChatModelPickerContent: View {
               HStack(spacing: OkouSpace.sm) {
                 SubscriptionBrandIcon(type: provider)
                 Text(providerTitle(provider))
-              }
-              .okouSectionHeader()
-            } else if type == "antigravity" {
-              HStack(spacing: OkouSpace.sm) {
-                AuthProviderMark(provider: .google)
-                  .frame(width: OkouIconSize.providerMark, height: OkouIconSize.providerMark)
-                  .accessibilityHidden(true)
-                Text(verbatim: "Google AI")
               }
               .okouSectionHeader()
             }
@@ -458,7 +447,7 @@ private struct ChatModelPickerContent: View {
     Section {
       ForEach(PersonalSubscriptionType.deviceAuthCases) { type in
         if !configuration.models.contains(where: {
-          $0.selectedModel != nil && $0.memberEffective.providerType == type.rawValue
+          $0.selectedModel != nil && $0.providerType == type.rawValue
         }) {
           Button {
             subscriptions.start(type: type)
@@ -480,7 +469,7 @@ private struct ChatModelPickerContent: View {
     }
   }
 
-  private func modelRow(_ row: AvailableRunModels.Model, configuration: ChatModelConfiguration)
+  private func modelRow(_ row: UserModelsResponse.Model, configuration: ChatModelConfiguration)
     -> some View
   {
     let isChecked = row.selectedModel == choice.model
@@ -493,17 +482,17 @@ private struct ChatModelPickerContent: View {
           // Built-in models carry their billing source on the row; they have no provider
           // heading of their own.
           HStack(alignment: .firstTextBaseline, spacing: OkouSpace.sm) {
-            Text(configuration.catalog.name(row.selectedModel))
-            if row.memberEffective.providerType == "built-in" {
+            Text(row.name)
+            if row.provider == "built-in" {
               Text("Okou credits")
                 .font(.okou(.subheadline))
                 .foregroundStyle(OkouColor.mutedForeground)
             }
           }
-          if row.memberEffective.availability == "plan_restricted" {
+          if row.effectiveAvailability == "plan_restricted" {
             Text("Plan restricted").font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
           }
-          if row.memberEffective.availability == "reconnect_required" {
+          if row.effectiveAvailability == "reconnect_required" {
             Text("Reconnect required").font(.okou(.caption)).foregroundStyle(
               OkouColor.mutedForeground)
           }
@@ -526,8 +515,8 @@ private struct ChatModelPickerContent: View {
   }
 
   private func fastNote(_ configuration: ChatModelConfiguration) -> String {
-    if let multiplier = configuration.catalog.fastMultiplier(choice.model),
-      configuration.row(for: choice)?.memberEffective.runtimeProviderType == "codex-oauth-token"
+    if let multiplier = configuration.fastMultiplier(choice.model),
+      configuration.row(for: choice)?.provider == "codex"
     {
       return String(
         localized:

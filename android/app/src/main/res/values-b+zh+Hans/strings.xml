@@ -4,7 +4,6 @@
     <string name="auth_check_failed">暂时无法检查工作区。</string>
     <string name="auth_selection_failed">暂时无法进入这个工作区。</string>
     <string name="auth_sign_out_failed">暂时无法退出登录。</string>
-    <string name="composer_restore_draft">恢复保留的草稿</string>
     <string name="controls_stop">停止任务</string>
     <string name="controls_stop_failed">未能停止任务</string>
     <string name="settings">设置</string>
@@ -65,7 +64,6 @@
     <string name="instructions_draft_clear_failed">无法清除本地草稿。</string>
     <string name="instructions_save_rejected">未能保存，修改已保留。</string>
     <string name="instructions_invalid">文本含有不支持的字符。</string>
-    <string name="instructions_checking">正在确认保存结果…</string>
     <string name="instructions_save">保存</string>
     <string name="instructions_discard">放弃更改</string>
     <string name="composer_new">新聊天</string>
@@ -77,7 +75,6 @@
     <string name="composer_project_target_unavailable">这个项目已不可用，请重新选择。</string>
     <string name="composer_first_send_rejected">未能发送，草稿已保留。</string>
     <string name="composer_project_destination">%1$s。发送到 %2$s</string>
-    <string name="composer_local_failed">草稿更改未能保存到此设备。</string>
     <string name="composer_sending">正在发送…</string>
     <string name="composer_retry">重试发送同一条消息</string>
     <string name="updates_title">应用更新</string>

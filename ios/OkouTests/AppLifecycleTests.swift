@@ -377,7 +377,7 @@ private final class LifecycleHTTPFixture: Sendable {
       count: 2,
       beforeEventRows: beforeEventRows,
       additional: { request in
-        if let response = ModelHTTPFixtures.response(request.url!.path) { return response }
+        if let response = ModelHTTPFixtures.matchingResponse(request) { return response }
         switch request.url!.path {
         case "/api/indicators":
           let workspace = try Self.workspace(request)

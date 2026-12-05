@@ -5,8 +5,8 @@
 Use a shared small app bar with Back, title, Project subtitle when
 applicable, and the end actions. Chat title is 18/24sp at weight 550,
 Project subtitle 12/16sp. Keep each to one visible line with full accessible
-names. In an existing chat, More lists Find messages, Conversation resources,
-and eligible Share conversation before the divider and management actions.
+names. In an existing chat, More lists Find messages and Conversation resources
+before the divider and management actions.
 The [queue and stop layout](composer.md#send-and-queue) owns the other end slots.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
@@ -31,14 +31,16 @@ the transcript's read state.
 
 ### Trigger sources
 
-End-align the source row with the input-side bubble at up to 85% of
+End-align the source row's content with the input-side bubble at up to 85% of
 the transcript column width and 8dp from the bubble. Use a 16dp icon,
 8dp gap and `bodyMedium` (14/20sp) in `OnSurfaceVariant`. Keep the
 source title and generated trigger text on separate single lines,
 ellipsizing and exposing the full text to TalkBack. Give any actual
-source navigation a trailing arrow and whole-row target at least 48dp
-high. A static source has only its label. Back restores its position
-and focus.
+source navigation a trailing 16dp `chevron_right` in an end-aligned
+[inline text action](#inline-text-actions), extending its outline 8dp
+into the end gutter while keeping the resting content aligned with the
+bubble. A static source has only its icon and label at 28dp minimum
+height. Back restores its position and focus.
 
 | Source                    | Presentation and destination                                                                                                                                                                                                                                     |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -55,6 +57,65 @@ first and fallback summary second. Keep the user bubble for either or any
 visible attachment or reference. When all are absent show the source
 alone. Localize recognized complete fixed templates and preserve other
 content. Ordinary chat references remain inline.
+
+### Model changes
+
+Show model changes as centered, read-only status rows within the transcript
+column. Use a transparent background, minimum 24dp height, a decorative 16dp
+`memory` icon, an 8dp gap and regular `bodySmall` (12/16sp) text. Both icon and
+text use `OnSurfaceVariant`; no color exception applies. Keep the icon and text
+group compact when it fits. Give the text `weight(1f, fill = false)` and center
+its lines so long names wrap at 320dp width and 200% font scale without clipping.
+Do not add divider lines, a surface, a click target or success Snackbar.
+
+Use confirmed, delivered model annotations to compare consecutive distinct
+Runs. Omit the first Run, follow-ups sharing a Run, rejected inputs and messages
+still sending or queued without a claimed Run. Do not guess a model from the
+composer for an unconfirmed message. If a historical Run has no recorded model,
+do not infer a change across that unknown selection. Treat Auto aliases as one
+selection. Resolve display names from the workspace catalog, keep `Auto` as
+`Auto`, and retain the model identifier when its catalog name is unavailable.
+Reuse loaded names across chats. Opening chat options refreshes the catalog,
+joining an in-flight read or retrying after a failed lookup.
+
+| Confirmed change                          | Copy                                                            |
+| ----------------------------------------- | --------------------------------------------------------------- |
+| Different model                           | `Model changed to %1$s`, including its Fast or Ultrafast suffix |
+| Same model, entering or leaving Ultrafast | `Speed changed to %1$s` with Ultrafast, Fast or Standard        |
+| Same model, fast mode toggled             | `Fast mode on` / `Fast mode off`                                |
+
+Place the row 20dp below the preceding turn's visible content and 12dp above
+the new input's first element. A trigger source stays end-aligned 8dp above
+its bubble, below the centered model notice.
+
+While a task is queued or running and has a confirmed Run selection, compare
+that immutable selection with the chat's current optimistic model settings.
+Place `Next run will use %1$s` for a different model or Ultrafast tier, or
+`Fast mode will be on` / `Fast mode will be off`, 8dp below the activity row.
+Keep 24dp clearance after the notice to the composer. Use a polite live region
+for this active notice. Update immediately on model selection, and hide it on
+switch-back, rollback or task completion/stop/failure. Idle chats have no tail
+notice. Keep the existing shared Snackbar for save failures.
+
+Reasoning effort alone updates only the model panel and option subtitle: no
+Run-level reasoning record exists for a transcript notice. Keep the composer
+layout unchanged. Follow the bottom when already there; preserve the visible
+message and its viewport offset while reading older content when either notice
+appears, changes or disappears, including a pending input's confirmed delivery.
+
+#### Model-change acceptance
+
+- Verify first Run, same-Run steer, consecutive model/fast/Ultrafast changes,
+  Auto aliases and an unannotated historical Run. Check a trigger source below
+  the notice and above its original bubble.
+- Hold a model save during a live Run: the next-Run notice changes immediately.
+  Switch back and reject the save separately; the notice disappears and a
+  rejected save shows the shared failure Snackbar. Verify terminal hiding.
+- Change reasoning effort alone and send while a model save is pending. Keep
+  the panel's optimistic selection, but show a confirmed change only when the
+  Run's recorded selection is known. Queued/unconfirmed inputs show no guess.
+- Repeat notice insertion/removal at the bottom and while reading history.
+  Inspect light/dark, 320dp, 200% fonts and TalkBack's single polite announcement.
 
 ## Read-only artifact references
 
@@ -121,12 +182,11 @@ inset on the composer. When there is more below or a feedback
 row, fade the last 24dp of the transcript to the page background. Make
 the final message and controls entirely visible at the end.
 
-| Priority             | When                                                                | Target                                  |
-| -------------------- | ------------------------------------------------------------------- | --------------------------------------- |
-| `Review and confirm` | Available confirmation with incomplete visible action               | Reveal and focus its main action        |
-| `New reply`          | Newest reply unseen at a restored old position or after new arrival | Jump to latest and clear when displayed |
-| `View progress`      | Active run and more than 80dp from end                              | Reveal current progress at the end      |
-| `Back to latest`     | Otherwise more than 80dp from end                                   | End of transcript                       |
+| Priority         | When                                                                | Target                                  |
+| ---------------- | ------------------------------------------------------------------- | --------------------------------------- |
+| `New reply`      | Newest reply unseen at a restored old position or after new arrival | Jump to latest and clear when displayed |
+| `View progress`  | Active run and more than 80dp from end                              | Reveal current progress at the end      |
+| `Back to latest` | Otherwise more than 80dp from end                                   | End of transcript                       |
 
 Use a 48dp circle and centered 20dp `arrow_downward` for the icon-only
 state. Label the control `Back to latest`. The labelled variant has at least
@@ -164,7 +224,7 @@ automatic-read failure.
 
 Each delivered user message starts a turn, including a follow-up delivered
 to a running task. Keep each turn's most recent reply in the transcript
-and attach activity, Stop, confirmations, results and recovery to the
+and attach activity, Stop, results and recovery to the
 appropriate turn and task identity. Distinct earlier replies can expand
 into a timeline. Count a streaming reply once and count only independent
 earlier replies as steps. Deduplicate results within the same turn.
@@ -176,10 +236,9 @@ Use a 48dp-minimum identity row. Place the 32 × 32dp Okou avatar with
 8dp gap and a 14/20sp name. Align the reply's left edge with the avatar
 and leave 4dp below the identity row. In queued, processing and replying
 states start the 8s brand daydream `AnimatedVectorDrawable` before the
-first paragraph. Keep crop, collar and background fixed. Resume animation
-when work continues after confirmation. Use a normal front-facing
-static vector for historical normal replies, waiting confirmation and
-completion. Use front-facing crossed eyes for failure and a surprised
+first paragraph. Keep crop, collar and background fixed. Use a normal
+front-facing static vector for historical normal replies and completion.
+Use front-facing crossed eyes for failure and a surprised
 expression for stopped. At reduced motion use the matching static state.
 
 When a run fails or stops before the first reply, keep that same
@@ -207,7 +266,7 @@ for queue and the [running pulse](inbox.md#running-pulse) at base phase
 for active work. Pause animation outside the foreground and viewport.
 
 At the end of a full transcript, keep 24dp from the last visible activity,
-stopped status, failure or confirmation card border, or completion footer
+stopped status, failure card border, or completion footer
 to the input frame. Measure from the bottom of the visible artwork, text,
 or outer border. The row can include some of that space below its visible
 content. Keep the whole inline Stop target in the row and continue to move
@@ -217,8 +276,9 @@ the reading position relative to its existing 16dp reference. When
 feedback occupies the bottom lane, reserve its measured height as before.
 
 Use `stop_circle` at 20dp in a circular 48 × 48dp target with default
-ripple. Tint the inline glyph with the active theme's `OnSurface` at 60%
-opacity, matching the [Okou completion mark](#completion-and-follow-ups).
+ripple. Tint the inline glyph with the active theme's `OnSurfaceVariant`,
+matching the activity text and the
+[Okou completion mark](#completion-and-follow-ups).
 Use this tint for both the enabled icon and the glyph retained in the
 row when the app bar owns the action. Use the default Material 3
 `IconButton` foreground in the app bar. The accessible name is `Stop task`.
@@ -238,8 +298,7 @@ govern confirmed and failed transitions.
 | Two or more               | Expandable summary in place with latest reply still visible. Count each earlier independent reply as a step. Start collapsed and restore expansion by turn. |
 
 Use known execution duration, otherwise elapsed since turn start.
-Exclude pre-start queuing and include waiting for confirmation after
-start. At less than an hour round to seconds, otherwise round to minutes,
+Exclude pre-start queuing. At less than an hour round to seconds, otherwise round to minutes,
 carrying into the next unit. Show up to two successive units at or below
 hours, omitting trailing zero. For example, 59.5 seconds is one minute,
 and 1h 59m 30s is two hours. In progress use `Working for 1 min · 1 step`.
@@ -248,10 +307,9 @@ omit step count, and with unknown duration use just the count when
 present. Completion, stop, failure or the next delivered user message
 ends the turn.
 
-Choose phase symbol clock for queued or superseded, rotating arrows
-for processing, Outlined `manufacturing` for replying, shield for pending
-confirmation, circle check for complete, circle exclamation for failure,
-and square for stopped. An unknown phase uses the general reply icon.
+Use `schedule` for queued or superseded, `manufacturing` for replying,
+`check_circle` for complete, `error` for failure, and `stop` for stopped.
+Use `chat_bubble` for an unknown reply phase.
 All phases use `OnSurfaceVariant`. Use 12/16sp statistics and 16dp
 symbol 8dp apart. The static summary is at least 32dp high with 4dp
 vertical padding. Leave 8dp before the reply when collapsed. Put the
@@ -280,7 +338,8 @@ show a short line, the official 16dp
 four-petal Okou mark, the normal completion event's local date and time,
 and a second short line. Use 18dp × 1dp `OutlineVariant` lines, 9dp gaps,
 and a minimum row height of 24dp. Render the decorative mark in
-`OnSurface` at 60% opacity. Vertically center all items in the row.
+`OnSurfaceVariant`, matching the completion timestamp.
+Vertically center all items in the row.
 
 Use 12/16sp regular `OnSurfaceVariant` text, the app locale, device time
 zone, and system hour cycle. Allow the timestamp to wrap within its slot
@@ -296,10 +355,10 @@ Use the standard outlined Material 3 `SuggestionChip` and
 the Material Symbols Outlined `lightbulb`. Use the default `labelLarge`
 style, icon size, and icon-to-label gap. Keep 8dp horizontal padding and add
 4dp at the top and bottom inside the border for both single-line and
-multiline labels. Keep the native touch target and 32dp minimum visible
-height. At default text size, a single line stays at 32dp and two lines
-measure about 48dp. Let the chip grow with the measured content at larger
-text sizes.
+multiline labels (see [action geometry](../shared/components.md#tool-directory-and-actions)).
+Keep the native touch target and 32dp minimum visible height. At default
+text size, a single line stays at 32dp and two lines measure about 48dp.
+Let the chip grow with the measured content at larger text sizes.
 Ellipsize after two lines and expose the full suggestion to accessibility.
 
 Keep 8dp of space between the bottom of the last visible footer element and
@@ -311,8 +370,8 @@ the end of a full transcript. Verify the three visible gaps around the
 finish group and chip at default scale.
 
 On tap, append the full suggestion to the draft on a new line when needed,
-or select an existing complete-line match. Preserve attachments and
-references, focus the editor, and wait for an explicit Send.
+or select an existing complete-line match. Preserve attachments, focus the
+editor, and wait for an explicit Send.
 
 Show the finish mark and any timestamp as soon as the reply normally
 completes. Keep them while waiting for a suggestion and when the result is
@@ -320,7 +379,7 @@ empty or unavailable. At the end of the transcript, keep a late suggestion
 visible as the footer grows. While reading above the end, preserve the visible
 message and its viewport offset. Keep the draft, input focus, and expanded work
 summary when the chip appears. Remove the footer on the next in-progress send,
-queued message or new turn. Stop, failure and confirmation use their own feedback.
+queued message or new turn. Stop and failure use their own feedback.
 
 Keep the latest usable result per chat in the current account and workspace's
 [process-memory cache](../shared/state-and-feedback.md#data-patterns). On reentry,
@@ -345,13 +404,15 @@ widths, including a missing time and the device's 12- and 24-hour formats.
 
 ## Inline text actions
 
-Use for summary expansion and artifact source conversation.
-At rest use transparent surface and `OnSurfaceVariant`
+Use for summary expansion, navigable trigger sources, and artifact source
+conversation. At rest use transparent surface and `OnSurfaceVariant`
 text and icon. Use a 12dp clip for native ripple and hover, and a 2dp
 focus outline inset 3dp. Use 48 × 48dp minimum touch, 8dp horizontal
-and 4dp vertical padding. Extend its outline 8dp towards start to align
-the content with surrounding text. Use a 16dp icon and 8dp text gap.
-Fit the content including the extension. Check text 4.5:1 and icon and focus 3:1.
+and 4dp vertical padding. Extend its outline 8dp towards the aligned
+edge (start for start-aligned actions, end for end-aligned trigger
+sources) to align the resting content with surrounding text or bubbles.
+Use a 16dp icon and 8dp text gap. Fit the content including the
+extension. Check text 4.5:1 and icon and focus 3:1.
 
 ## Failed replies and recovery
 
@@ -364,16 +425,20 @@ result in place when available, using generic copy if that result lacks
 a reason. Late legacy records leave the confirmed reason in place.
 Retain separate cards for failures in separate delivered turns.
 
-Use the [task card](#task-card) geometry and same width as reply text.
-Anchor 8dp below identity, content, or artifacts. Use ordinary card
-color for the run failure. Display account, usage, and balance with
-`bodyMedium`, supporting labels, primary values and tabular numbers.
-Use 8dp horizontal and 4dp vertical label/value gaps. Below 16 base-font
-units of content width (256dp at base size), present each pair vertically with 4dp between
-label and value and 8dp between pairs. The primary action is a filled
-`Button`, secondary an `OutlinedButton`, with defaults, 8dp gaps and
-wrapping actions. Use supporting text for loading/verification and
-`Error` for confirmed recovery-operation failure.
+Use `Surface` at the same width as reply text, with 1dp decorative
+`OutlineVariant`, 12dp corners, and 16dp horizontal and 12dp vertical
+padding, anchored 8dp below identity, content, or artifacts. Use ordinary
+card color for the run failure. Title uses 16/24sp `OnSurface` at weight 500.
+Description starts 4dp below in 14/20sp `OnSurfaceVariant`. Display
+account, usage, and balance 8dp below with `bodyMedium`, supporting labels,
+primary values and tabular numbers. Use 8dp horizontal and 4dp vertical
+label/value gaps. Below 16 base-font units of content width (256dp at base
+size), present each pair vertically with 4dp between label and value and
+8dp between pairs. Leave 8dp between content or state and actions, and 8dp
+between wrapping controls. The primary action is a filled `Button`,
+secondary an `OutlinedButton`, with defaults and at least 48 × 48dp touch
+area. Use supporting text for loading/verification and `Error` for
+confirmed recovery-operation failure.
 
 | Confirmed failure                                       | Explanation and available action                                                                                                       |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -421,64 +486,13 @@ turn is still eligible and there is no newer pending or queued message.
 With a newer message, use `Usage reset. Sent messages will continue as usual.`
 on the open card. Confirmed loss of eligibility preserves remaining actions.
 
-## Task confirmations
+For a confirmed usage-limit failure on a Google AI model, use the active
+linked Google AI account and known exhausted-window renewal times when the
+workspace's effective `_geminiAntigravity` switch is enabled. Use the
+existing Continue action in either state. Keep paid usage reset limited to
+eligible Codex accounts.
 
-Keep required actions in the originating step. Summarize intent, relevant
-objects and next action. Link directly for view-only items. For a
-permission, external change, or payment, show scope and consequences
-and use its confirmation flow. Confirmed service acceptance, completed
-external action, payment approval and payment completion are separate
-states. Keep the originating message and receipt.
-
-### Task card
-
-Use `Surface`, 1dp decorative `OutlineVariant`, 12dp corners,
-16dp horizontal and 12dp vertical padding and 8dp gap from preceding
-content or the next card. Title uses 16/24sp `OnSurface`, weight 700
-for confirmation and 500 for recovery. Description starts 4dp below
-in 14/20sp `OnSurfaceVariant`. Leave 8dp between content or state
-and actions, and 8dp between controls. Each action has at least
-48 × 48dp touch area. Place a required review action close to its
-affected content and allow the read jump to reveal it.
-
-### Review and results
-
-Use the shared adaptive panel with fixed heading and action group,
-scrollable body, and the compact full-screen variant. Group permission
-scope, site, and recipient data in the page surface with 1dp theme
-border, 12dp corners, 8dp vertical and 12dp horizontal padding.
-Use 14/20sp, medium field labels and supporting values 4dp apart,
-with 12dp between groups. Duration and scheduled time use the shared
-outlined selector. Apply native buttons, 8dp gaps and system insets.
-`Skip` is a default Material 3 `TextButton` where supported.
-
-- Permissions list service, account, grantee, scope and purpose. Group
-  batch permissions by service and show permitted durations. Confirm
-  just the current request. Open the applicable account if a link or
-  different account is needed.
-- Browser input identifies the site and exact field. Use the trusted
-  confirmation surface and route passwords and codes only into its
-  intended controls. Return to the original message for the result.
-- Mail and external work show recipients, subject, body, or the
-  actual target and impact. Confirm to perform the offered operation.
-  Cancel returns without executing. Use the existing accessible details
-  page for complex forms and refresh the original request on return.
-- Show `Submitting…` in the same sized action, preventing duplicates.
-  A closed panel can show status on the card. Use `Accepted` only for
-  accepted submission. On normal failure or unknown response restore the
-  action in place with input and choices preserved. Direct the user to
-  the actual external result if duplicate execution would matter.
-- Browser input alone can reconcile its original input operation.
-  Show `Checking the result…` in the existing status row. Use confirmed
-  completion, cancellation or expiry. Exhausted verification explains
-  the uncertainty and preserves context for checking the result.
-- Confirmation elsewhere or expiry updates the original card. An
-  open review keeps answers and body scroll, displays the result in
-  the premeasured status row, and changes actions to Done. A completed
-  or expired review remains readable. Done returns to the same
-  message and focus. Announce a transition once.
-
-## Copy, quote, select, and share
+## Reply actions
 
 When usable reply content exists, show reply actions at the end of the
 identity row, including during streaming. Use default `IconButton`,
@@ -487,53 +501,11 @@ anchored menu. Long press on the identity or blank region also opens
 the menu. Android selection owns text long press. Give links, cards,
 tables and text selection separate interaction bounds.
 
-- Use menu order Copy reply, Quote into input, New chat, and eligible
-  Share reply. Copy reply reads paragraphs, lists and table rows and
-  columns in order. Insert an image description and stable permitted
-  link where the image occurred. A linked image copies the outer
-  destination. Android 13 and later supply the system clipboard
-  feedback. Earlier releases use `Reply copied` once in a Snackbar.
-- Quoting inserts a reply snapshot and origin as an inline reference,
-  or just the selected fragment from Android selection. Preserve
-  existing input and allow preview and authorized source navigation.
-  New Chat with Quote opens a new workspace draft with the origin
-  context and keeps the previous draft. Its destination follows the
-  new-chat entry. Only Send creates a conversation. Back returns to
-  the original reply.
-- A saved, shareable reply opens preview preselected to that reply.
-  Share Conversation opens message multi-select. Preserve height in
-  the app bar, with Close, 18/24sp selected count, and `TextButton`
-  Preview disabled at zero. Use default Material 3 `Checkbox` for
-  selection, 18dp mark with 2dp stroke and rounding, and a 48dp target.
-  Selected rows use the shared selected theme pair and 12dp corners.
-  Keep composer and activity slots in regular height while disabling
-  related actions. Preserve draft and scroll when exiting. Keep the
-  selected scope fixed as new messages arrive.
-- Preview lists selected content, attachments, and artifacts. Use
-  `Surface`, 1dp `OutlineVariant`, 12dp corners and 1dp separators.
-  Each row has 12dp horizontal and 8dp vertical padding, 14/20sp bold
-  sender, 14/20sp body 4dp below, and 13/20sp supporting file text.
-  Inline images keep their frame and state. Apply the selected scope
-  and preserve selection, focus and scroll when changing it.
-- Default to `Only me` and offer `Workspace members` or `Anyone with the link` as
-  policy permits. Create the snapshot only on `Create link`, limited to
-  selected messages. Authorization steps and undelivered queue items
-  stay out of the snapshot. Keep an authorized text alternative for
-  restricted images. On change of permission retain selection,
-  update availability and ask for confirmation.
-- On an unknown snapshot creation check the same request. Use
-  `Checking…` in the existing action and keep scope, selection and
-  scroll. Show its original link if found and still accessible.
-  Exhaustion keeps Preview with `Could not confirm link creation`. A further Create
-  Link with the same selection and scope continues the same creation.
-  A changed submitted scope or messages starts a new one. Show
-  confirmed effective scope and address, enabling Copy Link, Share
-  Link and Manage Access per [sharing](artifacts-and-sharing.md#sharing-and-access).
-  Exit to the same message.
-- Offer Export PDF for a complete exportable reply. Preserve title,
-  language, paragraphs and table layout and include permitted artifact
-  links and imagery. Use the system destination picker. Returning
-  preserves the original reply. Apply shared save-result feedback.
+The menu offers `Copy reply`. Copy reply reads paragraphs, lists and
+table rows and columns in order. Insert an image description and stable
+permitted link where the image occurred. A linked image copies the outer
+destination. Android 13 and later supply the system clipboard feedback.
+Earlier releases use `Reply copied` once in a Snackbar.
 
 ## Links and cards
 
@@ -550,7 +522,7 @@ cannot open it. Artifacts, hosted pages and templates use their name,
 type and available thumbnail. Keep cards in message order and open
 the [appropriate preview](artifacts-and-sharing.md#artifact-previews).
 Use a type icon with missing art. Play media on user action.
-Task cards use their own controls and 8dp spacing. Keep cached
+Recovery cards use their own controls and 8dp spacing. Keep cached
 details available within access scope.
 
 ## Inline images
@@ -571,19 +543,25 @@ source editable, and workflow notes remain plain text in details.
 
 Use alt text, then an authorized filename, then `Image` for the
 accessible description. Start thumbnail work on viewport entry,
-using authorized scoped cache first. Coalesce concurrent reads in
-the same scope. Use permission checks for new referenced media and
-separate authorization for preview and shared snapshot. Remove
-restricted media and its cache on revocation. For public HTTP(S)
+using the [shared image cache](artifacts-and-sharing.md#shared-image-cache).
+Coalesce concurrent source reads.
+Resolve referenced media for its current immutable file version and retain
+ordinary unavailable states on terminal denial or deletion. These outcomes
+retire the visible resource, not previously cached image bytes. For public HTTP(S)
 images use Android transport policy, size-appropriate decoding and
 credential-free media requests.
 
-| Status                      | Frame body and action                                                                                                                           |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Waiting                     | Static icon, description and `Loading image…`. Offer original only when authorized.                                                             |
-| Thumbnail ready             | Fit the full image. Clear loading text and semantics. Authorized original is actionable, otherwise use static art. Share review is static.      |
-| Missing or failed thumbnail | Keep the frame, description and `Thumbnail unavailable`. A later visit can load again. Show `View original` or `Open link` if authorized.       |
-| Restricted or invalid       | Retain public description and `Image unavailable` or `Image unavailable to the selected audience`. Hide restricted addresses and file metadata. |
+If a separate thumbnail check fails temporarily, keep the confirmed
+thumbnail while the original version still matches. A confirmed new
+original version clears an older thumbnail and keeps the action to open
+the authorized original.
+
+| Status                      | Frame body and action                                                                                                                     |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting                     | Static icon, description and `Loading image…`. Offer original only when authorized.                                                       |
+| Thumbnail ready             | Fit the full image. Clear loading text and semantics. Authorized original is actionable, otherwise use static art.                        |
+| Missing or failed thumbnail | Keep the frame, description and `Thumbnail unavailable`. A later visit can load again. Show `View original` or `Open link` if authorized. |
+| Restricted or invalid       | Retain public description and `Image unavailable`. Hide restricted addresses and file metadata.                                           |
 
 The full status, description and operation form one announcement.
 Keep the same position and focus when it changes. An authorized
@@ -594,10 +572,8 @@ Deduplicate an artifact card for the same inline node. Keep multiple
 intentional body references in order and standalone results available
 in resources.
 
-Share review keeps stable static thumbnails and updates visibility
-in place. A saved snapshot and standalone Markdown artifact use
-their authorized view. PDF uses permitted images or public description.
-Find can match available alt text or filename. Search, list and
+Standalone Markdown artifacts use their authorized view. Find can match
+available alt text or filename. Search, list and
 notifications show text and fetch images when entering the content.
 Find shows only the first hit in a reply, but keeps distinct replies
 independently targetable. If a block changes, target its reply, or
@@ -615,8 +591,8 @@ medium description up to two lines, 12/16sp status, 4dp gaps, and
 12dp padding. Action text uses the main color.
 
 Below ten base-font units inside the frame use 8dp padding, one
-description line and short status `Loading`, `No thumbnail`, `Image unavailable`,
-or `Unavailable to this audience`, with action on its own line. Omit the placeholder
+description line and short status `Loading`, `No thumbnail`, or
+`Image unavailable`, with action on its own line. Omit the placeholder
 icon. Below six units prioritize status and action while retaining
 the full description for Find and TalkBack. The external-link mark
 is 8dp from the top and end edges, on a 24dp circle with 16dp glyph.
@@ -690,11 +666,12 @@ and input focus. To search earlier messages, first page in the chat
 and reopen Find. Cross-chat messages use workspace search.
 
 Use the [shared search](../shared/components.md#search-bars-and-filters)
-and Back area, with 720dp content cap and 16dp results inset. Results
-scroll under the fixed field and accommodate IME. Use 13/20sp weight
-600 supporting group heading, default row typography and max two
-lines for result excerpt or turn title. Bold matched text. Expose
-full content. Use full page on phone and detail pane on wide.
+and Back area, with 720dp content cap. Results fill the pane and use native
+Material 3 `ListItem` rows with 16dp side insets, scrolling under the fixed
+field and accommodating IME. Use 13/20sp weight 600 supporting group heading
+aligned at 16dp, default row typography and max two lines for result excerpt
+or turn title. Bold matched text. Expose full content. Use full page on phone
+and detail pane on wide.
 
 Open a hit at its highlighted block, expanding its turn if needed.
 Back first restores results, query and row focus, and then returns to
@@ -704,6 +681,8 @@ For a missing hit keep current position and show `This message is unavailable.`.
 Background sync retains the search snapshot and focus for the visit.
 
 ## Conversation resources
+
+Align section headings with the leading icon slot of resource rows at 16dp.
 
 More opens Conversation Resources in the same pane. Artifacts first
 lists permitted results newest-first, including earlier unloaded
@@ -725,9 +704,9 @@ Dismiss the displayed notice when the list leaves. Announce a still-current
 failure that arrives while covered when the list returns. Keep first-read
 failures and access-loss feedback in their own sections.
 
-Use up to 768dp width, 16dp sides, 13/20sp headings and 16dp group
-spacing. Use shared Material 3 `ListItem` with a 40dp leading area
-and 24dp end icon. Use 16/24sp title and 14/20sp supporting text.
+Use up to 768dp width, 13/20sp headings with 12dp top spacing on initial and
+subsequent groups, and shared Material 3 `ListItem` rows that own their 16dp
+side insets, with a 40dp leading area and 24dp end icon. Use 16/24sp title and 14/20sp supporting text.
 Open the resource with its own permitted action. Back restores item
 focus and scrolling, then the original conversation anchor. Closing an
 artifact preview returns to the artifact that opened it, including after
@@ -747,7 +726,7 @@ are reached through Find.
   turns. Check read attribution at the visible boundary, including
   newer reply and manual unread races.
 - Compare queued or running with zero, one, and multiple replies,
-  pending confirmation, completed, stopped and failed. Scroll Stop
+  completed, stopped and failed. Scroll Stop
   partially offscreen and then back. Exercise fixed status geometry,
   terminal identity before first reply, and late suggestions.
 - Verify the 24dp clearance before the composer at the end of a full
@@ -758,16 +737,15 @@ are reached through Find.
   Check that late completion and suggestions preserve older reading
   positions and that Snackbar and IME insets keep the last action reachable.
 - In light and dark appearance, verify the enabled and retained inline
-  Stop glyphs match the Okou completion mark at 60% `OnSurface` opacity.
-  Check that activity text uses `OnSurfaceVariant` and the app bar Stop
-  uses the default Material 3 `IconButton` foreground during handoff.
-- Verify categorized recovery, unsafe automatic re-execution avoided
-  on an unknown external result, and same-account reset recovery.
+  Stop glyphs, activity text, and Okou completion mark all use the active
+  palette's `OnSurfaceVariant`, and that the app bar Stop uses the
+  default Material 3 `IconButton` foreground during handoff.
+- Verify categorized recovery and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
   Verify a later server failure merges with the original turn card.
-- Select and preview a reply or conversation, change link scope and
-  resource rights, and simulate a lost snapshot receipt. Verify exact
-  selection, destination, permitted output and Back.
+- Verify a Google AI usage-limit failure shows the active account's known
+  exhausted-window renewal times with the pilot enabled. Confirm Continue
+  remains available with the pilot on or off and no paid reset is offered.
 - Exercise streamed inline images and code, restricted media, large
   font, wide code, invalid diagram and full code during streaming.
   Verify selection, exact copy, contrast, clipped gestures, and

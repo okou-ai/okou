@@ -14,6 +14,157 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1229.4](https://github.com/okou-ai/okou/compare/app-v0.1229.3...app-v0.1229.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **platform:** complete google ai icon, quota, reconnect, and usage-limit handling ([#54432](https://github.com/okou-ai/okou/issues/54432)) ([aeff830](https://github.com/okou-ai/okou/commit/aeff830e3a2658d9398da4b8ec6e082ae91df3e8))
+
+
+### Refactoring
+
+* **api:** remove unused run list and run detail routes ([#54425](https://github.com/okou-ai/okou/issues/54425)) ([b72b925](https://github.com/okou-ai/okou/commit/b72b92522b05eab38ffeb69e70e0f30a845db652))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.2
+    * @okouai/core bumped to 8.915.6
+    * @okouai/ui bumped to 1.25.14
+
+## [0.1229.3](https://github.com/okou-ai/okou/compare/app-v0.1229.2...app-v0.1229.3) (2026-12-05)
+
+
+### Refactoring
+
+* **db:** drop dead run storage and stop unused run writes ([#54391](https://github.com/okou-ai/okou/issues/54391)) ([fbdd4c5](https://github.com/okou-ai/okou/commit/fbdd4c54a7dc04bc015fcc584e7ec125607b9378))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.1
+    * @okouai/core bumped to 8.915.5
+    * @okouai/ui bumped to 1.25.13
+
+## [0.1229.2](https://github.com/okou-ai/okou/compare/app-v0.1229.1...app-v0.1229.2) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.0
+    * @okouai/core bumped to 8.915.4
+    * @okouai/ui bumped to 1.25.12
+
+## [0.1229.1](https://github.com/okou-ai/okou/compare/app-v0.1229.0...app-v0.1229.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **app:** abort the root signal on safari unload to release discarded pages ([#54379](https://github.com/okou-ai/okou/issues/54379)) ([9ba8e0b](https://github.com/okou-ai/okou/commit/9ba8e0b0b858a9db644c10f5003b25b89a0d6b9e))
+* **app:** rank mention and slash suggestions per source, three each ([#54387](https://github.com/okou-ai/okou/issues/54387)) ([fbca930](https://github.com/okou-ai/okou/commit/fbca9307b64f786ef85667309f2b1c3e7508ac1d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.3
+    * @okouai/core bumped to 8.915.3
+    * @okouai/ui bumped to 1.25.11
+
+## [0.1229.0](https://github.com/okou-ai/okou/compare/app-v0.1228.1...app-v0.1229.0) (2026-12-04)
+
+
+### Features
+
+* **app:** add connector quick actions to the composer ([#54242](https://github.com/okou-ai/okou/issues/54242)) ([390c1bc](https://github.com/okou-ai/okou/commit/390c1bc0bf43f78f82a9c57472b2960c03cd005d))
+
+
+### Bug Fixes
+
+* **ui:** omit focus outline on non-tabbable scroll viewports ([#54297](https://github.com/okou-ai/okou/issues/54297)) ([436d707](https://github.com/okou-ai/okou/commit/436d707bae200a4ada1a55f1522a29dba6eff312))
+
+
+### Performance Improvements
+
+* **app:** right-size chat and markdown image thumbnails ([#54299](https://github.com/okou-ai/okou/issues/54299)) ([bc5acc9](https://github.com/okou-ai/okou/commit/bc5acc9bd5aa2395c03c5d61493262d2e99b4512))
+* **models:** unify startup model endpoints into get /api/v2/models ([#54280](https://github.com/okou-ai/okou/issues/54280)) ([ceaa263](https://github.com/okou-ai/okou/commit/ceaa263c5acec9ce1d5f8b8c675e1db0c04bfc10))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.2
+    * @okouai/connectors bumped to 3.30.2
+    * @okouai/core bumped to 8.915.2
+    * @okouai/ui bumped to 1.25.10
+
+## [0.1228.1](https://github.com/okou-ai/okou/compare/app-v0.1228.0...app-v0.1228.1) (2026-12-04)
+
+
+### Refactoring
+
+* **api-contracts:** extract backend-only constants and mark side-effect-free ([#54272](https://github.com/okou-ai/okou/issues/54272)) ([bc19f87](https://github.com/okou-ai/okou/commit/bc19f872cc17549c20573d72e12b24ef95d5cc30))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.1
+    * @okouai/core bumped to 8.915.1
+    * @okouai/ui bumped to 1.25.9
+
+## [0.1228.0](https://github.com/okou-ai/okou/compare/app-v0.1227.0...app-v0.1228.0) (2026-12-04)
+
+
+### Features
+
+* **app:** choose the presentation format in the composer ([#54193](https://github.com/okou-ai/okou/issues/54193)) ([85ee723](https://github.com/okou-ai/okou/commit/85ee7231630e1798d3ee873088daceb899ae8d34))
+* **browser:** restore lightweight address-bar search and completion ([#54245](https://github.com/okou-ai/okou/issues/54245)) ([bbab275](https://github.com/okou-ai/okou/commit/bbab27570b76c3faee0900be4aec17c683ba12a4))
+* filter artifact library by project ([#54249](https://github.com/okou-ai/okou/issues/54249)) ([3e88e07](https://github.com/okou-ai/okou/commit/3e88e07e75cb93a99ec79dcca5eb5b561e5f6972))
+
+
+### Bug Fixes
+
+* **platform:** show keyboard focus on the chat sidebar ([#54227](https://github.com/okou-ai/okou/issues/54227)) ([3792811](https://github.com/okou-ai/okou/commit/37928111618c098dea3a1d6e8ca95997cca80beb))
+
+
+### Refactoring
+
+* **app:** link remote access help to the public docs ([#54247](https://github.com/okou-ai/okou/issues/54247)) ([e3bf534](https://github.com/okou-ai/okou/commit/e3bf534406f6641a5ea2bdf1599a8df72539c76d))
+* **platform:** consolidate markdown table styles ([#54244](https://github.com/okou-ai/okou/issues/54244)) ([f6692f3](https://github.com/okou-ai/okou/commit/f6692f39dd11c6f034c4d50cfbce8243ec9eaa91))
+* **ui:** standardize platform scroll areas ([#54240](https://github.com/okou-ai/okou/issues/54240)) ([a0947b4](https://github.com/okou-ai/okou/commit/a0947b49357d54bab0ec524c999d3b618b0439b5))
+
+
+### Performance Improvements
+
+* **app:** defer voice-io quota check until recording starts ([#54248](https://github.com/okou-ai/okou/issues/54248)) ([65c0249](https://github.com/okou-ai/okou/commit/65c02496da3ad96bdcee340d9c1f160fe4c50b8d))
+* **app:** read sidebar upgrade card tier from prefetched org ([#54251](https://github.com/okou-ai/okou/issues/54251)) ([34bef83](https://github.com/okou-ai/okou/commit/34bef83ccc0dadaf45d28f508e9a43d27d2ba9c0))
+* **app:** remove sidebar slack scope badge and legacy growth entry ([#54237](https://github.com/okou-ai/okou/issues/54237)) ([acde968](https://github.com/okou-ai/okou/commit/acde968de8ce89f3b0394dae68ffac4310a3b5da))
+* **app:** serve animated AVIF okou avatars and resize plan card images ([#54250](https://github.com/okou-ai/okou/issues/54250)) ([9c60180](https://github.com/okou-ai/okou/commit/9c6018072b8ad14c5b2e21a8b317b08c7a444ae9))
+* **app:** serve built-in template catalogs via api ([#54238](https://github.com/okou-ai/okou/issues/54238)) ([3740421](https://github.com/okou-ai/okou/commit/37404210a3bcd62deb7e2ac18e14cfef7457d01c))
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+* **platform:** sync chat thread events and detail without waiting for realtime ([#54253](https://github.com/okou-ai/okou/issues/54253)) ([43680e5](https://github.com/okou-ai/okou/commit/43680e5ff4e4983cb600c0e2b581deb64af727a8))
+* **realtime:** use prefetched ably jwt for web realtime auth ([#54246](https://github.com/okou-ai/okou/issues/54246)) ([952499b](https://github.com/okou-ai/okou/commit/952499b666fb0d39c96da4af00a49b0ea4af295d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.0
+    * @okouai/core bumped to 8.915.0
+    * @okouai/ui bumped to 1.25.8
+
 ## [0.1227.0](https://github.com/okou-ai/okou/compare/app-v0.1226.0...app-v0.1227.0) (2026-12-04)
 
 

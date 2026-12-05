@@ -282,7 +282,7 @@ impl GuestApplication {
             && input.initial.files.is_empty()
             && warm_archives.fits_inline_input(query.len());
         if !inline_warm && !warm_archives.is_empty() {
-            flush_guest_stage_batch(&mut warm_archives.batch, stage).await?;
+            flush_guest_stage_batch_chunked(&mut warm_archives.batch, stage).await?;
         }
         let checked = stage
             .sandbox

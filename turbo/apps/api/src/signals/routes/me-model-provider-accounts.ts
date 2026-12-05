@@ -122,6 +122,7 @@ const getInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       userId: auth.userId,
       result: { modelProviders: [provider] },
       expectedAccountIdentity: expectedIdentity,
+      forceRefresh: true,
     },
     signal,
   );
@@ -159,6 +160,7 @@ const getSubscriptionInner$ = command(
         orgId: auth.orgId,
         userId: auth.userId,
         result: { modelProviders: [provider] },
+        forceRefresh: true,
       },
       signal,
     );

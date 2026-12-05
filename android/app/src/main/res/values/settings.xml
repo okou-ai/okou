@@ -19,7 +19,6 @@
     <string name="settings_email_check_address">Check your account email</string>
     <string name="settings_email_refresh_failed">Could not sync. Showing the last saved subscription.</string>
     <string name="settings_email_refreshing">Updating email subscription</string>
-    <string name="settings_email_saving">Updating email subscription…</string>
     <string name="settings_email_save_failed">Could not update email subscription.</string>
     <string name="settings_models">Models</string>
     <string name="settings_tools">Tools</string>
@@ -34,6 +33,9 @@
     <string name="settings_model_accounts">Model accounts</string>
     <string name="settings_accounts_scope">Choose the subscription accounts you use in “%1$s”.</string>
     <string name="settings_accounts_scope_empty">Model accounts in “%1$s”</string>
+    <string name="settings_account_provider_chatgpt" translatable="false">ChatGPT</string>
+    <string name="settings_account_provider_claude" translatable="false">Claude</string>
+    <string name="settings_account_provider_google_ai" translatable="false">Google AI</string>
     <string name="settings_accounts_update_failed">Unable to refresh model accounts. Showing last known information.</string>
     <string name="settings_accounts_empty">No model accounts connected</string>
     <string name="settings_accounts_empty_help">Connect ChatGPT or Claude to view quotas and choose an account.</string>

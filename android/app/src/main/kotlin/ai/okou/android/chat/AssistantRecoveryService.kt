@@ -1,15 +1,16 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.EnabledFeatureSwitches
 import ai.okou.android.api.generated.RecoveryBilling
-import ai.okou.android.api.generated.RecoveryCatalog
-import ai.okou.android.api.generated.RecoveryModels
 import ai.okou.android.api.generated.RecoverySubscriptions
 import ai.okou.android.api.generated.ResetSubscriptionResult
+import ai.okou.android.api.generated.UserModels
 
 interface AssistantRecoveryService {
-    suspend fun recoveryCatalog(): RecoveryCatalog
+    suspend fun userModels(): UserModels
 
-    suspend fun recoveryModels(): RecoveryModels
+    suspend fun featureSwitches(): EnabledFeatureSwitches
 
     suspend fun recoverySubscriptions(): RecoverySubscriptions
 
@@ -20,3 +21,16 @@ interface AssistantRecoveryService {
         idempotencyKey: String,
     ): ResetSubscriptionResult
 }
+
+internal suspend fun AssistantRecoveryService.readGoogleAiPilot(): Boolean =
+    try {
+        "_geminiAntigravity" in featureSwitches().enabled
+    } catch (failure: ApiFailure) {
+        if (
+            failure is ApiFailure.Unauthenticated ||
+                failure is ApiFailure.UpdateRequired ||
+                failure is ApiFailure.Http && failure.status == 401
+        )
+            throw failure
+        false
+    }

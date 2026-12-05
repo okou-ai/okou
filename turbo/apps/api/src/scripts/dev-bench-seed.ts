@@ -11,7 +11,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import {
   chatEvents,
@@ -632,7 +632,6 @@ function appendRunEvents(
     selectedModel: args.profile.selectedModel,
     chatThreadId: args.threadId,
     summary: `Synthetic ${args.profile.slug} run ${String(args.runIndex)}`,
-    triggerBrief: args.workflowAutomationBrief,
   });
   args.rows.runRows.push({
     id: runId,

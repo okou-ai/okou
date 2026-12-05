@@ -815,10 +815,10 @@
 		};
 		000000000000000000000025 /* XCRemoteSwiftPackageReference "textual" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/gonzalezreal/textual.git";
+			repositoryURL = "https://github.com/okou-ai/textual.git";
 			requirement = {
-				kind = exactVersion;
-				version = 0.5.0;
+				kind = revision;
+				revision = f471b4f9f4e59baf2f32a1a20cf32712a07b4964;
 			};
 		};
 		000000000000000000000060 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {

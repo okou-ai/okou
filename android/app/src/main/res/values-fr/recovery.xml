@@ -3,6 +3,7 @@
     <string name="recovery_loading">Chargement des options de reprise…</string>
     <string name="recovery_read_failed">Les options de reprise sont indisponibles.</string>
     <string name="recovery_continue">Continuer</string>
+    <string name="recovery_retry">Réessayer</string>
     <string name="recovery_reset">Réinitialiser l’utilisation et continuer</string>
     <string name="recovery_reset_confirmation">Un crédit de réinitialisation sera utilisé pour %1$s.</string>
     <string name="recovery_reset_unknown">Le résultat de la réinitialisation initiale reste à confirmer.</string>

@@ -168,6 +168,16 @@ function dispatchRequestOptions(
   };
 }
 
+export function warmRunnerDispatchOrigin(hostname: string): void {
+  const warmOrigin = currentRunnerDispatchTransport()?.warmOrigin;
+  if (!warmOrigin) {
+    return;
+  }
+  safeSync(() => {
+    warmOrigin(`https://${hostname}`);
+  });
+}
+
 export function reserveRunnerDispatch(
   target: DirectRunTarget,
   runId: string,

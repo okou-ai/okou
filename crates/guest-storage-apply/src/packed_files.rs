@@ -46,6 +46,7 @@ pub(super) fn apply(
             batch,
             files.by_ref().take(size).collect(),
             None,
+            None,
             runtime_dir,
         )?;
     }

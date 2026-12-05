@@ -1,10 +1,10 @@
 import {
-  getModelProviderPiEndpoint,
-  getSecretNameForType,
   isBuiltInModelProviderType,
   modelProviderTypeSchema,
   type ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
+import { getSecretNameForType } from "../../lib/model-provider-config";
+import { getModelProviderPiEndpoint } from "../../lib/model-provider-firewalls";
 import {
   piThinkingLevelForEffort,
   type ReasoningEffort,

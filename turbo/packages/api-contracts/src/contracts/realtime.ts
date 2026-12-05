@@ -93,6 +93,13 @@ export const ablyTokenRequestSchema = object({
   mac: string(),
 });
 
+/**
+ * Signed Ably JWT envelope returned by GET /api/realtime/token.
+ */
+const ablyJwtTokenSchema = object({
+  token: string().min(1),
+});
+
 export const realtimeSubscriptionSchema = object({
   channelName: string(),
   eventName: string(),
@@ -135,8 +142,30 @@ export type RunnerRealtimeTokenContract = typeof runnerRealtimeTokenContract;
  */
 export const platformRealtimeTokenContract = c.router({
   /**
+   * GET /api/realtime/token
+   * Get a signed Ably JWT for the authenticated user and active organization
+   */
+  get: {
+    method: "GET",
+    path: "/api/realtime/token",
+    headers: authHeadersSchema,
+    responses: {
+      200: ablyJwtTokenSchema,
+      401: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary: "Get Ably JWT for platform push notifications",
+  },
+
+  /**
    * POST /api/realtime/token
    * Get an Ably token for the authenticated user and active organization
+   *
+   * @deprecated Use `GET /api/realtime/token` (`platformRealtimeTokenContract.get`)
+   * for locally signed Ably JWTs. Retained for installed legacy iOS, Android, and
+   * Desktop builds and for OAuth MCP `get_chat_realtime_token`; remove once client
+   * compatibility floors exclude legacy callers and MCP no longer depends on this
+   * TokenRequest endpoint.
    */
   create: {
     method: "POST",

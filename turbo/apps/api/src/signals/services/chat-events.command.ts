@@ -39,8 +39,8 @@ import {
 } from "./project-first-input.service";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import {
-  firstEnqueuedChatPreparationSchema,
-  firstEnqueuedChatPreparationSql,
+  enqueuedChatPreparationSchema,
+  enqueuedChatPreparationSql,
   materializeEnqueuedChatPreparation,
 } from "./chat-run-preparation-snapshot.signals";
 
@@ -74,7 +74,6 @@ import {
 } from "@okouai/db/schema/chat-event";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { chatNetworkBodyCaptures } from "@okouai/db/schema/chat-network-body-capture";
-import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { command, computed } from "ccstate";
 import {
@@ -155,7 +154,6 @@ import {
 import { chatEventTypeIn } from "./chat-event-type.service";
 import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
 import {
-  normalChatInputContextSql,
   prepareChatEvent,
   prepareChatEventReplacement,
   chatEventInsertSql,
@@ -1330,6 +1328,17 @@ function withCapturedModelReplacement(
     },
   };
 }
+function existingSendAccessChanged(
+  thread: Extract<SendThread, { readonly kind: "existing" }>,
+): boolean {
+  return (
+    thread.computerAccess.computerUseHostId !==
+      thread.current.computerUseHostId ||
+    thread.computerAccess.cloudBrowserEnabled !==
+      thread.current.cloudBrowserEnabled
+  );
+}
+
 /**
  * Prepare the send's changed thread selections and their projection events.
  * A send without `model` that rewrites a replaced stored selection writes its
@@ -1353,9 +1362,7 @@ function existingSendThreadUpdatePlan(
     (patch !== undefined &&
       current.modelSettings[patch.model]?.effort !== patch.effort);
   const tierChanged = codexServiceTier !== current.codexServiceTier;
-  const accessChanged =
-    computerAccess.computerUseHostId !== current.computerUseHostId ||
-    computerAccess.cloudBrowserEnabled !== current.cloudBrowserEnabled;
+  const accessChanged = existingSendAccessChanged(thread);
   if (!modelChanged && !tierChanged && !accessChanged) {
     return null;
   }
@@ -1422,55 +1429,6 @@ function existingSendThreadUpdatePlan(
       updatedAt,
     },
     events: [...modelEvents, ...accessEvents],
-  };
-}
-/** Ordinary sends can set the member default. A destination's model belongs to the new chat. */
-function userModelPreferencePlan(
-  args: NormalSendArgs,
-  runSettings: ThreadRunSettings,
-) {
-  if (
-    args.body.model === undefined ||
-    args.firstInputDestination !== undefined
-  ) {
-    return null;
-  }
-  // The captured selection: a replaced model is stored as its successor.
-  const selectedModel = runSettings.selectedModel;
-  // Ultrafast is scoped to this conversation.
-  const serviceTier: "priority" | null =
-    runSettings.codexServiceTier === "fast" ? "priority" : null;
-  const patch = runSettings.modelSettingsPatch;
-  const nowValue = nowDate();
-  return {
-    values: {
-      orgId: args.orgId,
-      userId: args.userId,
-      selectedModel,
-      serviceTier,
-      ...(patch === undefined
-        ? {}
-        : { modelSettings: { [patch.model]: { effort: patch.effort } } }),
-      createdAt: nowValue,
-      updatedAt: nowValue,
-    },
-    conflict: {
-      target: [orgMembersMetadata.orgId, orgMembersMetadata.userId],
-      set: {
-        selectedModel,
-        serviceTier,
-        ...(patch === undefined
-          ? {}
-          : {
-              modelSettings: sql`${orgMembersMetadata.modelSettings} || jsonb_build_object(
-                cast(${patch.model} as text),
-                COALESCE(${orgMembersMetadata.modelSettings} -> cast(${patch.model} as text), '{}'::jsonb)
-                  || jsonb_build_object('effort', cast(${patch.effort} as text))
-              )`,
-            }),
-        updatedAt: nowValue,
-      },
-    },
   };
 }
 /** Reject a server-owned Official Workflow claim that cannot be authoritative. */
@@ -1564,7 +1522,6 @@ function normalSendEvent(params: {
         ? {
             agentRunContext: {
               sourceRunId: params.chatRunSource.runId,
-              sourceChatThreadId: params.chatRunSource.threadId,
             },
           }
         : {
@@ -1706,7 +1663,6 @@ function normalSendInputPlan(args: NormalSendArgs, input: NormalSendInput) {
         ),
       },
     },
-    preferencePlan: userModelPreferencePlan(args, thread.runSettings),
     attachments: input.attachFileMetadata,
   };
 }
@@ -1718,7 +1674,7 @@ const normalSendPublicationRowSchema = object({
   claimId: uuid().nullable(),
   claimExpiresAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
   queuedAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
-  preparation: firstEnqueuedChatPreparationSchema.nullable(),
+  preparation: enqueuedChatPreparationSchema.nullable(),
   atomicGuard: literal(0),
 });
 interface NormalSendPublicationFailure {
@@ -1761,7 +1717,6 @@ function normalSendPublicationFailure(
 
 function normalSendThreadPublication(
   input: ReturnType<typeof normalSendInputPlan>,
-  after?: string,
 ) {
   const existing = input.existingPlan;
   if (!existing) {
@@ -1784,7 +1739,7 @@ function normalSendThreadPublication(
   const values = { ...conditional, ...ordinary };
   const lock = sql`SELECT ${chatThreads.id} AS id,
     ${replacement ? replacement.where : sql`false`} AS can_replace
-    FROM ${chatThreads} WHERE ${lockCondition} AND ${normalChatInputWriteGate(after)} FOR UPDATE`;
+    FROM ${chatThreads} WHERE ${lockCondition} AND ${normalChatInputWritten} FOR UPDATE`;
   const set = normalChatInputUpdateSet(chatThreads, values);
   const write = dialect.buildUpdateQuery({
     table: chatThreads,
@@ -1946,11 +1901,7 @@ function normalSendBasePublication(
       "Normal chat input sequence exceeds the safe integer boundary",
     ),
   });
-  const context = normalChatInputContextSql(event, normalChatInputWritten);
-  const threadPublication = normalSendThreadPublication(
-    input,
-    context ? "normal_send_context" : undefined,
-  );
+  const threadPublication = normalSendThreadPublication(input);
   const createdPlan =
     thread.kind === "new" ? newSendThreadInsertPlan(args, thread) : null;
   const createdList = normalSendCreatedListEvent(args, input);
@@ -1962,7 +1913,7 @@ function normalSendBasePublication(
         },
       ]
     : (threadPublication?.listEvents ?? []);
-  let after = context ? "normal_send_context" : undefined;
+  let after: string | undefined;
   if (threadPublication) {
     after = listEvents.length
       ? "normal_send_list_event_" + (listEvents.length - 1)
@@ -1972,19 +1923,18 @@ function normalSendBasePublication(
     prepared,
     guards,
     failures,
-    context,
     threadPublication,
     createdPlan,
     listEvents,
     after,
   };
 }
-function normalSendSelectionWrites(
+function normalSendCaptureWrites(
   args: NormalSendArgs,
   input: NormalInputPlan,
   previous?: string,
 ) {
-  const { thread, event, preferencePlan } = input;
+  const { thread, event } = input;
   const writes: NormalChatInputWrite[] = [];
   let after = previous;
   if (args.body.captureNetworkBodies) {
@@ -1998,22 +1948,6 @@ function normalSendSelectionWrites(
       ),
     });
     after = "normal_send_capture";
-  }
-  if (preferencePlan) {
-    writes.push({
-      name: "normal_send_preference",
-      statement: normalChatInputInsertSql(
-        orgMembersMetadata,
-        preferencePlan.values,
-        normalChatInputWriteGate(after),
-        normalChatInputConflictSql(
-          orgMembersMetadata,
-          preferencePlan.conflict.target,
-          preferencePlan.conflict.set,
-        ),
-      ),
-    });
-    after = "normal_send_preference";
   }
   return { writes, after };
 }
@@ -2133,8 +2067,8 @@ function normalSendPreparedPublication(
 ) {
   const thread = input.thread;
   const base = normalSendBasePublication(args, input, target);
-  const selection = normalSendSelectionWrites(args, input, base.after);
-  const assets = normalSendAssetWrites(args, input, selection.after);
+  const capture = normalSendCaptureWrites(args, input, base.after);
+  const assets = normalSendAssetWrites(args, input, capture.after);
   const source = input.relationSource;
   const relation =
     source && source.threadId !== thread.threadId
@@ -2148,11 +2082,9 @@ function normalSendPreparedPublication(
       : undefined;
   const prompt = base.prepared.ok ? base.prepared.value.row : undefined;
   const contextType = prompt?.contextType;
-  const firstInput =
+  const enqueuedPreparation =
     thread.kind === "existing" &&
-    thread.current.frameworkSessionRunId === null &&
-    thread.current.computerUseHostId === null &&
-    !base.threadPublication &&
+    !existingSendAccessChanged(thread) &&
     target === null &&
     prompt !== undefined &&
     (contextType === "web" ||
@@ -2162,7 +2094,7 @@ function normalSendPreparedPublication(
       : null;
   return {
     createdPlan: base.createdPlan,
-    firstInput,
+    enqueuedPreparation,
     failures: [...base.failures, ...assets.failures],
     plan: {
       orgId: args.orgId,
@@ -2170,12 +2102,11 @@ function normalSendPreparedPublication(
       row: prompt,
       conflict: target === null ? ("id" as const) : ("any" as const),
       relation,
-      context: base.context ?? undefined,
       threadLock: base.threadPublication?.lock,
       threadWrite: base.threadPublication?.write,
       listEvents: base.listEvents,
       writes: [
-        ...selection.writes,
+        ...capture.writes,
         ...assets.writes,
         ...normalSendFinalWrites(args, input, claimId, assets.after),
       ],
@@ -2190,7 +2121,7 @@ function normalSendPublicationQuery(
   claimId: string,
   project: ProjectFirstInputPublication | undefined,
 ) {
-  const { createdPlan: created, firstInput } = prepared;
+  const { createdPlan: created, enqueuedPreparation } = prepared;
   const projectChecks = project?.failures.map(
     ({ suffix, condition, response }) => {
       return {
@@ -2210,8 +2141,8 @@ function normalSendPublicationQuery(
       guards: projectChecks
         ? [...projectChecks, ...prepared.plan.guards]
         : prepared.plan.guards,
-      preparation: firstInput
-        ? firstEnqueuedChatPreparationSql(requestInput, claimId)
+      preparation: enqueuedPreparation
+        ? enqueuedChatPreparationSql(requestInput, claimId)
         : undefined,
       newThread: created
         ? normalChatInputInsertSql(
@@ -2301,9 +2232,11 @@ const appendNormalSendInput$ = command(
         throw new Error("Normal chat publication lease receipt is incomplete");
       }
       const preparation =
-        prepared.firstInput && row.preparation && row.id === requestInput.id
+        prepared.enqueuedPreparation &&
+        row.preparation &&
+        row.id === requestInput.id
           ? materializeEnqueuedChatPreparation(row.preparation, requestInput, {
-              ...prepared.firstInput,
+              ...prepared.enqueuedPreparation,
               createdAt: row.createdAt,
             })
           : undefined;
@@ -2887,8 +2820,8 @@ const startNormalSendReads$ = command(
         requireVisibleThread: args.requireVisibleThread,
         presentationIds,
         userTemplateIds,
-        observeGlobalModelCatalogTiming:
-          args.enqueueTiming?.recordModelCatalogTiming,
+        observeExecutionSnapshotTiming:
+          args.enqueueTiming?.recordExecutionSnapshotTiming,
       },
     );
     const { context } = graph;
@@ -2901,7 +2834,7 @@ const startNormalSendReads$ = command(
       "chat_member_snapshot",
       existingThread ?? memberMetadata,
     );
-    // modelFacts has already started this shared model catalog read.
+    // modelFacts has already started the shared execution snapshot.
     args.enqueueTiming?.observeContextDependency(
       "model_catalog",
       get(graph.globalModelCatalog$),

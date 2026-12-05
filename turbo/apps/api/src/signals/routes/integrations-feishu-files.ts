@@ -19,7 +19,7 @@ import {
   type FeishuResourceType,
   type FeishuUploadCompleteBody,
 } from "@okouai/api-contracts/contracts/integrations";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 

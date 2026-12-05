@@ -56,7 +56,7 @@ fun AssistantRecoveryPanel(
         return
     }
     val entry = input.entry(target)
-    val busy = target.key in input.busy || input.persistence != ComposerPersistence.Durable
+    val busy = input.journal == null || target.key in input.busy
     val attempt = entry.recovery?.takeIf { it.selection == read.selection }
     val unresolvedOther =
         entry.recovery?.let {
@@ -123,6 +123,7 @@ fun AssistantRecoveryPanel(
             if (
                 data.classification.canContinue &&
                     entry.pending == null &&
+                    !input.hasRejectedContinuation(attempt) &&
                     attempt?.submitted != true
             )
                 FlowRow(
@@ -134,7 +135,16 @@ fun AssistantRecoveryPanel(
                         onClick = { composer.recover(target, data.selection.failureId) },
                         enabled = !busy && !unknownReset && !unresolvedOther,
                     ) {
-                        Text(stringResource(R.string.recovery_continue))
+                        Text(
+                            stringResource(
+                                when (data.classification.kind) {
+                                    FailureKind.Retryable,
+                                    FailureKind.Capacity,
+                                    FailureKind.Unavailable -> R.string.recovery_retry
+                                    else -> R.string.recovery_continue
+                                },
+                            ),
+                        )
                     }
                     if (data.resetAccount != null && !confirmedReset || unknownReset) {
                         val resetEnabled =

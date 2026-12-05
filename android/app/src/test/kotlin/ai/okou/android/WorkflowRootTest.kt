@@ -340,12 +340,26 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
                 newAction.getUnclippedBoundsInRoot().top >=
                     heading.getUnclippedBoundsInRoot().bottom,
             )
-            compose.onNodeWithText("New").assertIsDisplayed()
+            val newLabel = compose.onNodeWithText("New", useUnmergedTree = true).assertIsDisplayed()
+            val query = compose.onNodeWithTag("workflow_query").getUnclippedBoundsInRoot()
+            assertEquals(query.right, newLabel.getUnclippedBoundsInRoot().right)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithContentDescription("Workflows").assertIsDisplayed()
         } finally {
             RuntimeEnvironment.setFontScale(originalScale)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w800dp-h720dp")
+    fun directoryNewLabelAlignsWithTheCappedSearchField() {
+        app.gate.countDown()
+        compose.onNodeWithContentDescription("Workflows").performClick()
+        val query = compose.onNodeWithTag("workflow_query").getUnclippedBoundsInRoot()
+        val newLabel =
+            compose.onNodeWithText("New", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(730.dp - 32.dp, query.width)
+        assertEquals(query.right, newLabel.right)
     }
 
     @Test
@@ -685,16 +699,21 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             } else response(request)
         }
 
+        val query = compose.onNodeWithTag("workflow_query")
         val loading = compose.onNodeWithTag("workflow_loading")
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithContentDescription("Workflows").performClick()
             compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithTag("workflow_query").assertIsDisplayed()
+            query.assertIsDisplayed()
             compose.mainClock.advanceTimeBy(200)
             loading.assertDoesNotExist()
             compose.mainClock.advanceTimeBy(80)
             loading.assertIsDisplayed()
+            val queryBounds = query.getUnclippedBoundsInRoot()
+            val loadingBounds = loading.getUnclippedBoundsInRoot()
+            assertEquals(16.dp, queryBounds.left - loadingBounds.left)
+            assertEquals(16.dp, loadingBounds.right - queryBounds.right)
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -774,10 +793,13 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(14.sp, layouts.single().layoutInput.style.fontSize)
         assertEquals(20.sp, layouts.single().layoutInput.style.lineHeight)
-        val all = compose.onNodeWithTag("workflow_scope_All").getUnclippedBoundsInRoot()
+        val allNode = compose.onNodeWithTag("workflow_scope_All")
+        val all = allNode.getUnclippedBoundsInRoot()
+        val allTouch = allNode.fetchSemanticsNode().touchBoundsInRoot
         val onlyMe = compose.onNodeWithTag("workflow_scope_Private").getUnclippedBoundsInRoot()
-        assertEquals(6.dp, onlyMe.left - all.right)
-        assertTrue(all.bottom - all.top >= 48.dp)
+        assertEquals(8.dp, onlyMe.left - all.right)
+        assertTrue(all.bottom - all.top >= 32.dp)
+        assertTrue(allTouch.height >= with(compose.density) { 48.dp.toPx() })
         selectScope("Workspace shared")
         compose.onNodeWithTag("workflow_row_$WORKFLOW_RELEASE").assertDoesNotExist()
         compose.onNodeWithTag("workflow_row_$WORKFLOW_SHARED").assertIsDisplayed()
@@ -875,7 +897,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     fun workflowDirectoryScopesRulesAndReturnsFromDraftWithoutSending() {
         assertFalse(app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/workflows" })
         compose.onNodeWithContentDescription("Workflows").performClick()
-        compose.onNodeWithTag("workflow_query").assertIsDisplayed()
+        val query = compose.onNodeWithTag("workflow_query").assertIsDisplayed()
         val newButton = compose.onNodeWithTag("workflow_create").getUnclippedBoundsInRoot()
         val newLabel = compose.onNodeWithText("New", useUnmergedTree = true)
         newLabel.assertLabelLarge()
@@ -886,6 +908,10 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         waitFor("Release checklist")
         val row = compose.onNodeWithTag("workflow_row_$WORKFLOW_RELEASE").getUnclippedBoundsInRoot()
         assertTrue(row.bottom - row.top >= 80.dp)
+        val queryBounds = query.getUnclippedBoundsInRoot()
+        assertEquals(16.dp, queryBounds.left - row.left)
+        assertEquals(16.dp, row.right - queryBounds.right)
+        assertEquals(queryBounds.right, newTextBounds.right)
         selectScope("Workspace shared")
         compose.onNodeWithText("Release checklist").assertDoesNotExist()
         compose.onNodeWithTag("workflow_row_$WORKFLOW_SHARED").performClick()

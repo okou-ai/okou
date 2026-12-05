@@ -3,6 +3,8 @@ package ai.okou.android.settings
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.PaneFeedback
+import ai.okou.android.PaneFeedbackError
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
@@ -11,7 +13,6 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.rememberContentPresentationSkeleton
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -22,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -88,6 +88,19 @@ private fun EmailSubscriptionSheet(
                     model::dismissRefreshFailure,
                 )
             },
+            model?.let {
+                state.saveFailure?.let { receipt ->
+                    PaneFeedbackError(receipt.order) {
+                        PaneFeedbackFailure(
+                            snackbar,
+                            receipt,
+                            stringResource(R.string.settings_email_save_failed),
+                        ) {
+                            model.dismissSaveFailure(receipt)
+                        }
+                    }
+                }
+            },
         ),
     )
     fun close() {
@@ -105,7 +118,7 @@ private fun EmailSubscriptionSheet(
     SettingsSheet(
         title = title,
         onDismiss = ::close,
-        modifier = Modifier.animateContentSize(alignment = Alignment.BottomCenter),
+        animateSize = true,
         titleInset = 8.dp,
         snackbar = snackbar,
         progress = {
@@ -142,7 +155,6 @@ private fun EmailSubscriptionSheet(
                 }
             }
         }
-        EmailSubscriptionFeedback(state, indentation)
         val colors = MaterialTheme.colorScheme
         if (confirmed != null) {
             if (!confirmed.canReceive) {
@@ -177,24 +189,5 @@ private fun EmailSubscriptionSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         supportingText = email,
-    )
-}
-
-@Composable
-private fun EmailSubscriptionFeedback(state: EmailSubscriptionState, modifier: Modifier) {
-    val saving = stringResource(R.string.settings_email_saving)
-    val failed = stringResource(R.string.settings_email_save_failed)
-    val status =
-        when {
-            state.updateFailed -> failed
-            state.desired != null -> saving
-            else -> ""
-        }
-    val colors = MaterialTheme.colorScheme
-    SettingsWriteStatus(
-        status,
-        listOf(saving, failed),
-        modifier,
-        color = if (state.updateFailed) colors.error else colors.onSurfaceVariant,
     )
 }

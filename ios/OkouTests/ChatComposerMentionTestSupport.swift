@@ -46,8 +46,8 @@ final class MentionNavigationFixture: Sendable {
         return try await workflows(request)
       case "/api/workflows/recent":
         return ChatHTTPResponse(body: #"{"workflowIds":null}"#)
-      case "/api/feature-switches":
-        return ChatHTTPResponse(body: "{\"effectiveSwitches\":{}}")
+      case "/api/feature-switches/enabled":
+        return ChatHTTPResponse(body: "{\"enabled\":[]}")
       case "/api/chat-threads/snapshot":
         var threads: [[String: Any]] = (1...30).map {
           Self.row(

@@ -127,8 +127,7 @@
         "startupSandboxDescription": "O sandbox e seu workspace foram reutilizados.",
         "startupUnknown": "Desconhecido",
         "startupUnknownDescription": "Os detalhes de reutilização na inicialização não estão disponíveis.",
-        "unavailable": "Indisponível",
-        "version": "Versão"
+        "unavailable": "Indisponível"
       },
       "steps": {
         "matched": "({{matched}}/{{total}} correspondentes)",
@@ -588,7 +587,6 @@
     "favorites": {
       "add": "Adicionar aos favoritos",
       "added": "Adicionado aos favoritos",
-      "collections": "Coleções de artefatos",
       "continueBrowsing": "Carregue mais para continuar navegando pelos seus favoritos.",
       "emptyDescription": "Salve artefatos nos favoritos pelo menu de mais opções para encontrá-los aqui.",
       "emptyTitle": "Ainda não há favoritos",
@@ -597,8 +595,7 @@
       "removed": "Removido dos favoritos",
       "title": "Favoritos",
       "unavailable": "Artefato indisponível",
-      "view": "Ver favoritos",
-      "yourArtifacts": "Seus artefatos"
+      "view": "Ver favoritos"
     },
     "fileBadges": {
       "artwork": "ART",
@@ -660,6 +657,7 @@
     },
     "library": {
       "addToChat": "Adicionar ao chat",
+      "allArtifacts": "Todos os artefatos",
       "categories": {
         "all": "Todos",
         "audio": "Áudio",
@@ -675,12 +673,15 @@
       "clearSearch": "Limpar busca",
       "created": "Criado",
       "emptyDescription": "Tente outro nome ou tipo.",
+      "emptyProjectDescription": "Os artefatos das conversas deste projeto aparecem aqui.",
+      "emptyProjectTitle": "Ainda não há artefatos neste projeto",
       "emptyTitle": "Nenhum artefato encontrado",
       "gridView": "Visualização em grade",
       "listView": "Visualização em lista",
       "loadMore": "Carregar mais",
       "name": "Nome",
       "openSourceChat": "Abrir origem",
+      "projectFilter": "Projeto",
       "retry": "Tentar novamente",
       "search": "Buscar artefatos",
       "sortAscending": "Ordenar em ordem crescente",
@@ -1295,7 +1296,7 @@
     }
   },
   "browserSession": {
-    "addressPlaceholder": "Digite uma URL",
+    "addressPlaceholder": "Digite um endereço ou pesquisa",
     "authorizationRequired": "O navegador na nuvem não está ativado para esta conversa",
     "blankPage": {
       "description": "{{assistantName}} abre páginas aqui enquanto trabalha. Digite uma URL acima para navegar por conta própria.",
@@ -1708,7 +1709,752 @@
       "explore": "Explorar",
       "exploreWhatsNew": "Veja as novidades",
       "quickActions": {
-        "title": "Ações rápidas"
+        "automate": "Automatizar",
+        "catalog": {
+          "actions": {
+            "ad-auto-alert": {
+              "prompt": "Verifique os gastos com publicidade diariamente e me alerte se os gastos da campanha aumentarem ou as conversões caírem drasticamente. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Alertas de gastos com publicidade"
+            },
+            "ad-auto-weekly": {
+              "prompt": "Todas as segundas-feiras de manhã, resuma os gastos, conversões, alterações de custos e anomalias do Google Ads da semana passada. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório semanal do Google Ads"
+            },
+            "ad-best": {
+              "prompt": "Encontre minhas melhores campanhas e palavras-chave do Google Ads nos últimos 30 dias e explique o que funcionou.",
+              "title": "Encontre os principais anúncios"
+            },
+            "ad-budget": {
+              "prompt": "Use 30 dias de custo por conversão da campanha para recomendar alterações no orçamento. Explique seu raciocínio e aguarde a aprovação antes de aplicá-los.",
+              "title": "Reequilibrar orçamentos de publicidade"
+            },
+            "ad-copy": {
+              "prompt": "Use meus anúncios de melhor desempenho para escrever cinco conjuntos de títulos e descrições para [produto ou campanha]. Siga os limites de caracteres do Google Ads.",
+              "title": "Escreva o texto do anúncio"
+            },
+            "ad-perf": {
+              "prompt": "Compare meu desempenho no Google Ads nos últimos sete dias com o da semana anterior. Cubra gastos, cliques, conversões e custo por conversão.",
+              "title": "Verifique o desempenho do anúncio"
+            },
+            "ad-terms": {
+              "prompt": "Revise os termos de pesquisa que acionaram meus anúncios nos últimos 30 dias. Sinalize aqueles que foram convertidos e aqueles que foram irrelevantes.",
+              "title": "Revise os termos de pesquisa"
+            },
+            "ad-waste": {
+              "prompt": "Encontre palavras-chave, termos de pesquisa e grupos de anúncios do Google Ads que gastaram muito sem conversão nos últimos 30 dias. Estime a economia mensal e sugira palavras-chave negativas e alterações no orçamento para aprovação.",
+              "title": "Detectar desperdício em anúncios"
+            },
+            "an-auto": {
+              "prompt": "Toda segunda-feira, atualize o mesmo link do painel com tráfego, fontes, conversões e anomalias do site. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Painel de tráfego semanal"
+            },
+            "an-optimize": {
+              "prompt": "Encontre páginas de alto tráfego com baixas taxas de conversão ou altas taxas de rejeição. Dê sugestões específicas para melhorá-los.",
+              "title": "Encontre páginas para melhorar"
+            },
+            "an-overview": {
+              "prompt": "Compare os últimos 7 dias do meu site com a semana anterior. Inclua visitas, usuários, taxa de rejeição e conversões.",
+              "title": "Revise o tráfego do site"
+            },
+            "an-pages": {
+              "prompt": "Liste as páginas mais visitadas nos últimos 30 dias. Mostre também quais páginas lideram em termos de tempo gasto e conversões.",
+              "title": "Encontre as páginas principais"
+            },
+            "an-source": {
+              "prompt": "Mostre minhas principais fontes de tráfego e quais canais atraem usuários com maior probabilidade de conversão.",
+              "title": "Encontre fontes de tráfego"
+            },
+            "an-why": {
+              "prompt": "Explique o que impulsionou as mudanças recentes no tráfego do site. Divida a mudança por canal, página e região.",
+              "title": "Explique as mudanças no trânsito"
+            },
+            "ca-add": {
+              "prompt": "Adicione um evento de calendário para [o quê, quando e quem]. Mostre-me o evento antes de enviar convites.",
+              "title": "Adicionar um evento de calendário"
+            },
+            "ca-auto-brief": {
+              "prompt": "Quando uma nova reunião externa chegar à minha agenda, dê-me um resumo com um dia de antecedência com o histórico dos participantes, e-mails relevantes e perguntas a serem feitas. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Preparar reuniões automaticamente"
+            },
+            "ca-brief": {
+              "prompt": "Crie um resumo de uma página para minha [próxima] reunião externa. Use fontes públicas para obter informações sobre os participantes, recapitule nossos e-mails, vincule documentos relevantes e inclua o objetivo e três perguntas a serem feitas.",
+              "title": "Prepare um resumo da reunião"
+            },
+            "ca-conflict": {
+              "prompt": "Encontre conflitos e dias sobrecarregados em minha agenda esta semana. Sugira alterações e rascunhe mensagens de reagendamento. Aguarde a aprovação antes de editar eventos.",
+              "title": "Resolver conflitos"
+            },
+            "ca-focus": {
+              "prompt": "Encontre duas horas de foco por dia esta semana em minhas reuniões existentes. Mostre-me o plano antes de adicionar os blocos.",
+              "title": "Bloquear tempo de foco"
+            },
+            "ca-free": {
+              "prompt": "Encontre três vagas de 45 minutos [na próxima semana], evitando a hora do almoço. Inclua datas e fusos horários.",
+              "title": "Encontre horários"
+            },
+            "ca-review": {
+              "prompt": "Revise as últimas duas semanas do meu calendário. Divida o tempo das reuniões e os intervalos curtos, sugira reuniões recorrentes para encurtar ou cancelar e recomende alterações para a próxima semana.",
+              "title": "Revise meu tempo"
+            },
+            "ca-schedule": {
+              "prompt": "Leia [e-mail] para entender a solicitação de reunião. Verifique meu calendário e redija uma resposta com três opções. Pedirei que você envie o convite assim que eles escolherem um horário.",
+              "title": "Encontre um horário de reunião"
+            },
+            "ca-today": {
+              "prompt": "Liste as reuniões de hoje em ordem com seus participantes. Sinalize conflitos e reuniões que precisam de preparação.",
+              "title": "Veja a programação de hoje"
+            },
+            "ct-build": {
+              "prompt": "Encontre pessoas para quem enviei e-mails nos últimos três meses e que não estão em meus contatos. Agrupe-os e pergunte antes de adicioná-los.",
+              "title": "Encontre contatos no e-mail"
+            },
+            "ct-dedupe": {
+              "prompt": "Encontre contatos duplicados ou incompletos. Proponha fusões e aguarde a aprovação antes de aplicá-las.",
+              "title": "Mesclar contatos duplicados"
+            },
+            "ct-fill": {
+              "prompt": "Use assinaturas de e-mail para preencher lacunas na empresa, cargo e número de telefone dos meus contatos. Mostre-me as alterações propostas primeiro.",
+              "title": "Preencha os dados de contato"
+            },
+            "ct-find": {
+              "prompt": "Encontre os detalhes de contato de [pessoa] e resuma nossas interações recentes.",
+              "title": "Encontre um contato"
+            },
+            "ct-group": {
+              "prompt": "Agrupar meus contatos por [clientes, colegas de trabalho, fornecedores]. Mostre-me os grupos propostos primeiro.",
+              "title": "Contatos do grupo"
+            },
+            "dc-auto-weekly": {
+              "prompt": "Todas as sextas-feiras, às 17h, escreva um relatório de status do Google Docs com base nos e-mails enviados, reuniões e documentos editados naquela semana. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório de status semanal"
+            },
+            "dc-diff": {
+              "prompt": "Compare [doc A] e [doc B]. Liste alterações materiais em valores, escopo, datas ou responsabilidades e sinalize qualquer coisa desfavorável para nós.",
+              "title": "Compare dois rascunhos"
+            },
+            "dc-format": {
+              "prompt": "Limpe os níveis de título e estilos de lista em [link do documento] e adicione um índice analítico. Diga-me o que vai mudar antes de editar.",
+              "title": "Formatar um documento"
+            },
+            "dc-polish": {
+              "prompt": "Reescreva [link do documento] para maior clareza e brevidade, preservando o significado. Salve a revisão como um novo documento.",
+              "title": "Polir um documento"
+            },
+            "dc-ppt": {
+              "prompt": "Faça uma apresentação de 8 a 10 slides em [link do documento]. Mantenha os números-chave e adicione notas do orador a cada slide.",
+              "title": "Transforme um documento em slides"
+            },
+            "dc-review": {
+              "prompt": "Revise o [link do documento] em busca de lacunas na lógica, passagens pouco claras e dados ausentes. Deixe seu feedback como comentários no documento.",
+              "title": "Revise um documento"
+            },
+            "dc-sum": {
+              "prompt": "Resumir [link do documento]. Comece com a conclusão em uma frase e, em seguida, liste os pontos-chave e as próximas etapas.",
+              "title": "Resuma um documento"
+            },
+            "dc-translate": {
+              "prompt": "Traduzir [link do documento] para [idioma de destino]. Mantenha os títulos, listas e formatação da tabela e salve-os como um novo documento.",
+              "title": "Traduzir um documento"
+            },
+            "dc-write": {
+              "prompt": "Use [colar notas] para escrever uma [proposta, explicador ou resumo] no Google Docs.",
+              "title": "Escreva a partir de notas"
+            },
+            "dr-ask": {
+              "prompt": "Use meus arquivos do Drive para responder [sua pergunta]. Cite os arquivos que você usou.",
+              "title": "Encontre respostas em arquivos"
+            },
+            "dr-auto-tidy": {
+              "prompt": "Todas as sextas-feiras, arquive os novos itens do Drive daquela semana nas pastas corretas usando as regras de arquivamento e me diga o que mudou. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Arquive novos documentos semanalmente"
+            },
+            "dr-find": {
+              "prompt": "Encontre [descreva o arquivo, por ex. cotação do último trimestre para um cliente] no Drive. Liste as correspondências mais próximas com links e datas da última modificação.",
+              "title": "Encontre um arquivo"
+            },
+            "dr-organize": {
+              "prompt": "Revise [pasta] e proponha uma estrutura de pastas e uma convenção de nomenclatura. Mostre-me o plano antes de mover ou renomear arquivos.",
+              "title": "Organize uma pasta"
+            },
+            "dr-ppt": {
+              "prompt": "Faça uma apresentação de aproximadamente 10 slides a partir de [links de pastas ou arquivos]. Comece com a conclusão e cite fontes para números-chave.",
+              "title": "Transforme arquivos em slides"
+            },
+            "dr-recent": {
+              "prompt": "Liste os arquivos atualizados no Drive ou compartilhados recentemente comigo na última semana. Diga quem alterou cada arquivo e resuma as alterações.",
+              "title": "Veja alterações recentes no arquivo"
+            },
+            "dr-report": {
+              "prompt": "Combine [links de arquivo] em um relatório. Remova repetições, sinalize detalhes conflitantes e termine com decisões ainda a serem tomadas.",
+              "title": "Faça um relatório a partir de arquivos"
+            },
+            "dr-share": {
+              "prompt": "Encontre arquivos do Drive compartilhados com qualquer pessoa que tenha o link ou com pessoas fora da minha empresa. Liste-os e recomende quais permissões revogar.",
+              "title": "Revise o acesso aos arquivos"
+            },
+            "dr-space": {
+              "prompt": "Encontre arquivos grandes, duplicados e arquivos grandes que raramente abro. Estime a economia de armazenamento e mostre-me a lista antes de excluir qualquer coisa.",
+              "title": "Libere espaço no Drive"
+            },
+            "dr-sum": {
+              "prompt": "Resuma [link do Drive]. Comece com a conclusão em uma frase e, em seguida, dê de 3 a 5 pontos-chave.",
+              "title": "Resumir um arquivo"
+            },
+            "fm-auto": {
+              "prompt": "Quando [formulário] receber uma nova resposta, envie-me um breve resumo e rascunhe uma resposta se for necessário acompanhamento. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Rever automaticamente novas respostas"
+            },
+            "fm-follow": {
+              "prompt": "Elabore um e-mail personalizado para cada respondente do [formulário]. Salve os rascunhos para revisão.",
+              "title": "Rascunho de e-mails de acompanhamento"
+            },
+            "fm-make": {
+              "prompt": "Crie um formulário [de inscrição, pesquisa ou feedback] que colete [campos]. Dê-me um link para revisá-lo.",
+              "title": "Crie um formulário"
+            },
+            "fm-sheet": {
+              "prompt": "Coloque as respostas de [formulário] no Planilhas Google e resuma-as por [pergunta].",
+              "title": "Exportar para planilhas"
+            },
+            "fm-sum": {
+              "prompt": "Resuma as respostas para [link do formulário]. Inclua as principais conclusões, percentagens de resposta e citações representativas.",
+              "title": "Resuma as respostas do formulário"
+            },
+            "gh-auto-ci": {
+              "prompt": "Quando o CI falhar em [repo], leia os logs, identifique o problema de código ou teste instável, se possível, e sugira uma correção. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Diagnosticar automaticamente falhas de CI"
+            },
+            "gh-auto-review": {
+              "prompt": "Revise novos PRs em [repo] automaticamente e envie-me as descobertas. Pergunte antes de postar comentários. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Revisar automaticamente novos PRs"
+            },
+            "gh-auto-weekly": {
+              "prompt": "Toda sexta-feira, escreva um relatório sobre os PRs mesclados e questões encerradas desta semana em [repo]. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório semanal de engenharia"
+            },
+            "gh-ci": {
+              "prompt": "Leia os registros de CI com falha mais recentes para [repo ou PR]. Verifique se a falha veio do código ou de um teste instável e sugira uma correção.",
+              "title": "Diagnosticar uma falha de IC"
+            },
+            "gh-issues": {
+              "prompt": "Revise os problemas abertos em [repo]. Sinalize duplicatas, itens obsoletos e problemas urgentes. Sugira rótulos e prioridades para aprovação.",
+              "title": "Problemas de triagem"
+            },
+            "gh-pr-sum": {
+              "prompt": "Resuma [link PR], incluindo o que mudou, por que e quais riscos verificar.",
+              "title": "Resuma um PR"
+            },
+            "gh-release": {
+              "prompt": "Escreva notas de lançamento voltadas para o cliente a partir de PRs mesclados em [repo] desde o último lançamento. Inclui recursos, melhorias, correções e notas de atualização.",
+              "title": "Escreva notas de lançamento"
+            },
+            "gh-review": {
+              "prompt": "Revise o [link PR] em busca de bugs, problemas de segurança e testes ausentes. Liste as descobertas por gravidade e pergunte antes de postar comentários.",
+              "title": "Revise um PR"
+            },
+            "gh-review-q": {
+              "prompt": "Liste os PRs aguardando minha revisão, os mais antigos primeiro. Resuma cada mudança em uma linha.",
+              "title": "Veja PRs aguardando revisão"
+            },
+            "gh-week": {
+              "prompt": "Resuma os PRs mesclados em [repo] esta semana. Agrupe-os em recursos, melhorias e correções.",
+              "title": "Veja as mesclagens desta semana"
+            },
+            "gm-auto-alert": {
+              "prompt": "Configure um alerta para e-mails de [remetentes] ou que contenham [palavras-chave]. Inclua um resumo de uma linha em cada alerta. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Alertas importantes por e-mail"
+            },
+            "gm-auto-draft": {
+              "prompt": "Configure um fluxo de trabalho que rascunhe respostas no meu tom quando um novo e-mail precisar de uma resposta. Salve cada resposta como um rascunho para revisão. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Rascunho automático de respostas"
+            },
+            "gm-auto-invoice": {
+              "prompt": "Quando uma fatura ou recibo chegar por e-mail, salve o anexo em [pasta do Drive] e adicione uma linha em [planilha]. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Arquivar faturas automaticamente"
+            },
+            "gm-auto-morning": {
+              "prompt": "Organize um resumo diário às 8h30 com as reuniões de hoje, e-mails importantes, respostas que devo e qualquer coisa que deva ser entregue hoje. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Resumo de trabalho diário"
+            },
+            "gm-batch": {
+              "prompt": "Encontre todos os e-mails aguardando minha resposta. Elabore cada resposta no meu tom e agrupe os rascunhos para revisão antes de enviar.",
+              "title": "Rascunhos de respostas em massa"
+            },
+            "gm-client": {
+              "prompt": "Crie um resumo de uma página sobre [cliente] usando e-mails, reuniões e documentos. Inclua um cronograma, nossos compromissos, questões em aberto e próximas etapas. Salve um e-mail de acompanhamento como rascunho.",
+              "title": "Crie um briefing do cliente"
+            },
+            "gm-find": {
+              "prompt": "Encontre [descreva o e-mail, por ex. fatura Stripe do mês passado]. Faça um link para ele e resuma os pontos principais.",
+              "title": "Encontre um e-mail"
+            },
+            "gm-followup": {
+              "prompt": "Encontre e-mails que enviei nas últimas duas semanas e ainda não obtive resposta. Escolha aqueles que valem a pena acompanhar e guarde rascunhos educados de acompanhamento.",
+              "title": "Rascunhos de acompanhamentos"
+            },
+            "gm-invoice": {
+              "prompt": "Encontre faturas e recibos em meu e-mail do mês anterior. Registre a data, o fornecedor, o valor e a moeda no Planilhas Google. Salve os anexos em [pasta Drive].",
+              "title": "Registrar faturas e recibos"
+            },
+            "gm-promo": {
+              "prompt": "Encontre meus principais remetentes de e-mails promocionais e notificações nos últimos 30 dias. Inclua links de cancelamento de assinatura e sugira e-mails mais antigos para arquivar. Aguarde a aprovação antes de arquivar.",
+              "title": "E-mails promocionais organizados"
+            },
+            "gm-reply": {
+              "prompt": "Resuma o que o remetente deseja [neste e-mail ou no e-mail mais recente de alguém]. Elabore uma resposta no meu tom e salve-a para revisão.",
+              "title": "Rascunhe uma resposta"
+            },
+            "gm-space": {
+              "prompt": "Descubra o que está usando o armazenamento da minha caixa de entrada, incluindo anexos grandes e pilhas de e-mails promocionais ou notificações. Estime o espaço que posso liberar. Faça backup de anexos importantes no Drive e pergunte antes de excluir qualquer coisa.",
+              "title": "Libere espaço na caixa de entrada"
+            },
+            "gm-thread": {
+              "prompt": "Revise meu histórico de e-mail com [pessoa ou empresa]. Liste os principais eventos, compromissos de ambos os lados e questões em aberto em ordem.",
+              "title": "Revise o histórico de e-mail"
+            },
+            "gm-toreply": {
+              "prompt": "Encontre e-mails dos últimos 7 dias que ainda precisam da minha resposta. Classifique-os por urgência e diga o que cada remetente está esperando.",
+              "title": "Encontre e-mails para responder"
+            },
+            "gm-unread": {
+              "prompt": "Resuma meus e-mails não lidos das últimas 24 horas. Classifique-os por importância, use uma linha por e-mail e sinalize tudo que precisa da minha atenção.",
+              "title": "Resumir mensagens não lidas"
+            },
+            "gm-write": {
+              "prompt": "Escreva um e-mail amigável e profissional para [destinatário] sobre [pontos-chave]. Salve-o como rascunho para revisão.",
+              "title": "Escreva um e-mail"
+            },
+            "ma-auto": {
+              "prompt": "Toda segunda-feira, faça um relatório semanal para meus anúncios no Facebook e Instagram. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório semanal de meta-anúncios"
+            },
+            "ma-copy": {
+              "prompt": "Use meus anúncios de melhor desempenho como inspiração para cinco novas opções de texto para [produto ou campanha].",
+              "title": "Escreva o texto do anúncio"
+            },
+            "ma-creative": {
+              "prompt": "Encontre os melhores e os piores criativos de anúncios dos últimos 30 dias. Explique o que os diferencia.",
+              "title": "Encontrar os melhores criativos"
+            },
+            "ma-cut": {
+              "prompt": "Encontre anúncios de alto gasto e públicos com desempenho inferior. Estime possíveis economias e sugira alterações para aprovação.",
+              "title": "Encontre anúncios para pausar"
+            },
+            "ma-perf": {
+              "prompt": "Compare os últimos 7 dias dos meus anúncios Meta com a semana anterior. Inclua gastos, alcance, cliques, conversões e custo.",
+              "title": "Verifique o desempenho do anúncio"
+            },
+            "ma-vs": {
+              "prompt": "Compare 30 dias de gastos e custo por conversão em meus anúncios Google e Meta. Identifique qual canal oferece melhor valor.",
+              "title": "Compare anúncios Google e Meta"
+            },
+            "mp-compare": {
+              "prompt": "Compare [endereços] por comodidades próximas, transporte e tempo de deslocamento até [destino]. Recomendo a melhor opção.",
+              "title": "Comparar locais"
+            },
+            "mp-day": {
+              "prompt": "Planeje um dia em [cidade] cobrindo [locais para visitar]. Organize as paradas e horários em torno da rota mais eficiente.",
+              "title": "Planeje uma viagem de um dia"
+            },
+            "mp-meet": {
+              "prompt": "Vou me encontrar com [pessoa] em [área] [amanhã]. Sugira três bons lugares para conversar e inclua o tempo de viagem na programação.",
+              "title": "Escolha um local de encontro"
+            },
+            "mp-near": {
+              "prompt": "Encontre [cafés, restaurantes ou espaços de coworking] perto de [local]. Classifique por classificação e inclua horas e distância.",
+              "title": "Encontre lugares próximos"
+            },
+            "mp-time": {
+              "prompt": "Compare os tempos de condução, transporte público e caminhada de [início] até [destino]. Verifique o trânsito para [horário de partida].",
+              "title": "Verifique os tempos de viagem"
+            },
+            "mt-auto": {
+              "prompt": "Quando a transcrição da reunião estiver pronta, resuma as notas e itens de ação e envie-os para mim. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Enviar notas de reunião automaticamente"
+            },
+            "mt-common": {
+              "prompt": "Revise [reuniões recentes com clientes]. Classifique as necessidades e preocupações recorrentes por frequência e inclua citações representativas.",
+              "title": "Encontre temas comuns"
+            },
+            "mt-pack": {
+              "prompt": "Use [transcrição da reunião] para fazer um Documento Google com notas, decisões e itens de ação. Salve um e-mail de acompanhamento como rascunho.",
+              "title": "Acompanhamento da reunião preparatória"
+            },
+            "mt-quote": {
+              "prompt": "Pesquise transcrições recentes para saber o que [pessoa] disse sobre [tópico]. Inclua a cotação exata.",
+              "title": "Encontre um orçamento de reunião"
+            },
+            "mt-sum": {
+              "prompt": "Resuma [nome ou horário da reunião], incluindo conclusões, decisões e o que ainda está em aberto.",
+              "title": "Resuma uma reunião"
+            },
+            "mt-todo": {
+              "prompt": "Extraia itens de ação de [transcrição da reunião]. Inclua proprietários e datas de vencimento e sinalize qualquer coisa que precise de confirmação.",
+              "title": "Listar itens de ação da reunião"
+            },
+            "no-ask": {
+              "prompt": "Pesquise minha noção por [sua pergunta]. Inclua links para as páginas que você usou.",
+              "title": "Encontre respostas no Notion"
+            },
+            "no-auto-enrich": {
+              "prompt": "Quando uma nova entrada, como uma empresa ou candidato, é adicionada ao [banco de dados Notion], use informações públicas para preencher os campos ausentes. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Preencher automaticamente novas entradas"
+            },
+            "no-auto-meet": {
+              "prompt": "Quando a transcrição da reunião estiver pronta, resuma-a e salve as notas em [página Noção]. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Arquivar notas de reunião automaticamente"
+            },
+            "no-db": {
+              "prompt": "Transforme [materiais] em um banco de dados do Notion. Escolha campos úteis e preencha-os a partir da fonte.",
+              "title": "Construa um banco de dados Notion"
+            },
+            "no-notes": {
+              "prompt": "Organize [colar notas] em uma página de noção em [página principal] com um resumo, pontos-chave e itens de ação.",
+              "title": "Transforme notas em uma página"
+            },
+            "no-stale": {
+              "prompt": "Revise o conteúdo em [espaço ou página]. Sinalize páginas desatualizadas, duplicadas ou conflitantes e sugira atualizações ou mesclagens.",
+              "title": "Encontre páginas desatualizadas"
+            },
+            "no-sum": {
+              "prompt": "Resuma [link da página de noções], incluindo pontos-chave e itens de ação.",
+              "title": "Resumir uma página"
+            },
+            "oc-brief": {
+              "prompt": "Faça um resumo de uma página para minha [próxima] reunião externa com o histórico dos participantes, uma recapitulação dos e-mails anteriores, o objetivo e três perguntas a serem feitas.",
+              "title": "Prepare um resumo da reunião"
+            },
+            "oc-focus": {
+              "prompt": "Encontre duas horas de foco por dia em minhas reuniões do Outlook esta semana. Mostre-me o plano antes de adicionar os blocos.",
+              "title": "Bloquear tempo de foco"
+            },
+            "oc-free": {
+              "prompt": "Encontre três vagas de 45 minutos em meu calendário do Outlook [na próxima semana]. Inclua datas e fusos horários.",
+              "title": "Encontre horários"
+            },
+            "oc-today": {
+              "prompt": "Revise o calendário atual do Outlook e sinalize conflitos e reuniões que precisam de preparação.",
+              "title": "Veja a programação de hoje"
+            },
+            "ol-auto": {
+              "prompt": "Configure um resumo diário às 8h30 com as reuniões de hoje, e-mails importantes do Outlook e respostas que devo. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Resumo de trabalho diário"
+            },
+            "ol-batch": {
+              "prompt": "Encontre todos os e-mails do Outlook aguardando minha resposta. Elabore uma resposta para cada um e agrupe os rascunhos para revisão antes de enviar.",
+              "title": "Rascunhos de respostas em massa"
+            },
+            "ol-followup": {
+              "prompt": "Encontre e-mails do Outlook que enviei nas últimas duas semanas e ainda não obtive resposta. Salve rascunhos educados de acompanhamento.",
+              "title": "Rascunhos de acompanhamentos"
+            },
+            "ol-reply": {
+              "prompt": "Resuma o que o remetente deseja em [e-mail do Outlook]. Elabore uma resposta no meu tom e salve-a para revisão.",
+              "title": "Rascunhe uma resposta"
+            },
+            "ol-toreply": {
+              "prompt": "Encontre e-mails do Outlook dos últimos 7 dias que ainda precisam da minha resposta. Classifique-os por urgência e diga o que cada remetente está esperando.",
+              "title": "Encontre e-mails para responder"
+            },
+            "ol-unread": {
+              "prompt": "Resuma meus e-mails não lidos do Outlook nas últimas 24 horas. Classifique-os por importância, use uma linha por e-mail e sinalize o que precisa da minha atenção.",
+              "title": "Resumir mensagens não lidas"
+            },
+            "sc-auto": {
+              "prompt": "Toda segunda-feira, resuma as mudanças no desempenho de pesquisa do meu site e sinalize novos problemas. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório semanal de SEO"
+            },
+            "sc-grow": {
+              "prompt": "Encontre páginas classificadas de 5 a 20 com muitas impressões e poucos cliques. Sugira alterações de título, descrição e conteúdo para cada página.",
+              "title": "Encontre oportunidades de SEO"
+            },
+            "sc-index": {
+              "prompt": "Encontre páginas que o Google não indexou ou que apresentam erros de indexação. Explique o que aconteceu e como consertar.",
+              "title": "Verifique problemas de indexação"
+            },
+            "sc-perf": {
+              "prompt": "Analise o desempenho do meu site na Pesquisa Google nos últimos 28 dias. Compare impressões, cliques, taxa de cliques e posição média com o período anterior.",
+              "title": "Revise o desempenho da pesquisa"
+            },
+            "sc-queries": {
+              "prompt": "Liste as consultas que geraram mais cliques e aquelas com muitas impressões, mas poucos cliques.",
+              "title": "Encontrar as principais buscas"
+            },
+            "sh-auto-enrich": {
+              "prompt": "Verifique [link da planilha] diariamente se há novas linhas e use informações públicas para preencher os campos ausentes. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Preencher automaticamente novas linhas"
+            },
+            "sh-auto-report": {
+              "prompt": "Todas as segundas-feiras de manhã, use os dados mais recentes do [link da planilha] para fazer um relatório semanal. Compare com a semana anterior e envie para mim. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório de planilha semanal"
+            },
+            "sh-chart": {
+              "prompt": "Escolha um gráfico que melhor explique os dados em [link da planilha]. Adicione uma conclusão de uma linha.",
+              "title": "Crie um gráfico"
+            },
+            "sh-clean": {
+              "prompt": "Encontre linhas duplicadas, valores ausentes e datas ou formatos de moeda inconsistentes em [link da planilha]. Liste as alterações para aprovação antes de editar.",
+              "title": "Limpar uma folha"
+            },
+            "sh-dash": {
+              "prompt": "Transforme o [link da planilha] em um painel da web compartilhável com 4 a 6 gráficos, três conclusões e sinalizadores de anomalias.",
+              "title": "Crie um painel"
+            },
+            "sh-enrich": {
+              "prompt": "Use fontes públicas para preencher o site, setor, tamanho e notícias recentes de [empresa ou coluna de nome] em [link da planilha]. Comece com as primeiras 20 linhas para revisão.",
+              "title": "Preencha os dados faltantes"
+            },
+            "sh-formula": {
+              "prompt": "Escreva uma fórmula em [link da planilha] para calcular [o que calcular]. Explique como usá-lo.",
+              "title": "Escreva uma fórmula"
+            },
+            "sh-insight": {
+              "prompt": "Analisar [link da planilha]. Dê-me as três principais descobertas, quaisquer valores discrepantes e quais dados estão faltando.",
+              "title": "Encontre insights em uma planilha"
+            },
+            "sh-mailmerge": {
+              "prompt": "Use os nomes e detalhes em [link da planilha] para personalizar um e-mail por pessoa. Salve todos os e-mails como rascunhos para revisão antes de enviar.",
+              "title": "Rascunho de e-mails de uma planilha"
+            },
+            "sh-reconcile": {
+              "prompt": "Reconcilie [folha A] com [folha B], como pedidos e pagamentos. Liste registros ausentes, duplicatas e incompatibilidades de valores. Destaque-os nas planilhas de origem.",
+              "title": "Reconciliar duas folhas"
+            },
+            "sh-sum": {
+              "prompt": "Em [link da planilha], agrupe [valores] por [coluna]. Faça uma tabela de resumo com totais, médias e parcelas do total.",
+              "title": "Resumir por grupo"
+            },
+            "sl-announce": {
+              "prompt": "Escreva um anúncio curto e amigável no Slack para [canal] sobre [pontos-chave]. Mostre-me antes de postar.",
+              "title": "Elabore um anúncio"
+            },
+            "sl-auto-mail": {
+              "prompt": "Envie-me um DM do Slack com um resumo de uma linha quando um e-mail chegar de [remetentes] ou contiver [palavras-chave]. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Alertas por e-mail no Slack"
+            },
+            "sl-auto-weekly": {
+              "prompt": "Todas as sextas-feiras à tarde, resuma o progresso da semana por meio de e-mails, reuniões e documentos e publique a atualização no [canal do Slack]. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Atualização semanal do Slack"
+            },
+            "sl-dm": {
+              "prompt": "Escreva um DM do Slack para [colega de equipe] sobre [pontos-chave]. Mostre-me antes de enviar.",
+              "title": "Rascunhe uma mensagem do Slack"
+            },
+            "sl-later": {
+              "prompt": "Agende [mensagem] para [canal ou colega de equipe] às [horário]. Mostre-me os detalhes antes de agendar.",
+              "title": "Agende uma mensagem"
+            },
+            "sl-share": {
+              "prompt": "Formate [resumo ou resultados] para o Slack e mostre-me o rascunho antes de postar no [canal].",
+              "title": "Compartilhe resultados no Slack"
+            },
+            "tt-auto": {
+              "prompt": "Toda segunda-feira, resuma as métricas do TikTok e os principais vídeos da semana passada. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório semanal do TikTok"
+            },
+            "tt-next": {
+              "prompt": "Use meu desempenho recente para sugerir cinco ideias do TikTok para a próxima semana. Inclua um script para os primeiros três segundos de cada um.",
+              "title": "Brainstorm de ideias de vídeos"
+            },
+            "tt-perf": {
+              "prompt": "Revise visualizações, curtidas, comentários e compartilhamentos em meus 20 vídeos mais recentes do TikTok. Identifique os melhores desempenhos.",
+              "title": "Analise o desempenho do vídeo"
+            },
+            "tt-why": {
+              "prompt": "Compare meus principais vídeos do TikTok para tópicos comuns, ganchos, durações e horários de postagem.",
+              "title": "Analise os principais vídeos"
+            },
+            "x-auto": {
+              "prompt": "Verifique X todos os dias se há postagens mencionando [marca] e alerte-me sobre aquelas que precisam de resposta. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Resumo de menções diárias"
+            },
+            "x-buzz": {
+              "prompt": "Revise o que as pessoas no X disseram sobre [marca ou produto] na semana passada. Resuma o sentimento e sinalize postagens às quais vale a pena responder.",
+              "title": "Rastreie menções à marca"
+            },
+            "x-perf": {
+              "prompt": "Revise visualizações, curtidas e republicações em minhas 20 postagens X mais recentes. Explique qual foi o melhor e por quê.",
+              "title": "Analise o desempenho da postagem"
+            },
+            "x-thread": {
+              "prompt": "Transforme o [link do artigo] em um tópico de 5 a 8 postagens. Mostre-me o rascunho antes de postar.",
+              "title": "Rascunhar uma thread"
+            },
+            "x-write": {
+              "prompt": "Escreva três postagens X baseadas em [tópico ou link] em um tom [casual ou profissional]. Mostre-me os rascunhos antes de postar.",
+              "title": "Rascunho X postagens"
+            },
+            "yt-auto": {
+              "prompt": "Resuma os novos comentários do canal todos os dias, sinalize aqueles que precisam de resposta e rascunhe as respostas. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Resumo diário de comentários"
+            },
+            "yt-comments": {
+              "prompt": "Resuma os comentários em [link do vídeo ou meu vídeo mais recente]. Inclua o que os espectadores gostaram, as perguntas que fizeram e as críticas comuns.",
+              "title": "Resuma os comentários do vídeo"
+            },
+            "yt-next": {
+              "prompt": "Use as métricas do meu canal e as perguntas dos comentários para sugerir cinco tópicos para meu próximo vídeo.",
+              "title": "Brainstorm de ideias de vídeos"
+            },
+            "yt-perf": {
+              "prompt": "Revise minhas visualizações no YouTube, alterações de inscritos e vídeos principais dos últimos 30 dias.",
+              "title": "Revise as estatísticas do canal"
+            },
+            "yt-reply": {
+              "prompt": "Rascunhos de respostas a comentários não respondidos em [vídeo]. Mostre-me os rascunhos antes de postar.",
+              "title": "Rascunhos de respostas a comentários"
+            },
+            "yt-title": {
+              "prompt": "Use meus vídeos de melhor desempenho para escrever três opções de título e descrição para [vídeo]. Sugira tags também.",
+              "title": "Editar título e descrição"
+            }
+          },
+          "aliases": {
+            "github": "pr, código, repositório",
+            "gmail": "google mail, e-mail, correio, caixa de entrada",
+            "google-ads": "adwords, anúncios, publicidade",
+            "google-analytics": "Google Analytics, GA4, tráfego",
+            "google-calendar": "Google Agenda, Agenda, Agenda",
+            "google-contacts": "contatos do Google, catálogo de endereços",
+            "google-docs": "Google Docs, documento, documento",
+            "google-drive": "Google Drive, armazenamento em nuvem, arquivos, pastas",
+            "google-forms": "formulários do Google, pesquisa, questionário",
+            "google-maps": "google mapas, mapas, rota",
+            "google-meet": "google meet, reunião, transcrição",
+            "google-search-console": "SEO, indexação",
+            "google-sheets": "planilhas google, planilha, excel",
+            "meta-ads": "Facebook, Instagram, anúncios, publicidade",
+            "notion": "notas, wiki",
+            "outlook-calendar": "calendário, agenda, agenda",
+            "outlook-mail": "e-mail, correio, caixa de entrada",
+            "x": "Twitter"
+          },
+          "tools": {
+            "github": {
+              "intro": "Revise PRs, faça triagem de problemas e depure IC. Aprove os comentários antes de postar.",
+              "name": "GitHub",
+              "pitch": "Conecte o GitHub para revisar PRs, depurar CI e escrever notas de lançamento."
+            },
+            "gmail": {
+              "intro": "Leia, rascunhe e organize e-mails. Você aprova cada envio.",
+              "name": "Gmail",
+              "pitch": "Conecte o Gmail para acompanhar e-mails e rascunhos de respostas."
+            },
+            "google-ads": {
+              "intro": "Veja o que funciona e identifique gastos desperdiçados. Você aprova alterações de orçamento e lance.",
+              "name": "Google Ads",
+              "pitch": "Conecte o Google Ads para avaliar o desempenho e identificar gastos desperdiçados."
+            },
+            "google-analytics": {
+              "intro": "Veja o que gera mudanças no tráfego e nas conversões.",
+              "name": "Analytics",
+              "pitch": "Conecte o Analytics para revisar tráfego, canais e conversões."
+            },
+            "google-calendar": {
+              "intro": "Verifique sua agenda e prepare-se para reuniões. Você aprova alterações no calendário.",
+              "name": "Calendar",
+              "pitch": "Conecte o Agenda para encontrar tempo e se preparar para reuniões."
+            },
+            "google-contacts": {
+              "intro": "Organize os contatos e preencha os detalhes que faltam. Você revisa as alterações primeiro.",
+              "name": "Contacts",
+              "pitch": "Conecte Contatos para organizar e atualizar seus contatos."
+            },
+            "google-docs": {
+              "intro": "Leia, escreva e edite documentos. Revise as alterações antes de editar o original.",
+              "name": "Docs",
+              "pitch": "Conecte o Documentos para resumir, reescrever ou traduzir documentos."
+            },
+            "google-drive": {
+              "intro": "Encontre e organize arquivos ou transforme-os em relatórios e slides.",
+              "name": "Drive",
+              "pitch": "Conecte o Drive para encontrar arquivos e transformá-los em relatórios ou slides."
+            },
+            "google-forms": {
+              "intro": "Crie formulários, revise respostas e rascunhe acompanhamentos.",
+              "name": "Forms",
+              "pitch": "Conecte Formulários para criar formulários e resumir respostas."
+            },
+            "google-maps": {
+              "intro": "Encontre lugares, compare tempos de viagem e planeje rotas.",
+              "name": "Maps",
+              "pitch": "Conecte o Maps para encontrar lugares e planejar viagens."
+            },
+            "google-meet": {
+              "intro": "Transforme transcrições de reuniões em notas e itens de ação.",
+              "name": "Meet",
+              "pitch": "Conecte o Meet para resumir reuniões com transcrições."
+            },
+            "google-search-console": {
+              "intro": "Acompanhe o desempenho da pesquisa e identifique problemas de indexação.",
+              "name": "Search Console",
+              "pitch": "Conecte o Search Console para encontrar maneiras de aumentar o tráfego de pesquisa."
+            },
+            "google-sheets": {
+              "intro": "Analise dados e crie gráficos ou painéis compartilháveis.",
+              "name": "Sheets",
+              "pitch": "Conecte o Planilhas para limpar e visualizar seus dados."
+            },
+            "meta-ads": {
+              "intro": "Revise os resultados dos anúncios do Facebook e Instagram. Você aprova as alterações.",
+              "name": "Meta Ads",
+              "pitch": "Conecte Meta Ads para comparar o desempenho dos anúncios do Facebook e Instagram."
+            },
+            "notion": {
+              "intro": "Encontre respostas, escreva páginas e mantenha os bancos de dados atualizados.",
+              "name": "Notion",
+              "pitch": "Conecte o Notion para encontrar respostas, escrever páginas e gerenciar bancos de dados."
+            },
+            "outlook-calendar": {
+              "intro": "Revise sua programação, encontre tempo e prepare-se para reuniões.",
+              "name": "Outlook Calendar",
+              "pitch": "Conecte o Calendário do Outlook para verificar sua programação e encontrar tempo."
+            },
+            "outlook-mail": {
+              "intro": "Leia e-mails e rascunhos de respostas. Você aprova cada envio.",
+              "name": "Outlook",
+              "pitch": "Conecte o Outlook para acompanhar e-mails e rascunhos de respostas."
+            },
+            "slack": {
+              "intro": "Compartilhe atualizações em canais ou DMs. Revise as mensagens antes de enviar.",
+              "name": "Slack",
+              "pitch": "Conecte o Slack para compartilhar seu trabalho em canais ou mensagens diretas."
+            },
+            "tiktok": {
+              "intro": "Veja quais vídeos apresentam melhor desempenho e o que eles têm em comum.",
+              "name": "TikTok",
+              "pitch": "Conecte o TikTok para revisar vídeos e obter ideias para sua próxima postagem."
+            },
+            "x": {
+              "intro": "Acompanhe o desempenho e rascunhe postagens. Revise os rascunhos antes de postar.",
+              "name": "X",
+              "pitch": "Conecte X para avaliar o desempenho das postagens e redigir novas postagens."
+            },
+            "youtube": {
+              "intro": "Revise seu canal e rascunhe as respostas. Você aprova cada resposta.",
+              "name": "YouTube",
+              "pitch": "Conecte o YouTube para analisar o desempenho e os comentários do canal."
+            }
+          },
+          "topics": {
+            "billing": "faturamento",
+            "budget": "orçamento",
+            "expense": "despesa",
+            "minutes": "minutos",
+            "morning": "manhã",
+            "report": "relatório",
+            "retrospective": "retrospectiva",
+            "topics": "tópicos"
+          }
+        },
+        "connect": "Conectar",
+        "do": "Fazer",
+        "explore": "Explorar",
+        "scrollLeft": "Rolar ferramentas para a esquerda",
+        "scrollRight": "Rolar ferramentas para a direita",
+        "title": "Ações rápidas",
+        "tools": "Ferramentas",
+        "viewActions": "Ver ações"
       },
       "research": {
         "description": "Tráfego, anúncios, produtos, temas",
@@ -1863,7 +2609,6 @@
         "useTemplate": "Usar o modelo {{title}}"
       },
       "temporarilySwitchTo": "Mudar temporariamente para",
-      "threadSuggestions": "Conversas",
       "useForFutureChats": "Usar este modelo em chats futuros",
       "useSuggestion": "Usar esta sugestão",
       "workflows": {
@@ -2823,7 +3568,6 @@
       "unmuted": "Notificações da conversa reativadas"
     },
     "voice": {
-      "checkingLimit": "Verificando limite da entrada de voz",
       "cleanupFailed": "O texto foi adicionado, mas não foi possível remover a gravação salva.",
       "confirmRecording": "Concluído",
       "createRecordingFailed": "Não foi possível criar o rascunho de voz.",
@@ -5208,32 +5952,7 @@
     "searchCredentials": "Buscar credenciais"
   },
   "remoteAccessGuide": {
-    "accessHelp": "A configuração se aplica a todas as conexões do dispositivo. Escolha “{{always}}” para permitir acesso contínuo. Com “{{off}}”, você pode aprovar no chat uma solicitação de acesso por uma hora.",
-    "addDevice": "Adicione seu dispositivo",
-    "addDeviceHelp": "Em “{{devices}}”, escolha “{{add}}” e dê ao dispositivo um nome fácil de reconhecer no chat.",
-    "askInChat": "Peça ao Okou no chat",
-    "bannerTitle": "Como usar o acesso remoto",
-    "chatHelp": "Configure o acesso ao dispositivo e mencione o nome dele no pedido. Se o Okou solicitar acesso, escolha “{{allow}}”.",
-    "chooseConnection": "Escolha uma conexão",
-    "connectionHelp": "Abra o dispositivo e escolha “{{add}}”. Use SSH para executar comandos ou VNC para controlar a tela.",
-    "connectionTypes": "Tipos de conexão",
-    "credentialHelp": "Insira as credenciais de SSH ou VNC no formulário de configuração. Você pode reutilizá-las ao adicionar uma conexão compatível. As alterações se aplicam a todas as conexões que usam essas credenciais.",
-    "deviceAccess": "Acesso ao dispositivo",
-    "done": "Concluído",
-    "draftSaveFailed": "Seu rascunho está aberto, mas não foi possível salvá-lo.",
-    "example": "Verifique o espaço livre em disco de {{device}}.",
-    "exampleDevice": "meu computador",
-    "exampleLabel": "Experimente pedir",
-    "intro": "Diga ao Okou o que você quer conectar. Ele pode ajudar a configurar o dispositivo, as conexões e as redes privadas ou credenciais necessárias.",
-    "networkHelp": "Para um dispositivo que usa Tailscale ou Cloudflare Access, escolha “{{add}}” em “{{networks}}” e selecione a rede salva nas configurações de conexão. Para um host acessível diretamente, escolha “{{direct}}”.",
-    "openChatFailed": "Não foi possível abrir um novo chat. Tente novamente.",
-    "openInNewChat": "Abrir em um novo chat",
-    "quickStart": "Primeiros passos",
-    "reference": "Referência",
-    "seeConnections": "Ver todos os tipos de conexão",
-    "setupPrompt": "Ajude a conectar meu computador de trabalho por SSH. Ele está em uma rede privada.",
-    "setupPromptLabel": "Peça ajuda para configurar",
-    "title": "Guia de acesso remoto"
+    "bannerTitle": "Como usar o acesso remoto"
   },
   "remoteComputerSetup": {
     "addNetwork": "Configurar Tailscale",

@@ -26,10 +26,7 @@ import {
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
-import {
-  runsCancelContract,
-  runsByIdContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import {
   chatThreadFollowupContract,
@@ -1000,26 +997,6 @@ export function mockChatLifecycle(
       id: "a0000000-0000-4000-a000-000000000001",
       status: "cancelled",
       message: "Run cancelled",
-    });
-  });
-  context.mocks.api(runsByIdContract.getById, ({ respond }) => {
-    return respond(200, {
-      runId: "a0000000-0000-4000-a000-000000000001",
-      status: runStatus,
-      prompt: runPrompt ?? "Hello",
-      source: {
-        providerType: null,
-        runtimeProviderType: null,
-        model: null,
-        credentialScope: null,
-        account: { status: "unknown" },
-      },
-      result: {
-        framework: "pi",
-        frameworkSessionId: "native-session-1",
-        output: resultContent,
-      },
-      createdAt: "2026-03-10T00:00:00Z",
     });
   });
   context.mocks.api(computerUseHostsContract.list, ({ respond }) => {

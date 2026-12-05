@@ -71,17 +71,17 @@ async fn cached_packages_install_on_fresh_and_reused_sandboxes() {
     if let Some(report) = outcome.startup_report.take() {
         report.finish().await;
     }
+    assert!(overrides.write_file_calls().is_empty());
+    let manifest_calls = overrides.storage_manifest_calls();
+    assert_eq!(manifest_calls.len(), 1);
+    let (_, payload) =
+        guest_contracts::storage_files::split_input(&manifest_calls[0].manifest_json).unwrap();
+    let inlined = guest_contracts::storage_files::inline_archives::decode(payload).unwrap();
+    assert!(inlined.values().any(|bytes| *bytes == archive.as_slice()));
     assert!(
-        overrides
-            .write_file_calls()
-            .iter()
-            .any(|file| file.content == archive)
-    );
-    assert!(
-        overrides
-            .write_file_calls()
-            .iter()
-            .any(|file| file.content == instructions)
+        inlined
+            .values()
+            .any(|bytes| *bytes == instructions.as_slice())
     );
     assert!(
         overrides

@@ -64,7 +64,7 @@ final class ChatClientTests: XCTestCase {
         baseURL: fixture.baseURL, clientVersion: "1.0.0", session: fixture.session,
         distribution: { channel }, bearerToken: { "test-token" }
       )
-      _ = try await client.data("/api/feature-switches")
+      _ = try await client.data("/api/feature-switches/enabled")
     }
   }
 

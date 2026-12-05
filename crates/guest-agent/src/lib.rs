@@ -91,9 +91,9 @@
 //! `/home/user/.vm0/guest-agent/runs`. Both requested anchors must pass the existing
 //! containment, no-follow, mount and identity checks before mutation. Once required
 //! finalization, identity and log readers finish, it removes all completed runtime
-//! children (including current/retained anchors) and managed Codex auth. It does not
-//! delete ordinary user files or framework histories/catalogs. After managed
-//! cleanup, a below-reserve home gets one fixed npm/pip cache reclamation attempt,
+//! children (including current/retained anchors) and the managed Codex and Antigravity
+//! login files. Ordinary user files and framework histories/catalogs survive. After
+//! managed cleanup, a below-reserve home gets one fixed npm/pip cache reclamation attempt,
 //! shared with idle preparation. Healthy homes retain package caches. History
 //! facts are captured in memory before runtime deletion and their proof is
 //! persisted only when reclaimed home capacity permits publication; final

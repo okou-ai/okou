@@ -14,6 +14,7 @@ from .logging import (
     _elapsed_ms,
     _log_dropped_batches,
     _log_flush_summaries,
+    _log_retained_batches,
 )
 from .models import (
     DEFAULT_FLUSH_INTERVAL_SECONDS,
@@ -28,7 +29,7 @@ from .models import (
     _RetainBatchesResult,
 )
 from .state import _UsageBufferState
-from .summaries import _apply_retained_batch_counts, _build_flush_summaries
+from .summaries import _apply_retained_batch_counts
 
 _jitter_rng = random.SystemRandom()
 
@@ -46,21 +47,6 @@ class _TimerHandle(Protocol):
 _TimerFactory = Callable[[float, Callable[[], None]], _TimerHandle]
 _DeliveryOutcomeCallback = Callable[[WebhookDeliveryOutcome], None]
 _EnqueueWebhook = Callable[[str, str, dict, str, str, _DeliveryOutcomeCallback], bool]
-
-
-def _log_shutdown_retained_batches(
-    trigger: UsageFlushTrigger,
-    flush_sequence: int,
-    retained_batches: list[_PendingBatch],
-) -> None:
-    if not retained_batches or trigger != "shutdown":
-        return
-    _log_flush_summaries(
-        "retained",
-        trigger,
-        flush_sequence,
-        _build_flush_summaries([pending_batch.batch for pending_batch in retained_batches]),
-    )
 
 
 class _FlushOwnerLock(Protocol):
@@ -405,11 +391,12 @@ class UsageEventBuffer:
                 pending_flush.flush_sequence,
                 retain_result.dropped_batches,
             )
-        _log_shutdown_retained_batches(
-            trigger,
-            pending_flush.flush_sequence,
-            retain_result.retained_batches,
-        )
+        if retain_result.retained_batches and trigger == "shutdown":
+            _log_retained_batches(
+                trigger,
+                pending_flush.flush_sequence,
+                retain_result.retained_batches,
+            )
         if timer_to_start is not None:
             self._start_timer(timer_to_start)
 
@@ -480,13 +467,10 @@ class UsageEventBuffer:
             self._sync_buffered_counter_locked()
 
         if completion is not None and completion.retained_batches:
-            _log_flush_summaries(
-                "retained",
+            _log_retained_batches(
                 completion.trigger,
                 completion.pending_flush.flush_sequence,
-                _build_flush_summaries(
-                    [pending_batch.batch for pending_batch in completion.retained_batches]
-                ),
+                completion.retained_batches,
             )
         if completion is not None and completion.dropped_batches:
             _log_dropped_batches(
@@ -567,11 +551,12 @@ def _enqueue_batches(
     for index, pending_batch in enumerate(batches):
         batch = pending_batch.batch
         try:
+            destination = batch.destination
             admitted = enqueue_webhook(
-                batch.url,
-                batch.sandbox_token,
+                destination.url,
+                destination.sandbox_token,
                 batch.payload,
-                batch.proxy_log_path,
+                destination.proxy_log_path,
                 "usage_event",
                 delivery_outcome_callback(pending_batch),
             )

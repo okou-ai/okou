@@ -106,8 +106,8 @@
     <string name="chat_connector_manage">管理連接器</string>
     <string name="chat_connector_policy_remaining">剩餘 %1$s</string>
     <string name="chat_connector_policies_failed">暫時無法載入存取政策。</string>
-    <string name="chat_connector_saving">正在儲存連接器選擇…</string>
-    <string name="chat_connector_save_failed">暫時無法儲存連接器選擇。</string>
+    <string name="chat_connector_saving">正在儲存存取政策…</string>
+    <string name="chat_connector_save_failed">暫時無法儲存存取政策。</string>
     <string name="connector_device_denied">服務提供者已拒絕授權。</string>
     <string name="connector_device_expired">裝置碼已過期，請重新發起授權。</string>
     <string name="connector_device_failed">暫時無法完成裝置授權。</string>

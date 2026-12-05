@@ -38,7 +38,6 @@ import * as registryResourceArchiveSchema from "./schema/registry-resource-archi
 import * as systemStoragePresignedUrlCacheSchema from "./runtime/system-storage-presigned-url-cache";
 import * as blobSchema from "./schema/blob";
 
-import * as sandboxTelemetrySchema from "./schema/sandbox-telemetry";
 import * as runnerStateSchema from "./runtime/runner-state";
 import * as chatAgentRunContextSchema from "./schema/chat-agent-run-context";
 import * as chatRelationSchema from "./schema/chat-relation";
@@ -146,7 +145,6 @@ import * as chatEventSnapshotSchema from "./schema/chat-event-snapshot";
 import * as chatThreadEventSchema from "./schema/chat-thread-event";
 import * as chatThreadSnapshotSchema from "./schema/chat-thread-snapshot";
 import * as runOutputMaterializationSchema from "./schema/run-output-materialization";
-import * as runOutputLegacyPiEventSchema from "./schema/run-output-legacy-pi-event";
 import * as orgCustomConnectorSchema from "./schema/org-custom-connector";
 import * as orgCustomConnectorCloudflareBindingSchema from "./schema/org-custom-connector-cloudflare-binding";
 import * as orgCustomConnectorOauthConfigSchema from "./schema/org-custom-connector-oauth-config";
@@ -220,7 +218,6 @@ export const schema = {
   ...systemStoragePresignedUrlCacheSchema,
   ...blobSchema,
 
-  ...sandboxTelemetrySchema,
   ...runnerStateSchema,
   ...chatAgentRunContextSchema,
   ...chatRelationSchema,
@@ -331,7 +328,6 @@ export const schema = {
   ...chatThreadEventSchema,
   ...chatThreadSnapshotSchema,
   ...runOutputMaterializationSchema,
-  ...runOutputLegacyPiEventSchema,
   ...orgCustomConnectorSchema,
   ...orgCustomConnectorOauthConfigSchema,
   ...orgCustomConnectorDcrRegistrationSchema,

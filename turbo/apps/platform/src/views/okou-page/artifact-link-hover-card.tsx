@@ -23,6 +23,7 @@ import {
   setArtifactHoverCardSubmenuOpen$,
 } from "../../signals/artifact-hover-card.ts";
 import { downloadAttachment$ } from "../../signals/attachment-download.ts";
+import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
 import {
   currentHostedSiteUrl,
   hostedSiteUrlChanges$,
@@ -68,6 +69,9 @@ function resolveCopyTarget(
   return null;
 }
 
+// 2x Retina target for the w-[304px] aspect-[16/10] hover-card preview.
+const HOVER_CARD_THUMBNAIL_SIZE = { width: 640, height: 400 } as const;
+
 function ArtifactHoverCardImageThumbnail({
   card,
   title,
@@ -78,7 +82,7 @@ function ArtifactHoverCardImageThumbnail({
   readonly onOpenPreview: () => void;
 }) {
   const { t } = useTranslation();
-  const thumbnail = useLoadable(card.signals.thumbnailUrl$);
+  const thumbnail = useLoadable(card.signals.thumbnailSource$);
   if (thumbnail.state === "hasError") {
     return null;
   }
@@ -97,7 +101,10 @@ function ArtifactHoverCardImageThumbnail({
     >
       {thumbnail.state === "hasData" ? (
         <img
-          src={thumbnail.data}
+          src={attachmentThumbnailUrl(
+            thumbnail.data,
+            HOVER_CARD_THUMBNAIL_SIZE,
+          )}
           alt={title}
           className="block h-full w-full object-cover"
         />

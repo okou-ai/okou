@@ -85,10 +85,6 @@
       "schedule": "0 1 * * *"
     },
     {
-      "path": "/api/cron/vercel-installation-backfill",
-      "schedule": "*/10 * * * *"
-    },
-    {
       "path": "/api/cron/connector-oauth-state-cleanup",
       "schedule": "15 * * * *"
     },
@@ -123,6 +119,10 @@
     {
       "path": "/api/cron/computer-use-screenshot-cleanup",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/cron/prune-memory-versions",
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/api/cron/reconcile-browsers",

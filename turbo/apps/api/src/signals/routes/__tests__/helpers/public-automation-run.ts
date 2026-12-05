@@ -203,9 +203,7 @@ export function createPublicAutomationRunApi(context: TestContext) {
     const current = await runs.readRun(actor, runId);
     expect(current.status).toBe(args.exitCode === 1 ? "failed" : "completed");
     if (args.exitCode !== 1) {
-      expect(current.result?.frameworkSessionId).toStrictEqual(
-        expect.any(String),
-      );
+      expect(current.sessionId).toStrictEqual(expect.any(String));
     }
   }
 

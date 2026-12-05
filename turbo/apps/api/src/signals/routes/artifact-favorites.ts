@@ -113,7 +113,13 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   return result
-    ? { status: 200 as const, body: result }
+    ? {
+        status: 200 as const,
+        body: {
+          ...result,
+          ...(query.projectId ? { projectId: query.projectId } : {}),
+        },
+      }
     : badRequestMessage("Favorite cursor does not match this query");
 });
 

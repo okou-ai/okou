@@ -314,29 +314,26 @@ export interface ConnectorCatalogFirewallRoutingApi {
   }[];
 }
 
-export interface ConnectorCatalogFirewallRouting {
-  readonly fixedHosts: readonly string[];
+interface ConnectorCatalogFirewallBaseUrls {
   readonly baseUrlVarNames: readonly string[];
   readonly baseUrlTemplates: readonly ConnectorCatalogFirewallBaseUrlTemplate[];
+}
+
+export interface ConnectorCatalogFirewallRouting extends ConnectorCatalogFirewallBaseUrls {
+  readonly fixedHosts: readonly string[];
   readonly apis: readonly ConnectorCatalogFirewallRoutingApi[];
 }
 
-export function deriveConnectorCatalogFirewallRouting(
-  firewall: FirewallConfig,
-): ConnectorCatalogFirewallRouting {
+export function deriveConnectorCatalogFirewallBaseUrls(
+  apis: FirewallConfig["apis"],
+): ConnectorCatalogFirewallBaseUrls {
   return {
-    fixedHosts: sortedUniqueStrings(
-      firewall.apis.flatMap((api) => {
-        const parsed = parseFirewallBaseUrl(api.base);
-        return api.base.includes("${{") ? [] : [parsed.host];
-      }),
-    ),
     baseUrlVarNames: sortedUniqueStrings(
-      firewall.apis.flatMap((api) => {
+      apis.flatMap((api) => {
         return firewallBaseVariableNames(api.base);
       }),
     ),
-    baseUrlTemplates: firewall.apis
+    baseUrlTemplates: apis
       .filter((api) => {
         return api.base.includes("${{");
       })
@@ -352,6 +349,20 @@ export function deriveConnectorCatalogFirewallRouting(
       .sort((left, right) => {
         return compareStrings(left.base, right.base);
       }),
+  };
+}
+
+export function deriveConnectorCatalogFirewallRouting(
+  firewall: FirewallConfig,
+): ConnectorCatalogFirewallRouting {
+  return {
+    fixedHosts: sortedUniqueStrings(
+      firewall.apis.flatMap((api) => {
+        const parsed = parseFirewallBaseUrl(api.base);
+        return api.base.includes("${{") ? [] : [parsed.host];
+      }),
+    ),
+    ...deriveConnectorCatalogFirewallBaseUrls(firewall.apis),
     apis: firewall.apis.map((api) => {
       const references = extractFirewallTemplateReferences([api]);
       return {

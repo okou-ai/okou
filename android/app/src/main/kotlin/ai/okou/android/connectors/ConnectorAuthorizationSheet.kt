@@ -118,7 +118,6 @@ internal fun ConnectorRenameSheet(
         stringResource(R.string.connector_rename_title),
         cancel,
         dismissible = action?.busy != true,
-        compactForm = true,
         feedback = readFeedback,
         actions = {
             OkouFormActions(
@@ -314,7 +313,6 @@ internal fun ConnectorAuthorizationSheet(
         title,
         cancel,
         dismissible = canDismiss,
-        compactForm = true,
         feedback = readFeedback,
         actions = {
             Column(

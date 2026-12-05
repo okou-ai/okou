@@ -38,11 +38,8 @@ public actor ChatCommands {
         model: modelSelection.model, serviceTier: modelSelection.serviceTier,
         reasoningEffort: reasoningEffort)
     } else {
-      async let preference: ModelPreference = client.request("/api/user-model-preference")
-      async let models: AvailableRunModels = client.request("/api/run-models")
-      async let catalog: ModelCatalog = client.request("/api/model-catalog")
-      selection = try await resolveThreadModelSelection(
-        preference: preference, availableModels: models, catalog: catalog)
+      let userModels: UserModelsResponse = try await client.request("/api/v2/models")
+      selection = resolveThreadModelSelection(userModels: userModels)
     }
     let body = CreateThreadBody(
       clientThreadId: clientThreadID,
@@ -99,7 +96,6 @@ public actor ChatCommands {
     document: ChatDraftDocument? = nil,
     clientEventID: String = UUID().uuidString,
     chatThreadSortEventID: String = UUID().uuidString,
-    modelSelection: ChatModelSelection? = nil, reasoningEffort: String? = nil,
     computerAccess: ChatComputerAccess? = nil,
     sourceRunID: String? = nil
   )
@@ -108,17 +104,17 @@ public actor ChatCommands {
     try await send(
       threadID: thread.id, text: text, attachments: attachments, document: document,
       clientEventID: clientEventID, chatThreadSortEventID: chatThreadSortEventID,
-      modelSelection: modelSelection, reasoningEffort: reasoningEffort,
       computerAccess: computerAccess,
       sourceRunID: sourceRunID)
   }
 
+  /// Like Web, a message carries no model settings: the chat's saved model, effort and Fast
+  /// setting apply, and the member default changes only through `saveDefault`.
   public func send(
     threadID: String, text: String, attachments: [ChatAttachment] = [],
     document: ChatDraftDocument? = nil,
     clientEventID: String = UUID().uuidString,
     chatThreadSortEventID: String = UUID().uuidString,
-    modelSelection: ChatModelSelection? = nil, reasoningEffort: String? = nil,
     computerAccess: ChatComputerAccess? = nil,
     sourceRunID: String? = nil
   )
@@ -159,8 +155,6 @@ public actor ChatCommands {
             }),
       hasTextContent: !prompt.isEmpty || document?.hasTextContent == true,
       sourceRunId: sourceRunID,
-      modelSelection: modelSelection,
-      reasoningEffort: reasoningEffort,
       computerAccess: computerAccess
         ?? ChatComputerAccess(
           computerUseHostId: metadata.computerUseHostId,
@@ -378,12 +372,10 @@ public actor ChatCommands {
     let userMessage: ChatDraftDocument
     let hasTextContent: Bool
     let sourceRunId: String?
-    let modelSelection: ChatModelSelection?
-    let reasoningEffort: String?
     let computerAccess: ChatComputerAccess
     enum Keys: String, CodingKey {
       case threadId, prompt, clientEventId, chatThreadSortEventId, userMessage
-      case hasTextContent, sourceRunId, computerUseHostId, cloudBrowserEnabled, model, runOptions
+      case hasTextContent, sourceRunId, computerUseHostId, cloudBrowserEnabled
     }
     func encode(to encoder: Encoder) throws {
       var container = encoder.container(keyedBy: Keys.self)
@@ -394,13 +386,6 @@ public actor ChatCommands {
       try container.encode(userMessage, forKey: .userMessage)
       try container.encode(hasTextContent, forKey: .hasTextContent)
       try container.encodeIfPresent(sourceRunId, forKey: .sourceRunId)
-      if let modelSelection {
-        try container.encode(modelSelection.model, forKey: .model)
-        var options: [String: String] = [:]
-        if modelSelection.serviceTier == "priority" { options["codexServiceTier"] = "fast" }
-        if let reasoningEffort { options["reasoningEffort"] = reasoningEffort }
-        if !options.isEmpty { try container.encode(options, forKey: .runOptions) }
-      }
       try container.encode(computerAccess.computerUseHostId, forKey: .computerUseHostId)
       try container.encode(computerAccess.cloudBrowserEnabled, forKey: .cloudBrowserEnabled)
     }

@@ -1,5 +1,84 @@
 # Changelog
 
+## [0.89.1](https://github.com/okou-ai/okou/compare/android-v0.89.0...android-v0.89.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **android:** unify conversation trigger sources with inline text actions ([#54421](https://github.com/okou-ai/okou/issues/54421)) ([aec773b](https://github.com/okou-ai/okou/commit/aec773be65b9de04b2543db0000848f5d32c7917))
+
+
+### Refactoring
+
+* **android:** persist shared coil image caches ([#54354](https://github.com/okou-ai/okou/issues/54354)) ([5cf72bf](https://github.com/okou-ai/okou/commit/5cf72bf053acc37b3781610ecf7e4cc039db3f11))
+* **android:** unify adaptive panel chrome, compact full-screen insets, and overlay snackbars ([#54282](https://github.com/okou-ai/okou/issues/54282)) ([a1d534b](https://github.com/okou-ai/okou/commit/a1d534b6e570213195134e977a216c726d4bbc42))
+
+## [0.89.0](https://github.com/okou-ai/okou/compare/android-v0.88.4...android-v0.89.0) (2026-12-05)
+
+
+### Features
+
+* **android:** show model changes in conversation history ([#54345](https://github.com/okou-ai/okou/issues/54345)) ([1c4ff31](https://github.com/okou-ai/okou/commit/1c4ff3159707ef5b7af87c920dddba0403c34d21))
+
+
+### Bug Fixes
+
+* **android:** use default on-surface-variant tint for inline stop and completion mark ([#54401](https://github.com/okou-ai/okou/issues/54401)) ([01b9e24](https://github.com/okou-ai/okou/commit/01b9e24699c82d592c5b79307d7e0dafde754c80))
+
+## [0.88.4](https://github.com/okou-ai/okou/compare/android-v0.88.3...android-v0.88.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **android:** align chat composer editing and attachment previews ([#54351](https://github.com/okou-ai/okou/issues/54351)) ([08c2a88](https://github.com/okou-ai/okou/commit/08c2a887e78d945d813dd40a83895b313f1a80f2))
+
+## [0.88.3](https://github.com/okou-ai/okou/compare/android-v0.88.2...android-v0.88.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **android:** align outlined icons and the shared component spec ([#54289](https://github.com/okou-ai/okou/issues/54289)) ([882111b](https://github.com/okou-ai/okou/commit/882111b3d40b7ae9e9928ed440baae641616b1f4))
+* **android:** keep composer feedback with the message ([#54300](https://github.com/okou-ai/okou/issues/54300)) ([d579731](https://github.com/okou-ai/okou/commit/d5797315f37a2529fedc5cb3a7ca12d9da888dab))
+* **android:** keep optimistic settings saves silent ([#54328](https://github.com/okou-ai/okou/issues/54328)) ([33d3c81](https://github.com/okou-ai/okou/commit/33d3c812a0730beacc9cdbbe56c6315c1cf5ef92))
+* **android:** keep the zoomed detail in place when the original loads ([#54312](https://github.com/okou-ai/okou/issues/54312)) ([256afa8](https://github.com/okou-ai/okou/commit/256afa84d26caa7414759925f5bbc0a5a2e34134))
+* **android:** make chat row swipe resistance noticeable before release ([#54316](https://github.com/okou-ai/okou/issues/54316)) ([60f24e3](https://github.com/okou-ai/okou/commit/60f24e3eec219adfb52f68483ecb4d01f55cc296))
+* **android:** remove duplicated composer action spacing ([#54333](https://github.com/okou-ai/okou/issues/54333)) ([6159bd0](https://github.com/okou-ai/okou/commit/6159bd019cad5a494665c2ec4cfaa4188629fc75))
+* **android:** reuse authorized images when paging through previews ([#54290](https://github.com/okou-ai/okou/issues/54290)) ([3b21f31](https://github.com/okou-ai/okou/commit/3b21f31401d2d1ddc86c75c29a6ba6049a055452))
+* **android:** reuse member connector reads across chats ([#54301](https://github.com/okou-ai/okou/issues/54301)) ([f95abfc](https://github.com/okou-ai/okou/commit/f95abfc74f11860316a3c45827b912f881fc9528))
+* **android:** show google ai model accounts during the pilot ([#54325](https://github.com/okou-ai/okou/issues/54325)) ([1783a6e](https://github.com/okou-ai/okou/commit/1783a6ebfa9400b75ccb22aa6aa558760ca33eff))
+* **android:** unify catalog and search layouts ([#54188](https://github.com/okou-ai/okou/issues/54188)) ([2bce2e2](https://github.com/okou-ai/okou/commit/2bce2e2c3f88df2c63eaf2d0ae0c3f2676834804))
+
+## [0.88.2](https://github.com/okou-ai/okou/compare/android-v0.88.1...android-v0.88.2) (2026-12-04)
+
+
+### Performance Improvements
+
+* **models:** unify startup model endpoints into get /api/v2/models ([#54280](https://github.com/okou-ai/okou/issues/54280)) ([ceaa263](https://github.com/okou-ai/okou/commit/ceaa263c5acec9ce1d5f8b8c675e1db0c04bfc10))
+
+## [0.88.1](https://github.com/okou-ai/okou/compare/android-v0.88.0...android-v0.88.1) (2026-12-04)
+
+
+### Documentation
+
+* **android:** remove unimplemented features from android/design ([#54270](https://github.com/okou-ai/okou/issues/54270)) ([a50a14f](https://github.com/okou-ai/okou/commit/a50a14f0c6b4581a2d28b7c94970966689ab1be3))
+
+
+### Performance Improvements
+
+* **api:** cache third-party subscription usage in database ([#54273](https://github.com/okou-ai/okou/issues/54273)) ([edf995c](https://github.com/okou-ai/okou/commit/edf995c4b9eee2ff631f22d25144b57be7a2ccc1))
+
+## [0.88.0](https://github.com/okou-ai/okou/compare/android-v0.87.3...android-v0.88.0) (2026-12-04)
+
+
+### Features
+
+* filter artifact library by project ([#54249](https://github.com/okou-ai/okou/issues/54249)) ([3e88e07](https://github.com/okou-ai/okou/commit/3e88e07e75cb93a99ec79dcca5eb5b561e5f6972))
+
+
+### Performance Improvements
+
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+
 ## [0.87.3](https://github.com/okou-ai/okou/compare/android-v0.87.2...android-v0.87.3) (2026-12-04)
 
 

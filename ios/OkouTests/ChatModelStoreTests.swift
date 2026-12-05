@@ -29,11 +29,11 @@ final class ChatModelCommandTests: XCTestCase {
     let gate = ModelResponseGate()
     let began = expectation(description: "Old model read")
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/model-catalog" {
+      if request.url?.path == "/api/v2/models" {
         began.fulfill()
         await gate.wait()
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let old = ChatModelStore(client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
     let refresh = Task { await old.refresh() }
@@ -44,7 +44,7 @@ final class ChatModelCommandTests: XCTestCase {
     XCTAssertNil(old.configuration)
     XCTAssertTrue(old.subscriptions.accounts.isEmpty)
     let currentFixture = ChatHTTPFixture { request in
-      try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      try ModelHTTPFixtures.response(request)
     }
     let current = ChatModelStore(
       client: currentFixture.client, webURL: currentFixture.baseURL, didFail: { _ in })
@@ -59,9 +59,9 @@ final class ChatModelCommandTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
       if path == "/api/me/3rd-party-subscriptions" { quotaReads.withLock { $0 += 1 } }
-      var response = try XCTUnwrap(ModelHTTPFixtures.response(path))
+      var response = try ModelHTTPFixtures.response(request)
       if changed.withLock({ $0 })
-        && (path.hasSuffix("metadata") || path == "/api/user-model-preference")
+        && (path.hasSuffix("metadata") || path == "/api/v2/models")
       {
         response.body = response.body.replacingOccurrences(
           of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
@@ -135,9 +135,8 @@ final class ChatModelCommandTests: XCTestCase {
         case "/api/chat-threads/\(ModelHTTPFixtures.threadID)":
           return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
         default:
-          var response = try XCTUnwrap(
-            ModelHTTPFixtures.response(path), "Unhandled request: \(path)")
-          if path == "/api/user-model-preference", changed.withLock({ $0 }) {
+          var response = try ModelHTTPFixtures.response(request)
+          if path == "/api/v2/models", changed.withLock({ $0 }) {
             response.body = response.body.replacingOccurrences(
               of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"\(nextDefault)\"")
           }
@@ -175,9 +174,9 @@ final class ChatModelCommandTests: XCTestCase {
       )
       XCTAssertEqual(creation["model"] as? String, model)
       XCTAssertEqual(creation["reasoningEffort"] as? String, explicit ? "extra" : nil)
-      XCTAssertEqual(send["model"] as? String, model)
-      XCTAssertEqual(
-        (send["runOptions"] as? [String: String])?["reasoningEffort"], explicit ? "extra" : nil)
+      // Creation saved the choice on the chat, so the first message names no model.
+      XCTAssertNil(send["model"])
+      XCTAssertNil(send["runOptions"])
       XCTAssertEqual(workspace.modelStore.configuration?.preference.selectedModel, nextDefault)
       workspace.startNewChat()
       XCTAssertEqual(workspace.newModelSelection.selection.model, nextDefault)
@@ -201,7 +200,7 @@ final class ChatModelCommandTests: XCTestCase {
         readbackStarted.fulfill()
         await readback.wait()
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -267,7 +266,7 @@ final class ChatModelCommandTests: XCTestCase {
             of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
         return ChatHTTPResponse(body: body)
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -289,7 +288,7 @@ final class ChatModelCommandTests: XCTestCase {
     XCTAssertEqual(reads.withLock { $0 }, 2)
   }
 
-  func testRetryAfterRestartKeepsCapturedModelEffortAndFast() async throws {
+  func testRetryAfterRestartLeavesModelSettingsToTheChat() async throws {
     let changed = Mutex(false)
     let sends = Mutex<[Data]>([])
     let fixture = ChatHTTPFixture { request in
@@ -328,7 +327,7 @@ final class ChatModelCommandTests: XCTestCase {
             of: "\"serviceTier\":null", with: "\"serviceTier\":\"priority\"")
         return ChatHTTPResponse(body: metadata)
       default:
-        return try XCTUnwrap(ModelHTTPFixtures.response(path), "Unhandled request: \(path)")
+        return try ModelHTTPFixtures.response(request)
       }
     }
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -353,7 +352,7 @@ final class ChatModelCommandTests: XCTestCase {
     let first = conversation(firstSelection)
     await firstSelection.open()
     await first.composer.synchronize()
-    first.draft = "Retry with the configuration that admitted this message"
+    first.draft = "Retry on the chat's current settings"
     await first.send()
     XCTAssertTrue(try XCTUnwrap(first.pending.first).needsRetry)
     first.close()
@@ -372,11 +371,11 @@ final class ChatModelCommandTests: XCTestCase {
     XCTAssertEqual(bodies.count, 2)
     XCTAssertEqual(
       bodies.first?["clientEventId"] as? String, bodies.last?["clientEventId"] as? String)
+    // Neither attempt names a model. The retry runs on the chat's current settings, so a Fast
+    // setting from before the change cannot conflict with the chat's new model.
     for body in bodies {
-      XCTAssertEqual(body["model"] as? String, "codex-model")
-      let options = try XCTUnwrap(body["runOptions"] as? [String: String])
-      XCTAssertEqual(options["reasoningEffort"], "max")
-      XCTAssertEqual(options["codexServiceTier"], "fast")
+      XCTAssertNil(body["model"])
+      XCTAssertNil(body["runOptions"])
     }
   }
 }
@@ -389,7 +388,7 @@ final class ChatModelPreferenceTests: XCTestCase {
       if request.httpMethod == "PUT" {
         writes.withLock { $0 += 1 }
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -439,7 +438,7 @@ final class ChatModelPreferenceTests: XCTestCase {
         writes.withLock { $0.append(body.compactMapValues { $0 as? String }) }
         return ChatHTTPResponse(status: 204, body: "")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -478,8 +477,8 @@ final class ChatModelPreferenceTests: XCTestCase {
   func testDefaultSaveAvailabilityFollowsCrossDevicePreferenceChanges() async throws {
     let changed = Mutex(false)
     let fixture = ChatHTTPFixture { request in
-      var response = try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
-      if request.url?.path == "/api/user-model-preference", changed.withLock({ $0 }) {
+      var response = try ModelHTTPFixtures.response(request)
+      if request.url?.path == "/api/v2/models", changed.withLock({ $0 }) {
         response.body = response.body.replacingOccurrences(
           of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
       }
@@ -510,7 +509,7 @@ final class ChatModelPreferenceTests: XCTestCase {
         return ChatHTTPResponse(
           status: 503, body: "{\"error\":{\"message\":\"Preference save unavailable\"}}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -549,12 +548,14 @@ final class ChatModelPreferenceTests: XCTestCase {
         return ChatHTTPResponse(body: preference)
       }
       reads.withLock { $0[request.url!.path, default: 0] += 1 }
-      if request.url?.path == "/api/user-model-preference",
+      if request.url?.path == "/api/v2/models",
         let saved = savedPreference.withLock({ $0 })
       {
-        return ChatHTTPResponse(body: saved)
+        return ChatHTTPResponse(
+          body: ModelHTTPFixtures.userModels.replacingOccurrences(
+            of: ModelHTTPFixtures.preference, with: saved))
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -589,11 +590,11 @@ final class ChatModelPreferenceTests: XCTestCase {
 
   func testPlanRestrictionsAndMissingRoutesStayVisibleButCannotSend() async throws {
     let fixture = ChatHTTPFixture { request in
-      var response = try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
-      if request.url?.path == "/api/run-models" {
+      var response = try ModelHTTPFixtures.response(request)
+      if request.url?.path == "/api/v2/models" {
         response.body = response.body.replacingOccurrences(
-          of: "\"availability\":\"available\",\"providerType\":\"codex-oauth-token\"",
-          with: "\"availability\":\"plan_restricted\",\"providerType\":\"codex-oauth-token\"")
+          of: "\"provider\":\"codex\"",
+          with: "\"provider\":\"codex\",\"availability\":\"plan_restricted\"")
       }
       return response
     }
@@ -611,7 +612,7 @@ final class ChatModelPreferenceTests: XCTestCase {
       let configuration = try XCTUnwrap(resource.configuration)
       let row = try XCTUnwrap(configuration.row(for: picker.selection))
       XCTAssertEqual(row.selectedModel, "codex-model")
-      XCTAssertEqual(row.memberEffective.availability, "plan_restricted")
+      XCTAssertEqual(row.effectiveAvailability, "plan_restricted")
       XCTAssertFalse(row.isConfigurable)
       XCTAssertFalse(picker.canSend)
       XCTAssertTrue(configuration.efforts(for: picker.selection).isEmpty)

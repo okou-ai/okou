@@ -41,14 +41,20 @@ describe("OkouAvatar", () => {
     expect(avatar).not.toHaveAttribute("aria-hidden");
   });
 
-  it("serves animated WebP for motion-safe viewers and still WebP fallback", () => {
+  it("serves animated AVIF with WebP fallback for motion-safe viewers and still WebP fallback", () => {
     const { container } = render(<OkouAvatar size={56} mood="idle" />);
 
-    const source = container.querySelector(
+    const sources = container.querySelectorAll(
       'picture > source[media="(prefers-reduced-motion: no-preference)"]',
     );
     const avatar = container.querySelector("picture > img[data-okou-avatar]");
-    expect(source).toHaveAttribute(
+    expect(sources).toHaveLength(2);
+    expect(sources[0]).toHaveAttribute("type", "image/avif");
+    expect(sources[0]).toHaveAttribute(
+      "srcset",
+      expect.stringContaining("/idle-2025fdf1ed37.avif"),
+    );
+    expect(sources[1]).toHaveAttribute(
       "srcset",
       expect.stringContaining("/idle-e3e2058fcf50.webp"),
     );
@@ -59,16 +65,22 @@ describe("OkouAvatar", () => {
     );
   });
 
-  it("serves animated transparent happy WebP when animated without background", () => {
+  it("serves animated transparent happy AVIF with WebP fallback when animated without background", () => {
     const { container } = render(
       <OkouAvatar size={28} mood="happy" background={false} />,
     );
 
-    const source = container.querySelector(
+    const sources = container.querySelectorAll(
       'picture > source[media="(prefers-reduced-motion: no-preference)"]',
     );
     const avatar = container.querySelector("picture > img[data-okou-avatar]");
-    expect(source).toHaveAttribute(
+    expect(sources).toHaveLength(2);
+    expect(sources[0]).toHaveAttribute("type", "image/avif");
+    expect(sources[0]).toHaveAttribute(
+      "srcset",
+      expect.stringContaining("/happy-nobg-7031268db4cc.avif"),
+    );
+    expect(sources[1]).toHaveAttribute(
       "srcset",
       expect.stringContaining("/happy-nobg-6d6591281f2f.webp"),
     );

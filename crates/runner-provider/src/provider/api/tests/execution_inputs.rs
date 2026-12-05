@@ -195,7 +195,11 @@ fn publication_binds_disjoint_startup_mounts_to_the_admitted_framework() {
             "/home/user/.pi/agent/skills",
             "/home/user/.pi/agent/memory",
         ),
-        ("antigravity", "/home/user/.claude/skills", claude_memory),
+        (
+            "antigravity",
+            "/home/user/.gemini/skills",
+            "/home/user/.gemini/memory",
+        ),
     ] {
         let skill_path = format!("{skill_root}/fixture-skill");
         let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();

@@ -5,6 +5,7 @@ import { act, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { setCurrentMockFeatureSwitches } from "../../../mocks/handlers/api-feature-switches.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { accountModels } from "./chat-account-model-fixture.ts";
 import { openModelPanel } from "./chat-model-panel-test-helpers.ts";
@@ -78,10 +79,35 @@ test("chat-codex-execution-003 returning from Lab restores the saved Ultra effor
       [FeatureSwitchKey.Lab]: true,
       [FeatureSwitchKey.CodexExecution]: codexEnabled,
     };
+    setCurrentMockFeatureSwitches(switches);
     return { switches, effectiveSwitches: switches };
   }
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
-    return respond(200, savedLabSettings());
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: codexEnabled
+        ? [FeatureSwitchKey.Lab, FeatureSwitchKey.CodexExecution]
+        : [FeatureSwitchKey.Lab],
+    });
+  });
+  context.mocks.api(featureSwitchesContract.lab, ({ respond }) => {
+    return respond(200, {
+      items: [
+        {
+          key: FeatureSwitchKey.CodexExecution,
+          enabled: codexEnabled,
+          maintainer: "liangyou@okou.ai",
+          description: "Codex execution",
+          rolloutStage: "internal",
+        },
+        {
+          key: FeatureSwitchKey.Lab,
+          enabled: true,
+          maintainer: "ethan@okou.ai",
+          description: "Lab",
+          rolloutStage: "internal",
+        },
+      ],
+    });
   });
   context.mocks.api(featureSwitchesContract.update, ({ body, respond }) => {
     codexEnabled =

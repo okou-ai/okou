@@ -270,3 +270,144 @@ async fn fresh_batches_preserve_exact_byte_boundaries() {
         assert_op_count(&ops, "storage_cache_hit", bodies.len());
     }
 }
+
+#[tokio::test]
+async fn retaining_warm_archives_keeps_sub_mib_and_multi_batch_and_flushes_over_cap() {
+    // 1. Sub-1 MiB pure warm archive is retained without staging.
+    {
+        let temp = tempfile::tempdir().unwrap();
+        let home = home_at(&temp);
+        let decoded = decoded::DecodedCache::new(home.clone());
+        let sandbox = MockSandbox::new("retain-sub-mib");
+        let mut telemetry = new_telemetry();
+        let body = tarball_with_contents(b"tiny warm archive\n");
+        assert!(body.len() < 1024 * 1024);
+        write_cached_archive(&home, "small-0", "v1", &body);
+        let mut plan = plan_from_entries(
+            vec![storage_entry(
+                "/home/user/small-0".into(),
+                "https://r2.example.com/small.tar.gz".into(),
+                "small-0",
+                "v1",
+            )],
+            Vec::new(),
+            None,
+        );
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &home,
+            &mut telemetry,
+            None,
+            &decoded,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        assert!(sandbox.write_files_calls().is_empty());
+        assert_eq!(pending.source_count(), 1);
+        assert_eq!(
+            pending.inline_source_bytes(&guest_archive_path("small-0", "v1")),
+            Some(body.as_slice())
+        );
+        decoded.shutdown().await;
+    }
+
+    // 2. 22 MiB across 4 warm archives (each 5.5 MiB <= CACHE_MAX_SIZE) is
+    // retained without staging and stages in <= 15 MiB chunks if fallen back.
+    {
+        let temp = tempfile::tempdir().unwrap();
+        let home = home_at(&temp);
+        let decoded = decoded::DecodedCache::new(home.clone());
+        let sandbox = MockSandbox::new("retain-multi-batch");
+        let mut telemetry = new_telemetry();
+        let archive_size = 5_500 * 1024;
+        let mut entries = Vec::new();
+        for index in 0..4 {
+            let name = format!("multi-{index}");
+            let mut body = tarball_with_contents(format!("multi {index}\n").as_bytes());
+            body.resize(archive_size, index as u8);
+            write_cached_archive(&home, &name, "v1", &body);
+            entries.push(storage_entry(
+                format!("/home/user/multi-{index}"),
+                format!("https://r2.example.com/multi-{index}.tar.gz"),
+                &name,
+                "v1",
+            ));
+        }
+        let mut plan = plan_from_entries(entries, Vec::new(), None);
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &home,
+            &mut telemetry,
+            None,
+            &decoded,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        assert!(sandbox.write_files_calls().is_empty());
+        assert_eq!(pending.source_count(), 4);
+
+        pending.stage(&sandbox, &mut telemetry).await.unwrap();
+        let staged = sandbox.write_files_calls();
+        assert_eq!(staged.len(), 2);
+        for batch in &staged {
+            let batch_bytes: usize = batch.files.iter().map(|file| file.content.len()).sum();
+            assert!(batch_bytes <= BYTE_LIMIT);
+        }
+        assert_eq!(
+            staged.iter().map(|batch| batch.files.len()).sum::<usize>(),
+            4
+        );
+        decoded.shutdown().await;
+    }
+
+    // 3. Over 30 MiB (5 x 7 MiB = 35 MiB) overflows retention immediately into <= 15 MiB stage writes.
+    {
+        let temp = tempfile::tempdir().unwrap();
+        let home = home_at(&temp);
+        let decoded = decoded::DecodedCache::new(home.clone());
+        let sandbox = MockSandbox::new("retain-over-cap");
+        let mut telemetry = new_telemetry();
+        let archive_size = 7 * 1024 * 1024;
+        let mut entries = Vec::new();
+        for index in 0..5 {
+            let name = format!("over-{index}");
+            let mut body = tarball_with_contents(format!("over {index}\n").as_bytes());
+            body.resize(archive_size, index as u8);
+            write_cached_archive(&home, &name, "v1", &body);
+            entries.push(storage_entry(
+                format!("/home/user/over-{index}"),
+                format!("https://r2.example.com/over-{index}.tar.gz"),
+                &name,
+                "v1",
+            ));
+        }
+        let mut plan = plan_from_entries(entries, Vec::new(), None);
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &home,
+            &mut telemetry,
+            None,
+            &decoded,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        assert!(pending.is_empty());
+        let staged = sandbox.write_files_calls();
+        assert!(staged.len() >= 3);
+        for batch in &staged {
+            let batch_bytes: usize = batch.files.iter().map(|file| file.content.len()).sum();
+            assert!(batch_bytes <= BYTE_LIMIT);
+        }
+        assert_eq!(
+            staged.iter().map(|batch| batch.files.len()).sum::<usize>(),
+            5
+        );
+        decoded.shutdown().await;
+    }
+}

@@ -62,7 +62,7 @@ async fn collect_dir_stats_withholds_root_metadata_after_incomplete_walk() {
     let root = dir.path().join("root");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("archive.tar.gz"), vec![1u8; 4096]).unwrap();
-    let entry_reader = DirStatsEntryReader::after_entry(|| {
+    let entry_reader = DirectoryEntryReader::after_entry(|| {
         Err(std::io::Error::other(
             "injected directory iteration failure",
         ))
@@ -101,7 +101,7 @@ async fn collect_dir_stats_submits_one_blocking_task_for_high_entry_tree() {
     let task_submissions = AtomicUsize::new(0);
 
     let stats =
-        collect_dir_stats_with_reader(&root, DirStatsEntryReader::new(), Some(&task_submissions))
+        collect_dir_stats_with_reader(&root, DirectoryEntryReader::new(), Some(&task_submissions))
             .await;
 
     assert_eq!(
@@ -149,7 +149,7 @@ async fn dropping_collect_dir_stats_stops_the_blocking_walk() {
         finished: finished_tx,
     };
     let mut pause = Some((reached_tx, resume_rx));
-    let entry_reader = DirStatsEntryReader::after_entry(move || {
+    let entry_reader = DirectoryEntryReader::after_entry(move || {
         let _completion = &completion;
         if observed_entry_count.fetch_add(1, Ordering::Relaxed) == 0
             && let Some((reached, resume)) = pause.take()

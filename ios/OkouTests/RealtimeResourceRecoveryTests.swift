@@ -223,14 +223,7 @@ private final class RealtimeResourceHarness {
 
   lazy var service = RealtimeService(
     userID: userID, workspaceID: workspaceID,
-    tokenProvider: { [userID] in
-      let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
-      return try JSONSerialization.data(withJSONObject: [
-        "keyName": "fixture.key", "timestamp": timestamp, "ttl": 3_600_000,
-        "nonce": "fixture-nonce", "mac": "ZmFrZQ==", "clientId": userID,
-        "capability": "{\"*\":[\"subscribe\"]}"
-      ])
-    },
+    tokenProvider: { "fixture.jwt.token" },
     onChange: { [weak self] change in
       guard let self else { return }
       if change == .realtimeResume || change == .realtimeGap {
@@ -287,14 +280,14 @@ private final class RealtimeResourceHarness {
         guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         let path = request.url!.path
         metadata.requests.withLock { $0[path, default: 0] += 1 }
-        guard var result = ModelHTTPFixtures.response(path) else { throw URLError(.unsupportedURL) }
-        if path == "/api/feature-switches" {
+        var result = try ModelHTTPFixtures.response(request)
+        if path == "/api/feature-switches/enabled" {
           let onRequest = metadata.nextFeatureSwitchRequest.withLock { handler in
             defer { handler = nil }
             return handler
           }
           await onRequest?()
-        } else if path == "/api/user-model-preference" {
+        } else if path == "/api/v2/models" {
           result.body = result.body.replacingOccurrences(
             of: "\"selectedModel\":\"codex-model\"",
             with: "\"selectedModel\":\"\(metadata.remoteModel.withLock { $0 })\"")
@@ -349,10 +342,7 @@ private final class RealtimeResourceHarness {
   }
 
   func expectedRequests(rounds: Int) -> [String: Int] {
-    [
-      "/api/user-model-preference": rounds, "/api/run-models": rounds,
-      "/api/model-catalog": rounds, "/api/feature-switches": rounds
-    ]
+    ["/api/v2/models": rounds, "/api/feature-switches/enabled": rounds]
   }
 }
 
@@ -493,7 +483,7 @@ final class WorkspaceModelRecoveryTests: XCTestCase {
     }
 
     var expected = fixture.http.expectedModelRequests(rounds: 1)
-    expected["/api/user-model-preference"] = 2
+    expected["/api/v2/models"] = 2
     XCTAssertEqual(fixture.http.modelRequests, expected)
   }
 }
@@ -531,14 +521,9 @@ final class ModelRecoveryFixture {
       guard action == 10, channel == expectedChannel else { return }
       onChannelAttach()
     }
-    let token = try JSONSerialization.data(withJSONObject: [
-      "keyName": "fixture.key", "timestamp": Int64(Date().timeIntervalSince1970 * 1000),
-      "ttl": 3_600_000, "nonce": "fixture-nonce", "mac": "ZmFrZQ==",
-      "clientId": userID, "capability": "{\"*\":[\"subscribe\"]}"
-    ])
     http = WorkspaceStartupFixture(
       beforeRealtimeToken: beforeRealtimeToken,
-      realtimeToken: String(data: token, encoding: .utf8)!, indicators: indicators)
+      realtimeToken: #"{"token":"fixture.jwt.token"}"#, indicators: indicators)
   }
 
   func start(loadModels: Bool = true) async throws {

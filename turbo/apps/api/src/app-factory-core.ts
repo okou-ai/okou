@@ -766,9 +766,9 @@ export function createAppWithRoutes({
   }
 
   // A route is registered at the path its contract declares. Registration
-  // uniqueness is asserted against the production route table in
-  // `__tests__/route-registration.test.ts`, not here — test apps deliberately
-  // compose overlapping route slices.
+  // does not reject a repeated method and path, because test apps
+  // deliberately compose overlapping route slices; Hono answers a duplicate
+  // with its first registration.
   for (const entry of routes) {
     const { route } = entry;
     const routeHandler = honoSignalHandler(entry.handler, route, signal, {

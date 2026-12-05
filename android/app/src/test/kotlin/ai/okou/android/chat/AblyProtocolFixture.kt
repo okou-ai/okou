@@ -4,8 +4,8 @@ import io.ably.pubsub.device.PubSubDevice
 import io.ably.pubsub.http.Auth
 import io.ably.pubsub.util.Log
 import java.io.Closeable
-import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.Json
@@ -31,7 +31,8 @@ internal class AblyProtocolFixture : Closeable {
     val attachments = Channel<String>(8)
     val detachments = Channel<String>(8)
     val authorizations = Channel<String>(1)
-    val nonces = CopyOnWriteArrayList<String>()
+    val accessTokens = CopyOnWriteArrayList<String>()
+    private val issuedTokens = AtomicInteger(0)
     private val listener =
         object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -105,17 +106,11 @@ internal class AblyProtocolFixture : Closeable {
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse =
                     when {
-                        request.getHeader("Upgrade").equals("websocket", ignoreCase = true) ->
+                        request.getHeader("Upgrade").equals("websocket", ignoreCase = true) -> {
+                            request.requestUrl
+                                ?.queryParameter("accessToken")
+                                ?.let(accessTokens::add)
                             MockResponse().withWebSocketUpgrade(listener)
-                        request.path == "/keys/app.key/requestToken" -> {
-                            val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
-                            nonces += body.getValue("nonce").jsonPrimitive.content
-                            val now = System.currentTimeMillis()
-                            MockResponse()
-                                .setHeader("Content-Type", "application/json")
-                                .setBody(
-                                    """{"token":"sdk-token-${nonces.size}","issued":$now,"expires":${now + 3600000},"clientId":"user-a","capability":"{}"}""",
-                                )
                         }
                         else -> MockResponse().setResponseCode(404)
                     }
@@ -136,8 +131,7 @@ internal class AblyProtocolFixture : Closeable {
             .logLevel(Log.NONE)
             .build()
 
-    fun signedRequest(): String =
-        """{"keyName":"app.key","timestamp":${System.currentTimeMillis()},"ttl":3600000,"capability":"{}","clientId":"user-a","nonce":"${UUID.randomUUID()}","mac":"signed"}"""
+    fun jwt(): String = "fixture-jwt-${issuedTokens.incrementAndGet()}"
 
     private fun connected(webSocket: WebSocket) {
         check(

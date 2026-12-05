@@ -7,7 +7,12 @@ import { command, computed, state, type Computed } from "ccstate";
 import { accept } from "../../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../../auth.ts";
-import { effectiveImageModel$ } from "../../external/user-model-preference.ts";
+import {
+  confirmImageModelPreference$,
+  effectiveImageModel$,
+  invalidateUserModels$,
+  reconcileConfirmedImageModel$,
+} from "../../external/user-models.ts";
 import { createImageModelUpgradeDialogSignals } from "../image-model-picker.ts";
 import { disabledPaidTools$, reloadDisabledPaidTools$ } from "../paid-tools.ts";
 import { dataRouterCatalog$ } from "./paid-tools-catalog.ts";
@@ -120,25 +125,19 @@ function createImageModelSignals(
       signal.throwIfAborted();
       assertCurrent();
       set(draft$, model);
-      const preference = await accept(
-        client.get({ fetchOptions: { signal } }),
-        [200],
-        signal,
-      );
-      signal.throwIfAborted();
-      assertCurrent();
-      await accept(
-        client.update({
-          body: {
-            selectedModel: preference.body.selectedModel,
-            serviceTier: preference.body.serviceTier,
-            selectedImageModel: model,
-          },
+      const response = await accept(
+        client.updateImageModel({
+          body: { selectedImageModel: model },
           fetchOptions: { signal },
         }),
         [200],
         signal,
       );
+      signal.throwIfAborted();
+      assertCurrent();
+      set(confirmImageModelPreference$, response.body);
+      set(invalidateUserModels$);
+      await set(reconcileConfirmedImageModel$, signal);
       signal.throwIfAborted();
       assertCurrent();
       set(draft$, null);

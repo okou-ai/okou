@@ -8,11 +8,6 @@ import OSLog
 final class WorkspaceResources {
   let store = CCState.Store()
   private let lifetime = CCState.State(true)
-  private struct RunModelReads {
-    let available: WorkspaceRead<AvailableRunModels>
-    let catalog: WorkspaceRead<ModelCatalog>
-  }
-
   private let invalidateReads: Command<Void, Set<ChatInvalidation>>
   private let modelBootstrap: WorkspaceReadBootstrap?
   private let projectBootstrap: WorkspaceReadBootstrap?
@@ -20,9 +15,7 @@ final class WorkspaceResources {
   let reloadProjects: Command<Void, Void>
   let sidebarDraftThreadIDs: Computed<Task<Set<String>, Error>>
   let reloadSidebarDrafts: Command<Void, Void>
-  private let preference: WorkspaceRead<ModelPreference>
-  private let available: WorkspaceRead<AvailableRunModels>
-  private let catalog: WorkspaceRead<ModelCatalog>
+  private let userModels: WorkspaceRead<UserModelsResponse>
   let featureSnapshot: WorkspaceFeatureSwitches
   let remoteDevices: RemoteDeviceResources
   private let features: WorkspaceRead<SidebarFeatureSwitches>
@@ -51,15 +44,9 @@ final class WorkspaceResources {
       modelReadiness = nil
     }
     let service = ChatModelService(client: client)
-    let preference = WorkspaceRead(
-      "model preference", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      readiness: modelReadiness, read: service.preference)
-    let available = WorkspaceRead(
-      "available models", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      readiness: modelReadiness, read: service.availableModels)
-    let catalog = WorkspaceRead(
-      "model catalog", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      readiness: modelReadiness, read: service.catalog)
+    let userModels = WorkspaceRead(
+      "user models", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
+      readiness: modelReadiness, read: service.userModels)
     let featureSnapshot = WorkspaceFeatureSwitches(
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot
@@ -69,9 +56,7 @@ final class WorkspaceResources {
     let features = WorkspaceRead(
       "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       readiness: modelReadiness, read: featureSnapshot.refresh)
-    self.preference = preference
-    self.available = available
-    self.catalog = catalog
+    self.userModels = userModels
     self.features = features
     let feed = ForYouFeed(client: client)
     feedSummary = WorkspaceRead(
@@ -103,21 +88,17 @@ final class WorkspaceResources {
     self.sidebarDrafts = sidebarDrafts
     sidebarDraftThreadIDs = sidebarDrafts.value
     reloadSidebarDrafts = sidebarDrafts.reload
-    let preferenceValue = preference.value
-    let availableValue = available.value
-    let catalogValue = catalog.value
+    let userModelsValue = userModels.value
     invalidateReads = Self.makeInvalidation(
-      lifetime: lifetime, modelBootstrap: modelBootstrap, preference: preference,
-      runModels: RunModelReads(available: available, catalog: catalog), features: features)
+      lifetime: lifetime, modelBootstrap: modelBootstrap, userModels: userModels,
+      features: features)
     configuration = computedTask { get, options in
       guard try get(lifetime) else { throw CancellationError() }
       // Collect every dependency and start independent I/O before awaiting any result.
-      let preference = try get(preferenceValue)
-      let available = try get(availableValue)
-      let catalog = try get(catalogValue)
+      let userModels = try get(userModelsValue)
       let features = try get(featureValue)
       let value = try await ChatModelConfiguration(
-        preference: preference.value, available: available.value, catalog: catalog.value,
+        userModels: userModels.value,
         switches: featureSnapshot.available(whileRefreshing: features).effectiveSwitches)
       try Task.checkCancellation()
       try options.signal.checkCancellation()
@@ -127,7 +108,7 @@ final class WorkspaceResources {
 
   private static func makeInvalidation(
     lifetime: CCState.State<Bool>, modelBootstrap: WorkspaceReadBootstrap?,
-    preference: WorkspaceRead<ModelPreference>, runModels: RunModelReads,
+    userModels: WorkspaceRead<UserModelsResponse>,
     features: WorkspaceRead<SidebarFeatureSwitches>
   ) -> Command<Void, Set<ChatInvalidation>> {
     Command { context, changes in
@@ -143,35 +124,21 @@ final class WorkspaceResources {
         full = (modelBootstrap?.needsRecoveryRead ?? true) || full
       }
       if full { modelBootstrap?.didScheduleRead() }
-      if full || changes.contains(.modelPreference) {
-        try context.set(preference.reload)
-      }
-      if full || changes.contains(.runModels) {
-        try context.set(runModels.available.reload)
-        try context.set(runModels.catalog.reload)
+      if full || changes.contains(.modelPreference) || changes.contains(.runModels) {
+        try context.set(userModels.reload)
       }
       if full { try context.set(features.reload) }
     }
   }
 
   func load() throws -> Task<ChatModelConfiguration, Error> {
-    try preference.retryFailed(in: store)
-    try available.retryFailed(in: store)
-    try catalog.retryFailed(in: store)
+    try userModels.retryFailed(in: store)
     try features.retryFailed(in: store)
     return try store.get(configuration)
   }
   func availableFeatureSwitches() async throws -> SidebarFeatureSwitches {
     try features.retryFailed(in: store)
     return try await featureSnapshot.available(whileRefreshing: store.get(features.value))
-  }
-
-  /// The shared model catalog read, for views that resolve model names.
-  var catalogValue: Computed<Task<ModelCatalog, Error>> { catalog.value }
-
-  func loadCatalog() throws -> Task<ModelCatalog, Error> {
-    try catalog.retryFailed(in: store)
-    return try store.get(catalog.value)
   }
 
   func loadForYou() async throws -> [ForYouCard] {
@@ -204,9 +171,7 @@ final class WorkspaceResources {
     projectBootstrap?.close()
     feedSummary.close()
     feedItems.close()
-    preference.close()
-    available.close()
-    catalog.close()
+    userModels.close()
     features.close()
     remoteDevices.close()
     featureSnapshot.close()
@@ -227,6 +192,8 @@ final class RemoteDeviceResources {
     case create(UUID, String)
     case move(ChatRemoteDevice.Connection, UUID)
     case policy(ChatRemoteDevices.Policy, UUID)
+    case rename(UUID, String)
+    case delete(UUID)
   }
 
   struct WriteState: Equatable {
@@ -280,6 +247,8 @@ final class RemoteDeviceResources {
       case .create(let id, let name): try await service.create(id: id, displayName: name)
       case .move(let connection, let id): try await service.move(connection, to: id)
       case .policy(let policy, let id): try await service.setPolicy(policy, deviceID: id)
+      case .rename(let id, let name): try await service.rename(deviceID: id, displayName: name)
+      case .delete(let id): try await service.delete(deviceID: id)
       }
     }
     lifecycleTasks.track(task)
@@ -291,8 +260,14 @@ final class RemoteDeviceResources {
       return true
     } catch {
       if !closed {
-        try? graph.set(
-          write, WriteState(error: String(localized: "Could not save the device change.")))
+        // A refused deletion names its reason, such as a VNC route that still uses SSH here.
+        let message: String
+        if case .delete = mutation {
+          message = ChatRequestFailure.message(for: error)
+        } else {
+          message = String(localized: "Could not save the device change.")
+        }
+        try? graph.set(write, WriteState(error: message))
       }
       return false
     }

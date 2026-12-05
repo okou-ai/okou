@@ -23,7 +23,6 @@ import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { MessagePdfAction } from "./message-pdf-action.tsx";
 import { VisualizationPreferencesChip } from "./visualization-preferences-chip.tsx";
 import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { Field } from "@base-ui/react/field";
 import type {
@@ -54,6 +53,7 @@ import {
   zonedDateTimeFormat$,
 } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import {
   runUsagePopoverOpenRunId$,
@@ -108,6 +108,7 @@ import {
   Checkbox,
   Input,
   Skeleton,
+  ScrollArea,
   ScrollBar,
   Dialog,
   DialogContent,
@@ -159,10 +160,11 @@ import type {
   ChatThreadWorkflowAutomation,
   WorkflowSchedule,
 } from "@okouai/api-contracts/contracts/workflows";
+import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import {
-  modelCatalog$,
-  type ModelCatalog,
-} from "../../signals/external/model-catalog.ts";
+  userModelDisplayName,
+  userModels$,
+} from "../../signals/external/user-models.ts";
 import {
   emptyAutomationsImg,
   emptyChatImg,
@@ -427,10 +429,9 @@ type UserMessageAnnotationRenderPart = Extract<
 function runModelDisplayName(
   t: TFunction<"common">,
   selection: ChatRunModelSelection,
-  catalog: ModelCatalog | undefined,
+  models: V2ModelsResponse | undefined,
 ): string {
-  const model =
-    catalog?.displayName(selection.selectedModel) ?? selection.selectedModel;
+  const model = userModelDisplayName(models, selection.selectedModel);
   if (selection.serviceTier === "ultrafast") {
     return t(
       ($) => {
@@ -2963,7 +2964,7 @@ function ActiveRunModelNotice({
   const selectedSelection = useLastResolved(
     thread.composer.model.modelSelection$,
   );
-  const catalog = useLastResolved(modelCatalog$);
+  const models = useLastResolved(userModels$);
   if (!selectedSelection) {
     return null;
   }
@@ -2986,7 +2987,7 @@ function ActiveRunModelNotice({
       ($) => {
         return $.chat.run.selectedModelAppliesAfterCurrentRun;
       },
-      { model: runModelDisplayName(t, selectedRunSelection, catalog) },
+      { model: runModelDisplayName(t, selectedRunSelection, models) },
     );
   } else if (
     selectedRunSelection.serviceTier !== runningSelection.serviceTier &&
@@ -2998,7 +2999,7 @@ function ActiveRunModelNotice({
         return $.chat.run.selectedModelAppliesAfterCurrentRun;
       },
       {
-        model: runModelDisplayName(t, selectedRunSelection, catalog),
+        model: runModelDisplayName(t, selectedRunSelection, models),
       },
     );
   } else if (
@@ -3239,14 +3240,14 @@ function RunSectionDividerRow({
 
 function ModelChangeDividerRow({ change }: { change: RunModelChange }) {
   const { t } = useTranslation();
-  const catalog = useLastResolved(modelCatalog$);
-  return <RunSectionDividerRow label={modelChangeLabel(t, change, catalog)} />;
+  const models = useLastResolved(userModels$);
+  return <RunSectionDividerRow label={modelChangeLabel(t, change, models)} />;
 }
 
 function modelChangeLabel(
   t: TFunction<"common">,
   change: RunModelChange,
-  catalog: ModelCatalog | undefined,
+  models: V2ModelsResponse | undefined,
 ): string {
   if (change.kind === "speed") {
     return t(
@@ -3273,7 +3274,7 @@ function modelChangeLabel(
         ($) => {
           return $.chat.run.modelChangedTo;
         },
-        { model: runModelDisplayName(t, change.selection, catalog) },
+        { model: runModelDisplayName(t, change.selection, models) },
       )
     : change.enabled
       ? t(($) => {
@@ -3286,10 +3287,10 @@ function modelChangeLabel(
 
 function FoldedModelChangeDivider({ change }: { change: RunModelChange }) {
   const { t } = useTranslation();
-  const catalog = useLastResolved(modelCatalog$);
+  const models = useLastResolved(userModels$);
   return (
     <RunSectionDivider
-      label={modelChangeLabel(t, change, catalog)}
+      label={modelChangeLabel(t, change, models)}
       labelPosition="right"
     />
   );
@@ -3457,12 +3458,11 @@ function ChatThreadEventsPane({ thread }: { thread: ChatPanelSignals }) {
     <ScrollArea.Root className="flex-1 min-h-0 isolate">
       <ScrollArea.Viewport
         ref={scrollContainerOnRef}
-        data-slot="scroll-area-viewport"
         data-scroll-container
         tabIndex={-1}
         onScroll={handleScroll}
         className={cn(
-          "absolute inset-0 focus:outline-none",
+          "absolute inset-0",
           SCROLL_FADE_Y_END,
           standalonePwa && "overscroll-contain",
         )}
@@ -5055,6 +5055,7 @@ function AssistantRecoveryActions({
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
   const numberFormat = useGet(numberFormat$);
   const [retryLoadable, retry] = useLoadableSet(thread.retryAssistantError$);
   const [resetLoadable, resetAndRetry] = useLoadableSet(
@@ -5091,7 +5092,7 @@ function AssistantRecoveryActions({
           className={ERROR_CARD_ACTION_CLASS}
           disabled={actionsDisabled}
           onClick={() => {
-            detach(retry(pageSignal), Reason.DomCallback);
+            detach(retry(rootSignal), Reason.DomCallback);
           }}
         >
           <AssistantRecoveryActionSpinner loading={retrying} />
@@ -5112,7 +5113,7 @@ function AssistantRecoveryActions({
           className={ERROR_CARD_ACTION_CLASS}
           disabled={actionsDisabled}
           onClick={() => {
-            detach(resetAndRetry(pageSignal), Reason.DomCallback);
+            detach(resetAndRetry(rootSignal), Reason.DomCallback);
           }}
         >
           <AssistantRecoveryActionSpinner loading={resetting} />
@@ -5577,6 +5578,29 @@ function structuredFailureHasActions(reason: KnownRunFailureReason): boolean {
   );
 }
 
+function assistantRecoveryFrameworkLabel(
+  framework: NonNullable<AssistantErrorRecovery["framework"]>,
+  t: TFunction<"common">,
+): string {
+  switch (framework) {
+    case "codex": {
+      return t(($) => {
+        return $.chat.errors.recovery.codex;
+      });
+    }
+    case "claude-code": {
+      return t(($) => {
+        return $.chat.errors.recovery.claudeCode;
+      });
+    }
+    case "antigravity": {
+      return t(($) => {
+        return $.settings.models.antigravity.title;
+      });
+    }
+  }
+}
+
 function assistantRecoveryTitle(
   recovery: AssistantErrorRecovery,
   t: TFunction<"common">,
@@ -5596,19 +5620,11 @@ function assistantRecoveryTitle(
     recovery.failureReason === null &&
     recovery.framework !== null
   ) {
-    const framework =
-      recovery.framework === "codex"
-        ? t(($) => {
-            return $.chat.errors.recovery.codex;
-          })
-        : t(($) => {
-            return $.chat.errors.recovery.claudeCode;
-          });
     return t(
       ($) => {
         return $.chat.errors.recovery.usageTitle;
       },
-      { framework },
+      { framework: assistantRecoveryFrameworkLabel(recovery.framework, t) },
     );
   }
   if (recovery.failureReason) {
@@ -6488,7 +6504,7 @@ function MessageAttachment({
         }}
         placeholderClassName="h-full w-full"
         resourceUrl$={a.signals.linkUrl$}
-        thumbnailUrl$={a.signals.thumbnailUrl$}
+        thumbnailSource$={a.signals.thumbnailSource$}
         url={a.url}
       />
     );
@@ -8186,18 +8202,19 @@ function UsageChip({
 }) {
   const numberFormat = useGet(numberFormat$);
   const total = numberFormat.format(usage.totalCredits);
-  const catalog = useLastResolved(modelCatalog$);
   const displayRows = buildCreditUsageDisplayRows(
     usage.breakdown.flatMap((kindBreakdown) => {
       return kindBreakdown.providers.map((providerBreakdown) => {
         return {
           kind: kindBreakdown.kind,
           provider: providerBreakdown.provider,
+          ...(providerBreakdown.displayName !== undefined
+            ? { displayName: providerBreakdown.displayName }
+            : {}),
           credits: Math.max(0, providerBreakdown.credits),
         };
       });
     }),
-    catalog,
   );
 
   return (

@@ -200,6 +200,7 @@ export { type ReasoningEffort } from "./model-reasoning-effort";
 
 const chatEventUsageProviderBreakdownSchema = object({
   provider: string(),
+  displayName: string().optional(),
   credits: number().int().nonnegative(),
 });
 

@@ -1,19 +1,6 @@
-import {
-  array,
-  boolean,
-  coerce,
-  number,
-  object,
-  string,
-  uuid,
-  type infer as zInfer,
-} from "zod";
+import { object, string, uuid, type infer as zInfer } from "zod";
 
-import {
-  initContract,
-  authHeadersSchema,
-  timestampQueryNumberSchema,
-} from "./base";
+import { initContract, authHeadersSchema } from "./base";
 import { apiErrorSchema } from "./errors";
 import {
   activityDetailSchema,
@@ -23,93 +10,14 @@ import {
 
 export { triggerSourceSchema } from "../validators/logs";
 
-/**
- * Cursor-based pagination schema with total pages
- */
-export const paginationSchema = object({
-  hasMore: boolean(),
-  nextCursor: string().nullable(),
-  totalPages: number(),
-});
-
-export type Pagination = zInfer<typeof paginationSchema>;
-
-/**
- * Common query parameters for list endpoints
- */
-const listQuerySchema = object({
-  cursor: string().optional(),
-  limit: coerce.number().int().min(1).max(100).default(20),
-});
-
 const c = initContract();
 
 export type TriggerSource = zInfer<typeof triggerSourceSchema>;
 
 /**
- * Log entry in list response - includes basic fields for list display
- */
-const logEntrySchema = object({
-  id: uuid(),
-  sessionId: string().nullable(),
-  framework: string().nullable(),
-  triggerSource: triggerSourceSchema.nullable(),
-  status: logStatusSchema,
-  /** Prompt text the run was launched with. Used as a row description. */
-  prompt: string(),
-  createdAt: string(),
-  startedAt: string().nullable(),
-  completedAt: string().nullable(),
-});
-
-/**
- * Available filter values returned by the list endpoint.
- */
-const logsFiltersSchema = object({
-  statuses: array(logStatusSchema),
-  sources: array(triggerSourceSchema),
-});
-
-export type LogsFilters = zInfer<typeof logsFiltersSchema>;
-
-/**
- * Logs list response schema with pagination
- */
-const logsListResponseSchema = object({
-  data: array(logEntrySchema),
-  pagination: paginationSchema,
-  filters: logsFiltersSchema,
-});
-
-/**
  * Log detail response schema
  */
 const logDetailSchema = activityDetailSchema;
-
-/**
- * Logs list contract
- * GET /api/logs
- */
-export const logsListContract = c.router({
-  list: {
-    method: "GET",
-    path: "/api/logs",
-    headers: authHeadersSchema,
-    query: listQuerySchema.extend({
-      since: timestampQueryNumberSchema.optional(),
-
-      status: logStatusSchema.optional(),
-      triggerSource: triggerSourceSchema.optional(),
-    }),
-    responses: {
-      200: logsListResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-    },
-    summary: "List agent run logs with pagination",
-  },
-});
 
 /**
  * Logs by ID contract
@@ -134,19 +42,11 @@ export const logsByIdContract = c.router({
 });
 
 // Contract type exports
-export type LogsListContract = typeof logsListContract;
 export type LogsByIdContract = typeof logsByIdContract;
 
 // Schema exports for reuse
-export {
-  logStatusSchema,
-  logEntrySchema,
-  logsListResponseSchema,
-  logDetailSchema,
-};
+export { logStatusSchema, logDetailSchema };
 
 // Inferred type exports
 export type LogStatus = zInfer<typeof logStatusSchema>;
-export type LogEntry = zInfer<typeof logEntrySchema>;
-export type LogsListResponse = zInfer<typeof logsListResponseSchema>;
 export type LogDetail = zInfer<typeof logDetailSchema>;

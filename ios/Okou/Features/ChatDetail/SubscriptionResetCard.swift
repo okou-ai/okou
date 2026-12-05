@@ -302,10 +302,10 @@ private struct SubscriptionResetCardContent: View {
         }
         if let account {
           Section {
-            OkouApprovalDetailRow(
-              title: "Provider",
-              value: account.type == PersonalSubscriptionType.codex.rawValue
-                ? "Codex" : "Claude Code")
+            if let type = PersonalSubscriptionType(rawValue: account.type) {
+              OkouApprovalDetailRow(
+                title: "Provider", value: type == .codex ? "Codex" : providerTitle(type))
+            }
             if let identity = identityLabel {
               OkouApprovalDetailRow(title: "Account", value: identity)
             }

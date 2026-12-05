@@ -4,12 +4,12 @@ import {
   isAgentExecutionTimeoutRunError,
 } from "@okouai/api-contracts/contracts/errors";
 import type { ModelProviderFramework } from "@okouai/api-contracts/contracts/model-provider-types";
-import {
-  getFrameworkForType,
-  isPersonalSubscriptionProviderType,
-  type ModelProviderResponse,
-  type PersonalSubscriptionProviderType,
+import type {
+  ModelProviderResponse,
+  PersonalSubscriptionProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
+import { v2ModelProviderToSubscriptionType } from "@okouai/api-contracts/contracts/v2-model-helpers";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/client/third-party-subscriptions";
 import {
   normalizeRunFailureReason,
@@ -20,9 +20,8 @@ import { command, computed, type Computed } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { modelCatalog$ } from "../external/model-catalog.ts";
 import { personalModelProviderAccountRevision$ } from "../external/third-party-subscriptions.ts";
-import { availableRunModels$ } from "../external/run-models.ts";
+import { findUserModel, userModels$ } from "../external/user-models.ts";
 import { resetPersonalCodexAccountSubscriptionUsage$ } from "../okou-page/settings/personal-model-providers.ts";
 import { textToMessageDocument } from "../okou-page/user-message-document-codec.ts";
 import { hasChatEventBodyContent } from "./chat-event-body-blocks.ts";
@@ -53,6 +52,8 @@ type SubscriptionResetWindow = Exclude<
   "model" | "unknown"
 >;
 
+type AssistantErrorRecoveryFramework = ModelProviderFramework | "antigravity";
+
 /**
  * The personal subscription the thread's current model routes through. The
  * card reads the route the next run will take rather than the failed run's
@@ -60,7 +61,7 @@ type SubscriptionResetWindow = Exclude<
  */
 interface CurrentPersonalSubscription {
   readonly providerType: PersonalSubscriptionProviderType;
-  readonly framework: ModelProviderFramework;
+  readonly framework: AssistantErrorRecoveryFramework;
 }
 
 interface ClassifiedAssistantError {
@@ -68,7 +69,7 @@ interface ClassifiedAssistantError {
   readonly failureReason: KnownRunFailureReason | null;
   readonly providerMessage: string;
   readonly kind: AssistantErrorRecoveryKind;
-  readonly framework: ModelProviderFramework | null;
+  readonly framework: AssistantErrorRecoveryFramework | null;
   readonly scope: AssistantErrorRecoveryScope;
   readonly limitWindow: AssistantErrorRecoveryWindow | null;
   readonly retryLabel: string | null;
@@ -417,6 +418,22 @@ function latestKnownResetAt(
   return latest?.value ?? null;
 }
 
+function recoveryFrameworkForProviderType(
+  providerType: PersonalSubscriptionProviderType,
+): AssistantErrorRecoveryFramework {
+  switch (providerType) {
+    case "claude-code-oauth-token": {
+      return "claude-code";
+    }
+    case "codex-oauth-token": {
+      return "codex";
+    }
+    case "antigravity": {
+      return "antigravity";
+    }
+  }
+}
+
 function createCurrentPersonalSubscriptionComputed(
   selectedModel$: Computed<string | null>,
 ): Computed<Promise<CurrentPersonalSubscription | null>> {
@@ -425,20 +442,18 @@ function createCurrentPersonalSubscriptionComputed(
     if (selectedModel === null) {
       return null;
     }
-    const { models } = await get(availableRunModels$);
-    const runModel = models.find((candidate) => {
-      return candidate.model === selectedModel;
-    });
+    const models = await get(userModels$);
+    const runModel = findUserModel(models, selectedModel);
     if (!runModel) {
       return null;
     }
-    const route = runModel.memberEffective;
-    if (!isPersonalSubscriptionProviderType(route.providerType)) {
+    const providerType = v2ModelProviderToSubscriptionType(runModel.provider);
+    if (providerType === null) {
       return null;
     }
     return {
-      providerType: route.providerType,
-      framework: getFrameworkForType(route.providerType),
+      providerType,
+      framework: recoveryFrameworkForProviderType(providerType),
     };
   });
 }
@@ -761,11 +776,10 @@ export function createAssistantErrorRecoverySignals(deps: {
       if (!userMessage) {
         throw new Error("Failed to serialize continue message");
       }
-      // A pin of a retired model continues on its catalog replacement.
-      const resolvedModel = (await get(modelCatalog$)).resolve(
-        meta.selectedModel,
-      );
-      signal.throwIfAborted();
+      const resolvedModel =
+        meta.selectedModel === null || isAutoSelectedModel(meta.selectedModel)
+          ? null
+          : meta.selectedModel;
       const modelSelection = resolvedModel
         ? {
             selectedModel: resolvedModel,

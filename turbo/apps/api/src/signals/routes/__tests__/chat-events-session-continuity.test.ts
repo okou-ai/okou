@@ -1,399 +1,383 @@
-import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { randomUUID } from "node:crypto";
+
+import { describe, expect, it, onTestFinished } from "vitest";
+
+import { testContext } from "../../../__tests__/test-context";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
-import { describe, expect, it } from "vitest";
-import { testContext } from "../../../__tests__/test-context";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { mockCodexDeviceAuthProvider } from "./helpers/api-bdd-auth-device";
-import { createFirewallApi } from "./helpers/api-bdd-firewall";
+import type { ApiTestUser } from "./helpers/api-bdd";
+import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { readCompletedRunSessionId } from "./helpers/public-run-session";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { chatEventDisplayText } from "./helpers/chat-event";
 import {
   createChatEventsFixture,
   executionEnvironment,
-  eventBackedContents,
-  assistantEvent,
   modelProviderSecretPlaceholder,
+  userMessages,
+  type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
-const context = testContext();
-const {
-  api,
-  chat,
-  webhooks,
-  chatCallbacks,
-  misc,
-  authDevice,
-  authDeviceSupport,
-  entitledChatActor,
-  configureSubscriptionPiModel,
-  sendChatRun,
-  sendWaitingChatInput,
-  expectThreadCreatedModelEvent,
-  expectNoThreadModelUpdateEvent,
-  runExecution,
-  waitForThreadMessages,
-  waitForRunStatus,
-  completeChatRunOk,
-  failChatRun,
-  cancelChatRun,
-} = createChatEventsFixture(context);
 
-// Session continuity is observed through the native Runner execution protocol,
-// so select Fable's native personal-subscription route.
-async function entitledNativeChatActor(): Promise<
-  Awaited<ReturnType<typeof entitledChatActor>>
-> {
-  const fixture = await entitledChatActor();
-  await api.updateUserModelPreference(fixture.actor, "claude-fable-5-1");
-  return fixture;
-}
+const RECOVERY_PROMPT_SNIPPET =
+  "okou chat messages --output-dir /tmp/okou-chat-history";
 
 describe("CHAT-02: run-level model overrides", () => {
-  it("reuses Codex sessions across account switches with the newly captured account", async () => {
-    const { actor } = await entitledChatActor();
-    const firewall = createFirewallApi(context);
+  const context = testContext();
+  const runsApi = createRunsApi(context);
+  const firewall = createFirewallApi(context);
+  const webhooks = createWebhookCallbackApi(context);
+  const fixture = createChatEventsFixture(context);
 
-    mockCodexDeviceAuthProvider({
-      accountId: "chat-codex-account-a",
-      workspaceName: "Chat Account A",
+  function trackForCleanup(
+    runId: string,
+    sandboxHeaders: { readonly authorization: string },
+    cliAgentType: "claude-code" | "codex" | "pi" = "claude-code",
+    cliAgentSessionId?: string,
+  ) {
+    let settled = false;
+    onTestFinished(async () => {
+      if (!settled) {
+        await fixture.completeChatRunOk(runId, sandboxHeaders, {
+          cliAgentType,
+          ...(cliAgentSessionId === undefined ? {} : { cliAgentSessionId }),
+        });
+        await flushWaitUntilForTest();
+      }
     });
-    const startedA = await authDevice.requestCodexStart(
-      actor,
-      "personal",
-      [200],
-      { mode: "add" },
-    );
-    if (startedA.status !== 200) {
-      throw new Error("Expected Codex account A auth to start");
-    }
-    const completedA = await authDevice.requestCodexComplete(
-      actor,
-      startedA.body.sessionToken,
-      [200],
-    );
-    if (
-      !("status" in completedA.body) ||
-      completedA.body.status !== "complete"
-    ) {
-      throw new Error("Expected Codex account A auth to complete");
-    }
-    const accountAId = completedA.body.provider.id;
+    return () => {
+      settled = true;
+    };
+  }
 
-    mockCodexDeviceAuthProvider({
-      accountId: "chat-codex-account-b",
-      workspaceName: "Chat Account B",
-    });
-    const startedB = await authDevice.requestCodexStart(
-      actor,
-      "personal",
-      [200],
-      { mode: "add" },
-    );
-    if (startedB.status !== 200) {
-      throw new Error("Expected Codex account B auth to start");
-    }
-    const completedB = await authDevice.requestCodexComplete(
-      actor,
-      startedB.body.sessionToken,
-      [200],
-    );
-    if (
-      !("status" in completedB.body) ||
-      completedB.body.status !== "complete"
-    ) {
-      throw new Error("Expected Codex account B auth to complete");
-    }
-    const accountBId = completedB.body.provider.id;
-
-    // Astra keeps Codex subscription runs on the native Codex harness; other
-    // GPT models on this route run through Pi.
-    await api.updateUserModelPreference(actor, "gpt-6-astra");
-
-    const first = await sendChatRun(actor, {
-      prompt: "start with account A",
-      model: "gpt-6-astra",
-    });
-    const firstExecution = await runExecution(first.runId);
-    expect(
-      firstExecution.execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
-    ).toMatchObject({ sourceId: accountAId });
-
-    await authDeviceSupport.activatePersonalModelProviderAccount(
-      actor,
-      accountBId,
-    );
-    const firstResolved = await firewall.requestFirewallAuth(
-      { authorization: `Bearer ${firstExecution.execution.firewallToken}` },
+  async function resolveCodexFirewallAuth(
+    actor: ApiTestUser,
+    execution: RunnerExecutionInput,
+  ) {
+    firewall.seedClerkDirectory(actor);
+    const resolved = await firewall.requestFirewallAuth(
+      { authorization: `Bearer ${execution.firewallToken}` },
       {
         authHeaders: {
-          Authorization: `Bearer \${{ secrets.CHATGPT_ACCESS_TOKEN }}`,
-          "ChatGPT-Account-ID": `\${{ secrets.CHATGPT_ACCOUNT_ID }}`,
+          Authorization: `Bearer ${secretTemplate("CHATGPT_ACCESS_TOKEN")}`,
+          "ChatGPT-Account-ID": secretTemplate("CHATGPT_ACCOUNT_ID"),
         },
-        secretConnectorMap:
-          firstExecution.execution.secretConnectorMap ?? undefined,
+        secretConnectorMap: execution.secretConnectorMap ?? undefined,
         secretConnectorMetadataMap:
-          firstExecution.execution.secretConnectorMetadataMap ?? undefined,
+          execution.secretConnectorMetadataMap ?? undefined,
       },
       [200],
     );
-    if (firstResolved.status !== 200) {
-      throw new Error("Expected account A firewall auth to resolve");
+    if (resolved.status !== 200) {
+      throw new Error("Expected Codex firewall auth resolution");
     }
-    expect(firstResolved.body.headers["ChatGPT-Account-ID"]).toBe(
-      "chat-codex-account-a",
-    );
-    chatCallbacks.mockChatOutputEvents([]);
-    await completeChatRunOk(first.runId, firstExecution.sandboxHeaders, {
-      cliAgentType: "codex",
-    });
-    await flushWaitUntilForTest();
+    return resolved.body.headers;
+  }
 
-    const second = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "continue with account B",
-    });
-    const secondExecution = await runExecution(second.runId);
-    expect(secondExecution.execution.nativeContinuation?.sessionId).toBe(
-      `bdd-cli-${first.runId}`,
-    );
-    expect(
-      secondExecution.execution.secretConnectorMetadataMap
-        ?.CHATGPT_ACCESS_TOKEN,
-    ).toMatchObject({ sourceId: accountBId });
-    const secondResolved = await firewall.requestFirewallAuth(
-      { authorization: `Bearer ${secondExecution.execution.firewallToken}` },
-      {
-        authHeaders: {
-          Authorization: `Bearer \${{ secrets.CHATGPT_ACCESS_TOKEN }}`,
-          "ChatGPT-Account-ID": `\${{ secrets.CHATGPT_ACCOUNT_ID }}`,
-        },
-        secretConnectorMap:
-          secondExecution.execution.secretConnectorMap ?? undefined,
-        secretConnectorMetadataMap:
-          secondExecution.execution.secretConnectorMetadataMap ?? undefined,
-      },
-      [200],
-    );
-    if (secondResolved.status !== 200) {
-      throw new Error("Expected account B firewall auth to resolve");
-    }
-    expect(secondResolved.body.headers["ChatGPT-Account-ID"]).toBe(
-      "chat-codex-account-b",
-    );
-    expect(secondResolved.body.headers.Authorization).not.toBe(
-      firstResolved.body.headers.Authorization,
-    );
+  it(
+    "chat-events-session-continuity-013 resumes the thread's latest session when a waiting input is picked",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockEnv("CONCURRENT_RUN_LIMIT_CAP", 2);
+      const { actor } = await fixture.entitledNativeChatActor();
 
-    chatCallbacks.mockChatOutputEvents([]);
-    await completeChatRunOk(second.runId, secondExecution.sandboxHeaders, {
-      cliAgentType: "codex",
-    });
-    await flushWaitUntilForTest();
+      const first = await fixture.sendChatRun(actor, {
+        prompt: "Initial completed turn",
+        model: "claude-fable-5-1",
+      });
+      const firstExec = await fixture.runExecution(first.runId);
+      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
+      await flushWaitUntilForTest();
 
-    const third = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "continue again with account B",
-    });
-    const thirdExecution = await runExecution(third.runId);
-    expect(thirdExecution.execution.nativeContinuation?.sessionId).toBe(
-      `bdd-cli-${second.runId}`,
-    );
-    expect(
-      thirdExecution.execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
-    ).toMatchObject({ sourceId: accountBId });
+      const blockerA = await fixture.sendChatRun(actor, {
+        prompt: "Blocker run A",
+      });
+      const blockerB = await fixture.sendChatRun(actor, {
+        prompt: "Blocker run B",
+      });
+      const blockerBExec = await fixture.runExecution(blockerB.runId);
+      trackForCleanup(blockerB.runId, blockerBExec.sandboxHeaders);
 
-    await cancelChatRun(actor, third.runId);
-    await authDeviceSupport.deletePersonalModelProvider(
-      actor,
-      "codex-oauth-token",
-      [204],
-    );
-  }, 90_000);
+      const waiting = await fixture.sendWaitingChatInput(actor, {
+        threadId: first.threadId,
+        prompt: "Queued follow-up prompt",
+      });
 
-  it("resumes Claude Code with the current model selection", async () => {
-    const { actor } = await entitledChatActor();
-    // Claude subscription credentials stay on the native Claude Code harness
-    // for every Claude model, so a same-family switch keeps the CLI session.
-    await misc.upsertPersonalModelProvider(
-      actor,
-      {
-        type: "claude-code-oauth-token",
-        secret: "same-family-claude-oauth-token",
-      },
-      [200, 201],
-    );
-    await api.updateUserModelPreference(actor, "claude-opus-5-5");
+      await fixture.cancelAndCompleteChatRun(actor, blockerA.runId);
 
-    const first = await sendChatRun(actor, {
-      prompt: "start on opus before switching within Claude",
-      model: "claude-opus-5-5",
-    });
-    const firstExecution = await runExecution(first.runId);
-    chatCallbacks.mockChatOutputEvents([]);
-    await completeChatRunOk(first.runId, firstExecution.sandboxHeaders);
-    await flushWaitUntilForTest();
+      const picked = await waiting.launchedRun();
+      const pickedExec = await fixture.runExecution(picked.runId);
+      trackForCleanup(picked.runId, pickedExec.sandboxHeaders);
 
-    // Editing the preference does not replace the bound Framework. Only the
-    // model selected when the next input launches determines its execution.
-    await chat.updateThreadModelSelection(actor, first.threadId, null);
-    await chat.updateThreadModelSelection(
-      actor,
-      first.threadId,
-      "claude-sonnet-5-5",
-    );
-    const second = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "continue on sonnet in the same session",
-    });
-    const secondExecution = await runExecution(second.runId);
-    expect(secondExecution.execution.nativeContinuation).toMatchObject({
-      sessionId: `bdd-cli-${first.runId}`,
-      generationRunId: first.runId,
-      recoveryPrompt: expect.stringContaining(
-        "okou chat messages --output-dir /tmp/okou-chat-history",
-      ),
-    });
-    expect(
-      executionEnvironment(secondExecution.execution).ANTHROPIC_MODEL,
-    ).toBe("claude-sonnet-5-5");
-    await cancelChatRun(actor, second.runId);
-  }, 90_000);
+      const pickedRun = await fixture.api.readRun(actor, picked.runId);
+      expect(pickedRun.status).toBe("running");
+      expect(pickedExec.execution.nativeContinuation.sessionId).toBe(
+        `bdd-cli-${first.runId}`,
+      );
+    },
+  );
 
-  it("keeps the Pi session across subscription and Auto model switches", async () => {
-    const { actor } = await entitledChatActor();
-    await configureSubscriptionPiModel(actor);
-    const first = await sendChatRun(actor, {
-      prompt: "start with my subscription model",
-      model: "gpt-6-luna",
-    });
-    const firstExecution = await runExecution(first.runId);
-    expect(firstExecution.execution).toMatchObject({
-      cliAgentType: "pi",
-      piModelConfig: { provider: "openai-codex", model: "gpt-6-luna" },
-      nativeContinuation: {
+  it(
+    "chat-events-session-continuity-002 resumes Claude Code with the current model selection",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor } = await fixture.entitledNativeChatActor();
+      await fixture.api.updateUserModelPreference(actor, "claude-opus-5-5");
+
+      const first = await fixture.sendChatRun(actor, {
+        prompt: "First opus prompt",
+        model: "claude-opus-5-5",
+      });
+      const firstExec = await fixture.runExecution(first.runId);
+      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
+      await flushWaitUntilForTest();
+
+      await fixture.chat.updateThreadModelSelection(
+        actor,
+        first.threadId,
+        null,
+      );
+      await fixture.chat.updateThreadModelSelection(
+        actor,
+        first.threadId,
+        "claude-sonnet-5-5",
+      );
+
+      const second = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: "Follow up on sonnet",
+      });
+      const secondExec = await fixture.runExecution(second.runId);
+      trackForCleanup(second.runId, secondExec.sandboxHeaders);
+
+      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
+        `bdd-cli-${first.runId}`,
+      );
+      expect(secondExec.execution.nativeContinuation.generationRunId).toBe(
+        first.runId,
+      );
+      expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
+        RECOVERY_PROMPT_SNIPPET,
+      );
+      expect(executionEnvironment(secondExec.execution).ANTHROPIC_MODEL).toBe(
+        "claude-sonnet-5-5",
+      );
+    },
+  );
+
+  it(
+    "chat-events-session-continuity-001 reuses Codex sessions across account switches with the newly captured account",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor } = await fixture.entitledChatActor();
+      const accountA = await fixture.connectSubscriptionPiModel(actor, {
+        accountId: "chat-codex-account-a",
+        refreshToken: "rt_codex_account_a_high_entropy",
+      });
+      const accountB = await fixture.connectSubscriptionPiModel(actor, {
+        accountId: "chat-codex-account-b",
+        refreshToken: "rt_codex_account_b_high_entropy",
+      });
+      await fixture.authDeviceSupport.activatePersonalModelProviderAccount(
+        actor,
+        accountA.accountSourceId,
+      );
+      await fixture.api.updateUserModelPreference(actor, "gpt-6-astra");
+
+      const first = await fixture.sendChatRun(actor, {
+        prompt: "First Codex turn",
+        model: "gpt-6-astra",
+      });
+      const firstExec = await fixture.runExecution(first.runId);
+      const firstDone = trackForCleanup(
+        first.runId,
+        firstExec.sandboxHeaders,
+        "codex",
+      );
+
+      await fixture.authDeviceSupport.activatePersonalModelProviderAccount(
+        actor,
+        accountB.accountSourceId,
+      );
+
+      const firstAuthHeaders = await resolveCodexFirewallAuth(
+        actor,
+        firstExec.execution,
+      );
+      expect(
+        firstExec.execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
+      ).toMatchObject({
+        sourceId: accountA.accountSourceId,
+      });
+      expect(firstAuthHeaders["ChatGPT-Account-ID"]).toBe(
+        "chat-codex-account-a",
+      );
+
+      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
+        cliAgentType: "codex",
+      });
+      firstDone();
+      await flushWaitUntilForTest();
+
+      const second = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: "Second Codex turn",
+      });
+      const secondExec = await fixture.runExecution(second.runId);
+      const secondDone = trackForCleanup(
+        second.runId,
+        secondExec.sandboxHeaders,
+        "codex",
+      );
+
+      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
+        `bdd-cli-${first.runId}`,
+      );
+      expect(
+        secondExec.execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
+      ).toMatchObject({
+        sourceId: accountB.accountSourceId,
+      });
+      const secondAuthHeaders = await resolveCodexFirewallAuth(
+        actor,
+        secondExec.execution,
+      );
+      expect(secondAuthHeaders["ChatGPT-Account-ID"]).toBe(
+        "chat-codex-account-b",
+      );
+      expect(secondAuthHeaders.Authorization).not.toBe(
+        firstAuthHeaders.Authorization,
+      );
+
+      await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders, {
+        cliAgentType: "codex",
+      });
+      secondDone();
+      await flushWaitUntilForTest();
+
+      const third = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: "Third Codex turn",
+      });
+      const thirdExec = await fixture.runExecution(third.runId);
+      trackForCleanup(third.runId, thirdExec.sandboxHeaders, "codex");
+
+      expect(thirdExec.execution.nativeContinuation.sessionId).toBe(
+        `bdd-cli-${second.runId}`,
+      );
+      expect(
+        thirdExec.execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
+      ).toMatchObject({
+        sourceId: accountB.accountSourceId,
+      });
+    },
+  );
+
+  it(
+    "chat-events-session-continuity-003 keeps the Pi session across subscription and Auto model switches",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor } = await fixture.entitledChatActor();
+      await fixture.configureSubscriptionPiModel(actor, {}, "gpt-6-luna");
+
+      const first = await fixture.sendChatRun(actor, {
+        prompt: "Start Pi on subscription",
+        model: "gpt-6-luna",
+      });
+      const firstExec = await fixture.runExecution(first.runId);
+      expect(firstExec.execution.cliAgentType).toBe("pi");
+      expect(firstExec.execution.piModelConfig).toMatchObject({
+        provider: "openai-codex",
+        model: "gpt-6-luna",
+      });
+      expect(firstExec.execution.nativeContinuation).toStrictEqual({
         sessionId: null,
         generationRunId: null,
         recoveryPrompt: null,
-      },
-    });
-    await completeChatRunOk(first.runId, firstExecution.sandboxHeaders, {
-      cliAgentType: "pi",
-      cliAgentSessionId: first.threadId,
-    });
-    await flushWaitUntilForTest();
-
-    await chat.updateThreadModelSelection(actor, first.threadId, null);
-    const second = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "continue with Auto in the same native session",
-    });
-    const secondExecution = await runExecution(second.runId);
-    expect(secondExecution.execution).toMatchObject({
-      cliAgentType: "pi",
-      piModelConfig: { provider: "openrouter" },
-      nativeContinuation: {
-        sessionId: first.threadId,
-        generationRunId: first.runId,
-        recoveryPrompt: expect.stringContaining(
-          "okou chat messages --output-dir /tmp/okou-chat-history",
-        ),
-      },
-    });
-    await completeChatRunOk(second.runId, secondExecution.sandboxHeaders, {
-      cliAgentType: "pi",
-      cliAgentSessionId: first.threadId,
-    });
-    await flushWaitUntilForTest();
-
-    const third = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "return to my subscription without losing the native context",
-      model: "gpt-6-luna",
-    });
-    const thirdExecution = await runExecution(third.runId);
-    expect(thirdExecution.execution).toMatchObject({
-      cliAgentType: "pi",
-      piModelConfig: { provider: "openai-codex", model: "gpt-6-luna" },
-      nativeContinuation: {
-        sessionId: first.threadId,
-        generationRunId: second.runId,
-      },
-    });
-    await cancelChatRun(actor, third.runId, thirdExecution.sandboxHeaders);
-  }, 90_000);
-
-  it.each(["claude-code", "pi"] as const)(
-    "retains the newer %s producer after delayed initialization and repeated completion",
-    async (framework) => {
-      const { actor } =
-        framework === "pi"
-          ? await entitledChatActor()
-          : await entitledNativeChatActor();
-      if (framework === "pi") {
-        await configureSubscriptionPiModel(actor);
-      }
-      const first = await sendChatRun(actor, {
-        prompt: "initialize the first native context",
-        model: framework === "pi" ? "gpt-6-luna" : "claude-fable-5-1",
       });
-      const firstExecution = await runExecution(first.runId);
-      const firstSession = framework === "pi" ? first.threadId : randomUUID();
-      await webhooks.requestAgentEvents(
-        {
-          runId: first.runId,
-          events: [
-            {
-              type: "system",
-              subtype: "init",
-              session_id: firstSession,
-              sequenceNumber: 0,
-            },
-          ],
-        },
-        firstExecution.sandboxHeaders,
-        [200],
+
+      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
+        cliAgentType: "pi",
+        cliAgentSessionId: first.threadId,
+      });
+      await flushWaitUntilForTest();
+
+      await fixture.chat.updateThreadModelSelection(
+        actor,
+        first.threadId,
+        null,
       );
-      await flushWaitUntilForTest();
-      await completeChatRunOk(first.runId, firstExecution.sandboxHeaders, {
-        cliAgentType: framework,
-        cliAgentSessionId: firstSession,
-      });
-      await flushWaitUntilForTest();
-
-      const second = await sendChatRun(actor, {
+      const second = await fixture.sendChatRun(actor, {
         threadId: first.threadId,
-        prompt: "continue with a newer producer",
+        prompt: "Continue Pi on Auto",
       });
-      const secondExecution = await runExecution(second.runId);
-      expect(secondExecution.execution.nativeContinuation).toMatchObject({
-        sessionId: firstSession,
-        generationRunId: first.runId,
+      const secondExec = await fixture.runExecution(second.runId);
+      expect(secondExec.execution.cliAgentType).toBe("pi");
+      expect(secondExec.execution.piModelConfig).toMatchObject({
+        provider: "openrouter",
       });
-      const secondSession = framework === "pi" ? first.threadId : randomUUID();
-      await webhooks.requestAgentEvents(
-        {
-          runId: second.runId,
-          events: [
-            {
-              type: "system",
-              subtype: "init",
-              session_id: secondSession,
-              sequenceNumber: 0,
-            },
-          ],
-        },
-        secondExecution.sandboxHeaders,
-        [200],
+      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
+        first.threadId,
       );
-      await flushWaitUntilForTest();
-      await completeChatRunOk(second.runId, secondExecution.sandboxHeaders, {
-        cliAgentType: framework,
-        cliAgentSessionId: secondSession,
+      expect(secondExec.execution.nativeContinuation.generationRunId).toBe(
+        first.runId,
+      );
+      expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
+        RECOVERY_PROMPT_SNIPPET,
+      );
+
+      await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders, {
+        cliAgentType: "pi",
+        cliAgentSessionId: first.threadId,
       });
       await flushWaitUntilForTest();
 
+      const third = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: "Back to Luna on Pi",
+        model: "gpt-6-luna",
+      });
+      const thirdExec = await fixture.runExecution(third.runId);
+      trackForCleanup(
+        third.runId,
+        thirdExec.sandboxHeaders,
+        "pi",
+        first.threadId,
+      );
+
+      expect(thirdExec.execution.cliAgentType).toBe("pi");
+      expect(thirdExec.execution.piModelConfig).toMatchObject({
+        provider: "openai-codex",
+        model: "gpt-6-luna",
+      });
+      expect(thirdExec.execution.nativeContinuation.sessionId).toBe(
+        first.threadId,
+      );
+      expect(thirdExec.execution.nativeContinuation.generationRunId).toBe(
+        second.runId,
+      );
+    },
+  );
+
+  it(
+    "chat-events-session-continuity-009 captures claude-code initialization during cancellation recovery before releasing the slot",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor } = await fixture.entitledNativeChatActor();
+      const first = await fixture.sendChatRun(actor, {
+        prompt: "Start cancellable run",
+        model: "claude-fable-5-1",
+      });
+      const firstExec = await fixture.runExecution(first.runId);
+      const initSessionId = `init-session-${randomUUID().slice(0, 8)}`;
+
+      await fixture.api.requestCancelRun(actor, first.runId, [200]);
       await webhooks.requestAgentEvents(
         {
           runId: first.runId,
@@ -401,767 +385,504 @@ describe("CHAT-02: run-level model overrides", () => {
             {
               type: "system",
               subtype: "init",
-              session_id: firstSession,
+              session_id: initSessionId,
               sequenceNumber: 1,
             },
           ],
         },
-        firstExecution.sandboxHeaders,
+        firstExec.sandboxHeaders,
         [200],
       );
-      await flushWaitUntilForTest();
-      await completeChatRunOk(first.runId, firstExecution.sandboxHeaders, {
-        cliAgentType: framework,
-        cliAgentSessionId: firstSession,
-      });
-      await flushWaitUntilForTest();
-      await waitForRunStatus(actor, first.runId, "completed");
-
-      const third = await sendChatRun(actor, {
-        threadId: first.threadId,
-        prompt: "inspect the winning native binding",
-      });
-      const thirdExecution = await runExecution(third.runId);
-      expect(thirdExecution.execution.nativeContinuation).toMatchObject({
-        sessionId: secondSession,
-        generationRunId: second.runId,
-      });
-      await cancelChatRun(actor, third.runId, thirdExecution.sandboxHeaders);
-    },
-    90_000,
-  );
-
-  it("saves a released Run's recovery outputs without replacing a newer native binding", async () => {
-    const { actor } = await entitledNativeChatActor();
-    const first = await sendChatRun(actor, {
-      prompt: "fail before native initialization",
-      model: "claude-fable-5-1",
-    });
-    const firstExecution = await runExecution(first.runId);
-    await failChatRun(
-      first.runId,
-      firstExecution.sandboxHeaders,
-      "Runner fallback",
-    );
-    await waitForRunStatus(actor, first.runId, "failed");
-
-    const second = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "establish the current native context",
-    });
-    const secondExecution = await runExecution(second.runId);
-    const secondSession = randomUUID();
-    await completeChatRunOk(second.runId, secondExecution.sandboxHeaders, {
-      cliAgentType: "claude-code",
-      cliAgentSessionId: secondSession,
-    });
-    await flushWaitUntilForTest();
-
-    const outputs = {
-      runId: first.runId,
-      cliAgentType: "claude-code",
-      cliAgentSessionId: randomUUID(),
-      cliAgentSessionHistoryDisposition: "native_only",
-    } as const;
-    await webhooks.requestAgentRunOutputs(
-      outputs,
-      firstExecution.sandboxHeaders,
-      [200],
-    );
-    const recovered = await api.readRun(actor, first.runId);
-    expect(recovered).toMatchObject({
-      status: "failed",
-      result: {
-        frameworkSessionId: expect.any(String),
-        storageOutputs: expect.any(Array),
-      },
-    });
-    await webhooks.requestAgentRunOutputs(
-      outputs,
-      firstExecution.sandboxHeaders,
-      [200],
-    );
-    expect((await api.readRun(actor, first.runId)).result).toStrictEqual(
-      recovered.result,
-    );
-
-    const third = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "resume the current context after late recovery",
-    });
-    const thirdExecution = await runExecution(third.runId);
-    expect(thirdExecution.execution.nativeContinuation).toMatchObject({
-      sessionId: secondSession,
-      generationRunId: second.runId,
-    });
-    await cancelChatRun(actor, third.runId, thirdExecution.sandboxHeaders);
-  }, 90_000);
-
-  it.each(["failed", "cancelled"] as const)(
-    "keeps the first native context fresh when initialization arrives after a %s Run released its slot",
-    async (status) => {
-      const { actor } = await entitledNativeChatActor();
-      const first = await sendChatRun(actor, {
-        prompt: "finish without native initialization",
-        model: "claude-fable-5-1",
-      });
-      const execution = await runExecution(first.runId);
-      if (status === "cancelled") {
-        await cancelChatRun(actor, first.runId, execution.sandboxHeaders);
-      } else {
-        await failChatRun(
-          first.runId,
-          execution.sandboxHeaders,
-          "Runtime stopped before initialization",
-        );
-      }
-      await waitForRunStatus(actor, first.runId, status);
-      await webhooks.requestAgentEvents(
-        {
-          runId: first.runId,
-          events: [
-            {
-              type: "system",
-              subtype: "init",
-              session_id: randomUUID(),
-              sequenceNumber: 0,
-            },
-          ],
-        },
-        execution.sandboxHeaders,
-        [200],
-      );
-      await flushWaitUntilForTest();
-      const second = await sendChatRun(actor, {
-        threadId: first.threadId,
-        prompt: "start the first native context",
-      });
-      const next = await runExecution(second.runId);
-      expect(next.execution.nativeContinuation).toMatchObject({
-        sessionId: null,
-        generationRunId: null,
-        recoveryPrompt: expect.stringContaining(
-          "okou chat messages --output-dir /tmp/okou-chat-history",
-        ),
-      });
-      await cancelChatRun(actor, second.runId, next.sandboxHeaders);
-    },
-    90_000,
-  );
-
-  it.each(["claude-code", "pi"] as const)(
-    "captures %s initialization during cancellation recovery before releasing the slot",
-    async (framework) => {
-      const { actor } =
-        framework === "pi"
-          ? await entitledChatActor()
-          : await entitledNativeChatActor();
-      if (framework === "pi") {
-        await configureSubscriptionPiModel(actor);
-      }
-      const first = await sendChatRun(actor, {
-        prompt: "cancel while native initialization is in flight",
-        model: framework === "pi" ? "gpt-6-luna" : "claude-fable-5-1",
-      });
-      const execution = await runExecution(first.runId);
-      await cancelChatRun(actor, first.runId);
-      const sessionId = framework === "pi" ? first.threadId : randomUUID();
-      await webhooks.requestAgentEvents(
-        {
-          runId: first.runId,
-          events: [
-            {
-              type: "system",
-              subtype: "init",
-              session_id: sessionId,
-              sequenceNumber: 0,
-            },
-          ],
-        },
-        execution.sandboxHeaders,
-        [200],
-      );
-      await flushWaitUntilForTest();
-      // Release recovery without completion metadata: only the initialization
-      // receipt can have supplied the binding observed by the next execution.
-      await failChatRun(first.runId, execution.sandboxHeaders, "Run cancelled");
-      await waitForRunStatus(actor, first.runId, "cancelled");
-      const second = await sendChatRun(actor, {
-        threadId: first.threadId,
-        prompt: "continue from the cancelled native context",
-      });
-      const next = await runExecution(second.runId);
-      expect(next.execution.nativeContinuation).toMatchObject({
-        sessionId,
-        generationRunId: first.runId,
-      });
-      await cancelChatRun(actor, second.runId, next.sandboxHeaders);
-    },
-    90_000,
-  );
-
-  it.each(["claude-code", "pi"] as const)(
-    "preserves the %s binding when initialization, completion and cancellation overlap",
-    async (framework) => {
-      const { actor } =
-        framework === "pi"
-          ? await entitledChatActor()
-          : await entitledNativeChatActor();
-      if (framework === "pi") {
-        await configureSubscriptionPiModel(actor);
-      }
-      const first = await sendChatRun(actor, {
-        prompt: "race native initialization against finalization",
-        model: framework === "pi" ? "gpt-6-luna" : "claude-fable-5-1",
-      });
-      const execution = await runExecution(first.runId);
-      const sessionId = framework === "pi" ? first.threadId : randomUUID();
-      await Promise.all([
-        webhooks.requestAgentEvents(
-          {
-            runId: first.runId,
-            events: [
-              {
-                type: "system",
-                subtype: "init",
-                session_id: sessionId,
-                sequenceNumber: 0,
-              },
-            ],
-          },
-          execution.sandboxHeaders,
-          [200],
-        ),
-        completeChatRunOk(first.runId, execution.sandboxHeaders, {
-          cliAgentType: framework,
-          cliAgentSessionId: sessionId,
-        }),
-        api.requestCancelRun(actor, first.runId, [200, 400]),
-      ]);
-      await flushWaitUntilForTest();
-      const settled = await api.readRun(actor, first.runId);
-      expect(["completed", "cancelled"]).toContain(settled.status);
-      const second = await sendChatRun(actor, {
-        threadId: first.threadId,
-        prompt: "resume after concurrent finalization",
-      });
-      const next = await runExecution(second.runId);
-      expect(next.execution.nativeContinuation).toMatchObject({
-        sessionId,
-        generationRunId: first.runId,
-      });
-      await cancelChatRun(actor, second.runId, next.sandboxHeaders);
-    },
-    90_000,
-  );
-
-  it("resumes the thread's latest session when a waiting input is picked", async () => {
-    // Two blockers keep the next send waiting, independent of the plan's own
-    // concurrency limit.
-    mockEnv("CONCURRENT_RUN_LIMIT_CAP", "2");
-    const { actor } = await entitledNativeChatActor();
-    const first = await sendChatRun(actor, {
-      prompt: "establish the session before organization capacity fills",
-    });
-    const firstExecution = await runExecution(first.runId);
-    chatCallbacks.mockChatOutputEvents([]);
-    await completeChatRunOk(first.runId, firstExecution.sandboxHeaders);
-    await flushWaitUntilForTest();
-
-    const blockerOne = await sendChatRun(actor, {
-      prompt: "occupy the first organization slot",
-    });
-    const blockerTwo = await sendChatRun(actor, {
-      prompt: "occupy the second organization slot",
-    });
-    const waiting = await sendWaitingChatInput(actor, {
-      threadId: first.threadId,
-      prompt: "continue the same session after capacity becomes available",
-    });
-
-    // The launch reads the thread session when the slot frees, not when the
-    // input was accepted.
-    const blockerOneExecution = await runExecution(blockerOne.runId);
-    const blockerTwoExecution = await runExecution(blockerTwo.runId);
-    await cancelChatRun(
-      actor,
-      blockerOne.runId,
-      blockerOneExecution.sandboxHeaders,
-    );
-    await flushWaitUntilForTest();
-    const picked = await waiting.launchedRun();
-    await waitForRunStatus(actor, picked.runId, "running");
-    const resumed = await runExecution(picked.runId);
-    expect(resumed.execution.nativeContinuation?.sessionId).toBe(
-      `bdd-cli-${first.runId}`,
-    );
-    await cancelChatRun(actor, picked.runId, resumed.sandboxHeaders);
-    await cancelChatRun(
-      actor,
-      blockerTwo.runId,
-      blockerTwoExecution.sandboxHeaders,
-    );
-  }, 90_000);
-
-  // Caller-owned Fable (Claude Code) and Astra (Codex) use distinct runtime families.
-  it.each([
-    {
-      from: "claude-fable-5-1",
-      fromRuntime: "claude-code",
-      to: "gpt-6-astra",
-      toRuntime: "codex",
-    },
-    {
-      from: "gpt-6-astra",
-      fromRuntime: "codex",
-      to: "claude-fable-5-1",
-      toRuntime: "claude-code",
-    },
-  ] as const)(
-    "uses the previous Run's resource and recovers native context across $from -> $to -> $from",
-    async ({ from, fromRuntime, to, toRuntime }) => {
-      const { actor, runnerGroup } = await entitledChatActor();
-
-      await createBddIntegrationApi(context)
-        .configureNativeSubscriptionModels(actor)
-        .then(() => {
-          return api.updateUserModelPreference(actor, from);
-        });
-      const first = await sendChatRun(actor, {
-        prompt: "establish native history before switching models",
-        model: from,
-      });
-      const firstExecution = await runExecution(first.runId);
-      expect(firstExecution.execution.cliAgentType).toBe(fromRuntime);
-      chatCallbacks.mockChatOutputEvents([]);
-      await completeChatRunOk(first.runId, firstExecution.sandboxHeaders, {
-        cliAgentType: fromRuntime,
-      });
-      await flushWaitUntilForTest();
-      const firstRun = await api.readRun(actor, first.runId);
-      expect(firstRun).toMatchObject({
-        status: "completed",
-        result: { frameworkSessionId: expect.any(String) },
-      });
-
-      const runners = createRunsApi(context);
-      const firstProcess = runners.dispatchedRun(first.runId);
-      const firstIdentity = {
-        runnerId: firstProcess.runnerId,
-        heartbeatGeneration: firstProcess.heartbeatGeneration,
-      };
-      await runners.registerDirectRunner(runnerGroup, {
-        runnerIdentity: firstIdentity,
-        heartbeat: { snapshotSequence: 2, admittableProfiles: [] },
-      });
-      const secondIdentity = await runners.registerDirectRunner(runnerGroup, {
-        runnerIdentity: { runnerId: randomUUID(), heartbeatGeneration: 7 },
-        maxConcurrent: 1,
-      });
-      const second = await sendChatRun(actor, {
-        threadId: first.threadId,
-        prompt: "continue with the selected model",
-        model: to,
-      });
-      const secondExecution = await runExecution(second.runId);
-      expect(secondExecution.execution.cliAgentType).toBe(toRuntime);
-      const environment = executionEnvironment(secondExecution.execution);
-      expect(
-        toRuntime === "codex"
-          ? environment.OPENAI_MODEL
-          : environment.ANTHROPIC_MODEL,
-      ).toBe(to);
-      expect(
-        secondExecution.execution.nativeContinuation?.sessionId,
-      ).toBeNull();
-      chatCallbacks.mockChatOutputEvents([]);
-      await completeChatRunOk(second.runId, secondExecution.sandboxHeaders, {
-        cliAgentType: toRuntime,
-      });
-      await flushWaitUntilForTest();
-      const secondRun = await api.readRun(actor, second.runId);
-      expect(secondRun).toMatchObject({
-        status: "completed",
-        result: { frameworkSessionId: expect.any(String) },
-      });
-      expect(
-        secondExecution.execution.nativeContinuation?.recoveryPrompt,
-      ).toContain("okou chat messages --output-dir /tmp/okou-chat-history");
-      expect(secondRun.result?.framework).toBe(toRuntime);
-
-      expect(runners.dispatchedRun(second.runId)).toMatchObject(secondIdentity);
-      for (const [index, sourceRunId] of [
+      await fixture.failChatRun(
         first.runId,
-        second.runId,
-      ].entries()) {
-        await runners.registerDirectRunner(runnerGroup, {
-          runnerIdentity: index === 0 ? firstIdentity : secondIdentity,
-          maxConcurrent: 1,
-          heartbeat: {
-            snapshotSequence: index === 0 ? 3 : 2,
-            heldSandboxStates: [
-              {
-                reuseKey: `thread:${first.threadId}`,
-                lastCompletedAt: nowDate().toISOString(),
-                reusableSandbox: {
-                  profile: "vm0/default",
-                  sourceRunId,
-                },
-              },
-            ],
-          },
-        });
-      }
-      const third = await sendChatRun(actor, {
+        firstExec.sandboxHeaders,
+        "Run cancelled",
+      );
+      await fixture.waitForRunStatus(actor, first.runId, "cancelled");
+
+      const second = await fixture.sendChatRun(actor, {
         threadId: first.threadId,
-        prompt:
-          "continue with both earlier rounds when returning to the first model",
-        model: from,
+        prompt: "Resume after cancelled init",
       });
-      expect(runners.dispatchedRun(third.runId)).toMatchObject({
-        ...secondIdentity,
-        executionContext: {
-          runId: third.runId,
-          reuseKey: `thread:${first.threadId}`,
-        },
-      });
-      const thirdExecution = await runExecution(third.runId);
-      expect(thirdExecution.execution.cliAgentType).toBe(fromRuntime);
-      expect(thirdExecution.execution.nativeContinuation).toMatchObject({
-        sessionId: null,
-        generationRunId: null,
-        recoveryPrompt: expect.stringContaining(
-          "okou chat messages --output-dir /tmp/okou-chat-history",
-        ),
-      });
-      await waitForThreadMessages(actor, first.threadId, (items) => {
-        const text = items.map(chatEventDisplayText).join("\n");
-        return (
-          text.includes("establish native history before switching models") &&
-          text.includes("continue with the selected model")
-        );
-      });
-      await cancelChatRun(actor, third.runId, thirdExecution.sandboxHeaders);
+      const secondExec = await fixture.runExecution(second.runId);
+      trackForCleanup(second.runId, secondExec.sandboxHeaders);
+
+      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
+        initSessionId,
+      );
+      expect(secondExec.execution.nativeContinuation.generationRunId).toBe(
+        first.runId,
+      );
     },
-    90_000,
   );
 
-  it("requires Chat recovery after a Framework switch", async () => {
-    const { actor } = await entitledChatActor();
-
-    // Fable and Astra keep both families on their native Runner harnesses.
-    await createBddIntegrationApi(context)
-      .configureNativeSubscriptionModels(actor)
-      .then(() => {
-        return api.updateUserModelPreference(actor, "claude-fable-5-1");
+  it(
+    "chat-events-session-continuity-014 uses the previous Run's resource and recovers native context across claude-fable-5-1 -> gpt-6-astra -> claude-fable-5-1",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, runnerGroup } = await fixture.entitledNativeChatActor();
+      await fixture.connectSubscriptionPiModel(actor, {
+        accountId: "codex-cross-framework-account",
       });
+      await fixture.api.updateUserModelPreference(actor, "claude-fable-5-1");
 
-    const firstPrompt = "plan the migration in several steps";
-    const first = await sendChatRun(actor, {
-      prompt: firstPrompt,
-      model: "claude-fable-5-1",
-    });
-    const firstExecution = await runExecution(first.runId);
-    chatCallbacks.mockChatOutputEvents([
-      assistantEvent(0, "narration: reading the first file"),
-      assistantEvent(1, "narration: reading the second file"),
-      assistantEvent(2, "final answer with the migration plan"),
-    ]);
-    await completeChatRunOk(first.runId, firstExecution.sandboxHeaders, {
-      lastEventSequence: 2,
-    });
-    await flushWaitUntilForTest();
-    await waitForThreadMessages(actor, first.threadId, (items) => {
-      return eventBackedContents(items, first.runId).some((message) => {
-        return message.content === "final answer with the migration plan";
-      });
-    });
-
-    // The next Framework must recover the durable Chat context on a fresh launch.
-    await chat.updateThreadModelSelection(actor, first.threadId, "gpt-6-astra");
-    const second = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "continue after the Framework switch",
-    });
-    const secondExecution = await runExecution(second.runId);
-    expect(secondExecution.execution.nativeContinuation).toMatchObject({
-      sessionId: null,
-      generationRunId: null,
-      recoveryPrompt: expect.stringContaining(
-        "okou chat messages --output-dir /tmp/okou-chat-history",
-      ),
-    });
-    expect(
-      secondExecution.execution.platformEnvironment.OKOU_CHAT_THREAD_ID,
-    ).toBe(first.threadId);
-    await cancelChatRun(actor, second.runId);
-  }, 90_000);
-
-  it.each(["failed", "cancelled"] as const)(
-    "recovers durable Chat after an executed attempt was %s before initialization",
-    async (status) => {
-      const { actor } = await entitledNativeChatActor();
-
-      const firstPrompt = "complete the migration without losing this request";
-      const first = await sendChatRun(actor, {
+      const firstPrompt = "First prompt on claude-fable-5-1";
+      const secondPrompt = "Second prompt on gpt-6-astra";
+      const first = await fixture.sendChatRun(actor, {
         prompt: firstPrompt,
         model: "claude-fable-5-1",
       });
-      const firstExecution = await runExecution(first.runId);
-      expect(firstExecution.execution.nativeContinuation).toMatchObject({
+      const firstExec = await fixture.runExecution(first.runId);
+      const firstDispatch = runsApi.dispatchedRun(first.runId);
+      expect(firstExec.execution.cliAgentType).toBe("claude-code");
+      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
+        cliAgentType: "claude-code",
+      });
+      await flushWaitUntilForTest();
+
+      await runsApi.requestHeartbeatRunner(true, [200], {
+        runnerId: firstDispatch.runnerId,
+        runnerHostname: `runner-${firstDispatch.runnerId}.okou.app`,
+        group: runnerGroup,
+        snapshotGeneration: firstDispatch.heartbeatGeneration,
+        snapshotSequence: 2,
+        maxConcurrent: 0,
+        mode: "draining",
+        ingressServiceActive: true,
+      });
+
+      const secondRunner = await runsApi.registerDirectRunner(runnerGroup, {
+        maxConcurrent: 1,
+      });
+
+      const second = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: secondPrompt,
+        model: "gpt-6-astra",
+      });
+      const secondExec = await fixture.runExecution(second.runId);
+      const secondDispatch = runsApi.dispatchedRun(second.runId);
+      expect(secondDispatch.runnerId).toBe(secondRunner.runnerId);
+      expect(secondExec.execution.cliAgentType).toBe("codex");
+      expect(executionEnvironment(secondExec.execution).OPENAI_MODEL).toBe(
+        "gpt-6-astra",
+      );
+      expect(secondExec.execution.nativeContinuation.sessionId).toBeNull();
+      expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
+        RECOVERY_PROMPT_SNIPPET,
+      );
+      await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders, {
+        cliAgentType: "codex",
+      });
+      await flushWaitUntilForTest();
+
+      const reuseKey = `thread:${first.threadId}`;
+      const completedAt = nowDate().toISOString();
+      await Promise.all([
+        runsApi.requestHeartbeatRunner(true, [200], {
+          runnerId: firstDispatch.runnerId,
+          runnerHostname: `runner-${firstDispatch.runnerId}.okou.app`,
+          group: runnerGroup,
+          snapshotGeneration: firstDispatch.heartbeatGeneration,
+          snapshotSequence: 3,
+          maxConcurrent: 2,
+          mode: "running",
+          ingressServiceActive: true,
+          heldSandboxStates: [
+            {
+              reuseKey,
+              lastCompletedAt: completedAt,
+              reusableSandbox: {
+                profile: "vm0/default",
+                sourceRunId: first.runId,
+              },
+            },
+          ],
+        }),
+        runsApi.requestHeartbeatRunner(true, [200], {
+          runnerId: secondRunner.runnerId,
+          runnerHostname: `runner-${secondRunner.runnerId}.okou.app`,
+          group: runnerGroup,
+          snapshotGeneration: secondRunner.heartbeatGeneration,
+          snapshotSequence: 2,
+          maxConcurrent: 1,
+          mode: "running",
+          ingressServiceActive: true,
+          heldSandboxStates: [
+            {
+              reuseKey,
+              lastCompletedAt: completedAt,
+              reusableSandbox: {
+                profile: "vm0/default",
+                sourceRunId: second.runId,
+              },
+            },
+          ],
+        }),
+      ]);
+
+      const third = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: "Third prompt back on claude-fable-5-1",
+        model: "claude-fable-5-1",
+      });
+      const thirdExec = await fixture.runExecution(third.runId);
+      const thirdDispatch = runsApi.dispatchedRun(third.runId);
+      trackForCleanup(third.runId, thirdExec.sandboxHeaders, "claude-code");
+
+      expect(thirdDispatch.runnerId).toBe(secondRunner.runnerId);
+      expect(thirdExec.execution.reuseKey).toBe(reuseKey);
+      expect(thirdExec.execution.cliAgentType).toBe("claude-code");
+      expect(thirdExec.execution.nativeContinuation.sessionId).toBeNull();
+      expect(thirdExec.execution.nativeContinuation.recoveryPrompt).toContain(
+        RECOVERY_PROMPT_SNIPPET,
+      );
+
+      const listed = await fixture.chat.listThreadEvents(actor, first.threadId);
+      const promptTexts = userMessages(listed.events).map((event) => {
+        return chatEventDisplayText(event);
+      });
+      expect(promptTexts).toContain(firstPrompt);
+      expect(promptTexts).toContain(secondPrompt);
+    },
+  );
+
+  it(
+    "chat-events-session-continuity-016 requires Chat recovery after a Framework switch",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor } = await fixture.entitledNativeChatActor();
+      await fixture.connectSubscriptionPiModel(actor, {
+        accountId: "codex-framework-switch",
+      });
+
+      const first = await fixture.sendChatRun(actor, {
+        prompt: "Run on Claude first",
+        model: "claude-fable-5-1",
+      });
+      const firstExec = await fixture.runExecution(first.runId);
+      await webhooks.requestAgentEvents(
+        {
+          runId: first.runId,
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 1,
+              message: {
+                content: [{ type: "text", text: "Step one narration." }],
+              },
+            },
+            {
+              type: "assistant",
+              sequenceNumber: 2,
+              message: {
+                content: [{ type: "text", text: "Step two narration." }],
+              },
+            },
+            {
+              type: "result",
+              sequenceNumber: 3,
+              result: "Final Claude answer.",
+            },
+          ],
+        },
+        firstExec.sandboxHeaders,
+        [200],
+      );
+      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
+        lastEventSequence: 3,
+      });
+      await flushWaitUntilForTest();
+
+      await fixture.chat.updateThreadModelSelection(
+        actor,
+        first.threadId,
+        "gpt-6-astra",
+      );
+
+      const second = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: "Switch to Codex now",
+      });
+      const secondExec = await fixture.runExecution(second.runId);
+      trackForCleanup(second.runId, secondExec.sandboxHeaders, "codex");
+
+      expect(secondExec.execution.nativeContinuation.sessionId).toBeNull();
+      expect(
+        secondExec.execution.nativeContinuation.generationRunId,
+      ).toBeNull();
+      expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
+        RECOVERY_PROMPT_SNIPPET,
+      );
+      expect(secondExec.execution.platformEnvironment.OKOU_CHAT_THREAD_ID).toBe(
+        first.threadId,
+      );
+    },
+  );
+
+  it(
+    "chat-events-session-continuity-017 recovers durable Chat after an executed attempt was failed before initialization",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor } = await fixture.entitledNativeChatActor();
+      const firstPrompt = "Analyze the Q4 outage report";
+      const first = await fixture.sendChatRun(actor, {
+        prompt: firstPrompt,
+        model: "claude-fable-5-1",
+      });
+      const firstExec = await fixture.runExecution(first.runId);
+      expect(firstExec.execution.nativeContinuation).toStrictEqual({
         sessionId: null,
         generationRunId: null,
         recoveryPrompt: null,
       });
-      if (status === "cancelled") {
-        await cancelChatRun(actor, first.runId, firstExecution.sandboxHeaders);
-      } else {
-        await failChatRun(
-          first.runId,
-          firstExecution.sandboxHeaders,
-          "Runtime failed before native initialization",
-        );
-      }
-      await waitForRunStatus(actor, first.runId, status);
 
-      const second = await sendChatRun(actor, {
+      await fixture.failChatRun(
+        first.runId,
+        firstExec.sandboxHeaders,
+        "Sandbox crashed before init",
+      );
+      await fixture.waitForRunStatus(actor, first.runId, "failed");
+
+      const second = await fixture.sendChatRun(actor, {
         threadId: first.threadId,
         prompt: "retry with the same model",
         model: "claude-fable-5-1",
       });
-      const secondRun = await api.executionInput(second.runId);
-      const appended = secondRun.appendSystemPrompt ?? "";
-      expect(appended).toContain("# Incomplete Rounds Context");
-      expect(appended).toContain(`User: ${firstPrompt}`);
+      const secondExec = await fixture.runExecution(second.runId);
+      trackForCleanup(second.runId, secondExec.sandboxHeaders);
 
-      const secondExecution = await runExecution(second.runId);
-      expect(secondExecution.execution.cliAgentType).toBe(
-        firstExecution.execution.cliAgentType,
+      expect(secondExec.execution.appendSystemPrompt).toContain(
+        "# Incomplete Rounds Context",
       );
-      expect(secondExecution.execution.nativeContinuation).toMatchObject({
-        sessionId: null,
-        generationRunId: null,
-        recoveryPrompt: expect.stringContaining(
-          "okou chat messages --output-dir /tmp/okou-chat-history",
-        ),
-      });
-      chatCallbacks.mockChatOutputEvents([]);
-      await completeChatRunOk(second.runId, secondExecution.sandboxHeaders);
+      expect(secondExec.execution.appendSystemPrompt).toContain(
+        `User: ${firstPrompt}`,
+      );
+      expect(secondExec.execution.cliAgentType).toBe(
+        firstExec.execution.cliAgentType,
+      );
+      expect(secondExec.execution.nativeContinuation.sessionId).toBeNull();
+      expect(
+        secondExec.execution.nativeContinuation.generationRunId,
+      ).toBeNull();
+      expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
+        RECOVERY_PROMPT_SNIPPET,
+      );
     },
-    90_000,
   );
 
-  it("keeps durable Chat and native identity independent of a history archive", async () => {
-    const { actor } = await entitledNativeChatActor();
+  it(
+    "chat-events-session-continuity-019 keeps durable Chat and native identity independent of a history archive",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor } = await fixture.entitledNativeChatActor();
+      const first = await fixture.sendChatRun(actor, {
+        prompt: "First archival test prompt",
+        model: "claude-fable-5-1",
+      });
+      const firstExec = await fixture.runExecution(first.runId);
 
-    const firstPrompt = "finish work before native history becomes oversized";
-    const first = await sendChatRun(actor, {
-      prompt: firstPrompt,
-    });
-    const firstExecution = await runExecution(first.runId);
-    const firstAnswer = "completed work preserved outside native history";
-    for (const invalidId of ["../foreign-session", "x".repeat(256)]) {
-      await webhooks.requestAgentComplete(
+      for (const invalidSessionId of ["../foreign-session", "a".repeat(256)]) {
+        await webhooks.requestAgentCompleteUnchecked(
+          {
+            runId: first.runId,
+            exitCode: 0,
+            completion: {
+              cliAgentType: "claude-code",
+              cliAgentSessionId: invalidSessionId,
+              cliAgentSessionHistoryDisposition: "native_only",
+            },
+          },
+          firstExec.sandboxHeaders,
+          [400],
+        );
+        const stillRunning = await fixture.api.readRun(actor, first.runId);
+        expect(stillRunning.status).toBe("running");
+      }
+
+      await webhooks.requestAgentEvents(
         {
           runId: first.runId,
-          exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: invalidId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 1,
+              message: { content: [{ type: "text", text: "Answer ready." }] },
+            },
+            { type: "result", sequenceNumber: 2, result: "Answer ready." },
+          ],
         },
-        firstExecution.sandboxHeaders,
-        [400],
+        firstExec.sandboxHeaders,
+        [200],
       );
-      expect((await api.readRun(actor, first.runId)).status).toBe("running");
-    }
-    chatCallbacks.mockChatOutputEvents([assistantEvent(0, firstAnswer)]);
-    const outputEvents = chatCallbacks.consumeMockChatOutputEvents();
-    await webhooks.requestAgentEvents(
-      { runId: first.runId, events: outputEvents },
-      firstExecution.sandboxHeaders,
-      [200],
-    );
-    await webhooks.requestAgentComplete(
-      {
-        runId: first.runId,
-        exitCode: 0,
-        lastEventSequence: 0,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: `discarded-cli-${first.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
-      },
-      firstExecution.sandboxHeaders,
-      [200],
-    );
-    await flushWaitUntilForTest();
-    await waitForRunStatus(actor, first.runId, "completed");
-    const originalSession = await readCompletedRunSessionId(
-      context,
-      actor,
-      first.runId,
-    );
+      const validSessionId = `discarded-cli-${first.runId}`;
+      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
+        cliAgentSessionId: validSessionId,
+        lastEventSequence: 2,
+      });
+      await fixture.waitForRunStatus(actor, first.runId, "completed");
 
-    const second = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "continue in a fresh native session",
-    });
-    const secondRun = await api.readRun(actor, second.runId);
-    expect(secondRun.prompt).toBe("continue in a fresh native session");
+      const firstCompleted = await fixture.api.readRun(actor, first.runId);
+      const firstPublicSession = firstCompleted.sessionId;
+      expect(firstPublicSession).toBe(validSessionId);
 
-    const secondExecution = await runExecution(second.runId);
-    expect(secondExecution.execution.nativeContinuation?.sessionId).toBe(
-      originalSession,
-    );
-    expect(secondExecution.execution.nativeContinuation?.generationRunId).toBe(
-      first.runId,
-    );
-    chatCallbacks.mockChatOutputEvents([]);
-    await completeChatRunOk(second.runId, secondExecution.sandboxHeaders);
-    await expect(
-      readCompletedRunSessionId(context, actor, second.runId),
-    ).resolves.toBe(`bdd-cli-${second.runId}`);
-  }, 90_000);
+      const followUpPrompt = "Follow-up prompt text";
+      const second = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: followUpPrompt,
+      });
+      const secondExec = await fixture.runExecution(second.runId);
 
-  it("resumes a sticky model through personal credential replacement and reconnect", async () => {
-    const { actor } = await entitledNativeChatActor();
+      expect(secondExec.execution.prompt).toBe(followUpPrompt);
+      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
+        firstPublicSession,
+      );
+      expect(secondExec.execution.nativeContinuation.generationRunId).toBe(
+        first.runId,
+      );
 
-    const first = await sendChatRun(actor, {
-      prompt: "pin fable model-first",
-      model: "claude-fable-5-1",
-    });
-    const firstExecution = await runExecution(first.runId);
-    chatCallbacks.mockChatOutputEvents([]);
-    await completeChatRunOk(first.runId, firstExecution.sandboxHeaders);
+      await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders);
+      await fixture.waitForRunStatus(actor, second.runId, "completed");
+      const secondCompleted = await fixture.api.readRun(actor, second.runId);
+      expect(secondCompleted.sessionId).toBe(`bdd-cli-${second.runId}`);
+    },
+  );
 
-    await expectThreadCreatedModelEvent(
-      actor,
-      first.threadId,
-      "claude-fable-5-1",
-    );
+  it(
+    "chat-events-session-continuity-020 resumes a sticky model through personal credential replacement and reconnect",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor } = await fixture.entitledNativeChatActor();
+      const claudePlaceholder = modelProviderSecretPlaceholder(
+        "claude-code-oauth-token",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+      );
 
-    await misc.upsertPersonalModelProvider(
-      actor,
-      {
+      const first = await fixture.sendChatRun(actor, {
+        prompt: "Turn 1 on sticky fable",
+        model: "claude-fable-5-1",
+      });
+      const firstExec = await fixture.runExecution(first.runId);
+      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
+      await flushWaitUntilForTest();
+      await fixture.expectThreadCreatedModelEvent(
+        actor,
+        first.threadId,
+        "claude-fable-5-1",
+      );
+
+      await fixture.api.createPersonalModelProvider(actor, {
         type: "claude-code-oauth-token",
-        secret: "rerouted-claude-oauth-token",
-      },
-      [200, 201],
-    );
-    await api.updateUserModelPreference(actor, "claude-fable-5-1");
+        secret: "bdd-replaced-personal-claude-token",
+      });
 
-    const second = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "follow up after reconnecting the Claude subscription",
-    });
-    const secondExecution = await runExecution(second.runId);
-    const environment = executionEnvironment(secondExecution.execution);
-    expect(environment.CLAUDE_CODE_OAUTH_TOKEN).toBe(
-      modelProviderSecretPlaceholder(
-        "claude-code-oauth-token",
-        "CLAUDE_CODE_OAUTH_TOKEN",
-      ),
-    );
-    expect(environment.ANTHROPIC_MODEL).toBe("claude-fable-5-1");
-    expect(secondExecution.execution.nativeContinuation?.sessionId).toBe(
-      `bdd-cli-${first.runId}`,
-    );
-    await expectThreadCreatedModelEvent(
-      actor,
-      first.threadId,
-      "claude-fable-5-1",
-    );
-    await expectNoThreadModelUpdateEvent(
-      actor,
-      first.threadId,
-      "claude-fable-5-1",
-    );
-    await completeChatRunOk(second.runId, secondExecution.sandboxHeaders);
-
-    // Disconnect and reconnect only this member's credential source; no
-    // organization API route may replace a missing personal subscription.
-    await authDeviceSupport.deletePersonalModelProvider(
-      actor,
-      "claude-code-oauth-token",
-      [204],
-    );
-
-    await api.ensurePersonalSubscriptionModel(actor, {
-      model: "claude-fable-5-1",
-    });
-
-    const third = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "follow up after the upstream provider changes",
-    });
-    const thirdExecution = await runExecution(third.runId);
-    expect(
-      executionEnvironment(thirdExecution.execution).CLAUDE_CODE_OAUTH_TOKEN,
-    ).toBe(
-      modelProviderSecretPlaceholder(
-        "claude-code-oauth-token",
-        "CLAUDE_CODE_OAUTH_TOKEN",
-      ),
-    );
-    expect(thirdExecution.execution.cliAgentType).toBe("claude-code");
-    expect(thirdExecution.execution.nativeContinuation?.sessionId).toBe(
-      `bdd-cli-${second.runId}`,
-    );
-    await completeChatRunOk(third.runId, thirdExecution.sandboxHeaders);
-    await expect(
-      readCompletedRunSessionId(context, actor, third.runId),
-    ).resolves.toBe(`bdd-cli-${third.runId}`);
-    await expectNoThreadModelUpdateEvent(
-      actor,
-      first.threadId,
-      "claude-fable-5-1",
-    );
-
-    const fourth = await sendChatRun(actor, {
-      threadId: first.threadId,
-      prompt: "continue on the same canonical session",
-    });
-    const fourthExecution = await runExecution(fourth.runId);
-    expect(fourthExecution.execution.nativeContinuation?.sessionId).toBe(
-      `bdd-cli-${third.runId}`,
-    );
-    await completeChatRunOk(fourth.runId, fourthExecution.sandboxHeaders);
-    await expect(
-      readCompletedRunSessionId(context, actor, fourth.runId),
-    ).resolves.toBe(`bdd-cli-${fourth.runId}`);
-  }, 90_000);
-
-  it("rejects an explicit disconnected personal model instead of capturing Auto", async () => {
-    const { actor } = await entitledNativeChatActor();
-
-    const sent = await chat.requestSendEvent(
-      actor,
-      {
-        prompt: "do not bill Auto for my unavailable personal model",
-        model: "gpt-6-luna",
-      },
-      [201],
-    );
-    if (sent.status !== 201) {
-      throw new Error(
-        "Expected the input acknowledgement before personal admission rejection",
+      const second = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: "Turn 2 after token replace",
+      });
+      const secondExec = await fixture.runExecution(second.runId);
+      expect(
+        executionEnvironment(secondExec.execution).CLAUDE_CODE_OAUTH_TOKEN,
+      ).toBe(claudePlaceholder);
+      expect(executionEnvironment(secondExec.execution).ANTHROPIC_MODEL).toBe(
+        "claude-fable-5-1",
       );
-    }
-    await flushWaitUntilForTest();
-    const page = await chat.listThreadEvents(actor, sent.body.threadId);
-    expect(page.events).toContainEqual(
-      expect.objectContaining({ eventType: "input.rejected" }),
-    );
-    expect(
-      page.events.some((event) => {
-        return event.runId !== undefined;
-      }),
-    ).toBeFalsy();
-    await expect(
-      chat.readThreadMetadata(actor, sent.body.threadId),
-    ).resolves.toMatchObject({ selectedModel: "gpt-6-luna" });
-  }, 60_000);
+      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
+        `bdd-cli-${first.runId}`,
+      );
+      await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders);
+      await flushWaitUntilForTest();
+
+      await fixture.authDeviceSupport.deletePersonalModelProvider(
+        actor,
+        "claude-code-oauth-token",
+        [204],
+      );
+      await fixture.api.ensurePersonalSubscriptionModel(actor, {
+        model: "claude-fable-5-1",
+      });
+
+      const third = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: "Turn 3 after reconnect",
+      });
+      const thirdExec = await fixture.runExecution(third.runId);
+      expect(
+        executionEnvironment(thirdExec.execution).CLAUDE_CODE_OAUTH_TOKEN,
+      ).toBe(claudePlaceholder);
+      expect(thirdExec.execution.cliAgentType).toBe("claude-code");
+      expect(thirdExec.execution.nativeContinuation.sessionId).toBe(
+        `bdd-cli-${second.runId}`,
+      );
+      await fixture.completeChatRunOk(third.runId, thirdExec.sandboxHeaders);
+      await flushWaitUntilForTest();
+
+      const fourth = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: "Turn 4 continuing after reconnect",
+      });
+      const fourthExec = await fixture.runExecution(fourth.runId);
+      expect(fourthExec.execution.nativeContinuation.sessionId).toBe(
+        `bdd-cli-${third.runId}`,
+      );
+      await fixture.completeChatRunOk(fourth.runId, fourthExec.sandboxHeaders);
+      await flushWaitUntilForTest();
+
+      for (const runId of [
+        first.runId,
+        second.runId,
+        third.runId,
+        fourth.runId,
+      ]) {
+        const detail = await fixture.api.readRun(actor, runId);
+        expect(detail.sessionId).toBe(`bdd-cli-${runId}`);
+      }
+      await fixture.expectNoThreadModelUpdateEvent(
+        actor,
+        first.threadId,
+        "claude-fable-5-1",
+      );
+    },
+  );
+
+  it(
+    "chat-events-session-continuity-021 rejects an explicit disconnected personal model instead of capturing Auto",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor } = await fixture.entitledNativeChatActor();
+      const sent = await fixture.chat.requestSendEvent(
+        actor,
+        {
+          prompt: "Try disconnected Luna",
+          model: "gpt-6-luna",
+        },
+        [201],
+      );
+      if (sent.status !== 201) {
+        throw new Error("Expected 201 accepted send");
+      }
+      await flushWaitUntilForTest();
+
+      const events = await fixture.chat.listThreadEvents(
+        actor,
+        sent.body.threadId,
+      );
+      expect(
+        events.events.some((event) => {
+          return event.eventType === "input.rejected";
+        }),
+      ).toBeTruthy();
+      expect(
+        events.events.some((event) => {
+          return event.runId !== undefined;
+        }),
+      ).toBeFalsy();
+
+      const meta = await fixture.chat.readThreadMetadata(
+        actor,
+        sent.body.threadId,
+      );
+      expect(meta.selectedModel).toBe("gpt-6-luna");
+    },
+  );
 });

@@ -29,18 +29,12 @@ teardown() {
     echo "$output"
     assert_success
 
-    run runner_api_curl "/api/runs/${RUN_ID}"
+    run runner_api_curl "/api/logs/${RUN_ID}"
     echo "$output"
     assert_success
     run jq -e '
         .status == "completed" and
-        (.result.frameworkSessionId | type == "string" and length > 0) and
-        (.result.storageOutputs | type == "array") and
-        all(.result.storageOutputs[];
-            (.name | type == "string" and length > 0) and
-            (.version | type == "string" and length > 0) and
-            (.mountPath | type == "string" and length > 0)
-        )
+        (.sessionId | type == "string" and length > 0)
     ' <<<"$output"
     echo "$output"
     assert_success

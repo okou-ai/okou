@@ -50,7 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -63,10 +62,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -306,30 +302,6 @@ internal fun SettingsDetailStatus(
 }
 
 @Composable
-internal fun SettingsWriteStatus(
-    text: String,
-    messages: List<String>,
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-) {
-    val style = MaterialTheme.typography.bodyMedium
-    val textMeasurer = rememberTextMeasurer(cacheSize = messages.size)
-    SettingsDetailStatus(
-        text,
-        modifier.fillMaxWidth().layout { measurable, constraints ->
-            val textConstraints = Constraints(maxWidth = constraints.maxWidth)
-            val reservedHeight = messages.maxOf {
-                textMeasurer.measure(it, style, constraints = textConstraints).size.height
-            }
-            val content = measurable.measure(constraints)
-            val height = constraints.constrainHeight(maxOf(content.height, reservedHeight))
-            layout(content.width, height) { content.placeRelative(0, 0) }
-        },
-        color = color,
-    )
-}
-
-@Composable
 internal fun SettingsReadError(
     failureLayout: ContentIllustrationLayout = ContentIllustrationLayout.Section,
 ) {
@@ -375,6 +347,18 @@ internal fun SettingsPlaceholder(
     }
 }
 
+private val defaultModelAccountProviders =
+    listOf(ModelAccountProvider.ChatGPT, ModelAccountProvider.Claude)
+
+@get:StringRes
+private val ModelAccountProvider.title: Int
+    get() =
+        when (this) {
+            ModelAccountProvider.ChatGPT -> R.string.settings_account_provider_chatgpt
+            ModelAccountProvider.Claude -> R.string.settings_account_provider_claude
+            ModelAccountProvider.GoogleAi -> R.string.settings_account_provider_google_ai
+        }
+
 @Composable
 internal fun ModelAccounts(
     workspace: String,
@@ -384,7 +368,7 @@ internal fun ModelAccounts(
     actionsEnabled: Boolean = true,
     waitingForWorkspace: Boolean = false,
 ) {
-    val accounts = state.accounts.value
+    val accounts = state.visibleAccounts
     if (accounts?.isEmpty() == true) {
         ContentEmpty(
             R.string.settings_accounts_empty,
@@ -409,14 +393,22 @@ internal fun ModelAccounts(
                     state.accounts.initialReadStartedAt,
                     preparing = waitingForWorkspace,
                 )
-            ModelAccountProvider.entries.forEach { provider ->
-                SettingsSection(provider.name) { SettingsPlaceholder(visible = showSkeleton) }
+            defaultModelAccountProviders.forEach { provider ->
+                SettingsSection(stringResource(provider.title)) {
+                    SettingsPlaceholder(visible = showSkeleton)
+                }
             }
         }
         else -> {
-            for (provider in ModelAccountProvider.entries) {
-                val group = accounts.filter { it.provider == provider }
-                SettingsSection(provider.name) {
+            val groups = accounts.groupBy { it.provider }
+            val providers =
+                if (ModelAccountProvider.GoogleAi in groups)
+                    defaultModelAccountProviders + ModelAccountProvider.GoogleAi
+                else defaultModelAccountProviders
+            for (provider in providers) {
+                val group = groups[provider].orEmpty()
+                val providerName = stringResource(provider.title)
+                SettingsSection(providerName) {
                     SettingsGroup {
                         if (group.isEmpty()) {
                             Text(
@@ -431,7 +423,7 @@ internal fun ModelAccounts(
                                 val switch = state.switching[provider]
                                 ModelAccountRow(
                                     account,
-                                    provider,
+                                    providerName,
                                     index + 1,
                                     switch == account.id,
                                     switch != null,
@@ -451,7 +443,7 @@ internal fun ModelAccounts(
 @Composable
 private fun ModelAccountRow(
     account: RecoverySubscriptionsSubscriptionsItem,
-    provider: ModelAccountProvider,
+    providerName: String,
     index: Int,
     switching: Boolean,
     groupSwitching: Boolean,
@@ -535,7 +527,7 @@ private fun ModelAccountRow(
                         else -> formatBalance(credits.balance)
                     }
                 SettingsDetailStatus(
-                    stringResource(R.string.settings_provider_credit_balance, provider.name, value),
+                    stringResource(R.string.settings_provider_credit_balance, providerName, value),
                 )
             }
         }

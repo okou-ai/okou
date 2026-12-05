@@ -1,20 +1,17 @@
+import type { V2ModelItem } from "@okouai/api-contracts/contracts/models";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
-import type { ModelCatalogResponse } from "@okouai/api-contracts/contracts/model-catalog";
-
-type CatalogModel = ModelCatalogResponse["models"][number];
-type CatalogRoute = ModelCatalogResponse["routes"][number];
 
 /** Per-model saved preferences keyed by plain catalog model id. */
 type ThreadModelSettings = Readonly<
   Record<string, { readonly effort?: string } | undefined>
 >;
 
-function findCatalogModel(
-  catalog: ModelCatalogResponse,
+function findModel(
+  models: readonly V2ModelItem[],
   model: string,
-): CatalogModel | undefined {
-  return catalog.models.find((candidate) => {
-    return candidate.model === model;
+): V2ModelItem | undefined {
+  return models.find((candidate) => {
+    return candidate.id === model;
   });
 }
 
@@ -34,154 +31,77 @@ export function formatModelSelectionArgument(model: string | null): string {
     : model;
 }
 
-/**
- * The model a selection actually runs: Auto runs the catalog system default,
- * and a retired model resolves along its replacement chain. Unknown ids are
- * shown as stored so the server remains the one to reject them.
- */
-export function resolveCatalogModel(
-  catalog: ModelCatalogResponse,
-  model: string | null,
-): string {
-  if (model === null || isAutoSelectedModel(model)) {
-    return catalog.systemDefaultModel;
-  }
-  return findCatalogModel(catalog, model)?.resolvedModel ?? model;
-}
-
 /** `Auto`, or `Display Name (model-id)` for any other selection. */
-export function formatCatalogModelSelection(
-  catalog: ModelCatalogResponse,
+export function formatModelSelection(
+  models: readonly V2ModelItem[],
   model: string | null,
 ): string {
   if (model === null || isAutoSelectedModel(model)) {
     return AUTO_MODEL_LABEL;
   }
-  return `${getCatalogModelDisplayName(catalog, model)} (${model})`;
+  const name = getModelDisplayName(models, model);
+  return name === model ? model : `${name} (${model})`;
 }
 
-export function getCatalogModelDisplayName(
-  catalog: ModelCatalogResponse,
+export function getModelDisplayName(
+  models: readonly V2ModelItem[],
   model: string,
 ): string {
-  return findCatalogModel(catalog, model)?.displayName ?? model;
+  return findModel(models, model)?.name ?? model;
 }
 
-/** Retired models stay readable for history but are never offered. */
-export function isCatalogModelActive(
-  catalog: ModelCatalogResponse,
+/** Efforts the model accepts, as narrowed by `GET /api/v2/models`. */
+export function getModelEfforts(
+  models: readonly V2ModelItem[],
   model: string | null,
-): boolean {
+): readonly string[] | undefined {
   if (model === null || isAutoSelectedModel(model)) {
-    return true;
-  }
-  const entry = findCatalogModel(catalog, model);
-  return entry !== undefined && entry.replacedBy === null;
-}
-
-/**
- * Order model-keyed items by catalog sort order; Auto goes first and unknown
- * models go last.
- */
-export function sortByCatalogOrder<T extends { readonly model: string | null }>(
-  catalog: ModelCatalogResponse,
-  items: readonly T[],
-): T[] {
-  const order = new Map(
-    catalog.models.map((entry) => {
-      return [entry.model, entry.sortOrder] as const;
-    }),
-  );
-  const rank = (model: string | null): number => {
-    if (model === null || isAutoSelectedModel(model)) {
-      return Number.MIN_SAFE_INTEGER;
-    }
-    return order.get(model) ?? Number.MAX_SAFE_INTEGER;
-  };
-  return [...items].sort((left, right) => {
-    return rank(left.model) - rank(right.model);
-  });
-}
-
-function enabledRoutes(
-  catalog: ModelCatalogResponse,
-  model: string,
-): CatalogRoute[] {
-  return catalog.routes
-    .filter((route) => {
-      return route.model === model && route.enabled;
-    })
-    .sort((left, right) => {
-      return left.priority - right.priority;
-    });
-}
-
-/** Efforts any enabled route of the model accepts, in route order. */
-export function getCatalogModelEfforts(
-  catalog: ModelCatalogResponse,
-  model: string,
-): string[] {
-  if (isAutoSelectedModel(model)) {
     return [];
   }
-  const efforts: string[] = [];
-  for (const route of enabledRoutes(catalog, model)) {
-    for (const effort of route.efforts) {
-      if (!efforts.includes(effort)) {
-        efforts.push(effort);
-      }
-    }
+  const entry = findModel(models, model);
+  if (!entry) {
+    return undefined;
   }
-  return efforts;
-}
-
-function getCatalogModelDefaultEffort(
-  catalog: ModelCatalogResponse,
-  model: string,
-): string | null {
-  const routes = enabledRoutes(catalog, model);
-  const builtIn = routes.find((route) => {
-    return route.providerType === "built-in";
-  });
-  return (builtIn ?? routes[0])?.defaultEffort ?? null;
+  return entry.efforts ?? [];
 }
 
 /**
- * The effort a thread runs with: its saved override for the effective model,
- * otherwise the catalog default. Settings saved under a retired id are not
- * transplanted onto the replacement.
+ * The effort a thread runs with: its saved override when supported by the
+ * model, otherwise the model's default effort.
  */
-export function getCatalogThreadEffort(
-  catalog: ModelCatalogResponse,
-  model: string,
+export function getThreadEffort(
+  models: readonly V2ModelItem[],
+  model: string | null,
   settings: ThreadModelSettings | null | undefined,
 ): string | null {
-  if (isAutoSelectedModel(model)) {
+  if (model === null || isAutoSelectedModel(model)) {
     return null;
   }
+  const entry = findModel(models, model);
   const saved = settings?.[model]?.effort;
-  if (
-    saved !== undefined &&
-    getCatalogModelEfforts(catalog, model).includes(saved)
-  ) {
-    return saved;
+  if (saved !== undefined) {
+    if (
+      !entry ||
+      (entry.efforts ?? []).some((effort) => {
+        return effort === saved;
+      })
+    ) {
+      return saved;
+    }
   }
-  return getCatalogModelDefaultEffort(catalog, model);
+  return entry?.defaultEffort ?? null;
 }
 
 /**
- * `Auto`, or `Display Name (model-id)` for the model a stored selection runs,
+ * `Auto`, or `Display Name (model-id)` for the thread's selected model,
  * followed by its effective effort.
  */
-export function formatCatalogThreadModel(
-  catalog: ModelCatalogResponse,
+export function formatThreadModel(
+  models: readonly V2ModelItem[],
   storedModel: string | null,
   settings?: ThreadModelSettings | null,
 ): string {
-  const model = resolveCatalogModel(catalog, storedModel);
-  const effort = getCatalogThreadEffort(catalog, model, settings);
+  const effort = getThreadEffort(models, storedModel, settings);
   const suffix = effort ? ` · effort ${effort}` : "";
-  const selection =
-    storedModel === null || isAutoSelectedModel(storedModel) ? null : model;
-  return `${formatCatalogModelSelection(catalog, selection)}${suffix}`;
+  return `${formatModelSelection(models, storedModel)}${suffix}`;
 }

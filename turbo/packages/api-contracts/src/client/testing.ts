@@ -97,6 +97,8 @@ import { buildInfoContract as OriginalBuildInfoContract } from "../contracts/bui
 import { buildInfoContract } from "./build-info";
 import { builtInGenerationContract as OriginalBuiltInGenerationContract } from "../contracts/built-in-generation";
 import { builtInGenerationContract } from "./built-in-generation";
+import { builtinTemplatesContract as OriginalBuiltinTemplatesContract } from "../contracts/builtin-templates";
+import { builtinTemplatesContract } from "./builtin-templates";
 import { chatConnectorAccessContract as OriginalChatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { chatConnectorAccessContract } from "./chat-connector-access";
 import { chatEventsContract as OriginalChatEventsContract } from "../contracts/chat-event-send";
@@ -249,6 +251,7 @@ import {
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
   cronProjectChatEventSearchContract as OriginalCronProjectChatEventSearchContract,
+  cronPruneMemoryVersionsContract as OriginalCronPruneMemoryVersionsContract,
   cronPruneStoragePresignedUrlsContract as OriginalCronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract as OriginalCronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract as OriginalCronReconcileImageGenerationsContract,
@@ -261,8 +264,6 @@ import {
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
   cronSyncSkillsContract as OriginalCronSyncSkillsContract,
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
-  cronVercelInstallationBackfillContract as OriginalCronVercelInstallationBackfillContract,
-  vercelInstallationMigrationContract as OriginalVercelInstallationMigrationContract,
 } from "../contracts/cron";
 import {
   cronBrowserReconcileContract,
@@ -282,6 +283,7 @@ import {
   cronProcessUsageEventsContract,
   cronProcessUserExportsContract,
   cronProjectChatEventSearchContract,
+  cronPruneMemoryVersionsContract,
   cronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract,
@@ -294,8 +296,6 @@ import {
   cronSteerRunTimeBudgetContract,
   cronSyncSkillsContract,
   cronTelegramCleanupContract,
-  cronVercelInstallationBackfillContract,
-  vercelInstallationMigrationContract,
 } from "./cron";
 import {
   customConnectorByIdContract as OriginalCustomConnectorByIdContract,
@@ -508,11 +508,8 @@ import {
 } from "./lark-official";
 import { linkApprovalWorkflowContract as OriginalLinkApprovalWorkflowContract } from "../contracts/link-approval-workflow";
 import { linkApprovalWorkflowContract } from "./link-approval-workflow";
-import {
-  logsByIdContract as OriginalLogsByIdContract,
-  logsListContract as OriginalLogsListContract,
-} from "../contracts/logs";
-import { logsByIdContract, logsListContract } from "./logs";
+import { logsByIdContract as OriginalLogsByIdContract } from "../contracts/logs";
+import { logsByIdContract } from "./logs";
 import { mailContract as OriginalMailContract } from "../contracts/mail";
 import { mailContract } from "./mail";
 import { marketingEventsContract as OriginalMarketingEventsContract } from "../contracts/marketing-events";
@@ -537,6 +534,8 @@ import { mcpServerContract as OriginalMcpServerContract } from "../contracts/mcp
 import { mcpServerContract } from "./mcp-server";
 import { modelCatalogContract as OriginalModelCatalogContract } from "../contracts/model-catalog";
 import { modelCatalogContract } from "./model-catalog";
+import { modelsV2Contract as OriginalModelsV2Contract } from "../contracts/models";
+import { modelsV2Contract } from "./models";
 import { morningBriefPreferenceContract as OriginalMorningBriefPreferenceContract } from "../contracts/morning-brief-preference";
 import { morningBriefPreferenceContract } from "./morning-brief-preference";
 import { notificationsContract as OriginalNotificationsContract } from "../contracts/notifications";
@@ -630,7 +629,6 @@ import {
   runNetworkLogsContract as OriginalRunNetworkLogsContract,
   runRunnerContract as OriginalRunRunnerContract,
   runTelemetryEventsContract as OriginalRunTelemetryEventsContract,
-  runsByIdContract as OriginalRunsByIdContract,
   runsCancelContract as OriginalRunsCancelContract,
   runsQueueContract as OriginalRunsQueueContract,
 } from "../contracts/run-routes";
@@ -639,7 +637,6 @@ import {
   runNetworkLogsContract,
   runRunnerContract,
   runTelemetryEventsContract,
-  runsByIdContract,
   runsCancelContract,
   runsQueueContract,
 } from "./run-routes";
@@ -886,6 +883,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [browserContract, OriginalBrowserContract],
   [buildInfoContract, OriginalBuildInfoContract],
   [builtInGenerationContract, OriginalBuiltInGenerationContract],
+  [builtinTemplatesContract, OriginalBuiltinTemplatesContract],
   [chatConnectorAccessContract, OriginalChatConnectorAccessContract],
   [chatEventsContract, OriginalChatEventsContract],
   [chatInputStatusContract, OriginalChatInputStatusContract],
@@ -1028,6 +1026,7 @@ export const clientDescriptorContracts: readonly (readonly [
     cronProjectChatEventSearchContract,
     OriginalCronProjectChatEventSearchContract,
   ],
+  [cronPruneMemoryVersionsContract, OriginalCronPruneMemoryVersionsContract],
   [
     cronPruneStoragePresignedUrlsContract,
     OriginalCronPruneStoragePresignedUrlsContract,
@@ -1058,14 +1057,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [cronSteerRunTimeBudgetContract, OriginalCronSteerRunTimeBudgetContract],
   [cronSyncSkillsContract, OriginalCronSyncSkillsContract],
   [cronTelegramCleanupContract, OriginalCronTelegramCleanupContract],
-  [
-    cronVercelInstallationBackfillContract,
-    OriginalCronVercelInstallationBackfillContract,
-  ],
-  [
-    vercelInstallationMigrationContract,
-    OriginalVercelInstallationMigrationContract,
-  ],
   [customConnectorByIdContract, OriginalCustomConnectorByIdContract],
   [customConnectorOAuth2Contract, OriginalCustomConnectorOAuth2Contract],
   [customConnectorProposalContract, OriginalCustomConnectorProposalContract],
@@ -1255,7 +1246,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [larkOfficialEventsContract, OriginalLarkOfficialEventsContract],
   [linkApprovalWorkflowContract, OriginalLinkApprovalWorkflowContract],
   [logsByIdContract, OriginalLogsByIdContract],
-  [logsListContract, OriginalLogsListContract],
   [mailContract, OriginalMailContract],
   [marketingEventsContract, OriginalMarketingEventsContract],
   [marketingHandoffsContract, OriginalMarketingHandoffsContract],
@@ -1274,6 +1264,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [mcpOAuthContract, OriginalMcpOAuthContract],
   [mcpServerContract, OriginalMcpServerContract],
   [modelCatalogContract, OriginalModelCatalogContract],
+  [modelsV2Contract, OriginalModelsV2Contract],
   [morningBriefPreferenceContract, OriginalMorningBriefPreferenceContract],
   [notificationsContract, OriginalNotificationsContract],
   [onboardingCompleteContract, OriginalOnboardingCompleteContract],
@@ -1323,7 +1314,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [runNetworkLogsContract, OriginalRunNetworkLogsContract],
   [runRunnerContract, OriginalRunRunnerContract],
   [runTelemetryEventsContract, OriginalRunTelemetryEventsContract],
-  [runsByIdContract, OriginalRunsByIdContract],
   [runsCancelContract, OriginalRunsCancelContract],
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],

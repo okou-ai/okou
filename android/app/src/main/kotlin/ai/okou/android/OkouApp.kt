@@ -109,6 +109,7 @@ import ai.okou.android.state.rememberConversationLinkReturns
 import ai.okou.android.state.rememberConversationQueueFlag
 import ai.okou.android.state.rememberConversationUiState
 import ai.okou.android.state.rememberForYouCardPositions
+import ai.okou.android.state.rememberForYouEditorState
 import ai.okou.android.state.rememberForYouEntryReturn
 import ai.okou.android.state.rememberSearchWorkflowId
 import ai.okou.android.state.rememberWorkflowChatReturns
@@ -261,6 +262,7 @@ internal fun OkouApp(
             derivedStateOf { forYouState?.value?.openChat }
         }
     val forYouPositions = rememberForYouCardPositions()
+    val forYouEditorState = rememberForYouEditorState()
     var restoreForYouEntry by rememberForYouEntryReturn()
     if (forYou != null) {
         LifecycleResumeEffect(forYou) {
@@ -422,6 +424,7 @@ internal fun OkouApp(
                 it != null &&
                     chatAttachment(it) != null &&
                     (target is WorkspaceTarget.NewChat ||
+                        target == WorkspaceTarget.ForYou ||
                         listWidth != null && target == WorkspaceTarget.List)
             (thread != null || composerPreview) &&
                 chatArtifacts != null &&
@@ -481,6 +484,7 @@ internal fun OkouApp(
     val forYouVisible =
         target == WorkspaceTarget.ForYou &&
             settings == null &&
+            inlineArtifactLink == null &&
             (!searchActive || listWidth != null) &&
             !showArtifacts &&
             !showWorkflows &&
@@ -490,7 +494,10 @@ internal fun OkouApp(
         onDispose { if (forYouVisible) forYou?.visible(false) }
     }
     LaunchedEffect(selectedForYouCard) {
-        selectedForYouCard?.let(forYouPositions::open)
+        selectedForYouCard?.let {
+            forYouPositions.open(it)
+            forYouEditorState.open(it)
+        }
     }
     val listPositions =
         ChatListFilter.entries.map { filter -> key(filter) { rememberLazyListState() } }
@@ -1217,9 +1224,6 @@ internal fun OkouApp(
         }
     val activeComposerKey =
         (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" } ?: newTarget?.key
-    LaunchedEffect(composerConnectorOptions, activeComposerKey) {
-        composerConnectorOptions?.activate(activeComposerKey)
-    }
     LaunchedEffect(chatConnectorVisit, activeComposerKey, workspaceReady) {
         if (
             workspaceReady &&
@@ -1415,6 +1419,10 @@ internal fun OkouApp(
         (actionableThread?.id
                 ?: provisionalId?.takeIf { it == controlThreadId && !conversationMissing })
             ?.takeIf { detailPaneVisible }
+    DisposableEffect(defaultModel, visibleConversationId != null) {
+        defaultModel?.showConversation(visibleConversationId != null)
+        onDispose { defaultModel?.showConversation(false) }
+    }
     // The original draft owns feedback even while its provisional transcript is displayed.
     val firstSendFeedbackTarget = newTarget?.key?.takeIf { detailPaneVisible && createdId == null }
     val conversationSnackbar =
@@ -2628,8 +2636,14 @@ internal fun OkouApp(
                                                 composer,
                                                 attachmentPicker,
                                                 forYouPositions,
+                                                editorState = forYouEditorState,
                                                 wide = listWidth != null,
                                                 compactEditor = compactForYouEditor,
+                                                stopPlacement = stopPlacement,
+                                                appBarHeight =
+                                                    if (compactForYouEditor) 0.dp else appBarHeight,
+                                                openUploadedAttachment = openComposerAttachment,
+                                                attachmentImages = chatArtifacts?.inlineImages,
                                             )
                                     is WorkspaceTarget.Chat ->
                                         conversations.Content(target.id) {
@@ -2658,6 +2672,12 @@ internal fun OkouApp(
                                                 dismissQueue = { queueOpenState?.value = false },
                                                 codeReading = codeReading,
                                                 readVisit = conversationReadVisit,
+                                                modelOptions =
+                                                    defaultModel
+                                                        ?.state
+                                                        ?.collectAsStateWithLifecycle()
+                                                        ?.value
+                                                        ?.options,
                                                 onFollowup =
                                                     if (hasComposer && confirmedTarget != null) {
                                                         { prompt -> followup = prompt }
@@ -2739,6 +2759,12 @@ internal fun OkouApp(
                                                         composer = composer,
                                                         historyAvailable = provisionalChat != null,
                                                         controls = runActions,
+                                                        modelOptions =
+                                                            defaultModel
+                                                                ?.state
+                                                                ?.collectAsStateWithLifecycle()
+                                                                ?.value
+                                                                ?.options,
                                                         stopPlacement = stopPlacement,
                                                         feedback =
                                                             conversationSnackbar.takeIf {

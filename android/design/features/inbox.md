@@ -128,11 +128,11 @@ archive/restore. Mirror the sides in a right-to-left list. Keep screen-edge
 gestures for Android and vertical drags for list scrolling. Clip the moving
 row and reveal to its full-pill outline.
 
-The row follows horizontal finger displacement 1:1 through 72dp. From
-72dp to 152dp of finger displacement, the row moves progressively less per
-dp, with the rate decreasing linearly from 1 to 0. At 112dp of finger
-displacement the row has moved 102dp. At 152dp and beyond the reveal holds
-at 112dp. Both sides follow the same curve when dragging out or back.
+The row follows the first 40dp of horizontal finger travel 1:1. Resistance
+then builds smoothly. Every additional 50dp of finger travel roughly halves
+the remaining distance to the 112dp reveal limit. A 72dp drag reveals about
+66dp and a 112dp drag reveals about 86dp. Both sides follow the same curve
+when dragging out or back.
 
 Use the selected theme pair before the threshold. From either outer edge
 use a 12dp inset, an 18dp action icon, a 6dp gap and 13/20sp text, all
@@ -288,8 +288,13 @@ chat. On failed or unknown result restore the row and show
 Open and focus the shared search input. Search the current workspace,
 including chats inside Projects and archived chats. Use a full page on
 phone or the start pane alongside the current chat or draft on wide.
-Use the ordered types `All`, `Chats`, `Messages`, `Workflows`, `Artifacts`.
-Keep their strip immediately below search. Before a query, All and Chats
+Use the ordered types `All`, `Chats`, `Messages`, `Workflows`, `Artifacts` in
+the shared `FilterChip` strip immediately below the 64dp search toolbar, and
+start the results container immediately below the strip's 48dp touch bounds.
+Align result titles, loading placeholders, and group headings with the start of
+the filter strip. Use 8dp top padding on the first group heading and 12dp on
+subsequent groups.
+Before a query, All and Chats
 show up to eight recent opens in descending open time, scoped to account
 and workspace and still authorized and unarchived. Otherwise use recent
 chats. After a query, All shows up to three per type with View all.
@@ -338,9 +343,10 @@ position and focus.
 - Verify that adjacent For You and Project rows meet. Check that the first
   chat outside Projects directly follows the last Project section with the
   last Project expanded and collapsed.
-- Verify 1:1 tracking on a short swipe and commit on release just past 72dp.
-  Hold a long swipe through 152dp and check that the row eases into a 112dp
-  reveal. Drag back along the same curve and release inside 72dp to cancel.
+- Verify 1:1 tracking through 40dp. At 72dp of finger travel, check the
+  roughly 66dp reveal and ready feedback. Release just past 72dp to commit.
+  Hold at 112dp and 152dp to check the roughly 86dp and 97dp reveals.
+  Drag back along the same curve and release inside 72dp to cancel.
   Exercise each available direction and check clipping, focus, delayed action,
   confirmed Undo and rollback to a concurrently updated list.
 - Create, rename, reorder, archive and restore a Project with an empty

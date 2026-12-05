@@ -41,9 +41,13 @@ final class GeneratedBindingsTests: XCTestCase {
         arch: "arm64"
       ).path, "/api/desktop/updates/ai-okou-desktop/stable/darwin/arm64/dmg")
     XCTAssertEqual(ApiRoutes.platformRealtimeToken.path, "/api/realtime/token")
+    XCTAssertEqual(ApiRoutes.platformRealtimeJwt.method, "GET")
+    XCTAssertEqual(ApiRoutes.platformRealtimeJwt.path, "/api/realtime/token")
     XCTAssertEqual(ApiRoutes.authMe.path, "/api/auth/me")
     XCTAssertEqual(ApiRoutes.org.path, "/api/org")
     XCTAssertEqual(ApiRoutes.featureSwitches.path, "/api/feature-switches")
+    XCTAssertEqual(
+      ApiRoutes.enabledFeatureSwitches.path, "/api/feature-switches/enabled")
   }
 
   func testRegistrationDecodesItsNotificationSubscription() throws {
@@ -144,6 +148,9 @@ final class GeneratedBindingsTests: XCTestCase {
     let switches = try decode(
       FeatureSwitches.self, #"{"switches":{},"effectiveSwitches":{"_debug":true}}"#)
     XCTAssertEqual(switches.effectiveSwitches["_debug"], true)
+    let enabledSwitches = try decode(
+      EnabledFeatureSwitches.self, #"{"enabled":["_debug","desktopShell"]}"#)
+    XCTAssertEqual(enabledSwitches.enabled, ["_debug", "desktopShell"])
     let failure = try decode(ApiError.self, #"{"error":{"code":"CONFLICT","message":"Done"}}"#)
     XCTAssertEqual(failure.error.code, ApiConstants.apiErrorCodeConflict)
   }

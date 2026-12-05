@@ -192,9 +192,13 @@ async fn serialized_job_at_size_limit_is_accepted() {
         local_queue::LOCAL_JOB_MAX_BYTES,
         "published job byte length"
     );
-    assert_eq!(job.request.prompt.len(), prompt_len);
+    const EXPECTED_CHUNK: [u8; 8192] = [b'x'; 8192];
+    let prompt = job.request.prompt.as_bytes();
+    assert_eq!(prompt.len(), prompt_len);
     assert!(
-        job.request.prompt.bytes().all(|byte| byte == b'x'),
+        prompt
+            .chunks(EXPECTED_CHUNK.len())
+            .all(|chunk| chunk == &EXPECTED_CHUNK[..chunk.len()]),
         "published job prompt content changed"
     );
 }

@@ -2699,6 +2699,7 @@ object ArtifactCatalogArtifactsItemSerializer : KSerializer<ArtifactCatalogArtif
 data class ArtifactCatalog(
     val `artifacts`: List<ArtifactCatalogArtifactsItem>,
     val `nextCursor`: String?,
+    val `projectId`: String? = null,
 )
 
 @Serializable(with = ArtifactDetailSerializer::class) sealed interface ArtifactDetail
@@ -13232,137 +13233,97 @@ data class SaveThreadDraft(
 )
 
 @Serializable
-data class RecoveryCatalogModelsItemRunOptionsFast(
-    val `chatGptUsageMultiplier`: Double,
-)
-
-@Serializable
-data class RecoveryCatalogModelsItemRunOptions(
-    val `fast`: RecoveryCatalogModelsItemRunOptionsFast? = null,
-)
-
-@Serializable
-enum class RecoveryCatalogModelsItemPiRouteClass {
-    @SerialName("gpt-codex") GPT_CODEX,
-}
-
-@Serializable
-data class RecoveryCatalogModelsItem(
-    val `model`: String,
-    val `displayName`: String,
-    val `sortOrder`: Long,
-    val `runOptions`: RecoveryCatalogModelsItemRunOptions? = null,
-    val `replacedBy`: String?,
-    val `resolvedModel`: String,
-    val `builtInOnRestrictedPlans`: Boolean,
-    val `piRouteClass`: RecoveryCatalogModelsItemPiRouteClass?,
-)
-
-@Serializable
-data class RecoveryCatalogRoutesItem(
-    val `model`: String,
-    val `providerType`: String,
-    val `concreteProviderType`: String,
-    val `subscriptionType`: String?,
-    val `upstreamModel`: String,
-    val `enabled`: Boolean,
-    val `priority`: Long,
-    val `serviceTiers`: List<String>,
-    val `defaultServiceTier`: String?,
-    val `efforts`: List<String>,
-    val `defaultEffort`: String?,
-    val `piRuntimeCapable`: Boolean? = null,
-)
-
-@Serializable
-data class RecoveryCatalog(
-    val `models`: List<RecoveryCatalogModelsItem>,
-    val `routes`: List<RecoveryCatalogRoutesItem>,
-    val `systemDefaultModel`: String,
-)
-
-@Serializable
-enum class RecoveryModelsModelsItemSubscriptionOptionsEffortsItem {
-    @SerialName("low") LOW,
-    @SerialName("medium") MEDIUM,
-    @SerialName("high") HIGH,
-    @SerialName("xhigh") XHIGH,
-    @SerialName("extra") EXTRA,
-    @SerialName("max") MAX,
-    @SerialName("ultra") ULTRA,
-    @SerialName("ultracode") ULTRACODE,
-}
-
-@Serializable
-enum class RecoveryModelsModelsItemSubscriptionOptionsServiceTier {
+enum class UserModelsPreferenceServiceTier {
     @SerialName("priority") PRIORITY,
 }
 
 @Serializable
-data class RecoveryModelsModelsItemSubscriptionOptions(
-    val `efforts`: List<RecoveryModelsModelsItemSubscriptionOptionsEffortsItem>,
-    val `serviceTier`: RecoveryModelsModelsItemSubscriptionOptionsServiceTier?,
-    val `ultrafastAvailable`: Boolean? = null,
+enum class UserModelsPreferenceModelSettingsValueEffort {
+    @SerialName("low") LOW,
+    @SerialName("medium") MEDIUM,
+    @SerialName("high") HIGH,
+    @SerialName("xhigh") XHIGH,
+    @SerialName("max") MAX,
+    @SerialName("ultra") ULTRA,
+    @SerialName("extra") EXTRA,
+    @SerialName("ultracode") ULTRACODE,
+}
+
+@Serializable
+data class UserModelsPreferenceModelSettingsValue(
+    val `effort`: UserModelsPreferenceModelSettingsValueEffort? = null,
 )
 
 @Serializable
-enum class RecoveryModelsModelsItemMemberEffectiveProviderType {
-    @SerialName("claude-code-oauth-token") CLAUDE_CODE_OAUTH_TOKEN,
-    @SerialName("openrouter-codex") OPENROUTER_CODEX,
-    @SerialName("codex-oauth-token") CODEX_OAUTH_TOKEN,
-    @SerialName("antigravity") ANTIGRAVITY,
+data class UserModelsPreference(
+    val `selectedModel`: String?,
+    val `serviceTier`: UserModelsPreferenceServiceTier?,
+    val `modelSettings`: Map<String, UserModelsPreferenceModelSettingsValue>,
+    val `updatedAt`: String? = null,
+    val `selectedImageModel`: String? = null,
+)
+
+@Serializable
+enum class UserModelsModelsItemProvider {
     @SerialName("built-in") BUILT_IN,
-}
-
-@Serializable
-enum class RecoveryModelsModelsItemMemberEffectiveRuntimeProviderType {
-    @SerialName("claude-code-oauth-token") CLAUDE_CODE_OAUTH_TOKEN,
-    @SerialName("openrouter-codex") OPENROUTER_CODEX,
-    @SerialName("codex-oauth-token") CODEX_OAUTH_TOKEN,
+    @SerialName("claude") CLAUDE,
+    @SerialName("codex") CODEX,
     @SerialName("antigravity") ANTIGRAVITY,
-    @SerialName("built-in") BUILT_IN,
 }
 
 @Serializable
-enum class RecoveryModelsModelsItemMemberEffectiveCredentialScope {
-    @SerialName("org") ORG,
-    @SerialName("member") MEMBER,
-}
-
-@Serializable
-enum class RecoveryModelsModelsItemMemberEffectiveAvailability {
+enum class UserModelsModelsItemAvailability {
     @SerialName("available") AVAILABLE,
     @SerialName("reconnect_required") RECONNECT_REQUIRED,
     @SerialName("plan_restricted") PLAN_RESTRICTED,
 }
 
 @Serializable
-enum class RecoveryModelsModelsItemMemberEffectiveAccountSelection {
-    @SerialName("capture_required") CAPTURE_REQUIRED,
-    @SerialName("not_applicable") NOT_APPLICABLE,
+enum class UserModelsModelsItemEffortsItem {
+    @SerialName("low") LOW,
+    @SerialName("medium") MEDIUM,
+    @SerialName("high") HIGH,
+    @SerialName("xhigh") XHIGH,
+    @SerialName("max") MAX,
+    @SerialName("ultra") ULTRA,
+    @SerialName("extra") EXTRA,
+    @SerialName("ultracode") ULTRACODE,
 }
 
 @Serializable
-data class RecoveryModelsModelsItemMemberEffective(
-    val `providerType`: RecoveryModelsModelsItemMemberEffectiveProviderType,
-    val `runtimeProviderType`: RecoveryModelsModelsItemMemberEffectiveRuntimeProviderType?,
-    val `credentialScope`: RecoveryModelsModelsItemMemberEffectiveCredentialScope,
-    val `availability`: RecoveryModelsModelsItemMemberEffectiveAvailability,
-    val `accountSelection`: RecoveryModelsModelsItemMemberEffectiveAccountSelection,
+enum class UserModelsModelsItemDefaultEffort {
+    @SerialName("low") LOW,
+    @SerialName("medium") MEDIUM,
+    @SerialName("high") HIGH,
+    @SerialName("xhigh") XHIGH,
+    @SerialName("max") MAX,
+    @SerialName("ultra") ULTRA,
+    @SerialName("extra") EXTRA,
+    @SerialName("ultracode") ULTRACODE,
+}
+
+@Serializable
+enum class UserModelsModelsItemTiersItem {
+    @SerialName("priority") PRIORITY,
+    @SerialName("ultrafast") ULTRAFAST,
+}
+
+@Serializable
+data class UserModelsModelsItem(
+    val `id`: String,
+    val `name`: String,
+    val `provider`: UserModelsModelsItemProvider,
+    val `availability`: UserModelsModelsItemAvailability? = null,
+    val `efforts`: List<UserModelsModelsItemEffortsItem>? = null,
+    val `defaultEffort`: UserModelsModelsItemDefaultEffort? = null,
+    val `tiers`: List<UserModelsModelsItemTiersItem>? = null,
+    val `fastMultiplier`: Double? = null,
 )
 
 @Serializable
-data class RecoveryModelsModelsItem(
-    val `model`: String?,
-    val `modelLabel`: String,
-    val `modelProviderId`: String?,
-    val `subscriptionOptions`: RecoveryModelsModelsItemSubscriptionOptions? = null,
-    val `memberEffective`: RecoveryModelsModelsItemMemberEffective,
-)
-
-@Serializable
-data class RecoveryModels(
-    val `models`: List<RecoveryModelsModelsItem>,
+data class UserModels(
+    val `preference`: UserModelsPreference,
+    val `models`: List<UserModelsModelsItem>,
 )
 
 @Serializable
@@ -13509,6 +13470,11 @@ data class EmailSubscriptionUpdate(
 @Serializable
 data class FeatureSwitches(
     val `effectiveSwitches`: Map<String, Boolean>,
+)
+
+@Serializable
+data class EnabledFeatureSwitches(
+    val `enabled`: List<String>,
 )
 
 @Serializable
@@ -13692,6 +13658,7 @@ data class RecoverySubscriptionsSubscriptionsItem(
     val `subscriptionResetPeriod`: String? = null,
     val `subscriptionNextResetAt`: String? = null,
     val `subscriptionUsage`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsage? = null,
+    val `subscriptionUsageCachedAt`: String? = null,
     val `subscriptionCredits`:
         CanonicalOptional<RecoverySubscriptionsSubscriptionsItemSubscriptionCredits?> =
         CanonicalOptional.Absent,
@@ -13909,17 +13876,9 @@ typealias HistoryCatchUpRequest = List<HistoryCatchUpRequestItem>
 
 @Serializable data object MarkAllReadRequest
 
-@Serializable data object RealtimeTokenRequest
-
 @Serializable
-data class RealtimeToken(
-    val `keyName`: String,
-    val `ttl`: Double? = null,
-    val `timestamp`: Double,
-    val `capability`: String,
-    val `clientId`: String? = null,
-    val `nonce`: String,
-    val `mac`: String,
+data class RealtimeJwt(
+    val `token`: String,
 )
 
 @Serializable
@@ -17606,6 +17565,7 @@ data class ArtifactCatalogQuery(
     val `cursor`: String? = null,
     val `kind`: ArtifactCatalogQueryKind? = null,
     val `category`: ArtifactCatalogQueryCategory? = null,
+    val `projectId`: String? = null,
     val `chatThreadId`: String? = null,
     val `keyword`: String? = null,
     val `direction`: ArtifactCatalogQueryDirection? = null,

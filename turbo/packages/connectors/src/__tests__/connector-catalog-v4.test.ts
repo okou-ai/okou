@@ -17,7 +17,10 @@ import {
   evaluateConnectorCatalogCompatibility,
 } from "../connector-catalog/compatibility";
 import { connectorCatalogEntryPayload } from "../connector-catalog/entry-payload";
-import { connectorCatalogFirewallConfig } from "../connector-catalog/artifacts/relationships";
+import {
+  connectorCatalogFirewallConfig,
+  deriveConnectorCatalogFirewallBaseUrls,
+} from "../connector-catalog/artifacts/relationships";
 import {
   createRunnerRuntimeFirewallCatalog,
   projectRunnerRuntimeFirewall,
@@ -113,6 +116,33 @@ function filteredMethods(artifact: ConnectorCatalogArtifact) {
 }
 
 describe("v4 connector catalog reader", () => {
+  it("projects the variables and host policies needed to resolve execution base URLs", () => {
+    const tenantBase = "https://${{ vars.TENANT }}.example.com";
+    const regionalBase =
+      "https://api.example.com/${{ vars.REGION }}/${{ vars.TENANT }}";
+    const hostPolicy = {
+      kind: "providerOwned" as const,
+      exactHosts: ["tenant.example.com"],
+    };
+    const result = deriveConnectorCatalogFirewallBaseUrls([
+      { base: regionalBase, auth: {} },
+      { base: "https://status.example.com", auth: {} },
+      {
+        base: tenantBase,
+        auth: { headers: { Authorization: "Bearer ${{ secrets.TOKEN }}" } },
+        hostPolicy,
+      },
+    ]);
+
+    expect(result).toStrictEqual({
+      baseUrlVarNames: ["REGION", "TENANT"],
+      baseUrlTemplates: [
+        { base: tenantBase, credentialed: true, hostPolicy },
+        { base: regionalBase, credentialed: false },
+      ],
+    });
+  });
+
   it("reads published v4 HTTP contracts and preserves Plaud metadata without a skill", () => {
     const artifact = publishedCatalog();
     const decoded = decode(artifact);

@@ -1,17 +1,16 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.EnabledFeatureSwitches
 import ai.okou.android.api.generated.RecoveryBilling
-import ai.okou.android.api.generated.RecoveryCatalog
-import ai.okou.android.api.generated.RecoveryModels
 import ai.okou.android.api.generated.RecoverySubscriptions
 import ai.okou.android.api.generated.ResetSubscriptionResult
+import ai.okou.android.api.generated.UserModels
 import ai.okou.android.chat.AssistantRecoveryService
 
 class TestAssistantRecoveryService : AssistantRecoveryService {
-    override suspend fun recoveryCatalog(): RecoveryCatalog =
-        error("No recovery backend in this fixture")
+    override suspend fun userModels(): UserModels = error("No recovery backend in this fixture")
 
-    override suspend fun recoveryModels(): RecoveryModels =
+    override suspend fun featureSwitches(): EnabledFeatureSwitches =
         error("No recovery backend in this fixture")
 
     override suspend fun recoverySubscriptions(): RecoverySubscriptions =

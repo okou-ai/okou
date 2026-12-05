@@ -1,101 +1,127 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+
+import {
+  chatThreadMetadataContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { modelCatalogContract } from "@okouai/api-contracts/contracts/model-catalog";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import { describe, expect, it } from "vitest";
+
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
+import { chatThreadGetRoutes } from "../chat-threads-get";
 import { modelCatalogRoutes } from "../model-catalog";
 import { runModelsRoutes } from "../run-models";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const clerk = createRouteMocks(context).clerk;
-const headers = Object.freeze({ authorization: "Bearer clerk-session" });
-const models: readonly string[] = Object.freeze([
-  "gemini-4-neon",
-  "gemini-4-carbon",
-  "gemini-4-hydrogen",
-]);
+const PILOT_EFFORTS = {
+  "gemini-4-neon": ["low", "medium", "high", "xhigh"],
+  "gemini-4-carbon": ["low", "medium", "high"],
+  "gemini-4-hydrogen": ["low", "medium", "high", "xhigh"],
+} as const;
+const PILOT_MODELS = Object.keys(PILOT_EFFORTS);
 
-async function pilotCatalog() {
-  const client = setupApp({ context, routes: modelCatalogRoutes })(
-    modelCatalogContract,
+interface Member {
+  readonly userId: string;
+  readonly orgId: string;
+}
+
+async function readCatalog(member: Member) {
+  createRouteMocks(context).clerk.session(member.userId, member.orgId);
+  const response = await accept(
+    setupApp({ context, routes: modelCatalogRoutes })(modelCatalogContract).get(
+      { headers: { authorization: "Bearer clerk-session" } },
+    ),
+    [200],
   );
-  const { body } = await accept(client.get({ headers }), [200]);
-  return {
-    models: body.models.filter((entry) => {
-      return models.includes(entry.model);
-    }),
-    routes: body.routes.filter((route) => {
-      return models.includes(route.model);
-    }),
-  };
+  return response.body;
 }
 
 describe("Antigravity model catalog", () => {
-  it("lists the three models and their effort options without a subscription", async () => {
-    const staff = {
-      orgId: createUniqueStaffOrgIdFixture(),
+  it("model-catalog-antigravity-001 lists the three models and efforts for a member without a subscription", async () => {
+    const member = {
       userId: `user_${randomUUID()}`,
+      orgId: `org_${randomUUID()}`,
     };
-    clerk.session(staff.userId, staff.orgId, "org:member");
-    const pilot = await pilotCatalog();
+    const catalog = await readCatalog(member);
     expect(
-      pilot.models.map((row) => {
-        return row.model;
-      }),
-    ).toStrictEqual(models);
-    expect(pilot.routes).toHaveLength(3);
-    for (const model of models) {
-      expect(pilot.routes).toContainEqual(
+      catalog.models
+        .filter((row) => {
+          return PILOT_MODELS.includes(row.model);
+        })
+        .map((row) => {
+          return row.displayName;
+        }),
+    ).toStrictEqual(["Gemini 4 Neon", "Gemini 4 Carbon", "Gemini 4 Hydrogen"]);
+    for (const [model, efforts] of Object.entries(PILOT_EFFORTS)) {
+      const routes = catalog.routes.filter((route) => {
+        return route.model === model;
+      });
+      expect(routes).toStrictEqual([
         expect.objectContaining({
-          model,
-          upstreamModel: model,
           providerType: "antigravity",
           subscriptionType: "antigravity",
-          concreteProviderType: "antigravity",
+          upstreamModel: model,
           enabled: true,
-          defaultEffort: "medium",
-          efforts:
-            model === "gemini-4-carbon"
-              ? ["low", "medium", "high"]
-              : ["low", "medium", "high", "xhigh"],
           serviceTiers: [],
+          defaultServiceTier: null,
+          efforts,
+          defaultEffort: "medium",
           piRuntimeCapable: false,
         }),
-      );
+      ]);
     }
   });
 
-  it("keeps an unbound Google selection out of runnable models and rejects a direct thread request", async () => {
-    const staff = {
-      orgId: createUniqueStaffOrgIdFixture(),
-      userId: `user_${randomUUID()}`,
-    };
-    const threads = setupApp({ context, routes: chatThreadCreateRoutes })(
-      chatThreadsContract,
-    );
-    const available = setupApp({ context, routes: runModelsRoutes })(
-      runModelsMainContract,
-    );
-    clerk.session(staff.userId, staff.orgId, "org:member");
-    const { body } = await accept(available.list({ headers }), [200]);
+  it("pf-324 lists only runnable models and rejects direct Google thread creation without a subscription", async () => {
+    const userId = `user_${randomUUID()}`;
+    const orgId = `org_${randomUUID()}`;
+    createRouteMocks(context).clerk.session(userId, orgId, "org:member");
+    const headers = { authorization: "Bearer clerk-session" };
+    const app = setupApp({
+      context,
+      routes: [
+        ...chatThreadCreateRoutes,
+        ...chatThreadGetRoutes,
+        ...runModelsRoutes,
+      ],
+    });
+    const attempts = PILOT_MODELS.map((model) => {
+      return { model, clientThreadId: randomUUID() };
+    });
+    const [available, ...rejections] = await Promise.all([
+      accept(app(runModelsMainContract).list({ headers }), [200]),
+      ...attempts.map((body) => {
+        return accept(
+          app(chatThreadsContract).create({ headers, body }),
+          [400],
+        );
+      }),
+    ]);
     expect(
-      body.models.map((entry) => {
-        return entry.model;
+      available.body.models.map(({ model }) => {
+        return model;
       }),
     ).toStrictEqual(["auto"]);
-    for (const model of models) {
-      const response = await accept(
-        threads.create({ headers, body: { model } }),
-        [400],
-      );
-      expect(response.body.error.message).toBe(
+    for (const rejected of rejections) {
+      expect(rejected.body.error.message).toBe(
         "This model requires a connected personal Google AI subscription.",
       );
     }
+    await Promise.all(
+      attempts.map(async ({ clientThreadId }) => {
+        const missing = await accept(
+          app(chatThreadMetadataContract).get({
+            headers,
+            params: { id: clientThreadId },
+          }),
+          [404],
+        );
+        expect(missing.body.error.code).toBe("NOT_FOUND");
+      }),
+    );
   });
 });

@@ -106,6 +106,10 @@ export const clientDescriptorManifest = [
     contracts: ["builtInGenerationContract"],
   },
   {
+    module: "builtin-templates",
+    contracts: ["builtinTemplatesContract"],
+  },
+  {
     module: "chat-connector-access",
     contracts: ["chatConnectorAccessContract"],
   },
@@ -264,6 +268,7 @@ export const clientDescriptorManifest = [
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
       "cronProjectChatEventSearchContract",
+      "cronPruneMemoryVersionsContract",
       "cronPruneStoragePresignedUrlsContract",
       "cronReconcileBillingEntitlementsContract",
       "cronReconcileImageGenerationsContract",
@@ -276,8 +281,6 @@ export const clientDescriptorManifest = [
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
-      "cronVercelInstallationBackfillContract",
-      "vercelInstallationMigrationContract",
     ],
   },
   {
@@ -521,7 +524,7 @@ export const clientDescriptorManifest = [
   },
   {
     module: "logs",
-    contracts: ["logsByIdContract", "logsListContract"],
+    contracts: ["logsByIdContract"],
   },
   {
     module: "mail",
@@ -570,6 +573,10 @@ export const clientDescriptorManifest = [
   {
     module: "model-catalog",
     contracts: ["modelCatalogContract"],
+  },
+  {
+    module: "models",
+    contracts: ["modelsV2Contract"],
   },
   {
     module: "morning-brief-preference",
@@ -689,7 +696,6 @@ export const clientDescriptorManifest = [
       "runNetworkLogsContract",
       "runRunnerContract",
       "runTelemetryEventsContract",
-      "runsByIdContract",
       "runsCancelContract",
       "runsQueueContract",
     ],

@@ -3,13 +3,12 @@ import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { billingStatusAsync$ } from "../../signals/okou-page/billing.ts";
 import { planProImg, planTeamImg } from "./platform-assets.ts";
 import {
   openSettingsBillingPlans$,
   setSettingsDialogOpen$,
 } from "../../signals/okou-page/settings/settings-dialog.ts";
-import { isOrgAdmin$ } from "../../signals/org.ts";
+import { org$ } from "../../signals/org.ts";
 import { refreshSidebarChatThreadLayoutOnRef$ } from "../../signals/chat-page/chat-list-layout.ts";
 
 function nextTierInfo(
@@ -34,23 +33,15 @@ export function SidebarUpgradeCard({
   const refreshLayoutRef = useSet(refreshSidebarChatThreadLayoutOnRef$);
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
-  const billingLoadable = useLastLoadable(billingStatusAsync$);
-  const billing =
-    billingLoadable.state === "hasData" ? billingLoadable.data : null;
-  const isAdminLoadable = useLastLoadable(isOrgAdmin$);
-  const isAdmin =
-    isAdminLoadable.state === "hasData" ? isAdminLoadable.data : false;
+  const orgLoadable = useLastLoadable(org$);
+  const org = orgLoadable.state === "hasData" ? orgLoadable.data : null;
   const openBillingPlans = useSet(openSettingsBillingPlans$);
   const openSettings = useSet(setSettingsDialogOpen$);
 
-  if (!isAdmin) {
+  if (org?.role !== "admin" || !org.tier) {
     return null;
   }
-
-  if (!billing) {
-    return null;
-  }
-  const next = nextTierInfo(billing.tier);
+  const next = nextTierInfo(org.tier);
   if (!next) {
     return null;
   }
@@ -105,6 +96,9 @@ export function SidebarUpgradeCard({
       <img
         src={next.img}
         alt={nextLabel}
+        width={56}
+        height={56}
+        decoding="async"
         className="h-14 w-14 shrink-0 object-contain -my-3"
       />
     </button>

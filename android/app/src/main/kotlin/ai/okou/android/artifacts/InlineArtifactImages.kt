@@ -1,18 +1,12 @@
 package ai.okou.android.artifacts
 
 import android.graphics.Bitmap
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
+import coil3.memory.MemoryCache
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 
 internal const val ExternalImagePreviewPrefix = "external-image:"
+private const val MaxRecentImages = 256
 
 internal fun inlineImageSource(destination: String): String? =
     messageArtifactLink(destination)?.takeIf { it.startsWith("/artifacts/") }
@@ -23,8 +17,11 @@ internal data class InlineImageRequest(val threadId: String, val source: String,
 internal data class InlineImageGrant(
     val previewId: String,
     val filename: String,
-    val fileId: String? = null,
-)
+    val version: String? = null,
+) {
+    val originalVersion: String?
+        get() = version?.substringBefore('/')
+}
 
 internal enum class InlineImageStatus {
     Loading,
@@ -40,278 +37,308 @@ internal data class InlineImageState(
     val newlyLoaded: Boolean = false,
 )
 
-/** The workspace owns in-flight reads and retains offscreen results within a memory budget. */
+/** The catalog owns reference metadata on Main. Coil owns the retained image bytes. */
 internal class InlineArtifactImages(
     private val service: ArtifactService,
     private val scope: CoroutineScope,
-    private val disk: ChatThumbnailStore.Workspace?,
     private val onFailure: (Exception) -> ArtifactProblem,
 ) {
-    private val entries = MutableStateFlow<Map<InlineImageRequest, InlineImageState>>(emptyMap())
+    private data class Entry(
+        val state: InlineImageState,
+        val key: MemoryCache.Key?,
+        val needsRefresh: Boolean = false,
+    )
+
+    private val entries = linkedMapOf<InlineImageRequest, MutableStateFlow<Entry?>>()
+    private val entryChanges = MutableStateFlow(0L)
+    private val denied = MutableStateFlow<Set<String>>(emptySet())
+    private val unavailableEntry = Entry(InlineImageState(InlineImageStatus.Unavailable), null)
     private val reads = mutableMapOf<InlineImageRequest, Job>()
-    private val visibleCounts = mutableMapOf<InlineImageRequest, Int>()
-    // An entry with no job waits until a cached image of this source becomes visible.
-    private val accessChecks = mutableMapOf<String, Job?>()
 
-    fun observe(request: InlineImageRequest) = entries.map { it[request] }.distinctUntilChanged()
-
-    fun get(request: InlineImageRequest): InlineImageState? = entries.value[request]
-
-    fun observeThumbnail(threadId: String, source: String) =
-        entries.map { it.thumbnail(threadId, source) }.distinctUntilChanged()
-
-    fun thumbnail(threadId: String, source: String): Bitmap? =
-        entries.value.thumbnail(threadId, source)
-
-    fun unavailableSources(threadId: String): Set<String> =
-        entries.value.entries
-            .asSequence()
-            .filter { (request, state) ->
-                request.threadId == threadId && state.status == InlineImageStatus.Unavailable
-            }
-            .mapTo(mutableSetOf()) { it.key.source }
-
-    private fun Map<InlineImageRequest, InlineImageState>.thumbnail(
-        threadId: String,
-        source: String,
-    ): Bitmap? = entries.firstNotNullOfOrNull { (request, state) ->
-        state.bitmap.takeIf { request.threadId == threadId && request.source == source }
-    }
-
-    fun retainVisible(request: InlineImageRequest) {
-        visibleCounts[request] = (visibleCounts[request] ?: 0) + 1
-        revalidateVisible(request)
-    }
-
-    fun releaseVisible(request: InlineImageRequest) {
-        val remaining = visibleCounts.getValue(request) - 1
-        if (remaining > 0) {
-            visibleCounts[request] = remaining
-        } else {
-            visibleCounts.remove(request)
-            entries.value = trim(entries.value)
-        }
-    }
-
-    fun names(threadId: String) =
-        entries.map { authorizedNames(threadId, it) }.distinctUntilChanged()
-
-    fun authorizedNames(threadId: String): Map<String, String> =
-        authorizedNames(threadId, entries.value)
-
-    private fun authorizedNames(
-        threadId: String,
-        images: Map<InlineImageRequest, InlineImageState>,
-    ): Map<String, String> =
-        images
-            .asSequence()
-            .filter { it.key.threadId == threadId }
-            .mapNotNull { (request, state) -> state.grant?.let { request.source to it.filename } }
-            .toMap()
-
-    fun request(request: InlineImageRequest) {
-        if (request !in visibleCounts || request in entries.value) return
-        put(request, InlineImageState(InlineImageStatus.Loading))
-        val read =
-            scope.launch(start = CoroutineStart.LAZY) {
-                val job = currentCoroutineContext()[Job]
-                var grant: InlineImageGrant? = null
-                var cached: CachedInlineThumbnail? = null
-                try {
-                    cached =
-                        if (request.source.startsWith(ExternalImagePreviewPrefix)) null
-                        else disk?.load(request)
-                    currentCoroutineContext().ensureActive()
-                    cached?.let {
-                        put(request, InlineImageState(InlineImageStatus.Ready, it.grant, it.bitmap))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observe(request: InlineImageRequest): Flow<InlineImageState?> =
+        denied
+            .map { request.source in it }
+            .distinctUntilChanged()
+            .flatMapLatest { unavailable ->
+                val slot = entries.getOrPut(request) { MutableStateFlow(null) }
+                slot
+                    .onSubscription {
+                        if (unavailable) {
+                            // A revisit must also recheck denials first reported in another scope.
+                            slot.value = unavailableEntry
+                            return@onSubscription
+                        }
+                        val cached = get(request)
+                        if (
+                            cached == null ||
+                                slot.value?.needsRefresh == true ||
+                                cached.status == InlineImageStatus.Loading
+                        )
+                            startRead(request, cached)
                     }
-                    val bitmap =
-                        service.readInlineImage(request.source, request.width, cached) { authorized
-                            ->
-                            job?.ensureActive()
-                            grant = authorized
-                            if (authorized.fileId != null)
-                                applyGrant(request.source, authorized, reading = request)
-                            if (cached == null || cached.grant.fileId != authorized.fileId)
-                                put(
-                                    request,
-                                    InlineImageState(InlineImageStatus.Loading, authorized),
+                    .map(::render)
+                    .onCompletion {
+                        if (slot.value == null && slot.subscriptionCount.value == 0)
+                            entries.remove(request, slot)
+                        if (trimInactive()) entryChanges.value++
+                    }
+            }
+
+    private fun startRead(request: InlineImageRequest, cached: InlineImageState?) {
+        if (reads[request]?.isActive == true) return
+        val cachedKey = entries[request]?.value?.key
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                val current = currentCoroutineContext()[Job]
+                var grant = cached?.grant
+                var key: MemoryCache.Key? = null
+                try {
+                    val result =
+                        try {
+                            val bitmap =
+                                service.readInlineImage(
+                                    request.source,
+                                    request.width,
+                                    onAuthorized = { authorized ->
+                                        current?.ensureActive()
+                                        grant = authorized
+                                        reconcileGrant(request, authorized)
+                                        if (
+                                            cached?.bitmap == null ||
+                                                cached.grant?.version != authorized.version
+                                        )
+                                            put(
+                                                request,
+                                                Entry(
+                                                    InlineImageState(
+                                                        InlineImageStatus.Loading,
+                                                        authorized,
+                                                    ),
+                                                    null,
+                                                ),
+                                            )
+                                    },
+                                    onCached = { key = it },
                                 )
+                            InlineImageState(
+                                if (bitmap == null) InlineImageStatus.MissingThumbnail
+                                else InlineImageStatus.Ready,
+                                grant,
+                                bitmap,
+                                newlyLoaded = bitmap != null && bitmap !== cached?.bitmap,
+                            )
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (unavailable: InlineCoverTemporarilyUnavailable) {
+                            reconcileGrant(
+                                request,
+                                unavailable.originalGrant,
+                                originalOnly = true,
+                            )
+                            if (
+                                cached != null &&
+                                    cached.bitmap != null &&
+                                    cached.grant?.originalVersion ==
+                                        unavailable.originalGrant.originalVersion
+                            )
+                                cached.copy(
+                                    grant =
+                                        cached.grant?.copy(
+                                            filename = unavailable.originalGrant.filename,
+                                        ),
+                                )
+                            else
+                                InlineImageState(
+                                    InlineImageStatus.MissingThumbnail,
+                                    unavailable.originalGrant,
+                                )
+                        } catch (error: Exception) {
+                            when (onFailure(error)) {
+                                ArtifactProblem.Denied,
+                                ArtifactProblem.Missing ->
+                                    InlineImageState(InlineImageStatus.Unavailable)
+                                ArtifactProblem.Temporary ->
+                                    cached?.takeIf {
+                                        it.bitmap != null &&
+                                            it.grant?.originalVersion == grant?.originalVersion
+                                    } ?: InlineImageState(InlineImageStatus.MissingThumbnail, grant)
+                                else ->
+                                    InlineImageState(
+                                        if (grant == null) InlineImageStatus.Unavailable
+                                        else InlineImageStatus.MissingThumbnail,
+                                        grant,
+                                    )
+                            }
                         }
                     currentCoroutineContext().ensureActive()
-                    put(
-                        request,
-                        InlineImageState(
-                            if (bitmap == null) InlineImageStatus.MissingThumbnail
-                            else InlineImageStatus.Ready,
-                            grant,
-                            bitmap,
-                            newlyLoaded = bitmap != null && bitmap !== cached?.bitmap,
-                        ),
-                    )
-                    val confirmed = grant
-                    if (
-                        bitmap != null &&
-                            confirmed?.fileId != null &&
-                            (cached == null ||
-                                cached.bitmap !== bitmap ||
-                                cached.grant != confirmed)
-                    ) {
-                        disk?.save(request, confirmed, bitmap)
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    val failure = onFailure(error)
-                    if (grant == null && cached != null && failure == ArtifactProblem.Temporary)
-                        return@launch
-                    if (
-                        grant == null &&
-                            (failure == ArtifactProblem.Denied ||
-                                failure == ArtifactProblem.Missing ||
-                                cached != null)
-                    ) {
-                        revoke(request.source)
-                        return@launch
-                    }
-                    val canShowFallback =
-                        failure != ArtifactProblem.Denied &&
-                            (grant != null || failure == ArtifactProblem.Temporary)
-                    put(
-                        request,
-                        if (canShowFallback)
-                            InlineImageState(InlineImageStatus.MissingThumbnail, grant)
-                        else InlineImageState(InlineImageStatus.Unavailable),
-                    )
+                    val retainedKey =
+                        key
+                            ?: cachedKey.takeIf {
+                                result.bitmap != null && result.bitmap === cached?.bitmap
+                            }
+                    put(request, Entry(result.copy(bitmap = null), retainedKey))
+                    if (result.status == InlineImageStatus.Unavailable) revoke(request.source)
                 } finally {
-                    if (reads[request] == job) reads.remove(request)
+                    if (reads[request] === current) reads.remove(request)
                 }
             }
-        reads[request] = read
-        read.start()
+        reads[request] = job
+        job.start()
     }
 
+    private fun render(entry: Entry?): InlineImageState? {
+        entry ?: return null
+        val bitmap = entry.key?.let(service.images::cachedBitmap)
+        return entry.state.copy(
+            status =
+                if (entry.state.status == InlineImageStatus.Ready && bitmap == null)
+                    InlineImageStatus.Loading
+                else entry.state.status,
+            bitmap = bitmap,
+        )
+    }
+
+    private fun reconcileGrant(
+        reading: InlineImageRequest,
+        grant: InlineImageGrant,
+        originalOnly: Boolean = false,
+    ) {
+        val obsolete = entries.filter { (request, slot) ->
+            if (request == reading || request.source != reading.source) return@filter false
+            val state = slot.value?.state ?: return@filter false
+            val previous =
+                state.grant ?: return@filter state.status == InlineImageStatus.Unavailable
+            if (originalOnly) previous.originalVersion != grant.originalVersion
+            else previous.version != grant.version
+        }
+        if (obsolete.isEmpty()) return
+        for ((request, slot) in obsolete) {
+            // A denied tile can already be retrying its lookup. Only an obsolete grant
+            // has version-specific work to cancel.
+            if (slot.value?.state?.grant != null) reads.remove(request)?.cancel()
+            discardEntry(request, slot)
+        }
+        entryChanges.value++
+    }
+
+    fun get(request: InlineImageRequest): InlineImageState? =
+        if (request.source in denied.value) unavailableEntry.state
+        else render(entries[request]?.value)?.copy(newlyLoaded = false)
+
+    fun observeThumbnail(threadId: String, source: String) =
+        entryChanges.map { thumbnail(threadId, source) }.distinctUntilChanged()
+
+    fun thumbnail(threadId: String, source: String): Bitmap? =
+        entries.firstNotNullOfOrNull { (request, slot) ->
+            slot.value
+                ?.key
+                ?.takeIf {
+                    request.threadId == threadId &&
+                        request.source == source &&
+                        source !in denied.value
+                }
+                ?.let(service.images::cachedBitmap)
+        }
+
+    fun unavailableSources(threadId: String): Set<String> =
+        entries.mapNotNullTo(denied.value.toMutableSet()) { (request, slot) ->
+            request.source.takeIf {
+                request.threadId == threadId &&
+                    slot.value?.state?.status == InlineImageStatus.Unavailable
+            }
+        }
+
+    fun names(threadId: String) =
+        entryChanges.map { authorizedNames(threadId) }.distinctUntilChanged()
+
+    fun authorizedNames(threadId: String): Map<String, String> =
+        entries.entries
+            .filter { it.key.threadId == threadId && it.key.source !in denied.value }
+            .mapNotNull { (request, slot) ->
+                slot.value?.state?.grant?.let { request.source to it.filename }
+            }
+            .toMap()
+
     fun revoke(source: String) {
-        disk?.removeSource(source)
-        accessChecks.remove(source)?.cancel()
-        val current = entries.value
-        val matching = current.keys.filter { it.source == source }
-        if (matching.isEmpty()) return
-        for (request in matching) reads.remove(request)?.cancel()
-        val unavailable = InlineImageState(InlineImageStatus.Unavailable)
-        entries.value = current + matching.associateWith { unavailable }
+        val next = (denied.value - source) + source
+        denied.value = if (next.size <= MaxRecentImages) next else next - next.first()
+        reads.keys.filter { it.source == source }.forEach { reads.remove(it)?.cancel() }
+        entries.filterKeys { it.source == source }.values.forEach { it.value = unavailableEntry }
+        entryChanges.value++
     }
 
     fun invalidate(threadIds: Set<String>? = null) {
-        disk?.removeThreads(threadIds)
-        val removed = entries.value.keys.filter { threadIds == null || it.threadId in threadIds }
-        if (removed.isEmpty()) return
-        remove(removed)
-    }
-
-    fun revalidate() {
-        for ((request, state) in entries.value) {
-            // The original can be accessible even when its thumbnail is missing.
-            if (state.grant?.fileId != null) accessChecks.putIfAbsent(request.source, null)
-        }
-        for (request in visibleCounts.keys.toList()) revalidateVisible(request)
-    }
-
-    private fun revalidateVisible(request: InlineImageRequest) {
-        val source = request.source
-        if (source !in accessChecks || accessChecks[source] != null) return
-        if (entries.value[request]?.grant?.fileId == null) return
-        val check =
-            scope.launch(start = CoroutineStart.LAZY) {
-                val job = currentCoroutineContext()[Job]
-                try {
-                    val grant = service.revalidateInlineImage(source)
-                    currentCoroutineContext().ensureActive()
-                    applyGrant(source, grant)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    val failure = onFailure(error)
-                    if (failure != ArtifactProblem.Temporary) revoke(source)
-                } finally {
-                    if (accessChecks[source] == job) accessChecks.remove(source)
-                }
+        val removed =
+            (entries.keys + reads.keys).filter {
+                threadIds == null || it.threadId in threadIds
             }
-        accessChecks[source] = check
-        check.start()
+        refresh(removed, discard = true)
+        denied.value -= removed.map { it.source }.toSet()
     }
 
-    private fun applyGrant(
-        source: String,
-        grant: InlineImageGrant,
-        reading: InlineImageRequest? = null,
-    ) {
-        val current = entries.value
-        val matching = current.filterKeys { it.source == source }
-        if (matching.values.any { it.grant != null && it.grant.fileId != grant.fileId }) {
-            disk?.removeSource(source)
-            remove(matching.keys.filter { it != reading })
-            return
-        }
-        entries.value =
-            current +
-                matching
-                    .filterValues { it.grant != null }
-                    .mapValues { it.value.copy(grant = grant) }
+    fun revalidate(excluding: Set<String>) {
+        refresh((entries.keys + reads.keys).filterNot { it.threadId in excluding })
     }
 
-    private fun remove(requests: Collection<InlineImageRequest>) {
-        for (request in requests) reads.remove(request)?.cancel()
-        val next = entries.value - requests.toSet()
-        pruneAccessChecks(next)
-        entries.value = next
-    }
-
-    private fun pruneAccessChecks(images: Map<InlineImageRequest, InlineImageState>) {
-        if (accessChecks.isEmpty()) return
-        val grantedSources =
-            images
-                .filterValues { it.grant?.fileId != null }
-                .keys
-                .mapTo(mutableSetOf()) { it.source }
-        for (source in accessChecks.keys - grantedSources) accessChecks.remove(source)?.cancel()
+    fun forgetVersion(version: String) {
+        refresh(
+            entries.filterValues { it.value?.state?.grant?.originalVersion == version }.keys,
+            discard = true,
+        )
     }
 
     fun revisit(threadId: String) {
-        val unavailable =
-            entries.value
-                .filter { (request, state) ->
-                    request.threadId == threadId &&
-                        (state.status == InlineImageStatus.MissingThumbnail ||
-                            state.status == InlineImageStatus.Unavailable)
+        refresh((entries.keys + reads.keys).filter { it.threadId == threadId })
+        if (denied.value.isNotEmpty()) {
+            val retained = entries.keys.groupBy { it.source }
+            denied.value =
+                denied.value.filterTo(mutableSetOf()) { source ->
+                    retained[source]?.none { it.threadId == threadId } == true
                 }
-                .keys
-        if (unavailable.isNotEmpty()) remove(unavailable)
-    }
-
-    private fun put(request: InlineImageRequest, result: InlineImageState) {
-        entries.value = trim(entries.value + (request to result))
-    }
-
-    private fun trim(
-        images: Map<InlineImageRequest, InlineImageState>,
-    ): Map<InlineImageRequest, InlineImageState> {
-        val maxBytes = 16L * 1024 * 1024
-        val maxEntries = 24
-        var bytes = images.values.sumOf { it.bitmap?.allocationByteCount?.toLong() ?: 0L }
-        if (images.size <= maxEntries && bytes <= maxBytes) return images
-        val next = images.toMutableMap()
-        val older = next.entries.iterator()
-        while ((next.size > maxEntries || bytes > maxBytes) && older.hasNext()) {
-            val (key, value) = older.next()
-            if (key in visibleCounts) continue
-            reads.remove(key)?.cancel()
-            bytes -= value.bitmap?.allocationByteCount ?: 0
-            older.remove()
         }
-        pruneAccessChecks(next)
-        return next
+    }
+
+    private fun refresh(requests: Collection<InlineImageRequest>, discard: Boolean = false) {
+        if (requests.isEmpty()) return
+        for (request in requests) {
+            reads.remove(request)?.cancel()
+            val slot = entries[request] ?: continue
+            if (discard) {
+                discardEntry(request, slot)
+                continue
+            }
+            slot.value = slot.value?.copy(needsRefresh = true)
+            if (slot.subscriptionCount.value > 0 && request.source !in denied.value)
+                startRead(request, get(request))
+        }
+        if (discard) entryChanges.value++
+    }
+
+    private fun discardEntry(request: InlineImageRequest, slot: MutableStateFlow<Entry?>) {
+        if (slot.subscriptionCount.value == 0) entries.remove(request, slot)
+        else {
+            slot.value = null
+            if (request.source !in denied.value) startRead(request, null)
+        }
+    }
+
+    private fun put(request: InlineImageRequest, entry: Entry) {
+        val slot = entries.remove(request) ?: MutableStateFlow<Entry?>(null)
+        entries[request] = slot
+        slot.value = entry
+        trimInactive()
+        entryChanges.value++
+    }
+
+    private fun trimInactive(): Boolean {
+        val before = entries.size
+        if (before <= MaxRecentImages) return false
+        val iterator = entries.values.iterator()
+        while (entries.size > MaxRecentImages && iterator.hasNext()) {
+            val slot = iterator.next()
+            if (slot.value != null && slot.subscriptionCount.value == 0) iterator.remove()
+        }
+        return entries.size < before
     }
 }

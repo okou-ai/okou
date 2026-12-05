@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
+use api_contracts::generated::constants::paid_tools::ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR;
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::cli::JsonlResultStatus;
 use guest_agent::cli::test_support::capture_debug_event_payloads;
@@ -17,6 +18,11 @@ use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use guest_agent_tests as common;
 use guest_contracts::diagnostics::{CliTerminationReason, FailureReason};
+#[cfg(target_os = "linux")]
+use guest_contracts::env::CliFramework;
+use guest_contracts::env::RunArtifact;
+#[cfg(target_os = "linux")]
+use guest_contracts::storage_manifest::{MEMORY_STORAGE_NAME, member_memory_mount};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -31,19 +37,14 @@ fn runtime(
     root: &Path,
     server: &str,
     mode: &str,
+    memory: Option<RunArtifact>,
 ) -> Result<GuestRuntime, Box<dyn std::error::Error>> {
     common::ensure_canonical_workspace_for_test()?;
     let dir = root.join(mode);
     let home = dir.join("home");
     fs::create_dir_all(&home)?;
-    if matches!(
-        mode,
-        "resume"
-            | "resume-missing"
-            | "resume-mismatch"
-            | "resume-missing-no-recovery"
-            | "resume-missing-empty-recovery"
-    ) {
+    let retained = mode.starts_with("resume");
+    if retained {
         let conversations = home.join(".gemini/antigravity-cli/conversations");
         fs::create_dir_all(&conversations)?;
         let mut valid_db = b"SQLite format 3\0".to_vec();
@@ -57,16 +58,12 @@ fn runtime(
         &dir,
         &guest_contracts::env::RunPayload {
             prompt: PROMPT.into(),
-            append_system_prompt: RULE.into(),
-            native_continuation: if matches!(
-                mode,
-                "recovery"
-                    | "resume"
-                    | "resume-missing"
-                    | "resume-mismatch"
-                    | "resume-missing-no-recovery"
-                    | "resume-missing-empty-recovery"
-            ) {
+            append_system_prompt: if mode == "empty-append" { "" } else { RULE }.into(),
+            artifacts: memory
+                .map(|artifact| serde_json::to_string(&[artifact]))
+                .transpose()?
+                .unwrap_or_default(),
+            native_continuation: if retained || mode == "recovery" {
                 serde_json::to_string(&guest_contracts::env::NativeContinuation {
                     session_id: Some(RESUMED_SESSION.into()),
                     generation_run_id: Some(THREAD.into()),
@@ -78,6 +75,11 @@ fn runtime(
                 })?
             } else {
                 String::new()
+            },
+            disallowed_tools: if mode == "web-search-enabled" {
+                "CronCreate,WebFetch,NotebookEdit,TodoWrite".into()
+            } else {
+                "CronCreate,AskUserQuestion,Skill(loop),NotebookEdit".into()
             },
             ..Default::default()
         },
@@ -106,6 +108,11 @@ fn runtime(
         ("AGY_TEST_CASE".into(), mode.into()),
         ("AGY_TEST_DIR".into(), dir.display().to_string()),
     ]);
+    if mode == "web-search-enabled" {
+        config
+            .user_env
+            .insert(ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR.into(), "true".into());
+    }
     Ok(GuestRuntime {
         http: HttpClient::for_config(&config)?,
         config,
@@ -126,8 +133,14 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
     let masker = SecretMasker::from_raw("Y29uZmlndXJlZC1zZWNyZXQ=");
     for mode in [
         "success",
+        "web-search-enabled",
+        "empty-append",
+        "close-eof",
         "auth",
         "quota",
+        "executor-error",
+        "executor-construct-split",
+        "executor-overloaded",
         "missing",
         "malformed",
         "nonzero",
@@ -139,7 +152,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "resume-missing-no-recovery",
         "resume-missing-empty-recovery",
     ] {
-        let runtime = runtime(root.path(), &server.base_url, mode)?;
+        let runtime = runtime(root.path(), &server.base_url, mode, None)?;
         let dir = root.path().join(mode);
         let token = CancellationToken::new();
         let execute =
@@ -162,6 +175,29 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
             })
             .await?;
         cancelled?;
+        if matches!(
+            mode,
+            "success"
+                | "web-search-enabled"
+                | "empty-append"
+                | "close-eof"
+                | "resume"
+                | "cancel"
+                | "quota"
+                | "executor-error"
+                | "executor-construct-split"
+                | "executor-overloaded"
+        ) {
+            assert!(dir.join("checkpointed-session").exists(), "{mode}");
+        }
+        if mode == "resume" {
+            assert!(
+                debug_payloads
+                    .iter()
+                    .all(|event| !String::from_utf8_lossy(event)
+                        .contains("previous executor output"))
+            );
+        }
         if mode == "malformed" {
             let err = result.unwrap_err();
             assert!(err.to_string().contains("Invalid Antigravity JSON record"));
@@ -244,7 +280,88 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         Some(FailureReason::UsageLimit)
                     );
                 }
-                "recovery" | "resume" | "resume-missing" => assert_eq!(result.exit_code, 0),
+                "executor-error" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    let diagnostic = result.failure_diagnostic.unwrap();
+                    assert_eq!(
+                        diagnostic.failure_reason,
+                        Some(FailureReason::InvalidCredentials)
+                    );
+                    let terminal: Value = serde_json::from_slice(debug_payloads.last().unwrap())?;
+                    assert_eq!(terminal["type"], "result");
+                    assert_eq!(terminal["failureReason"], "invalid_credentials");
+                    assert_eq!(terminal["result"], diagnostic.message);
+                    assert!(debug_payloads.iter().all(|payload| {
+                        !String::from_utf8_lossy(payload).contains("provider-private-marker")
+                    }));
+                    assert!(
+                        server
+                            .requests()?
+                            .iter()
+                            .all(|request| !request.body.contains("provider-private-marker"))
+                    );
+                }
+                "executor-construct-split" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    let diagnostic = result.failure_diagnostic.unwrap();
+                    assert_eq!(diagnostic.failure_reason, None);
+                    assert_eq!(
+                        diagnostic.message,
+                        "Antigravity reported an execution error"
+                    );
+                    let terminal: Value = serde_json::from_slice(debug_payloads.last().unwrap())?;
+                    assert_eq!(terminal["type"], "result");
+                    assert_eq!(terminal["subtype"], "error");
+                    assert!(debug_payloads.iter().all(|payload| {
+                        !String::from_utf8_lossy(payload).contains("provider-private-marker")
+                    }));
+                    assert!(
+                        server
+                            .requests()?
+                            .iter()
+                            .all(|request| !request.body.contains("provider-private-marker"))
+                    );
+                }
+                "executor-overloaded" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    let diagnostic = result.failure_diagnostic.unwrap();
+                    assert_eq!(
+                        diagnostic.failure_reason,
+                        Some(FailureReason::ProviderOverloaded)
+                    );
+                    let terminal: Value = serde_json::from_slice(debug_payloads.last().unwrap())?;
+                    assert_eq!(terminal["type"], "result");
+                    assert_eq!(terminal["failureReason"], "provider_overloaded");
+                    assert_eq!(terminal["result"], diagnostic.message);
+                    assert!(debug_payloads.iter().any(|payload| {
+                        String::from_utf8_lossy(payload).contains("Partial answer.")
+                    }));
+                    assert!(debug_payloads.iter().all(|payload| {
+                        !String::from_utf8_lossy(payload).contains("provider-private-marker")
+                    }));
+                    assert!(
+                        server
+                            .requests()?
+                            .iter()
+                            .all(|request| !request.body.contains("provider-private-marker"))
+                    );
+                }
+                "web-search-enabled" | "empty-append" | "close-eof" | "recovery" | "resume"
+                | "resume-missing" => {
+                    assert_eq!(result.exit_code, 0)
+                }
                 "resume-missing-no-recovery" | "resume-missing-empty-recovery" => {
                     assert_eq!(result.exit_code, 1);
                     assert_eq!(
@@ -284,7 +401,91 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         let log = fs::read_to_string(runtime.paths.agent_log_file())?;
         assert!(!log.contains("provider-private-marker"));
         assert!(!log.contains("configured-secret"));
-        assert!(!Path::new(&fs::read_to_string(dir.join("rules-dir"))?).exists());
+        let rules_dir = Path::new(&fs::read_to_string(dir.join("rules-dir"))?).to_path_buf();
+        assert!(rules_dir.exists());
+        assert!(!rules_dir.join(".agents").exists());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn antigravity_startup_recall_uses_only_selected_memory()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let masker = SecretMasker::from_raw("");
+    let relative_mount = Path::new(member_memory_mount(CliFramework::Antigravity))
+        .strip_prefix(guest_agent::paths::CANONICAL_GUEST_HOME_DIR)?;
+    let mount = root.path().join("resume-memory/home").join(relative_mount);
+    fs::create_dir_all(&mount)?;
+    fs::write(mount.join("MEMORY.md"), "Detailed fixture data on demand.")?;
+
+    let first = "First Run Memory.";
+    let next = "Resumed Run Memory.";
+    let long_summary = format!("{next}\n{}", "记忆🦊".repeat(400));
+    for (turn, (mode, text, selected)) in [
+        ("memory", first, true),
+        ("resume-memory", long_summary.as_str(), true),
+        ("resume-memory", " \n", true),
+        ("resume-memory", "Leftover unselected Memory.", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fs::write(mount.join("memory_summary.md"), text)?;
+        let artifact = selected.then(|| RunArtifact {
+            name: MEMORY_STORAGE_NAME.into(),
+            mount_path: mount.display().to_string(),
+            storage_id: THREAD.into(),
+            version_id: format!("memory-version-{turn}"),
+            missing_root_policy: None,
+        });
+        let runtime = runtime(root.path(), &server.base_url, mode, artifact)?;
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            common::execute_cli_with_cancellation_for_runtime(
+                &runtime,
+                &masker,
+                common::spawn_dummy_heartbeat(),
+                CancellationToken::new(),
+            ),
+        )
+        .await??;
+        assert_eq!(result.exit_code, 0);
+        assert_eq!(
+            fs::read_to_string(runtime.paths.session_id_file())?,
+            RESUMED_SESSION
+        );
+
+        let append = fs::read_to_string(root.path().join(mode).join("startup-append"))?;
+        assert!(append.starts_with(RULE));
+        assert!(!append.contains("Detailed fixture data on demand."));
+        assert_eq!(
+            append.contains(mount.join("MEMORY.md").to_str().unwrap()),
+            selected,
+        );
+        let excerpt = append
+            .split_once("<personal_memory_summary>\n")
+            .and_then(|(_, rest)| rest.split_once("\n</personal_memory_summary>"))
+            .map(|(excerpt, _)| excerpt);
+        match turn {
+            0 => assert_eq!(excerpt, Some(first)),
+            1 => {
+                let excerpt = excerpt.expect("the resumed Run must recall its selected summary");
+                assert!(excerpt.starts_with(next));
+                assert!(!append.contains(first));
+                assert!((2497..=2500).contains(&excerpt.len()));
+                assert!(excerpt.contains("[truncated:"));
+            }
+            _ => assert_eq!(excerpt, None),
+        }
+        if !selected {
+            assert_eq!(append, RULE);
+        }
     }
     Ok(())
 }
@@ -299,7 +500,7 @@ async fn antigravity_acp_steers_active_input_into_active_turn()
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
     let masker = SecretMasker::from_raw("");
 
-    let runtime = runtime(root.path(), &server.base_url, "steer")?;
+    let runtime = runtime(root.path(), &server.base_url, "steer", None)?;
     let dir = root.path().join("steer");
 
     let active_input = ActiveInputRuntime::new(

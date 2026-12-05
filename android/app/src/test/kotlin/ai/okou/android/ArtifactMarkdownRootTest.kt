@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -82,18 +83,28 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun reopeningDocumentRetriesAnUnavailableEmbeddedImage() {
+    fun reopeningAResizedDocumentOpensItsPreviouslyUnavailableImage() {
         val images = InlineImageFixture(app.fixture).apply { readyReferenceDenied = true }
         val fixture = openDocument(images)
         awaitUnavailableImage()
 
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
         images.readyReferenceDenied = false
-        compose.onNodeWithText(fixture.summary.title).performClick()
-        compose.waitUntilExactlyOneExists(
-            hasContentDescription("Launch measurement") and hasClickAction(),
-            10_000,
-        )
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
+        try {
+            RuntimeEnvironment.setQualifiers("+xhdpi")
+            compose.activityRule.scenario.recreate()
+            compose.onNodeWithText(fixture.summary.title).performClick()
+            val image = hasContentDescription("Launch measurement")
+            compose.waitUntilExactlyOneExists(image and hasClickAction(), 10_000)
+            compose.onNode(image and hasClickAction()).performClick()
+            compose.waitUntilExactlyOneExists(
+                image and hasTestTag("artifact_image_transform"),
+                10_000,
+            )
+        } finally {
+            RuntimeEnvironment.setQualifiers(originalQualifiers)
+        }
     }
 
     private fun awaitUnavailableImage() {

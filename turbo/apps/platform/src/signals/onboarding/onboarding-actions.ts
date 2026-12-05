@@ -8,10 +8,10 @@ import type {
   MarketingHandoffFile,
   MarketingHandoffManifest,
 } from "@okouai/api-contracts/contracts/marketing-handoffs";
+import { modelsV2Contract } from "@okouai/api-contracts/client/models";
 import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboarding";
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
-import { runModelsMainContract } from "@okouai/api-contracts/client/run-models";
-import { userModelPreferenceContract } from "@okouai/api-contracts/client/user-model-preference";
+import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
@@ -19,8 +19,7 @@ import { resolvePlatformEnvironment } from "../../lib/platform-host.ts";
 import { discardApiBootstrapResponse } from "../api-client-base.ts";
 import { apiClient$ } from "../api-client.ts";
 import { browserTimeZone$ } from "../locale-formatters.ts";
-import { invalidateAvailableRunModels$ } from "../external/run-models.ts";
-import { reloadUserModelPreference$ } from "../external/user-model-preference.ts";
+import { invalidateUserModels$ } from "../external/user-models.ts";
 import {
   onboardingStatus$,
   reloadOnboardingStatus$,
@@ -101,11 +100,11 @@ export const redeemOnboardingCode$ = command(
     if (result.body.redeemed) {
       discardApiBootstrapResponse(orgContract.get.method, orgContract.get.path);
       discardApiBootstrapResponse(
-        runModelsMainContract.list.method,
-        runModelsMainContract.list.path,
+        modelsV2Contract.list.method,
+        modelsV2Contract.list.path,
       );
       set(refreshOrg$);
-      set(invalidateAvailableRunModels$);
+      set(invalidateUserModels$);
     }
   },
 );
@@ -136,14 +135,13 @@ export const completeOnboarding$ = command(
     // prefetched into the onboarding page's HTML predate them.
     for (const route of [
       orgContract.get,
-      runModelsMainContract.list,
-      userModelPreferenceContract.get,
+      platformRealtimeTokenContract.get,
+      modelsV2Contract.list,
     ]) {
       discardApiBootstrapResponse(route.method, route.path);
     }
     set(refreshOrg$);
-    set(invalidateAvailableRunModels$);
-    set(reloadUserModelPreference$);
+    set(invalidateUserModels$);
     set(reloadOnboardingStatus$);
     // The answers stay until the first chat replaces the step showing them. A
     // later onboarding visit or app start clears them for an onboarded user.

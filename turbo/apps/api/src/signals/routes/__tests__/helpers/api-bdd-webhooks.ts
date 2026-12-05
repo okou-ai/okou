@@ -339,6 +339,28 @@ export function createWebhookCallbackApi(context: TestContext) {
     },
 
     verifyNextClerkWebhook(event: ClerkWebhookEvent): void {
+      const getOrganization = context.mocks.clerk.organizations.getOrganization;
+      if (
+        event.type === "organization.created" &&
+        !getOrganization.getMockImplementation() &&
+        typeof event.data === "object" &&
+        event.data !== null
+      ) {
+        const id =
+          "id" in event.data && typeof event.data.id === "string"
+            ? event.data.id
+            : "";
+        const createdBy =
+          "created_by" in event.data &&
+          typeof event.data.created_by === "string"
+            ? event.data.created_by
+            : null;
+        getOrganization.mockResolvedValue({
+          id,
+          createdBy,
+          maxAllowedMemberships: 3,
+        });
+      }
       context.mocks.clerk.verifyWebhook.mockResolvedValueOnce(event);
     },
 

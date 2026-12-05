@@ -127,6 +127,43 @@ internal fun rememberForYouCardPositions() =
     rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES, saveOnlyOpened = true)
 
 @Composable
+internal fun rememberForYouEditorState() =
+    rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES)
+
+internal data class UploadedAttachmentReturn(
+    val selection: TextRange,
+    val focused: Boolean,
+    val keyboard: Boolean,
+)
+
+@Composable
+internal fun rememberUploadedAttachmentReturn(
+    targetKey: String,
+): MutableState<UploadedAttachmentReturn?> =
+    rememberSaveable(
+        targetKey,
+        stateSaver =
+            listSaver<UploadedAttachmentReturn?, Any>(
+                save = { value ->
+                    value?.let {
+                        listOf(it.selection.start, it.selection.end, it.focused, it.keyboard)
+                    } ?: emptyList()
+                },
+                restore = {
+                    if (it.isEmpty()) null
+                    else
+                        UploadedAttachmentReturn(
+                            TextRange(it[0] as Int, it[1] as Int),
+                            it[2] as Boolean,
+                            it[3] as Boolean,
+                        )
+                },
+            ),
+    ) {
+        mutableStateOf<UploadedAttachmentReturn?>(null)
+    }
+
+@Composable
 internal fun rememberConnectorsOpen(): MutableState<Boolean> = rememberSaveable {
     mutableStateOf(false)
 }
@@ -1214,7 +1251,8 @@ internal fun rememberJournalEditor(
     target: Any = Unit,
     replacementSelection: TextRange = TextRange(text?.length ?: 0),
 ): JournalEditor {
-    if (text == null) return JournalEditor(TextFieldValue(), {})
+    var openingInput by remember(target) { mutableStateOf(TextFieldValue()) }
+    if (text == null) return JournalEditor(openingInput) { openingInput = it }
     var native by
         rememberSaveable(
             target,
@@ -1224,10 +1262,16 @@ internal fun rememberJournalEditor(
                         val selection = if (it.text == text) it.selection else TextRange.Zero
                         listOf(selection.start, selection.end)
                     },
-                    restore = { TextFieldValue(text, TextRange(it[0], it[1])) },
+                    restore = {
+                        openingInput.takeIf { input -> input.text == text && text.isNotEmpty() }
+                            ?: TextFieldValue(text, TextRange(it[0], it[1]))
+                    },
                 ),
         ) {
-            mutableStateOf(TextFieldValue(text, replacementSelection))
+            mutableStateOf(
+                openingInput.takeIf { it.text == text }
+                    ?: TextFieldValue(text, replacementSelection),
+            )
         }
     val presented = if (native.text == text) native else TextFieldValue(text, replacementSelection)
     return JournalEditor(presented) { native = it }

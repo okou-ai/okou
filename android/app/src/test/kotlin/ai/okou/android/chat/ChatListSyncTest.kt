@@ -6,6 +6,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.chatEventWire
 import ai.okou.android.jsonResponse
@@ -73,7 +74,7 @@ class ChatListSyncTest {
                 assertEquals(23L, confirmed.cursor.seqId)
                 val row = replayChats(confirmed).single()
                 assertEquals("Renamed chat", row.title)
-                assertNull(row.serviceTier)
+                assertEquals(ChatArchiveChatThreadsItemServiceTier.ULTRAFAST, row.serviceTier)
                 val snapshot = fixture.server.takeRequest()
                 val archive = fixture.server.takeRequest()
                 val tail = fixture.server.takeRequest()

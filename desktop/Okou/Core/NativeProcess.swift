@@ -105,6 +105,7 @@ public actor NativeProcess {
   private var generation = 0
   private var outputClosed = false
   private var termination: NativeHelperTermination?
+  private var appTerminating = false
 
   public init(
     executable: URL, environment: [String: String] = [:], purpose: Purpose = .computerUse,
@@ -394,8 +395,12 @@ public actor NativeProcess {
       reason, purpose: purpose, generation: generation,
       pendingRequests: pending.count, stderrBytes: standardError.count,
       responseBytes: responseBytes, termination: termination,
-      attachments: attachments, timeout: timeout, interruption: interruption)
+      attachments: attachments, timeout: timeout, interruption: interruption,
+      duringAppTermination: appTerminating)
   }
+  /// Desktop has committed to quitting. The helper keeps serving the host drain,
+  /// but a later exit is reported as part of that termination.
+  public func markAppTerminating() { appTerminating = true }
   public func stop() { stop(error: CancellationError()) }
   private func stop(
     error: Error, failure: NativeHelperFailure? = nil, responseBytes: Int? = nil,

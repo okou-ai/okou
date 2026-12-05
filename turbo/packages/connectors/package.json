@@ -1,6 +1,6 @@
 {
   "name": "@okouai/connectors",
-  "version": "3.30.1",
+  "version": "3.30.2",
   "private": true,
   "type": "module",
   "exports": {
@@ -87,10 +87,6 @@
     "./auth-providers": {
       "import": "./src/auth-providers/connector-auth.ts",
       "types": "./src/auth-providers/connector-auth.ts"
-    },
-    "./auth-providers/vercel": {
-      "import": "./src/auth-providers/connectors/vercel/oauth.ts",
-      "types": "./src/auth-providers/connectors/vercel/oauth.ts"
     },
     "./auth-providers/model-provider-auth": {
       "import": "./src/auth-providers/model-provider-auth.ts",

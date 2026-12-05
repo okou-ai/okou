@@ -31,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -106,19 +105,14 @@ internal fun ConversationInlineImage(
                 remember(artifacts.threadId, source, width) {
                     InlineImageRequest(artifacts.threadId, source, width)
                 }
-            val result by
-                remember(reader, request) { reader.observe(request) }
-                    .collectAsStateWithLifecycle(initialValue = reader.get(request))
             var visible by remember { mutableStateOf(false) }
-            if (visible) {
-                DisposableEffect(reader, request) {
-                    reader.retainVisible(request)
-                    onDispose { reader.releaseVisible(request) }
-                }
-                LaunchedEffect(reader, request, result == null) {
-                    if (result == null) reader.request(request)
-                }
-            }
+            val result =
+                if (visible) {
+                    val loaded by
+                        remember(reader, request) { reader.observe(request) }
+                            .collectAsStateWithLifecycle(initialValue = reader.get(request))
+                    loaded
+                } else reader.get(request)
             VisibleImage(
                 result,
                 visible,

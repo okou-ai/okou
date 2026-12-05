@@ -21,6 +21,7 @@ class InferenceHandler(BaseHTTPRequestHandler):
             .get("thinkingConfig", {})
             .get("thinkingLevel")
         )
+        finish_reason = "STOP"
         if (path, effort) == (
             "/v1beta/models/gemini-3.1-flash-lite-preview:streamGenerateContent",
             None,
@@ -29,18 +30,31 @@ class InferenceHandler(BaseHTTPRequestHandler):
             parts = [{"text": "Fixture conversation"}]
         else:
             self.server.requests.append((path, effort))
-            self.server.last_contents = body["contents"]
+            if body.get("tools"):
+                self.server.agent_requests.append(body)
             parts = [{"text": self.server.reply}]
-            if self.server.tool_script is not None:
+            if self.server.prompt_failure is not None:
+                status, failure = self.server.prompt_failure
+                if status != 200:
+                    self.send_payload(status, "application/json", json.dumps(failure))
+                    return
+                parts = []
+                finish_reason = failure
+            elif self.server.tool_script is not None or self.server.subagent_tool_script is not None:
+                sys_instruction = "\n".join(
+                    part.get("text", "")
+                    for part in body.get("systemInstruction", {}).get("parts", [])
+                )
                 if not body.get("tools"):
                     # The real CLI can request a secondary safety assessment.
                     parts = [{"text": "{}"}]
-                else:
-                    self.server.system_instructions.append(
-                        body.get("systemInstruction", {})
-                    )
-                    if self.server.tool_script:
-                        parts = [{"functionCall": self.server.tool_script.pop(0)}]
+                elif "<Agent System Instructions>" in sys_instruction:
+                    if self.server.subagent_tool_script:
+                        parts = [
+                            {"functionCall": self.server.subagent_tool_script.pop(0)}
+                        ]
+                elif self.server.tool_script:
+                    parts = [{"functionCall": self.server.tool_script.pop(0)}]
         response = {
             "candidates": [
                 {
@@ -48,7 +62,7 @@ class InferenceHandler(BaseHTTPRequestHandler):
                         "role": "model",
                         "parts": parts,
                     },
-                    "finishReason": "STOP",
+                    "finishReason": finish_reason,
                 }
             ],
             "usageMetadata": {
@@ -57,9 +71,14 @@ class InferenceHandler(BaseHTTPRequestHandler):
                 "totalTokenCount": 16,
             },
         }
-        payload = ("data: " + json.dumps(response) + "\n\n").encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
+        self.send_payload(
+            200, "text/event-stream", "data: " + json.dumps(response) + "\n\n"
+        )
+
+    def send_payload(self, status, content_type, body):
+        payload = body.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
@@ -99,6 +118,7 @@ class AcpClient:
                     update = notification["update"]
                     if update["sessionUpdate"] in (
                         "agent_message_chunk",
+                        "tool_call",
                         "tool_call_update",
                     ):
                         updates.append(update)
@@ -115,7 +135,16 @@ class AcpClient:
         raise AssertionError(f"agy closed stdout before answering {method}")
 
 
-async def prompt_session(client, model, effort, workspace, resume, reject_effort):
+async def prompt_session(
+    client,
+    model,
+    effort,
+    workspace,
+    resume,
+    append_system_prompt,
+    prompt,
+    reject_effort,
+):
     result, _ = await client.request(
         "initialize",
         {"protocolVersion": 1, "clientCapabilities": {}},
@@ -123,14 +152,24 @@ async def prompt_session(client, model, effort, workspace, resume, reject_effort
     assert result["protocolVersion"] == 1, result
 
     params = {"cwd": str(workspace), "mcpServers": []}
-    if resume is None:
+    session_id = resume
+    if session_id is None:
         result, _ = await client.request("session/new", params)
+        session_id = result["sessionId"]
+        assert session_id, result
     else:
-        result, _ = await client.request(
-            "session/resume", {**params, "sessionId": resume}
-        )
-    session_id = result["sessionId"]
-    assert session_id and (resume is None or session_id == resume), (resume, result)
+        params["sessionId"] = session_id
+        result, _ = await client.request("session/resume", params)
+        assert result.get("sessionId", session_id) == session_id, result
+        await client.request("session/close", {"sessionId": session_id})
+    if resume is not None or append_system_prompt:
+        params["sessionId"] = session_id
+        if append_system_prompt:
+            params["_meta"] = {
+                "antigravity": {"systemPrompt": {"append": append_system_prompt}}
+            }
+        result, _ = await client.request("session/resume", params)
+        assert result.get("sessionId", session_id) == session_id, result
 
     await client.request(
         "session/set_mode", {"sessionId": session_id, "modeId": "accept-edits"}
@@ -145,15 +184,17 @@ async def prompt_session(client, model, effort, workspace, resume, reject_effort
         error_code=-32602 if reject_effort else None,
     )
     if reject_effort:
+        await client.request("session/close", {"sessionId": session_id})
         return session_id, None, []
     # The matching response completes this prompt after its ordered updates.
     result, updates = await client.request(
         "session/prompt",
         {
             "sessionId": session_id,
-            "prompt": [{"type": "text", "text": "Reply briefly."}],
+            "prompt": [{"type": "text", "text": prompt}],
         },
     )
+    await client.request("session/close", {"sessionId": session_id})
     return session_id, result, updates
 
 
@@ -165,6 +206,8 @@ async def run_turn(
     *extra_args,
     workspace=None,
     resume=None,
+    append_system_prompt="",
+    prompt="Reply briefly.",
     settings=None,
     reject_effort=False,
 ):
@@ -205,6 +248,8 @@ async def run_turn(
                         effort,
                         workspace,
                         resume,
+                        append_system_prompt,
+                        prompt,
                         reject_effort,
                     )
                     # Let agy checkpoint the conversation before another process resumes it.
@@ -267,6 +312,255 @@ async def check_models(server, endpoint):
             assert result["usage"]["totalTokens"] == 16, (model, effort, result)
 
 
+async def check_executor_failures(server, endpoint):
+    notice_prefix = "\n⚠ agent executor error: "
+    context_error = {
+        "error": {
+            "code": 400,
+            "status": "INVALID_ARGUMENT",
+            "message": "The input token count (1234) exceeds the maximum number of tokens allowed (1024).",
+        }
+    }
+    overloaded_error = {
+        "error": {
+            "code": 529,
+            "status": "OVERLOADED",
+            "message": "The service is overloaded.",
+        }
+    }
+    for status, failure, expected in (
+        (
+            200,
+            "MAX_TOKENS",
+            "A response attempt was discarded because its combined reasoning and output exceeded the output token limit",
+        ),
+        (
+            200,
+            "SAFETY",
+            "A response attempt was blocked by content safety filters",
+        ),
+        (400, context_error, "Error 400, Message: The input token count"),
+        (529, overloaded_error, "Error 529, Message: The service is overloaded."),
+    ):
+        server.prompt_failure = (status, failure)
+        with tempfile.TemporaryDirectory(prefix="agy-executor-failure-") as home:
+            _, result, updates = await run_turn(
+                "gemini-4-neon", "medium", Path(home), endpoint
+            )
+        assert result["stopReason"] == "end_turn", (failure, result)
+        final = updates[-1]
+        assert final["sessionUpdate"] == "agent_message_chunk", (failure, updates)
+        warning = final["content"]["text"]
+        detail = warning.removeprefix(notice_prefix).removeprefix(
+            "generating and executing: "
+        )
+        assert (
+            warning.startswith(notice_prefix)
+            and warning.endswith("\n")
+            and detail.startswith(expected)
+        ), (failure, warning)
+    server.prompt_failure = None
+
+    # Executor construction failures also surface as `"\n⚠ ..."` before `end_turn`.
+    with tempfile.TemporaryDirectory(prefix="agy-construct-failure-") as root:
+        home = Path(root, "home")
+        workspace = Path(root, "workspace")
+        runtime = Path(root, "runtime")
+        workspace.mkdir()
+        agent = runtime / ".agents/agents/okou.md"
+        agent.parent.mkdir(parents=True)
+        agent.write_text(
+            "---\nname: okou\ndescription: Invalid tool test\nmainAgent: true\n"
+            "subagent: false\ninheritCustomizations: true\ntools:\n"
+            "  - view_content_chunk\n---\nOkou.\n"
+        )
+        _, result, updates = await run_turn(
+            "gemini-4-neon",
+            "medium",
+            home,
+            endpoint,
+            "--agent",
+            "okou",
+            "--include-default-customizations=false",
+            "--add-dir",
+            str(runtime),
+            "--add-dir",
+            str(workspace),
+            workspace=workspace,
+        )
+        assert result["stopReason"] == "end_turn", result
+        warning = updates[-1]["content"]["text"]
+        assert (
+            warning.startswith("\n⚠ failed to construct executor: ")
+            and warning.endswith("\n")
+        ), warning
+
+
+async def check_tool_policy(server, endpoint):
+    base_tools = (
+        "read_file",
+        "edit_file",
+        "write_file",
+        "run_command",
+        "manage_task",
+        "update_steps",
+        "invoke_subagent",
+        "define_subagent",
+        "manage_subagents",
+        "send_message",
+    )
+
+    def okou_md(enable_web_search):
+        tools = list(base_tools) + (["search_web"] if enable_web_search else [])
+        tool_lines = "\n".join(f"  - {tool}" for tool in tools)
+        return (
+            "---\nname: okou\ndescription: Okou policy check\nmainAgent: true\n"
+            f"subagent: false\ninheritCustomizations: true\ntools:\n{tool_lines}\n---\n"
+            "# Identity\nYou are Okou.\n"
+        )
+
+    for enable_web_search in (False, True):
+        with tempfile.TemporaryDirectory(prefix="agy-web-search-") as root:
+            home = Path(root, "home")
+            workspace = Path(root, "workspace")
+            runtime = Path(root, "runtime")
+            workspace.mkdir()
+            agent = runtime / ".agents/agents/okou.md"
+            agent.parent.mkdir(parents=True)
+            agent.write_text(okou_md(enable_web_search))
+            server.agent_requests.clear()
+            server.reply = "Policy checked."
+            _, result, updates = await run_turn(
+                "gemini-4-neon",
+                "medium",
+                home,
+                endpoint,
+                "--agent",
+                "okou",
+                "--dangerously-skip-permissions",
+                "--include-default-customizations=false",
+                "--add-dir",
+                str(runtime),
+                "--add-dir",
+                str(workspace),
+                workspace=workspace,
+                settings={
+                    "toolPermission": "always-proceed",
+                    "enableTerminalSandbox": False,
+                    "allowNonWorkspaceAccess": True,
+                },
+            )
+            assert_answer(server, result, updates, "Policy checked.")
+            declared = {
+                decl["name"]
+                for group in server.agent_requests[0].get("tools", [])
+                for decl in group.get("functionDeclarations", [])
+            }
+            assert ("search_web" in declared) == enable_web_search, (
+                enable_web_search,
+                sorted(declared),
+            )
+
+    # PreToolUse hooks must also deny disallowed tools invoked by runtime subagents.
+    with tempfile.TemporaryDirectory(prefix="agy-subagent-policy-") as root:
+        home = Path(root, "home")
+        workspace = Path(root, "workspace")
+        runtime = Path(root, "runtime")
+        workspace.mkdir()
+        agent = runtime / ".agents/agents/okou.md"
+        agent.parent.mkdir(parents=True)
+        agent.write_text(okou_md(False))
+        (runtime / ".agents/hooks.json").write_text(
+            json.dumps(
+                {
+                    "okou-tool-policy": {
+                        "PreToolUse": [
+                            {
+                                "matcher": "^(browser_.*|generate_image|run_workflow|search_web|swarm)$",
+                                "hooks": [
+                                    {
+                                        "type": "command",
+                                        "command": 'echo \'{"decision":"deny","reason":"This tool is disabled for this Run."}\'',
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                }
+            )
+        )
+        server.agent_requests.clear()
+        server.subagent_tool_script = [
+            {
+                "name": "generate_image",
+                "args": {"Prompt": "a test icon", "ImageName": "icon"},
+            },
+            {"name": "search_web", "args": {"query": "test"}},
+        ]
+        server.tool_script = [
+            {
+                "name": "define_subagent",
+                "args": {
+                    "Name": "policy_probe",
+                    "Description": "Verify hook denial inside subagent",
+                    "SystemPrompt": "Call the requested tools.",
+                    "EnableWriteTools": True,
+                },
+            },
+            {
+                "name": "invoke_subagent",
+                "args": {
+                    "TypeName": "policy_probe",
+                    "Role": "Policy Probe",
+                    "Prompt": "Attempt blocked tools.",
+                },
+            },
+        ]
+        server.reply = "Subagent policy checked."
+        try:
+            _, result, updates = await run_turn(
+                "gemini-4-neon",
+                "medium",
+                home,
+                endpoint,
+                "--agent",
+                "okou",
+                "--dangerously-skip-permissions",
+                "--include-default-customizations=false",
+                "--add-dir",
+                str(runtime),
+                "--add-dir",
+                str(workspace),
+                workspace=workspace,
+                settings={
+                    "toolPermission": "always-proceed",
+                    "enableTerminalSandbox": False,
+                    "allowNonWorkspaceAccess": True,
+                },
+            )
+        finally:
+            server.tool_script = None
+            server.subagent_tool_script = None
+        assert result["stopReason"] == "end_turn", (result, updates)
+        subagent_responses = [
+            part["functionResponse"]
+            for req in server.agent_requests
+            if "<Agent System Instructions>"
+            in "\n".join(
+                p.get("text", "") for p in req.get("systemInstruction", {}).get("parts", [])
+            )
+            for content in req.get("contents", [])
+            for part in content.get("parts", [])
+            if "functionResponse" in part
+        ]
+        denied_tools = {
+            resp["name"]
+            for resp in subagent_responses
+            if "This tool is disabled for this Run." in json.dumps(resp.get("response", {}))
+        }
+        assert denied_tools == {"generate_image", "search_web"}, subagent_responses
+
+
 async def check_resume(server, endpoint):
     # A fresh process with the explicitly selected conversation must receive
     # the previous answer, even if another conversation was started meanwhile.
@@ -274,24 +568,99 @@ async def check_resume(server, endpoint):
     with tempfile.TemporaryDirectory(prefix="agy-resume-") as directory:
         home = Path(directory)
         model, effort = "gemini-4-neon", "medium"
-        server.reply = "original conversation"
-        conversation, result, updates = await run_turn(model, effort, home, endpoint)
-        assert_answer(server, result, updates, "original conversation")
-        server.reply = "other conversation"
-        other, result, updates = await run_turn(model, effort, home, endpoint)
-        assert other != conversation, conversation
-        assert_answer(server, result, updates, "other conversation")
-        server.reply = "resumed conversation"
-        _, result, updates = await run_turn(
-            model, effort, home, endpoint, resume=conversation
+        first_rule, next_rule = "First Run fixture rule.", "Second Run fixture rule."
+        old_member, new_member = "Initial member fixture.", "Updated member fixture."
+        workspace = home / "workspace"
+        workspace.mkdir()
+        runtime = home / "runtime"
+        agent = runtime / ".agents/agents/okou.md"
+        agent.parent.mkdir(parents=True)
+        agent.write_text(
+            "---\nname: okou\ndescription: Resume test\nmainAgent: true\n"
+            "inheritCustomizations: true\n---\nUse the custom agent fixture."
         )
-        assert_answer(server, result, updates, "resumed conversation")
-        assert any(
-            part.get("text", "").strip() == "original conversation"
-            for content in server.last_contents
-            if content.get("role") == "model"
-            for part in content["parts"]
-        ), "the resumed model request did not include the earlier answer"
+        member_file = home / ".gemini/GEMINI.md"
+        member_file.parent.mkdir()
+        member_file.write_text(old_member)
+
+        async def turn(reply, member_rule, run_rule="", *, resume=None):
+            server.agent_requests.clear()
+            server.reply = reply
+            prompt = f"Reply with the words '{reply}'."
+            # This exceeds agy's aggregate inline budget for workspace rule files.
+            append = ""
+            if run_rule:
+                append = (
+                    f"{run_rule} Follow the active workspace policy.\n" * 2400
+                ).rstrip()
+            session, result, updates = await run_turn(
+                model,
+                effort,
+                home,
+                endpoint,
+                "--agent",
+                "okou",
+                "--include-default-customizations=false",
+                "--add-dir",
+                str(runtime),
+                "--add-dir",
+                str(workspace),
+                workspace=workspace,
+                resume=resume,
+                append_system_prompt=append,
+                prompt=prompt,
+            )
+            assert_answer(server, result, updates, reply)
+            assert server.agent_requests, f"missing model request for {prompt!r}"
+            expected = {member_rule, run_rule} - {""}
+            for req in server.agent_requests:
+                # A previous conversation left open at EOF can issue a restart
+                # notice here before agy handles this Run's actual user input.
+                assert any(
+                    prompt in part.get("text", "")
+                    for content in req["contents"]
+                    if content.get("role") == "user"
+                    for part in content["parts"]
+                ), f"unexpected background model request during {prompt!r}"
+                instruction = "\n".join(
+                    part.get("text", "") for part in req["systemInstruction"]["parts"]
+                )
+                assert "Use the custom agent fixture." in instruction
+                if run_rule:
+                    assert append in instruction, f"incomplete Run prompt for {reply!r}"
+                    append_index = instruction.index(append)
+                    for builtin_tag in ("<artifacts>", "<communication_style>"):
+                        if builtin_tag in instruction:
+                            assert instruction.index(builtin_tag) < append_index, (
+                                builtin_tag,
+                                reply,
+                            )
+                actual = {
+                    rule
+                    for rule in (first_rule, next_rule, old_member, new_member)
+                    if rule in instruction
+                }
+                assert actual == expected, (actual, expected)
+                if resume:
+                    assert any(
+                        part.get("text", "").strip() == "original conversation"
+                        for content in req["contents"]
+                        if content.get("role") == "model"
+                        for part in content["parts"]
+                    ), "the resumed model request did not include the earlier answer"
+            return session
+
+        conversation = await turn("original conversation", old_member, first_rule)
+        other = await turn("other conversation", old_member)
+        assert other != conversation, conversation
+        member_file.write_text(new_member)
+        await turn(
+            "resumed conversation",
+            new_member,
+            next_rule,
+            resume=conversation,
+        )
+        await turn("resumed without a Run append", new_member, resume=conversation)
 
 
 async def check_tools(server, endpoint):
@@ -327,7 +696,7 @@ async def check_tools(server, endpoint):
             ]
             server.reply = "Finished the workspace test."
             server.requests.clear()
-            server.system_instructions.clear()
+            server.agent_requests.clear()
             _, result, updates = await run_turn(
                 f"gemini-4-{family}",
                 "medium",
@@ -349,8 +718,9 @@ async def check_tools(server, endpoint):
             assert (work / "answer.py").read_text().strip() == "answer = 42", family
             assert not server.tool_script, family
             assert any(
-                "Use the Okou fixture system rule." in json.dumps(s)
-                for s in server.system_instructions
+                "Use the Okou fixture system rule."
+                in json.dumps(req["systemInstruction"])
+                for req in server.agent_requests
             ), family
             assert any(
                 update["sessionUpdate"] == "tool_call_update"
@@ -361,18 +731,65 @@ async def check_tools(server, endpoint):
             ), (family, updates)
 
 
+async def check_skills(server, endpoint):
+    with tempfile.TemporaryDirectory(prefix="agy-skills-") as root:
+        home = Path(root, "home")
+        workspace = Path(root, "workspace")
+        workspace.mkdir()
+        skill = home / ".gemini/skills/okou-fixture"
+        skill.mkdir(parents=True)
+        instruction = skill / "SKILL.md"
+        resource = skill / "reference.md"
+        description = "Discover the Okou ACP skill fixture."
+        body = "Use the bundled reference.md when reading this fixture."
+        resource_text = "Okou ACP bundled reference content."
+        instruction.write_text(
+            f"---\nname: okou-fixture\ndescription: {description}\n---\n\n{body}\n"
+        )
+        resource.write_text(resource_text)
+        server.agent_requests.clear()
+        server.tool_script = [
+            {"name": "read_file", "args": {"Path": str(instruction)}},
+            {"name": "read_file", "args": {"Path": str(resource)}},
+        ]
+        server.reply = "Read the Okou fixture skill."
+        _, result, updates = await run_turn(
+            "gemini-4-neon",
+            "medium",
+            home,
+            endpoint,
+            "--dangerously-skip-permissions",
+            workspace=workspace,
+            settings={
+                "toolPermission": "always-proceed",
+                "enableTerminalSandbox": False,
+                "allowNonWorkspaceAccess": True,
+            },
+        )
+        assert_answer(server, result, updates, server.reply)
+        initial_context = json.dumps(server.agent_requests[0]["systemInstruction"])
+        assert description in initial_context and str(instruction) in initial_context
+        contents = json.dumps(server.agent_requests[-1]["contents"])
+        assert body in contents and resource_text in contents
+
+
 async def main():
     with ThreadingHTTPServer(("127.0.0.1", 0), InferenceHandler) as server:
         server.tool_script = None
-        server.system_instructions = []
+        server.subagent_tool_script = None
+        server.prompt_failure = None
+        server.agent_requests = []
         server.requests = []
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
             endpoint = f"http://127.0.0.1:{server.server_port}"
             await check_models(server, endpoint)
+            await check_executor_failures(server, endpoint)
+            await check_tool_policy(server, endpoint)
             await check_resume(server, endpoint)
             await check_tools(server, endpoint)
+            await check_skills(server, endpoint)
         finally:
             try:
                 # Wake the listener so shutdown does not wait for the next poll.

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -356,6 +357,62 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         } finally {
             releaseQueueStatus.countDown()
             releaseHistory.countDown()
+        }
+    }
+
+    @Test
+    @Config(application = DraftModelRootApplication::class)
+    fun rejectedRecoveryContinuationRetriesFromItsBubbleAndKeepsTheDraft() {
+        val app = compose.activity.application as DraftModelRootApplication
+        val remote = RecoveryApiFixture(app.fixture.chats)
+        remote.set(RecoveryApiFixture.input(), RecoveryApiFixture.failure("execution_timeout"))
+        remote.send = {
+            app.sendGate.await()
+            jsonResponse("""{"error":{"code":"INVALID_INPUT","message":"Input rejected"}}""")
+                .setResponseCode(422)
+        }
+        app.contextGate.countDown()
+        try {
+            compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+            compose.onNodeWithText("Personal chat").performClick()
+            val input = compose.onNodeWithTag("message_input")
+            input.performTextInput("Keep this unsent draft")
+            val continueAction =
+                hasText(app.getString(R.string.recovery_continue)) and hasClickAction()
+            compose.waitUntilExactlyOneExists(continueAction, 10_000)
+            compose.onNode(continueAction).performClick()
+            awaitConversation { remote.inputs.isNotEmpty() }
+            val submitted = remote.inputs.single()
+            val id = submitted.getValue("clientEventId").jsonPrimitive.content
+            val retry = app.getString(R.string.composer_retry)
+            messageDelivery(id, "Sending…").assertExists()
+            messageText(id, "continue").assertExists()
+            compose.onNodeWithText(retry).assertDoesNotExist()
+
+            app.sendGate.countDown()
+            val bubbleRetry =
+                hasContentDescription(retry) and
+                    hasClickAction() and
+                    hasAnyAncestor(hasTestTag("message_$id"))
+            awaitConversation {
+                compose
+                    .onAllNodes(bubbleRetry, useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .size == 1
+            }
+            messageDelivery(id, app.getString(R.string.history_rejected)).assertExists()
+            compose.onNode(continueAction).assertDoesNotExist()
+            compose.onNodeWithText(retry).assertDoesNotExist()
+            remote.send = {
+                jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
+                    .setResponseCode(201)
+            }
+            compose.onNode(bubbleRetry, useUnmergedTree = true).performClick()
+            awaitConversation { remote.inputs.size == 2 }
+            assertEquals(submitted, remote.inputs.last())
+            input.assertTextContains("Keep this unsent draft")
+        } finally {
+            app.sendGate.countDown()
         }
     }
 }

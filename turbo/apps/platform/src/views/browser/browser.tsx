@@ -48,7 +48,10 @@ import {
   type BrowserSignals,
   type BrowserTab as BrowserTabTarget,
 } from "../../signals/browser/browser.ts";
-import { NavigationFault } from "../../signals/browser/navigation/action.ts";
+import {
+  NavigationFault,
+  type BrowserAddressAction,
+} from "../../signals/browser/navigation/action.ts";
 import type { DisplayModeResult } from "../../signals/browser/display/sync.ts";
 import { captureResolutions } from "../../signals/browser/viewer/capture.ts";
 import { captureQualityPresets } from "../../signals/browser/capture-quality.ts";
@@ -678,7 +681,7 @@ function BrowserAddress({
   readonly signals: BrowserSignals;
   readonly canSubmit: boolean;
   readonly navigating: boolean;
-  readonly onSubmit: () => void;
+  readonly onSubmit: (action: BrowserAddressAction) => void;
 }) {
   const { t } = useTranslation();
   const address = useGet(signals.address$);
@@ -691,18 +694,21 @@ function BrowserAddress({
   const notice =
     blockedSubmission && (!canSubmit || navigating) ? blockedSubmission : null;
   const notifySubmission = useSet(signals.notifyAddressSubmit$);
+  function submit(action: BrowserAddressAction) {
+    if (canSubmit && !navigating) {
+      notifySubmission(null);
+      onSubmit(action);
+    } else {
+      notifySubmission(navigating ? "opening" : "preparing");
+    }
+  }
   return (
     <>
       <form
         className="flex min-w-0 flex-1"
         onSubmit={(event) => {
           event.preventDefault();
-          if (canSubmit && !navigating) {
-            notifySubmission(null);
-            onSubmit();
-          } else {
-            notifySubmission(navigating ? "opening" : "preparing");
-          }
+          submit("submit-address");
         }}
       >
         <Input
@@ -750,6 +756,17 @@ function BrowserAddress({
                 event.preventDefault();
               }
               beginEdit("interaction");
+              return;
+            }
+            if (
+              event.key === "Enter" &&
+              event.ctrlKey &&
+              !event.altKey &&
+              !event.metaKey &&
+              !event.shiftKey
+            ) {
+              event.preventDefault();
+              submit("complete-address");
               return;
             }
             if (event.key === "Escape") {
@@ -890,8 +907,8 @@ function BrowserNavigation({
         signals={signals}
         canSubmit={canSubmitAddress}
         navigating={navigating}
-        onSubmit={() => {
-          detach(navigate("submit-address", pageSignal), Reason.DomCallback);
+        onSubmit={(action) => {
+          detach(navigate(action, pageSignal), Reason.DomCallback);
         }}
       />
       <BrowserSettings signals={signals} disabled={settingsDisabled} />

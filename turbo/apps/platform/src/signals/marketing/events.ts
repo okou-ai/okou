@@ -53,10 +53,12 @@ const postEvent$ = command(
       },
       "started",
     );
+    // Once sent, the keepalive request must outlive the root signal: Safari
+    // aborts the root on unload, which follows a checkout redirect.
     await client.record({
       headers: token ? { authorization: `Bearer ${token}` } : {},
       body: { tag, eventId },
-      fetchOptions: { credentials: "include", keepalive: true, signal },
+      fetchOptions: { credentials: "include", keepalive: true },
     });
   },
 );

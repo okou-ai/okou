@@ -138,12 +138,6 @@ fun replayChats(checkpoint: ChatCheckpoint): List<ConfirmedChat> =
 internal fun replayChatList(checkpoint: ChatCheckpoint): ReplayedChats {
     checkpoint.validate()
     val rows = checkpoint.archive.chatThreads.associateByTo(linkedMapOf()) { it.id }
-    rows.replaceAll { _, row ->
-        row.copy(
-            serviceTier =
-                row.serviceTier?.takeIf { it == ChatArchiveChatThreadsItemServiceTier.PRIORITY },
-        )
-    }
     val pending = mutableMapOf<String, MutableList<ChatEventsEventsItem>>()
     fun apply(event: ChatEventsEventsItem) {
         if (event is ChatEventsEventsItemVariant2) {
@@ -173,7 +167,9 @@ internal fun replayChatList(checkpoint: ChatCheckpoint): ReplayedChats {
                     muted = false,
                     selectedModel = event.selectedModel,
                     serviceTier =
-                        event.serviceTier?.let { ChatArchiveChatThreadsItemServiceTier.PRIORITY },
+                        event.serviceTier?.let {
+                            ChatArchiveChatThreadsItemServiceTier.valueOf(it.name)
+                        },
                     computerUseHostId = event.computerUseHostId,
                     cloudBrowserEnabled = event.cloudBrowserEnabled ?: false,
                     modelSettings =
@@ -248,7 +244,7 @@ internal fun replayChatList(checkpoint: ChatCheckpoint): ReplayedChats {
                     row.copy(
                         serviceTier =
                             event.serviceTier?.let {
-                                ChatArchiveChatThreadsItemServiceTier.PRIORITY
+                                ChatArchiveChatThreadsItemServiceTier.valueOf(it.name)
                             },
                     )
                 ChatEventsEventsItemVariant1Kind.COMPUTER_USE_HOST_UPDATED ->

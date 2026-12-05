@@ -531,6 +531,8 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
         }
         assert!(reduced_messages > 0);
     }
+    drop(debug_events);
+
     let mut saw_local_collaborations = vec![false; original_collaborations.len()];
     let mut saw_local_agent = false;
     let mut saw_local_plan = false;

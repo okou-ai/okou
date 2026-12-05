@@ -11,10 +11,12 @@ final class ChatModelResourceTests: XCTestCase {
   func testSettingsCanDiscoverSubscriptionsBeforeOpeningAChatOrConnectingAnAccount() async throws {
     let enabled = Mutex(false)
     let fixture = ChatHTTPFixture { request in
-      guard request.url?.path == "/api/feature-switches" else { throw URLError(.unsupportedURL) }
+      guard request.url?.path == "/api/feature-switches/enabled" else {
+        throw URLError(.unsupportedURL)
+      }
       let value = enabled.withLock { $0 }
       return ChatHTTPResponse(
-        body: "{\"effectiveSwitches\":{\"subscriptionLinkingEntry\":\(value)}}")
+        body: value ? #"{"enabled":["subscriptionLinkingEntry"]}"# : #"{"enabled":[]}"#)
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
     defer { workspace.close() }
@@ -37,7 +39,7 @@ final class ChatModelResourceTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
       requests.withLock { $0[path, default: 0] += 1 }
-      return try XCTUnwrap(ModelHTTPFixtures.response(path))
+      return try ModelHTTPFixtures.response(request)
     }
     let workspace = WorkspaceStore(
       client: fixture.client, webURL: fixture.baseURL,
@@ -72,7 +74,7 @@ final class ChatModelResourceTests: XCTestCase {
       defer { gate.open() }
       let began = expectation(
         description: "Initial model requests started, reconnect: \(reconnects)")
-      began.expectedFulfillmentCount = 4
+      began.expectedFulfillmentCount = 2
       let requests = Mutex<[String: Int]>([:])
       let fixture = ChatHTTPFixture { request in
         let path = request.url!.path
@@ -81,9 +83,9 @@ final class ChatModelResourceTests: XCTestCase {
           return counts[path, default: 0]
         }
         if count == 1 { began.fulfill() }
-        if path == "/api/model-catalog" { await gate.wait() }
-        var result = try XCTUnwrap(ModelHTTPFixtures.response(path))
-        if reconnects && path == "/api/user-model-preference" && count > 1 {
+        if path == "/api/v2/models" { await gate.wait() }
+        var result = try ModelHTTPFixtures.response(request)
+        if reconnects && path == "/api/v2/models" && count > 1 {
           // This change happened before subscription restoration, so no notification arrives.
           result.body = result.body.replacingOccurrences(
             of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
@@ -105,22 +107,18 @@ final class ChatModelResourceTests: XCTestCase {
       let anotherComposer = Task.immediate { await second.open() }
       let readiness: Task<Void, Never>? =
         reconnects ? Task.immediate { await models.refresh() } : nil
-      let usage = Task.immediate { await models.loadCatalog() }
       defer {
         anotherComposer.cancel()
         readiness?.cancel()
-        usage.cancel()
       }
       if cancelsWaiter { anotherComposer.cancel() }
       gate.open()
       await initial.value
       await anotherComposer.value
       await readiness?.value
-      await usage.value
       XCTAssertEqual(first.selection.model, reconnects ? "claude-model" : "codex-model")
       XCTAssertEqual(second.selection.model, reconnects ? "claude-model" : "codex-model")
-      let catalog = try await models.stateStore.get(models.catalog).value
-      XCTAssertEqual(catalog.name("codex-model"), "Codex Example")
+      XCTAssertEqual(models.configuration?.name("codex-model"), "Codex Example")
       let observed = requests.withLock { $0 }
       XCTAssertEqual(observed, initialRequests.mapValues { $0 * (reconnects ? 2 : 1) })
     }
@@ -132,8 +130,8 @@ final class ChatModelResourceTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
       requests.withLock { $0[path, default: 0] += 1 }
-      var result = try XCTUnwrap(ModelHTTPFixtures.response(path))
-      if changed.withLock({ $0 }) && path == "/api/user-model-preference" {
+      var result = try ModelHTTPFixtures.response(request)
+      if changed.withLock({ $0 }) && path == "/api/v2/models" {
         result.body = result.body.replacingOccurrences(
           of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
       }
@@ -146,14 +144,13 @@ final class ChatModelResourceTests: XCTestCase {
     await workspace.refresh([.modelPreference])
     XCTAssertEqual(workspace.newModelSelection.selection.model, "claude-model")
     var expected = initialRequests
-    expected["/api/user-model-preference"] = 2
+    expected["/api/v2/models"] = 2
     XCTAssertEqual(requests.withLock { $0 }, expected)
     await workspace.refresh([.runModels])
     XCTAssertEqual(workspace.newModelSelection.selection.model, "claude-model")
     XCTAssertEqual(
-      workspace.modelStore.configuration?.catalog.name("claude-model"), "Claude Example")
-    expected["/api/run-models"] = 2
-    expected["/api/model-catalog"] = 2
+      workspace.modelStore.configuration?.name("claude-model"), "Claude Example")
+    expected["/api/v2/models"] = 3
     let observed = requests.withLock { $0 }
     XCTAssertEqual(observed, expected)
   }
@@ -166,10 +163,10 @@ final class ChatModelResourceTests: XCTestCase {
         counts[path, default: 0] += 1
         return counts[path, default: 0]
       }
-      if path == "/api/user-model-preference" && count == 1 {
+      if path == "/api/v2/models" && count == 1 {
         return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Try again\"}}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(path))
+      return try ModelHTTPFixtures.response(request)
     }
     let models = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, readRetrySleep: { _ in }, didFail: { _ in })
@@ -182,7 +179,7 @@ final class ChatModelResourceTests: XCTestCase {
     XCTAssertEqual(selection.selection.model, "codex-model")
     XCTAssertTrue(selection.canSend)
     var expected = initialRequests
-    expected["/api/user-model-preference"] = 2
+    expected["/api/v2/models"] = 2
     let observed = requests.withLock { $0 }
     XCTAssertEqual(observed, expected)
   }
@@ -192,7 +189,7 @@ final class ChatModelResourceTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
       requests.withLock { $0[path, default: 0] += 1 }
-      return try XCTUnwrap(ModelHTTPFixtures.response(path))
+      return try ModelHTTPFixtures.response(request)
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
     defer { workspace.close() }
@@ -203,9 +200,6 @@ final class ChatModelResourceTests: XCTestCase {
   }
 
   private var initialRequests: [String: Int] {
-    [
-      "/api/user-model-preference": 1, "/api/run-models": 1,
-      "/api/model-catalog": 1, "/api/feature-switches": 1
-    ]
+    ["/api/v2/models": 1, "/api/feature-switches/enabled": 1]
   }
 }

@@ -142,7 +142,7 @@ const PI_ROUTE_CLASS_BY_MODEL: Readonly<Record<string, "gpt-codex">> = {
   "gpt-5.6-luna": "gpt-codex",
 };
 
-export function createMockModelCatalog(): ModelCatalogResponse {
+function createMockModelCatalog(): ModelCatalogResponse {
   const models: MockCatalogModel[] = MODEL_ROWS.map(
     ([model, displayName, sortOrder, replacedBy]) => {
       return {

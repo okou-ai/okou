@@ -4,7 +4,6 @@
     <string name="auth_check_failed">暫時無法檢查工作區。</string>
     <string name="auth_selection_failed">暫時無法進入這個工作區。</string>
     <string name="auth_sign_out_failed">暫時無法登出。</string>
-    <string name="composer_restore_draft">還原保留的草稿</string>
     <string name="controls_stop">停止任務</string>
     <string name="controls_stop_failed">無法停止任務。</string>
     <string name="settings">設定</string>
@@ -65,7 +64,6 @@
     <string name="instructions_draft_clear_failed">無法清除本機草稿。</string>
     <string name="instructions_save_rejected">未能儲存，變更已保留。</string>
     <string name="instructions_invalid">文字含有不支援的字元。</string>
-    <string name="instructions_checking">正在確認儲存結果…</string>
     <string name="instructions_save">儲存</string>
     <string name="instructions_discard">捨棄變更</string>
     <string name="composer_new">新對話</string>
@@ -77,7 +75,6 @@
     <string name="composer_project_target_unavailable">這個專案已無法使用，請重新選擇。</string>
     <string name="composer_first_send_rejected">無法傳送，草稿已保留。</string>
     <string name="composer_project_destination">%1$s。傳送到 %2$s</string>
-    <string name="composer_local_failed">草稿變更未能儲存到此裝置。</string>
     <string name="composer_sending">正在傳送…</string>
     <string name="composer_retry">重試傳送同一則訊息</string>
     <string name="updates_title">應用程式更新</string>

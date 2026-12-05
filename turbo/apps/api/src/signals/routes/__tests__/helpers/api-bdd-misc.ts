@@ -1,7 +1,6 @@
 import { installWorkflowVolumeS3Fixture } from "./workflow-volume-s3";
 import { createHash } from "node:crypto";
 
-import { logsListContract } from "@okouai/api-contracts/contracts/logs";
 import type { input as zInput } from "zod";
 import { emailUnsubscribeContract } from "@okouai/api-contracts/contracts/email-unsubscribe";
 import { pushSubscriptionsContract } from "@okouai/api-contracts/contracts/push-subscriptions";
@@ -29,7 +28,6 @@ import { createRouteMocks } from "./route-test";
 
 import { emailUnsubscribeRoutes } from "../../email-unsubscribe";
 import { userExportRoutes } from "../../user-export";
-import { logsRoutes } from "../../logs";
 import { meModelProvidersDeleteRoutes } from "../../me-model-providers-delete";
 import { meModelProvidersListRoutes } from "../../me-model-providers-list";
 import { meModelProvidersResetSubscriptionRoutes } from "../../me-model-providers-reset-subscription";
@@ -57,8 +55,6 @@ interface AuthHeaders {
 type UpdateUserPreferencesInput = zInput<
   typeof updateUserPreferencesRequestSchema
 >;
-
-type LogsListQuery = zInput<(typeof logsListContract.list)["query"]>;
 
 interface ClerkOrg {
   readonly imageUrl: string | null;
@@ -157,21 +153,6 @@ function rangedBody(
     body: selected,
     contentRange: `bytes ${start}-${start + selected.length - 1}/${body.length}`,
   };
-}
-
-async function requestLogsList<TStatus extends 200 | 400 | 401 | 403>(
-  context: TestContext,
-  actor: ApiTestUser | null,
-  query: LogsListQuery,
-  statuses: readonly TStatus[],
-) {
-  return await accept(
-    setupApp({ context, routes: logsRoutes })(logsListContract).list({
-      headers: authenticate(context, actor),
-      query,
-    }),
-    statuses,
-  );
 }
 
 export function createMiscRoutesApi(context: TestContext) {
@@ -539,18 +520,6 @@ export function createMiscRoutesApi(context: TestContext) {
         [200],
       );
       return response.body;
-    },
-
-    async listLogs(actor: ApiTestUser) {
-      return await requestLogsList(context, actor, {}, [200]);
-    },
-
-    async requestListLogs<TStatus extends 200 | 400 | 401 | 403>(
-      actor: ApiTestUser | null,
-      query: LogsListQuery,
-      statuses: readonly TStatus[],
-    ) {
-      return await requestLogsList(context, actor, query, statuses);
     },
   };
 }

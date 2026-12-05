@@ -1,4 +1,4 @@
-import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "@okouai/api-contracts/contracts/model-provider-firewalls";
+import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../lib/model-provider-firewalls";
 import {
   preparedExecutionContextSchema,
   type PreparedExecutionContext,

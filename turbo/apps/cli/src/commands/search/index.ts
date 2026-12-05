@@ -14,7 +14,7 @@ type Source = (typeof SUPPORTED_SOURCES)[number];
 
 export const SEARCH_EXPLAINER = `
 Available sources:
-  agent-session  locates local Claude Code and Codex session files for direct analysis
+  agent-session  prints local Claude Code, Codex, and Antigravity session-file locations for direct inspection
   chat           user/assistant text messages from web chat (up to 25 newest matches)
   slack          returns a recipe for calling the Slack API directly; requires the Slack connector
 
@@ -22,13 +22,19 @@ Usage: okou search <query> --source <agent-session|chat|slack> [flags]
 Run 'okou search --help' for all flags.`;
 
 function buildAgentSessionGuidance(query: string): string {
-  return `Agent session files are available at both locations:
+  return `Local agent session-file locations in this sandbox (not searched automatically):
 
   Claude Code: /home/user/.claude/projects/-home-user-workspace/
   Codex:       /home/user/.codex/sessions/
+  Antigravity:
+    Persisted SQLite conversation DB (protobuf-backed):
+      /home/user/.gemini/antigravity-cli/conversations/<session-id>.db
+    Same-sandbox readable JSONL transcript:
+      /home/user/.gemini/antigravity-cli/brain/<session-id>/.system_generated/logs/transcript.jsonl
 
-A single thread may use both Claude Code and Codex, so inspect both locations.
-You can analyze these session files directly for: ${query}`;
+A single thread may use Claude Code, Codex, and Antigravity across turns.
+Only session files present in or restored to this sandbox exist locally; remote history is not fetched here.
+Inspect any locally available session files directly for: ${query}`;
 }
 
 export function buildSlackRecipe(query: string): string {

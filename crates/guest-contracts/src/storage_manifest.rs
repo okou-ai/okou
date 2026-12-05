@@ -40,8 +40,12 @@
 use std::collections::HashSet;
 
 use api_contracts::generated::constants::runners::paths::{
-    CANONICAL_CLAUDE_MEMORY_MOUNT_PATH, CANONICAL_CODEX_MEMORY_MOUNT_PATH,
-    CANONICAL_PI_MEMORY_MOUNT_PATH,
+    CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH, CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
+    CANONICAL_CODEX_MEMORY_MOUNT_PATH, CANONICAL_PI_MEMORY_MOUNT_PATH,
+};
+pub use api_contracts::generated::constants::runners::paths::{
+    CANONICAL_ANTIGRAVITY_SKILLS_DIR, CANONICAL_CLAUDE_SKILLS_DIR, CANONICAL_CODEX_SKILLS_DIR,
+    PI_SKILLS_ROOT,
 };
 use serde::{Deserialize, Serialize};
 
@@ -58,9 +62,10 @@ pub const WORKFLOW_STORAGE_NAME: &str = "workflow";
 /// Canonical destination of the member Memory for the selected framework.
 pub const fn member_memory_mount(framework: CliFramework) -> &'static str {
     match framework {
-        CliFramework::ClaudeCode | CliFramework::Antigravity => CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
+        CliFramework::ClaudeCode => CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
         CliFramework::Codex => CANONICAL_CODEX_MEMORY_MOUNT_PATH,
         CliFramework::Pi => CANONICAL_PI_MEMORY_MOUNT_PATH,
+        CliFramework::Antigravity => CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
     }
 }
 

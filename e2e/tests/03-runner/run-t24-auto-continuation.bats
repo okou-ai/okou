@@ -25,14 +25,13 @@ teardown() {
 
 assert_auto_route() {
     local run_id="$1" response
-    response=$(runner_api_curl "/api/runs/${run_id}") || return
+    response=$(runner_api_curl "/api/logs/${run_id}") || return
     jq -e --arg runId "$run_id" '
-        .runId == $runId and
+        .id == $runId and
         .status == "completed" and
-        .source.providerType == "built-in" and
-        .source.runtimeProviderType == "openrouter-codex" and
-        .source.model == "auto" and
-        .source.credentialScope == "org"
+        .modelProvider == "built-in" and
+        .modelRuntimeProvider == "openrouter-codex" and
+        .selectedModel == "auto"
     ' <<<"$response"
 }
 
@@ -45,7 +44,7 @@ assert_auto_route() {
     THREAD_ID="$(jq -er '.threadId | select(type == "string" and length > 0)' <<<"$output")"
     run runner_wait_for_run "$RUN_ID" 180
     assert_success
-    first_session="$(jq -er '.result.frameworkSessionId | select(type == "string" and length > 0)' <<<"$output")"
+    first_session="$(jq -er '.sessionId | select(type == "string" and length > 0)' <<<"$output")"
     run _wait_for_runner_chat_output "$THREAD_ID" "$RUN_ID" "$expected" 60
     assert_success
     run assert_auto_route "$RUN_ID"

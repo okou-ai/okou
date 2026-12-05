@@ -1,8 +1,5 @@
 import { command, computed, state, type Computed } from "ccstate";
-import {
-  PRESENTATION_TEMPLATE_PICKER_ITEMS,
-  type PresentationTemplateItem,
-} from "@okouai/core/presentation-template-items";
+import type { BuiltinPresentationTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { fetchResource } from "../../lib/resource-fetch.ts";
 import { onDomEventFn, onRef } from "../utils.ts";
 import { readableAttachmentResourceUrl } from "../../views/okou-page/attachment-url.ts";
@@ -19,7 +16,7 @@ interface TemplatePreviewSelection {
 }
 
 export interface SelectTemplatePreview extends TemplatePreviewSelection {
-  readonly item: PresentationTemplateItem;
+  readonly item: BuiltinPresentationTemplateItem;
 }
 
 function applyFrameTheme(frame: HTMLIFrameElement, themeCss: string): void {
@@ -68,7 +65,7 @@ function createThemedFrameSignals(themeCss$: Computed<string>) {
   return { setFrameRef$, repaint$ };
 }
 
-async function loadTemplatePreview(item: PresentationTemplateItem) {
+async function loadTemplatePreview(item: BuiltinPresentationTemplateItem) {
   const response = await fetchResource(
     readableAttachmentResourceUrl(item.embedUrl),
     { mode: "cors" },
@@ -84,18 +81,13 @@ async function loadTemplatePreview(item: PresentationTemplateItem) {
 }
 
 function createTemplatePreviewSignals() {
-  const internalTemplateId$ = state<string | null>(null);
+  const internalItem$ = state<BuiltinPresentationTemplateItem | null>(null);
   const internalSelection$ = state<TemplatePreviewSelection | null>(null);
-  const templateId$ = computed((get) => {
-    return get(internalTemplateId$);
-  });
   const item$ = computed((get) => {
-    const id = get(templateId$);
-    return (
-      PRESENTATION_TEMPLATE_PICKER_ITEMS.find((item) => {
-        return item.slug === id;
-      }) ?? null
-    );
+    return get(internalItem$);
+  });
+  const templateId$ = computed((get) => {
+    return get(internalItem$)?.slug ?? null;
   });
   const selection$ = computed((get) => {
     const item = get(item$);
@@ -135,7 +127,7 @@ function createTemplatePreviewSignals() {
   });
   const themedFrames = createThemedFrameSignals(themeCss$);
   const select$ = command(({ set }, selection: SelectTemplatePreview) => {
-    set(internalTemplateId$, selection.item.slug);
+    set(internalItem$, selection.item);
     set(internalSelection$, {
       index: selection.index,
       themeId: selection.themeId,
@@ -144,10 +136,11 @@ function createTemplatePreviewSignals() {
     set(themedFrames.repaint$, selection.themeCss);
   });
   const clear$ = command(({ set }) => {
-    set(internalTemplateId$, null);
+    set(internalItem$, null);
     set(internalSelection$, null);
   });
   return {
+    item$,
     templateId$,
     template$,
     selection$,
@@ -161,6 +154,7 @@ function createTemplatePreviewSignals() {
 export function createPresentationTemplatePreviewSignals() {
   const opened = createTemplatePreviewSignals();
   return {
+    openedTemplateItem$: opened.item$,
     openedTemplateId$: opened.templateId$,
     openedTemplate$: opened.template$,
     openedTemplateSelection$: opened.selection$,

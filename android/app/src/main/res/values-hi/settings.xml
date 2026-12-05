@@ -19,7 +19,6 @@
     <string name="settings_email_check_address">खाते का ईमेल जांचें</string>
     <string name="settings_email_refresh_failed">सिंक नहीं हो सका। पिछली सेव की गई सदस्यता दिखाई जा रही है।</string>
     <string name="settings_email_refreshing">ईमेल सदस्यता सिंक हो रही है</string>
-    <string name="settings_email_saving">ईमेल सदस्यता अपडेट हो रही है…</string>
     <string name="settings_email_save_failed">ईमेल सदस्यता अपडेट नहीं हो सकी।</string>
     <string name="settings_models">मॉडल</string>
     <string name="settings_tools">टूल</string>

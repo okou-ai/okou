@@ -1,5 +1,5 @@
 import { CANCELLATION_RECOVERY_STALE_AFTER_MS } from "@okouai/api-contracts/contracts/runners";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import type { AgentRunLaunchSnapshot } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
@@ -43,7 +43,10 @@ import {
   type ThreadlessRunCandidate,
 } from "./threadless-run-cleanup.service";
 
-import { failPendingInlineOnlyDeliveryCallbacksForDeletedThread$ } from "./agent-run-callback.service";
+import {
+  failInterruptedCallbackAttempts$,
+  failPendingInlineOnlyDeliveryCallbacksForDeletedThread$,
+} from "./agent-run-callback.service";
 import { dispatchCancelSideEffects$ } from "./run-cancel.service";
 import { cleanupExpiredOnboardingDrafts$ } from "./onboarding-draft.service";
 import { cleanupExpiredExportJobs$ } from "./user-export-cleanup.service";
@@ -393,6 +396,9 @@ const redriveTerminalLifecycle$ = command(
       candidate.runId,
       signal,
     );
+    signal.throwIfAborted();
+
+    await set(failInterruptedCallbackAttempts$, candidate.runId, signal);
     signal.throwIfAborted();
   },
 );

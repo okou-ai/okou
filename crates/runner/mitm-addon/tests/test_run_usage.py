@@ -61,6 +61,79 @@ def write_subscription_registration(tmp_path):
     )
 
 
+def write_antigravity_registration(tmp_path, *, extra_cloud_code_rules: tuple[str, ...] = ()):
+    firewall_name = "model-provider:antigravity"
+    return _write_registry(
+        tmp_path,
+        sandbox_info={
+            "runId": "run-1",
+            "cliAgentType": "antigravity",
+            "usageGeneration": "generation-1",
+            "billableFirewalls": [],
+            "sandboxToken": "tok-antigravity",
+            "firewallToken": "host-firewall-token",
+            "networkLogPath": str(tmp_path / "net.jsonl"),
+            "proxyLogPath": str(tmp_path / "proxy.jsonl"),
+            "firewalls": [
+                {
+                    "kind": "inline",
+                    "firewall": {
+                        "name": firewall_name,
+                        "apis": [
+                            {
+                                "base": "https://daily-cloudcode-pa.googleapis.com",
+                                "auth": {"headers": {}},
+                                "permissions": [
+                                    {
+                                        "name": "antigravity:cloud-code",
+                                        "rules": [
+                                            "POST /v1internal:loadCodeAssist",
+                                            "POST /v1internal:fetchAvailableModels",
+                                            "POST /v1internal:fetchAdminControls",
+                                            "POST /v1internal:fetchUserInfo",
+                                            "POST /v1internal:listExperiments",
+                                            "POST /v1internal:retrieveUserQuotaSummary",
+                                            "POST /v1internal:writeTrajectoryAcls",
+                                            "POST /v1internal:generateContent",
+                                            "POST /v1internal:streamGenerateContent",
+                                            *extra_cloud_code_rules,
+                                        ],
+                                    }
+                                ],
+                            },
+                            {
+                                "base": "https://www.googleapis.com/oauth2/v2/userinfo",
+                                "auth": {"headers": {}},
+                                "permissions": [
+                                    {"name": "antigravity:userinfo", "rules": ["GET /"]}
+                                ],
+                            },
+                            {
+                                "base": "https://aicode.googleapis.com",
+                                "auth": {"headers": {}},
+                                "permissions": [
+                                    {
+                                        "name": "antigravity:cloud-code",
+                                        "rules": ["GET /v1alpha:fetchConfig"],
+                                    }
+                                ],
+                            },
+                        ],
+                    },
+                }
+            ],
+            "networkPolicies": {
+                firewall_name: {
+                    "allow": ["antigravity:cloud-code", "antigravity:userinfo"],
+                    "deny": [],
+                    "ask": [],
+                    "unknownPolicy": "deny",
+                }
+            },
+        },
+    )
+
+
 @pytest.mark.parametrize("billable", [False, True])
 async def test_json_totals_survive_flush_and_deduplicate_across_flows(
     tmp_path,
@@ -351,7 +424,9 @@ def test_socket_reads_are_strict_concurrent_and_survive_disconnected_peer(contro
     assert read_usage(control)["state"] == "unavailable"
 
 
-@pytest.mark.parametrize("protocol", ["responses", "chat/completions", "messages"])
+@pytest.mark.parametrize(
+    "protocol", ["responses", "chat/completions", "messages", "streamGenerateContent"]
+)
 async def test_known_usage_survives_later_malformed_event_in_same_chunk(
     tmp_path,
     control,
@@ -363,6 +438,12 @@ async def test_known_usage_survives_later_malformed_event_in_same_chunk(
     if protocol == "messages":
         path = write_subscription_registration(tmp_path)
         flow_target = {"host": "api.anthropic.com", "path": "/v1/messages"}
+    elif protocol == "streamGenerateContent":
+        path = write_antigravity_registration(tmp_path)
+        flow_target = {
+            "host": "daily-cloudcode-pa.googleapis.com",
+            "path": "/v1internal:streamGenerateContent?alt=sse",
+        }
     else:
         path = write_registration(tmp_path)
         flow_target = {"host": "openrouter.ai", "path": "/api/v1/" + protocol}
@@ -387,6 +468,19 @@ async def test_known_usage_survives_later_malformed_event_in_same_chunk(
                 },
             }
             prefix = b"event: message_start\n"
+        elif protocol == "streamGenerateContent":
+            event = {
+                "response": {
+                    "responseId": "gresp-1",
+                    "usageMetadata": {
+                        "promptTokenCount": 50,
+                        "cachedContentTokenCount": 10,
+                        "candidatesTokenCount": 15,
+                        "thoughtsTokenCount": 5,
+                    },
+                }
+            }
+            prefix = b""
         else:
             event = {
                 "id": "chat-1",
@@ -882,3 +976,330 @@ async def test_cooperative_sse_completion_or_cancellation_has_explicit_snapshot_
         assert result["observedResponses"] == int(accepted_prefix)
         assert "parse_error" in result["reasons"]
         assert "interrupted" in result["reasons"]
+
+
+async def test_antigravity_non_inference_and_cloud_code_inference_usage(
+    tmp_path,
+    control,
+    real_flow,
+    mitm_ctx,
+    fake_firewall_headers,
+):
+    path = write_antigravity_registration(tmp_path)
+    non_inference_requests = [
+        ("POST", "daily-cloudcode-pa.googleapis.com", "/v1internal:loadCodeAssist"),
+        ("POST", "daily-cloudcode-pa.googleapis.com", "/v1internal:fetchAvailableModels"),
+        ("POST", "daily-cloudcode-pa.googleapis.com", "/v1internal:fetchAdminControls"),
+        ("POST", "daily-cloudcode-pa.googleapis.com", "/v1internal:fetchUserInfo"),
+        ("POST", "daily-cloudcode-pa.googleapis.com", "/v1internal:listExperiments"),
+        ("POST", "daily-cloudcode-pa.googleapis.com", "/v1internal:retrieveUserQuotaSummary"),
+        ("POST", "daily-cloudcode-pa.googleapis.com", "/v1internal:writeTrajectoryAcls"),
+        ("GET", "www.googleapis.com", "/oauth2/v2/userinfo"),
+        ("GET", "aicode.googleapis.com", "/v1alpha:fetchConfig"),
+    ]
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        for method, host, req_path in non_inference_requests:
+            flow = real_flow(
+                with_response=False,
+                host=host,
+                client_ip="10.200.0.5",
+                method=method,
+                path=req_path,
+            )
+            await mitm_addon.request(flow)
+            assert flow.response is None
+            flow.response = tutils.tresp(headers=header_map({"content-type": "application/json"}))
+            mitm_addon.responseheaders(flow)
+            body = b'{"ok":true}'
+            assert response_stream(flow)(body) == body
+            response_stream(flow)(b"")
+            mitm_addon.response(flow)
+
+        before_inference = read_usage(control)
+        assert before_inference["observedResponses"] == 0
+        assert before_inference["outstandingResponses"] == 0
+        assert before_inference["complete"] is True
+        assert before_inference["reasons"] == []
+
+        # Streamed Cloud Code SSE with cache-read omission on an intermediate chunk.
+        sse_flow = await admit(
+            real_flow,
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:streamGenerateContent?alt=sse",
+        )
+        assert read_usage(control)["outstandingResponses"] == 1
+        sse_flow.response = tutils.tresp(headers=header_map({"content-type": "text/event-stream"}))
+        mitm_addon.responseheaders(sse_flow)
+        sse_frames = (
+            b"data: "
+            + json.dumps(
+                {
+                    "response": {
+                        "responseId": "resp-sse-1",
+                        "modelVersion": "gemini-4-neon",
+                        "usageMetadata": {
+                            "promptTokenCount": 1000,
+                            "cachedContentTokenCount": 800,
+                            "thoughtsTokenCount": 12,
+                        },
+                    }
+                }
+            ).encode()
+            + b"\n\n"
+            + b"data: "
+            + json.dumps(
+                {
+                    "response": {
+                        "candidates": [{"finishReason": "STOP"}],
+                        "usageMetadata": {
+                            "promptTokenCount": 1000,
+                            "candidatesTokenCount": 15,
+                            "thoughtsTokenCount": 20,
+                        },
+                    }
+                }
+            ).encode()
+            + b"\n\n"
+        )
+        assert response_stream(sse_flow)(sse_frames) == sse_frames
+        mitm_addon.response(sse_flow)
+
+        after_sse = read_usage(control)
+        assert after_sse["observedResponses"] == 1
+        assert after_sse["outstandingResponses"] == 0
+        assert after_sse["totals"] == {
+            "input": 200,
+            "cacheRead": 800,
+            "cacheCreation": 0,
+            "output": 35,
+            "total": 1035,
+        }
+        assert after_sse["reasons"] == ["missing_categories"]
+
+        # Duplicate responseId across flows deduplicates cleanly.
+        duplicate = await admit(
+            real_flow,
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:generateContent",
+        )
+        json_response(
+            duplicate,
+            {
+                "response": {
+                    "responseId": "resp-sse-1",
+                    "usageMetadata": {
+                        "promptTokenCount": 1000,
+                        "cachedContentTokenCount": 800,
+                        "candidatesTokenCount": 15,
+                        "thoughtsTokenCount": 20,
+                    },
+                }
+            },
+        )
+        assert read_usage(control)["observedResponses"] == 1
+        assert read_usage(control)["totals"] == after_sse["totals"]
+
+        # Non-streaming JSON :generateContent accumulates independently.
+        json_flow = await admit(
+            real_flow,
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:generateContent",
+        )
+        json_response(
+            json_flow,
+            {
+                "response": {
+                    "responseId": "resp-json-2",
+                    "modelVersion": "gemini-4-neon",
+                    "usageMetadata": {
+                        "promptTokenCount": 120,
+                        "cachedContentTokenCount": 20,
+                        "toolUsePromptTokenCount": 10,
+                        "candidatesTokenCount": 25,
+                        "thoughtsTokenCount": 5,
+                    },
+                }
+            },
+        )
+
+    final = read_usage(control)
+    assert final["observedResponses"] == 2
+    assert final["outstandingResponses"] == 0
+    assert final["totals"] == {
+        "input": 310,
+        "cacheRead": 820,
+        "cacheCreation": 0,
+        "output": 65,
+        "total": 1195,
+    }
+    assert final["reasons"] == ["missing_categories"]
+
+
+@pytest.mark.parametrize(
+    ("content_type", "body"),
+    [
+        ("application/json", b'[{"processingDetails":{"modelConfig":{"id":"gemini-4-neon"}}}]'),
+        (
+            "text/event-stream",
+            b'data: {"processingDetails":{"modelConfig":{"id":"gemini-4-neon"}}}\n\n',
+        ),
+    ],
+)
+async def test_antigravity_unsupported_post_fails_closed_without_anthropic_fallback(
+    tmp_path,
+    control,
+    real_flow,
+    mitm_ctx,
+    fake_firewall_headers,
+    content_type,
+    body,
+):
+    path = write_antigravity_registration(
+        tmp_path,
+        extra_cloud_code_rules=("POST /v1internal:streamGenerateChat",),
+    )
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = await admit(
+            real_flow,
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:streamGenerateChat",
+        )
+        flow.response = tutils.tresp(headers=header_map({"content-type": content_type}))
+        mitm_addon.responseheaders(flow)
+        assert response_stream(flow)(body) == body
+        response_stream(flow)(b"")
+        mitm_addon.response(flow)
+
+    result = read_usage(control)
+    assert result["observedResponses"] == 0
+    assert result["outstandingResponses"] == 0
+    assert result["totals"]["total"] == 0
+    assert result["complete"] is False
+    # If an Anthropic SSE fallback parser ran on text/event-stream, reasons would
+    # include "interrupted" because no message_stop event appeared.
+    assert result["reasons"] == ["missing_usage", "unsupported_protocol"]
+
+
+async def test_antigravity_interrupted_sse_retains_partial_usage(
+    tmp_path,
+    control,
+    real_flow,
+    mitm_ctx,
+    fake_firewall_headers,
+):
+    path = write_antigravity_registration(tmp_path)
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = await admit(
+            real_flow,
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:streamGenerateContent?alt=sse",
+        )
+        flow.response = tutils.tresp(headers=header_map({"content-type": "text/event-stream"}))
+        mitm_addon.responseheaders(flow)
+        partial_frame = (
+            b'data: {"response":{"responseId":"resp-partial","usageMetadata":'
+            b'{"promptTokenCount":120,"cachedContentTokenCount":80,"thoughtsTokenCount":9}}}\n\n'
+        )
+        assert response_stream(flow)(partial_frame) == partial_frame
+        flow.error = Error("upstream stream disconnected")
+        mitm_addon.error(flow)
+
+    result = read_usage(control)
+    assert result["observedResponses"] == 1
+    assert result["outstandingResponses"] == 0
+    assert result["complete"] is False
+    assert result["totals"] == {
+        "input": 40,
+        "cacheRead": 80,
+        "cacheCreation": 0,
+        "output": 9,
+        "total": 129,
+    }
+    assert result["reasons"] == ["interrupted", "missing_categories"]
+
+
+async def test_antigravity_overlap_overflow_and_conflicting_response_id_mark_partial(
+    tmp_path,
+    control,
+    real_flow,
+    mitm_ctx,
+    fake_firewall_headers,
+):
+    path = write_antigravity_registration(tmp_path)
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        overlap_flow = await admit(
+            real_flow,
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:generateContent",
+        )
+        json_response(
+            overlap_flow,
+            {
+                "response": {
+                    "responseId": "resp-overlap",
+                    "usageMetadata": {
+                        "promptTokenCount": 50,
+                        "cachedContentTokenCount": 80,
+                        "candidatesTokenCount": 10,
+                    },
+                }
+            },
+        )
+        after_overlap = read_usage(control)
+        assert after_overlap["totals"] == {
+            "input": 0,
+            "cacheRead": 50,
+            "cacheCreation": 0,
+            "output": 10,
+            "total": 60,
+        }
+        assert "parse_error" in after_overlap["reasons"]
+
+        conflict_flow = await admit(
+            real_flow,
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:streamGenerateContent?alt=sse",
+        )
+        conflict_flow.response = tutils.tresp(
+            headers=header_map({"content-type": "text/event-stream"})
+        )
+        mitm_addon.responseheaders(conflict_flow)
+        frames = (
+            b'data: {"response":{"responseId":"resp-sse-a","usageMetadata":'
+            b'{"promptTokenCount":10,"candidatesTokenCount":5}}}\n\n'
+            b'data: {"response":{"responseId":"resp-sse-b",'
+            b'"candidates":[{"finishReason":"STOP"}],"usageMetadata":'
+            b'{"promptTokenCount":99,"candidatesTokenCount":99}}}\n\n'
+        )
+        assert response_stream(conflict_flow)(frames) == frames
+        mitm_addon.response(conflict_flow)
+
+        overflow_flow = await admit(
+            real_flow,
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:generateContent",
+        )
+        json_response(
+            overflow_flow,
+            {
+                "response": {
+                    "responseId": "resp-overflow",
+                    "usageMetadata": {
+                        "candidatesTokenCount": (1 << 53) - 1,
+                        "thoughtsTokenCount": 1,
+                    },
+                }
+            },
+        )
+
+    final = read_usage(control)
+    assert final["observedResponses"] == 2
+    assert final["totals"]["total"] == 75
+    assert {
+        "ambiguous_response",
+        "interrupted",
+        "missing_categories",
+        "missing_usage",
+        "parse_error",
+    } <= set(final["reasons"])
+    assert "unsupported_protocol" not in final["reasons"]

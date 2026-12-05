@@ -48,7 +48,7 @@ teardown() {
     assert_success
     run jq -e '
         .status == "completed" and
-        (.result.frameworkSessionId | type == "string" and length > 0)
+        (.sessionId | type == "string" and length > 0)
     ' <<<"$output"
     echo "$output"
     assert_success

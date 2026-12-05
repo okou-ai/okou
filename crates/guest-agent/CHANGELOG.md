@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.117.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.0...guest-agent-v0.117.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **api,guest-agent:** move antigravity runtime overrides into api prompts ([#54415](https://github.com/okou-ai/okou/issues/54415)) ([4c690de](https://github.com/okou-ai/okou/commit/4c690def8f02efa7ffa0b06ec2e4c9e11f46629e))
+
+## [0.117.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.22...guest-agent-v0.117.0) (2026-12-05)
+
+
+### Features
+
+* **antigravity:** surface personal memory under dedicated mount ([#54335](https://github.com/okou-ai/okou/issues/54335)) ([c5af491](https://github.com/okou-ai/okou/commit/c5af4911be7c45410afe064f6d1a85696fb9d6c3))
+
+## [0.116.22](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.21...guest-agent-v0.116.22) (2026-12-04)
+
+
+### Bug Fixes
+
+* **guest-agent:** fail runs on antigravity executor errors ([#54326](https://github.com/okou-ai/okou/issues/54326)) ([7d944b0](https://github.com/okou-ai/okou/commit/7d944b0489633f79cc806cbd6f12793982a0ef78))
+* **guest-agent:** keep antigravity system prompts scoped to the current run ([#54302](https://github.com/okou-ai/okou/issues/54302)) ([315ac91](https://github.com/okou-ai/okou/commit/315ac91c8aefb98278f21ad51ce24c0780a7b31c))
+
+## [0.116.21](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.20...guest-agent-v0.116.21) (2026-12-04)
+
+
+### Bug Fixes
+
+* **guest-agent:** launch Antigravity ACP with custom okou agent and chunked rules ([#54307](https://github.com/okou-ai/okou/issues/54307)) ([2ebb590](https://github.com/okou-ai/okou/commit/2ebb590878d1285bc1fac63576e2af1b8aeb9e5b))
+* **guest-agent:** scrub antigravity login before sandbox reuse ([#54292](https://github.com/okou-ai/okou/issues/54292)) ([c5823bb](https://github.com/okou-ai/okou/commit/c5823bbc2ce29696526cadd19febb25946486888))
+
+## [0.116.20](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.19...guest-agent-v0.116.20) (2026-12-04)
+
 ## [0.116.19](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.18...guest-agent-v0.116.19) (2026-12-04)
 
 ## [0.116.18](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.17...guest-agent-v0.116.18) (2026-12-04)

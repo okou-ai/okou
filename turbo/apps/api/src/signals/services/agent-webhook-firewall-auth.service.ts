@@ -1,4 +1,4 @@
-import { ANTIGRAVITY_FIREWALL_SECRET } from "@okouai/api-contracts/contracts/model-provider-firewalls";
+import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import {
   AntigravityAccountUnavailable,
   refreshAntigravityAccessToken$,
@@ -41,6 +41,8 @@ import {
   getModelProviderEnvBindings,
   getSecretNameForType,
   MODEL_PROVIDER_TYPES,
+} from "../../lib/model-provider-config";
+import {
   modelProviderTypeSchema,
   type ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
@@ -2321,6 +2323,8 @@ const markRefreshFailure$ = command(async function markRefreshFailure(
     const updates = {
       needsReconnect: true,
       lastRefreshErrorCode: errorCode,
+      subscriptionUsageCache: null,
+      subscriptionUsageCachedAt: null,
       updatedAt: sql`clock_timestamp()`,
     };
     if (args.sourceId) {

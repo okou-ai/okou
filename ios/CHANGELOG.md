@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.87.8](https://github.com/okou-ai/okou/compare/ios-v0.87.7...ios-v0.87.8) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** retry transient ios package source fetches ([#54239](https://github.com/okou-ai/okou/issues/54239)) ([bca284f](https://github.com/okou-ai/okou/commit/bca284f00c3f70cfda0908a2665425c08b3bb061))
+
+
+### Performance Improvements
+
+* **ios:** open conversations with four render groups ([#54417](https://github.com/okou-ai/okou/issues/54417)) ([9307d1b](https://github.com/okou-ai/okou/commit/9307d1bd441f28ead0bd5c680ad5940503c1c561))
+* **ios:** pipeline row measurement and keep it across late row changes ([#54385](https://github.com/okou-ai/okou/issues/54385)) ([51663bc](https://github.com/okou-ai/okou/commit/51663bccf0ba9a2a31965e873aad660007158607))
+
+## [0.87.7](https://github.com/okou-ai/okou/compare/ios-v0.87.6...ios-v0.87.7) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ios:** show remote device connections and allow rename and delete ([#54388](https://github.com/okou-ai/okou/issues/54388)) ([6555bb2](https://github.com/okou-ai/okou/commit/6555bb2241e585ef302663268898707fc6b4e82d))
+
+## [0.87.6](https://github.com/okou-ai/okou/compare/ios-v0.87.5...ios-v0.87.6) (2026-12-05)
+
+
+### Bug Fixes
+
+* **chat:** keep the member default model when chats send ([#54376](https://github.com/okou-ai/okou/issues/54376)) ([f30d351](https://github.com/okou-ai/okou/commit/f30d3512f7ac35473a295cfdc4ab7482acd524d9)) [#54375](https://github.com/okou-ai/okou/issues/54375)
+
+## [0.87.5](https://github.com/okou-ai/okou/compare/ios-v0.87.4...ios-v0.87.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ios:** correct google ai model and usage recovery ([#54324](https://github.com/okou-ai/okou/issues/54324)) ([a9f621c](https://github.com/okou-ai/okou/commit/a9f621c4b92d6ae2c003f0510456a151ab31429d))
+
+## [0.87.4](https://github.com/okou-ai/okou/compare/ios-v0.87.3...ios-v0.87.4) (2026-12-04)
+
+
+### Performance Improvements
+
+* **ios:** draw chat table cells as plain text with character selection ([#54298](https://github.com/okou-ai/okou/issues/54298)) ([726afda](https://github.com/okou-ai/okou/commit/726afdad9995aa0ff29a47735e5561e26d14de66))
+* **models:** unify startup model endpoints into get /api/v2/models ([#54280](https://github.com/okou-ai/okou/issues/54280)) ([ceaa263](https://github.com/okou-ai/okou/commit/ceaa263c5acec9ce1d5f8b8c675e1db0c04bfc10))
+
+## [0.87.3](https://github.com/okou-ai/okou/compare/ios-v0.87.2...ios-v0.87.3) (2026-12-04)
+
+
+### Performance Improvements
+
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+
 ## [0.87.2](https://github.com/okou-ai/okou/compare/ios-v0.87.1...ios-v0.87.2) (2026-12-04)
 
 

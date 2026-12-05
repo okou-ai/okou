@@ -21,10 +21,8 @@ import type {
 } from "@okouai/db/jsonb-contracts/chat-slack-context";
 import type { ChatTeamsMessageFiles } from "@okouai/db/jsonb-contracts/chat-teams-context";
 import type { ChatEventPayload } from "@okouai/db/jsonb-contracts/chat-event";
-import { chatAgentRunContext } from "@okouai/db/schema/chat-agent-run-context";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatDiscordContext } from "@okouai/db/schema/chat-discord-context";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { eq, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { object, string, uuid } from "zod";
@@ -246,7 +244,6 @@ type ChatEventInputPayload = {
 interface ChatAgentRunDisplayContext {
   readonly agentRunContext?: {
     readonly sourceRunId: string;
-    readonly sourceChatThreadId: string;
   };
 }
 
@@ -418,7 +415,6 @@ type NewDisplayContext =
   | {
       readonly type: "agent_run";
       readonly id: string;
-      readonly sourceChatThreadId: string;
     }
   | {
       readonly type: "slack";
@@ -569,7 +565,6 @@ function newDisplayContext(
     return {
       type: "agent_run",
       id: agentRunContext.sourceRunId,
-      sourceChatThreadId: agentRunContext.sourceChatThreadId,
     };
   }
 
@@ -692,48 +687,6 @@ function displayContextPointer(
     contextType: context.type,
     contextId: context.id,
   };
-}
-
-function insertAgentRunDisplayContext(
-  context: Extract<NewDisplayContext, { readonly type: "agent_run" }>,
-  createdAt: Date,
-  eligibility?: SQL,
-): SQL {
-  const source = new QueryBuilder()
-    .select({
-      sourceUserId: chatThreads.userId,
-      sourceOrgId: chatThreads.orgId,
-    })
-    .from(chatThreads)
-    .where(eq(chatThreads.id, context.sourceChatThreadId));
-  return sql`INSERT INTO ${chatAgentRunContext} (
-    id, source_chat_thread_id, source_user_id, source_org_id, created_at
-  ) SELECT ${context.id}::uuid, ${context.sourceChatThreadId}::uuid,
-    source.user_id, source.org_id,
-    ${createdAt.toISOString()}::timestamp
-    FROM (${source.getSQL()}) AS source
-    ${eligibility ? sql`WHERE ${eligibility}` : sql.empty()}
-    ON CONFLICT (id) DO NOTHING
-    ${eligibility ? sql`RETURNING id` : sql.empty()}`;
-}
-
-/** Ordinary sends can publish their run provenance with their winning input. */
-export function normalChatInputContextSql(
-  values: AppendChatEvent & { readonly id: string },
-  eligibility: SQL,
-): SQL | null {
-  const context = newDisplayContext(values.id, values);
-  if (!context) {
-    return null;
-  }
-  if (context.type !== "agent_run") {
-    throw new Error("Ordinary chat input has an unexpected display context");
-  }
-  return insertAgentRunDisplayContext(
-    context,
-    values.createdAt ?? nowDate(),
-    eligibility,
-  );
 }
 
 function canonicalChatEventPayload(

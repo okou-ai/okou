@@ -335,16 +335,8 @@ internal interface CanonicalApi {
         @Body body: SaveThreadDraft,
     ): Response<Unit>
 
-    @GET("/api/model-catalog")
-    suspend fun `recoveryCatalog`(@Header("Authorization") token: String): Response<RecoveryCatalog>
-
-    @GET("/api/run-models")
-    suspend fun `recoveryModels`(@Header("Authorization") token: String): Response<RecoveryModels>
-
-    @GET("/api/user-model-preference")
-    suspend fun `defaultModelPreference`(
-        @Header("Authorization") token: String,
-    ): Response<DefaultModelPreference>
+    @GET("/api/v2/models")
+    suspend fun `userModels`(@Header("Authorization") token: String): Response<UserModels>
 
     @PUT("/api/user-model-preference")
     suspend fun `updateDefaultModelPreference`(
@@ -383,6 +375,11 @@ internal interface CanonicalApi {
 
     @GET("/api/feature-switches")
     suspend fun `featureSwitches`(@Header("Authorization") token: String): Response<FeatureSwitches>
+
+    @GET("/api/feature-switches/enabled")
+    suspend fun `enabledFeatureSwitches`(
+        @Header("Authorization") token: String,
+    ): Response<EnabledFeatureSwitches>
 
     @GET("/api/preferences/morning-brief")
     suspend fun `morningBriefPreference`(
@@ -458,6 +455,7 @@ internal interface CanonicalApi {
     @GET("/api/me/3rd-party-subscriptions")
     suspend fun `recoverySubscriptions`(
         @Header("Authorization") token: String,
+        @Query("refresh") `queryRefresh`: String? = null,
     ): Response<RecoverySubscriptions>
 
     @GET("/api/billing/status")
@@ -536,11 +534,8 @@ internal interface CanonicalApi {
     @GET("/api/org")
     suspend fun `organization`(@Header("Authorization") token: String): Response<Organization>
 
-    @POST("/api/realtime/token")
-    suspend fun `realtimeToken`(
-        @Header("Authorization") token: String,
-        @Body body: RealtimeTokenRequest,
-    ): Response<RealtimeToken>
+    @GET("/api/realtime/token")
+    suspend fun `realtimeJwt`(@Header("Authorization") token: String): Response<RealtimeJwt>
 
     @GET("/api/user-preferences")
     suspend fun `preferences`(@Header("Authorization") token: String): Response<UserPreferences>
@@ -1085,6 +1080,7 @@ internal fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
                             "cursor",
                             "kind",
                             "category",
+                            "projectId",
                             "chatThreadId",
                             "keyword",
                             "direction",
@@ -1132,6 +1128,15 @@ internal fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
                                         "audio",
                                         "other",
                                     ))
+                        }) &&
+                    (!value.containsKey("projectId") ||
+                        value["projectId"].let { field ->
+                            (field is JsonPrimitive &&
+                                field.isString &&
+                                Regex(
+                                        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
+                                    )
+                                    .containsMatchIn(field.content))
                         }) &&
                     (!value.containsKey("chatThreadId") ||
                         value["chatThreadId"].let { field ->

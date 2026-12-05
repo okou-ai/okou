@@ -255,7 +255,6 @@ private fun SuggestionsRow(
 
 private fun ProactiveSettingState.detail(default: Int): Int =
     when {
-        pending != null -> R.string.settings_saving
         confirmed?.needsTimezone == true -> R.string.settings_proactive_needs_timezone
         readFailed && confirmed == null -> R.string.settings_proactive_read_failed
         readFailed -> R.string.settings_proactive_refresh_failed

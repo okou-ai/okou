@@ -1,5 +1,84 @@
 # Changelog
 
+## [8.915.6](https://github.com/okou-ai/okou/compare/core-v8.915.5...core-v8.915.6) (2026-12-05)
+
+
+### Refactoring
+
+* **api:** remove unused run list and run detail routes ([#54425](https://github.com/okou-ai/okou/issues/54425)) ([b72b925](https://github.com/okou-ai/okou/commit/b72b92522b05eab38ffeb69e70e0f30a845db652))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.2
+
+## [8.915.5](https://github.com/okou-ai/okou/compare/core-v8.915.4...core-v8.915.5) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.1
+
+## [8.915.4](https://github.com/okou-ai/okou/compare/core-v8.915.3...core-v8.915.4) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.0
+
+## [8.915.3](https://github.com/okou-ai/okou/compare/core-v8.915.2...core-v8.915.3) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.3
+
+## [8.915.2](https://github.com/okou-ai/okou/compare/core-v8.915.1...core-v8.915.2) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.2
+
+## [8.915.1](https://github.com/okou-ai/okou/compare/core-v8.915.0...core-v8.915.1) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.1
+
+## [8.915.0](https://github.com/okou-ai/okou/compare/core-v8.914.0...core-v8.915.0) (2026-12-04)
+
+
+### Features
+
+* **app:** choose the presentation format in the composer ([#54193](https://github.com/okou-ai/okou/issues/54193)) ([85ee723](https://github.com/okou-ai/okou/commit/85ee7231630e1798d3ee873088daceb899ae8d34))
+
+
+### Performance Improvements
+
+* **app:** serve built-in template catalogs via api ([#54238](https://github.com/okou-ai/okou/issues/54238)) ([3740421](https://github.com/okou-ai/okou/commit/37404210a3bcd62deb7e2ac18e14cfef7457d01c))
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.0
+
 ## [8.914.0](https://github.com/okou-ai/okou/compare/core-v8.913.0...core-v8.914.0) (2026-12-04)
 
 

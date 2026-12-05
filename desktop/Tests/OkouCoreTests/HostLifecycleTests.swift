@@ -944,11 +944,12 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       if path.hasSuffix("/register") {
         connection.reply(registeredHostResponse())
       } else if path == "/api/realtime/token" {
-        XCTAssertEqual(connection.body, .object([:]))
+        XCTAssertEqual(connection.request.httpMethod, "GET")
+        XCTAssertEqual(connection.body, .null)
         XCTAssertEqual(
           connection.request.value(forHTTPHeaderField: "Authorization"),
           rotated.value ? "Bearer renewed-session" : "Bearer first-session")
-        connection.reply(.object(["nonce": .string("request-\(requests.next())")]))
+        connection.reply(.object(["token": .string("jwt-\(requests.next())")]))
       } else {
         connection.reply(.object([:]))
       }
@@ -959,10 +960,10 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await runtime.start()
     await fulfillment(of: [started], timeout: 1)
     let first = try await notifications.renew()
-    XCTAssertEqual(first["nonce"].string, "request-1")
+    XCTAssertEqual(first["token"].string, "jwt-1")
     rotated.finish()
     let second = try await notifications.renew()
-    XCTAssertEqual(second["nonce"].string, "request-2")
+    XCTAssertEqual(second["token"].string, "jwt-2")
     await runtime.stop()
     XCTAssertEqual(requests.value, 2)
   }
@@ -985,7 +986,8 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       if path.hasSuffix("/register") {
         connection.reply(registeredHostResponse(generation: registrations.next()))
       } else if path == "/api/realtime/token" {
-        connection.reply(.object(["nonce": .string("request-\(tokenRequests.next())")]))
+        XCTAssertEqual(connection.request.httpMethod, "GET")
+        connection.reply(.object(["token": .string("jwt-\(tokenRequests.next())")]))
       } else {
         connection.reply(.object([:]))
       }

@@ -21,6 +21,7 @@ import {
   postRunnerDispatch,
   reserveRunnerDispatch,
   runnerDispatchEncoding,
+  warmRunnerDispatchOrigin,
   type RunnerDispatchPreparationTiming,
 } from "../external/runner-ingress";
 import { failUnacceptedRun$ } from "./agent-run-terminal-transition.service";
@@ -41,6 +42,7 @@ import {
 import {
   rankDirectRunCandidates,
   readDirectRunCandidateSnapshot$,
+  type DirectRunCandidateSnapshotInput,
 } from "./runner-reuse-preference";
 import { joinAll, safeSync, settleIncludingAbort } from "../utils";
 import { scheduleIosLiveActivityUpdate$ } from "./ios-live-activities.service";
@@ -76,9 +78,40 @@ async function timedPreparation<T>(operation: () => Promise<T>) {
   return { value, startedAt, readyAt: monotonicNow() };
 }
 
+export const prepareDirectRunCandidates$ = command(
+  async (
+    { set },
+    input: DirectRunCandidateSnapshotInput,
+    createdAt: Date | null,
+    signal: AbortSignal,
+  ) => {
+    const snapshot = await timedPreparation(() => {
+      return set(readDirectRunCandidateSnapshot$, input, createdAt, signal);
+    });
+    signal.throwIfAborted();
+    const first = rankDirectRunCandidates(
+      snapshot.value,
+      {
+        predecessorRunId: input.predecessorRunId,
+        createdAt: createdAt ?? snapshot.value.observedAt,
+      },
+      snapshot.value.observedAt,
+    )[0];
+    if (first) {
+      warmRunnerDispatchOrigin(first.hostname);
+    }
+    return snapshot;
+  },
+);
+
+export type DirectRunCandidateSnapshotRead = ReturnType<
+  (typeof prepareDirectRunCandidates$)["write"]
+>;
+
 interface DirectRunPreparationResources {
   readonly bundleUrls: ExecutionBundleUrlsRead;
   readonly resources: ExecutionRuntimeResources;
+  readonly candidateSnapshot?: DirectRunCandidateSnapshotRead;
 }
 
 /** Begin preparation without a durable Run or any delivery side effects. */
@@ -87,14 +120,13 @@ export const prepareDirectRunInputs$ = command(
     { set },
     input: DirectRunInput,
     createdAt: Date | null,
-    { bundleUrls, resources }: DirectRunPreparationResources,
+    { bundleUrls, resources, candidateSnapshot }: DirectRunPreparationResources,
     signal: AbortSignal,
   ) => {
     return settleIncludingAbort(
       joinAll([
-        timedPreparation(() => {
-          return set(readDirectRunCandidateSnapshot$, input, createdAt, signal);
-        }),
+        candidateSnapshot ??
+          set(prepareDirectRunCandidates$, input, createdAt, signal),
         timedPreparation(() => {
           return set(
             prepareDirectRunContext$,
@@ -145,14 +177,12 @@ export const prepareDirectRunDispatch$ = command(
       );
       // An empty early observation can miss a Runner becoming ready during commit.
       if (early && candidates.length === 0) {
-        placement = await timedPreparation(() => {
-          return set(
-            readDirectRunCandidateSnapshot$,
-            input,
-            input.createdAt,
-            signal,
-          );
-        });
+        placement = await set(
+          prepareDirectRunCandidates$,
+          input,
+          input.createdAt,
+          signal,
+        );
         signal.throwIfAborted();
         candidates = rankDirectRunCandidates(
           placement.value,

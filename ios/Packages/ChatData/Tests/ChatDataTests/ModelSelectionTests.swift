@@ -4,17 +4,10 @@ import XCTest
 @testable import ChatData
 
 final class ModelSelectionTests: XCTestCase {
-  func testCatalogResolvesRetiredSubscriptionSelectionsAndRejectsUnknownModels() throws {
-    let catalog = try decodeCatalog()
-    XCTAssertEqual(catalog.resolve("retired"), "active")
-    XCTAssertEqual(catalog.resolve("active"), "active")
-    XCTAssertNil(catalog.resolve("unknown"))
-  }
-
   func testSavedPersonalPreferencePreservesReconnectAndPlanRestriction() throws {
-    for availability in ["available", "reconnect_required", "plan_restricted"] {
+    for availability in [nil, "available", "reconnect_required", "plan_restricted"] {
       let option = try decodeModel(availability: availability)
-      XCTAssertTrue(option.hasUsableRoute(), availability)
+      XCTAssertTrue(option.hasUsableRoute(), availability ?? "omitted")
     }
     let unknown = try decodeModel(availability: "unknown")
     XCTAssertFalse(unknown.hasUsableRoute())
@@ -23,9 +16,9 @@ final class ModelSelectionTests: XCTestCase {
   func testSubscriptionPriorityUsesItsOwnCapability() throws {
     let offered = try decodeModel(
       availability: "reconnect_required",
-      subscriptionTier: #""priority""#
+      tiers: ["priority"]
     )
-    let absent = try decodeModel(availability: "available", subscriptionTier: "null")
+    let absent = try decodeModel(availability: nil, tiers: nil)
     XCTAssertTrue(offered.supportsServiceTier("priority"))
     XCTAssertFalse(offered.supportsServiceTier("unsupported"))
     XCTAssertFalse(absent.supportsServiceTier("priority"))
@@ -33,36 +26,25 @@ final class ModelSelectionTests: XCTestCase {
 
   func testAutoHasNoSubscriptionServiceTier() throws {
     let auto = try decodeModel(
-      availability: "available", model: nil, providerType: "built-in",
-      runtimeProviderType: "openrouter-codex", credentialScope: "org",
-      accountSelection: "not_applicable")
-    XCTAssertNil(auto.model)
+      availability: nil, id: "auto", name: "Auto", provider: "built-in")
+    XCTAssertNil(auto.selectedModel)
     XCTAssertTrue(auto.hasUsableRoute())
     XCTAssertFalse(auto.supportsServiceTier("priority"))
   }
 
-  private func decodeCatalog() throws -> ModelCatalog {
-    let json = """
-      {"systemDefaultModel":"okou-1.0","models":[{"model":"retired","resolvedModel":"active","displayName":"Retired","sortOrder":1},\
-      {"model":"active","resolvedModel":"active","displayName":"Active","sortOrder":2}],"routes":[]}
-      """
-    return try APIClient.decoder().decode(ModelCatalog.self, from: Data(json.utf8))
-  }
-
   private func decodeModel(
-    availability: String, model: String? = "gpt-5.6-sol",
-    providerType: String = "codex-oauth-token", runtimeProviderType: String = "codex-oauth-token",
-    credentialScope: String = "member", accountSelection: String = "capture_required",
-    subscriptionTier: String? = nil
-  ) throws -> AvailableRunModels.Model {
-    let modelJSON = model.map { "\"\($0)\"" } ?? "null"
-    let label = model ?? "Auto"
-    let subscription =
-      subscriptionTier.map {
-        #", "subscriptionOptions":{"efforts":["low","medium","high"],"serviceTier":\#($0)}"#
+    availability: String?, id: String = "gpt-5.6-sol",
+    name: String = "GPT 5.6 Sol", provider: String = "codex",
+    tiers: [String]? = nil
+  ) throws -> UserModelsResponse.Model {
+    let availabilityJSON = availability.map { #","availability":"\#($0)""# } ?? ""
+    let tiersJSON =
+      tiers.map { values in
+        let joined = values.map { "\"\($0)\"" }.joined(separator: ",")
+        return #","tiers":[\#(joined)]"#
       } ?? ""
     let json =
-      #"{"model":\#(modelJSON),"modelLabel":"\#(label)","modelProviderId":null,"memberEffective":{"providerType":"\#(providerType)","runtimeProviderType":"\#(runtimeProviderType)","credentialScope":"\#(credentialScope)","availability":"\#(availability)","accountSelection":"\#(accountSelection)"}\#(subscription)}"#
-    return try APIClient.decoder().decode(AvailableRunModels.Model.self, from: Data(json.utf8))
+      #"{"id":"\#(id)","name":"\#(name)","provider":"\#(provider)"\#(availabilityJSON)\#(tiersJSON)}"#
+    return try APIClient.decoder().decode(UserModelsResponse.Model.self, from: Data(json.utf8))
   }
 }

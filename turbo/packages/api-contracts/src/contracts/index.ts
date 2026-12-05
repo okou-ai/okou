@@ -121,7 +121,6 @@ export { MOUNT_PATH_TEMPLATE, expandMountPath } from "./runner-primitives";
 export {
   ALL_RUN_STATUSES,
   runStatusSchema,
-  getRunResponseSchema,
   runListItemSchema,
   runsListResponseSchema,
   cancelRunResponseSchema,
@@ -133,7 +132,6 @@ export {
   type RunStatus,
   type RunResult,
   type RunState,
-  type GetRunResponse,
   type RunListItem,
   type RunsListResponse,
   type CancelRunResponse,
@@ -153,6 +151,47 @@ export {
   type ModelCatalogContract,
   type ModelCatalogResponse,
 } from "./model-catalog";
+export {
+  isV2ModelAvailable,
+  isV2ModelConfigurable,
+  modelsV2Contract,
+  subscriptionTypeToV2ModelProvider,
+  v2ModelAvailability,
+  v2ModelAvailabilitySchema,
+  v2ModelItemSchema,
+  v2ModelPreferenceSchema,
+  v2ModelProviderSchema,
+  v2ModelProviderToSubscriptionType,
+  v2ModelsResponseSchema,
+  v2ModelSupportsTier,
+  v2ModelTierSchema,
+  type ModelsV2Contract,
+  type V2ModelAvailability,
+  type V2ModelItem,
+  type V2ModelPreference,
+  type V2ModelProvider,
+  type V2ModelsResponse,
+  type V2ModelTier,
+} from "./models";
+export {
+  BUILTIN_DOCUMENT_TEMPLATE_CATEGORIES,
+  builtinDocumentTemplateCategorySchema,
+  builtinDocumentTemplateItemSchema,
+  builtinIllustrationTemplateItemSchema,
+  builtinPresentationTemplateItemSchema,
+  builtinTemplatesContract,
+  builtinTemplatesResponseSchema,
+  builtinWebsiteTemplateItemSchema,
+  builtinWorkflowTemplateItemSchema,
+  type BuiltinDocumentTemplateCategory,
+  type BuiltinDocumentTemplateItem,
+  type BuiltinIllustrationTemplateItem,
+  type BuiltinPresentationTemplateItem,
+  type BuiltinTemplatesContract,
+  type BuiltinTemplatesResponse,
+  type BuiltinWebsiteTemplateItem,
+  type BuiltinWorkflowTemplateItem,
+} from "./builtin-templates";
 export {
   runModelsMainContract,
   type RunModelsMainContract,
@@ -350,21 +389,13 @@ export {
   availableRunModelsResponseSchema,
   runModelIdSchema,
   modelProviderCredentialScopeSchema,
-  MODEL_PROVIDER_TYPES,
+  MODEL_PROVIDER_LABELS,
+  getModelProviderPresentationLabel,
   getFrameworkForType,
-  getSecretNameForType,
-  getModelProviderEnvBindings,
-  // Provider compatibility
-  normalizeRunModelId,
   isBuiltInModelProviderType,
-  // Multi-auth provider support
-  hasAuthMethods,
-  getSecretsForAuthMethod,
-  getSecretNamesForAuthMethod,
   type ModelProviderType,
   type BuiltInModelProviderType,
   type ModelProviderFramework,
-  type ModelProviderEnvBindings,
   type ModelProviderResponse,
   type ModelProviderListResponse,
   type UpsertModelProviderRequest,
@@ -372,9 +403,6 @@ export {
   type AvailableRunModel,
   type AvailableRunModelsResponse,
   type ModelProviderCredentialScope,
-  // Firewall gateway for model providers
-  MODEL_PROVIDER_FIREWALL_CONFIGS,
-  getModelProviderFirewall,
 } from "./model-providers";
 export {
   artifactCatalogContract,
@@ -542,24 +570,15 @@ export {
 } from "./realtime";
 
 export {
-  logsListContract,
   logsByIdContract,
   logStatusSchema,
-  logEntrySchema,
-  paginationSchema,
-  logsListResponseSchema,
   logDetailSchema,
   triggerSourceSchema,
-  type LogsListContract,
   type LogsByIdContract,
   // Inferred types
   type LogStatus,
-  type LogEntry,
-  type Pagination,
-  type LogsListResponse,
   type LogDetail,
   type TriggerSource,
-  type LogsFilters,
 } from "./logs";
 
 export {
@@ -667,9 +686,17 @@ export {
   type UserLocale,
 } from "./user-preferences";
 export {
+  enabledFeatureSwitchesResponseSchema,
   featureSwitchesResponseSchema,
+  featureSwitchRolloutStageSchema,
+  labFeatureSwitchItemSchema,
+  labFeatureSwitchesResponseSchema,
   updateFeatureSwitchesRequestSchema,
+  type EnabledFeatureSwitchesResponse,
   type FeatureSwitchesResponse,
+  type FeatureSwitchRolloutStageContract,
+  type LabFeatureSwitchItem,
+  type LabFeatureSwitchesResponse,
   type UpdateFeatureSwitchesRequest,
 } from "./feature-switches";
 export {
@@ -924,13 +951,11 @@ export {
   type OrgMembershipRequestsContract,
 } from "./org-member-routes";
 export {
-  runsByIdContract,
   runsCancelContract,
   runsQueueContract,
   runContextContract,
   runNetworkLogsContract,
   runRunnerContract,
-  type RunsByIdContract,
   type RunsCancelContract,
   type RunsQueueContract,
   type RunContextContract,
@@ -1380,7 +1405,6 @@ export {
   DISCORD_GATEWAY_TIMESTAMP_HEADER,
   DISCORD_GATEWAY_SIGNATURE_HEADER,
   DISCORD_GATEWAY_MAX_CLOCK_SKEW_SECONDS,
-  DISCORD_GATEWAY_AUTH_TEST_VECTORS,
   discordGatewayEnvelopeSchema,
   discordGatewayHeadersSchema,
   discordGatewayReceiptSchema,

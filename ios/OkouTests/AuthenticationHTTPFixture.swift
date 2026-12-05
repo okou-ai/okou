@@ -35,8 +35,8 @@ final class AuthenticationHTTPFixture: Sendable {
   let clientReads = AuthenticationRequestGate()
   let api = ChatHTTPFixture { request in
     switch (request.httpMethod ?? "GET", request.url?.path ?? "") {
-    case ("GET", "/api/feature-switches"):
-      return ChatHTTPResponse(body: "{\"effectiveSwitches\":{}}")
+    case ("GET", "/api/feature-switches/enabled"):
+      return ChatHTTPResponse(body: "{\"enabled\":[]}")
     case ("GET", "/api/chat-threads/snapshot"):
       return ChatHTTPResponse(
         body: "{\"chatThreads\":[],\"latestEventId\":null,\"latestSeqId\":null}")
@@ -44,13 +44,9 @@ final class AuthenticationHTTPFixture: Sendable {
       return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
     case ("GET", "/api/indicators"):
       return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
-    case ("GET", "/api/user-model-preference"):
-      return ChatHTTPResponse(body: "{}")
-    case ("GET", "/api/run-models"):
-      return runModelsResponse()
-    case ("GET", "/api/model-catalog"):
-      return modelCatalogResponse()
-    case ("POST", "/api/realtime/token"):
+    case ("GET", "/api/v2/models"):
+      return userModelsResponse()
+    case ("GET", "/api/realtime/token"):
       // Exercise startup without authorizing a connection to the external realtime service.
       return ChatHTTPResponse(
         status: 403, body: "{\"error\":{\"message\":\"No live updates in this fixture\"}}")

@@ -1,10 +1,13 @@
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use bitvec::prelude::*;
 
 use crate::error::{NbdCowError, Result};
+
+use super::checked_block_size;
 
 // Bitmap serialization assumes usize == u64 (bitvec stores usize words).
 const _: () = assert!(
@@ -242,13 +245,7 @@ pub fn validate_bitmap_cow_coverage(
     block_size: usize,
     expected_blocks: usize,
 ) -> Result<()> {
-    if block_size == 0 {
-        return Err(NbdCowError::Io(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "block_size must be positive",
-        )));
-    }
-
+    let block_size = checked_block_size(block_size)?;
     let dirty = load_bitmap(bitmap_path, expected_blocks)?;
     validate_dirty_cow_coverage(&dirty, cow_file_len, block_size)
 }
@@ -256,10 +253,8 @@ pub fn validate_bitmap_cow_coverage(
 pub(super) fn validate_dirty_cow_coverage(
     dirty: &BitVec,
     cow_file_len: u64,
-    block_size: usize,
+    block_size: NonZeroUsize,
 ) -> Result<()> {
-    debug_assert!(block_size > 0);
-
     let Some(last_dirty_block) = dirty.last_one() else {
         return Ok(());
     };
@@ -271,7 +266,7 @@ pub(super) fn validate_dirty_cow_coverage(
     let required_len = u64::try_from(dirty_blocks)
         .ok()
         .and_then(|blocks| {
-            u64::try_from(block_size)
+            u64::try_from(block_size.get())
                 .ok()
                 .and_then(|size| blocks.checked_mul(size))
         })

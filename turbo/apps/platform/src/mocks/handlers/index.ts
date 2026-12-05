@@ -17,7 +17,10 @@ import {
   apiEmailSubscriptionHandlers,
   resetMockEmailSubscription,
 } from "./api-email-subscription.ts";
-import { apiFeatureSwitchesHandlers } from "./api-feature-switches.ts";
+import {
+  apiFeatureSwitchesHandlers,
+  resetMockFeatureSwitches,
+} from "./api-feature-switches.ts";
 import { apiFeatureGuidesHandlers } from "./api-feature-guides.ts";
 import { apiGetStartedHandlers } from "./api-get-started.ts";
 import { apiHostHandlers } from "./api-host.ts";
@@ -50,6 +53,8 @@ import {
 import { appLogsHandlers } from "./api-logs.ts";
 import { apiMarketingEventsHandlers } from "./api-marketing-events.ts";
 import { apiModelCatalogHandlers } from "./api-model-catalog.ts";
+import { apiBuiltinTemplatesHandlers } from "./api-builtin-templates.ts";
+import { apiModelsV2Handlers } from "./api-models.ts";
 import {
   apiMorningBriefPreferenceHandlers,
   resetMockMorningBriefPreference,
@@ -120,6 +125,8 @@ export const handlers = [
   ...apiUsageHandlers,
   ...apiUsageRecordHandlers,
   ...apiModelCatalogHandlers,
+  ...apiModelsV2Handlers,
+  ...apiBuiltinTemplatesHandlers,
   ...apiAvailableRunModelsHandlers,
   ...apiPersonalModelProvidersHandlers,
   ...apiPresentationTemplatesHandlers,
@@ -169,6 +176,7 @@ export function resetAllMockHandlers(): void {
   resetMockEmailSubscription();
   resetMockUserModelPreference();
   resetMockAvailableRunModels();
+  resetMockFeatureSwitches();
   resetMockPersonalModelProviders();
   resetMockUserTemplates();
   resetMockBilling();

@@ -668,8 +668,8 @@ class NativeRealtimeTest {
                     it.id == RecoveryApiFixture.FAILURE && it.status == "run.failed"
                 } == true
             }
-            reveal(app.getString(R.string.recovery_continue))
-            text(app.getString(R.string.recovery_continue)).click()
+            reveal(app.getString(R.string.recovery_retry))
+            text(app.getString(R.string.recovery_retry)).click()
             condition { recovery.inputs.size == 1 }
             assertEquals(
                 "continue",

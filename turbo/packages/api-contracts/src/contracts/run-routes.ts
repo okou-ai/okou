@@ -7,7 +7,6 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import {
-  getRunResponseSchema,
   cancelRunResponseSchema,
   agentEventsResponseSchema,
   queueResponseSchema,
@@ -17,7 +16,6 @@ import {
 import {
   runnerHeartbeatGenerationSchema,
   runnerHostnameSchema,
-  runnerVersionSchema,
   sandboxStartupPathSchema,
 } from "./runner-primitives";
 import { runContextResponseSchema } from "../validators/run-routes";
@@ -38,28 +36,6 @@ const networkLogPaginationQuerySchema = createLogPaginationQuerySchema({
   maxLimit: 500,
   defaultLimit: 500,
   defaultOrder: "asc",
-});
-
-/**
- * Agent runs by ID contract (GET /api/runs/:id)
- */
-export const runsByIdContract = c.router({
-  getById: {
-    method: "GET",
-    path: "/api/runs/:id",
-    headers: authHeadersSchema,
-    pathParams: object({
-      id: uuid("Run ID must be a valid UUID"),
-    }),
-    responses: {
-      200: getRunResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Get agent run by ID",
-  },
 });
 
 /**
@@ -182,7 +158,6 @@ export const runNetworkLogsContract = c.router({
 const runRunnerResponseSchema = object({
   sandboxStartupPath: sandboxStartupPathSchema.nullable(),
   runnerHostname: runnerHostnameSchema.nullable().optional(),
-  runnerVersion: runnerVersionSchema.nullable().optional(),
   runnerId: uuid().nullable().optional(),
   runnerHeartbeatGeneration: runnerHeartbeatGenerationSchema
     .nullable()
@@ -213,7 +188,6 @@ export type RunContextResponse = zInfer<typeof runContextResponseSchema>;
 export type RunRunnerResponse = zInfer<typeof runRunnerResponseSchema>;
 
 // Type exports
-export type RunsByIdContract = typeof runsByIdContract;
 export type RunsCancelContract = typeof runsCancelContract;
 export type RunsQueueContract = typeof runsQueueContract;
 export type RunTelemetryEventsContract = typeof runTelemetryEventsContract;

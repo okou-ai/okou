@@ -828,7 +828,7 @@ private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier, retry: (() 
     ) {
         if (rejected)
             Icon(
-                painterResource(R.drawable.ic_error_circle),
+                painterResource(R.drawable.ic_error),
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.error,

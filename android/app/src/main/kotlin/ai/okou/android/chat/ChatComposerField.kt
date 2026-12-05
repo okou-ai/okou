@@ -10,8 +10,10 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.settings.DefaultModelSettings
+import ai.okou.android.state.UploadedAttachmentReturn
 import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
+import ai.okou.android.state.rememberUploadedAttachmentReturn
 import ai.okou.android.workspaceListPaneWidth
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -39,14 +41,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -159,7 +160,11 @@ internal fun ChatComposerField(
     val entry = state.entry(target)
     val attachments = state.attachments(target)
     val draftKey = state.draftKey(target)
-    val input = rememberJournalEditor(state.journal?.let { entry.text }, editorKey)
+    val input =
+        rememberJournalEditor(
+            state.journal?.let { entry.text } ?: state.openingText(target),
+            editorKey,
+        )
     val window = currentWindowSizeDp()
     val shortWindow = isShortWindowHeight(window.height)
     val compactAttachments = shortWindow || compactForIme
@@ -283,11 +288,35 @@ internal fun ChatComposerField(
     val latestInput by rememberUpdatedState(input)
     var inputBeforeOptions by remember(target.key) { mutableStateOf<TextFieldValue?>(null) }
     val hasDraft = state.journal != null
+    var uploadedAttachmentReturn by rememberUploadedAttachmentReturn(target.key)
+    val openUploaded = openUploadedAttachment?.let { open ->
+        { attachment: ChatAttachmentReference ->
+            uploadedAttachmentReturn =
+                UploadedAttachmentReturn(latestInput.value.selection, inputFocused, imeVisible)
+            open(attachment)
+        }
+    }
+    LaunchedEffect(target.key, hasDraft) {
+        val restore = uploadedAttachmentReturn?.takeIf { hasDraft } ?: return@LaunchedEffect
+        withFrameNanos {}
+        if (restore.focused && editAvailable) {
+            editorFocus.requestFocus()
+            if (restore.keyboard) keyboard?.show()
+        }
+        val editor = latestInput
+        editor.edit(editor.value.copy(selection = restore.selection))
+        uploadedAttachmentReturn = null
+    }
+    val editingEnabled by
+        rememberUpdatedState(editAvailable && (target.suggestionId == null || hasDraft))
     val workflowCatalog = model.workflowCatalog
+    val showAttachmentCount = compactAttachments && attachments.isNotEmpty()
     val workflowState =
         workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
     val workflowToken =
-        if (workflowCatalog != null && inputFocused) input.value.activeWorkflowToken() else null
+        if (editingEnabled && workflowCatalog != null && inputFocused)
+            input.value.activeWorkflowToken()
+        else null
     var dismissedWorkflowInput by remember(target.key) { mutableStateOf<TextFieldValue?>(null) }
     var workflowAnchor by remember(target.key) { mutableStateOf(IntRect.Zero) }
     var composerBounds by remember(target.key) { mutableStateOf(Rect.Zero) }
@@ -332,6 +361,7 @@ internal fun ChatComposerField(
         onDispose { if (workflowOpen) stopPlacement?.registerWorkflowDismissal(null, null) }
     }
     fun chooseWorkflow(item: ComposerWorkflowsItem, token: WorkflowToken?) {
+        if (!editingEnabled) return
         val editor = latestInput
         if (token != null && editor.value.activeWorkflowToken() != token) return
         val updated = editor.value.insertWorkflow(item.name, token)
@@ -412,8 +442,8 @@ internal fun ChatComposerField(
             model.showDraftImages(
                 ChatDraftImageVisit(target.key, draftKey, readable, start, request.restoreKeyboard),
             )
-        } else if (tapped.reference != null && openUploadedAttachment != null) {
-            openUploadedAttachment(tapped.reference)
+        } else if (tapped.reference != null && openUploaded != null) {
+            openUploaded(tapped.reference)
         } else request.unavailable()
     }
     LaunchedEffect(returnImage, attachments.isEmpty()) {
@@ -441,7 +471,7 @@ internal fun ChatComposerField(
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(target.key, focusOnOpen, hasDraft) {
-        if (focusOnOpen && hasDraft && editAvailable) {
+        if (focusOnOpen && hasDraft && editAvailable && uploadedAttachmentReturn == null) {
             withFrameNanos {}
             editorFocus.requestFocus()
             keyboard?.show()
@@ -486,13 +516,6 @@ internal fun ChatComposerField(
             destination,
             keepEditorAnchored = { inputFocused && textSpace >= minimumTextHeight },
         ) { cardAnchor ->
-            ComposerFeedback(
-                model,
-                target,
-                state,
-                entry,
-                showRecoveryRetry = submitInPlace == null,
-            )
             Column(
                 Modifier.fillMaxWidth()
                     .then(cardAnchor)
@@ -504,34 +527,31 @@ internal fun ChatComposerField(
                         composerBounds = it.boundsInRoot()
                     }
                     .testTag("chat_input_card")
+                    .clip(cardShape)
                     .background(colors.surfaceContainerLow, cardShape)
                     .border(
                         width = if (inputFocused) 2.dp else cardOutline,
                         color = if (inputFocused) colors.primary else colors.outline,
                         shape = cardShape,
                     )
-                    .padding(
-                        start = 8.dp,
-                        top = cardVerticalPadding,
-                        end = 6.dp,
-                        bottom = cardVerticalPadding,
-                    ),
+                    .padding(vertical = cardVerticalPadding),
             ) {
-                val attachmentContent: @Composable () -> Unit = {
+                val attachmentContent: @Composable (Dp) -> Unit = { horizontalPadding ->
                     ChatDraftAttachments(
                         model,
                         attachments,
                         state.attachmentProgress,
                         reselect = {
-                            attachmentPicker?.pick(
-                                it.contentType.isAttachmentImage ||
-                                    it.contentType.isAttachmentVideo,
-                                draftKey,
-                                target.key,
-                                it.key,
-                            )
+                            if (editingEnabled)
+                                attachmentPicker?.pick(
+                                    it.contentType.isAttachmentImage ||
+                                        it.contentType.isAttachmentVideo,
+                                    draftKey,
+                                    target.key,
+                                    it.key,
+                                )
                         },
-                        openUploaded = openUploadedAttachment,
+                        openUploaded = openUploaded,
                         remoteImages = attachmentImages,
                         threadId = target.threadId.orEmpty(),
                         openLocalImage = { attachment, unavailable ->
@@ -544,7 +564,8 @@ internal fun ChatComposerField(
                         },
                         restoreImage = returnImage,
                         onImageFocusRestored = { returnImage = null },
-                        canRemove = editAvailable,
+                        editAvailable = editingEnabled,
+                        horizontalContentPadding = horizontalPadding,
                     )
                 }
                 // Opening the sheet can dismiss the IME and switch to the inline layout.
@@ -553,58 +574,52 @@ internal fun ChatComposerField(
                 if (attachmentsOpen?.value == true)
                     ChatDraftAttachmentsSheet(
                         dismiss = { attachmentsOpen.value = false },
-                        content = attachmentContent,
+                        content = { attachmentContent(0.dp) },
                     )
                 else if (!compactAttachments && attachments.isNotEmpty())
-                    Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) { attachmentContent() }
+                    Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) { attachmentContent(8.dp) }
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Modifier.fillMaxWidth().padding(end = if (wide) 4.dp else 5.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    if (
-                        workspacePreparing ||
-                            connectorOptions != null ||
-                            defaultModel != null ||
-                            attachmentPicker != null ||
-                            workflowCatalog != null
-                    )
-                        ChatConnectorOptionsButton(
-                            connectorOptions,
-                            model,
-                            state,
-                            target,
-                            inputFocused,
-                            editorFocus,
-                            manageConnectors,
-                            defaultModel,
-                            conversationModel,
-                            conversationSnackbar = conversationSnackbar,
-                            onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
-                            buttonFocus = attachmentOptionsFocus,
-                            workspacePreparing = workspacePreparing,
-                            onOpen = {
-                                inputBeforeOptions = latestInput.value.takeIf { inputFocused }
-                            },
-                            onRestoreEditor = {
-                                val previous = inputBeforeOptions
-                                val editor = latestInput
-                                if (previous != null && previous.text == editor.value.text) {
-                                    editor.edit(editor.value.copy(selection = previous.selection))
-                                }
-                                inputBeforeOptions = null
-                            },
-                            attachmentPickerActive = attachmentPicker?.active == true,
-                            selectWorkflow =
-                                workflowCatalog?.let { { item -> chooseWorkflow(item, null) } },
-                            pickAttachment =
-                                attachmentPicker?.let { picker ->
-                                    { photos ->
+                    ChatConnectorOptionsButton(
+                        connectorOptions,
+                        model,
+                        state,
+                        target,
+                        inputFocused,
+                        editorFocus,
+                        manageConnectors,
+                        defaultModel,
+                        conversationModel,
+                        conversationSnackbar = conversationSnackbar,
+                        onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
+                        buttonFocus = attachmentOptionsFocus,
+                        workspacePreparing = workspacePreparing,
+                        editAvailable = editingEnabled,
+                        onOpen = {
+                            inputBeforeOptions = latestInput.value.takeIf { inputFocused }
+                        },
+                        onRestoreEditor = {
+                            val previous = inputBeforeOptions
+                            val editor = latestInput
+                            if (previous != null && previous.text == editor.value.text) {
+                                editor.edit(editor.value.copy(selection = previous.selection))
+                            }
+                            inputBeforeOptions = null
+                        },
+                        attachmentPickerActive = attachmentPicker?.active == true,
+                        selectWorkflow =
+                            workflowCatalog?.let { { item -> chooseWorkflow(item, null) } },
+                        pickAttachment =
+                            attachmentPicker?.let { picker ->
+                                { photos ->
+                                    if (editingEnabled)
                                         picker.pick(photos, draftKey, target.key, null)
-                                    }
-                                },
-                        )
-                    if (compactAttachments && attachmentsOpen != null)
+                                }
+                            },
+                    )
+                    if (showAttachmentCount && attachmentsOpen != null)
                         ChatDraftAttachmentCount(attachments) { attachmentsOpen.value = true }
                     // Scroll state saved by Compose belongs to this orientation.
                     key(shortWindow) {
@@ -612,11 +627,10 @@ internal fun ChatComposerField(
                             value = input.value,
                             onValueChange = {
                                 // A retiring field can clear its selection while focus moves.
-                                if (shortWindow == currentShortWindow) {
-                                    input.edit(it)
+                                if (editingEnabled && shortWindow == currentShortWindow) {
+                                    if (input.edit(it)) model.edit(target, it.text)
                                     if (!it.sameDraftPosition(dismissedWorkflowInput))
                                         dismissedWorkflowInput = null
-                                    model.edit(target, it.text)
                                 }
                             },
                             modifier =
@@ -684,7 +698,7 @@ internal fun ChatComposerField(
                                     }
                                     .testTag("message_input")
                                     .semantics { contentDescription = editorDescription },
-                            enabled = state.journal != null && editAvailable,
+                            enabled = editingEnabled,
                             textStyle = textStyle,
                             cursorBrush = SolidColor(colors.onSurface),
                             singleLine = shortWindow,
@@ -694,9 +708,9 @@ internal fun ChatComposerField(
                                 Box(
                                     Modifier.fillMaxWidth()
                                         .padding(
-                                            start = 2.dp,
+                                            start = if (showAttachmentCount) 4.dp else 0.dp,
                                             top = textPadding,
-                                            end = 10.dp,
+                                            end = 8.dp,
                                             bottom = textPadding,
                                         ),
                                     contentAlignment = Alignment.CenterStart,
@@ -872,56 +886,6 @@ private fun ComposerScroll(
                     content(cardAnchor)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ComposerFeedback(
-    model: ChatComposerModel,
-    target: ComposerTarget,
-    state: ComposerState,
-    entry: ComposerEntry,
-    showRecoveryRetry: Boolean,
-) {
-    val actionColors =
-        ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)
-    if (state.journal == null && state.persistence == ComposerPersistence.Failed) {
-        Text(stringResource(R.string.composer_local_failed))
-        TextButton(
-            onClick = { model.open(target) },
-            colors = actionColors,
-        ) {
-            Text(stringResource(R.string.retry))
-        }
-    }
-    state.journal?.manualDrafts(target)?.forEach { (key, text) ->
-        val files = state.journal.retainedDraftAttachments[key].orEmpty()
-        Text(
-            listOf(text)
-                .filter { it.isNotEmpty() }
-                .plus(files.map { it.filename })
-                .joinToString("\n"),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        TextButton(
-            onClick = { model.restoreDraft(target, key) },
-            enabled = state.canRestoreDraft(target),
-            colors = actionColors,
-        ) {
-            Text(stringResource(R.string.composer_restore_draft))
-        }
-    }
-    val pendingEventId = entry.pending?.eventId
-    if (
-        showRecoveryRetry &&
-            target.key !in state.busy &&
-            pendingEventId != null &&
-            pendingEventId == entry.recovery?.send?.clientEventId
-    ) {
-        TextButton(onClick = { model.retry(target) }, colors = actionColors) {
-            Text(stringResource(R.string.composer_retry))
         }
     }
 }

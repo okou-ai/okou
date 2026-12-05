@@ -47,6 +47,9 @@ from .counters import (
     delivery_snapshot,
     increment_in_flight_flows,
 )
+from .google_generate_content import (
+    create_google_generate_content_sse_usage_extractor,
+)
 from .model_json import (
     ModelJsonResponseInspection,
     ModelUsageProtocol,
@@ -101,6 +104,7 @@ __all__ = [
     "configure_usage_buffer",
     "create_anthropic_messages_sse_usage_extractor",
     "create_connector_response_parser",
+    "create_google_generate_content_sse_usage_extractor",
     "create_model_json_response_inspector",
     "create_openai_chat_completions_sse_usage_extractor",
     "create_openai_responses_sse_usage_extractor",

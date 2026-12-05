@@ -11,6 +11,7 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.WorkspaceToolDirectoryControls
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.api.generated.WorkflowAutomation
 import ai.okou.android.api.generated.WorkflowDetail
@@ -117,12 +118,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val SECTION_EDITOR_FOCUS = "section"
-private val workflowDirectoryListPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp)
+private val workflowDirectoryListPadding = PaddingValues(bottom = 20.dp)
 
 // Keep the stroke within a 40 dp surface centered in the 48 dp touch target.
 internal val WorkflowFilledActionFocusInset = 6.dp
@@ -434,12 +436,13 @@ private fun WorkflowToolbar(
     onBack: () -> Unit,
     backEnabled: Boolean,
     backFocus: FocusRequester? = null,
+    showDivider: Boolean = true,
     action: (@Composable () -> Unit)? = null,
 ) {
     val backModifier = if (backFocus == null) Modifier else Modifier.focusRequester(backFocus)
     Column {
         Layout(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             content = {
                 IconButton(
                     onClick = onBack,
@@ -461,13 +464,29 @@ private fun WorkflowToolbar(
             },
         ) { measurables, constraints ->
             val width = constraints.maxWidth
+            val startInset = 12.dp.roundToPx()
+            // Back follows the pane edge. New follows the centered catalog's trailing edge.
+            val contentEnd =
+                if (action == null) width - startInset
+                else {
+                    val catalogWidth = minOf(width, WorkflowPaneMaxContentWidth.roundToPx())
+                    val left =
+                        Alignment.CenterHorizontally.align(catalogWidth, width, layoutDirection)
+                    if (layoutDirection == LayoutDirection.Ltr) left + catalogWidth
+                    else width - left
+                }
             val gap = 4.dp.roundToPx()
-            val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+            val childConstraints =
+                constraints.copy(
+                    minWidth = 0,
+                    maxWidth = (contentEnd - startInset).coerceAtLeast(0),
+                    minHeight = 0,
+                )
             val back = measurables[0].measure(childConstraints)
             val titleMeasurable = measurables[1]
             val actionButton = measurables.getOrNull(2)?.measure(childConstraints)
-            val titleStart = back.width + gap
-            val titleWidth = (width - titleStart).coerceAtLeast(0)
+            val titleStart = startInset + back.width + gap
+            val titleWidth = (contentEnd - titleStart).coerceAtLeast(0)
             val inlineWidth =
                 if (actionButton == null) titleWidth else titleWidth - actionButton.width - gap
             val inline =
@@ -481,15 +500,15 @@ private fun WorkflowToolbar(
             val topHeight = if (inline) maxOf(rowHeight, actionButton?.height ?: 0) else rowHeight
             val height = topHeight + if (inline) 0 else actionButton.height
             layout(width, constraints.constrainHeight(height)) {
-                back.placeRelative(0, (topHeight - back.height) / 2)
+                back.placeRelative(startInset, (topHeight - back.height) / 2)
                 heading.placeRelative(titleStart, (topHeight - heading.height) / 2)
                 actionButton?.placeRelative(
-                    width - actionButton.width,
+                    contentEnd - actionButton.width,
                     if (inline) (topHeight - actionButton.height) / 2 else topHeight,
                 )
             }
         }
-        HorizontalDivider()
+        if (showDivider) HorizontalDivider()
     }
 }
 
@@ -599,6 +618,7 @@ private fun WorkflowDirectory(
             onBack,
             backEnabled = inputEnabled && !state.writing,
             backFocus = backFocus,
+            showDivider = false,
         ) {
             val enabled =
                 canCreate &&
@@ -657,7 +677,7 @@ private fun WorkflowDirectory(
                                 preparing = waitingForWorkspace,
                             )
                         ) {
-                            WorkflowDirectorySkeleton(Modifier.padding(horizontal = 16.dp))
+                            WorkflowDirectorySkeleton()
                         }
                     }
                     else ->
@@ -675,7 +695,11 @@ private fun WorkflowDirectory(
                                     item(key = DIRECTORY_READ_FEEDBACK) {
                                         WorkflowNotice(
                                             accessFeedback,
-                                            PaddingValues(bottom = 12.dp),
+                                            PaddingValues(
+                                                start = 16.dp,
+                                                end = 16.dp,
+                                                bottom = 12.dp,
+                                            ),
                                         )
                                     }
                                 if (rows.isEmpty())
@@ -713,11 +737,7 @@ private fun WorkflowDirectory(
                 }
             },
         ) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            WorkspaceToolDirectoryControls {
                 if (createError != null) WorkflowNotice(createError)
                 WorkspaceSearchInput(
                     value = query.query,
@@ -807,6 +827,7 @@ private fun WorkflowEmpty(
     ContentEmpty(
         title,
         viewportHeight,
+        modifier = Modifier.padding(horizontal = 16.dp),
         leadingContent =
             if (accessFeedback == null) null
             else {

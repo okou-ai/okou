@@ -19,6 +19,7 @@ import type {
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
   cronProjectChatEventSearchContract as OriginalCronProjectChatEventSearchContract,
+  cronPruneMemoryVersionsContract as OriginalCronPruneMemoryVersionsContract,
   cronPruneStoragePresignedUrlsContract as OriginalCronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract as OriginalCronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract as OriginalCronReconcileImageGenerationsContract,
@@ -31,8 +32,6 @@ import type {
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
   cronSyncSkillsContract as OriginalCronSyncSkillsContract,
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
-  cronVercelInstallationBackfillContract as OriginalCronVercelInstallationBackfillContract,
-  vercelInstallationMigrationContract as OriginalVercelInstallationMigrationContract,
 } from "../contracts/cron";
 import type { ClientDescriptor } from "./types";
 
@@ -268,6 +267,19 @@ export const cronProjectChatEventSearchContract: ClientDescriptor<
   },
 };
 
+export const cronPruneMemoryVersionsContract: ClientDescriptor<
+  typeof OriginalCronPruneMemoryVersionsContract
+> = {
+  prune: {
+    method: "GET",
+    path: "/api/cron/prune-memory-versions",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
+};
+
 export const cronPruneStoragePresignedUrlsContract: ClientDescriptor<
   typeof OriginalCronPruneStoragePresignedUrlsContract
 > = {
@@ -422,33 +434,6 @@ export const cronTelegramCleanupContract: ClientDescriptor<
     statuses: {
       200: true,
       401: true,
-    },
-  },
-};
-
-export const cronVercelInstallationBackfillContract: ClientDescriptor<
-  typeof OriginalCronVercelInstallationBackfillContract
-> = {
-  backfill: {
-    method: "GET",
-    path: "/api/cron/vercel-installation-backfill",
-    statuses: {
-      200: true,
-      401: true,
-    },
-  },
-};
-
-export const vercelInstallationMigrationContract: ClientDescriptor<
-  typeof OriginalVercelInstallationMigrationContract
-> = {
-  progress: {
-    method: "GET",
-    path: "/api/staff/vercel-installation-backfill/progress",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
     },
   },
 };

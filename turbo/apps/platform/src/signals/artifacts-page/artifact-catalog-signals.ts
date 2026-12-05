@@ -1,4 +1,5 @@
 import { command, state } from "ccstate";
+import { uuid } from "zod";
 import { animationFrame } from "signal-timers";
 import {
   pageCatalog,
@@ -26,6 +27,7 @@ import { artifactCatalogViewport$ } from "../artifact-deletion.ts";
 // Route defaults and serialization follow the mode installed by page setup.
 // Requests independently read the authoritative feature switch.
 const routeLibraryMode$ = state(false);
+const projectIdSchema = uuid();
 const internalPreviewTrigger$ = state<HTMLElement | null>(null);
 
 export const selectedArtifactCatalogKind$ = pageCatalog.selectedKind$;
@@ -94,6 +96,9 @@ export const initializeArtifactCatalogQueryFromRoute$ = command(
           ? null
           : artifactCatalogKindFromSearchParams(params, libraryEnabled),
         search: libraryEnabled ? (params.get("q") ?? "") : "",
+        projectId: libraryEnabled
+          ? (projectIdSchema.safeParse(params.get("project")).data ?? null)
+          : null,
         direction: params.get("direction") === "asc" ? "asc" : "desc",
         collection:
           favoritesEnabled && params.get("collection") === "favorites"
@@ -110,6 +115,12 @@ const writeArtifactCatalogQueryToRoute$ = command(
     const next = new URLSearchParams(get(searchParams$));
     const kind = get(pageCatalog.selectedKind$);
     if (get(routeLibraryMode$)) {
+      const projectId = get(pageCatalog.projectId$);
+      if (projectId) {
+        next.set("project", projectId);
+      } else {
+        next.delete("project");
+      }
       if (get(pageCatalog.collection$) === "favorites") {
         next.set("collection", "favorites");
       } else {
@@ -182,11 +193,33 @@ export const setArtifactCatalogCategory$ = command(
 );
 
 export const artifactLibraryCollection$ = pageCatalog.collection$;
+export const artifactLibraryProjectId$ = pageCatalog.projectId$;
+export const invalidateArtifactLibraryProject$ = pageCatalog.invalidateProject$;
+
+export const setArtifactLibraryProject$ = command(
+  ({ get, set }, projectId: string | null) => {
+    if (get(routeLibraryMode$)) {
+      set(pageCatalog.setProject$, projectId);
+      set(writeArtifactCatalogQueryToRoute$, false);
+    }
+  },
+);
 
 export const setArtifactLibraryCollection$ = command(
   ({ set }, collection: ArtifactLibraryCollection) => {
     set(pageCatalog.setCollection$, collection);
     set(writeArtifactCatalogQueryToRoute$, false);
+  },
+);
+
+export const clearArtifactLibraryFilters$ = command(
+  async ({ set }, signal: AbortSignal) => {
+    set(pageCatalog.setCollection$, "all");
+    set(pageCatalog.setCategory$, null);
+    set(pageCatalog.setProject$, null);
+    const update = set(pageCatalog.setSearch$, "", signal);
+    set(writeArtifactCatalogQueryToRoute$, true);
+    await update;
   },
 );
 

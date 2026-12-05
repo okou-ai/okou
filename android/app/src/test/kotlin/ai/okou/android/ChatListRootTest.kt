@@ -2262,11 +2262,19 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         val query = compose.onNodeWithTag("chat_search_query")
         query.assert(hasContentDescription("Search workspace"))
         val inputBounds = query.getUnclippedBoundsInRoot()
-        val allResults = compose.onNodeWithTag("search_type_All").getUnclippedBoundsInRoot()
+        val allResultsTouchTop =
+            with(compose.density) {
+                compose
+                    .onNodeWithTag("search_type_All")
+                    .fetchSemanticsNode()
+                    .touchBoundsInRoot
+                    .top
+                    .toDp()
+            }
         assertEquals(initialBounds.left, inputBounds.left)
         assertEquals(initialBounds.top, inputBounds.top)
         assertEquals(initialBounds.bottom, inputBounds.bottom)
-        assertEquals(8.dp, allResults.top - inputBounds.bottom)
+        assertEquals(8.dp, allResultsTouchTop - inputBounds.bottom)
         compose.onNodeWithText("Recent chats").assertExists()
         query.performTextInput("project")
         query.performTextInputSelection(TextRange(3))

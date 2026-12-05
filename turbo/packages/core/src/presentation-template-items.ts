@@ -1,3 +1,5 @@
+import { presentationTemplateEmbedUrl } from "./official-template-preview-urls";
+
 export interface PresentationTemplateItem {
   readonly slug: string;
   readonly title: string;
@@ -1209,8 +1211,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "data-report-presentation",
       title: "Candy charts",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
+      embedUrl: presentationTemplateEmbedUrl("data-report-presentation"),
       previewImage: DATA_REPORT_PREVIEW_IMAGES[0],
       cardPreviewImagesByTheme:
         PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_IMAGES[
@@ -1228,8 +1229,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "editorial-magazine-deck",
       title: "Paper magazine",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/85360bd6-8b80-43ba-9c9c-001b7d96f205/editorial-magazine-deck.html",
+      embedUrl: presentationTemplateEmbedUrl("editorial-magazine-deck"),
       previewImage: EDITORIAL_MAGAZINE_PREVIEW_IMAGES[0],
       cardPreviewImagesByTheme:
         PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_IMAGES[
@@ -1247,8 +1247,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "vantage",
       title: "Numbered boardroom",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/acada4b0-952c-4354-a382-56dcf49bb7e9/vantage.html",
+      embedUrl: presentationTemplateEmbedUrl("vantage"),
       previewImage:
         PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["vantage"][0],
       cardPreviewImagesByTheme:
@@ -1265,8 +1264,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "taped-consulting",
       title: "Polaroid wall",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/ffa53ff0-36b0-4bd1-b44a-4c2d8d66aaa6/taped-consulting.html",
+      embedUrl: presentationTemplateEmbedUrl("taped-consulting"),
       previewImage:
         PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["taped-consulting"][0],
       cardPreviewImagesByTheme:
@@ -1284,8 +1282,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "strata",
       title: "Red staircase",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/040ddb5c-6819-436a-bd3a-87cb5de2be0e/strata.html",
+      embedUrl: presentationTemplateEmbedUrl("strata"),
       previewImage: PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["strata"][0],
       cardPreviewImagesByTheme:
         PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_IMAGES["strata"],
@@ -1299,8 +1296,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "sticker-scrapbook",
       title: "Sticker notebook",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/f15ccce7-90f1-4773-b4c8-c7eaf903ce76/sticker-scrapbook.html",
+      embedUrl: presentationTemplateEmbedUrl("sticker-scrapbook"),
       previewImage:
         PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["sticker-scrapbook"][0],
       cardPreviewImagesByTheme:
@@ -1318,8 +1314,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "schoolhouse",
       title: "Kraft poster",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/cb03f77b-982d-4708-8781-2a0ab450a4fb/schoolhouse.html",
+      embedUrl: presentationTemplateEmbedUrl("schoolhouse"),
       previewImage:
         PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["schoolhouse"][0],
       cardPreviewImagesByTheme:
@@ -1337,8 +1332,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "prospectus",
       title: "Homepage pitch",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/64a9b8c5-f89d-4379-998c-9da755f7ca62/prospectus.html",
+      embedUrl: presentationTemplateEmbedUrl("prospectus"),
       previewImage:
         PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["prospectus"][0],
       cardPreviewImagesByTheme:
@@ -1356,8 +1350,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "pixel-glitch",
       title: "Arcade pixels",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/274e4cc3-d811-40a1-a091-526db9a62734/pixel-glitch.html",
+      embedUrl: presentationTemplateEmbedUrl("pixel-glitch"),
       previewImage:
         PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["pixel-glitch"][0],
       cardPreviewImagesByTheme:
@@ -1375,8 +1368,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "nocturne",
       title: "Midnight stage",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/dd4ecb89-b6b1-4ed0-bfca-4ebf3db3a664/nocturne.html",
+      embedUrl: presentationTemplateEmbedUrl("nocturne"),
       previewImage:
         PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["nocturne"][0],
       cardPreviewImagesByTheme:
@@ -1393,8 +1385,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "neo-brutalism",
       title: "Shadow shop",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/4d8a4052-b43d-498a-81cc-b4c743103ff2/neo-brutalism.html",
+      embedUrl: presentationTemplateEmbedUrl("neo-brutalism"),
       previewImage:
         PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["neo-brutalism"][0],
       cardPreviewImagesByTheme:
@@ -1412,8 +1403,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "meridian",
       title: "Cobalt blocks",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/58cc240d-7d84-49a7-92ba-57eea4168730/meridian.html",
+      embedUrl: presentationTemplateEmbedUrl("meridian"),
       previewImage:
         PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["meridian"][0],
       cardPreviewImagesByTheme:
@@ -1430,8 +1420,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "blueprint-academy",
       title: "Drafting campus",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/f64cd670-7565-483f-b872-117a18c0c414/blueprint-academy.html",
+      embedUrl: presentationTemplateEmbedUrl("blueprint-academy"),
       previewImage:
         PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["blueprint-academy"][0],
       cardPreviewImagesByTheme:
@@ -1449,8 +1438,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "bloom-pitch",
       title: "Petal pitch",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/d29707fb-9b85-44bc-be55-cf3cf082f68d/bloom-pitch.html",
+      embedUrl: presentationTemplateEmbedUrl("bloom-pitch"),
       previewImage:
         PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["bloom-pitch"][0],
       cardPreviewImagesByTheme:
@@ -1468,8 +1456,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "playful-pop-deck",
       title: "Neon candy",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/6b2f388a-119f-4ecc-8638-5cc309779b67/playful-pop-deck.html",
+      embedUrl: presentationTemplateEmbedUrl("playful-pop-deck"),
       previewImage: PLAYFUL_POP_PREVIEW_IMAGES[0],
       cardPreviewImagesByTheme:
         PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_IMAGES["playful-pop-deck"],
@@ -1485,8 +1472,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "mosaic-geometric-pitch",
       title: "Bauhaus tiles",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/65f0f224-4bf0-4b11-9f3e-ddb1a11b1ec3/mosaic-geometric-pitch.html",
+      embedUrl: presentationTemplateEmbedUrl("mosaic-geometric-pitch"),
       previewImage: MOSAIC_GEOMETRIC_PREVIEW_IMAGES[0],
       cardPreviewImagesByTheme:
         PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_IMAGES[
@@ -1504,8 +1490,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "lumina-creative-studio",
       title: "Brush stickers",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/08fe05a2-a7dd-4355-822d-14fb6a0987b3/lumina-creative-studio.html",
+      embedUrl: presentationTemplateEmbedUrl("lumina-creative-studio"),
       previewImage: LUMINA_PREVIEW_IMAGES[0],
       cardPreviewImagesByTheme:
         PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_IMAGES[
@@ -1523,8 +1508,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "landing-consulting-deck",
       title: "Neon browser",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/998aed16-60a1-4d84-b60e-1ab093de8fa6/landing-consulting-deck.html",
+      embedUrl: presentationTemplateEmbedUrl("landing-consulting-deck"),
       previewImage: LANDING_CONSULTING_PREVIEW_IMAGES[0],
       cardPreviewImagesByTheme:
         PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_IMAGES[
@@ -1542,8 +1526,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "creative-agency-presentation",
       title: "Foliage gallery",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/527ad859-e0dd-4cfd-90a4-09e5030b71e1/creative-agency-presentation.html",
+      embedUrl: presentationTemplateEmbedUrl("creative-agency-presentation"),
       previewImage: CREATIVE_AGENCY_PREVIEW_IMAGES[0],
       cardPreviewImagesByTheme:
         PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_IMAGES[
@@ -1561,8 +1544,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "crayon-learning-deck",
       title: "Crayon doodle",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/63af1d38-51e8-493e-b975-1728f4f796da/crayon-learning-deck.html",
+      embedUrl: presentationTemplateEmbedUrl("crayon-learning-deck"),
       previewImage: CRAYON_PREVIEW_IMAGES[0],
       cardPreviewImagesByTheme:
         PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_IMAGES[
@@ -1580,8 +1562,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "business-data-presentation",
       title: "Berry dashboard",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/95648bba-2a52-497e-b1b8-9cdd0cab9d93/business-data-presentation.html",
+      embedUrl: presentationTemplateEmbedUrl("business-data-presentation"),
       previewImage: BUSINESS_DATA_CDN_PREVIEW_IMAGES[0],
       cardPreviewImagesByTheme:
         PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_IMAGES[
@@ -1599,8 +1580,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "botane-organic-deck",
       title: "Mauve garden",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/0babab92-7ad9-414e-b44f-7a060ed48bcc/botane-organic-deck.html",
+      embedUrl: presentationTemplateEmbedUrl("botane-organic-deck"),
       previewImage: BOTANE_ORGANIC_PREVIEW_IMAGES[0],
       cardPreviewImagesByTheme:
         PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_IMAGES["botane-organic-deck"],
@@ -1616,8 +1596,7 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
     {
       slug: "playful-launch-presentation",
       title: "Sunburst playroom",
-      embedUrl:
-        "https://static.vm0.io/vm0/artifact-templates/presentation/daf7c2d1-5195-4c09-ad4b-8d85778fc104/playful-launch-presentation.html",
+      embedUrl: presentationTemplateEmbedUrl("playful-launch-presentation"),
       previewImage: PLAYFUL_LAUNCH_CDN_PREVIEW_IMAGES[0],
       cardPreviewImagesByTheme:
         PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_IMAGES[

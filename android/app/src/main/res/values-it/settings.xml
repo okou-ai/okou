@@ -19,7 +19,6 @@
     <string name="settings_email_check_address">Verifica l’indirizzo email dell’account</string>
     <string name="settings_email_refresh_failed">Sincronizzazione non riuscita. È visibile l’ultima iscrizione salvata.</string>
     <string name="settings_email_refreshing">Sincronizzazione dell’iscrizione via email</string>
-    <string name="settings_email_saving">Aggiornamento dell’iscrizione via email…</string>
     <string name="settings_email_save_failed">Impossibile aggiornare l’iscrizione via email.</string>
     <string name="settings_models">Modelli</string>
     <string name="settings_tools">Strumenti</string>

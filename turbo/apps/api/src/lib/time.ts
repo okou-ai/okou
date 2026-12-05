@@ -17,11 +17,7 @@ const {
 const scopedMockNow = singleton(() => {
   return new AsyncLocalStorage<ScopedMockNow>();
 });
-const {
-  get: getMockedMonotonicNow,
-  set: setMockedMonotonicNow,
-  clear: clearMockedMonotonicNow,
-} = testOverride<number | undefined>(() => {
+const { get: getMockedMonotonicNow } = testOverride<number | undefined>(() => {
   return undefined;
 });
 
@@ -88,14 +84,6 @@ export function clearMockNow(): void {
     return;
   }
   clearMockedNow();
-}
-
-export function mockMonotonicNow(value: number): void {
-  setMockedMonotonicNow(value);
-}
-
-export function clearMockMonotonicNow(): void {
-  clearMockedMonotonicNow();
 }
 
 export async function withMockNowForTest<T>(

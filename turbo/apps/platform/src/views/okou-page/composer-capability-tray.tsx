@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -22,6 +21,7 @@ import {
 import {
   Button,
   cn,
+  ScrollArea,
   ScrollBar,
   SegmentControl,
   SegmentControlItem,
@@ -58,6 +58,12 @@ import {
   WORKFLOW_KINDS,
   useComposerCapabilities,
 } from "./composer-capabilities.ts";
+
+import {
+  QuickActionsBody,
+  QuickActionsToolbar,
+  useQuickActions,
+} from "./composer-quick-actions.tsx";
 
 const PEOPLE_SUGGESTIONS = [
   { id: "customers", Icon: Building2 },
@@ -281,6 +287,7 @@ export function CapabilityTray({
   const open = useSet(signals.taskChips.home.openCapability$);
   const pageSignal = useGet(pageSignal$);
   const group = capabilityGroup(selected);
+  const quickActions = useQuickActions(signals, selected === "quickActions");
   // The shared root and panel carry Base UI's tab semantics and keyboard
   // model; the list and its tabs are drawn here because the shared
   // `TabsList`/`TabsTrigger` are the segment-track skin, and these tabs are
@@ -289,6 +296,9 @@ export function CapabilityTray({
     <Tabs
       value={group}
       onValueChange={(value: HomeCapability) => {
+        if (value === "quickActions") {
+          quickActions.selectTool(null);
+        }
         detach(open(value, pageSignal), Reason.DomCallback);
       }}
       className={cn(
@@ -332,7 +342,9 @@ export function CapabilityTray({
                 brings the other set of types in with the choices under them,
                 while a type switch keeps the control and hands its selected
                 layer over. */}
-            {selected !== "quickActions" && (
+            {selected === "quickActions" ? (
+              <QuickActionsToolbar model={quickActions} />
+            ) : (
               <CapabilityTabs
                 key={group}
                 signals={signals}
@@ -351,10 +363,21 @@ export function CapabilityTray({
             headerAction={closeButton}
           />
         ) : (
-          <CapabilityTrayBody key={selected}>
-            {/* Quick actions lists no actions yet; its window keeps the
-                tray's height. */}
-            {selected === "quickActions" ? null : selected === "workflow" ? (
+          <CapabilityTrayBody
+            key={
+              selected === "quickActions"
+                ? (quickActions.selected ?? selected)
+                : selected
+            }
+          >
+            {selected === "quickActions" ? (
+              quickActions.selected && (
+                <QuickActionsBody
+                  model={quickActions}
+                  tool={quickActions.selected}
+                />
+              )
+            ) : selected === "workflow" ? (
               <HomeWorkflowSuggestions signals={signals} />
             ) : (
               <ComposerTaskTemplates signals={signals} selected={selected} />
@@ -390,10 +413,7 @@ export function CapabilityTray({
 function CapabilityTrayBody({ children }: { readonly children: ReactNode }) {
   return (
     <ScrollArea.Root className="relative -mx-4 -mt-1 -mb-10 sm:-mx-5">
-      <ScrollArea.Viewport
-        data-slot="scroll-area-viewport"
-        className="h-71 snap-y snap-proximity scroll-pt-1 overscroll-contain px-4 pt-1 pb-10 focus:outline-none sm:px-5"
-      >
+      <ScrollArea.Viewport className="h-71 snap-y snap-proximity scroll-pt-1 overscroll-contain px-4 pt-1 pb-10 sm:px-5">
         <ScrollArea.Content>{children}</ScrollArea.Content>
       </ScrollArea.Viewport>
       <ScrollBar />

@@ -205,9 +205,7 @@ final class ConversationFailureRecovery {
         conversation.modelSelection?.canSendConfirmedSelection != false
       else { return }
       let message = PendingMessage(
-        id: UUID().uuidString.lowercased(), text: "continue", createdAt: Date(), attachments: [],
-        modelSelection: conversation.modelSelection?.selection,
-        reasoningEffort: conversation.modelSelection?.requestedEffort)
+        id: UUID().uuidString.lowercased(), text: "continue", createdAt: Date(), attachments: [])
       await continueMessage(message)
     }
     lifecycleTasks.track(task)

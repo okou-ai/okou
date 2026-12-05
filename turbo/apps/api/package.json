@@ -1,6 +1,6 @@
 {
   "name": "api",
-  "version": "2.174.0",
+  "version": "2.178.4",
   "private": true,
   "type": "module",
   "scripts": {
@@ -29,7 +29,6 @@
     "check-types:core": "bash scripts/check-types.sh core",
     "check-types:bootstrap": "bash scripts/check-types.sh bootstrap",
     "check-types:tests": "bash scripts/check-types.sh tests",
-    "check-types:bootstrap-wiring": "bash scripts/check-types.sh bootstrap-wiring",
     "lark:official:scopes": "tsx scripts/print-lark-official-scopes.ts"
   },
   "dependencies": {
@@ -98,7 +97,6 @@
     "@okouai/eslint-config": "workspace:*",
     "@okouai/eslint-rules": "workspace:*",
     "@okouai/typescript-config": "workspace:*",
-    "@opentelemetry/context-async-hooks": "2.11.0",
     "@opentelemetry/sdk-trace-base": "2.12.0",
     "@types/archiver": "^8.0.0",
     "@types/html-to-text": "^9.0.4",
@@ -109,6 +107,7 @@
     "adm-zip": "^0.6.1",
     "clerk": "^3.0.1",
     "eslint": "^9.34.0",
+    "htmlparser2": "^10.1.0",
     "msw": "^2.13.2",
     "oxlint": "^1.75.0",
     "oxlint-tsgolint": "7.0.2001",

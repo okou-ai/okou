@@ -5,15 +5,22 @@
 Show built-in connectors available in the active workspace. A catalog
 row represents a service, with accounts managed inside service detail.
 Use phone list-to-detail navigation and two-pane browsing on wide
-windows. Preserve query, tab, selection and scroll when returning.
+windows. Returning to the directory preserves its query, scope, category,
+and scroll position. Restore keyboard focus to the originating row when available.
 Use the [shared tool directory](../shared/components.md#tool-directory-and-actions)
 and [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
 
-Use Material 3 `PrimaryTabRow`, in order `Discover` and `Connected`, with
-equal width and the shared primary-tab style. Leave 8dp to search and
-8dp between search and the category `IconButton`. Use 24dp icon in a
-48 × 48dp target and the shared anchored menu. Keep query and category
-across tabs. Announce active selection.
+Place the full-width search field first, within the shared 730dp directory
+width cap. Below it, use the shared `FilterChip` strip with `Discover` and
+`Connected` in that order. Put the category filter at the trailing edge of the
+strip, with an 8dp gap and a 12dp end inset so its 40dp state circle aligns
+with the search field's 16dp end inset. Use a Material 3 `IconButton` with a
+24dp icon in a 48 × 48dp target, `SecondaryContainer` / `OnSecondaryContainer`
+when a category is active, and the shared anchored menu. Keep query and service
+category when switching scope. At large text sizes, scroll the scope options
+independently of the category button. A directional key toward the other scope
+selects and reveals it. From `Connected`, moving toward the trailing edge
+focuses the category button and keeps the current scope.
 
 - Discover starts with Web's cross-category curated `Recommended` order,
   filtering to workspace-available services. Use the 13/20sp supporting
@@ -43,12 +50,14 @@ stable until a confirmed result, then update its original row.
 | Detail groups          | Use shared 24/32sp title and 16/24sp description. Separate accounts and permissions with 1dp theme border and 16dp group top and inner spacing. Primary account action is 8dp below the last row.                                                                                                                                                                                                                                                    |
 | Account row            | 16/24sp name, 13/20sp identifier and status, 4dp between lines and a shared trailing chevron. Grow with type. Use `Error` with text for required reauthorization or permission update, supporting color for other states.                                                                                                                                                                                                                            |
 
-An available account panel contains its identifier and a Material 3
-`Switch` for Default Enabled. Hold the last confirmed value on the
-switch and row until confirmation, then update both. This affects chats
-that adopt workspace defaults. Explicit per-chat choice wins. Use the
-shared editor for account rename. Trim ends and require a nonblank
-name of at most 255 characters. Cancelling rename, authorization, or
+An available account panel shows its identifier and the same member access
+policy as the [chat picker](#connectors-in-chat). The policy menu offers
+`Allow always`, `Allow for 1h`, `Allow for 24h`, `Allow for 7d`, and
+`Deny`. The choice applies to this member's chats and drafts throughout
+the active workspace. Keep the confirmed value visible while saving and
+update both surfaces on confirmation. Use the shared editor for account
+rename. Trim ends and require a nonblank name of at most 255 characters.
+Cancelling rename, authorization, or
 disconnect restores the account panel and source focus.
 
 `Reauthorization required` and `Permission update required` expose their matching repair.
@@ -101,46 +110,45 @@ scroll body independently, and transition only the affected content.
    Supporting line includes account count, even if one, and known
    status when available. Rows needing permission repair remain
    openable. Empty shows `No accounts connected yet`. `Manage connectors` opens the
-   catalog and Back restores overview. Reopen from composer to
-   refresh once, showing a same-chat or draft cache when still
-   valid. Back from level two uses the current overview.
-2. **One service.** Use service title. Minimum row height 72dp,
-   12dp side and 8dp vertical padding, `bodyLarge` name,
-   `bodyMedium` supporting identity, policy, and time. Allow wrapping.
-   Use a standard Material 3 `Checkbox` for access, a default
-   `TextButton` for account repair and the shared outlined selector
-   for member policy. Use 48 × 48dp minimum targets. Return to the
-   same service row and its scroll. Completing or cancelling repair
-   restores this service and account.
+   catalog and Back restores overview. Back from a service returns to
+   the overview at its previous scroll position.
+2. **One service.** Use the service title. Give rows a minimum height of
+   72dp, 12dp side and 8dp vertical padding, a `bodyLarge` name and
+   `bodyMedium` supporting identity. Allow wrapping. Use the shared
+   outlined member policy selector for available accounts and a
+   `TextButton` for accounts needing repair. Use 48 × 48dp minimum
+   targets. Completing or cancelling repair restores the service and account.
 
-Use workspace default account settings initially. Keep explicit new
-chat choices with its draft. Existing chats project changes and
-hold Send while account access is pending. Confirmed execution uses
-current authorization and saved selection. Failure restores the
-confirmed choice and explains it. Expose Restore All Connector
-Defaults when an explicit chat choice exists.
+Show the effective policy and time remaining, with `Expired` on expiry.
+During a save, keep the confirmed policy visible and allow Back, dismissal
+and Send. A successful save updates that account across chats and drafts.
+Report a failure at the originating account and retain its confirmed policy
+while access is still authorized. If the save outcome is unknown, recheck the
+policy on the next visit. If the account is no longer available, refresh the
+service's account list and the overview.
 
-Member-level access uses a member policy in place of chat checkboxes.
-Options are disallow, always, one hour, 24 hours, and seven days.
-The policy applies to that member across this workspace's chats and
-drafts. Show effective value and real time remaining, with `Expired`
-on expiry. Keep the previous effective policy while submitting.
-On confirmation update the shared policy for that account.
-
-Cache overview and service accounts by current chat or draft and
-policy by member, workspace and connector account. Each lasts ten
-minutes from its own successful read. Second level reuses valid data
-and reads only missing or expired portions. Read policy only when
-member access is enabled. Changing one policy leaves other
-expiration times intact. Coalesce concurrent opens. Exit chat or
-draft ends its overview and account detail scopes, while the member
-policy cache follows its workspace scope.
+Keep the service overview, each service's accounts, and each account's member
+policy in memory for the signed-in account and active workspace. Each entry
+is valid for ten minutes after its own successful read or confirmed update.
+Opening the picker from any chat or draft reuses fresh entries immediately.
+Read only missing, invalidated or expired data. Coalesce in-flight reads
+across visits. While the panel stays open, keep its displayed content.
+On reentry after expiry, use first-read feedback for the expired portion.
+A policy receipt updates only the affected account's policy lifetime. When
+the overview reports a change in access alone, reuse the service's account
+list and recheck the affected policy.
+Connecting, repairing, renaming or disconnecting an account invalidates
+the affected service data. If a change has an unknown outcome or reports a
+missing account, read the affected data on the next visit. Use the refreshed
+overview to scope new account reads. A denied read clears the affected cache,
+including cached accounts and policies when service detail loses access.
+Signing out or changing the signed-in account, workspace or membership
+permissions discards the workspace cache.
 
 Use normal read feedback with no usable data. Terminal refresh with
 overview keeps the list and shows one panel Snackbar. Unavailable
 policy state keeps readable accounts and the authorization entry
-and explains the failure in the affected section. Refresh scopes
-affected by connection, disconnection, permission or scope change.
+and explains the failure in the affected section.
 Return through overview, Chat Options, and input, restoring draft,
 caret and keyboard.
 
@@ -149,12 +157,20 @@ caret and keyboard.
 - Verify Recommended, keyword and category, Connected with an expired
   account, and clear on both widths and both themes. Load or fail the
   leading brand art and check stable title and row geometry.
+- At 320dp and 200% font scale, use the direction keys to move from Discover
+  to Connected, to the category button and back. Each focused scope label
+  stays fully visible. Moving between Connected and the category button
+  preserves the selected scope.
 - Connect with browser, device code, and protected code input.
   Verify current attempt receipt, expiry and cancellation. Reauthorize,
-  change defaults, rename and disconnect, including an unknown result
-  and removing the final account.
-- Open the chat picker cold and from cache, then a service with
-  wanted or missing policy. Verify independent expiry, scoped default
-  versus explicit choice, disabled Send during pending writes and
-  selection rollback. Verify refresh failure with an existing list
-  and position and focus across Back.
+  rename and disconnect, including an unknown result and removing the
+  final account. Reopen the picker and verify the affected service and accounts.
+- Open a service, then revisit it in another chat and a new-chat draft
+  within ten minutes. Verify the overview, accounts and policies appear
+  without a loading placeholder or additional requests. Reopen after
+  expiry and verify only expired entries reload. Switch workspaces and
+  verify the new member's data is loaded.
+- Change an account policy, dismiss the picker and send while the save is
+  pending. Verify the confirmed policy in another chat and in service
+  detail. On failure, verify the previous value and account-level feedback.
+  Verify position and focus across Back and refresh feedback with a visible list.

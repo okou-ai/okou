@@ -2,9 +2,11 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogRead
 import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.previewBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
@@ -23,14 +25,27 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.height
+import coil3.EventListener
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import coil3.decode.Decoder
+import coil3.request.ImageRequest
+import coil3.request.Options
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.MockResponse
+import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +57,321 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h850dp", application = ChatListApplication::class)
 internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
+    @OptIn(DelicateCoilApi::class)
+    @Test
+    fun listSwipeReturnAndForegroundShareTheOriginalAndFittedDecode() {
+        val fittedDecodes = CopyOnWriteArrayList<String>()
+        val loader = SingletonImageLoader.get(app)
+        SingletonImageLoader.setUnsafe(
+            loader
+                .newBuilder()
+                .eventListener(
+                    object : EventListener() {
+                        override fun decodeStart(
+                            request: ImageRequest,
+                            decoder: Decoder,
+                            options: Options,
+                        ) {
+                            if (request.data is File && "viewport" in request.memoryCacheKeyExtras)
+                                request.memoryCacheKey?.let(fittedDecodes::add)
+                        }
+                    },
+                )
+                .build(),
+        )
+        try {
+            val fixture =
+                ArtifactApiFixture(
+                    app.fixture,
+                    imageDownloadAllowed = true,
+                    includeGalleryImages = true,
+                    extraGalleryImages = 2,
+                )
+            fixture.imageThumbnailUrl = null
+            val grants = AtomicInteger()
+            val transfers = AtomicInteger()
+            fixture.imageGrantUrl = { "$it?X-Amz-Signature=${grants.incrementAndGet()}" }
+            val response = fixture.imageResponse
+            fixture.imageResponse = {
+                transfers.incrementAndGet()
+                response()
+            }
+            fixture.install()
+            app.responseGate.countDown()
+            awaitText(fixture.sourceTitle)
+            compose.onNodeWithContentDescription("Artifacts").performClick()
+            compose.waitUntil(8_000) {
+                compose.runOnIdle { artifactModel.state.value.page != null }
+            }
+            fixture.imageThumbnailUrl =
+                app.fixture.server.url("/artifacts/thumbnail1.png").toString()
+            fixture.imageGrantThumbnailUrl = fixture.imageThumbnailUrl
+            compose.onNodeWithText("Images").performClick()
+            awaitText(fixture.image.title)
+            compose.waitUntil(8_000) {
+                compose.runOnIdle {
+                    val item =
+                        artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
+                    item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) } != null
+                }
+            }
+            assertEquals(1, transfers.get())
+            compose.onNodeWithText(fixture.image.title).performClick()
+            fun settled(item: ArtifactApiFixture.Item): String {
+                awaitImage(item.title)
+                compose.waitUntil(8_000) {
+                    compose.runOnIdle {
+                        val preview = artifactModel.state.value.preview
+                        preview?.id == item.id &&
+                            (preview.content as? ArtifactContent.OriginalImage)?.fallback != null
+                    }
+                }
+                return (artifactModel.state.value.preview!!.content
+                        as ArtifactContent.OriginalImage)
+                    .source
+                    .cacheKey
+            }
+            val original = settled(fixture.image)
+            val pager = compose.onNodeWithTag("image_viewer_pager")
+            val route = listOf(fixture.image) + fixture.galleryImages.drop(1)
+            for (item in route.drop(1)) {
+                pager.performTouchInput { swipeLeft() }
+                settled(item)
+            }
+            for (item in route.dropLast(1).asReversed()) {
+                pager.performTouchInput { swipeRight() }
+                settled(item)
+            }
+            val previousGrant = grants.get()
+            resumeArtifactRoute()
+            compose.waitUntil(8_000) {
+                compose.runOnIdle {
+                    (artifactModel.state.value.preview
+                        ?.access
+                        ?.url
+                        ?.queryParameter("X-Amz-Signature")
+                        ?.toInt() ?: 0) > previousGrant
+                }
+            }
+            assertEquals(original, settled(fixture.image))
+            assertEquals(1, transfers.get())
+            assertEquals(1, fittedDecodes.count { it == original })
+        } finally {
+            SingletonImageLoader.setUnsafe(loader)
+        }
+    }
+
+    @Test
+    fun catalogPrefersTheAuthorizedCoverAndPreservesTheOriginalWhenTheCoverChanges() {
+        val poster = InlineImageFixture(app.fixture)
+        poster.install(earlier = false)
+        val fixture = ArtifactApiFixture(app.fixture, imageDownloadAllowed = true)
+        fixture.imageThumbnailUrl = "/artifacts/thumbnail1.png"
+        val separateCover = app.fixture.server.url("/artifacts/${poster.readyReference}").toString()
+        fixture.imageGrantThumbnailUrl = separateCover
+        val originalReads = AtomicInteger()
+        val imageResponse = fixture.imageResponse
+        fixture.imageResponse = {
+            originalReads.incrementAndGet()
+            imageResponse()
+        }
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        awaitText(fixture.image.title)
+        fun thumbnail() = compose.runOnIdle {
+            val item = artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
+            item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) }
+        }
+        compose.waitUntil(8_000) { thumbnail() != null }
+        val firstCover = thumbnail()
+        assertEquals(listOf(poster.readyReference), poster.references.toList())
+        assertEquals(listOf(poster.readyReference), poster.originals.toList())
+        assertEquals(0, originalReads.get())
+
+        fixture.imageGrantThumbnailUrl = fixture.imageThumbnailUrl
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) { thumbnail()?.let { it !== firstCover } == true }
+        val original = thumbnail()
+        assertEquals(1, originalReads.get())
+
+        fixture.imageGrantThumbnailUrl = separateCover
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) { thumbnail()?.let { it !== original } == true }
+        fixture.imageGrantThumbnailUrl = fixture.imageThumbnailUrl
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) { thumbnail() === original }
+        assertEquals(1, originalReads.get())
+
+        fixture.imageGrantThumbnailUrl =
+            app.fixture.server.url("/artifacts/${poster.deniedReference}").toString()
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) {
+            poster.deniedReference in poster.references && thumbnail() == null
+        }
+        compose.onNodeWithText(fixture.image.title).performClick()
+        awaitImage(fixture.image.title)
+        compose.waitUntil(8_000) {
+            compose.runOnIdle {
+                (artifactModel.state.value.preview?.content as? ArtifactContent.OriginalImage)
+                    ?.fallback != null
+            }
+        }
+        assertEquals(1, originalReads.get())
+    }
+
+    @Test
+    fun catalogWithdrawsTheOldImageWhenTheNewVersionHasAnUnavailableCover() {
+        val fixture = ArtifactApiFixture(app.fixture, imageDownloadAllowed = true)
+        fixture.imageThumbnailUrl = "/artifacts/thumbnail1.png"
+        fixture.install()
+        val cover = "/artifacts/newcover01.png"
+        val coverRequests = AtomicInteger()
+        val editedReads = AtomicInteger()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/artifact-references/newcover01.png" -> {
+                    coverRequests.incrementAndGet()
+                    jsonResponse(
+                            """{"error":{"code":"UNAVAILABLE","message":"Cover unavailable"}}""",
+                        )
+                        .setResponseCode(503)
+                        .setHeader("Retry-After", "0")
+                }
+                "/artifact-bytes/image-preview-edited" -> {
+                    editedReads.incrementAndGet()
+                    fixture.imageResponse()
+                }
+                else -> respond(request)
+            }
+        }
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        awaitText(fixture.image.title)
+        fun thumbnail() = compose.runOnIdle {
+            val item = artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
+            item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) }
+        }
+        compose.waitUntil(8_000) { thumbnail() != null }
+
+        fixture.imageGrantUrl = { "$it-edited" }
+        fixture.imageGrantThumbnailUrl = app.fixture.server.url(cover).toString()
+        resumeArtifactRoute()
+        compose.waitUntil(8_000) { coverRequests.get() > 0 && thumbnail() == null }
+        assertEquals(0, editedReads.get())
+        compose.onNodeWithText(fixture.image.title).performClick()
+        awaitImage(fixture.image.title)
+        assertEquals(1, editedReads.get())
+    }
+
+    @Test
+    fun returningBeyondTheAdjacentRangeReusesTheDecodedImageAndOriginal() =
+        verifyReturningToImage(replaced = false)
+
+    @Test
+    fun returningToAReplacedFileDropsItsCachedImage() = verifyReturningToImage(replaced = true)
+
+    private fun verifyReturningToImage(replaced: Boolean) {
+        val fixture =
+            ArtifactApiFixture(
+                    app.fixture,
+                    imageDownloadAllowed = true,
+                    includeGalleryImages = true,
+                    extraGalleryImages = 1,
+                )
+                .apply { imageThumbnailUrl = null }
+        fixture.install()
+        val originalReads = AtomicInteger()
+        val referenceReads = AtomicInteger()
+        val edited = AtomicBoolean()
+        fixture.imageGrantUrl = { url ->
+            val delivery = if (edited.get()) "$url-edited" else url
+            "$delivery?X-Amz-Signature=${referenceReads.incrementAndGet()}"
+        }
+        val response = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/artifact-bytes/image-preview" -> {
+                    originalReads.incrementAndGet()
+                    response(request)
+                }
+                "/artifact-bytes/image-preview-edited" -> {
+                    originalReads.incrementAndGet()
+                    MockResponse().setBody(Buffer().write(fixture.sampleImage()))
+                }
+                else -> response(request)
+            }
+        }
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithContentDescription("Artifacts").performClick()
+        compose.onNodeWithText("Images").performClick()
+        val opening = fixture.image
+        val neighbor = fixture.galleryImages[1]
+        val distant = fixture.galleryImages[2]
+        awaitText(opening.title)
+        compose.onNodeWithText(opening.title).performClick()
+        awaitImage(opening.title)
+        val model = artifactModel
+        val original = compose.runOnIdle {
+            (model.state.value.preview?.content as ArtifactContent.OriginalImage).source.cacheKey
+        }
+
+        pageRight()
+        awaitImage(neighbor.title)
+        pageRight()
+        awaitImage(distant.title)
+        compose.waitUntil(8_000) {
+            compose.runOnIdle { model.state.value.preview(opening.id) == null }
+        }
+        val lastGrant = referenceReads.get()
+        edited.set(replaced)
+        val pager = compose.onNodeWithTag("image_viewer_pager")
+        pager.performKeyInput { pressKey(Key.DirectionLeft) }
+        awaitImage(neighbor.title)
+        try {
+            compose.waitUntil(8_000) {
+                compose.runOnIdle {
+                    val prepared = model.state.value.preview(opening.id)
+                    val grant = prepared?.access?.url?.queryParameter("X-Amz-Signature")?.toInt()
+                    grant != null &&
+                        grant > lastGrant &&
+                        (prepared.content is ArtifactContent.PreparedImage ||
+                            prepared.content is ArtifactContent.OriginalImage)
+                }
+            }
+        } catch (error: ComposeTimeoutException) {
+            val state = model.state.value
+            val prepared = state.preview(opening.id)
+            throw AssertionError(
+                "Expected updated neighbor grant after $lastGrant. " +
+                    "Reference requests: ${referenceReads.get()}. " +
+                    "Current: ${state.preview?.item?.title}, " +
+                    "neighbor grant: ${prepared?.access?.url?.queryParameter("X-Amz-Signature")}, " +
+                    "content: ${prepared?.content?.javaClass?.simpleName}, " +
+                    "problem: ${prepared?.problem}",
+                error,
+            )
+        }
+        val adjacent = model.state.value.preview(opening.id)?.content
+        if (replaced) assertNull(adjacent?.previewBitmap)
+        else assertNotNull(adjacent?.previewBitmap)
+        assertEquals(1, originalReads.get())
+        pager.performKeyInput { pressKey(Key.DirectionLeft) }
+        awaitImage(opening.title)
+        val returned = model.state.value.preview?.content as ArtifactContent.OriginalImage
+        if (replaced) {
+            assertTrue(original != returned.source.cacheKey)
+            assertEquals(2, originalReads.get())
+        } else {
+            assertEquals(original, returned.source.cacheKey)
+            assertEquals(1, originalReads.get())
+        }
+    }
+
     @Test
     fun catalogStartsAtTheTappedImageAndReturnsThereAfterPaging() {
         val fixture = installGallery()

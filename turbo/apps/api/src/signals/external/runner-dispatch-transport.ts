@@ -55,6 +55,7 @@ export type RunnerDispatchEncoding = "identity" | "gzip";
 export interface RunnerDispatchTransport {
   readonly request: (url: string, options: RequestInit) => Promise<Response>;
   readonly poolStats?: (origin: string) => RunnerDispatchPoolStats;
+  readonly warmOrigin?: (origin: string) => void;
   readonly reserve: (
     runId: string,
     url: string,

@@ -67,6 +67,7 @@ export async function setupConnectedDiscordActor(
     readonly guildId?: string;
     readonly discordUserId?: string;
     readonly reuseOrganization?: boolean;
+    readonly skipCursor?: boolean;
   } = {},
 ): Promise<ConnectedDiscordActor> {
   configureDiscordApp();
@@ -80,23 +81,19 @@ export async function setupConnectedDiscordActor(
   const authOrgApi = createAuthOrgBddApi(context);
   const runsApi = createRunsApi(context);
   const actor = authOrgApi.user({ userId, orgId, orgRole: "org:admin" });
-  const runnerGroup = await runsApi.configureRunnerGroup();
   context.mocks.ably.publish.mockResolvedValue(undefined);
   authOrgApi.acceptStorageWrites();
   runsApi.acceptStorageDownloads();
-  if (!options.reuseOrganization) {
-    await runsApi.grantProEntitlement(actor);
-  }
-  await authOrgApi.provisionWorkspace(actor);
-  if (options.reuseOrganization) {
-    await authOrgApi.completeOnboarding(actor);
-  }
-  if (!options.reuseOrganization) {
-    // These lifecycle fixtures exercise the native Runner execution protocol.
-    await runsApi.ensurePersonalSubscriptionModel(actor, {
-      model: "claude-fable-5-1",
-    });
-  }
+  const [runnerGroup] = await Promise.all([
+    runsApi.configureRunnerGroup(),
+    options.reuseOrganization
+      ? authOrgApi.completeOnboarding(actor)
+      : runsApi.grantProEntitlement(actor).then(() => {
+          return runsApi.ensurePersonalSubscriptionModel(actor, {
+            model: "claude-fable-5-1",
+          });
+        }),
+  ]);
   mockDiscordMemberships(context, [{ userId, orgId, orgRole: "org:admin" }]);
   const fixture = await createPublicDiscordBinding(context, {
     flow: options.reuseOrganization ? "connect" : "install",
@@ -118,7 +115,9 @@ export async function setupConnectedDiscordActor(
     botUserId,
     runnerGroup,
     connectionId: fixture.connectionId,
-    sinceSetupSeqId: await threadEventCursor(context, actor),
+    ...(options.skipCursor
+      ? {}
+      : { sinceSetupSeqId: await threadEventCursor(context, actor) }),
   };
 }
 
@@ -508,7 +507,7 @@ export function postDiscordGatewayEnvelope(
     setupApp({ context, routes: discordGatewayRoutes })(
       discordGatewayContract,
     ).post({
-      headers: {
+      extraHeaders: {
         "x-discord-gateway-timestamp": timestamp,
         "x-discord-gateway-signature": signature,
       },

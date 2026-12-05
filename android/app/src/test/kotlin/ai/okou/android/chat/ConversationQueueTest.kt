@@ -4,6 +4,8 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +28,9 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -163,7 +167,40 @@ class ConversationQueueTest {
         compose.onNodeWithText("No queued items").assertIsDisplayed()
     }
 
-    private fun show(entries: State<List<ConversationMessage>>) {
+    @Test
+    fun withdrawalFeedbackKeepsKeyboardFocusOnTheQueueRow() = keyboard {
+        val feedback = SnackbarHostState()
+        show(mutableStateOf(entries(3)), feedback)
+        val row = item(1)
+        row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val message = compose.activity.getString(R.string.conversation_withdraw_failed)
+        compose.runOnIdle {
+            compose.activity.lifecycleScope.launch {
+                feedback.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+            }
+        }
+        compose.onNodeWithText(message).assertIsDisplayed()
+        row.assertIsFocused()
+        queue().performScrollToIndex(2)
+        val lastRowBounds = item(2).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val noticeBounds =
+            compose
+                .onNodeWithTag("queue_control_feedback")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Notice $noticeBounds covers the last queue row $lastRowBounds",
+            lastRowBounds.bottom <= noticeBounds.top,
+        )
+        compose.runOnIdle { checkNotNull(feedback.currentSnackbarData).dismiss() }
+        compose.onNodeWithText(message).assertDoesNotExist()
+        row.assertIsFocused()
+    }
+
+    private fun show(
+        entries: State<List<ConversationMessage>>,
+        feedback: SnackbarHostState? = null,
+    ) {
         compose.setContent {
             val window = LocalWindowInfo.current
             val density = LocalDensity.current
@@ -181,7 +218,13 @@ class ConversationQueueTest {
                     },
             ) {
                 OkouTheme {
-                    ConversationQueueModal(entries.value, null, null, position, onDismiss = {})
+                    ConversationQueueModal(
+                        entries.value,
+                        null,
+                        feedback?.takeIf { it.currentSnackbarData != null },
+                        position,
+                        onDismiss = {},
+                    )
                 }
             }
         }

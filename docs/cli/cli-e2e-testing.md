@@ -145,8 +145,8 @@ The Auto smoke, steering, billing and continuation cases exercise the fixed
 OpenRouter preset; personal native-harness cases keep their subscription choices.
 The shared mock-runner identity starts with `UTC` as its timezone.
 Runner BATS must not write conflicting shared account-level preferences from
-parallel shards. Explicit chat model selection also persists the member default;
-the ordinary real cases all select or inherit Auto. Coverage that requires a
+parallel shards. Chat sends never change the member default; the ordinary real
+cases all select or inherit Auto. Coverage that requires a
 different default or other conflicting account-level state needs a dedicated
 identity or a serialized lane. Historical Runner role markers remain recognized
 by cleanup so retained attempts can still be removed.
@@ -294,8 +294,8 @@ live synchronization point.
 Business-outcome assertions must not require `GET /api/runs/:id/context`.
 That debugging snapshot is best-effort telemetry in Axiom, and Run completion
 does not guarantee that it is queryable. Verify model/provider identity through
-the owned Run's persisted `source` and actual behavior through sandbox output
-and continuation. Native Runner API integration tests verify exact launch
+the owned Run's Activity detail (`GET /api/logs/:id`) and actual behavior
+through sandbox output and continuation. Native Runner API integration tests verify exact launch
 configuration and preset selection for initial and continued Runs. Settled
 usage belongs in billing coverage after that test's public reconciliation:
 preview deployments have no production usage cron, and completion does not

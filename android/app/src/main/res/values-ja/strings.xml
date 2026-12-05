@@ -4,7 +4,6 @@
     <string name="auth_check_failed">アクセス権を確認できませんでした。</string>
     <string name="auth_selection_failed">このワークスペースを開けませんでした。</string>
     <string name="auth_sign_out_failed">ログアウトできませんでした。</string>
-    <string name="composer_restore_draft">保持した下書きを復元</string>
     <string name="controls_stop">実行中の作業を停止</string>
     <string name="controls_stop_failed">タスクを停止できませんでした。</string>
     <string name="settings">設定</string>
@@ -65,7 +64,6 @@
     <string name="instructions_draft_clear_failed">ローカルの下書きを消去できませんでした。</string>
     <string name="instructions_save_rejected">保存できませんでした。変更内容は保持されています。</string>
     <string name="instructions_invalid">テキストに未対応の文字が含まれています。</string>
-    <string name="instructions_checking">保存結果を確認しています…</string>
     <string name="instructions_save">保存</string>
     <string name="instructions_discard">変更を破棄</string>
     <string name="composer_new">新しいチャット</string>
@@ -77,7 +75,6 @@
     <string name="composer_project_target_unavailable">このプロジェクトは利用できません。別の送信先を選択してください。</string>
     <string name="composer_first_send_rejected">送信できませんでした。下書きは保持されています。</string>
     <string name="composer_project_destination">%1$s。送信先：%2$s</string>
-    <string name="composer_local_failed">下書きの変更をこの端末に保存できませんでした。</string>
     <string name="composer_sending">送信中…</string>
     <string name="composer_retry">同じメッセージを再送</string>
     <string name="updates_title">アプリの更新</string>

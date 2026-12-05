@@ -1,162 +1,156 @@
-import {
-  billingStatusContract,
-  billingUsagePackCreditsContract,
-} from "@okouai/api-contracts/contracts/billing";
-import { billingStatusRoutes } from "../billing-status";
+import { randomUUID } from "node:crypto";
+import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
+import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
+import { expect, test } from "vitest";
+import { setupApp } from "../../../__tests__/test-helpers";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { mockEnv } from "../../../lib/env";
+import { mockNow } from "../../../lib/time";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
+import { getStartedRoutes } from "../get-started";
+import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createRouteMocks } from "./helpers/route-test";
 import { postTaskInvoicePaid } from "./helpers/stripe-billing-webhook";
 
-import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
-import { randomUUID } from "node:crypto";
-import { beforeEach, expect, test } from "vitest";
-import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
-import { mockNow } from "../../../lib/time";
-
-import { getStartedRoutes } from "../get-started";
-
-import { createBddApi } from "./helpers/api-bdd";
-import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
-import { createRouteMocks } from "./helpers/route-test";
-
 const context = testContext();
-const mocks = createRouteMocks(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
-const client = () => {
-  return setupApp({ context, routes: getStartedRoutes })(getStartedContract);
-};
+const app = setupApp({
+  context,
+  routes: [...getStartedRoutes, ...billingUsagePackCreditsRoutes],
+});
 
-function signedInSession(
-  userId = `user_${randomUUID()}`,
-  orgId = `org_${randomUUID()}`,
-  orgRole: "org:admin" | "org:member" = "org:admin",
+function signIn(
+  userId: string,
+  orgId: string,
+  role: "org:admin" | "org:member",
 ) {
-  const actor = { userId, orgId, orgRole };
-  mocks.clerk.session(userId, orgId, orgRole);
-  return actor;
+  createRouteMocks(context).clerk.session(userId, orgId, role);
 }
 
-beforeEach(() => {
-  signedInSession(`user_${randomUUID()}`, `org_${randomUUID()}`);
-});
+async function checkIn() {
+  return (await accept(app(getStartedContract).checkin({ headers }), [202]))
+    .body;
+}
 
-test("keeps completion separate from a paid invoice and is idempotent across webhook replays", async () => {
-  const actor = signedInSession();
-  mockNow(new Date("2026-12-03T12:00:00Z"));
-  const { body: completion } = await accept(
-    client().checkin({ headers, query: { receipt: "completion" } }),
-    [202],
-  );
-  expect(completion.checkin?.checkedInToday).toBeTruthy();
-  const status = async () => {
-    return (await accept(client().status({ headers }), [200])).body;
-  };
-  expect(
-    (await status()).quests.find((q) => {
-      return q.key === "checkin";
-    }),
-  ).toMatchObject({ completedCount: 1, claimedCount: 0, earnedCredits: 0 });
-  const invoice = {
-    ...actor,
-    operationId: randomUUID(),
-    invoiceId: "in_" + randomUUID(),
-  };
-  await postTaskInvoicePaid(context.signal, invoice);
-  await postTaskInvoicePaid(context.signal, invoice);
-  const funded = await status();
-  expect(
-    funded.quests.find((q) => {
-      return q.key === "checkin";
-    }),
-  ).toMatchObject({
-    completedCount: 1,
-    claimedCount: 1,
-    earnedCredits: 100,
-  });
-  expect(funded.recentGrants).toHaveLength(1);
-  expect(funded.recentGrants[0]).toMatchObject({
-    questKey: "checkin",
-    rewardTarget: "user",
-    expiresAt: "2026-12-10T12:00:00.000Z",
-  });
-});
+async function credits() {
+  return (
+    await accept(app(billingUsagePackCreditsContract).get({ headers }), [200])
+  ).body;
+}
 
-test("credits the Slack workspace once across webhook replays and a second team, and keeps its receipt workspace-scoped", async () => {
-  const installer = signedInSession();
-  const invoice = {
-    ...installer,
-    target: "org" as const,
-    credits: 2000,
-    rewardKey: "slack:T_" + randomUUID(),
-    invoiceId: "in_" + randomUUID(),
-    operationId: randomUUID(),
-    sourceEventId: randomUUID(),
-  };
-  await postTaskInvoicePaid(context.signal, invoice);
-  await postTaskInvoicePaid(context.signal, invoice);
-  await postTaskInvoicePaid(context.signal, {
-    ...invoice,
-    rewardKey: "slack:T_" + randomUUID(),
-    invoiceId: "in_" + randomUUID(),
-    operationId: randomUUID(),
-    sourceEventId: randomUUID(),
-  });
-  signedInSession("user_" + randomUUID(), installer.orgId);
-  const funded = (await accept(client().status({ headers }), [200])).body;
-  expect(funded.recentGrants).toHaveLength(1);
-  expect(funded.recentGrants[0]).toMatchObject({
-    questKey: "slack",
-    rewardTarget: "org",
-    rewardAmount: 2000,
-  });
-  expect(
-    (
-      await accept(
-        setupApp({ context, routes: billingStatusRoutes })(
-          billingStatusContract,
-        ).get({ headers }),
-        [200],
-      )
-    ).body.credits,
-  ).toBe(2000);
-  signedInSession(installer.userId, installer.orgId);
-  expect(
-    (
-      await accept(
-        setupApp({ context, routes: billingUsagePackCreditsRoutes })(
-          billingUsagePackCreditsContract,
-        ).get({ headers }),
-        [200],
-      )
-    ).body.bonusCredits,
-  ).toBe(0);
-  signedInSession(installer.userId, "org_" + randomUUID());
-  expect(
-    (await accept(client().status({ headers }), [200])).body.recentGrants,
-  ).toHaveLength(0);
-});
-
-test("omits the invite quest on limited-free workspaces and includes it on paid plans", async () => {
-  const bdd = createBddApi(context);
+test("get-started-003 shows a personal task bonus without a Usage Pack until it expires", async () => {
+  mockEnv("ENV", "development");
+  const userId = `user_${randomUUID()}`;
   const orgId = `org_${randomUUID()}`;
-  const actor = bdd.user({ orgId });
-  await bdd.completeOnboarding(actor);
-  signedInSession(actor.userId, orgId, "org:admin");
+  mockNow(new Date("2026-09-15T06:30:00.000Z"));
+  await postTaskInvoicePaid(context.signal, { userId, orgId });
+  signIn(userId, orgId, "org:member");
 
-  const freeStatus = await accept(client().status({ headers }), [200]);
-  expect(
-    freeStatus.body.quests.map((quest) => {
-      return quest.key;
-    }),
-  ).not.toContain("invite");
+  const fresh = await credits();
+  expect(fresh).toMatchObject({
+    hasUsagePack: false,
+    purchasedCredits: 0,
+    bonusCredits: 100,
+    totalCredits: 100,
+  });
 
-  await publicPlanLifecycle(context, actor).update("active");
-  signedInSession(actor.userId, orgId, "org:admin");
+  mockNow(new Date("2026-09-22T06:29:59.999Z"));
+  const beforeExpiry = await credits();
+  expect(beforeExpiry.bonusCredits).toBe(100);
 
-  const paidStatus = await accept(client().status({ headers }), [200]);
-  expect(
-    paidStatus.body.quests.map((quest) => {
-      return quest.key;
-    }),
-  ).toContain("invite");
+  mockNow(new Date("2026-09-22T06:30:00.000Z"));
+  const expired = await credits();
+  expect(expired.bonusCredits).toBe(0);
+  expect(expired.totalCredits).toBe(0);
+  expect(expired.creditGrants).toStrictEqual([]);
+});
+
+test("get-started-001 records one check-in request across concurrent calls and workspaces while funding once via webhook replay", async () => {
+  mockEnv("ENV", "development");
+  const userId = `user_${randomUUID()}`;
+  const orgId = `org_${randomUUID()}`;
+  signIn(userId, orgId, "org:admin");
+  mockNow(new Date("2026-09-15T23:59:59.000Z"));
+
+  const receipts = await Promise.all([
+    checkIn(),
+    checkIn(),
+    checkIn(),
+    checkIn(),
+    checkIn(),
+  ]);
+  const first = receipts[0];
+  if (!first) {
+    throw new Error("Expected a check-in receipt");
+  }
+  expect(first).toMatchObject({ status: "pending" });
+  for (const other of receipts) {
+    expect(other).toStrictEqual(first);
+  }
+  expect((await credits()).bonusCredits).toBe(0);
+
+  const invoiceId = `in_task_${randomUUID()}`;
+  const operationId = randomUUID();
+  await postTaskInvoicePaid(context.signal, {
+    userId,
+    orgId,
+    invoiceId,
+    operationId,
+  });
+  await postTaskInvoicePaid(context.signal, {
+    userId,
+    orgId,
+    invoiceId,
+    operationId,
+  });
+
+  signIn(userId, orgId, "org:admin");
+  const balance = await credits();
+  expect(balance.bonusCredits).toBe(100);
+  expect(balance.creditGrants).toHaveLength(1);
+  expect(balance.creditGrants[0]).toMatchObject({
+    grantType: "bonus",
+    amount: 100,
+    remaining: 100,
+    expiresAt: "2026-09-22T23:59:59.000Z",
+  });
+
+  signIn(userId, `org_${randomUUID()}`, "org:admin");
+  await expect(checkIn()).resolves.toStrictEqual(first);
+
+  mockNow(new Date("2026-09-16T00:00:00Z"));
+  const nextDay = await checkIn();
+  expect(nextDay.requestId).not.toBe(first.requestId);
+});
+
+test("pf-368 hides the invite quest on Limited Free and restores it on a paid workspace", async () => {
+  mockEnv("ENV", "development");
+  const authApi = createAuthOrgBddApi(context);
+  const runsApi = createRunsApi(context);
+  const owner = authApi.user();
+  authApi.acceptStorageWrites();
+  authApi.mockClerkOrg(owner);
+  await authApi.bootstrapLimitedFreeOnboarding(owner);
+
+  const freeStatus = await accept(
+    app(getStartedContract).status({ headers: authApi.authenticate(owner) }),
+    [200],
+  );
+  const freeKeys = freeStatus.body.quests.map((quest) => {
+    return quest.key;
+  });
+  expect(freeKeys).toContain("checkin");
+  expect(freeKeys).not.toContain("invite");
+
+  await runsApi.grantProEntitlement(owner);
+  const paidStatus = await accept(
+    app(getStartedContract).status({ headers: authApi.authenticate(owner) }),
+    [200],
+  );
+  const paidKeys = paidStatus.body.quests.map((quest) => {
+    return quest.key;
+  });
+  expect(paidKeys).toContain("checkin");
+  expect(paidKeys).toContain("invite");
 });

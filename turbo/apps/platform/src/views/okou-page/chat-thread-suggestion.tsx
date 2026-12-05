@@ -1,7 +1,6 @@
 import type { ComponentProps, Ref } from "react";
 import { cn, PopoverContent } from "@okouai/ui";
-import { useTranslation } from "react-i18next";
-import { Folder, Package } from "lucide-react";
+import { Folder, MessageCircle, Package } from "lucide-react";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
 
 function scrollSelectedSuggestionIntoView(
@@ -17,13 +16,20 @@ function scrollSelectedSuggestionIntoView(
   });
 }
 
-function suggestionGroup(suggestion: ComposerChatThreadSuggestion) {
+function suggestionKind(suggestion: ComposerChatThreadSuggestion) {
   return suggestion.kind === "artifact"
     ? "artifact"
     : suggestion.project
       ? "project"
       : "chat";
 }
+
+// Ranked rows interleave sources, so each row carries its own type icon.
+const SUGGESTION_ICONS = {
+  artifact: Package,
+  project: Folder,
+  chat: MessageCircle,
+} as const;
 
 function ComposerMentionSuggestionItem({
   suggestion,
@@ -34,6 +40,7 @@ function ComposerMentionSuggestionItem({
   readonly selected: boolean;
   readonly onSelect: () => void;
 }) {
+  const Icon = SUGGESTION_ICONS[suggestionKind(suggestion)];
   return (
     <button
       ref={selected ? scrollSelectedSuggestionIntoView : undefined}
@@ -45,19 +52,11 @@ function ComposerMentionSuggestionItem({
       )}
       onClick={onSelect}
     >
-      {suggestion.kind === "artifact" ? (
-        <Package
-          size={20}
-          className="shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
-      ) : suggestion.project ? (
-        <Folder
-          size={20}
-          className="shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
-      ) : null}
+      <Icon
+        size={20}
+        className="shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
       <span className="min-w-0 flex-1 truncate text-sm text-popover-foreground">
         {suggestion.title}
       </span>
@@ -80,39 +79,18 @@ export function ComposerMentionSuggestionMenu({
     chatThread: ComposerChatThreadSuggestion,
   ) => void;
 }) {
-  const { t } = useTranslation();
   const threadSection = chatThreads.length > 0 && (
-    <div key="threads">
+    <div key="threads" className="pt-1.5">
       {chatThreads.map((chatThread, index) => {
-        const selected = index === selectedIndex;
-        const previousSuggestion = chatThreads[index - 1];
         return (
-          <div key={`${suggestionGroup(chatThread)}:${chatThread.id}`}>
-            {(!previousSuggestion ||
-              suggestionGroup(chatThread) !==
-                suggestionGroup(previousSuggestion)) && (
-              <div className="px-1 pt-2 pb-1 text-xs font-medium text-muted-foreground">
-                {chatThread.kind === "artifact"
-                  ? t(($) => {
-                      return $.artifacts.title;
-                    })
-                  : chatThread.project
-                    ? t(($) => {
-                        return $.projects.projects;
-                      })
-                    : t(($) => {
-                        return $.chat.composer.threadSuggestions;
-                      })}
-              </div>
-            )}
-            <ComposerMentionSuggestionItem
-              suggestion={chatThread}
-              selected={selected}
-              onSelect={() => {
-                onSelectChatThread(chatThread);
-              }}
-            />
-          </div>
+          <ComposerMentionSuggestionItem
+            key={`${suggestionKind(chatThread)}:${chatThread.id}`}
+            suggestion={chatThread}
+            selected={index === selectedIndex}
+            onSelect={() => {
+              onSelectChatThread(chatThread);
+            }}
+          />
         );
       })}
     </div>

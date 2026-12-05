@@ -11,10 +11,8 @@ import {
   type GenerationTemplateRequest,
   type UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  getModelProviderFirewall,
-  type ModelProviderType,
-} from "@okouai/api-contracts/contracts/model-providers";
+import type { ModelProviderType } from "@okouai/api-contracts/contracts/model-providers";
+import { getModelProviderFirewall } from "../../../../lib/model-provider-firewalls";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { replayChatThreadEvents } from "@okouai/core/chat-thread-event-replay";
 
@@ -96,8 +94,6 @@ type UserMessage = Extract<
       | "control.revoke";
   }
 >;
-
-type AssistantMessage = Exclude<ChatEvent, UserMessage>;
 
 export type PromptMessage = Extract<ChatEvent, { eventType: "input.prompt" }>;
 
@@ -187,14 +183,6 @@ export interface ChatRunCompletionOptions {
   readonly lastEventSequence?: number;
 }
 
-export function assistantMessages(
-  messages: readonly ChatEvent[],
-): AssistantMessage[] {
-  return messages.filter((message): message is AssistantMessage => {
-    return !isUserMessage(message);
-  });
-}
-
 export function userMessages(messages: readonly ChatEvent[]): UserMessage[] {
   return messages.filter(isUserMessage);
 }
@@ -221,17 +209,6 @@ export function eventBackedContents(
   return messages.filter((message): message is OutputMessage => {
     return message.eventType === "output.message" && message.runId === runId;
   });
-}
-
-export function assistantEvent(
-  sequenceNumber: number,
-  text: string,
-): Record<string, unknown> {
-  return {
-    eventType: "assistant",
-    sequenceNumber,
-    eventData: { message: { content: [{ type: "text", text }] } },
-  };
 }
 
 export function modelProviderSecretPlaceholder(

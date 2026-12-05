@@ -4,8 +4,8 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.DefaultModelPreference
-import ai.okou.android.api.generated.RecoveryCatalog
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
+import ai.okou.android.api.generated.UserModels
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.workspaceStorageKey
@@ -92,13 +92,86 @@ class DefaultModelSettingsTest {
     }
 
     @Test
+    fun conversationLoadsDisplayNamesWithoutOpeningTheModelPickerAndReusesItsRead() = runTest {
+        ChatListApiFixture().use { api ->
+            DefaultModelApiFixture(api)
+            val gate = CompletableDeferred<Unit>()
+            var reads = 0
+            val remote =
+                object : WorkspaceSession by api.service {
+                    override suspend fun userModels(): UserModels {
+                        reads++
+                        gate.await()
+                        return api.service.userModels()
+                    }
+                }
+            val model = model(api, service = remote)
+            model.foreground(true)
+            model.showConversation(true)
+            runCurrent()
+            val started = checkNotNull(model.state.value.catalogReadStartedAt)
+            model.showComposerOptions(true)
+            model.showComposerOptions(false)
+            assertTrue(model.state.value.catalogReadStartedAt === started)
+            gate.complete(Unit)
+            val loaded = model.state.first { it.options != null }
+            assertEquals(
+                "GPT 5.6 Sol",
+                loaded.options?.choices?.first { it.id == "gpt-test" }?.label,
+            )
+            model.showConversation(false)
+            model.showConversation(true)
+            runCurrent()
+            assertEquals(1, reads)
+            assertNull(model.state.value.catalogReadStartedAt)
+            assertEquals(loaded.options, model.state.value.options)
+        }
+    }
+
+    @Test
+    fun openingComposerOptionsRecoversFromAFailedConversationCatalogRead() = runTest {
+        ChatListApiFixture().use { api ->
+            DefaultModelApiFixture(api)
+            val catalog = api.service.userModels()
+            var reads = 0
+            val remote =
+                object : WorkspaceSession by api.service {
+                    override suspend fun userModels(): UserModels {
+                        reads++
+                        if (reads <= 3) throw ApiFailure.Http(503, null, null, null)
+                        return catalog
+                    }
+                }
+            val model = model(api, service = remote, onFailure = {})
+            model.foreground(true)
+            model.showConversation(true)
+            advanceTimeBy(6_000)
+            runCurrent()
+            assertTrue(model.state.value.catalogUnavailable)
+            assertEquals(3, reads)
+
+            model.showComposerOptions(true)
+            runCurrent()
+            assertFalse(model.state.value.catalogUnavailable)
+            assertEquals(
+                "GPT 5.6 Sol",
+                model.state.value.options?.choices?.first { it.id == "gpt-test" }?.label,
+            )
+            model.showComposerOptions(false)
+            model.showComposerOptions(true)
+            runCurrent()
+            assertEquals(5, reads)
+        }
+    }
+
+    @Test
     fun coldSettingsShowsAutoWhileOnlyTheCatalogIsFetched() = runTest {
         ChatListApiFixture().use { api ->
             val fixture = DefaultModelApiFixture(api)
             val fixtureResponse = api.commandResponse
             val reads = AtomicInteger()
             api.commandResponse = { request ->
-                if (request.requestUrl?.encodedPath == "/api/user-model-preference") {
+                if (request.requestUrl?.encodedPath == "/api/v2/models") {
                     reads.incrementAndGet()
                 }
                 fixtureResponse(request)
@@ -106,9 +179,9 @@ class DefaultModelSettingsTest {
             val releaseCatalog = CompletableDeferred<Unit>()
             val remote =
                 object : WorkspaceSession by api.service {
-                    override suspend fun recoveryCatalog(): RecoveryCatalog {
+                    override suspend fun userModels(): UserModels {
                         releaseCatalog.await()
-                        return api.service.recoveryCatalog()
+                        return api.service.userModels()
                     }
                 }
             val model = model(api, service = remote)
@@ -129,17 +202,17 @@ class DefaultModelSettingsTest {
             val loaded = model.state.first { it.options != null && it.record != null }
             assertNull(loaded.catalogReadStartedAt)
             assertNull(loaded.selected)
-            assertEquals(0, reads.get())
+            assertEquals(1, reads.get())
             model.showSettings(SettingsDestination.Instructions)
             model.showSettings(SettingsDestination.ModelAccounts)
             model.showSettings(SettingsDestination.Account)
             advanceTimeBy(600_001)
-            assertEquals(0, reads.get())
+            assertEquals(1, reads.get())
 
             model.showSettings(null)
             val refreshed = model.state.first { it.selected?.id == "gpt-test" }
             assertEquals(ModelEffort.MEDIUM, refreshed.effort)
-            assertEquals(1, reads.get())
+            assertEquals(2, reads.get())
             assertTrue(fixture.writes.isEmpty())
         }
     }
@@ -148,20 +221,22 @@ class DefaultModelSettingsTest {
     fun openingSettingsDiscardsAnEarlierReadAndForegroundCatchesUpOnSchedule() = runTest {
         ChatListApiFixture().use { api ->
             DefaultModelApiFixture(api)
-            val old = api.service.defaultModelPreference()
+            val old = api.service.userModels()
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
             val attempts = mutableListOf<Long>()
             val remote =
                 object : WorkspaceSession by api.service {
-                    override suspend fun defaultModelPreference(): DefaultModelPreference {
+                    override suspend fun userModels(): UserModels {
                         attempts += currentTime
                         if (attempts.size == 1) {
                             entered.complete(Unit)
                             withContext(NonCancellable) { release.await() }
                             return old
                         }
-                        return old.copy(selectedModel = "claude-test")
+                        return old.copy(
+                            preference = old.preference.copy(selectedModel = "claude-test"),
+                        )
                     }
                 }
             val model = model(api, service = remote)
@@ -370,7 +445,7 @@ class DefaultModelSettingsTest {
             val reads = AtomicInteger()
             api.commandResponse = { request ->
                 if (
-                    request.requestUrl?.encodedPath == "/api/model-catalog" &&
+                    request.requestUrl?.encodedPath == "/api/v2/models" &&
                         reads.incrementAndGet() == 1
                 )
                     jsonResponse("{}").setResponseCode(503)
@@ -391,19 +466,16 @@ class DefaultModelSettingsTest {
     fun cachedCatalogKeepsItsOptionsAfterThreeAttemptsAndRecoversOnForegrounding() = runTest {
         ChatListApiFixture().use { api ->
             DefaultModelApiFixture(api)
-            val catalog = api.service.recoveryCatalog()
-            val models = api.service.recoveryModels()
+            val userModels = api.service.userModels()
             var unavailable = false
             val attempts = mutableListOf<Long>()
             val remote =
                 object : WorkspaceSession by api.service {
-                    override suspend fun recoveryCatalog() =
+                    override suspend fun userModels() =
                         if (unavailable) {
                             attempts += currentTime
                             throw ApiFailure.Http(503, null, null, null)
-                        } else catalog
-
-                    override suspend fun recoveryModels() = models
+                        } else userModels
                 }
             val model = model(api, service = remote, onFailure = {})
             assertEquals("gpt-test", model.openAfterSync().selected?.id)
@@ -520,9 +592,9 @@ class DefaultModelSettingsTest {
             val reads = mutableListOf<Long>()
             val remote =
                 object : WorkspaceSession by api.service {
-                    override suspend fun defaultModelPreference(): DefaultModelPreference {
+                    override suspend fun userModels(): UserModels {
                         reads += currentTime
-                        return api.service.defaultModelPreference()
+                        return api.service.userModels()
                     }
 
                     override suspend fun updateDefaultModelPreference(
@@ -548,7 +620,7 @@ class DefaultModelSettingsTest {
 
             val confirmed = model.state.first { it.pending == null }
             assertNull(confirmed.saveFeedback)
-            assertEquals(listOf(0L), reads)
+            assertEquals(listOf(0L, 0L), reads)
             assertEquals(listOf("gpt-test" to "PRIORITY", "claude-test" to null), writes)
             assertEquals("claude-test", confirmed.selected?.id)
             assertEquals(JsonPrimitive("claude-test"), fixture.preference["selectedModel"])
@@ -560,20 +632,14 @@ class DefaultModelSettingsTest {
     fun safeSaveRetriesFinishBeforeTheScheduledRead() = runTest {
         ChatListApiFixture().use { api ->
             DefaultModelApiFixture(api)
-            val confirmed = api.service.defaultModelPreference()
-            val catalog = api.service.recoveryCatalog()
-            val models = api.service.recoveryModels()
+            val userModels = api.service.userModels()
             val writes = mutableListOf<Long>()
             val reads = mutableListOf<Long>()
             val remote =
                 object : WorkspaceSession by api.service {
-                    override suspend fun recoveryCatalog() = catalog
-
-                    override suspend fun recoveryModels() = models
-
-                    override suspend fun defaultModelPreference(): DefaultModelPreference {
+                    override suspend fun userModels(): UserModels {
                         reads += currentTime
-                        return confirmed
+                        return userModels
                     }
 
                     override suspend fun updateDefaultModelPreference(
@@ -605,7 +671,7 @@ class DefaultModelSettingsTest {
             advanceTimeBy(1)
             runCurrent()
             assertEquals(listOf(0L, 3_000L, 6_000L), writes)
-            assertEquals(listOf(0L), reads)
+            assertEquals(listOf(0L, 0L), reads)
             assertEquals(listOf(DefaultModelNotice.SaveRolledBack), notices)
             assertFalse(model.state.value.fast)
             assertNull(model.state.value.pending)
@@ -748,14 +814,14 @@ class DefaultModelQueuedSaveTest {
     fun throttledDefaultModelSaveHonorsRetryAfterAndRollsBackOnce() = runTest {
         ChatListApiFixture().use { api ->
             DefaultModelApiFixture(api)
-            val confirmed = api.service.defaultModelPreference()
+            val userModels = api.service.userModels()
             val times = mutableListOf<Long>()
             var reads = 0
             val service =
                 object : WorkspaceSession by api.service {
-                    override suspend fun defaultModelPreference(): DefaultModelPreference {
+                    override suspend fun userModels(): UserModels {
                         reads++
-                        return confirmed
+                        return userModels
                     }
 
                     override suspend fun updateDefaultModelPreference(
@@ -798,7 +864,7 @@ class DefaultModelQueuedSaveTest {
             advanceTimeBy(2_001)
             runCurrent()
             assertEquals(listOf(start, start + 2_000, start + 4_000), times)
-            assertEquals(1, reads)
+            assertEquals(2, reads)
             assertFalse(model.state.value.fast)
             assertNull(model.state.value.pending)
             assertEquals(DefaultModelNotice.SaveRolledBack, model.state.value.saveFeedback?.value)

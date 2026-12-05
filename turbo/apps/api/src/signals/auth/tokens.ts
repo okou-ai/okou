@@ -5,7 +5,6 @@ import {
   Capability,
 } from "@okouai/api-contracts/contracts/capabilities";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { SKILL_IMPORT_SESSION_TTL_SECONDS } from "@okouai/api-contracts/contracts/skill-import-session";
 import {
   workflowImportSourceSchema,
   type WorkflowImportSource,
@@ -30,12 +29,13 @@ import { safeJsonParse } from "../utils";
 import {
   AgentAuth,
   CliAuth,
-  ComposeJobAuth,
   FirewallAuth,
   SandboxAuth,
   SkillImportAuth,
 } from "../../types/auth";
 import { singleton } from "../../lib/singleton";
+
+const SKILL_IMPORT_SESSION_TTL_SECONDS = 24 * 60 * 60;
 
 const SANDBOX_TOKEN_PREFIX = "vm0_sandbox_";
 const FIREWALL_TOKEN_PREFIX = "vm0_firewall_";
@@ -143,10 +143,6 @@ const skillImportTokenPayloadSchema = jwtBaseSchema.extend({
   provider: workflowImportSourceSchema,
   sessionId: uuid(),
 });
-
-export type SkillImportTokenPayload = zInfer<
-  typeof skillImportTokenPayloadSchema
->;
 
 type JwtPayloadInput =
   | input<typeof sandboxTokenPayloadSchema>
@@ -383,21 +379,6 @@ export function verifyOkouToken(token: string): AgentAuth | null {
   };
 }
 
-export function verifyComposeJobToken(token: string): ComposeJobAuth | null {
-  const parsed = composeJobTokenPayloadSchema.safeParse(
-    verifyPrefixedToken(token, SANDBOX_TOKEN_PREFIX),
-  );
-
-  if (!parsed.success) {
-    return null;
-  }
-
-  return {
-    userId: parsed.data.userId,
-    jobId: parsed.data.jobId,
-  };
-}
-
 export function verifyCliToken(token: string): CliAuth | null {
   const parsed = cliTokenPayloadSchema.safeParse(
     verifyPrefixedToken(token, PAT_TOKEN_PREFIX),
@@ -570,22 +551,6 @@ export function generateCliToken(
   };
 
   return PAT_TOKEN_PREFIX + signJwt(payload);
-}
-
-export function signSandboxJwtForTests(payload: JwtPayloadInput): string {
-  return SANDBOX_TOKEN_PREFIX + signJwt(payload);
-}
-
-export function signPatJwtForTests(
-  payload: zInfer<typeof cliTokenPayloadSchema>,
-): string {
-  return PAT_TOKEN_PREFIX + signJwt(payload);
-}
-
-export function signSkillImportJwtForTests(
-  payload: SkillImportTokenPayload,
-): string {
-  return SKILL_IMPORT_TOKEN_PREFIX + signJwt(payload);
 }
 
 function phoneUseTokenClaims(

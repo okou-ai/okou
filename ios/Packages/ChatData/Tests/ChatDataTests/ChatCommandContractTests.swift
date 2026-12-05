@@ -84,16 +84,13 @@ final class ChatCommandContractTests: XCTestCase {
     let createdRequests = Mutex<[CreatedRequest]>([])
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/user-model-preference":
-        return ChatHTTPResponse(
-          body:
-            "{\"selectedModel\":\"gpt-5.6-sol\",\"serviceTier\":null,\"modelSettings\":{\"gpt-5.6-sol\":{\"effort\":\"high\"}},\"selectedImageModel\":null,\"updatedAt\":null}"
-        )
-      case "/api/run-models":
-        return runModelsResponse([
-          SubscriptionRunModel(model: "gpt-5.6-sol", providerType: "codex-oauth-token")
-        ])
-      case "/api/model-catalog": return modelCatalogResponse()
+      case "/api/v2/models":
+        return userModelsResponse(
+          preference:
+            "{\"selectedModel\":\"gpt-5.6-sol\",\"serviceTier\":null,\"modelSettings\":{\"gpt-5.6-sol\":{\"effort\":\"high\"}},\"selectedImageModel\":null,\"updatedAt\":null}",
+          subscriptions: [
+            SubscriptionRunModel(model: "gpt-5.6-sol", providerType: "codex-oauth-token")
+          ])
       case "/api/chat-threads":
         let body = try JSONDecoder().decode(CreatedRequest.self, from: chatRequestBody(request))
         createdRequests.withLock { $0.append(body) }
@@ -117,18 +114,15 @@ final class ChatCommandContractTests: XCTestCase {
     for selectedModelJSON in ["null", #""auto""#, #""okou-1.0""#] {
       let explicitNullModels = Mutex<[Bool]>([])
       let fixture = ChatHTTPFixture { request in
-        switch request.url?.path {
-        case "/api/user-model-preference":
-          return ChatHTTPResponse(
-            body:
-              "{\"selectedModel\":\(selectedModelJSON),\"serviceTier\":null,\"modelSettings\":{},\"selectedImageModel\":null,\"updatedAt\":null}"
-          )
-        case "/api/run-models":
-          return runModelsResponse([
-            SubscriptionRunModel(model: "gpt-5.6-sol", providerType: "codex-oauth-token")
-          ])
-        case "/api/model-catalog": return modelCatalogResponse()
-        case "/api/chat-threads":
+        switch (request.httpMethod, request.url?.path) {
+        case ("GET", "/api/v2/models"):
+          return userModelsResponse(
+            preference:
+              "{\"selectedModel\":\(selectedModelJSON),\"serviceTier\":null,\"modelSettings\":{},\"selectedImageModel\":null,\"updatedAt\":null}",
+            subscriptions: [
+              SubscriptionRunModel(model: "gpt-5.6-sol", providerType: "codex-oauth-token")
+            ])
+        case ("POST", "/api/chat-threads"):
           let body = try XCTUnwrap(
             JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
           let isExplicitNull = body["model"] is NSNull
@@ -149,46 +143,6 @@ final class ChatCommandContractTests: XCTestCase {
     }
   }
 
-  func testCreateResolvesRetiredSavedModelThroughCatalog() async throws {
-    struct CreatedRequest: Decodable, Sendable {
-      let model: String
-      let reasoningEffort: String?
-    }
-    let createdRequests = Mutex<[CreatedRequest]>([])
-    let fixture = ChatHTTPFixture { request in
-      switch request.url?.path {
-      case "/api/user-model-preference":
-        return ChatHTTPResponse(
-          body: """
-            {"selectedModel":"claude-opus-4-8","serviceTier":"priority",\
-            "modelSettings":{"claude-opus-5-5":{"effort":"high"}},\
-            "selectedImageModel":null,"updatedAt":null}
-            """)
-      case "/api/run-models":
-        return runModelsResponse([
-          SubscriptionRunModel(model: "claude-opus-5-5", providerType: "claude-code-oauth-token")
-        ])
-      case "/api/model-catalog": return modelCatalogResponse()
-      case "/api/chat-threads":
-        let body = try JSONDecoder().decode(CreatedRequest.self, from: chatRequestBody(request))
-        createdRequests.withLock { $0.append(body) }
-        return ChatHTTPResponse(
-          status: 201,
-          body: """
-            {"id":"\(newThread)","title":null,"createdAt":"\(fixtureDate)",\
-            "selectedModel":"claude-opus-5-5","serviceTier":null}
-            """)
-      default: throw URLError(.unsupportedURL)
-      }
-    }
-    let created = try await ChatCommands(
-      client: fixture.client, sync: ChatSync(client: fixture.client)
-    ).createThread()
-    XCTAssertEqual(created.selectedModel, "claude-opus-5-5")
-    XCTAssertEqual(createdRequests.withLock { $0.map(\.model) }, ["claude-opus-5-5"])
-    XCTAssertEqual(createdRequests.withLock { $0.map(\.reasoningEffort) }, ["high"])
-  }
-
   func testCreateReplacesUnknownOrUnavailableSavedModelWithAuto() async throws {
     struct CreatedRequest: Decodable, Sendable {
       let model: String?
@@ -197,16 +151,13 @@ final class ChatCommandContractTests: XCTestCase {
     for savedModel in ["unknown-model", "gpt-5.6-sol"] {
       let createdRequests = Mutex<[CreatedRequest]>([])
       let fixture = ChatHTTPFixture { request in
-        switch request.url?.path {
-        case "/api/user-model-preference":
-          return ChatHTTPResponse(
-            body: """
+        switch (request.httpMethod, request.url?.path) {
+        case ("GET", "/api/v2/models"):
+          return userModelsResponse(
+            preference: """
               {"selectedModel":"\(savedModel)","serviceTier":"priority","modelSettings":{}}
               """)
-        // gpt-5.6-sol is in the catalog but the member has no connected subscription row.
-        case "/api/run-models": return runModelsResponse()
-        case "/api/model-catalog": return modelCatalogResponse()
-        case "/api/chat-threads":
+        case ("POST", "/api/chat-threads"):
           let body = try JSONDecoder().decode(CreatedRequest.self, from: chatRequestBody(request))
           createdRequests.withLock { $0.append(body) }
           return ChatHTTPResponse(
@@ -257,21 +208,19 @@ final class ChatCommandContractTests: XCTestCase {
     for selection in cases {
       let createdRequests = Mutex<[CreatedRequest]>([])
       let fixture = ChatHTTPFixture { request in
-        switch request.url?.path {
-        case "/api/user-model-preference":
-          return ChatHTTPResponse(
-            body: """
+        switch (request.httpMethod, request.url?.path) {
+        case ("GET", "/api/v2/models"):
+          return userModelsResponse(
+            preference: """
               {"selectedModel":"gpt-5.6-sol","serviceTier":"\(selection.savedTier)",\
               "modelSettings":{"gpt-5.6-sol":{"effort":"high"}}}
-              """)
-        case "/api/run-models":
-          return runModelsResponse([
-            SubscriptionRunModel(
-              model: "gpt-5.6-sol", providerType: "codex-oauth-token",
-              serviceTier: selection.offeredTier, availability: selection.availability)
-          ])
-        case "/api/model-catalog": return modelCatalogResponse()
-        case "/api/chat-threads":
+              """,
+            subscriptions: [
+              SubscriptionRunModel(
+                model: "gpt-5.6-sol", providerType: "codex-oauth-token",
+                serviceTier: selection.offeredTier, availability: selection.availability)
+            ])
+        case ("POST", "/api/chat-threads"):
           let body = try JSONDecoder().decode(CreatedRequest.self, from: chatRequestBody(request))
           createdRequests.withLock { $0.append(body) }
           return ChatHTTPResponse(

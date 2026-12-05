@@ -1,5 +1,86 @@
 # Changelog
 
+## [1.15.23](https://github.com/okou-ai/okou/compare/app-worker-v1.15.22...app-worker-v1.15.23) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.2
+    * @okouai/core bumped to 8.915.6
+
+## [1.15.22](https://github.com/okou-ai/okou/compare/app-worker-v1.15.21...app-worker-v1.15.22) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.1
+    * @okouai/core bumped to 8.915.5
+
+## [1.15.21](https://github.com/okou-ai/okou/compare/app-worker-v1.15.20...app-worker-v1.15.21) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.0
+    * @okouai/core bumped to 8.915.4
+
+## [1.15.20](https://github.com/okou-ai/okou/compare/app-worker-v1.15.19...app-worker-v1.15.20) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.3
+    * @okouai/core bumped to 8.915.3
+
+## [1.15.19](https://github.com/okou-ai/okou/compare/app-worker-v1.15.18...app-worker-v1.15.19) (2026-12-04)
+
+
+### Performance Improvements
+
+* **models:** unify startup model endpoints into get /api/v2/models ([#54280](https://github.com/okou-ai/okou/issues/54280)) ([ceaa263](https://github.com/okou-ai/okou/commit/ceaa263c5acec9ce1d5f8b8c675e1db0c04bfc10))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.2
+    * @okouai/core bumped to 8.915.2
+
+## [1.15.18](https://github.com/okou-ai/okou/compare/app-worker-v1.15.17...app-worker-v1.15.18) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.1
+    * @okouai/core bumped to 8.915.1
+
+## [1.15.17](https://github.com/okou-ai/okou/compare/app-worker-v1.15.16...app-worker-v1.15.17) (2026-12-04)
+
+
+### Performance Improvements
+
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+* **realtime:** use prefetched ably jwt for web realtime auth ([#54246](https://github.com/okou-ai/okou/issues/54246)) ([952499b](https://github.com/okou-ai/okou/commit/952499b666fb0d39c96da4af00a49b0ea4af295d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.0
+    * @okouai/core bumped to 8.915.0
+
 ## [1.15.16](https://github.com/okou-ai/okou/compare/app-worker-v1.15.15...app-worker-v1.15.16) (2026-12-04)
 
 

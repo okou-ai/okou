@@ -806,19 +806,9 @@ export interface ClerkSessionIdentity {
   readonly orgRole: string | null;
 }
 
-export type ClerkSessionAuthentication =
-  | {
-      readonly identity: ClerkSessionIdentity;
-      readonly rejection: null;
-    }
-  | {
-      readonly identity: null;
-      /**
-       * Clerk's own `AuthReason`, or why the API refused a session Clerk
-       * accepted. Bounded values without identity.
-       */
-      readonly rejection: string;
-    };
+export interface ClerkSessionAuthentication {
+  readonly identity: ClerkSessionIdentity | null;
+}
 
 /** The only two fields the Clerk webhook route reads off an event. */
 export interface ClerkWebhookEvent {
@@ -973,7 +963,7 @@ export const clerk$: Computed<ClerkClient> = computed((): ClerkClient => {
 /**
  * Clerk's `RequestState` is a wide union whose members disagree about what
  * `toAuth()` returns, so it is collapsed here rather than mirrored: callers
- * keep only the signed-in identity, or the bounded reason there is none.
+ * keep only the signed-in identity.
  */
 export async function authenticateClerkSession(
   request: Request,
@@ -1012,7 +1002,7 @@ export async function authenticateClerkSession(
   const requestState = verification.value;
 
   if (!requestState.isAuthenticated) {
-    return { identity: null, rejection: requestState.reason };
+    return { identity: null };
   }
 
   const auth = requestState.toAuth();
@@ -1020,7 +1010,7 @@ export async function authenticateClerkSession(
   if (typeof party === "string") {
     const origin = url().safeParse(party);
     if (!origin.success) {
-      return { identity: null, rejection: "authorized-party-invalid" };
+      return { identity: null };
     }
     const hostname = new URL(origin.data).hostname.replace(/\.$/u, "");
     // User-hosted origins are never general App clients, including credentials
@@ -1033,12 +1023,12 @@ export async function authenticateClerkSession(
         },
       )
     ) {
-      return { identity: null, rejection: "authorized-party-hosted-origin" };
+      return { identity: null };
     }
   }
   const userId: unknown = auth.userId;
   if (typeof userId !== "string" || userId.length === 0) {
-    return { identity: null, rejection: "user-missing" };
+    return { identity: null };
   }
 
   return {
@@ -1051,7 +1041,6 @@ export async function authenticateClerkSession(
       orgId: auth.orgId ?? null,
       orgRole: auth.orgRole ?? null,
     },
-    rejection: null,
   };
 }
 

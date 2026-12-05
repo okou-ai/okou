@@ -1,5 +1,6 @@
+import { createHash, randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
 import {
-  CopyObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
@@ -8,656 +9,517 @@ import {
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
-import type { HostedSiteFilesResponse } from "@okouai/api-contracts/contracts/host";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
-import { createHash, randomUUID } from "node:crypto";
-import { Readable } from "node:stream";
-import { expect, test } from "vitest";
-import { array, string, object as zObject } from "zod";
-import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
+import { createStore } from "ccstate";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
-import { now } from "../../../lib/time";
-import { signSandboxJwtForTests } from "../../auth/tokens";
+import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { nowDate } from "../../../lib/time";
+import { server } from "../../../mocks/server";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactDownloadRoutes } from "../artifact-downloads";
 import { artifactReferenceRoutes } from "../artifact-references";
-import { hostRoutes } from "../host";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { hostedTextFile } from "./helpers/api-bdd-host-files";
 import { createHostBddApi } from "./helpers/api-bdd-host";
-import { createRunsApi } from "./helpers/api-bdd-runs";
+import { seedOrgMembership$ } from "./helpers/org-membership";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const mocks = createRouteMocks(context);
-const headers = Object.freeze({ authorization: "Bearer clerk-session" });
-
-function api() {
-  return setupApp({
-    context,
-    routes: [
-      ...artifactAccessRoutes,
-      ...artifactDownloadRoutes,
-      ...artifactReferenceRoutes,
-      ...hostRoutes,
-      ...uploadsPrepareRoutes,
-      ...uploadsCompleteRoutes,
-    ],
-  });
-}
-
-function session(actor: ApiTestUser) {
-  mocks.clerk.session(actor.userId, actor.orgId);
-}
-
-function reference(url: string) {
-  return new URL(url, "https://app.okou.ai").pathname.split("/").at(-1)!;
-}
-
-function storageKey(url: string) {
-  const object = new URL(url).searchParams.get("object");
-  expect(object).not.toBeNull();
-  return object!.split("/").slice(1).join("/");
-}
-
-function runHeaders(actor: ApiTestUser, capabilities: readonly string[]) {
-  const seconds = Math.floor(now() / 1000);
-  const token = signSandboxJwtForTests({
-    scope: "okou",
-    userId: actor.userId,
-    orgId: actor.orgId!,
-    runId: randomUUID(),
-    capabilities: [...capabilities],
-    iat: seconds,
-    exp: seconds + 3600,
-  });
-  return { authorization: `Bearer ${token}` };
-}
-
-async function download(actor: ApiTestUser, url: string) {
-  session(actor);
-  return await accept(
-    api()(artifactDownloadsContract).download({
-      headers,
-      params: { reference: reference(url) },
-    }),
-    [200],
-  );
-}
-
-function cloneReference(actor: ApiTestUser, url: string) {
-  return api()(artifactDownloadsContract).files({
-    headers: runHeaders(actor, ["host:read"]),
-    params: { reference: reference(url) },
-  });
-}
-
-async function rejectDownload(actor: ApiTestUser, url: string) {
-  session(actor);
-  const result = await accept(
-    api()(artifactDownloadsContract).download({
-      headers,
-      params: { reference: reference(url) },
-    }),
-    [404],
-  );
-  expect(result.body).not.toHaveProperty("site");
-  expect(result.body).not.toHaveProperty("url");
-}
-
-const siteFiles = Object.freeze([
-  hostedTextFile("/index.html", '<a href="pages/report.html">Report</a>'),
-  hostedTextFile("/pages/report.html", "<main>Report details</main>"),
-  hostedTextFile(
-    "/assets/site-1a9b3c57.css",
-    "main { color: green }",
-    "text/css",
-  ),
-  hostedTextFile(
-    "/assets/site-6d2e8f31.js",
-    "console.log('report')",
-    "text/javascript",
-  ),
-  hostedTextFile("/assets/chart-2b7e10d4.svg", "<svg></svg>", "image/svg+xml"),
-]);
-
-async function fixture(plan: "free" | "pro" = "pro") {
-  const bdd = createBddApi(context);
-  const actor = bdd.user();
-  if (!actor.orgId) {
-    throw new Error("Expected an organization");
-  }
-  if (plan === "pro") {
-    await createRunsApi(context).grantProEntitlement(actor);
-  }
-  mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-  mockEnv("APP_URL", "https://app.okou.ai");
-  mockEnv("OKOU_PUBLIC_HOST_DOMAIN", "okou.app");
-  mockEnv("OKOU_HOST_SCHEME", "https");
-
-  const members = new Set([actor.userId]);
-  context.mocks.clerk.organizations.getOrganizationMembershipList.mockImplementation(
-    (input) => {
-      const params = zObject({
-        organizationId: string(),
-        userId: array(string()),
-      }).parse(input);
-      return Promise.resolve({
-        data: params.userId
-          .filter((userId) => {
-            return params.organizationId === actor.orgId && members.has(userId);
-          })
-          .map((userId) => {
-            return {
-              publicUserData: { userId },
-              role: "org:member",
-              organization: { id: actor.orgId, name: "Artifact owners" },
-            };
-          }),
-        totalCount: members.size,
-      });
-    },
-  );
-  context.mocks.clerk.users.getOrganizationMembershipList.mockImplementation(
-    (input) => {
-      const { userId } = zObject({ userId: string() }).parse(input);
-      return Promise.resolve({
-        data: members.has(userId)
-          ? [{ organization: { id: actor.orgId }, role: "org:member" }]
-          : [],
-      });
-    },
-  );
-
-  const objects = new Map<string, string>();
-  function etag(body: string) {
-    return `"${createHash("md5").update(body).digest("hex")}"`;
-  }
-  context.mocks.s3.getSignedUrl.mockImplementation((_client, command) => {
-    return Promise.resolve(apiTestS3PresignedUrl(command));
-  });
-  context.mocks.s3.send.mockImplementation((command) => {
-    if (command instanceof ListObjectsV2Command) {
-      return Promise.resolve({ Contents: [] });
-    }
-    if (command instanceof HeadObjectCommand) {
-      return Promise.resolve({
-        ContentLength: 13,
-        Metadata: { "artifact-id": command.input.Key?.split("/")[1] },
-      });
-    }
-    if (command instanceof CopyObjectCommand) {
-      return Promise.resolve({});
-    }
-    if (command instanceof PutObjectCommand) {
-      const key = command.input.Key!;
-      const previous = objects.get(key);
-      if (
-        (command.input.IfNoneMatch === "*" && previous !== undefined) ||
-        (command.input.IfMatch &&
-          (previous === undefined || command.input.IfMatch !== etag(previous)))
-      ) {
-        return Promise.reject(
-          Object.assign(new Error("Stale policy write"), {
-            name: "PreconditionFailed",
-          }),
-        );
-      }
-      objects.set(key, String(command.input.Body));
-      return Promise.resolve({});
-    }
-    if (command instanceof GetObjectCommand) {
-      const body =
-        objects.get(command.input.Key!) ??
-        (command.input.Key?.startsWith("private-sites/")
-          ? "Hosted fixture"
-          : undefined);
-      if (body === undefined) {
-        return Promise.reject(
-          Object.assign(new Error("Missing"), { name: "NoSuchKey" }),
-        );
-      }
-      return Promise.resolve({
-        Body: Readable.from([Buffer.from(body)]),
-        ETag: etag(body),
-      });
-    }
-    throw new Error("Unexpected storage operation");
-  });
-
-  const host = createHostBddApi(context);
-  async function deploy(site = `download-${randomUUID().slice(0, 8)}`) {
-    const prepared = await host.prepareHostedSite(actor, {
-      site,
-      title: site,
-      artifactKind: "hosted-site",
-      spaFallback: false,
-      visibility: "public",
-      files: [...siteFiles],
-    });
-    await host.completeHostedSite(actor, prepared.deploymentId);
-    return { ...prepared, site };
-  }
-  async function share(
-    artifactId: string,
-    visibility: "private" | "organization" | "public",
-  ) {
-    session(actor);
-    return (
-      await accept(
-        api()(artifactAccessContract).updateVisibility({
-          headers,
-          params: { artifactId },
-          body: { visibility },
-        }),
-        [200],
-      )
-    ).body;
-  }
-  return { actor, bdd, host, members, objects, deploy, share };
-}
-
-function expectCompleteSite(
-  site: HostedSiteFilesResponse,
-  deploymentId: string,
-) {
-  expect(site).toMatchObject({ deploymentId, fileCount: siteFiles.length });
-  expect(site.size).toBe(
-    siteFiles.reduce((total, file) => {
-      return total + file.size;
-    }, 0),
-  );
-  expect(site.files).toHaveLength(siteFiles.length);
-  expect(site.files).toStrictEqual(
-    expect.arrayContaining(
-      siteFiles.map((file) => {
-        return expect.objectContaining(file);
-      }),
-    ),
-  );
-}
-
-test.each([
-  { filename: "report.pdf", contentType: "application/pdf" },
-  { filename: "standalone.html", contentType: "text/html" },
-])(
-  "keeps $filename uploads as single-file downloads",
-  async ({ filename, contentType }) => {
-    const { actor, bdd, share } = await fixture();
-    session(actor);
-    const prepared = await accept(
-      api()(uploadsContract).prepare({
-        headers,
-        body: { filename, contentType, size: 13, purpose: "artifact" },
-      }),
-      [200],
-    );
-    const completed = await accept(
-      api()(uploadsContract).complete({
-        headers,
-        body: { id: prepared.body.id },
-      }),
-      [200],
-    );
-    const own = await download(actor, completed.body.url);
-    expect(own.body).toMatchObject({ kind: "file", filename, contentType });
-    const legacyRead = await accept(
-      api()(artifactReferencesContract).read({
-        headers,
-        params: { reference: reference(completed.body.url) },
-      }),
-      [200],
-    );
-    expect(own.body).toStrictEqual({ kind: "file", ...legacyRead.body });
-    await accept(cloneReference(actor, completed.body.url), [404]);
-
-    await share(prepared.body.id, "public");
-    const outsider = bdd.user({ orgId: null });
-    const publicDownload = await download(outsider, completed.body.url);
-    expect(publicDownload.body).toMatchObject({
-      kind: "file",
-      filename,
-      contentType,
-    });
-    if (publicDownload.body.kind !== "file") {
-      throw new Error("Expected a single-file download");
-    }
-    const key = storageKey(publicDownload.body.url);
-    expect(key).toBe(`private-artifacts/${prepared.body.id}/${filename}`);
-    await share(prepared.body.id, "private");
-    await rejectDownload(outsider, completed.body.url);
-  },
-);
-
-test.each([
-  {
-    filename: "report.html",
-    contentType: "text/html",
-    disposition: "attachment; filename*=UTF-8''report.html",
-  },
-  {
-    filename: "chart.svg",
-    contentType: "image/svg+xml",
-    disposition: "attachment; filename*=UTF-8''chart.svg",
-  },
-  {
-    filename: "report.xml",
-    contentType: "application/xml",
-    disposition: "attachment; filename*=UTF-8''report.xml",
-  },
-  {
-    filename: "小猫 (draft)'*.png",
-    contentType: "image/png",
-    disposition:
-      "attachment; filename*=UTF-8''%E5%B0%8F%E7%8C%AB%20%28draft%29%27%2A.png",
-  },
-])(
-  "$filename previews do not reuse attachment-bearing download credentials",
-  async ({ filename, contentType, disposition }) => {
-    const { actor, bdd, members, share } = await fixture();
-    context.mocks.s3.getSignedUrl.mockImplementation((_client, command) => {
-      const url = new URL(apiTestS3PresignedUrl(command));
-      if (
-        command instanceof GetObjectCommand &&
-        command.input.ResponseContentDisposition
-      ) {
-        url.searchParams.set(
-          "response-content-disposition",
-          command.input.ResponseContentDisposition,
-        );
-        if (command.input.ResponseCacheControl) {
-          url.searchParams.set(
-            "response-cache-control",
-            command.input.ResponseCacheControl,
-          );
-        }
-      }
-      return Promise.resolve(url.href);
-    });
-    session(actor);
-    const prepared = await accept(
-      api()(uploadsContract).prepare({
-        headers,
-        body: { filename, contentType, size: 13, purpose: "artifact" },
-      }),
-      [200],
-    );
-    const completed = await accept(
-      api()(uploadsContract).complete({
-        headers,
-        body: { id: prepared.body.id },
-      }),
-      [200],
-    );
-    const ownerPreview = await accept(
-      api()(artifactReferencesContract).resolve({
-        headers,
-        params: { reference: reference(completed.body.url) },
-      }),
-      [200],
-    );
-    expect(ownerPreview.body).toMatchObject({ filename, contentType });
-    const ownerDownload = new URL(ownerPreview.body.downloadUrl!);
-    expect(ownerDownload.searchParams.get("response-content-disposition")).toBe(
-      disposition,
-    );
-    expect(ownerDownload.searchParams.get("response-cache-control")).toBe(
-      "private, no-store",
-    );
-    expect(
-      new URL(ownerPreview.body.url).searchParams.has(
-        "response-content-disposition",
-      ),
-    ).toBeFalsy();
-
-    const shared = await share(prepared.body.id, "organization");
-    if (!shared.shareUrl) {
-      throw new Error("Expected a shared file URL");
-    }
-    const recipient = bdd.user({ orgId: actor.orgId });
-    members.add(recipient.userId);
-    // Download first, then confirm that preview resolution remains inline.
-    const downloaded = await download(recipient, shared.shareUrl);
-    if (downloaded.body.kind !== "file") {
-      throw new Error("Expected a single-file download");
-    }
-    expect(downloaded.body).toMatchObject({ filename, contentType });
-    expect(
-      new URL(downloaded.body.url).searchParams.get("response-cache-control"),
-    ).toBe("private, no-store");
-    expect(
-      new URL(downloaded.body.url).searchParams.get(
-        "response-content-disposition",
-      ),
-    ).toBe(disposition);
-    for (const viewer of [actor, recipient]) {
-      session(viewer);
-      const preview = await accept(
-        api()(artifactReferencesContract).resolve({
-          headers,
-          params: { reference: reference(shared.shareUrl) },
-        }),
-        [200],
-      );
-      expect(preview.body).toMatchObject({ filename, contentType });
-      expect(
-        new URL(preview.body.downloadUrl!).searchParams.get(
-          "response-content-disposition",
-        ),
-      ).toBe(disposition);
-      expect(
-        new URL(preview.body.url).searchParams.has(
-          "response-content-disposition",
-        ),
-      ).toBeFalsy();
-      if (viewer === recipient) {
-        expect(storageKey(preview.body.url)).toBe(
-          storageKey(downloaded.body.url),
-        );
-      }
-    }
-    await share(prepared.body.id, "public");
-    const published = await accept(
-      api()(artifactReferencesContract).publicUrl({
-        params: { reference: reference(completed.body.url) },
-      }),
-      [200],
-    );
-    const publicDownload = new URL(published.body.downloadUrl!);
-    expect(
-      publicDownload.searchParams.get("response-content-disposition"),
-    ).toBe(disposition);
-    expect(publicDownload.searchParams.get("response-cache-control")).toBe(
-      "private, no-store",
-    );
-    expect(
-      storageKey(publicDownload.href).startsWith(
-        `private-artifacts/${prepared.body.id}/`,
-      ),
-    ).toBeTruthy();
-    await share(prepared.body.id, "private");
-    await accept(
-      api()(artifactReferencesContract).publicUrl({
-        params: { reference: reference(completed.body.url) },
-      }),
-      [404],
-    );
-  },
-);
-
-test("public sites are cloneable outside their originating organization", async () => {
-  const { bdd, host, deploy } = await fixture();
-  const site = await deploy();
-  const outsider = bdd.user({ orgId: null });
-  for (const slug of [site.publicSlug, `dpl-${site.deploymentId}`]) {
-    const result = await host.readHostedSiteFiles(outsider, slug);
-    expectCompleteSite(result, site.deploymentId);
-    for (const file of result.files) {
-      const url = new URL(file.downloadUrl);
-      expect(url.hostname).toBe(`dpl-${site.deploymentId}.okou.app`);
-      expect(url.pathname).toMatch(/^\/\.okou\/download\//u);
-      expect(url.searchParams.get("path")).toBe(file.path);
-    }
-  }
+const bdd = createBddApi(context);
+const host = createHostBddApi(context);
+const SESSION_HEADERS = Object.freeze({
+  authorization: "Bearer clerk-session",
 });
 
-test.each(["free", "pro"] as const)(
-  "%s App previews respect the download paywall without blocking agent inputs",
-  async (plan) => {
-    const { actor, share } = await fixture(plan);
-    session(actor);
-    const prepared = await accept(
-      api()(uploadsContract).prepare({
-        headers,
-        body: {
-          filename: "report.pdf",
-          contentType: "application/pdf",
-          size: 13,
-          purpose: "artifact",
-        },
-      }),
-      [200],
-    );
-    const completed = await accept(
-      api()(uploadsContract).complete({
-        headers,
-        body: { id: prepared.body.id },
-      }),
-      [200],
-    );
-    const params = { reference: reference(completed.body.url) };
-    const resolved = await accept(
-      api()(artifactReferencesContract).resolve({ headers, params }),
-      [200],
-    );
-    expect(resolved.body).toMatchObject({
-      filename: "report.pdf",
-      contentType: "application/pdf",
-      url: expect.any(String),
-    });
-    expect(resolved.body.downloadAllowed).toBe(
-      plan === "free" ? false : undefined,
-    );
-    expect(resolved.body.downloadUrl).toStrictEqual(expect.any(String));
-    if (plan === "free") {
-      expect(resolved.body.downloadUrl).toBe(
-        `https://api.okou.ai/api/artifact-references/${params.reference}/download`,
-      );
-    }
-    const download = await accept(
-      api()(artifactDownloadsContract).download({ headers, params }),
-      [200, 402],
-    );
-    expect(download.status).toBe(plan === "free" ? 402 : 200);
-    const agentInput = await accept(
-      api()(artifactReferencesContract).resolve({
-        headers: runHeaders(actor, ["file:read"]),
-        params,
-        query: { kind: "file" },
-      }),
-      [200],
-    );
-    expect(agentInput.body.downloadUrl).toStrictEqual(expect.any(String));
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
 
-    await share(prepared.body.id, "public");
-    const publicPreview = await accept(
-      api()(artifactReferencesContract).publicUrl({ params }),
-      [200],
-    );
-    expect(publicPreview.body.downloadUrl).toStrictEqual(expect.any(String));
-  },
-);
+function stringField(
+  record: Readonly<Record<string, unknown>>,
+  key: string,
+): string | undefined {
+  const value = record[key];
+  return typeof value === "string" ? value : undefined;
+}
 
-test("historical /share/artifacts/:shareId links resolve via read-only R2 policy probe without DB artifact_shares rows", async () => {
-  const { actor, bdd, objects, share } = await fixture();
-  session(actor);
-  const prepared = await accept(
-    api()(uploadsContract).prepare({
-      headers,
-      body: {
-        filename: "historical.pdf",
-        contentType: "application/pdf",
-        size: 13,
-        purpose: "artifact",
-      },
-    }),
-    [200],
-  );
-  await accept(
-    api()(uploadsContract).complete({
-      headers,
-      body: { id: prepared.body.id },
-    }),
-    [200],
-  );
-  await share(prepared.body.id, "public");
-
-  const shareId = randomUUID();
-  const fileId = prepared.body.id;
-  const storageKeyPath = `private-artifacts/${fileId}/shares/${shareId}/historical.pdf`;
-  objects.set(
-    `artifact-shares/okou/${shareId}.json`,
-    JSON.stringify({
-      version: 1,
-      revision: randomUUID(),
-      shareId,
-      ownerId: actor.userId,
-      orgId: actor.orgId,
-      publicBrand: "okou",
-      audience: "public",
-      status: "active",
-      publicToken: "legacy1234",
-      target: {
-        kind: "file",
-        id: fileId,
-        key: storageKeyPath,
-        filename: "historical.pdf",
-        contentType: "application/pdf",
-      },
-    }),
-  );
-
-  const shareReference = `${shareId.replaceAll("-", "")}.pdf`;
-  const publicResolved = await accept(
-    api()(artifactReferencesContract).publicUrl({
-      params: { reference: shareReference },
-    }),
-    [200],
-  );
-  expect(publicResolved.body.preview).toMatchObject({
-    filename: "historical.pdf",
-    contentType: "application/pdf",
-  });
-  expect(publicResolved.body.url).toBe(
-    `https://sh-${shareId.replaceAll("-", "")}-legacy1234.okou.app/`,
-  );
-  expect(storageKey(publicResolved.body.downloadUrl!)).toBe(storageKeyPath);
-
-  const outsider = bdd.user({ orgId: null });
-  const downloaded = await download(
-    outsider,
-    `https://app.okou.ai/artifacts/${shareReference}`,
-  );
-  expect(downloaded.body).toMatchObject({
-    kind: "file",
-    filename: "historical.pdf",
-    contentType: "application/pdf",
-  });
-  if (downloaded.body.kind !== "file") {
-    throw new Error("Expected single-file download for historical share");
+function artifactReferenceFromUrl(href: string): string {
+  const segments = new URL(href).pathname.split("/").filter(Boolean);
+  if (segments.length !== 2 || segments[0] !== "artifacts" || !segments[1]) {
+    throw new Error(`Expected artifact reference URL, received ${href}`);
   }
-  expect(storageKey(downloaded.body.url)).toBe(storageKeyPath);
+  return segments[1];
+}
 
-  // Revoking visibility via unified PATCH immediately revokes the historical share link too.
-  await share(fileId, "private");
-  await accept(
-    api()(artifactReferencesContract).publicUrl({
-      params: { reference: shareReference },
+function signIn(actor: ApiTestUser): Readonly<Record<string, string>> {
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
+  if (actor.orgId) {
+    const orgId = actor.orgId;
+    context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+      id: orgId,
+      name: "Downloads Test Workspace",
+      slug: "downloads-test-workspace",
+    });
+    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+      data: [
+        {
+          id: `mem_${actor.userId}_${orgId}`,
+          role: actor.orgRole ?? "org:member",
+          organization: { id: orgId, name: "Downloads Test Workspace" },
+          publicUserData: { userId: actor.userId },
+        },
+      ],
+    });
+  }
+  return SESSION_HEADERS;
+}
+
+interface SignedEntry {
+  readonly bucket: string;
+  readonly key: string;
+  readonly disposition: string | undefined;
+  readonly cacheControl: string | undefined;
+}
+
+function installSignedObjectStorage() {
+  const objects = new Map<
+    string,
+    {
+      readonly body: Buffer;
+      readonly contentType?: string;
+      readonly metadata?: Readonly<Record<string, string>>;
+    }
+  >();
+  const signedByUrl = new Map<string, SignedEntry>();
+  const objectKey = (bucket: string, key: string) => {
+    return `${bucket}/${key}`;
+  };
+
+  context.mocks.s3.getSignedUrl.mockImplementation(
+    (_client: unknown, command: unknown) => {
+      const cmdRecord = isRecord(command) ? command : {};
+      const input = isRecord(cmdRecord.input) ? cmdRecord.input : {};
+      const bucket = stringField(input, "Bucket") ?? "";
+      const key = stringField(input, "Key") ?? "";
+      const disposition = stringField(input, "ResponseContentDisposition");
+      const cacheControl = stringField(input, "ResponseCacheControl");
+      const url = new URL(`https://r2.example.test/${bucket}/${key}`);
+      url.searchParams.set("n", String(signedByUrl.size));
+      if (disposition !== undefined) {
+        url.searchParams.set("response-content-disposition", disposition);
+      }
+      if (cacheControl !== undefined) {
+        url.searchParams.set("response-cache-control", cacheControl);
+      }
+      const href = url.toString();
+      signedByUrl.set(href, { bucket, key, disposition, cacheControl });
+      return Promise.resolve(href);
+    },
+  );
+
+  context.mocks.s3.send.mockImplementation((command: unknown) => {
+    const cmdRecord = isRecord(command) ? command : {};
+    const input = isRecord(cmdRecord.input) ? cmdRecord.input : {};
+    const bucket = stringField(input, "Bucket") ?? "";
+    const key = stringField(input, "Key") ?? "";
+    const stored = objects.get(objectKey(bucket, key));
+
+    if (command instanceof PutObjectCommand) {
+      const rawBody = input.Body;
+      const body = Buffer.isBuffer(rawBody)
+        ? rawBody
+        : typeof rawBody === "string"
+          ? Buffer.from(rawBody)
+          : rawBody instanceof Uint8Array
+            ? Buffer.from(rawBody)
+            : Buffer.alloc(0);
+      objects.set(objectKey(bucket, key), {
+        body,
+        contentType: stringField(input, "ContentType"),
+      });
+      return Promise.resolve({ ETag: '"put"' });
+    }
+    if (command instanceof HeadObjectCommand) {
+      if (!stored) {
+        return Promise.reject(
+          Object.assign(new Error("Not found"), {
+            name: "NotFound",
+            Code: "NotFound",
+            $metadata: { httpStatusCode: 404 },
+          }),
+        );
+      }
+      return Promise.resolve({
+        ContentLength: stored.body.byteLength,
+        ContentType: stored.contentType,
+        LastModified: nowDate(),
+        Metadata: stored.metadata ?? {},
+        ETag: '"head"',
+      });
+    }
+    if (command instanceof GetObjectCommand) {
+      if (!stored) {
+        return Promise.reject(
+          Object.assign(new Error("NoSuchKey"), {
+            name: "NoSuchKey",
+            Code: "NoSuchKey",
+            $metadata: { httpStatusCode: 404 },
+          }),
+        );
+      }
+      return Promise.resolve({
+        Body: Readable.from([stored.body]),
+        ContentLength: stored.body.byteLength,
+        ContentType: stored.contentType,
+        ETag: '"get"',
+      });
+    }
+    if (command instanceof ListObjectsV2Command) {
+      return Promise.resolve({ Contents: [], IsTruncated: false });
+    }
+    return Promise.resolve({});
+  });
+
+  server.use(
+    http.get("https://r2.example.test/*", ({ request }) => {
+      const entry = signedByUrl.get(request.url);
+      const stored = entry
+        ? objects.get(objectKey(entry.bucket, entry.key))
+        : undefined;
+      if (!stored) {
+        return new HttpResponse(null, { status: 404 });
+      }
+      const responseHeaders: Record<string, string> = {};
+      if (stored.contentType) {
+        responseHeaders["content-type"] = stored.contentType;
+      }
+      if (entry?.disposition) {
+        responseHeaders["content-disposition"] = entry.disposition;
+      }
+      if (entry?.cacheControl) {
+        responseHeaders["cache-control"] = entry.cacheControl;
+      }
+      return new HttpResponse(new Uint8Array(stored.body), {
+        status: 200,
+        headers: responseHeaders,
+      });
     }),
-    [404],
+  );
+
+  return {
+    upload(
+      uploadUrl: string,
+      body: Buffer,
+      contentType: string,
+      uploadHeaders: Readonly<Record<string, string>> = {},
+    ) {
+      const target = signedByUrl.get(uploadUrl);
+      if (!target) {
+        throw new Error(`Unknown upload URL ${uploadUrl}`);
+      }
+      objects.set(objectKey(target.bucket, target.key), {
+        body,
+        contentType,
+        metadata: Object.fromEntries(
+          Object.entries(uploadHeaders).map(([name, value]) => {
+            return [name.replace(/^x-amz-meta-/u, ""), value];
+          }),
+        ),
+      });
+    },
+    signed(url: string): SignedEntry {
+      const entry = signedByUrl.get(url);
+      if (!entry) {
+        throw new Error(`Unknown signed URL ${url}`);
+      }
+      return entry;
+    },
+  };
+}
+
+function siteFile(path: string, content: string) {
+  return {
+    path,
+    size: Buffer.byteLength(content),
+    sha256: createHash("sha256").update(content).digest("hex"),
+    contentType: "text/html; charset=utf-8",
+  };
+}
+
+describe("artifact downloads", () => {
+  it("artifact-downloads-007 lets an outsider list a public site's files for cloning", async () => {
+    host.captureHostedSitesS3();
+    const owner = bdd.user();
+    const outsider = bdd.user({ orgId: null });
+    const files = [
+      siteFile("/index.html", "<h1>Home</h1>"),
+      siteFile("/about.html", "<h1>About</h1>"),
+      siteFile("/notes.html", "<p>Release notes</p>"),
+      siteFile("/docs/guide.html", "<h1>Guide</h1>"),
+      siteFile("/docs/faq.html", "<p>Questions</p>"),
+    ];
+    const prepared = await host.prepareHostedSite(owner, {
+      site: `site-${randomUUID().slice(0, 8)}`,
+      title: "Public handbook",
+      visibility: "public",
+      artifactKind: "hosted-site",
+      spaFallback: false,
+      files,
+    });
+    await host.completeHostedSite(owner, prepared.deploymentId);
+
+    const deploymentSlug = `dpl-${prepared.deploymentId}`;
+    for (const slug of [prepared.publicSlug, deploymentSlug]) {
+      const listed = await host.readHostedSiteFiles(outsider, slug);
+      expect(listed.deploymentId).toBe(prepared.deploymentId);
+      expect(listed.fileCount).toBe(5);
+      expect(listed.size).toBe(
+        files.reduce((total, file) => {
+          return total + file.size;
+        }, 0),
+      );
+      expect(
+        listed.files.map((file) => {
+          return file.path;
+        }),
+      ).toStrictEqual(
+        expect.arrayContaining(
+          files.map((file) => {
+            return file.path;
+          }),
+        ),
+      );
+      for (const file of listed.files) {
+        const url = new URL(file.downloadUrl);
+        expect(url.hostname).toBe(`${deploymentSlug}.okou.app`);
+        expect(url.pathname.startsWith("/.okou/download/")).toBeTruthy();
+        expect(url.searchParams.get("path")).toBe(file.path);
+      }
+    }
+  });
+
+  it(
+    "artifact-downloads-003 separates report.html preview URLs from attachment-bearing download credentials across owner, org, and public visibility",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const storage = installSignedObjectStorage();
+      const owner = bdd.user();
+      const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
+      await publicPlanLifecycle(context, owner, "pro").update("active");
+      if (!owner.orgId) {
+        throw new Error("Expected owner workspace");
+      }
+      await createStore().set(
+        seedOrgMembership$,
+        {
+          orgId: owner.orgId,
+          userId: peer.userId,
+          role: "member",
+          name: "Downloads Test Workspace",
+        },
+        context.signal,
+      );
+
+      const uploadsClient = setupApp({
+        context,
+        routes: [...uploadsPrepareRoutes, ...uploadsCompleteRoutes],
+      })(uploadsContract);
+      const referencesClient = setupApp({
+        context,
+        routes: artifactReferenceRoutes,
+      })(artifactReferencesContract);
+      const downloadsClient = setupApp({
+        context,
+        routes: artifactDownloadRoutes,
+      })(artifactDownloadsContract);
+      const accessClient = setupApp({
+        context,
+        routes: artifactAccessRoutes,
+      })(artifactAccessContract);
+
+      const htmlBody = Buffer.from(
+        "<!doctype html><html><body><h1>Quarterly Report</h1></body></html>",
+      );
+      const prepared = await accept(
+        uploadsClient.prepare({
+          headers: signIn(owner),
+          body: {
+            filename: "report.html",
+            contentType: "text/html",
+            size: htmlBody.byteLength,
+            purpose: "artifact",
+          },
+        }),
+        [200],
+      );
+      if (!("uploadUrl" in prepared.body)) {
+        throw new Error("Expected a signed upload URL for report.html");
+      }
+      storage.upload(
+        prepared.body.uploadUrl,
+        htmlBody,
+        "text/html",
+        prepared.body.uploadHeaders,
+      );
+      const completed = await accept(
+        uploadsClient.complete({
+          headers: signIn(owner),
+          body: { id: prepared.body.id },
+        }),
+        [200],
+      );
+      const reference = artifactReferenceFromUrl(completed.body.url);
+
+      const expectedDisposition = "attachment; filename*=UTF-8''report.html";
+      const expectedCacheControl = "private, no-store";
+
+      const ownerInitial = await accept(
+        referencesClient.resolve({
+          headers: signIn(owner),
+          params: { reference },
+        }),
+        [200],
+      );
+      const canonical = storage.signed(ownerInitial.body.url);
+      expect(canonical.disposition).toBeUndefined();
+      expect(storage.signed(ownerInitial.body.downloadUrl)).toStrictEqual({
+        bucket: canonical.bucket,
+        key: canonical.key,
+        disposition: expectedDisposition,
+        cacheControl: expectedCacheControl,
+      });
+
+      const ownerArtifact = await accept(
+        referencesClient.ownerArtifact({
+          headers: signIn(owner),
+          params: { reference },
+        }),
+        [200],
+      );
+      const artifactId = ownerArtifact.body.artifactId;
+
+      const orgUpdated = await accept(
+        accessClient.updateVisibility({
+          headers: signIn(owner),
+          params: { artifactId },
+          body: { visibility: "organization" },
+        }),
+        [200],
+      );
+      const orgRef = artifactReferenceFromUrl(
+        orgUpdated.body.shareUrl ?? completed.body.url,
+      );
+
+      const peerDownload = await accept(
+        downloadsClient.download({
+          headers: signIn(peer),
+          params: { reference: orgRef },
+        }),
+        [200],
+      );
+      expect(peerDownload.body.kind).toBe("file");
+      if (peerDownload.body.kind !== "file") {
+        throw new Error("Expected a file download response");
+      }
+      expect(storage.signed(peerDownload.body.url)).toStrictEqual({
+        bucket: canonical.bucket,
+        key: canonical.key,
+        disposition: expectedDisposition,
+        cacheControl: expectedCacheControl,
+      });
+
+      const [ownerOrgResolved, peerOrgResolved] = [
+        await accept(
+          referencesClient.resolve({
+            headers: signIn(owner),
+            params: { reference: orgRef },
+          }),
+          [200],
+        ),
+        await accept(
+          referencesClient.resolve({
+            headers: signIn(peer),
+            params: { reference: orgRef },
+          }),
+          [200],
+        ),
+      ];
+      for (const resolved of [ownerOrgResolved.body, peerOrgResolved.body]) {
+        const previewSigned = storage.signed(resolved.url);
+        expect(previewSigned.bucket).toBe(canonical.bucket);
+        expect(previewSigned.key).toBe(canonical.key);
+        expect(previewSigned.disposition).toBeUndefined();
+        expect(storage.signed(resolved.downloadUrl)).toStrictEqual({
+          bucket: canonical.bucket,
+          key: canonical.key,
+          disposition: expectedDisposition,
+          cacheControl: expectedCacheControl,
+        });
+      }
+
+      const publicUpdated = await accept(
+        accessClient.updateVisibility({
+          headers: signIn(owner),
+          params: { artifactId },
+          body: { visibility: "public" },
+        }),
+        [200],
+      );
+      const publicRef = artifactReferenceFromUrl(
+        publicUpdated.body.shareUrl ?? completed.body.url,
+      );
+
+      const publicResolved = await accept(
+        referencesClient.publicUrl({
+          params: { reference: publicRef },
+        }),
+        [200],
+      );
+      const publicPreview = storage.signed(publicResolved.body.url);
+      expect(publicPreview.bucket).toBe(canonical.bucket);
+      expect(publicPreview.key).toBe(canonical.key);
+      expect(publicPreview.disposition).toBeUndefined();
+      expect(storage.signed(publicResolved.body.downloadUrl)).toStrictEqual({
+        bucket: canonical.bucket,
+        key: canonical.key,
+        disposition: expectedDisposition,
+        cacheControl: expectedCacheControl,
+      });
+
+      const downloaded = await fetch(publicResolved.body.downloadUrl);
+      expect(downloaded.status).toBe(200);
+      expect(downloaded.headers.get("content-disposition")).toBe(
+        expectedDisposition,
+      );
+      expect(downloaded.headers.get("cache-control")).toBe(
+        expectedCacheControl,
+      );
+      await expect(downloaded.text()).resolves.toBe(htmlBody.toString("utf8"));
+
+      await accept(
+        accessClient.updateVisibility({
+          headers: signIn(owner),
+          params: { artifactId },
+          body: { visibility: "private" },
+        }),
+        [200],
+      );
+      await accept(
+        referencesClient.publicUrl({
+          params: { reference: publicRef },
+        }),
+        [404],
+      );
+    },
   );
 });

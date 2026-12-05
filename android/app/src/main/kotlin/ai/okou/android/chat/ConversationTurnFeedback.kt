@@ -134,7 +134,7 @@ internal fun ConversationReplySummary(
             ReplyPhase.Continued -> R.drawable.ic_schedule to R.string.conversation_turn_continued
             ReplyPhase.Replying -> R.drawable.ic_manufacturing to R.string.conversation_replying
             ReplyPhase.Completed -> R.drawable.ic_check_circle to R.string.conversation_turn_done
-            ReplyPhase.Failed -> R.drawable.ic_error_circle to R.string.history_run_failed
+            ReplyPhase.Failed -> R.drawable.ic_error to R.string.history_run_failed
             ReplyPhase.Stopped -> R.drawable.ic_stop to R.string.history_cancelled
         }
     val phaseLabel = stringResource(phaseLabelId)
@@ -307,7 +307,7 @@ private fun ConversationFinishMark(completedAtMillis: Long?) {
             painterResource(R.drawable.okou_logomark),
             contentDescription = null,
             modifier = Modifier.size(16.dp).testTag("conversation_finish_mark"),
-            tint = colors.onSurface.copy(alpha = 0.6f),
+            tint = colors.onSurfaceVariant,
         )
         if (time != null) {
             Text(
@@ -347,6 +347,7 @@ internal fun ConversationTextAction(
     modifier: Modifier,
     enabled: Boolean = true,
     role: Role? = null,
+    endAligned: Boolean = false,
     content: @Composable (Color) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -362,7 +363,7 @@ internal fun ConversationTextAction(
                 val outset = 8.dp.roundToPx()
                 val action = measurable.measure(constraints.offset(horizontal = outset))
                 layout(constraints.constrainWidth(action.width - outset), action.height) {
-                    action.placeRelative(-outset, 0)
+                    action.placeRelative(if (endAligned) 0 else -outset, 0)
                 }
             }
             .then(modifier)
@@ -378,7 +379,7 @@ internal fun ConversationTextAction(
                 onClick = onClick,
             )
             .padding(horizontal = 8.dp, vertical = 4.dp),
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = if (endAligned) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         content(foreground)
     }

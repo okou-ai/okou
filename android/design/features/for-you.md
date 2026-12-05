@@ -93,11 +93,12 @@ insets to the scrolling body independently. Use the prompt
 with the [shared Send to layout](composer.md#project-target). Use a leading
 `chat_bubble` for an existing chat or `edit_square` for `New chat`, followed
 by the single-line `Send to` label with the destination name and ellipsis
-as needed. The read-only chip has no down chevron and keeps the default
-selected colors throughout editing and submission. The input announces the
-full destination. Align the chip's visible start with the input frame's
-start. A separate trailing Close icon button aligns its target with the
-frame's end and collapses the editor. Reserve the Close target's width
+as needed. The read-only chip has no down chevron and keeps the
+[enabled selected colors](../shared/components.md#color-exceptions),
+including its `SecondaryContainer` background, throughout editing and submission.
+The input announces the full destination. Align the chip's visible start
+with the input frame's start. A separate trailing Close icon button aligns
+its target with the frame's end and collapses the editor. Reserve the Close target's width
 when sizing the chip so they stay clear of each other as the overlay
 follows IME insets. Use the [low-space layout](#low-space-above-the-keyboard)
 when the keyboard leaves too little room for the editor.
@@ -114,12 +115,25 @@ below. This fallback applies to custom directions. An unavailable
 destination again.
 
 Include the card's context and current attachments. Collapsing preserves
-the card draft.
+the card draft. Use the shared Chat Options entry, editing availability and
+workflow suggestions. Chat Options offers Attachments and Workflows; model
+and connector settings remain scoped to chats. Touching the card body
+dismisses slash suggestions, while touching the composer preserves them.
+Limit suggestion height using the current app-bar height, including zero
+while the low-space layout hides the bar.
+
+Use the shared draft-attachment preview and thumbnails. Prefer a readable
+local staged file; otherwise open an uploaded attachment through the same
+authorized artifact preview as chats and load its remote thumbnail. Returning
+preserves the card draft and editor state.
 
 - While the original submission is in progress or its result is unknown,
-  keep the card, destination, text and attachments visible. Disable editing
-  and Send and continue checking the original destination and message in the
-  background. Use the [shared send backoff](../shared/state-and-feedback.md#automatic-retries).
+  keep the card, destination, text and attachments visible. Keep `+` and the
+  input text start fixed, disable editing, Chat Options and Send, and close
+  slash suggestions and any open Chat Options. Disable attachment removal
+  and recovery while retaining previews. Continue checking the original
+  destination and message in the background. Use the
+  [shared send backoff](../shared/state-and-feedback.md#automatic-retries).
   Any safe resend uses the original identifiers and frozen content.
   Continue checking without resending when those identifiers can no longer
   safely prevent duplicates. An unavailable observation alone does not settle
@@ -176,7 +190,11 @@ applies at rest and when disabled. Text, icon, padding, shape and state
 layers use the standard row. Tap the whole row to submit and keep it
 disabled in flight. Close the panel and advance on success. When a
 submission fails, hold the card and panel and place the Snackbar between
-the reasons and Cancel. The original option becomes available again.
+the reasons and Cancel. Keep Cancel in place and let the reasons scroll
+clear of the Snackbar so the original option can be tapped again. If the
+overlay would leave less than a 48dp touch target in the body, let the
+notice scroll with the reasons. When Cancel cannot be pinned, scroll the
+entire panel.
 Cancel, Back, or scrim dismissal restores the card scroll and Feedback focus.
 
 `Later` and `Dismiss this reminder` update the card list on confirmation. For an
@@ -262,6 +280,8 @@ or the whole card when the card itself becomes inaccessible.
   the attachment sheet. Dismiss the IME and close the sheet. Verify the
   app bar and inline strip return with the original text and attachments.
 - Open Feedback and verify the native list row against the panel surface.
-  Try paging while the panel or editor is active. Fail and resubmit from
-  the original row. Repeat credit acknowledgement failure and recovery
-  from `Got it`.
+  Try paging while the panel or editor is active. Fail a submission and
+  scroll the original row clear of the visible Snackbar to resubmit it.
+  On a regular-height phone, verify Cancel stays in place. At compact
+  height and large text sizes, scroll to the notice and the original row.
+  Repeat credit acknowledgement failure and recovery from `Got it`.

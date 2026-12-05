@@ -46,7 +46,7 @@ import {
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
 import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
-import { pageSignal$ } from "../page-signal.ts";
+import { rootSignal$ } from "../root-signal.ts";
 import {
   debounceCommand,
   detach,
@@ -100,8 +100,7 @@ import {
 import { createPlainMarkdownTree } from "../../lib/markdown/plain-markdown.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { modelCatalog$ } from "../external/model-catalog.ts";
-import { availableRunModels$ } from "../external/run-models.ts";
+import { findUserModel, userModels$ } from "../external/user-models.ts";
 import {
   createImageLoadRegistry,
   embedImageLoadSignals,
@@ -429,33 +428,25 @@ function createModelSelection(
   });
 
   /**
-   * The selection the composer shows and sends. A pin of a retired model runs
-   * as its catalog replacement; a pin without an offered route runs as Auto
-   * (null).
+   * The selection the composer shows and sends. A pin without an offered route
+   * runs as Auto (null).
    */
   const effectiveSelectedModel$ = computed(
     async (get): Promise<string | null> => {
-      const [models, catalog] = await Promise.all([
-        get(availableRunModels$),
-        get(modelCatalog$),
-      ]);
+      const models = await get(userModels$);
       const storedModel = get(selectedModel$);
       if (storedModel === null || isAutoSelectedModel(storedModel)) {
         return null;
       }
-      const resolvedModel = catalog.resolve(storedModel);
-      return resolvedModel !== undefined &&
-        models.models.some((runModel) => {
-          return runModel.model === resolvedModel;
-        })
-        ? resolvedModel
+      return findUserModel(models, storedModel) !== undefined
+        ? storedModel
         : null;
     },
   );
 
   const codexServiceTier$ = computed(async (get) => {
     const [models, selectedModel] = await Promise.all([
-      get(availableRunModels$),
+      get(userModels$),
       get(effectiveSelectedModel$),
     ]);
     const tier = get(threadMeta$)?.serviceTier;
@@ -3101,26 +3092,6 @@ function createEnsureVisibleEventTreesAfterScroll(
   });
 }
 
-function createOnSubscribedCommand({
-  threadId,
-  catchUpChatEvents$,
-  cancellationRecovery,
-}: Pick<RunTrackingDeps, "threadId" | "cancellationRecovery"> & {
-  catchUpChatEvents$: MessageListSignals["catchUp$"];
-}): Command<Promise<void>, [AbortSignal]> {
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    L.debug("subscribeChatThread$ catchup start", { threadId });
-    set(cancellationRecovery.reload$);
-    await Promise.all([
-      get(cancellationRecovery.pending$),
-      set(reloadMountedComposerWorkflows$, signal),
-      set(catchUpChatEvents$, signal),
-    ]);
-    signal.throwIfAborted();
-    L.debug("subscribeChatThread$ catchup done", { threadId });
-  });
-}
-
 const onWorkflowsChanged$ = command(
   async ({ set }, signal: AbortSignal): Promise<boolean> => {
     await set(reloadMountedComposerWorkflows$, signal);
@@ -3155,23 +3126,18 @@ function createRunTracking({
   automationSignals,
   cancellationRecovery,
 }: RunTrackingDeps) {
-  const onSubscribed$ = createOnSubscribedCommand({
-    threadId,
-    catchUpChatEvents$: messages.catchUp$,
-    cancellationRecovery,
-  });
   const artifactHandlers = createArtifactRealtimeHandlers(messages);
 
-  const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
-    L.debug("subscribeChatThread$ start", { threadId });
-    set(messages.sidebar.artifactDetails.restartRequests$, signal);
-    await set(messages.setup$, signal);
-    signal.throwIfAborted();
+  const subscribeChatThread$ = command(
+    async ({ get, set }, signal: AbortSignal) => {
+      L.debug("subscribeChatThread$ start", { threadId });
+      set(messages.sidebar.artifactDetails.restartRequests$, signal);
+      await set(messages.setup$, signal);
+      signal.throwIfAborted();
 
-    await Promise.all([
-      set(messages.subscribeBrowserSessions$, signal),
-      set(subscribeSessionOutput$, signal),
-      set(subscribeThinkingSummaries$, signal),
+      set(messages.subscribeBrowserSessions$, signal);
+      set(subscribeSessionOutput$, signal);
+      set(subscribeThinkingSummaries$, signal);
       set(
         subscribeChatThreadRealtime$,
         {
@@ -3185,13 +3151,21 @@ function createRunTracking({
           handlers: {
             ...artifactHandlers,
             onWorkflowsChanged$,
-            onSubscribed$,
           },
         },
         signal,
-      ),
-    ]);
-  });
+      );
+
+      L.debug("subscribeChatThread$ catchup start", { threadId });
+      await Promise.all([
+        get(cancellationRecovery.pending$),
+        set(reloadMountedComposerWorkflows$, signal),
+        set(messages.catchUp$, signal),
+      ]);
+      signal.throwIfAborted();
+      L.debug("subscribeChatThread$ catchup done", { threadId });
+    },
+  );
 
   return { subscribeChatThread$ };
 }
@@ -4089,9 +4063,7 @@ export function createChatPanelSignals(
     threadMeta$,
   );
   const container = createChatThreadContainerSignals();
-  const cancellationRecovery = createCancellationRecoverySignals(threadId, {
-    deferInitialRead: true,
-  });
+  const cancellationRecovery = createCancellationRecoverySignals(threadId);
   const composer = createThreadComposerSignalsWithContext(
     threadId,
     chatEvents,
@@ -4109,7 +4081,7 @@ export function createChatPanelSignals(
   // The native input graph invokes this only after admitting page input.
   const onPageInput$ = command(({ get, set }) => {
     detach(
-      set(browserPresence.pageInput$, get(pageSignal$)),
+      set(browserPresence.pageInput$, get(rootSignal$)),
       Reason.DomCallback,
       "take over the cloud browser from page input",
     );

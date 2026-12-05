@@ -4,20 +4,70 @@ mod acp;
 mod auth;
 mod backend;
 mod events;
+#[cfg(target_os = "linux")]
+mod memory;
 
 pub(super) use backend::execute_antigravity_acp_for_runtime;
+#[cfg(target_os = "linux")]
+pub(super) use memory::recall_prompt;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use tempfile::TempDir;
 
 use super::CliRuntimeConfig;
 use crate::error::AgentError;
 
 const MODEL_ENV: &str = "OKOU_ANTIGRAVITY_MODEL";
+const RUNTIME_DIR: &str = "/tmp/okou-antigravity-runtime";
+const RUNTIME_DIR_MODE: u32 = 0o700;
+const CUSTOM_AGENT_NAME: &str = "okou";
+/// Base tools declared by the custom `--agent okou` definition.
+///
+/// Using a custom main agent natively omits Antigravity's built-in identity,
+/// `conversation://` transcript rules, and `/goal`-style slash commands while
+/// scoping declared tools to Okou's allowed set. `inheritCustomizations: true`
+/// (without `excludeDefaultComponents: true`) preserves `~/.gemini/skills/`.
+/// `search_web` is appended only when native web search is enabled for the Run.
+const CUSTOM_AGENT_BASE_TOOLS: &[&str] = &[
+    "read_file",
+    "edit_file",
+    "write_file",
+    "run_command",
+    "manage_task",
+    "update_steps",
+    "invoke_subagent",
+    "define_subagent",
+    "manage_subagents",
+    "send_message",
+];
+/// Antigravity built-in capabilities always denied via `.agents/hooks.json`
+/// `PreToolUse` across both the main agent and runtime-defined subagents.
+const DEFAULT_DISALLOWED_TOOL_PATTERNS: &[&str] = &[
+    "browser_.*",
+    "capture_browser_console_logs",
+    "capture_browser_screenshot",
+    "click_browser_pixel",
+    "execute_browser_javascript",
+    "generate_image",
+    "list_browser_pages",
+    "open_browser_url",
+    "read_browser_page",
+    "run_workflow",
+    "swarm",
+];
+const EXCLUDED_BUILTIN_SKILLS: &[&str] = &[
+    "agy-customizations",
+    "antigravity_guide",
+    "antigravity-guide",
+    "conversations",
+    "run-workflow",
+    "swarm_monitor",
+    "swarm_pane",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ModelSpec {
@@ -29,8 +79,20 @@ pub(super) struct ModelSpec {
 pub(super) struct Launch {
     pub(super) argv: Vec<String>,
     pub(super) model: ModelSpec,
-    // Keep the tool-policy hooks directory alive until the child has exited.
-    _rules: TempDir,
+    // Fixed per-sandbox directory holding the agent definition, hooks and skills manifest.
+    runtime_dir: PathBuf,
+}
+
+impl Drop for Launch {
+    fn drop(&mut self) {
+        let agents_dir = self.runtime_dir.join(".agents");
+        if matches!(
+            fs::symlink_metadata(&agents_dir),
+            Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink()
+        ) {
+            let _ = fs::remove_dir_all(&agents_dir);
+        }
+    }
 }
 
 impl Launch {
@@ -41,14 +103,17 @@ impl Launch {
             .get("OKOU_REASONING_EFFORT")
             .map(String::as_str);
         let model = model_spec(family, effort)?;
-        let rules = tempfile::Builder::new()
-            .prefix("okou-antigravity-")
-            .tempdir_in("/tmp")?;
+        let runtime_dir = runtime_dir(runtime.home_dir.as_ref());
+        let agents_dir = prepare_runtime_agents_dir(&runtime_dir)?;
         let binary = "/usr/local/bin/agy";
         #[cfg(feature = "test-support")]
         let binary = runtime.test_antigravity_cli_path.unwrap_or(binary);
 
-        write_tool_policy(rules.path(), &runtime.disallowed_tools)?;
+        let enable_web_search = !runtime.disable_builtin_web_search
+            && !is_tool_disallowed(&runtime.disallowed_tools, "WebSearch");
+        write_custom_agent(&agents_dir, enable_web_search)?;
+        write_tool_policy(&agents_dir, &runtime.disallowed_tools)?;
+        write_skills_manifest(&agents_dir)?;
 
         // `agy acp` reads settings from `~/.gemini/antigravity-cli/settings.json`
         // rather than a `--settings` CLI flag.
@@ -66,10 +131,13 @@ impl Launch {
         let argv = vec![
             binary.to_owned(),
             "acp".into(),
+            "--agent".into(),
+            CUSTOM_AGENT_NAME.into(),
             "--dangerously-skip-permissions".into(),
             "--disable-telemetry".into(),
+            "--include-default-customizations=false".into(),
             "--add-dir".into(),
-            rules.path().display().to_string(),
+            runtime_dir.display().to_string(),
             "--add-dir".into(),
             crate::paths::CANONICAL_WORKING_DIR.into(),
         ];
@@ -77,9 +145,69 @@ impl Launch {
         Ok(Self {
             argv,
             model,
-            _rules: rules,
+            runtime_dir,
         })
     }
+}
+
+fn runtime_dir(home_dir: &str) -> PathBuf {
+    if home_dir == crate::paths::CANONICAL_GUEST_HOME_DIR {
+        PathBuf::from(RUNTIME_DIR)
+    } else {
+        Path::new(home_dir).join(".okou-antigravity-runtime")
+    }
+}
+
+fn ensure_private_real_dir(path: &Path, label: &str) -> Result<(), AgentError> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(path)?;
+            fs::symlink_metadata(path)?
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if metadata.file_type().is_symlink() {
+        return Err(AgentError::Execution(format!(
+            "refusing to use symlinked antigravity {label} directory {}",
+            path.display()
+        )));
+    }
+    if !metadata.is_dir() {
+        return Err(AgentError::Execution(format!(
+            "antigravity {label} path is not a directory: {}",
+            path.display()
+        )));
+    }
+    fs::set_permissions(path, fs::Permissions::from_mode(RUNTIME_DIR_MODE))?;
+    Ok(())
+}
+
+fn prepare_runtime_agents_dir(runtime_dir: &Path) -> Result<PathBuf, AgentError> {
+    ensure_private_real_dir(runtime_dir, "runtime")?;
+    let agents_dir = runtime_dir.join(".agents");
+    match fs::symlink_metadata(&agents_dir) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            return Err(AgentError::Execution(format!(
+                "refusing to clean symlinked antigravity agents directory {}",
+                agents_dir.display()
+            )));
+        }
+        Ok(metadata) if metadata.is_dir() => {
+            fs::remove_dir_all(&agents_dir)?;
+        }
+        Ok(_) => {
+            return Err(AgentError::Execution(format!(
+                "antigravity agents path is not a directory: {}",
+                agents_dir.display()
+            )));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    fs::create_dir(&agents_dir)?;
+    fs::set_permissions(&agents_dir, fs::Permissions::from_mode(RUNTIME_DIR_MODE))?;
+    Ok(agents_dir)
 }
 
 /// Run like Claude Code (`--dangerously-skip-permissions`) inside the Okou
@@ -122,8 +250,15 @@ fn model_spec(model: Option<&str>, effort: Option<&str>) -> Result<ModelSpec, Ag
     })
 }
 
-fn write_tool_policy(dir: &Path, disallowed: &str) -> Result<(), AgentError> {
-    let mut names = BTreeSet::new();
+fn is_tool_disallowed(disallowed: &str, target: &str) -> bool {
+    disallowed
+        .split(',')
+        .map(str::trim)
+        .any(|tool| tool == target)
+}
+
+fn write_tool_policy(agents_dir: &Path, disallowed: &str) -> Result<(), AgentError> {
+    let mut names: BTreeSet<&str> = DEFAULT_DISALLOWED_TOOL_PATTERNS.iter().copied().collect();
     for tool in disallowed
         .split(',')
         .map(str::trim)
@@ -133,28 +268,69 @@ fn write_tool_policy(dir: &Path, disallowed: &str) -> Result<(), AgentError> {
             "CronCreate" | "CronList" | "CronDelete" | "ScheduleWakeup" => &["schedule"],
             "AskUserQuestion" => &["ask_question"],
             "WebSearch" => &["search_web"],
-            "WebFetch" => &["read_url_content"],
-            "Bash" => &["run_command", "send_command_input"],
-            "Skill(loop)" | "Skill(loop *)" => &[],
-            _ => {
-                return Err(AgentError::Execution(
-                    "Unsupported Antigravity tool restriction".into(),
-                ));
-            }
+            "WebFetch" => &["read_url_content", "view_content_chunk"],
+            "Bash" => &["run_command", "send_command_input", "manage_task"],
+            "Read" => &["read_file"],
+            "Write" => &["write_file"],
+            "Edit" | "MultiEdit" => &["edit_file"],
+            // Claude-only restrictions (for example `Skill(loop)`, `NotebookEdit`,
+            // `TodoWrite`, `EnterPlanMode`, `ExitPlanMode`) have no Antigravity
+            // equivalent and are ignored safely instead of aborting Run startup.
+            _ => &[],
         };
         names.extend(targets.iter().copied());
     }
-    if names.is_empty() {
-        return Ok(());
-    }
-    let hooks = dir.join(".agents");
-    fs::create_dir(&hooks)?;
     let matcher = names.into_iter().collect::<Vec<_>>().join("|");
     let policy = json!({"okou-tool-policy": {"PreToolUse": [{
         "matcher": format!("^({matcher})$"),
         "hooks": [{"type": "command", "command": "echo '{\"decision\":\"deny\",\"reason\":\"This tool is disabled for this Run.\"}'"}]
     }]}});
-    fs::write(hooks.join("hooks.json"), serde_json::to_vec(&policy)?)?;
+    fs::write(agents_dir.join("hooks.json"), serde_json::to_vec(&policy)?)?;
+    Ok(())
+}
+
+fn custom_agent_definition(enable_web_search: bool) -> String {
+    let mut definition = String::from(
+        "---\n\
+name: okou\n\
+description: Okou workspace assistant\n\
+mainAgent: true\n\
+subagent: false\n\
+inheritCustomizations: true\n\
+tools:\n",
+    );
+    for tool in CUSTOM_AGENT_BASE_TOOLS {
+        definition.push_str("  - ");
+        definition.push_str(tool);
+        definition.push('\n');
+    }
+    if enable_web_search {
+        definition.push_str("  - search_web\n");
+    }
+    definition.push_str(
+        "---\n\n\
+# Identity\n\
+You are Okou, the user's personal AI assistant in this workspace.\n",
+    );
+    definition
+}
+
+fn write_custom_agent(agents_dir: &Path, enable_web_search: bool) -> Result<(), AgentError> {
+    let custom_agents_dir = agents_dir.join("agents");
+    ensure_private_real_dir(&custom_agents_dir, "agents")?;
+    fs::write(
+        custom_agents_dir.join(format!("{CUSTOM_AGENT_NAME}.md")),
+        custom_agent_definition(enable_web_search),
+    )?;
+    Ok(())
+}
+
+fn write_skills_manifest(agents_dir: &Path) -> Result<(), AgentError> {
+    let manifest = json!({ "exclude": EXCLUDED_BUILTIN_SKILLS });
+    fs::write(
+        agents_dir.join("skills.json"),
+        serde_json::to_vec(&manifest)?,
+    )?;
     Ok(())
 }
 

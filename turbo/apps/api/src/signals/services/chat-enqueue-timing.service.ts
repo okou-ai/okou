@@ -11,6 +11,7 @@ import { monotonicNow, now } from "../../lib/time";
 import type { AuthTokenType } from "../../types/auth";
 import { recordApiOperationTimings } from "../external/sandbox-op-log";
 import { observeFulfillment, safeSync, settleIncludingAbort } from "../utils";
+import type { ExecutionSnapshotTimingObserver } from "./execution-global-model-context.service";
 
 type EnqueueStage =
   | "route_prelude"
@@ -80,9 +81,9 @@ export class ChatEnqueueTimingCollector {
     });
   }
 
-  readonly recordModelCatalogTiming = (
-    dimensions: Readonly<Record<string, string | number>>,
-  ): void => {
+  readonly recordExecutionSnapshotTiming: ExecutionSnapshotTimingObserver = (
+    dimensions,
+  ) => {
     Object.assign(this.contextTiming, dimensions);
   };
 

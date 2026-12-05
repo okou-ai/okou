@@ -1,8 +1,8 @@
 import {
-  GET_STARTED_REWARDS,
   getStartedQuestKeySchema,
   type GetStartedClaim,
 } from "@okouai/api-contracts/contracts/get-started";
+import { GET_STARTED_REWARDS } from "../../lib/get-started-constants";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 
 export type GetStartedClaimRow = typeof getStartedClaims.$inferSelect;

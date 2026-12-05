@@ -1,5 +1,6 @@
 import { USER_PROFILE_PATH } from "@okouai/api-contracts/contracts/memory-reader";
 import {
+  CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_MEMORY_MOUNT_PATH,
   CANONICAL_PI_MEMORY_MOUNT_PATH,
@@ -21,7 +22,7 @@ export const PERSONAL_SCOPE_PROMPT = `# Personal Instructions and memory
 
 ## User profile
 
-Before replying, consult the relevant sections of \`${USER_PROFILE_PATH}\` in the current user's mounted Memory, even for self-contained requests. The root is \`${CANONICAL_CODEX_MEMORY_MOUNT_PATH}\` on Codex, \`${CANONICAL_PI_MEMORY_MOUNT_PATH}\` on Okou Harness, and \`${CANONICAL_CLAUDE_MEMORY_MOUNT_PATH}\` on Claude Code or Antigravity. Reuse profile context already read in this Run. Apply the user's preferred reply tone and interaction style. The current request, personal Instructions and existing permissions take precedence. Keep private profile details out of shared replies. If the profile or a relevant preference is unavailable, use the default style.
+Before replying, consult the relevant sections of \`${USER_PROFILE_PATH}\` in the current user's mounted Memory, even for self-contained requests. The root is \`${CANONICAL_CODEX_MEMORY_MOUNT_PATH}\` on Codex, \`${CANONICAL_PI_MEMORY_MOUNT_PATH}\` on Okou Harness, \`${CANONICAL_CLAUDE_MEMORY_MOUNT_PATH}\` on Claude Code, and \`${CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH}\` on Antigravity. Reuse profile context already read in this Run. Apply the user's preferred reply tone and interaction style. The current request, personal Instructions and existing permissions take precedence. Keep private profile details out of shared replies. If the profile or a relevant preference is unavailable, use the default style.
 
 # Workspace Workflows
 - Public Workflows are shared within the current workspace. Private Workflows belong to the current user. Public does not mean published to the internet.

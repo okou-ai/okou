@@ -12,7 +12,6 @@ import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.EmailSubscription
 import ai.okou.android.api.generated.EmailSubscriptionUpdate
-import ai.okou.android.api.generated.FeatureSwitches
 import ai.okou.android.api.generated.FollowupSuggestionFollowupKind
 import ai.okou.android.api.generated.FollowupSuggestionStatus
 import ai.okou.android.api.generated.InitializePreferencesRequest
@@ -93,7 +92,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -140,8 +138,6 @@ interface WorkspaceSession :
 
     suspend fun preferences(): UserPreferences
 
-    suspend fun defaultModelPreference(): DefaultModelPreference
-
     suspend fun updateDefaultModelPreference(
         update: UpdateDefaultModelPreference,
     ): DefaultModelPreference
@@ -149,8 +145,6 @@ interface WorkspaceSession :
     suspend fun emailSubscription(): EmailSubscription
 
     suspend fun updateEmailSubscription(subscribed: Boolean): EmailSubscriptionUpdate
-
-    suspend fun featureSwitches(): FeatureSwitches
 
     suspend fun updatePreferences(update: UpdatePreferencesRequest): UserPreferences
 
@@ -168,6 +162,7 @@ fun interface WorkspaceSessionFactory {
 class CanonicalWorkspaceSession(
     private val identity: WorkspaceIdentity,
     tokens: WorkspaceTokenProvider,
+    imageContext: () -> android.content.Context,
     private val locale: InitializePreferencesRequestLocale = initialLocale(Locale.getDefault()),
     private val timezone: String? = initialTimezone(),
     onUpdateRequired: (RequiredUpdate) -> Unit = {},
@@ -202,7 +197,7 @@ class CanonicalWorkspaceSession(
 
     override val connectors = ConnectorService(api)
     private val transfers = SignedTransferClient()
-    override val artifacts = ArtifactService(api, transfers, identity.apiOrigin)
+    override val artifacts = ArtifactService(api, transfers, identity.apiOrigin, imageContext)
     private val archiveJson = Json {
         ignoreUnknownKeys = true
         explicitNulls = true
@@ -290,7 +285,7 @@ class CanonicalWorkspaceSession(
                     identity.workspaceId,
                     currentCoroutineContext(),
                 ) {
-                    archiveJson.encodeToString(api.realtimeToken())
+                    api.realtimeToken()
                 }
                 .use { connection ->
                     coroutineScope {
@@ -361,11 +356,7 @@ class CanonicalWorkspaceSession(
 
     override suspend fun sendControl(request: SendRequest) = api.sendInput(request)
 
-    override suspend fun recoveryCatalog() = api.recoveryCatalog()
-
-    override suspend fun recoveryModels() = api.recoveryModels()
-
-    override suspend fun defaultModelPreference() = api.defaultModelPreference()
+    override suspend fun userModels() = api.userModels()
 
     override suspend fun updateDefaultModelPreference(update: UpdateDefaultModelPreference) =
         api.updateDefaultModelPreference(update)
@@ -614,6 +605,7 @@ class CanonicalWorkspaceSession(
         }
 
     override fun close() {
+        artifacts.images.close()
         try {
             api.close()
         } finally {

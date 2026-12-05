@@ -12,9 +12,9 @@ import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   confirmImageModelPreference$,
   effectiveImageModel$,
+  invalidateUserModels$,
   reconcileConfirmedImageModel$,
-  reloadUserModelPreference$,
-} from "../external/user-model-preference.ts";
+} from "../external/user-models.ts";
 import type { ComposerTaskChipsSignals } from "./composer-task-chips.ts";
 import { createImageModelUpgradeDialogSignals } from "./image-model-picker.ts";
 import { disabledPaidTools$ } from "./paid-tools.ts";
@@ -101,7 +101,7 @@ const saveImageModel$ = command(
     signal.throwIfAborted();
     assertCurrent();
     set(confirmImageModelPreference$, result.body);
-    set(reloadUserModelPreference$);
+    set(invalidateUserModels$);
     await set(reconcileConfirmedImageModel$, signal);
   },
 );

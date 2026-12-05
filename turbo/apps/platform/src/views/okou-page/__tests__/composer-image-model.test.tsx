@@ -1,5 +1,6 @@
 import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
 import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import {
   type UserModelPreferenceResponse,
   userModelPreferenceContract,
@@ -9,6 +10,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { nowDate } from "../../../lib/time.ts";
+import { buildMockV2ModelsResponse } from "../../../mocks/handlers/api-models.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { accountModels } from "./chat-account-model-fixture.ts";
 import { createTemplateGalleryHelpers } from "./chat-composer-template-gallery-test-helpers.ts";
@@ -218,9 +220,12 @@ test("A stale preference refresh cannot replace a confirmed image selection", as
   } as const;
   let preference: UserModelPreferenceResponse = stale;
   let reads = 0;
-  context.mocks.api(userModelPreferenceContract.get, ({ respond }) => {
+  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
     reads += 1;
-    return respond(200, preference);
+    return respond(200, {
+      ...buildMockV2ModelsResponse(),
+      preference,
+    });
   });
   context.mocks.api(
     userModelPreferenceContract.updateImageModel,

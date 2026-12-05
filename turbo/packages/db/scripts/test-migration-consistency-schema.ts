@@ -54,7 +54,6 @@ import { migrationTimestamp } from "./migration-timestamp";
 import { applyPendingMigrations } from "./migration-runner";
 import { validateChatThreadEventExecutorRetirement } from "./test-chat-thread-event-executor-retirement";
 import { validateAgentRunLaunchSnapshotSchema } from "./test-agent-run-launch-snapshot";
-import { validateAgentRunOfficialWorkflowProvenanceSchema } from "./test-agent-run-official-workflow-provenance";
 import { validateOfficialWorkflowCatalogArchive } from "./test-official-workflow-catalog-archive";
 import {
   validateOfficialWorkflowIdentityRetirement,
@@ -94,9 +93,9 @@ import { validatePermanentRegistryArchives } from "./test-registry-archives-perm
 import { validatePermanentRunnerStateStorage } from "./test-runner-state-storage-permanent";
 import { validatePermanentBrowserOwnerStorage } from "./test-browser-owner-storage-permanent";
 import { validateBrowserOwnerDdlReplay } from "./test-browser-owner-ddl-replay";
-import { validateProactiveInstallationRetirement } from "./test-proactive-installation-retirement";
 import { validateProactiveSchedulePreparation } from "./test-proactive-schedule-preparation";
 import { validateHostedDomainVerificationInvalidation } from "./test-hosted-domain-verification-invalidation";
+import { validateRevokedDesktopHostCleanup } from "./test-revoked-desktop-host-cleanup";
 import { validateEmailIntegrationMigration } from "./test-email-integration-migration";
 import { validatePermanentSshStorage } from "./test-ssh-storage-permanent";
 import { validateCustomConnectorCloudflareStorage } from "./test-custom-connector-cloudflare-storage-permanent";
@@ -2933,6 +2932,10 @@ async function main(): Promise<void> {
         "1650_invalidate_domain_verification_without_record_checks",
       ),
     );
+    await validateRevokedDesktopHostCleanup(
+      dbUrl1,
+      await migrationTimestamp("1689_delete_revoked_desktop_hosts"),
+    );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");
 
@@ -2941,19 +2944,6 @@ async function main(): Promise<void> {
     await resetDatabase(dbUrl1);
     await runMigrations(dbUrl1);
     console.log("   ✅ Consecutive database resets completed successfully\n");
-
-    const proactiveRetirementDb =
-      "migration_proactive_retirement_" + process.pid;
-    await executeOnPostgres(
-      `CREATE DATABASE ${proactiveRetirementDb} TEMPLATE ${TEST_DB_1}`,
-    );
-    try {
-      await validateProactiveInstallationRetirement(
-        createTestDbUrl(proactiveRetirementDb),
-      );
-    } finally {
-      await dropDatabase(proactiveRetirementDb);
-    }
 
     await validatePermanentRegistryArchives(dbUrl1);
 
@@ -3004,7 +2994,6 @@ async function main(): Promise<void> {
     await validateModelCatalogSeed(dbUrl1);
     await validateXResourceUsageSchema(dbUrl1);
     await validateAgentRunLaunchSnapshotSchema(dbUrl1);
-    await validateAgentRunOfficialWorkflowProvenanceSchema(dbUrl1);
     // Transition regression uses retained SQL before fresh-schema generation.
     await validateOfficialWorkflowStorageRetirement(dbUrl1);
     await validateOfficialWorkflowCatalogArchive(dbUrl1);
@@ -3065,7 +3054,6 @@ async function main(): Promise<void> {
     await validateCanonicalModelSelections(dbUrl2);
     await validateXResourceUsageSchema(dbUrl2);
     await validateAgentRunLaunchSnapshotSchema(dbUrl2);
-    await validateAgentRunOfficialWorkflowProvenanceSchema(dbUrl2);
     await validateConnectorSkillBundleSchema(dbUrl2);
     await validateChatConnectorAccessSchema(dbUrl2);
     await validateConnectorDefaultPromotion(dbUrl2);

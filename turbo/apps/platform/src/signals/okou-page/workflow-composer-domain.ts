@@ -1,5 +1,12 @@
 import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
+import { SUGGESTIONS_PER_SOURCE } from "./chat-thread-suggestion-domain.ts";
 
+/**
+ * Names that start with the query rank above names that contain it later,
+ * then above fuzzy and description matches. Within a rank, recently used
+ * workflows lead, then names in order. A typed query keeps the best three;
+ * the empty overview lists every workflow.
+ */
 export function findWorkflowQueryMatches(
   workflows: readonly ComposerSlashWorkflow[],
   query: string,
@@ -25,7 +32,7 @@ export function findWorkflowQueryMatches(
           ...workflow,
           matchRanges: query ? [{ start, end: start + query.length }] : [],
         },
-        rank: normalizedName === normalizedQuery ? 0 : start === 0 ? 1 : 2,
+        rank: start === 0 ? 0 : 1,
       });
       continue;
     }
@@ -34,17 +41,17 @@ export function findWorkflowQueryMatches(
       if (match) {
         matches.push({
           workflow: { ...workflow, matchRanges: match },
-          rank: 3,
+          rank: 2,
         });
         continue;
       }
     }
     if (workflow.description?.toLowerCase().includes(normalizedQuery)) {
-      matches.push({ workflow: { ...workflow, matchRanges: [] }, rank: 3 });
+      matches.push({ workflow: { ...workflow, matchRanges: [] }, rank: 2 });
     }
   }
 
-  return matches
+  const ranked = matches
     .sort((left, right) => {
       return (
         left.rank - right.rank ||
@@ -57,6 +64,7 @@ export function findWorkflowQueryMatches(
     .map((match) => {
       return match.workflow;
     });
+  return query ? ranked.slice(0, SUGGESTIONS_PER_SOURCE) : ranked;
 }
 
 function findWorkflowSubsequence(

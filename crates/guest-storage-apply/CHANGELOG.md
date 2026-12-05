@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.33.22](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.21...guest-storage-apply-v0.33.22) (2026-12-05)
+
+## [0.33.21](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.20...guest-storage-apply-v0.33.21) (2026-12-04)
+
+
+### Bug Fixes
+
+* **runner:** discover antigravity skill bundles ([#54243](https://github.com/okou-ai/okou/issues/54243)) ([acd1a44](https://github.com/okou-ai/okou/commit/acd1a449520b21476c93d8dc7d994aaa314806ab))
+
 ## [0.33.20](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.19...guest-storage-apply-v0.33.20) (2026-12-04)
 
 

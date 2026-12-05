@@ -8,7 +8,6 @@ import ai.okou.android.api.generated.ProjectEventsEventsItem
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
-import ai.okou.android.artifacts.ChatThumbnailStore
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
 import ai.okou.android.artifacts.ConfirmedRelatedChatRead
 import ai.okou.android.artifacts.ConfirmedRelatedChats
@@ -87,7 +86,6 @@ class ChatCacheStore
 internal constructor(
     private val directory: File,
     private val dispatcher: CoroutineDispatcher,
-    private val thumbnailStore: ChatThumbnailStore? = null,
     private val createDatabase: (File) -> ChatCacheDatabase,
 ) {
     constructor(
@@ -97,7 +95,6 @@ internal constructor(
     ) : this(
         directory,
         dispatcher,
-        ChatThumbnailStore(context.cacheDir.resolve("chat-thumbnails-v1")),
         chatDatabaseFactory(context.applicationContext, dispatcher),
     )
 
@@ -208,7 +205,6 @@ internal constructor(
         // Replacing a cached prefix can change its rows without advancing the cursor.
         private var historyRevision = HistoryCacheRevision()
         private val unreadFile = AtomicFile(directory.resolve("$key-unread.json"))
-        internal val inlineThumbnails = thumbnailStore?.open(key, authorization, ::checkCurrent)
 
         private fun current() = !retired && active.get() === this && authorized()
 

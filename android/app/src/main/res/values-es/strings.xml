@@ -4,7 +4,6 @@
     <string name="auth_check_failed">No se pudo comprobar el acceso.</string>
     <string name="auth_selection_failed">No se pudo abrir este espacio de trabajo.</string>
     <string name="auth_sign_out_failed">No se pudo cerrar la sesión.</string>
-    <string name="composer_restore_draft">Restaurar borrador conservado</string>
     <string name="controls_stop">Detener el trabajo en curso</string>
     <string name="controls_stop_failed">No se pudo detener la tarea.</string>
     <string name="settings">Ajustes</string>
@@ -65,7 +64,6 @@
     <string name="instructions_draft_clear_failed">No se pudo borrar el borrador local.</string>
     <string name="instructions_save_rejected">No se pudo guardar. Tus cambios se conservan.</string>
     <string name="instructions_invalid">El texto contiene un carácter no compatible.</string>
-    <string name="instructions_checking">Comprobando el resultado del guardado…</string>
     <string name="instructions_save">Guardar</string>
     <string name="instructions_discard">Descartar cambios</string>
     <string name="composer_new">Nuevo chat</string>
@@ -77,7 +75,6 @@
     <string name="composer_project_target_unavailable">Este proyecto no está disponible. Elige otro destino.</string>
     <string name="composer_first_send_rejected">No se pudo enviar. Se ha conservado tu borrador.</string>
     <string name="composer_project_destination">%1$s. Enviar a %2$s</string>
-    <string name="composer_local_failed">No se pudieron guardar los cambios del borrador en este dispositivo.</string>
     <string name="composer_sending">Enviando…</string>
     <string name="composer_retry">Reintentar el mismo mensaje</string>
     <string name="updates_title">Actualizaciones de la aplicación</string>

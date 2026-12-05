@@ -64,7 +64,6 @@ import {
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
-import { createApp } from "../../../../app-factory";
 import { mockOptionalEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
 import { server } from "../../../../mocks/server";
@@ -91,17 +90,6 @@ const customConnectorByIdTestRoutes = Object.freeze([
   ...customConnectorsDeleteRoutes,
   ...customConnectorsGetRoutes,
   ...customConnectorsUpdateRoutes,
-]);
-
-const TEST_APP_ROUTES = Object.freeze([
-  ...builtinConnectorsSlugCallbackRoutes,
-  ...integrationsGithubRoutes,
-  ...connectorAccountRoutes,
-  ...builtinConnectorsExternalCodeRoutes,
-  ...builtinConnectorsOauthDeviceAuthRoutes,
-  ...builtinConnectorsRoutes,
-  ...customConnectorsRoutes,
-  ...featureSwitchesRoutes,
 ]);
 
 interface AuthHeaders {
@@ -1479,30 +1467,6 @@ export function mockGoogleWorkspaceReadback(
   return { readFileIds, trashedFileIds };
 }
 
-/**
- * Drives the connector OAuth callback route with a raw absolute-URL request
- * so origin-dependent behavior (canonical API-host redirects, trusted
- * web-origin headers) stays visible to the test.
- */
-export async function requestOauthCallbackRaw(
-  context: TestContext,
-  args: {
-    readonly origin: string;
-    readonly connectorSlug: string;
-    readonly query: Readonly<Record<string, string>>;
-  },
-): Promise<Response> {
-  const url = new URL(
-    `/api/connectors/${args.connectorSlug}/callback`,
-    args.origin,
-  );
-  for (const [name, value] of Object.entries(args.query)) {
-    url.searchParams.set(name, value);
-  }
-  const app = createApp({ signal: context.signal, routes: TEST_APP_ROUTES });
-  return await app.request(url.toString());
-}
-
 interface TestOAuthDeviceConnectorProviderOptions {
   readonly deviceCode?: string;
   readonly interval?: number;
@@ -1893,12 +1857,6 @@ interface AwsExternalCodeProviderRecorder {
   readonly tokenRequests: AwsTokenRequest[];
 }
 
-interface AwsDeferredTokenExchange {
-  readonly tokenRequestStarted: Promise<void>;
-  readonly tokenRequests: AwsTokenRequest[];
-  releaseTokenResponse(): void;
-}
-
 /**
  * Builds the verification code a user would paste after authorizing in the
  * AWS console: base64("state=<state from the authorization URL>&code=...").
@@ -2018,54 +1976,6 @@ export function mockAwsExternalCodeProvider(
   );
 
   return recorded;
-}
-
-/**
- * Shadows the AWS token endpoint with a handler that blocks every exchange
- * until {@link AwsDeferredTokenExchange.releaseTokenResponse} is called; the
- * STS identity endpoint stays live. The gate auto-releases when the test
- * finishes (even on assertion failure) so a hung handler can never leak past
- * the test; callers must still release explicitly and await all in-flight
- * completions before the test ends.
- */
-export function mockAwsDeferredTokenExchange(): AwsDeferredTokenExchange {
-  const tokenRequests: AwsTokenRequest[] = [];
-  const gate = createDeferredPromise<void>(AbortSignal.any([]));
-  const releaseGate = (): void => {
-    if (!gate.settled()) {
-      gate.resolve(undefined);
-    }
-  };
-  onTestFinished(() => {
-    releaseGate();
-  });
-  const started = createDeferredPromise<void>(AbortSignal.any([]));
-  const markStarted = (): void => {
-    if (!started.settled()) {
-      started.resolve(undefined);
-    }
-  };
-
-  server.use(
-    http.post(AWS_SIGNIN_TOKEN_URL, async ({ request }) => {
-      const body = awsTokenRequestSchema.parse(await request.json());
-      tokenRequests.push(body);
-      markStarted();
-      await gate.promise;
-      return HttpResponse.json({ tokenOutput: awsTokenEndpointResponseBody() });
-    }),
-    http.get(AWS_STS_URL, () => {
-      return HttpResponse.xml(awsStsCallerIdentityXml());
-    }),
-  );
-
-  return {
-    tokenRequestStarted: started.promise,
-    tokenRequests,
-    releaseTokenResponse() {
-      releaseGate();
-    },
-  };
 }
 
 export function createConnectorBddApi(context: TestContext) {

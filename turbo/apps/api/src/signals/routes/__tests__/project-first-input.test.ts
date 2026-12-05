@@ -13,11 +13,17 @@ import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { testContext, accept } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
+import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { chatEventsRoutes } from "../chat-events";
 import { projectRoutes } from "../projects";
 import { chatThreadRoutes } from "../chat-threads";
 import { userModelPreferenceRoutes } from "../user-model-preference";
-import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { publicChatActor } from "./helpers/public-chat-actor";
+import {
+  createChatEventsFixture,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import {
@@ -26,6 +32,17 @@ import {
 } from "./helpers/template-publish-fixture";
 
 const context = testContext();
+
+/** The stored first input carries the member's (unset) presentation preference. */
+function storedFirstInput(userMessage: ProjectFirstInput["userMessage"]) {
+  return {
+    ...userMessage,
+    parts: [
+      ...userMessage.parts,
+      presentationPreferenceContextPart({ format: null }),
+    ],
+  };
+}
 const { bdd, chat, entitledNativeChatActor, sessionHeaders } =
   createChatEventsFixture(context);
 
@@ -108,18 +125,24 @@ async function preparedActor() {
   return { actor, priorThreads: await threadCreationEvents(actor) };
 }
 
-test("accepts first inputs outside Projects and in an existing Project", async () => {
-  const { actor, priorThreads } = await preparedActor();
+test("pf-294 keeps each first prompt in its chosen Project or ungrouped Chat across replay", async () => {
+  const actor = bdd.user();
+  const priorThreads = await threadCreationEvents(actor);
   const project = await createProject(actor, "Research");
   const outside = submission({ kind: "outside" });
   const inside = submission({ kind: "project", projectId: project.id });
-  for (const body of [outside, inside]) {
-    const receipt = await accept(firstInput(actor, body), [201]);
-    expect(receipt.body.threadId).toBe(body.clientThreadId);
-    expect((await accept(firstInput(actor, body), [201])).body).toStrictEqual(
-      receipt.body,
-    );
-  }
+  const createdOutside = await accept(firstInput(actor, outside), [201]);
+  const createdInside = await accept(firstInput(actor, inside), [201]);
+  expect(createdOutside.body.threadId).toBe(outside.clientThreadId);
+  expect(createdInside.body.threadId).toBe(inside.clientThreadId);
+  await Promise.all([
+    expect(accept(firstInput(actor, outside), [201])).resolves.toMatchObject({
+      body: createdOutside.body,
+    }),
+    expect(accept(firstInput(actor, inside), [201])).resolves.toMatchObject({
+      body: createdInside.body,
+    }),
+  ]);
   await expect(threadCreationEvents(actor)).resolves.toStrictEqual([
     ...priorThreads,
     expect.objectContaining({
@@ -134,41 +157,102 @@ test("accepts first inputs outside Projects and in an existing Project", async (
     }),
   ]);
   await expect(projectEvents(actor)).resolves.toHaveLength(1);
+  const [outsideEvents, insideEvents] = await Promise.all([
+    chat.listThreadEvents(actor, outside.clientThreadId),
+    chat.listThreadEvents(actor, inside.clientThreadId),
+  ]);
+  for (const [page, input] of [
+    [outsideEvents, outside],
+    [insideEvents, inside],
+  ] as const) {
+    expect(
+      page.events.filter(({ eventType }) => {
+        return eventType === "input.prompt";
+      }),
+    ).toStrictEqual([
+      expect.objectContaining({
+        id: input.clientEventId,
+        userMessage: storedFirstInput(input.userMessage),
+      }),
+    ]);
+  }
 });
 
-test("scopes an explicit first-input model to its new chat", async () => {
-  const { actor } = await preparedActor();
-  const headers = sessionHeaders(actor);
-  const preferences = setupApp({ context, routes: userModelPreferenceRoutes })(
-    userModelPreferenceContract,
-  );
-  await accept(
-    preferences.update({
-      headers,
-      body: { selectedModel: null, serviceTier: null },
-    }),
-    [200],
-  );
-  const { body: prior } = await accept(preferences.get({ headers }), [200]);
-  const request: ProjectFirstInput = {
-    ...submission(),
-    runOptions: { reasoningEffort: "high" },
-  };
+test(
+  "pf-335 sends the first Project input with its explicit model without changing the member default for sibling Chats",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const owner = await publicChatActor(context);
+    const { actor } = owner;
+    const headers = sessionHeaders(actor);
+    const preferences = setupApp({
+      context,
+      routes: userModelPreferenceRoutes,
+    })(userModelPreferenceContract);
+    await accept(
+      preferences.update({
+        headers,
+        body: { selectedModel: null, serviceTier: null },
+      }),
+      [200],
+    );
+    const prior = await accept(preferences.get({ headers }), [200]);
+    const projectId = operation();
+    const request: ProjectFirstInput = {
+      ...submission({
+        kind: "new_project",
+        projectId,
+        name: "Customer research",
+      }),
+      runOptions: { reasoningEffort: "high" },
+    };
+    const first = await owner.run(() => {
+      return accept(firstInput(actor, request), [201]);
+    });
+    const runs = createRunsApi(context);
+    const execution = await owner.run(() => {
+      return runs.nextReceivedExecution(owner.runnerGroup);
+    });
+    const runId = execution.runId;
+    owner.rememberExecution(runId, execution.sandboxToken);
+    expect(execution.prompt).toBe(request.prompt);
+    const sibling = await chat.createThread(actor, { projectId });
+    const [firstChat, siblingChat, current, run, creations] = await Promise.all(
+      [
+        chat.readThreadMetadata(actor, first.body.threadId),
+        chat.readThreadMetadata(actor, sibling.id),
+        accept(preferences.get({ headers }), [200]),
+        runs.readRun(actor, runId),
+        threadCreationEvents(actor),
+      ],
+    );
+    expect(firstChat).toMatchObject({
+      selectedModel: "claude-fable-5-1",
+      modelSettings: { "claude-fable-5-1": { effort: "high" } },
+    });
+    expect(siblingChat).toMatchObject({
+      selectedModel: "auto",
+      modelSettings: {},
+    });
+    expect(creations).toStrictEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          projectId,
+          chatThreadId: first.body.threadId,
+        }),
+        expect.objectContaining({ projectId, chatThreadId: sibling.id }),
+      ]),
+    );
+    expect(current.body).toStrictEqual(prior.body);
+    expect(run).toMatchObject({
+      selectedModel: "claude-fable-5-1",
+      modelProvider: "claude-code-oauth-token",
+    });
+  },
+);
 
-  await accept(firstInput(actor, request), [201]);
-
-  await expect(
-    chat.readThreadMetadata(actor, request.clientThreadId),
-  ).resolves.toMatchObject({
-    selectedModel: "claude-fable-5-1",
-    modelSettings: { "claude-fable-5-1": { effort: "high" } },
-  });
-  const { body: current } = await accept(preferences.get({ headers }), [200]);
-  expect(current).toStrictEqual(prior);
-});
-
-test("publishes a named Project and its first chat once across a concurrent retry", async () => {
-  const { actor, priorThreads } = await preparedActor();
+test("pf-295 publishes one named Project and one attachment-bearing first message during concurrent replay", async () => {
+  const actor = bdd.user();
   const previous = await createProject(actor, "Earlier Project");
   const projectId = operation();
   const request = submission({
@@ -202,16 +286,26 @@ test("publishes a named Project and its first chat once across a concurrent retr
     accept(firstInput(actor, request), [201]),
   ]);
   expect(retry.body).toStrictEqual(first.body);
-  const projects = await accept(
-    projectClient().list({ headers: sessionHeaders(actor) }),
-    [200],
-  );
+  const [projects, feed, chats, grouped, activity] = await Promise.all([
+    accept(projectClient().list({ headers: sessionHeaders(actor) }), [200]),
+    projectEvents(actor),
+    threadCreationEvents(actor),
+    accept(
+      projectClient().threads({
+        headers: sessionHeaders(actor),
+        params: { id: projectId },
+        query: { limit: 100, archived: "all" },
+      }),
+      [200],
+    ),
+    chat.listThreadEvents(actor, request.clientThreadId),
+  ]);
   expect(
     projects.body.projects.map(({ id }) => {
       return id;
     }),
   ).toStrictEqual([previous.id, projectId]);
-  await expect(projectEvents(actor)).resolves.toStrictEqual([
+  expect(feed).toStrictEqual([
     expect.objectContaining({ id: previous.id, seqId: 1, kind: "created" }),
     expect.objectContaining({
       id: projectId,
@@ -222,46 +316,30 @@ test("publishes a named Project and its first chat once across a concurrent retr
       sortOrder: projects.body.projects[1]?.sortOrder,
     }),
   ]);
-  await expect(threadCreationEvents(actor)).resolves.toStrictEqual([
-    ...priorThreads,
+  expect(chats).toStrictEqual([
     expect.objectContaining({
       id: request.chatThreadEventId,
       chatThreadId: request.clientThreadId,
       projectId,
     }),
   ]);
-  const group = await accept(
-    projectClient().threads({
-      headers: sessionHeaders(actor),
-      params: { id: projectId },
-      query: { limit: 100, archived: "all" },
-    }),
-    [200],
-  );
-  expect(group.body.threads).toStrictEqual([
+  expect(grouped.body.threads).toStrictEqual([
     expect.objectContaining({ id: request.clientThreadId }),
   ]);
-  const { events } = await chat.listThreadEvents(actor, request.clientThreadId);
   expect(
-    events.filter(({ id }) => {
-      return id === request.clientEventId;
+    activity.events.filter(({ eventType }) => {
+      return eventType === "input.prompt";
     }),
   ).toStrictEqual([
     expect.objectContaining({
       id: request.clientEventId,
-      userMessage: {
-        ...request.userMessage,
-        parts: [
-          ...request.userMessage.parts,
-          presentationPreferenceContextPart({ format: null }),
-        ],
-      },
+      userMessage: storedFirstInput(request.userMessage),
     }),
   ]);
 });
 
-test("keeps Project event order when standalone creation races a first input", async () => {
-  const { actor } = await preparedActor();
+test("pf-296 publishes one ordered Project and the original first Chat when creation races a standalone Project", async () => {
+  const actor = bdd.user();
   const request = submission();
   const standaloneId = operation();
   const standalone = {
@@ -305,10 +383,33 @@ test("keeps Project event order when standalone creation races a first input", a
       })
       .sort(),
   ).toStrictEqual(["Customer research", "Standalone"]);
+  const [projected, threadEvents] = await Promise.all([
+    chat.listThreadEvents(actor, request.clientThreadId),
+    threadCreationEvents(actor),
+  ]);
+  expect(threadEvents).toStrictEqual([
+    expect.objectContaining({
+      id: request.chatThreadEventId,
+      chatThreadId: request.clientThreadId,
+      projectId: events.find(({ name }) => {
+        return name === "Customer research";
+      })?.projectId,
+    }),
+  ]);
+  expect(
+    projected.events.filter(({ id }) => {
+      return id === request.clientEventId;
+    }),
+  ).toStrictEqual([
+    expect.objectContaining({
+      userMessage: storedFirstInput(request.userMessage),
+    }),
+  ]);
 });
 
-test("replays the original destination after rename, move and Project deletion", async () => {
-  const { actor, priorThreads } = await preparedActor();
+test("pf-297 replays a moved Chat after Project deletion without restoring the Project or duplicating the prompt", async () => {
+  const actor = bdd.user();
+  const priorThreads = await threadCreationEvents(actor);
   const projectId = operation();
   const request = submission({
     kind: "new_project",
@@ -332,13 +433,16 @@ test("replays the original destination after rename, move and Project deletion",
     }),
     [200],
   );
-  for (const destination of [
+  const moves = [
     { kind: "new_project", projectId, name: "Renamed" },
     { kind: "project", projectId },
     { kind: "outside" },
-  ] satisfies ProjectFirstInputDestination[]) {
-    await accept(firstInput(actor, { ...request, destination }), [409]);
-  }
+  ] satisfies ProjectFirstInputDestination[];
+  await Promise.all(
+    moves.map((destination) => {
+      return accept(firstInput(actor, { ...request, destination }), [409]);
+    }),
+  );
   await accept(
     projectClient().delete({
       headers: sessionHeaders(actor),
@@ -353,48 +457,106 @@ test("replays the original destination after rename, move and Project deletion",
   await expect(threadCreationEvents(actor)).resolves.toHaveLength(
     priorThreads.length + 1,
   );
-});
-
-test("rolls back the complete publication on identity collisions", async () => {
-  const { actor, priorThreads } = await preparedActor();
-  const previous = submission({ kind: "outside" });
-  await accept(firstInput(actor, previous), [201]);
-  const existing = await createProject(actor, "Keep");
-  const priorEvents = await projectEvents(actor);
-  const attempts = [
-    { ...submission(), clientEventId: previous.clientEventId },
-    { ...submission(), chatThreadEventId: previous.chatThreadEventId },
-    { ...submission(), clientThreadId: previous.clientThreadId },
-    submission({
-      kind: "new_project",
-      projectId: existing.id,
-      name: "Conflict",
+  const [list, activity] = await Promise.all([
+    accept(projectClient().list({ headers: sessionHeaders(actor) }), [200]),
+    chat.listThreadEvents(actor, request.clientThreadId),
+  ]);
+  expect(list.body.projects).toStrictEqual([]);
+  expect(
+    activity.events.filter(({ eventType }) => {
+      return eventType === "input.prompt";
     }),
-  ];
-  for (const body of attempts) {
-    await accept(firstInput(actor, body), [409]);
-    if (body.clientThreadId !== previous.clientThreadId) {
-      await chat.requestReadThread(actor, body.clientThreadId, [404]);
-    }
-  }
-  await expect(projectEvents(actor)).resolves.toStrictEqual(priorEvents);
-  const listed = await accept(
-    projectClient().list({ headers: sessionHeaders(actor) }),
-    [200],
-  );
-  expect(listed.body.projects).toStrictEqual([existing]);
-  await expect(threadCreationEvents(actor)).resolves.toHaveLength(
-    priorThreads.length + 1,
-  );
-  const next = await createProject(actor, "After failed sends");
-  await expect(projectEvents(actor)).resolves.toStrictEqual([
-    ...priorEvents,
-    expect.objectContaining({ id: next.id, seqId: 2 }),
+  ).toStrictEqual([
+    expect.objectContaining({
+      id: request.clientEventId,
+      userMessage: storedFirstInput(request.userMessage),
+    }),
   ]);
 });
 
-test("rejects missing, archived and other workspace Projects without creating a chat", async () => {
-  const { actor, priorThreads } = await preparedActor();
+async function priorProjectPublication() {
+  const actor = bdd.user();
+  const existing = await createProject(actor, "Existing research");
+  const previous = submission({ kind: "project", projectId: existing.id });
+  await accept(firstInput(actor, previous), [201]);
+  return { actor, existing, previous };
+}
+
+test("pf-298 rolls back a duplicate message or lifecycle ID and accepts the corrected first input", async () => {
+  const { actor, existing, previous } = await priorProjectPublication();
+  const projectId = operation();
+  const corrected = submission({
+    kind: "new_project",
+    projectId,
+    name: "Recovered research",
+  });
+  const conflicts = [
+    { ...corrected, clientEventId: previous.clientEventId },
+    { ...corrected, chatThreadEventId: previous.chatThreadEventId },
+  ];
+  for (const body of conflicts) {
+    await accept(firstInput(actor, body), [409]);
+  }
+  await chat.requestReadThread(actor, corrected.clientThreadId, [404]);
+  await expect(projectEvents(actor)).resolves.toMatchObject([
+    { projectId: existing.id, seqId: 1 },
+  ]);
+
+  const retry = await accept(firstInput(actor, corrected), [201]);
+  expect(retry.body.threadId).toBe(corrected.clientThreadId);
+  const [events, created] = await Promise.all([
+    projectEvents(actor),
+    threadCreationEvents(actor),
+  ]);
+  expect(events).toMatchObject([
+    { projectId: existing.id, seqId: 1 },
+    { projectId, seqId: 2 },
+  ]);
+  expect(created).toMatchObject([
+    { id: previous.chatThreadEventId, chatThreadId: previous.clientThreadId },
+    {
+      id: corrected.chatThreadEventId,
+      chatThreadId: corrected.clientThreadId,
+      projectId,
+    },
+  ]);
+});
+
+test("pf-298 preserves the published Project and Chat when their identities collide", async () => {
+  const { actor, existing, previous } = await priorProjectPublication();
+  const conflictingProject = submission({
+    kind: "new_project",
+    projectId: existing.id,
+    name: "Unpublished conflict",
+  });
+  await accept(
+    firstInput(actor, {
+      ...submission(),
+      clientThreadId: previous.clientThreadId,
+    }),
+    [409],
+  );
+  await accept(firstInput(actor, conflictingProject), [409]);
+  await chat.requestReadThread(actor, conflictingProject.clientThreadId, [404]);
+  const [projects, events, created] = await Promise.all([
+    accept(projectClient().list({ headers: sessionHeaders(actor) }), [200]),
+    projectEvents(actor),
+    threadCreationEvents(actor),
+  ]);
+  expect(projects.body.projects).toStrictEqual([existing]);
+  expect(events).toMatchObject([{ projectId: existing.id, seqId: 1 }]);
+  expect(created).toMatchObject([
+    {
+      id: previous.chatThreadEventId,
+      chatThreadId: previous.clientThreadId,
+      projectId: existing.id,
+    },
+  ]);
+});
+
+test("pf-299 opens the same first input after restoring its archived Project", async () => {
+  const actor = bdd.user();
+  const priorThreads = await threadCreationEvents(actor);
   const archived = await createProject(actor, "Archived");
   await accept(
     projectClient().update({
@@ -408,24 +570,45 @@ test("rejects missing, archived and other workspace Projects without creating a 
   const otherWorkspace = bdd.user({ userId: actor.userId });
   const foreign = await createProject(otherUser, "Private");
   const elsewhere = await createProject(otherWorkspace, "Other workspace");
-  for (const projectId of [
-    randomUUID(),
-    archived.id,
-    foreign.id,
-    elsewhere.id,
-  ]) {
-    const request = submission({ kind: "project", projectId });
-    const { body } = await accept(firstInput(actor, request), [404]);
-    expect(body.error.code).toBe("PROJECT_DESTINATION_UNAVAILABLE");
-    await chat.requestReadThread(actor, request.clientThreadId, [404]);
-  }
+  const archivedInput = submission({ kind: "project", projectId: archived.id });
+  const unavailable = [
+    submission({ kind: "project", projectId: randomUUID() }),
+    archivedInput,
+    submission({ kind: "project", projectId: foreign.id }),
+    submission({ kind: "project", projectId: elsewhere.id }),
+  ];
+  await Promise.all(
+    unavailable.map(async (request) => {
+      const { body } = await accept(firstInput(actor, request), [404]);
+      expect(body.error.code).toBe("PROJECT_DESTINATION_UNAVAILABLE");
+      await chat.requestReadThread(actor, request.clientThreadId, [404]);
+    }),
+  );
   await expect(threadCreationEvents(actor)).resolves.toStrictEqual(
     priorThreads,
   );
+  await accept(
+    projectClient().update({
+      headers: sessionHeaders(actor),
+      params: { id: archived.id },
+      body: { eventId: operation(), archived: false },
+    }),
+    [200],
+  );
+  const resumed = await accept(firstInput(actor, archivedInput), [201]);
+  expect(resumed.body.threadId).toBe(archivedInput.clientThreadId);
+  await expect(threadCreationEvents(actor)).resolves.toStrictEqual([
+    ...priorThreads,
+    expect.objectContaining({
+      chatThreadId: archivedInput.clientThreadId,
+      projectId: archived.id,
+    }),
+  ]);
 });
 
-test("distinguishes a deleted destination from a deleted message reference", async () => {
-  const { actor, priorThreads } = await preparedActor();
+test("pf-300 accepts a corrected first input after the member removes a deleted Project reference", async () => {
+  const actor = bdd.user();
+  const priorThreads = await threadCreationEvents(actor);
   const removed = await createProject(actor, "Discarded");
   const available = await createProject(actor, "Available");
   await accept(
@@ -437,11 +620,15 @@ test("distinguishes a deleted destination from a deleted message reference", asy
     [204],
   );
 
+  const surviving = submission({ kind: "project", projectId: available.id });
   for (const [projectId, errorCode] of [
     [removed.id, "PROJECT_DESTINATION_UNAVAILABLE"],
     [available.id, "NOT_FOUND"],
   ] as const) {
-    const request = submission({ kind: "project", projectId });
+    const request =
+      projectId === available.id
+        ? surviving
+        : submission({ kind: "project", projectId });
     request.userMessage.parts.push({
       type: "project",
       projectId: removed.id,
@@ -454,11 +641,37 @@ test("distinguishes a deleted destination from a deleted message reference", asy
   await expect(threadCreationEvents(actor)).resolves.toStrictEqual(
     priorThreads,
   );
+  const corrected = {
+    ...surviving,
+    userMessage: {
+      ...surviving.userMessage,
+      parts: surviving.userMessage.parts.filter((part) => {
+        return part.type !== "project";
+      }),
+    },
+  };
+  await accept(firstInput(actor, corrected), [201]);
+  const { events } = await chat.listThreadEvents(
+    actor,
+    surviving.clientThreadId,
+  );
+  expect(
+    events.filter(({ id }) => {
+      return id === surviving.clientEventId;
+    }),
+  ).toStrictEqual([
+    expect.objectContaining({
+      userMessage: storedFirstInput(corrected.userMessage),
+    }),
+  ]);
 });
 
-test("requires a member session for first-input submission and replay", async () => {
-  const { actor, priorThreads } = await preparedActor();
-  const { token } = await createAuthOrgBddApi(context).createCliToken(actor);
+test("pf-301 limits first-input submission and replay to the signed-in member while preserving their receipt", async () => {
+  const actor = bdd.user();
+  const priorThreads = await threadCreationEvents(actor);
+  const organization = createAuthOrgBddApi(context);
+  organization.mockClerkOrg(actor);
+  const { token } = await organization.createCliToken(actor);
   const request = submission({ kind: "outside" });
   const sendWithCliToken = () => {
     return chatSendClient().send({
@@ -466,13 +679,28 @@ test("requires a member session for first-input submission and replay", async ()
       body: request,
     });
   };
+  context.mocks.clerk.authenticateRequest.mockResolvedValue({
+    isAuthenticated: false,
+  });
+  await accept(chatSendClient().send({ headers: {}, body: request }), [401]);
   await accept(sendWithCliToken(), [403]);
   await chat.requestReadThread(actor, request.clientThreadId, [404]);
-  await accept(firstInput(actor, request), [201]);
+  const memberReceipt = await accept(firstInput(actor, request), [201]);
   await accept(sendWithCliToken(), [403]);
   await expect(threadCreationEvents(actor)).resolves.toHaveLength(
     priorThreads.length + 1,
   );
+  await expect(
+    accept(firstInput(actor, request), [201]),
+  ).resolves.toMatchObject({
+    body: memberReceipt.body,
+  });
+  const { events } = await chat.listThreadEvents(actor, request.clientThreadId);
+  expect(
+    events.filter(({ id }) => {
+      return id === request.clientEventId;
+    }),
+  ).toHaveLength(1);
 });
 
 test("keeps rejected, unauthorized, expired and malformed submissions free of side effects", async () => {
@@ -521,3 +749,36 @@ test("keeps rejected, unauthorized, expired and malformed submissions free of si
   );
   await chat.requestReadThread(actor, request.clientThreadId, [404]);
 });
+
+test(
+  "projects-006 creates and reads a member-owned Project with the issued Run credential",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const owner = await publicChatActor(context);
+    const active = await owner.sendChatRun(owner.actor, {
+      prompt: "Open a Project for the release notes",
+    });
+    const execution = await owner.executionInput(active.runId);
+    const headers = {
+      authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+    };
+    const id = operation();
+    const name = "Release notes";
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: false,
+    });
+    const created = await accept(
+      projectClient().create({
+        headers,
+        body: { id, eventId: id, name },
+      }),
+      [201],
+    );
+    expect(created.body).toMatchObject({ id, name });
+    const read = await accept(
+      projectClient().get({ headers, params: { id } }),
+      [200],
+    );
+    expect(read.body).toStrictEqual(created.body);
+  },
+);

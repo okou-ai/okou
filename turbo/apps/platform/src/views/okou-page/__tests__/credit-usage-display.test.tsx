@@ -7,11 +7,9 @@ import {
   chatThreadUsageContract,
   type ChatEventUsagePayload,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { modelCatalogContract } from "@okouai/api-contracts/contracts/model-catalog";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { fill, setupPage, click } from "../../../__tests__/page-helper.ts";
-import { createMockModelCatalog } from "../../../mocks/handlers/api-model-catalog.ts";
 import { createChatEvent } from "../../../mocks/mock-helpers.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
@@ -63,15 +61,17 @@ async function openAnswer(
 
 function usageLine(
   kind: string,
-  ...values: [string, number][]
+  ...values: ([string, number] | [string, number, string])[]
 ): ChatEventUsagePayload["breakdown"][number] {
   return {
     kind,
     credits: values.reduce((sum, [, credits]) => {
       return sum + credits;
     }, 0),
-    providers: values.map(([provider, credits]) => {
-      return { provider, credits };
+    providers: values.map(([provider, credits, displayName]) => {
+      return displayName === undefined
+        ? { provider, credits }
+        : { provider, credits, displayName };
     }),
   };
 }
@@ -138,7 +138,11 @@ test("credit-usage-display-007 the settled ledger groups data services separatel
       usageLine("web-search", ["search-archive", 19]),
       usageLine("maps", ["map-archive", 11]),
       usageLine("legacy-data", ["unknown", 8]),
-      usageLine("model", ["gpt-5.6-sol", 6], ["gpt-5.6-luna", 9]),
+      usageLine(
+        "model",
+        ["gpt-5.6-sol", 6, "GPT 5.6 Sol"],
+        ["gpt-5.6-luna", 9, "GPT 5.6 Luna"],
+      ),
     ]),
     [usageHint()],
   );
@@ -151,27 +155,9 @@ test("credit-usage-display-007 the settled ledger groups data services separatel
 });
 
 test("credit-usage-display-011 an ambiguous route stays identifiable and retired Opus usage keeps its original name", async () => {
-  const catalog = createMockModelCatalog();
   const shared = "openai/shared-proxy";
   const unknown = "anthropic/uncataloged-claude-haiku";
   const disabled = "anthropic/disabled-opus";
-  const template = catalog.routes[0];
-  context.mocks.api(modelCatalogContract.get, ({ respond }) => {
-    return respond(200, {
-      ...catalog,
-      routes: [
-        ...catalog.routes,
-        { ...template, model: "gpt-6-luna", upstreamModel: shared },
-        { ...template, model: "gpt-6-sol", upstreamModel: shared },
-        {
-          ...template,
-          model: "claude-opus-4-8",
-          upstreamModel: disabled,
-          enabled: false,
-        },
-      ],
-    });
-  });
   await openAnswer(
     "Historical model charges are available.",
     settled(10, [
@@ -179,8 +165,8 @@ test("credit-usage-display-011 an ambiguous route stays identifiable and retired
         "model",
         [shared, 1],
         [unknown, 2],
-        [disabled, 4],
-        ["claude-opus-4.8", 3],
+        [disabled, 4, "Claude Opus 4.8"],
+        ["claude-opus-4.8", 3, "Claude Opus 4.8"],
       ),
     ]),
     [usageHint()],
@@ -195,18 +181,18 @@ test("credit-usage-display-011 an ambiguous route stays identifiable and retired
 test("credit-usage-display-010 the English receipt rolls historical provider aliases into their user-facing charges", async () => {
   const models = usageLine(
     "model",
-    ["auto", 1],
-    ["okou-1.0", 2],
-    ["@preset/okou-1-0", 3],
-    ["@preset/okou-1-0-dsf", 4],
-    ["@preset/closed-research", 5],
-    ["openai/gpt-6-luna", 6],
-    ["gpt-6-luna", 7],
-    ["anthropic/claude-sonnet-4.6", 8],
-    ["claude-sonnet-4-6", 9],
-    ["claude-sonnet-4.6", 10],
-    ["okou-1.0-pro", 11],
-    ["okou-1.0-max", 12],
+    ["auto", 1, "Auto"],
+    ["okou-1.0", 2, "Auto"],
+    ["@preset/okou-1-0", 3, "Auto"],
+    ["@preset/okou-1-0-dsf", 4, "Auto"],
+    ["@preset/closed-research", 5, "Auto"],
+    ["openai/gpt-6-luna", 6, "GPT 6 Luna"],
+    ["gpt-6-luna", 7, "GPT 6 Luna"],
+    ["anthropic/claude-sonnet-4.6", 8, "Claude Sonnet 4.6"],
+    ["claude-sonnet-4-6", 9, "Claude Sonnet 4.6"],
+    ["claude-sonnet-4.6", 10, "Claude Sonnet 4.6"],
+    ["okou-1.0-pro", 11, "Okou 1.0 Pro"],
+    ["okou-1.0-max", 12, "Okou 1.0 Max"],
   );
   await openAnswer(
     "The historical receipt is attached.",

@@ -46,10 +46,10 @@ class FlushBoundary:
             return self.pending
 
 
-_STOP = object()
 _lock = threading.Lock()
 _condition = threading.Condition(_lock)
-_queue: queue.SimpleQueue[_WriteItem | object] = queue.SimpleQueue()
+# None stops the worker after it processes the writes ahead of it.
+_queue: queue.SimpleQueue[_WriteItem | None] = queue.SimpleQueue()
 _worker: threading.Thread | None = None
 _shutdown = False
 _stop_enqueued = False
@@ -213,7 +213,7 @@ def shutdown_writer(*, timeout: float | None = SHUTDOWN_JOIN_TIMEOUT_SECONDS) ->
         _shutdown = True
         should_signal_stop = not _stop_enqueued
         if should_signal_stop:
-            _queue.put_nowait(_STOP)
+            _queue.put_nowait(None)
             _stop_enqueued = True
 
     if worker is not threading.current_thread():
@@ -279,7 +279,7 @@ def _run_writer() -> None:
 
 def _write_next_batch() -> bool:
     item = _queue.get()
-    if item is _STOP:
+    if item is None:
         return False
 
     batch = [item]
@@ -289,7 +289,7 @@ def _write_next_batch() -> bool:
             next_item = _queue.get_nowait()
         except queue.Empty:
             break
-        if next_item is _STOP:
+        if next_item is None:
             should_stop = True
             break
         batch.append(next_item)
@@ -299,17 +299,14 @@ def _write_next_batch() -> bool:
     return not should_stop
 
 
-def _write_batch(items: list[object]) -> None:
+def _write_batch(items: list[_WriteItem]) -> None:
     batches: dict[str, list[_WriteItem]] = {}
     for item in items:
-        if isinstance(item, _WriteItem):
-            batches.setdefault(item.log_path, []).append(item)
+        batches.setdefault(item.log_path, []).append(item)
 
     append_succeeded = False
     append_failed = False
     for log_path, path_items in batches.items():
-        if not path_items:
-            continue
         try:
             _append_lines(log_path, [item.line for item in path_items])
             append_succeeded = True
@@ -393,15 +390,13 @@ def _append_lines(log_path: str, lines: list[bytes]) -> None:
         os.close(fd)
 
 
-def _complete_batch(items: list[object]) -> None:
+def _complete_batch(items: list[_WriteItem]) -> None:
     global _pending_bytes, _queued_writes
 
     completed_by_path: dict[str, int] = {}
     completed_bytes = 0
     completed_writes = 0
     for item in items:
-        if not isinstance(item, _WriteItem):
-            continue
         completed_by_path[item.log_path] = max(
             completed_by_path.get(item.log_path, 0),
             item.sequence,

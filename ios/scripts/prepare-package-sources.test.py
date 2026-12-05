@@ -110,6 +110,36 @@ class PackageSourceTests(unittest.TestCase):
         self.assertIn("Prepared source revision differs", result.stderr)
         self.assertFalse((target / "package-sources.gitconfig").exists())
 
+    def test_transient_fetch_failure_is_retried_in_a_clean_repository(self):
+        self.resolved.write_text(json.dumps({"pins": self.pins}))
+        offline = self.root / "offline"
+        self.origin.rename(offline)
+        with subprocess.Popen(
+            ["python3", str(SCRIPT), str(self.resolved), str(self.build)],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as process:
+            stderr = ""
+            # Restore the origin while the script waits after reporting the failure.
+            while self.origin.as_uri() not in stderr and (
+                line := process.stderr.readline()
+            ):
+                stderr += line
+            offline.rename(self.origin)
+            stderr += process.stderr.read()
+            stdout = process.stdout.read()
+        self.assertEqual(process.returncode, 0, stderr)
+        repo = Path(stdout.strip()) / "0"
+        self.assertEqual(
+            self.git("--git-dir", str(repo), "show", "pinned:source").strip(), "locked"
+        )
+        self.assertEqual(
+            self.git("--git-dir", str(repo), "rev-parse", "1.0.0").strip(),
+            self.revision,
+        )
+        self.assertTrue((self.build / "package-sources.gitconfig").exists())
+
     def test_failed_fetch_does_not_publish_a_partial_source_configuration(self):
         self.pins[0]["state"]["revision"] = "0" * 40
         result = self.prepare()

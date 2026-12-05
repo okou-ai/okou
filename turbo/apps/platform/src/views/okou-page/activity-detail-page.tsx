@@ -25,7 +25,7 @@ import {
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import {
-  MODEL_PROVIDER_TYPES,
+  MODEL_PROVIDER_LABELS,
   modelProviderTypeSchema,
   type ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
@@ -285,9 +285,9 @@ export function ActivityHeaderCard({
                           {
                             model: detail.selectedModel,
                             provider: detail.modelProvider
-                              ? (MODEL_PROVIDER_TYPES[
+                              ? (MODEL_PROVIDER_LABELS[
                                   detail.modelProvider as ModelProviderType
-                                ]?.label ?? detail.modelProvider)
+                                ] ?? detail.modelProvider)
                               : detail.framework,
                           },
                         )}
@@ -297,9 +297,9 @@ export function ActivityHeaderCard({
                 ) : (
                   <span className="text-foreground whitespace-nowrap">
                     {detail.modelProvider
-                      ? (MODEL_PROVIDER_TYPES[
+                      ? (MODEL_PROVIDER_LABELS[
                           detail.modelProvider as ModelProviderType
-                        ]?.label ?? detail.modelProvider)
+                        ] ?? detail.modelProvider)
                       : detail.framework}
                   </span>
                 )}
@@ -627,7 +627,6 @@ function RunnerAttributionCell({
 
 interface RunnerAttribution {
   readonly runnerHostname: string | null;
-  readonly runnerVersion: string | null;
   readonly runnerId: string | null;
   readonly runnerHeartbeatGeneration: number | null;
 }
@@ -647,7 +646,7 @@ function RunnerAttributionGrid({
       ? getFrameworkDisplayName(framework)
       : framework;
   return (
-    <dl className="grid grid-cols-1 overflow-hidden rounded-lg border bg-card sm:grid-cols-2 lg:grid-cols-5">
+    <dl className="grid grid-cols-1 overflow-hidden rounded-lg border bg-card sm:grid-cols-2 lg:grid-cols-4">
       <RunnerAttributionCell
         label={t(($) => {
           return $.activity.detail.runner.framework;
@@ -662,13 +661,6 @@ function RunnerAttributionGrid({
           return $.activity.detail.runner.hostname;
         })}
         value={runner?.runnerHostname ?? null}
-        missing={missing}
-      />
-      <RunnerAttributionCell
-        label={t(($) => {
-          return $.activity.detail.runner.version;
-        })}
-        value={runner?.runnerVersion ?? null}
         missing={missing}
       />
       <RunnerAttributionCell

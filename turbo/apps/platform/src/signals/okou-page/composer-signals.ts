@@ -47,6 +47,10 @@ import type { ModelProviderSelection } from "../../views/okou-page/components/mo
 import type { DraftSignals, ChatAttachment } from "./chat-draft.ts";
 import { createComposerFeedbackModel } from "./chat-feedback.ts";
 import { createComposerArtifactSuggestions } from "./composer-artifact-suggestions.ts";
+import {
+  MAX_MENTION_SUGGESTIONS,
+  rankMentionMatches,
+} from "./chat-thread-suggestion-domain.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
 import type { ChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
 import {
@@ -78,7 +82,7 @@ import {
 import { buildComposerAdditionalInfo } from "./composer-additional-info.ts";
 import type { ComposerProjectSignals } from "../projects/composer-project.ts";
 import {
-  createComposerConnectorCompletion,
+  createConnectorCompletion,
   createComposerDraftActions,
   createComposerTemplateSelection,
 } from "./composer-business-actions.ts";
@@ -298,9 +302,7 @@ export interface ComposerSignals {
   readonly workflow: ComposerWorkflowEditorSignals;
   readonly suggestion: ComposerSuggestionSignals;
   readonly connector: ComposerConnectorSignals;
-  readonly connectorCompletion: ReturnType<
-    typeof createComposerConnectorCompletion
-  >;
+  readonly connectorCompletion: ReturnType<typeof createConnectorCompletion>;
   readonly draft: ComposerDraftSignals;
   readonly model: ComposerModelSignals;
   readonly computer: ComposerComputerSignals;
@@ -432,7 +434,11 @@ function composerSuggestionSignals(
     return {
       query: range.query,
       scopeKey,
-      chatThreads: [...candidates, ...legacy.chatThreads],
+      chatThreads: rankMentionMatches(
+        [...legacy.chatThreads, ...candidates],
+        range.query,
+        MAX_MENTION_SUGGESTIONS,
+      ),
     };
   });
   const sessionActive$ = computed((get) => {
@@ -655,7 +661,7 @@ export function createComposerSignals(
     options.connector ?? createComposerConnectorSignals(options.threadId);
   const draftSignals = composerDraftSignals(options.draft, fileInput);
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
-  const connectorCompletion = createComposerConnectorCompletion(connector);
+  const completion = createConnectorCompletion(connector, workflowComposer);
   const googleDrivePicker = createGoogleDrivePickerSignals({
     threadId: options.threadId,
     uploadAttachment$: draft.uploadAttachment$,
@@ -668,7 +674,7 @@ export function createComposerSignals(
     setup$: command(({ set }, signal: AbortSignal) => {
       set(create.restoreCheckout$, options.forwardComposer);
       set(voice.setup$, signal);
-      set(connectorCompletion.registerConnectHost$, signal);
+      set(completion.registerConnectHost$, signal);
     }),
     ...composerRemoteAccessSignals(options, connector),
     paidToolHints$: createPaidToolHints(create, draft, workflowComposer),
@@ -686,7 +692,7 @@ export function createComposerSignals(
       artifactSuggestions,
     ),
     connector,
-    connectorCompletion,
+    connectorCompletion: completion,
     draft: draftSignals,
     model: {
       ...ui.model,

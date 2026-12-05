@@ -105,14 +105,14 @@ final class FailureRecoveryTests: XCTestCase {
     let data = try XCTUnwrap(sends.first)
     let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     XCTAssertEqual(body["prompt"] as? String, "continue")
-    XCTAssertEqual(body["model"] as? String, "codex-model")
-    XCTAssertEqual((body["runOptions"] as? [String: String])?["reasoningEffort"], "max")
+    XCTAssertNil(body["model"])
+    XCTAssertNil(body["runOptions"])
     XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "continue" })
     gate.open()
     await backgroundRead.value
   }
 
-  func testThreadEventsSupplyRecoveryModelEffortAndFastWithoutAMetadataRefresh() async throws {
+  func testThreadEventsSupplyTheRecoverySelectionWithoutAMetadataRefresh() async throws {
     for model in ["claude-model", "codex-model"] {
       let fixture = FailureRecoveryFixture()
       let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
@@ -154,6 +154,11 @@ final class FailureRecoveryTests: XCTestCase {
       await workspace.refresh([.threadList])
       gate.open()
       await backgroundRead.value
+      // The thread events, not the older metadata read, decide the chat's selection.
+      let selection = try XCTUnwrap(conversation.modelSelection)
+      XCTAssertEqual(selection.selection.model, model)
+      XCTAssertEqual(selection.requestedEffort, "high")
+      XCTAssertEqual(selection.selection.serviceTier == "priority", model == "codex-model")
       fixture.state.value.withLock { $0.metadataStatus = 200 }
       await conversation.recoverFailure(FailureRecoveryFixture.failureID)
 
@@ -161,10 +166,9 @@ final class FailureRecoveryTests: XCTestCase {
       XCTAssertEqual(sends.count, 1)
       let data = try XCTUnwrap(sends.first)
       let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-      XCTAssertEqual(body["model"] as? String, model)
-      let options = try XCTUnwrap(body["runOptions"] as? [String: String])
-      XCTAssertEqual(options["reasoningEffort"], "high")
-      XCTAssertEqual(options["codexServiceTier"], model == "codex-model" ? "fast" : nil)
+      // The server runs the continuation on the chat's saved settings.
+      XCTAssertNil(body["model"])
+      XCTAssertNil(body["runOptions"])
       XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "continue" })
     }
   }
@@ -252,7 +256,8 @@ final class FailureRecoveryTests: XCTestCase {
     XCTAssertEqual(sends.count, 1)
     let body = try XCTUnwrap(JSONSerialization.jsonObject(with: sends[0]) as? [String: Any])
     XCTAssertEqual(body["prompt"] as? String, "continue")
-    XCTAssertEqual(body["model"] as? String, "claude-model")
+    XCTAssertNil(body["model"])
+    XCTAssertEqual(conversation.modelSelection?.selection.model, "claude-model")
     XCTAssertEqual(conversation.composer.value, draft)
     XCTAssertEqual(conversation.attachmentDraft.uploaded.map(\.id), ["draft-file"])
     XCTAssertNil(models.subscriptions.error, "Execution recovery must not depend on quota reads")
@@ -444,12 +449,13 @@ final class FailureRecoveryAccountTests: XCTestCase {
         FailureRecoveryFixture.threadEvent(2, kind: "renamed", fields: #""title":"Renamed""#))
     }
     await workspace.refresh([.threadList])
+    XCTAssertEqual(conversation.modelSelection?.selection.model, "claude-model")
     await conversation.recoverFailure(failure.id)
     let sends = fixture.state.value.withLock { $0.sends }
     XCTAssertEqual(sends.count, 1)
     let data = try XCTUnwrap(sends.first)
     let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    XCTAssertEqual(body["model"] as? String, "claude-model")
+    XCTAssertNil(body["model"])
     XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "continue" })
   }
 

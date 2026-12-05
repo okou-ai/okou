@@ -11,16 +11,24 @@ workflow icon for manual or mixed triggers, or the specific icon for
 a single trigger, such as calendar for schedule or envelope for Gmail.
 List mixed trigger types in the supporting line.
 
+The search field and filters have 16dp side insets. Align the toolbar's
+trailing `New` label with the end of the search field, including when the
+catalog reaches its 730dp width cap. Keep the Back button at the pane's
+standard start inset. Catalog rows and their loading placeholders fill the
+catalog width and use native Material 3 list row padding. At standard touch
+sizing, the leading tile and trailing icon slot align with the corresponding
+edges of the search field.
+
 Open a full detail page on phones or the right pane on wide. In wide
 layout, filtering the left pane keeps the right detail. Back preserves
 catalog query, filter and scroll. Use the [catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
 for list, detail, automations and runs, and shared read states. Chat
 slash candidates have their own [persistent directory](composer.md#slash-workflow-suggestions).
 
-Detail starts with name, purpose, command and sharing scope. Use a
-command label with `TertiaryContainer` and `OnTertiaryContainer`,
-8dp corners, 12/16sp text,
-4dp vertical and 8dp horizontal padding. Use equal primary tabs for
+Detail starts with name, purpose, command and sharing scope. The command
+label uses [`OnTertiaryContainer` text on `TertiaryContainer`](../shared/components.md#color-exceptions),
+8dp corners, 12/16sp text, 4dp vertical and 8dp horizontal padding.
+Use equal primary tabs for
 `Instructions`, `Automations`, and `Run history`, pinned when they reach the top of
 content. Keep each tab's scroll position. Render Instructions as text.
 Pin the filled `Use in chat` action to the bottom of the detail.
@@ -114,6 +122,9 @@ display the next run supplied by the server.
 
 ## Acceptance scenarios
 
+- In compact and wide catalogs, compare the search field edges with the row's
+  leading tile and trailing icon slot. Verify that leading tiles stay aligned
+  when loading placeholders resolve.
 - Create a weekly rule with no selection, then one day and several
   nonconsecutive days. Read back single and multiple days. Switch to
   monthly and back. Verify the canonical set and disabled Save on an

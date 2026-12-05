@@ -760,10 +760,46 @@ final class NativeProcessTests: XCTestCase {
       "The helper's final response must be complete")
     await fulfillment(of: [collector.expectation(eventCount: 1)], timeout: 5)
     let event = try XCTUnwrap(collector.events().first)
+    XCTAssertEqual(event["level"].string, "error")
     let diagnostics = event["contexts"]["nativeHelper"]
     XCTAssertEqual(diagnostics["pendingRequests"].number, 0)
     XCTAssertEqual(diagnostics["exitStatus"].number, 15)
     XCTAssertEqual(diagnostics["terminationReason"].string, "uncaught_signal")
+    XCTAssertEqual(diagnostics["duringAppTermination"].bool, false)
+  }
+
+  func testOnlyASigtermAfterDesktopStartsQuittingIsReportedAsTeardown() async throws {
+    let collector = try telemetry()
+    let cases: [(terminate: String, level: String, fingerprint: String)] = [
+      ("os.kill(os.getpid(), signal.SIGTERM)", "info", "helper-sigterm-during-app-termination"),
+      ("os._exit(15)", "error", "unexpected_exit"),
+    ]
+    for (index, expected) in cases.enumerated() {
+      let (helper, directory) = try nativeFixture(
+        """
+        #!/usr/bin/python3
+        import json, os, pathlib, signal, sys, time
+        quitting = pathlib.Path(os.environ['OKOU_NATIVE_TEST_DIRECTORY']) / 'quitting'
+        request = json.loads(sys.stdin.readline())
+        print(json.dumps({'id': request['id'], 'status': 'succeeded', 'result': {}}), flush=True)
+        while not quitting.exists():
+            time.sleep(0.01)
+        \(expected.terminate)
+        """)
+      _ = try await helper.request(.object(["kind": .string("permissions.state")]))
+      await CommandExecutor(helper: helper).markAppTerminating()
+      try Data().write(to: directory.appendingPathComponent("quitting"))
+      await fulfillment(of: [collector.expectation(eventCount: index + 1)], timeout: 5)
+      let event = try XCTUnwrap(collector.events().first { $0["level"].string == expected.level })
+      XCTAssertEqual(
+        event["fingerprint"],
+        .array([.string("desktop-native-helper"), .string(expected.fingerprint)]))
+      XCTAssertEqual(event["tags"]["nativeHelperFailure"].string, "unexpected_exit")
+      let diagnostics = event["contexts"]["nativeHelper"]
+      XCTAssertEqual(diagnostics["duringAppTermination"].bool, true)
+      XCTAssertEqual(diagnostics["pendingRequests"].number, 0)
+      XCTAssertEqual(diagnostics["exitStatus"].number, 15)
+    }
   }
 
   func testInternalTimeoutReapsHelperBeforeFailureAndRecoversForANewCommand() async throws {

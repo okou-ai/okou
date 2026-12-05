@@ -13,7 +13,10 @@ import { computed, type Computed } from "ccstate";
 import { performance } from "node:perf_hooks";
 import type { AgentRunContextSignals } from "../agent-run-context.signals";
 import { createConnectorsContext } from "../connectors-context.service";
-import { launchFrameworkForProviderType } from "../launch-framework";
+import {
+  launchFrameworkForProviderType,
+  type LaunchFramework,
+} from "../launch-framework";
 import { createSystemSkills } from "../system-skills-context.service";
 import type { ThreadContext } from "../thread-context.signals";
 import { createAgentPrompt } from "./agent";
@@ -64,16 +67,10 @@ function unavailablePromptContext(
 function createIntegrationPrompts(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   featureSwitches$: AgentRunContextSignals["featureSwitches$"],
+  framework$: Computed<Promise<LaunchFramework>>,
   threadContext: ThreadContext,
   actor: { readonly orgId: string; readonly userId: string },
 ) {
-  const framework$ = computed(async (get) => {
-    const model = await get(threadContext.modelRoute$);
-    if ("status" in model) {
-      throw new Error("Runtime prompt requires a valid run model route");
-    }
-    return launchFrameworkForProviderType(model.type);
-  });
   const webPrompt$ = createWebThreadPrompt(
     pickedEvent$,
     featureSwitches$,
@@ -160,6 +157,10 @@ function createSharedPromptSources(
   const disabledPaidTools$ = computed((get) => {
     return get(bootstrap.disabledPaidTools$);
   });
+  const plan$ = computed((get) => {
+    return get(bootstrap.plan$);
+  });
+  const framework$ = createLaunchFramework(threadContext.modelRoute$);
   const contextType$ = computed(async (get) => {
     const event = await get(pickedEvent$);
     if (!event?.contextType) {
@@ -251,6 +252,8 @@ function createSharedPromptSources(
   return {
     featureSwitches$,
     disabledPaidTools$,
+    plan$,
+    framework$,
     contextType$,
     connectors$,
     templates$,
@@ -264,9 +267,7 @@ export function createPromptAndPackageSignals(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   threadContext: ThreadContext,
 ) {
-  const memberMetadata$ = computed((get) => {
-    return get(bootstrap.memberMetadata$);
-  });
+  const { memberMetadata$ } = bootstrap;
   const shared = createSharedPromptSources(
     bootstrap,
     pickedEvent$,
@@ -278,18 +279,18 @@ export function createPromptAndPackageSignals(
     connectors$,
     featureSwitches$,
     disabledPaidTools$,
+    plan$,
+    framework$,
   } = shared;
   const cloudBrowserEnabled$ = createCloudBrowserEnabled(pickedEvent$);
   const actor = { orgId: bootstrap.orgId, userId: bootstrap.userId };
   const integrationPrompts = createIntegrationPrompts(
     pickedEvent$,
     featureSwitches$,
+    framework$,
     threadContext,
     actor,
   );
-  const plan$ = computed((get) => {
-    return get(bootstrap.plan$);
-  });
   const agentPrompt$ = createAgentPrompt(
     featureSwitches$,
     cloudBrowserEnabled$,
@@ -313,6 +314,7 @@ export function createPromptAndPackageSignals(
     disabledPaidTools$,
     bootstrap,
     pickedEvent$,
+    framework$,
   );
   const prompt$ = computed(async (get): Promise<PreparedRunPrompt> => {
     const contextType = await get(contextType$);
@@ -408,5 +410,17 @@ function createCloudBrowserEnabled(
       throw new Error("Agent prompt requires a chat thread");
     }
     return thread.cloudBrowserEnabled;
+  });
+}
+
+function createLaunchFramework(
+  modelRoute$: ThreadContext["modelRoute$"],
+): Computed<Promise<LaunchFramework>> {
+  return computed(async (get) => {
+    const model = await get(modelRoute$);
+    if ("status" in model) {
+      throw new Error("Runtime prompt requires a valid run model route");
+    }
+    return launchFrameworkForProviderType(model.type);
   });
 }
