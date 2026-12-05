@@ -96,9 +96,11 @@ class DefaultModelSettingsTest {
         ChatListApiFixture().use { api ->
             DefaultModelApiFixture(api)
             val gate = CompletableDeferred<Unit>()
+            var reads = 0
             val remote =
                 object : WorkspaceSession by api.service {
                     override suspend fun userModels(): UserModels {
+                        reads++
                         gate.await()
                         return api.service.userModels()
                     }
@@ -118,8 +120,47 @@ class DefaultModelSettingsTest {
                 loaded.options?.choices?.first { it.id == "gpt-test" }?.label,
             )
             model.showConversation(false)
+            model.showConversation(true)
+            runCurrent()
+            assertEquals(1, reads)
             assertNull(model.state.value.catalogReadStartedAt)
             assertEquals(loaded.options, model.state.value.options)
+        }
+    }
+
+    @Test
+    fun openingComposerOptionsRecoversFromAFailedConversationCatalogRead() = runTest {
+        ChatListApiFixture().use { api ->
+            DefaultModelApiFixture(api)
+            val catalog = api.service.userModels()
+            var reads = 0
+            val remote =
+                object : WorkspaceSession by api.service {
+                    override suspend fun userModels(): UserModels {
+                        reads++
+                        if (reads <= 3) throw ApiFailure.Http(503, null, null, null)
+                        return catalog
+                    }
+                }
+            val model = model(api, service = remote, onFailure = {})
+            model.foreground(true)
+            model.showConversation(true)
+            advanceTimeBy(6_000)
+            runCurrent()
+            assertTrue(model.state.value.catalogUnavailable)
+            assertEquals(3, reads)
+
+            model.showComposerOptions(true)
+            runCurrent()
+            assertFalse(model.state.value.catalogUnavailable)
+            assertEquals(
+                "GPT 5.6 Sol",
+                model.state.value.options?.choices?.first { it.id == "gpt-test" }?.label,
+            )
+            model.showComposerOptions(false)
+            model.showComposerOptions(true)
+            runCurrent()
+            assertEquals(5, reads)
         }
     }
 

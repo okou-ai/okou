@@ -73,6 +73,8 @@ composer for an unconfirmed message. If a historical Run has no recorded model,
 do not infer a change across that unknown selection. Treat Auto aliases as one
 selection. Resolve display names from the workspace catalog, keep `Auto` as
 `Auto`, and retain the model identifier when its catalog name is unavailable.
+Reuse loaded names across chats. Opening chat options refreshes the catalog,
+joining an in-flight read or retrying after a failed lookup.
 
 | Confirmed change                          | Copy                                                            |
 | ----------------------------------------- | --------------------------------------------------------------- |

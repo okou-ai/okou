@@ -182,6 +182,7 @@ internal class DefaultModelSettings(
     private var destination: SettingsDestination? = null
     private var composerOptionsVisible = false
     private var conversationVisible = false
+    private var catalogControlsVisible = false
     private var preferenceRead: Job? = null
     private var catalogRead: Job? = null
     private var saving: Job? = null
@@ -296,12 +297,15 @@ internal class DefaultModelSettings(
             preferenceRead = scope.launch { refreshPreferences() }
         }
 
-        val catalogVisible =
+        val controlsVisible =
             active &&
-                (conversationVisible ||
-                    composerOptionsVisible ||
+                (composerOptionsVisible ||
                     destination == SettingsDestination.Overview ||
                     destination == SettingsDestination.Instructions)
+        val openingControls = controlsVisible && !catalogControlsVisible
+        catalogControlsVisible = controlsVisible
+        val catalogVisible =
+            controlsVisible || active && conversationVisible && current.options == null
         if (!catalogVisible || destination != SettingsDestination.Overview)
             clearSettingsCatalogRefreshFailure()
         if (!catalogVisible) {
@@ -311,7 +315,7 @@ internal class DefaultModelSettings(
             if (latest.catalogReadStartedAt != null)
                 mutable.value = latest.copy(catalogReadStartedAt = null)
             retiring?.cancel()
-        } else if (catalogRead == null) {
+        } else if (catalogRead == null || openingControls && catalogRead?.isCompleted == true) {
             catalogRead = scope.launch {
                 val startedAt = if (mutable.value.options == null) markContentReadStart() else null
                 if (startedAt != null) {
