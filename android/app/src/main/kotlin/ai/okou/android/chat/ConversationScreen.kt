@@ -626,8 +626,13 @@ internal fun ConversationRoute(
                 }
             }
         val displayedConfirmation =
-            state.confirmation.takeIf {
-                readingReady && latestConfirmed != null && latestAtReadingEdge
+            when {
+                !readingReady || latestConfirmed == null || !latestAtReadingEdge -> null
+                state.confirmation != null -> state.confirmation
+                else ->
+                    state.cachedConfirmation?.takeIf { cached ->
+                        list.canConfirmCachedRead(threadId, cached.readBoundary)
+                    }
             }
         LaunchedEffect(visit, displayedConfirmation) {
             displayedConfirmation?.let { visit?.confirmDisplayed(it) }
