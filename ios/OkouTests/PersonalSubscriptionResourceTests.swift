@@ -65,7 +65,7 @@ final class PersonalSubscriptionResourceTests: XCTestCase {
         return ChatHTTPResponse(
           status: 503, body: "{\"error\":{\"message\":\"Usage unavailable\"}}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
     defer { store.close() }
@@ -90,7 +90,7 @@ final class PersonalSubscriptionResourceTests: XCTestCase {
         return ChatHTTPResponse(
           status: 503, body: "{\"error\":{\"message\":\"Response unavailable\"}}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
     defer { store.close() }

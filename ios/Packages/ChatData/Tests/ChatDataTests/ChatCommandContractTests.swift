@@ -114,15 +114,15 @@ final class ChatCommandContractTests: XCTestCase {
     for selectedModelJSON in ["null", #""auto""#, #""okou-1.0""#] {
       let explicitNullModels = Mutex<[Bool]>([])
       let fixture = ChatHTTPFixture { request in
-        switch request.url?.path {
-        case "/api/v2/models":
+        switch (request.httpMethod, request.url?.path) {
+        case ("GET", "/api/v2/models"):
           return userModelsResponse(
             preference:
               "{\"selectedModel\":\(selectedModelJSON),\"serviceTier\":null,\"modelSettings\":{},\"selectedImageModel\":null,\"updatedAt\":null}",
             subscriptions: [
               SubscriptionRunModel(model: "gpt-5.6-sol", providerType: "codex-oauth-token")
             ])
-        case "/api/chat-threads":
+        case ("POST", "/api/chat-threads"):
           let body = try XCTUnwrap(
             JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
           let isExplicitNull = body["model"] is NSNull
@@ -151,13 +151,13 @@ final class ChatCommandContractTests: XCTestCase {
     for savedModel in ["unknown-model", "gpt-5.6-sol"] {
       let createdRequests = Mutex<[CreatedRequest]>([])
       let fixture = ChatHTTPFixture { request in
-        switch request.url?.path {
-        case "/api/v2/models":
+        switch (request.httpMethod, request.url?.path) {
+        case ("GET", "/api/v2/models"):
           return userModelsResponse(
             preference: """
               {"selectedModel":"\(savedModel)","serviceTier":"priority","modelSettings":{}}
               """)
-        case "/api/chat-threads":
+        case ("POST", "/api/chat-threads"):
           let body = try JSONDecoder().decode(CreatedRequest.self, from: chatRequestBody(request))
           createdRequests.withLock { $0.append(body) }
           return ChatHTTPResponse(
@@ -208,8 +208,8 @@ final class ChatCommandContractTests: XCTestCase {
     for selection in cases {
       let createdRequests = Mutex<[CreatedRequest]>([])
       let fixture = ChatHTTPFixture { request in
-        switch request.url?.path {
-        case "/api/v2/models":
+        switch (request.httpMethod, request.url?.path) {
+        case ("GET", "/api/v2/models"):
           return userModelsResponse(
             preference: """
               {"selectedModel":"gpt-5.6-sol","serviceTier":"\(selection.savedTier)",\
@@ -220,7 +220,7 @@ final class ChatCommandContractTests: XCTestCase {
                 model: "gpt-5.6-sol", providerType: "codex-oauth-token",
                 serviceTier: selection.offeredTier, availability: selection.availability)
             ])
-        case "/api/chat-threads":
+        case ("POST", "/api/chat-threads"):
           let body = try JSONDecoder().decode(CreatedRequest.self, from: chatRequestBody(request))
           createdRequests.withLock { $0.append(body) }
           return ChatHTTPResponse(

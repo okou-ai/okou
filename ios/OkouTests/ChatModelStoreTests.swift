@@ -33,7 +33,7 @@ final class ChatModelCommandTests: XCTestCase {
         began.fulfill()
         await gate.wait()
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let old = ChatModelStore(client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
     let refresh = Task { await old.refresh() }
@@ -44,7 +44,7 @@ final class ChatModelCommandTests: XCTestCase {
     XCTAssertNil(old.configuration)
     XCTAssertTrue(old.subscriptions.accounts.isEmpty)
     let currentFixture = ChatHTTPFixture { request in
-      try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      try ModelHTTPFixtures.response(request)
     }
     let current = ChatModelStore(
       client: currentFixture.client, webURL: currentFixture.baseURL, didFail: { _ in })
@@ -59,7 +59,7 @@ final class ChatModelCommandTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
       if path == "/api/me/3rd-party-subscriptions" { quotaReads.withLock { $0 += 1 } }
-      var response = try XCTUnwrap(ModelHTTPFixtures.response(path))
+      var response = try ModelHTTPFixtures.response(request)
       if changed.withLock({ $0 })
         && (path.hasSuffix("metadata") || path == "/api/v2/models")
       {
@@ -135,8 +135,7 @@ final class ChatModelCommandTests: XCTestCase {
         case "/api/chat-threads/\(ModelHTTPFixtures.threadID)":
           return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
         default:
-          var response = try XCTUnwrap(
-            ModelHTTPFixtures.response(path), "Unhandled request: \(path)")
+          var response = try ModelHTTPFixtures.response(request)
           if path == "/api/v2/models", changed.withLock({ $0 }) {
             response.body = response.body.replacingOccurrences(
               of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"\(nextDefault)\"")
@@ -201,7 +200,7 @@ final class ChatModelCommandTests: XCTestCase {
         readbackStarted.fulfill()
         await readback.wait()
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -267,7 +266,7 @@ final class ChatModelCommandTests: XCTestCase {
             of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
         return ChatHTTPResponse(body: body)
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -328,7 +327,7 @@ final class ChatModelCommandTests: XCTestCase {
             of: "\"serviceTier\":null", with: "\"serviceTier\":\"priority\"")
         return ChatHTTPResponse(body: metadata)
       default:
-        return try XCTUnwrap(ModelHTTPFixtures.response(path), "Unhandled request: \(path)")
+        return try ModelHTTPFixtures.response(request)
       }
     }
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -389,7 +388,7 @@ final class ChatModelPreferenceTests: XCTestCase {
       if request.httpMethod == "PUT" {
         writes.withLock { $0 += 1 }
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -439,7 +438,7 @@ final class ChatModelPreferenceTests: XCTestCase {
         writes.withLock { $0.append(body.compactMapValues { $0 as? String }) }
         return ChatHTTPResponse(status: 204, body: "")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -478,7 +477,7 @@ final class ChatModelPreferenceTests: XCTestCase {
   func testDefaultSaveAvailabilityFollowsCrossDevicePreferenceChanges() async throws {
     let changed = Mutex(false)
     let fixture = ChatHTTPFixture { request in
-      var response = try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      var response = try ModelHTTPFixtures.response(request)
       if request.url?.path == "/api/v2/models", changed.withLock({ $0 }) {
         response.body = response.body.replacingOccurrences(
           of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
@@ -510,7 +509,7 @@ final class ChatModelPreferenceTests: XCTestCase {
         return ChatHTTPResponse(
           status: 503, body: "{\"error\":{\"message\":\"Preference save unavailable\"}}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -556,7 +555,7 @@ final class ChatModelPreferenceTests: XCTestCase {
           body: ModelHTTPFixtures.userModels.replacingOccurrences(
             of: ModelHTTPFixtures.preference, with: saved))
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -591,7 +590,7 @@ final class ChatModelPreferenceTests: XCTestCase {
 
   func testPlanRestrictionsAndMissingRoutesStayVisibleButCannotSend() async throws {
     let fixture = ChatHTTPFixture { request in
-      var response = try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      var response = try ModelHTTPFixtures.response(request)
       if request.url?.path == "/api/v2/models" {
         response.body = response.body.replacingOccurrences(
           of: "\"provider\":\"codex\"",

@@ -173,7 +173,7 @@ final class WorkspaceStartupFixture: Sendable {
       count: 2,
       additional: { request in
         let path = request.url!.path
-        if var response = ModelHTTPFixtures.response(path) {
+        if var response = ModelHTTPFixtures.matchingResponse(request) {
           state.requests.withLock { $0[path, default: 0] += 1 }
           try await beforeModelRead?(path)
           if path == "/api/v2/models" {

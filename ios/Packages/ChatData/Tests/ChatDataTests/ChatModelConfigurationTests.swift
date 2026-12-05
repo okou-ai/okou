@@ -8,9 +8,29 @@ import XCTest
 
 @MainActor
 final class ChatModelConfigurationTests: XCTestCase {
+  func testModelFixtureRejectsWritesToTheModelReadEndpoint() async throws {
+    let reports = Mutex<[String]>([])
+    let fixture = ChatHTTPFixture(
+      onUnhandledRequest: { message in reports.withLock { $0.append(message) } },
+      handler: ModelHTTPFixtures.response)
+    let url = fixture.baseURL.appending(path: "api/v2/models")
+    var request = URLRequest(url: url)
+    request.httpMethod = "PUT"
+    do {
+      _ = try await fixture.session.data(for: request)
+      XCTFail("A model read must require GET")
+    } catch let error as URLError {
+      XCTAssertEqual(error.code, .unsupportedURL)
+    }
+    let report = try XCTUnwrap(reports.withLock { $0.first })
+    XCTAssertTrue(report.contains("PUT \(url.absoluteString)"))
+    let configuration = try await ChatModelService(client: fixture.client).load()
+    XCTAssertEqual(configuration.defaultSelection.model, "codex-model")
+  }
+
   func testServerNarrowedEffortsPreserveSavedPreferenceWithoutDestroyingIt() async throws {
     let fixture = ChatHTTPFixture { request in
-      try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      try ModelHTTPFixtures.response(request)
     }
     let configuration = try await ChatModelService(client: fixture.client).load()
     let selection = configuration.defaultSelection
@@ -38,7 +58,7 @@ final class ChatModelConfigurationTests: XCTestCase {
             of: "\"efforts\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"]",
             with: "\"efforts\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\",\"ultra\"]"))
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let configuration = try await ChatModelService(client: fixture.client).load()
     XCTAssertEqual(configuration.effectiveEffort(for: configuration.defaultSelection), "ultra")
@@ -50,7 +70,7 @@ final class ChatModelConfigurationTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       requests.withLock { $0.append(request) }
       if request.httpMethod == "POST" { return ChatHTTPResponse(status: 204, body: "") }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let service = ChatModelService(client: fixture.client)
     let configuration = try await service.load()
@@ -76,7 +96,7 @@ final class ChatModelConfigurationTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/connector-selections":
         return ChatHTTPResponse(body: "{\"selections\":[]}")
-      default: return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      default: return try ModelHTTPFixtures.response(request)
       }
     }
     let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))

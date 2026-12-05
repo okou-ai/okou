@@ -17,7 +17,7 @@ final class ChatModelEntryTests: XCTestCase {
         requested.fulfill()
         for await _ in responses { break }
       }
-      let result = try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      let result = try ModelHTTPFixtures.response(request)
       return result
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)

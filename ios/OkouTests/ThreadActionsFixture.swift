@@ -88,6 +88,10 @@ final class ThreadActionsFixture: Sendable {
         return ChatHTTPResponse(
           body: "{\"threadId\":\"\(Self.thread)\",\"projectId\":\(project)}")
       }
+      if path == "/api/v2/models" {
+        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+        return userModelsResponse()
+      }
       if request.httpMethod == "POST", path == "/api/chat-threads" {
         let (gate, requested) = state.value.withLock { state in
           state.writes.append(Write(action: "create", eventID: nil, title: nil))
@@ -189,7 +193,6 @@ final class ThreadActionsFixture: Sendable {
     _ request: URLRequest, path: String, state: StateBox, muted: Bool
   ) throws -> ChatHTTPResponse {
     switch path {
-    case "/api/v2/models": return userModelsResponse()
     case "/api/chat-threads/\(Self.thread)/metadata":
       return ChatHTTPResponse(
         body:
