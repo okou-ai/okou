@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
@@ -10,17 +11,23 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
+import ai.okou.android.api.generated.SendRequest
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.historyEventWire
 import ai.okou.android.showFeedbackFailure
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -29,13 +36,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
@@ -45,6 +57,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -54,6 +67,16 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import java.nio.file.Files
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -576,4 +599,175 @@ class ConversationTurnFeedbackTest {
             )
         }
     }
+
+    @Test
+    fun completionMarkUsesOnSurfaceVariantInLightAndDarkThemes() {
+        val dark = mutableStateOf(false)
+        var onSurface = Color.Unspecified
+        var onSurfaceVariant = Color.Unspecified
+        compose.setContent {
+            OkouTheme(dark = dark.value) {
+                onSurface = MaterialTheme.colorScheme.onSurface
+                onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    ConversationCompletionRow(
+                        followup = null,
+                        completedAtMillis = 1_796_144_100_000L,
+                        onFollowup = null,
+                    )
+                }
+            }
+        }
+        val mark = compose.onNodeWithTag("conversation_finish_mark")
+        for (isDark in listOf(false, true)) {
+            compose.runOnIdle { dark.value = isDark }
+            val pixels = mark.captureToImage().toPixelMap()
+            assertTrue(
+                "dark=$isDark completion mark uses OnSurfaceVariant",
+                pixels.containsColor(onSurfaceVariant),
+            )
+            assertFalse(
+                "dark=$isDark completion mark does not use full OnSurface",
+                pixels.containsColor(onSurface),
+            )
+        }
+    }
+
+    @Test
+    fun inlineStopUsesOnSurfaceVariantAndToolbarStopKeepsIconButtonDefault() {
+        val cacheDir = Files.createTempDirectory("stop-tint-test").toFile()
+        val cacheStore = ChatCacheStore(compose.activity, cacheDir)
+        val identity = WorkspaceIdentity("https://api.example.test", "user", "session", "workspace")
+        val lease = cacheStore.open(identity) { true }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val viewModelStore = ViewModelStore()
+        try {
+            val service =
+                object : RunControlService {
+                    override suspend fun historySnapshot(threadId: String) =
+                        error("Unexpected read")
+
+                    override suspend fun historyArchive(url: String) = error("Unexpected read")
+
+                    override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                        error("Unexpected read")
+
+                    override suspend fun threadDetail(threadId: String) = error("Unexpected read")
+
+                    override suspend fun markRead(threadId: String, throughEventId: String?) =
+                        error("Unexpected write")
+
+                    override suspend fun sendControl(request: SendRequest) =
+                        error("Unexpected write")
+                }
+            val history = ConversationHistoryModel(service, lease, scope, { true }, {}, {})
+            val runControlsModel =
+                ViewModelProvider(
+                    viewModelStore,
+                    viewModelFactory {
+                        initializer {
+                            RunControlsModel(
+                                service,
+                                RunControlOwners(),
+                                identity,
+                                history,
+                                { true },
+                                {},
+                            )
+                        }
+                    },
+                )[RunControlsModel::class.java]
+            val controls =
+                ConversationRunControls(
+                    runControlsModel,
+                    CHAT_PERSONAL,
+                    RunControlsState(),
+                    confirmed = null,
+                    displayedRunId = HISTORY_RUN,
+                    pending = emptyList(),
+                    presentation = ConversationContent(emptyList(), emptyList(), null),
+                )
+            val placement = ConversationStopPlacement()
+            val dark = mutableStateOf(false)
+            val inlineButton = mutableStateOf(true)
+            var onSurface = Color.Unspecified
+            var onSurfaceVariant = Color.Unspecified
+            var toolbarForeground = Color.Unspecified
+            compose.setContent {
+                OkouTheme(dark = dark.value) {
+                    val colors = MaterialTheme.colorScheme
+                    onSurface = colors.onSurface
+                    onSurfaceVariant = colors.onSurfaceVariant
+                    toolbarForeground = colors.primary
+                    Surface(color = colors.surface) {
+                        if (inlineButton.value) {
+                            Box(Modifier.background(colors.surface).testTag("stop_inline")) {
+                                ConversationStopButton(controls, placement, inline = true)
+                            }
+                        } else {
+                            CompositionLocalProvider(LocalContentColor provides toolbarForeground) {
+                                Box(Modifier.background(colors.surface).testTag("stop_toolbar")) {
+                                    ConversationStopButton(controls, placement, inline = false)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            val stopLabel = compose.activity.getString(R.string.controls_stop)
+            for (isDark in listOf(false, true)) {
+                compose.runOnIdle {
+                    dark.value = isDark
+                    inlineButton.value = true
+                    placement.reportInlineSlot(Rect(0f, 0f, 48f, 48f))
+                }
+                compose.onNodeWithContentDescription(stopLabel).assertHasClickAction()
+                val enabledPixels =
+                    compose.onNodeWithTag("stop_inline").captureToImage().toPixelMap()
+                assertTrue(
+                    "dark=$isDark enabled inline Stop uses OnSurfaceVariant",
+                    enabledPixels.containsColor(onSurfaceVariant),
+                )
+                assertFalse(
+                    "dark=$isDark enabled inline Stop does not use full OnSurface",
+                    enabledPixels.containsColor(onSurface),
+                )
+
+                compose.runOnIdle { placement.reportInlineSlot(null) }
+                compose.onNodeWithContentDescription(stopLabel).assertDoesNotExist()
+                val retainedPixels =
+                    compose.onNodeWithTag("stop_inline").captureToImage().toPixelMap()
+                assertTrue(
+                    "dark=$isDark retained inline Stop uses OnSurfaceVariant",
+                    retainedPixels.containsColor(onSurfaceVariant),
+                )
+                assertFalse(
+                    "dark=$isDark retained inline Stop does not use full OnSurface",
+                    retainedPixels.containsColor(onSurface),
+                )
+
+                compose.runOnIdle { inlineButton.value = false }
+                compose.onNodeWithContentDescription(stopLabel).assertHasClickAction()
+                val toolbarPixels =
+                    compose.onNodeWithTag("stop_toolbar").captureToImage().toPixelMap()
+                assertTrue(
+                    "dark=$isDark toolbar Stop preserves IconButton default contentColor",
+                    toolbarPixels.containsColor(toolbarForeground),
+                )
+                assertFalse(
+                    "dark=$isDark toolbar Stop does not override contentColor with OnSurfaceVariant",
+                    toolbarPixels.containsColor(onSurfaceVariant),
+                )
+            }
+        } finally {
+            viewModelStore.clear()
+            scope.cancel()
+            lease.close()
+            runBlocking { cacheStore.close() }
+            cacheDir.deleteRecursively()
+        }
+    }
+
+    private fun PixelMap.containsColor(expected: Color): Boolean =
+        (0 until height).any { y -> (0 until width).any { x -> this[x, y] == expected } }
 }

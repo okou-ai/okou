@@ -307,7 +307,7 @@ private fun ConversationFinishMark(completedAtMillis: Long?) {
             painterResource(R.drawable.okou_logomark),
             contentDescription = null,
             modifier = Modifier.size(16.dp).testTag("conversation_finish_mark"),
-            tint = colors.onSurface.copy(alpha = 0.6f),
+            tint = colors.onSurfaceVariant,
         )
         if (time != null) {
             Text(
