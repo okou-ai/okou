@@ -356,7 +356,7 @@ pub(super) async fn prepare_ordinary(
     let mut groups = JoinSet::new();
     let mut outcomes = Vec::new();
     let mut batch = GuestStageBatch::default();
-    let retention = pending_archives.as_ref().map(|(_, limit)| *limit);
+    let mut retention = pending_archives.as_ref().map(|(_, limit)| *limit);
     let result = async {
         for group in targets {
             check_cancel(cancel)?;
@@ -370,7 +370,7 @@ pub(super) async fn prepare_ordinary(
                     &mut outcomes,
                     &mut batch,
                     stage,
-                    retention,
+                    &mut retention,
                 )
                 .await?;
                 check_cancel(cancel)?;
@@ -401,7 +401,7 @@ pub(super) async fn prepare_ordinary(
                 &mut outcomes,
                 &mut batch,
                 stage,
-                retention,
+                &mut retention,
             )
             .await?;
         }
@@ -409,6 +409,7 @@ pub(super) async fn prepare_ordinary(
         // Retain any complete warm batch (including sub-1 MiB and bounded
         // multi-batch sets) so startup apply can deliver it inline.
         if let Some((pending, _)) = pending_archives
+            && retention.is_some()
             && !stage.metrics.attempted
             && !batch.is_empty()
         {

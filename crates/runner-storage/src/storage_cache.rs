@@ -1724,9 +1724,9 @@ async fn retain_or_push_guest_stage_write(
     batch: &mut GuestStageBatch,
     write: GuestStageWrite,
     stage: &mut GuestStageRecorder<'_>,
-    retention: Option<PendingRetentionLimit>,
+    retention: &mut Option<PendingRetentionLimit>,
 ) -> RunnerResult<()> {
-    if let Some(limit) = retention
+    if let Some(limit) = *retention
         && !stage.metrics.attempted
     {
         let fits_limit = batch.entries.len() < limit.max_files()
@@ -1739,6 +1739,7 @@ async fn retain_or_push_guest_stage_write(
             batch.push(write, ());
             return Ok(());
         }
+        *retention = None;
         flush_guest_stage_batch_chunked(batch, stage).await?;
     }
     push_guest_stage_write(batch, write, stage).await
@@ -1819,7 +1820,7 @@ async fn stage_processed_group(
     outcomes: &mut Vec<(CacheTargetGroup, TargetOutcome)>,
     stage_batch: &mut GuestStageBatch,
     stage: &mut GuestStageRecorder<'_>,
-    retention: Option<PendingRetentionLimit>,
+    retention: &mut Option<PendingRetentionLimit>,
 ) -> RunnerResult<()> {
     let ProcessedGroup {
         outcome,
@@ -1838,7 +1839,7 @@ async fn stage_joined_processed_group(
     outcomes: &mut Vec<(CacheTargetGroup, TargetOutcome)>,
     stage_batch: &mut GuestStageBatch,
     stage: &mut GuestStageRecorder<'_>,
-    retention: Option<PendingRetentionLimit>,
+    retention: &mut Option<PendingRetentionLimit>,
 ) -> RunnerResult<()> {
     let ProcessedGroupTask {
         group,

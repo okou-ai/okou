@@ -314,7 +314,13 @@ async fn download_storages_with_files_inner(
                 }
             }
             if allow_inline && can_multi_batch {
-                partition_manifest(manifest, files)?
+                match partition_manifest(manifest, files) {
+                    Ok(partitioned) => partitioned,
+                    Err(error) => {
+                        pending_archives.finish_without_staging(telemetry);
+                        return Err(error);
+                    }
+                }
             } else {
                 pending_archives.stage(sandbox, telemetry).await?;
                 return apply_ordinary_batches(
@@ -352,6 +358,13 @@ struct InlineDeliveryPolicy {
     can_multi_batch: bool,
 }
 
+struct StorageApplyTarget<'a> {
+    sandbox: &'a dyn Sandbox,
+    context: &'a ExecutionContext,
+    telemetry: &'a mut JobTelemetry,
+    cancel: Option<&'a tokio_util::sync::CancellationToken>,
+}
+
 async fn apply_partitioned_with_archives<'a>(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
@@ -361,10 +374,7 @@ async fn apply_partitioned_with_archives<'a>(
     pending_archives: PendingGuestArchives,
     policy: InlineDeliveryPolicy,
 ) -> RunnerResult<()> {
-    let PartitionedManifest {
-        ordinary,
-        mut decoded,
-    } = partitioned;
+    let PartitionedManifest { ordinary, decoded } = partitioned;
     let Some(ordinary) = ordinary else {
         pending_archives.stage(sandbox, telemetry).await?;
         let inputs = decoded
@@ -373,7 +383,13 @@ async fn apply_partitioned_with_archives<'a>(
             .collect();
         return apply_ordinary_batches(sandbox, context, inputs, telemetry, cancel).await;
     };
-    let ordinary_json = manifest_json(&ordinary)?;
+    let ordinary_json = match manifest_json(&ordinary) {
+        Ok(json) => json,
+        Err(error) => {
+            pending_archives.finish_without_staging(telemetry);
+            return Err(error);
+        }
+    };
     let sources_ready = ordinary_sources_ready(&ordinary);
 
     if policy.allow_inline {
@@ -400,34 +416,38 @@ async fn apply_partitioned_with_archives<'a>(
                     policy.has_cleanup,
                 )
                 .await;
-                if !matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
-                    pending_archives.finish_without_staging(telemetry);
-                    if result.is_ok() {
-                        telemetry.record(
-                            "runner_storage_manifest_ordered_pair",
-                            encoding_duration,
-                            true,
-                            None,
-                        );
-                        telemetry.record(
-                            "storage_cache_warm_archives_inlined",
-                            Duration::ZERO,
-                            true,
-                            None,
-                        );
-                    }
-                    record_storage_batch_count(telemetry, 1);
-                    return result.map(|_| ());
+                if matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
+                    return stage_and_replay_partitioned(
+                        StorageApplyTarget {
+                            sandbox,
+                            context,
+                            telemetry,
+                            cancel,
+                        },
+                        pending_archives,
+                        ordinary_json,
+                        decoded,
+                        batch_started,
+                    )
+                    .await;
                 }
-                telemetry.record(
-                    "runner_storage_mixed_inline_declined",
-                    batch_started.elapsed(),
-                    true,
-                    None,
-                );
-                pending_archives.stage(sandbox, telemetry).await?;
-                let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
-                return apply_ordinary_batches(sandbox, context, inputs, telemetry, cancel).await;
+                pending_archives.finish_without_staging(telemetry);
+                if result.is_ok() {
+                    telemetry.record(
+                        "runner_storage_manifest_ordered_pair",
+                        encoding_duration,
+                        true,
+                        None,
+                    );
+                    telemetry.record(
+                        "storage_cache_warm_archives_inlined",
+                        Duration::ZERO,
+                        true,
+                        None,
+                    );
+                }
+                record_storage_batch_count(telemetry, 1);
+                return result.map(|_| ());
             }
         }
 
@@ -446,181 +466,69 @@ async fn apply_partitioned_with_archives<'a>(
                 policy.has_cleanup,
             )
             .await;
-            if !matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
-                let action = if pending_archives.is_fresh() {
-                    "storage_cache_fresh_delivery_inlined"
-                } else {
-                    "storage_cache_warm_archives_inlined"
-                };
-                pending_archives.finish_without_staging(telemetry);
-                if result.is_ok() {
-                    telemetry.record(action, Duration::ZERO, true, None);
-                }
-                record_storage_batch_count(telemetry, total_batches);
-                result?;
-                return apply_remaining_decoded_batches(
-                    sandbox,
-                    context,
+            if matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
+                return stage_and_replay_partitioned(
+                    StorageApplyTarget {
+                        sandbox,
+                        context,
+                        telemetry,
+                        cancel,
+                    },
+                    pending_archives,
+                    ordinary_json,
                     decoded,
-                    1,
-                    total_batches,
-                    telemetry,
-                    cancel,
+                    batch_started,
                 )
                 .await;
             }
-            telemetry.record(
-                "runner_storage_mixed_inline_declined",
-                batch_started.elapsed(),
-                true,
-                None,
-            );
-            pending_archives.stage(sandbox, telemetry).await?;
-            let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
-            return apply_ordinary_batches(sandbox, context, inputs, telemetry, cancel).await;
+            let action = if pending_archives.is_fresh() {
+                "storage_cache_fresh_delivery_inlined"
+            } else {
+                "storage_cache_warm_archives_inlined"
+            };
+            pending_archives.finish_without_staging(telemetry);
+            if result.is_ok() {
+                telemetry.record(action, Duration::ZERO, true, None);
+            }
+            record_storage_batch_count(telemetry, total_batches);
+            result?;
+            return apply_remaining_decoded_batches(
+                sandbox,
+                context,
+                decoded,
+                1,
+                total_batches,
+                telemetry,
+                cancel,
+            )
+            .await;
         }
 
         // 3. Try multi-batch inline archive delivery (<= 15 MiB per batch) when
         // warm archives exceed one 15 MiB frame.
-        if policy.can_multi_batch
-            && let Some(archive_batches) = plan_multi_batch_archives(&ordinary, &pending_archives)?
-        {
-            let fold_last_ordered = match (decoded.as_slice(), archive_batches.last()) {
-                ([sole_decoded], Some(last)) => {
-                    let paths = last.source_path_refs();
-                    last.sources_ready
-                        && pending_archives.fits_ordered_input_for_sources(
-                            last.manifest_json.len(),
-                            &paths,
-                            sole_decoded,
-                        )
-                }
-                _ => false,
-            };
-            let total_batches =
-                archive_batches.len() + decoded.len() - usize::from(fold_last_ordered);
-            let mut archive_iter = archive_batches.into_iter();
-            if let Some(first_batch) = archive_iter.next() {
-                let first_paths = first_batch.source_path_refs();
-                if let Some(bytes) = pending_archives
-                    .inline_input_for_sources(&first_batch.manifest_json, &first_paths)
-                {
-                    let batch_started = Instant::now();
-                    let input = archives_storage_input(bytes, first_batch.manifest_json.len());
-                    let result = apply_storage_batch(
-                        sandbox,
-                        context,
-                        &input,
-                        telemetry,
-                        (0, total_batches),
-                        batch_started,
-                        policy.has_cleanup,
-                    )
-                    .await;
-                    drop(input);
-                    if matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
-                        telemetry.record(
-                            "runner_storage_mixed_inline_declined",
-                            batch_started.elapsed(),
-                            true,
-                            None,
-                        );
-                        pending_archives.stage(sandbox, telemetry).await?;
-                        let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
-                        return apply_ordinary_batches(sandbox, context, inputs, telemetry, cancel)
-                            .await;
-                    }
-                    if let Err(error) = result {
-                        pending_archives.finish_without_staging(telemetry);
-                        record_storage_batch_count(telemetry, total_batches);
-                        return Err(error);
-                    }
-                    telemetry.record(
-                        "storage_cache_warm_archives_inlined",
-                        Duration::ZERO,
-                        true,
-                        None,
-                    );
-                    record_storage_batch_count(telemetry, total_batches);
-                    let remaining_archive_count = archive_iter.len();
-                    let mut next_index = 1;
-                    for (offset, batch) in archive_iter.enumerate() {
-                        let is_last_archive = offset + 1 == remaining_archive_count;
-                        let paths = batch.source_path_refs();
-                        let (input, ordered_encoding) = if is_last_archive && fold_last_ordered {
-                            let decoded_batch = decoded.pop().ok_or_else(|| {
-                                RunnerError::Internal(
-                                    "ordered decoded batch missing during multi-batch apply".into(),
-                                )
-                            })?;
-                            let encode_started = Instant::now();
-                            let bytes = pending_archives
-                                .inline_ordered_input_for_sources(
-                                    &batch.manifest_json,
-                                    &paths,
-                                    &decoded_batch,
-                                )
-                                .ok_or_else(|| {
-                                    RunnerError::Internal(
-                                        "planned ordered archive batch exceeded binary limit"
-                                            .into(),
-                                    )
-                                })?;
-                            (
-                                archives_storage_input(bytes, batch.manifest_json.len()),
-                                Some(encode_started.elapsed()),
-                            )
-                        } else {
-                            let bytes = pending_archives
-                                .inline_input_for_sources(&batch.manifest_json, &paths)
-                                .ok_or_else(|| {
-                                    RunnerError::Internal(
-                                        "planned archive batch exceeded binary limit".into(),
-                                    )
-                                })?;
-                            (
-                                archives_storage_input(bytes, batch.manifest_json.len()),
-                                None,
-                            )
-                        };
-                        let started = Instant::now();
-                        let batch_result = apply_storage_batch(
-                            sandbox,
-                            context,
-                            &input,
-                            telemetry,
-                            (next_index, total_batches),
-                            started,
-                            false,
-                        )
-                        .await;
-                        drop(input);
-                        if let Err(error) = batch_result {
-                            pending_archives.finish_without_staging(telemetry);
-                            return Err(error);
-                        }
-                        if let Some(encoding_duration) = ordered_encoding {
-                            telemetry.record(
-                                "runner_storage_manifest_ordered_pair",
-                                encoding_duration,
-                                true,
-                                None,
-                            );
-                        }
-                        next_index += 1;
-                    }
+        if policy.can_multi_batch {
+            let planned = match plan_multi_batch_archives(&ordinary, &pending_archives) {
+                Ok(planned) => planned,
+                Err(error) => {
                     pending_archives.finish_without_staging(telemetry);
-                    return apply_remaining_decoded_batches(
+                    return Err(error);
+                }
+            };
+            if let Some(archive_batches) = planned {
+                return apply_multi_batch_archives(
+                    StorageApplyTarget {
                         sandbox,
                         context,
-                        decoded,
-                        next_index,
-                        total_batches,
                         telemetry,
                         cancel,
-                    )
-                    .await;
-                }
+                    },
+                    archive_batches,
+                    ordinary_json,
+                    decoded,
+                    pending_archives,
+                    policy.has_cleanup,
+                )
+                .await;
             }
         }
     }
@@ -628,6 +536,199 @@ async fn apply_partitioned_with_archives<'a>(
     pending_archives.stage(sandbox, telemetry).await?;
     let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
     apply_ordinary_batches(sandbox, context, inputs, telemetry, cancel).await
+}
+
+async fn stage_and_replay_partitioned<'a>(
+    target: StorageApplyTarget<'_>,
+    pending_archives: PendingGuestArchives,
+    ordinary_json: Vec<u8>,
+    decoded: Vec<storage_files::PreparedInput<'a>>,
+    declined_started: Instant,
+) -> RunnerResult<()> {
+    target.telemetry.record(
+        "runner_storage_mixed_inline_declined",
+        declined_started.elapsed(),
+        true,
+        None,
+    );
+    pending_archives
+        .stage(target.sandbox, target.telemetry)
+        .await?;
+    let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
+    apply_ordinary_batches(
+        target.sandbox,
+        target.context,
+        inputs,
+        target.telemetry,
+        target.cancel,
+    )
+    .await
+}
+
+async fn apply_multi_batch_archives<'a>(
+    target: StorageApplyTarget<'_>,
+    archive_batches: Vec<PlannedArchiveBatch>,
+    ordinary_json: Vec<u8>,
+    mut decoded: Vec<storage_files::PreparedInput<'a>>,
+    pending_archives: PendingGuestArchives,
+    has_cleanup: bool,
+) -> RunnerResult<()> {
+    let fold_last_ordered = archive_batches.len() >= 2
+        && match (decoded.as_slice(), archive_batches.last()) {
+            ([sole_decoded], Some(last)) => {
+                let paths = last.source_path_refs();
+                last.sources_ready
+                    && pending_archives.fits_ordered_input_for_sources(
+                        last.manifest_json.len(),
+                        &paths,
+                        sole_decoded,
+                    )
+            }
+            _ => false,
+        };
+    let total_batches = archive_batches.len() + decoded.len() - usize::from(fold_last_ordered);
+    let mut archive_iter = archive_batches.into_iter();
+    let Some(first_batch) = archive_iter.next() else {
+        pending_archives
+            .stage(target.sandbox, target.telemetry)
+            .await?;
+        let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
+        return apply_ordinary_batches(
+            target.sandbox,
+            target.context,
+            inputs,
+            target.telemetry,
+            target.cancel,
+        )
+        .await;
+    };
+    let first_paths = first_batch.source_path_refs();
+    let Some(first_bytes) =
+        pending_archives.inline_input_for_sources(&first_batch.manifest_json, &first_paths)
+    else {
+        pending_archives
+            .stage(target.sandbox, target.telemetry)
+            .await?;
+        let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
+        return apply_ordinary_batches(
+            target.sandbox,
+            target.context,
+            inputs,
+            target.telemetry,
+            target.cancel,
+        )
+        .await;
+    };
+
+    let batch_started = Instant::now();
+    let first_input = archives_storage_input(first_bytes, first_batch.manifest_json.len());
+    let first_result = apply_storage_batch(
+        target.sandbox,
+        target.context,
+        &first_input,
+        target.telemetry,
+        (0, total_batches),
+        batch_started,
+        has_cleanup,
+    )
+    .await;
+    drop(first_input);
+    if matches!(first_result, Ok(StorageApplyOutcome::StageArchives)) {
+        return stage_and_replay_partitioned(
+            target,
+            pending_archives,
+            ordinary_json,
+            decoded,
+            batch_started,
+        )
+        .await;
+    }
+    if let Err(error) = first_result {
+        pending_archives.finish_without_staging(target.telemetry);
+        record_storage_batch_count(target.telemetry, total_batches);
+        return Err(error);
+    }
+    target.telemetry.record(
+        "storage_cache_warm_archives_inlined",
+        Duration::ZERO,
+        true,
+        None,
+    );
+    record_storage_batch_count(target.telemetry, total_batches);
+
+    let remaining_archive_count = archive_iter.len();
+    let mut next_index = 1;
+    let remaining_result: RunnerResult<()> = async {
+        for (offset, batch) in archive_iter.enumerate() {
+            let is_last_archive = offset + 1 == remaining_archive_count;
+            let paths = batch.source_path_refs();
+            let (input, ordered_encoding) = if is_last_archive && fold_last_ordered {
+                let decoded_batch = decoded.pop().ok_or_else(|| {
+                    RunnerError::Internal(
+                        "ordered decoded batch missing during multi-batch apply".into(),
+                    )
+                })?;
+                let encode_started = Instant::now();
+                let bytes = pending_archives
+                    .inline_ordered_input_for_sources(&batch.manifest_json, &paths, &decoded_batch)
+                    .ok_or_else(|| {
+                        RunnerError::Internal(
+                            "planned ordered archive batch exceeded binary limit".into(),
+                        )
+                    })?;
+                (
+                    archives_storage_input(bytes, batch.manifest_json.len()),
+                    Some(encode_started.elapsed()),
+                )
+            } else {
+                let bytes = pending_archives
+                    .inline_input_for_sources(&batch.manifest_json, &paths)
+                    .ok_or_else(|| {
+                        RunnerError::Internal("planned archive batch exceeded binary limit".into())
+                    })?;
+                (
+                    archives_storage_input(bytes, batch.manifest_json.len()),
+                    None,
+                )
+            };
+            let started = Instant::now();
+            let batch_result = apply_storage_batch(
+                target.sandbox,
+                target.context,
+                &input,
+                target.telemetry,
+                (next_index, total_batches),
+                started,
+                false,
+            )
+            .await;
+            drop(input);
+            batch_result?;
+            if let Some(encoding_duration) = ordered_encoding {
+                target.telemetry.record(
+                    "runner_storage_manifest_ordered_pair",
+                    encoding_duration,
+                    true,
+                    None,
+                );
+            }
+            next_index += 1;
+        }
+        Ok(())
+    }
+    .await;
+    pending_archives.finish_without_staging(target.telemetry);
+    remaining_result?;
+    apply_remaining_decoded_batches(
+        target.sandbox,
+        target.context,
+        decoded,
+        next_index,
+        total_batches,
+        target.telemetry,
+        target.cancel,
+    )
+    .await
 }
 
 fn archives_storage_input(bytes: Vec<u8>, manifest_bytes: usize) -> StorageInput {
@@ -1011,7 +1112,7 @@ fn plan_multi_batch_archives(
         return Ok(None);
     };
     batches.push(last);
-    Ok((!batches.is_empty()).then_some(batches))
+    Ok((batches.len() >= 2).then_some(batches))
 }
 
 enum StorageInput {
