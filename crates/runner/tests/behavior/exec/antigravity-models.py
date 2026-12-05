@@ -783,17 +783,37 @@ async def check_idle_nudge(server, endpoint):
         home = Path(root, "home")
         workspace = Path(root, "workspace")
         workspace.mkdir()
+        wakeup_user_texts = []
 
         def kill_after_idle_wakeup(body):
-            serialized = json.dumps(body.get("contents", []))
-            assert "The conversation has been idle" in serialized, serialized
-            match = re.search(r"task id: ([^\s\\]+)", serialized)
-            assert match is not None, serialized
+            contents = body.get("contents", [])
+            wakeup_user_texts.append(
+                [
+                    part["text"]
+                    for content in contents
+                    if content.get("role") == "user"
+                    for part in content.get("parts", [])
+                    if "text" in part
+                ]
+            )
+            task_id = None
+            for content in contents:
+                for part in content.get("parts", []):
+                    output = (
+                        part.get("functionResponse", {})
+                        .get("response", {})
+                        .get("output", "")
+                    )
+                    match = re.search(r"task id:\s*(\S+)", output)
+                    if match is not None:
+                        task_id = match.group(1)
+            if task_id is None:
+                return [{"text": "Missing background task id."}]
             return [
                 {
                     "functionCall": {
                         "name": "manage_task",
-                        "args": {"Action": "kill", "TaskId": match.group(1)},
+                        "args": {"Action": "kill", "TaskId": task_id},
                     }
                 }
             ]
@@ -803,7 +823,7 @@ async def check_idle_nudge(server, endpoint):
             {
                 "name": "run_command",
                 "args": {
-                    "CommandLine": "sleep 30",
+                    "CommandLine": "exec sleep 30",
                     "WaitMsBeforeAsync": 500,
                     "toolSummary": "Background sleep",
                 },
@@ -829,6 +849,9 @@ async def check_idle_nudge(server, endpoint):
             )
         finally:
             server.tool_script = None
+        assert len(wakeup_user_texts) == 1 and any(
+            "The conversation has been idle" in text for text in wakeup_user_texts[0]
+        ), wakeup_user_texts
         assert_answer(
             server,
             result,
