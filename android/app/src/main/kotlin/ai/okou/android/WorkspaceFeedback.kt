@@ -98,7 +98,8 @@ private class UndoSnackbarTime {
 private class ChatFeedbackSnackbar(
     val content: State<ChatFeedbackContent>,
     val undoTime: UndoSnackbarTime? = null,
-    val onAction: ((keyboardFocused: Boolean) -> Unit)? = null,
+    val undoThreadId: String? = null,
+    val onAction: ((keyboardFocused: Boolean) -> Boolean)? = null,
 ) : SnackbarVisuals {
     override val duration = SnackbarDuration.Indefinite
 
@@ -147,10 +148,13 @@ private fun rememberChatUndoFeedback(
                 )
             LaunchedEffect(snackbar) {
                 snackbar.showSnackbar(
-                    ChatFeedbackSnackbar(content, undoTime) { keyboardFocused ->
+                    ChatFeedbackSnackbar(content, undoTime, undoThreadId = undo.threadId) {
+                        keyboardFocused ->
                         val current = currentUndo.value
-                        if (chats.undoRowAction(current) && keyboardFocused)
+                        if (chats.undoRowAction(current) && keyboardFocused) {
                             returnFocus.value(current.threadId)
+                            true
+                        } else false
                     },
                 )
                 chats.dismissRowUndo(undo)
@@ -660,7 +664,13 @@ private fun ChatRowFailureFeedback(
                 snackbar.showFeedbackFailure(
                     ChatFeedbackSnackbar(
                         content,
-                        onAction = if (retainOnRefresh) ({ check() }) else null,
+                        onAction =
+                            if (retainOnRefresh)
+                                ({
+                                    check()
+                                    false
+                                })
+                            else null,
                     ),
                 )
             if (result == SnackbarResult.ActionPerformed) check()
@@ -714,22 +724,22 @@ internal fun WorkspaceFeedbackHost(
     manageTimeout: Boolean = true,
     surfaceModifier: Modifier = Modifier,
     showDismissAction: Boolean = false,
-    restorePaneFocus: (() -> Unit)? = null,
+    restorePaneFocus: ((String?) -> Unit)? = null,
 ) {
     if (manageTimeout) WorkspaceFeedbackTimeout(state, showDismissAction)
     val input = LocalInputModeManager.current
     val focused = remember(state) { mutableStateOf<SnackbarData?>(null) }
     val current = state.currentSnackbarData
     LaunchedEffect(current) {
-        if (
-            current != null &&
-                focused.value != null &&
-                focused.value !== current &&
-                !current.visuals.withDismissAction &&
-                !showDismissAction &&
-                input.inputMode == InputMode.Keyboard
-        )
-            restorePaneFocus?.invoke()
+        val previous = focused.value
+        if (previous != null && previous !== current) {
+            focused.value = null
+            if (input.inputMode == InputMode.Keyboard) {
+                restorePaneFocus?.invoke(
+                    (previous.visuals as? ChatFeedbackSnackbar)?.undoThreadId,
+                )
+            }
+        }
     }
     SnackbarHost(state) { data ->
         val visuals = data.visuals
@@ -769,8 +779,15 @@ internal fun WorkspaceFeedbackHost(
                         modifier =
                             Modifier.onFocusChanged {
                                 if (it.hasFocus) focused.value = data
-                                else if (focused.value === data) focused.value = null
+                                else if (
+                                    focused.value === data && state.currentSnackbarData === data
+                                ) {
+                                    focused.value = null
+                                }
                             },
+                        onFocusHandled = {
+                            if (focused.value === data) focused.value = null
+                        },
                     ) {
                         focused.value === data && input.inputMode == InputMode.Keyboard
                     }
@@ -785,6 +802,7 @@ private fun FeedbackActions(
     data: SnackbarData,
     dismissible: Boolean,
     modifier: Modifier,
+    onFocusHandled: () -> Unit,
     keyboardFocused: () -> Boolean,
 ) {
     val visuals = data.visuals
@@ -799,7 +817,11 @@ private fun FeedbackActions(
     ) {
         if (label != null) {
             TextButton(
-                onClick = { action?.onAction?.invoke(keyboardFocused()) ?: data.performAction() },
+                onClick = {
+                    val handled = action?.onAction?.invoke(keyboardFocused())
+                    if (handled == true) onFocusHandled()
+                    else if (handled == null) data.performAction()
+                },
                 modifier =
                     Modifier.weight(1f, fill = false)
                         .sizeIn(minWidth = feedbackTouchTarget, minHeight = feedbackTouchTarget)

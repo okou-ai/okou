@@ -2,7 +2,9 @@ package ai.okou.android.connectors
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFilterRow
@@ -20,7 +22,10 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ConnectorDirectoryState
+import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.rememberConnectorDirectory
+import ai.okou.android.state.rememberDirectoryOpeningRow
+import ai.okou.android.state.rememberDirectoryReturnFocus
 import ai.okou.android.updates.updateFocusOutline
 import ai.okou.android.workspaceToolListItemShapes
 import androidx.activity.compose.BackHandler
@@ -75,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -152,12 +158,24 @@ internal fun ConnectorsPage(
         if (route.connected) ConnectorBrowseFilter.of("", route.category)
         else ConnectorBrowseFilter.of(route.committedQuery.text, route.category)
     val returnFocus =
-        remember(route, route.connected, filter, route.committedQuery.text.trim()) {
-            DirectoryReturnFocus()
-        }
+        rememberDirectoryReturnFocus(
+            route.connected,
+            filter?.keyword,
+            filter?.category,
+            route.committedQuery.text.trim(),
+        )
+    var openingRow by
+        rememberDirectoryOpeningRow(
+            route.connected,
+            filter?.keyword,
+            filter?.category,
+            route.committedQuery.text.trim(),
+        )
     val wide = listWidth != null
     val selected = route.slug
     val directoryVisible = wide || selected == null
+    var enteredDirectoryVisible by remember(model) { mutableStateOf(false) }
+    var enteredConnected by remember(model) { mutableStateOf(route.connected) }
 
     DisposableEffect(model) {
         model?.setOpen(true)
@@ -170,12 +188,19 @@ internal fun ConnectorsPage(
     LaunchedEffect(model, selected) { model?.select(selected) }
     LaunchedEffect(model, filter) { model?.setFilter(filter) }
     LaunchedEffect(model, route.connected, directoryVisible) {
-        if (directoryVisible) model?.enterDirectoryTab(route.connected)
+        if (!directoryVisible) {
+            enteredDirectoryVisible = false
+        } else if (!enteredDirectoryVisible || enteredConnected != route.connected) {
+            enteredDirectoryVisible = true
+            enteredConnected = route.connected
+            model?.enterDirectoryTab(route.connected)
+        }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model?.resume() }
 
     fun closePage() {
         // A navigation exit ends the selection. Activity recreation keeps the same route.
+        openingRow = null
         model?.select(null)
         close()
     }
@@ -184,7 +209,17 @@ internal fun ConnectorsPage(
         focus.clearFocus()
         keyboard?.hide()
         if (initialSlug == null && !wide && selected != null) {
-            returnFocus.returningFrom("connector-$selected", inputMode.inputMode)
+            returnFocus.returningFrom(
+                "connector-$selected",
+                inputMode.inputMode,
+                keyboardOnly = false,
+                previousIndex = openingRow?.index,
+                rowOffset = openingRow?.offset,
+            )
+            openingRow = null
+            enteredDirectoryVisible = true
+            enteredConnected = route.connected
+            model?.enterDirectoryTab(route.connected)
             route.slug = null
         } else {
             closePage()
@@ -193,6 +228,7 @@ internal fun ConnectorsPage(
 
     fun setQuery(value: TextFieldValue) {
         if (value.composition == null && route.committedQuery.text != value.text) {
+            openingRow = null
             discoverPosition.requestScrollToItem(0)
             connectedPosition.requestScrollToItem(0)
         }
@@ -200,6 +236,7 @@ internal fun ConnectorsPage(
     }
 
     fun setCategory(value: String?) {
+        openingRow = null
         discoverPosition.requestScrollToItem(0)
         connectedPosition.requestScrollToItem(0)
         route.category = value
@@ -221,6 +258,18 @@ internal fun ConnectorsPage(
                 directoryAnnouncements,
                 selected = selected.takeIf { wide },
                 returnFocus = returnFocus,
+                rowStillPresent = { slug ->
+                    val latest = model?.uiState?.value
+                    latest == null ||
+                        connectorDirectoryEntries(
+                                state = latest,
+                                connectedTab = route.connected,
+                                category = route.category,
+                                filter = filter,
+                                query = route.committedQuery.text.trim(),
+                            )
+                            ?.any { it.slug == slug } == true
+                },
                 onBack = ::back,
                 editQuery = ::setQuery,
                 waitingForWorkspace = model == null,
@@ -228,6 +277,13 @@ internal fun ConnectorsPage(
                 setCategory = ::setCategory,
                 open = { entry ->
                     returnFocus.cancel()
+                    val activePosition =
+                        if (route.connected) connectedPosition else discoverPosition
+                    val row =
+                        activePosition.layoutInfo.visibleItemsInfo.firstOrNull {
+                            it.key == "connector-${entry.slug}"
+                        }
+                    openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
                     if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
                     keyboard?.hide()
                     route.slug = entry.slug
@@ -334,6 +390,7 @@ private fun ConnectorDirectory(
     announcements: PaneReadAnnouncements,
     selected: String?,
     returnFocus: DirectoryReturnFocus,
+    rowStillPresent: (String) -> Boolean,
     onBack: () -> Unit,
     editQuery: (TextFieldValue) -> Unit,
     waitingForWorkspace: Boolean,
@@ -380,6 +437,7 @@ private fun ConnectorDirectory(
         remember(
             route.connected,
             route.category,
+            filter,
             query,
             recommended,
             serviceEntries,
@@ -387,33 +445,7 @@ private fun ConnectorDirectory(
             directory.slug,
             directory.accounts.data,
         ) {
-            when {
-                route.connected -> {
-                    if (filtered != null && serviceEntries == null) return@remember null
-                    val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
-                    connected
-                        ?.mapNotNull { (slug, service) ->
-                            val entry =
-                                bySlug[slug]?.copy(icon = service.entry.icon)
-                                    ?: if (filtered != null) return@mapNotNull null
-                                    else service.entry
-                            if (
-                                entry.matches(query) ||
-                                    directory.accountsFor(slug).any { account ->
-                                        account.displayName?.contains(query, ignoreCase = true) ==
-                                            true ||
-                                            account.identity?.contains(query, ignoreCase = true) ==
-                                                true
-                                    }
-                            )
-                                entry
-                            else null
-                        }
-                        ?.sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
-                }
-                recommended -> serviceEntries?.let(::recommendedConnectors)
-                else -> serviceEntries?.filter { route.category == null || it.matches(query) }
-            }
+            connectorDirectoryEntries(directory, route.connected, route.category, filter, query)
         }
 
     val startedAt =
@@ -451,6 +483,16 @@ private fun ConnectorDirectory(
     val restoreFocus = remember { FocusRequester() }
     val scopeFocus = remember { List(2) { FocusRequester() } }
     val selectedScope = if (route.connected) 1 else 0
+    val returnRequest = returnFocus.pending
+    val returnRow = restoreRow?.let { key ->
+        val index = entries?.indexOfFirst { "connector-${it.slug}" == key } ?: -1
+        if (index < 0) null else RowPosition(key, index + if (recommended) 1 else 0)
+    }
+    val canChooseAlternative =
+        returnRequest != null && returnRow == null && !entries.isNullOrEmpty()
+    val refreshInProgress =
+        if (route.connected) directory.connected.startedAt != null || filtered?.startedAt != null
+        else catalogRead.startedAt != null
     Column(
         modifier.restoreDirectoryFocus(
             returnFocus,
@@ -458,8 +500,13 @@ private fun ConnectorDirectory(
             position,
             restoreFocus,
             scopeFocus[selectedScope],
-            rowEnabled =
-                restoreRow != null && entries?.any { "connector-${it.slug}" == restoreRow } == true,
+            rowEnabled = returnRow != null,
+            requestMissingRowAlternative = { request ->
+                canChooseAlternative &&
+                    returnFocus.requestNearestVisibleRow(position, request.previousIndex)
+            },
+            revealRow = returnRow,
+            refreshInProgress = refreshInProgress,
         ),
     ) {
         ConnectorTopBar(stringResource(R.string.connector_title), onBack, showDivider = false)
@@ -567,14 +614,33 @@ private fun ConnectorDirectory(
                             }
                         }
                         items(entries, key = { "connector-${it.slug}" }) { entry ->
-                            val restoring = restoreRow == "connector-${entry.slug}"
+                            val rowKey = "connector-${entry.slug}"
+                            val focusModifier =
+                                when {
+                                    returnRow?.key == rowKey ->
+                                        Modifier.then(PreserveReturnRowPosition)
+                                            .focusRequester(restoreFocus)
+                                            .onFocusChanged {
+                                                if (
+                                                    !it.hasFocus &&
+                                                        returnRequest?.refreshRow?.key == rowKey &&
+                                                        rowStillPresent(entry.slug)
+                                                ) {
+                                                    returnFocus.finish(returnRequest)
+                                                }
+                                            }
+                                    canChooseAlternative ->
+                                        with(returnFocus) {
+                                            PreserveReturnRowPosition.alternativeRow(rowKey)
+                                        }
+                                    else -> Modifier
+                                }
                             ConnectorDirectoryRow(
                                 entry,
                                 directory.accountsFor(entry.slug),
                                 showDescription = !route.connected,
                                 selected == entry.slug,
-                                (if (restoring) Modifier.focusRequester(restoreFocus) else Modifier)
-                                    .testTag("connector-${entry.slug}"),
+                                focusModifier.testTag(rowKey),
                             ) {
                                 open(entry)
                             }
@@ -590,6 +656,51 @@ private fun ConnectorDirectory(
                 }
             }
         }
+    }
+}
+
+private fun connectorDirectoryEntries(
+    state: ConnectorUiState,
+    connectedTab: Boolean,
+    category: String?,
+    filter: ConnectorBrowseFilter?,
+    query: String,
+): List<ConnectorEntry>? {
+    val recommended = !connectedTab && filter == null
+    val connected = state.connected.data
+    val filtered =
+        filter
+            ?.takeUnless { connectedTab && connected?.isEmpty() == true }
+            ?.let { current ->
+                state.matches?.takeIf { it.filter == current }?.entries ?: ConnectorRead()
+            }
+    val serviceEntries = (filtered ?: state.browse).data?.entries
+    return when {
+        connectedTab -> {
+            if (filtered != null && serviceEntries == null) null
+            else {
+                val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
+                connected
+                    ?.mapNotNull { (slug, service) ->
+                        val entry =
+                            bySlug[slug]?.copy(icon = service.entry.icon)
+                                ?: if (filtered != null) return@mapNotNull null else service.entry
+                        if (
+                            entry.matches(query) ||
+                                state.accountsFor(slug).any { account ->
+                                    account.displayName?.contains(query, ignoreCase = true) ==
+                                        true ||
+                                        account.identity?.contains(query, ignoreCase = true) == true
+                                }
+                        )
+                            entry
+                        else null
+                    }
+                    ?.sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
+            }
+        }
+        recommended -> serviceEntries?.let(::recommendedConnectors)
+        else -> serviceEntries?.filter { category == null || it.matches(query) }
     }
 }
 

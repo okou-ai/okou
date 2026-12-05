@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.WorkspaceSearchToolbar
@@ -9,6 +10,7 @@ import ai.okou.android.committedSearchText
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.searchClearAction
+import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.workspaceSearchControlHeight
 import ai.okou.android.workspaceSearchFocusOutline
 import ai.okou.android.workspaceSearchSecondaryStyle
@@ -60,8 +62,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -87,20 +91,53 @@ import kotlinx.serialization.json.JsonObject
 /** The snapshot and native search state live for one visit in the current conversation. */
 internal class ConversationFindVisit(
     transcript: HistoryTranscript?,
-    private val rows: List<HistoryEvent>,
-    private val artifactCards: Boolean,
+    rows: List<HistoryEvent>,
+    artifactCards: Boolean,
     val restoreActionsFocus: Boolean,
-    private val imageNames: Flow<Map<String, String>>? = null,
+    imageNames: Flow<Map<String, String>>? = null,
+    val threadId: String = rows.firstOrNull()?.threadId.orEmpty(),
+    initialQuery: String = "",
+    initialSelection: TextRange = TextRange(initialQuery.length),
+    initialFirstVisibleItemIndex: Int = 0,
+    initialFirstVisibleItemScrollOffset: Int = 0,
+    initialFocusedResult: String? = null,
+    initialOpeningRow: DirectoryOpeningRow? = null,
+    initialTarget: ConversationFindTarget? = null,
+    initialFocusOnEntry: Boolean = true,
+    awaitingSnapshot: Boolean = false,
 ) {
-    private val messages = transcript?.messages.orEmpty()
-    private val pendingInputIds = transcript?.pendingInputIds.orEmpty()
+    private class Snapshot(
+        val messages: List<HistoryMessage>,
+        val rows: List<HistoryEvent>,
+        val pendingInputIds: Set<String>,
+        val artifactCards: Boolean,
+        val imageNames: Flow<Map<String, String>>?,
+    )
+
+    private var snapshot by
+        mutableStateOf<Snapshot?>(
+            if (awaitingSnapshot) null
+            else
+                Snapshot(
+                    transcript?.messages.orEmpty(),
+                    rows,
+                    transcript?.pendingInputIds.orEmpty(),
+                    artifactCards,
+                    imageNames,
+                ),
+        )
     private var resultImageNames: Map<String, String>? = null
+    private var committedInput = initialQuery
+    private var committedSelection = initialSelection
+
+    val needsSnapshot: Boolean
+        get() = snapshot == null
 
     val hasLoadedMessages: Boolean
-        get() = messages.isNotEmpty()
+        get() = snapshot?.messages?.isNotEmpty() == true
 
-    val position = LazyListState()
-    val input = TextFieldState()
+    val position = LazyListState(initialFirstVisibleItemIndex, initialFirstVisibleItemScrollOffset)
+    val input = TextFieldState(initialQuery, initialSelection)
     var inputFocused by mutableStateOf(false)
         private set
 
@@ -109,19 +146,47 @@ internal class ConversationFindVisit(
 
     private class Query(val keyword: String)
 
-    private var query by mutableStateOf(Query(""))
+    private var query by mutableStateOf(Query(normalizeFindText(initialQuery)))
     val keyword: String
         get() = query.keyword
 
-    var target by mutableStateOf<ConversationFindTarget?>(null)
+    var target by mutableStateOf(initialTarget)
         private set
 
-    var focusedResult by mutableStateOf<String?>(null)
+    var focusedResult by mutableStateOf(initialFocusedResult)
+        private set
+
+    var openingRow: DirectoryOpeningRow? = initialOpeningRow
         private set
 
     val returnFocus = DirectoryReturnFocus()
-    var focusOnEntry = true
+    var focusOnEntry = initialFocusOnEntry
         private set
+
+    fun hydrateSnapshot(
+        transcript: HistoryTranscript?,
+        rows: List<HistoryEvent>,
+        artifactCards: Boolean,
+        imageNames: Flow<Map<String, String>>?,
+    ) {
+        if (snapshot != null) return
+        snapshot =
+            Snapshot(
+                transcript?.messages.orEmpty(),
+                rows,
+                transcript?.pendingInputIds.orEmpty(),
+                artifactCards,
+                imageNames,
+            )
+    }
+
+    fun savedQuery(): TextFieldValue {
+        if (input.composition == null) {
+            committedInput = input.text.toString()
+            committedSelection = input.selection
+        }
+        return TextFieldValue(committedInput, committedSelection)
+    }
 
     fun entryFocused() {
         focusOnEntry = false
@@ -148,8 +213,9 @@ internal class ConversationFindVisit(
         dispatcher: CoroutineDispatcher,
         textCache: ConversationFindTextCache,
     ) {
+        val loaded = snapshotFlow { snapshot }.filterNotNull().first()
         snapshotFlow { query }
-            .combine(imageNames ?: flowOf(emptyMap())) { query, names -> query to names }
+            .combine(loaded.imageNames ?: flowOf(emptyMap())) { query, names -> query to names }
             .collectLatest { (request, names) ->
                 if (request !== query) return@collectLatest
                 if (resultImageNames.orEmpty().any { (source, name) -> names[source] != name }) {
@@ -161,10 +227,10 @@ internal class ConversationFindVisit(
                 val matches =
                     withContext(dispatcher) {
                         conversationFindResults(
-                            messages,
-                            rows,
-                            pendingInputIds,
-                            artifactCards,
+                            loaded.messages,
+                            loaded.rows,
+                            loaded.pendingInputIds,
+                            loaded.artifactCards,
                             names,
                             request.keyword,
                             textCache,
@@ -185,18 +251,23 @@ internal class ConversationFindVisit(
     }
 
     fun commitQuery(value: String) {
+        committedInput = value
+        committedSelection = input.selection
         val normalized = normalizeFindText(value)
         if (normalized == keyword) return
         results = null
         // Snapshot observation may conflate intermediate edits, including A → B → A.
         query = Query(normalized)
         focusedResult = null
+        openingRow = null
         returnFocus.cancel()
         position.requestScrollToItem(0)
     }
 
     fun open(result: FindResult) {
         returnFocus.cancel()
+        val row = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == result.id }
+        openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
         focusedResult = result.id
         target =
             ConversationFindTarget(
@@ -208,7 +279,14 @@ internal class ConversationFindVisit(
     }
 
     fun returnToResults(inputMode: InputMode) {
-        returnFocus.returningFrom(focusedResult, inputMode, keyboardOnly = false)
+        returnFocus.returningFrom(
+            focusedResult,
+            inputMode,
+            keyboardOnly = false,
+            previousIndex = openingRow?.index,
+            rowOffset = openingRow?.offset,
+        )
+        openingRow = null
         target = null
     }
 }
@@ -219,11 +297,13 @@ internal class ConversationFindTarget(
     val isRun: Boolean = false,
     val bodyIndex: Int? = null,
     val markdownImage: String? = null,
+    initiallyPositioned: Boolean = false,
+    initiallyHighlighted: Boolean = !initiallyPositioned,
 ) {
-    var positioned by mutableStateOf(false)
+    var positioned by mutableStateOf(initiallyPositioned)
         private set
 
-    var highlighted by mutableStateOf(true)
+    var highlighted by mutableStateOf(initiallyHighlighted)
         private set
 
     fun finishPositioning() {
@@ -488,7 +568,15 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
     }
     val keyword = visit.keyword
     val results = visit.results
-    val returnRow = visit.returnFocus.pending?.rowKey
+    val returnRequest = visit.returnFocus.pending
+    val returnRowKey = returnRequest?.rowKey
+    val returnRow = returnRowKey?.let { key ->
+        val index = results?.indexOfFirst { it.id == key } ?: -1
+        // The summary heading precedes the result rows.
+        if (index < 0) null else DirectoryReturnFocus.RowPosition(key, index + 1)
+    }
+    val canChooseAlternative =
+        returnRequest != null && returnRow == null && !results.isNullOrEmpty()
     LaunchedEffect(visit) {
         if (visit.focusOnEntry && inputFocus.requestFocus()) {
             visit.entryFocused()
@@ -503,7 +591,15 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                 position = visit.position,
                 row = resultFocus,
                 fallback = inputFocus,
-                rowEnabled = returnRow != null && results?.any { it.id == returnRow } == true,
+                rowEnabled = returnRow != null,
+                requestMissingRowAlternative = { request ->
+                    canChooseAlternative &&
+                        visit.returnFocus.requestNearestVisibleRow(
+                            visit.position,
+                            request.previousIndex,
+                        )
+                },
+                revealRow = returnRow,
             )
             .testTag("conversation_find"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -589,6 +685,17 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                         }
                     }
                     items(results, key = { it.id }) { result ->
+                        val focusModifier =
+                            when {
+                                returnRow?.key == result.id ->
+                                    Modifier.then(PreserveReturnRowPosition)
+                                        .focusRequester(resultFocus)
+                                canChooseAlternative ->
+                                    with(visit.returnFocus) {
+                                        PreserveReturnRowPosition.alternativeRow(result.id)
+                                    }
+                                else -> Modifier
+                            }
                         ListItem(
                             onClick = {
                                 keyboard?.hide()
@@ -596,19 +703,8 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                             },
                             modifier =
                                 Modifier.fillMaxWidth()
-                                    .then(
-                                        if (returnRow == result.id)
-                                            Modifier.focusRequester(resultFocus)
-                                        else Modifier,
-                                    )
-                                    .then(
-                                        if (
-                                            visit.focusedResult == result.id ||
-                                                returnRow == result.id
-                                        )
-                                            Modifier.focusProperties { canFocus = true }
-                                        else Modifier,
-                                    )
+                                    .then(focusModifier)
+                                    .focusProperties { canFocus = true }
                                     .workspaceSearchFocusOutline(rowShapes.focusedShape)
                                     .semantics { role = Role.Button },
                             shapes = rowShapes,

@@ -14,9 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import kotlin.math.abs
 
 /** Owns one transient row return for the current directory visit. */
@@ -182,9 +186,25 @@ internal fun Modifier.restoreDirectoryFocus(
                     row.requestFocus()
             },
             requestFallback = {
-                (!rowEnabled && requestMissingRowAlternative(request)) || fallback.requestFocus()
+                (!rowEnabled && requestMissingRowAlternative(request)) ||
+                    (input.inputMode == InputMode.Keyboard && fallback.requestFocus()) ||
+                    input.inputMode != InputMode.Keyboard
             },
             refreshRow = revealRow.takeIf { refreshInProgress },
         )
     }
+}
+
+// Return targets are already revealed. Keep their position until the focus request is consumed.
+internal data object PreserveReturnRowPosition : ModifierNodeElement<ReturnRowPositionNode>() {
+    override fun create() = ReturnRowPositionNode()
+
+    override fun update(node: ReturnRowPositionNode) = Unit
+}
+
+internal class ReturnRowPositionNode : Modifier.Node(), BringIntoViewModifierNode {
+    override suspend fun bringIntoView(
+        childCoordinates: LayoutCoordinates,
+        boundsProvider: () -> Rect?,
+    ) = Unit
 }

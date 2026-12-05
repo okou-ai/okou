@@ -11,6 +11,14 @@ import ai.okou.android.api.generated.WorkflowAutomationVariant1
 import ai.okou.android.api.generated.WorkflowAutomationVariant1Kind
 import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1
 import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1Type
+import ai.okou.android.api.generated.WorkflowAutomationVariant3
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfig
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigEvent
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatch
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchSubject
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigProvider
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventType
+import ai.okou.android.api.generated.WorkflowAutomationVariant3Kind
 import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
@@ -38,6 +46,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -114,6 +123,10 @@ internal abstract class WorkflowModelTestFixture {
         var toggle: suspend (String, Boolean) -> WorkflowAutomation = { _, _ ->
             error("Unexpected automation toggle")
         }
+        var createRule: suspend (String, CreateWorkflowAutomationRequest) -> WorkflowAutomation =
+            { _, _ ->
+                throw ApiFailure.Network(IOException("Automation response was lost"))
+            }
         var updateRule: suspend (String, UpdateWorkflowAutomationRequest) -> WorkflowAutomation =
             { _, _ ->
                 error("Unexpected automation update")
@@ -187,9 +200,9 @@ internal abstract class WorkflowModelTestFixture {
         override suspend fun createAutomation(
             workflowId: String,
             request: CreateWorkflowAutomationRequest,
-        ): Nothing {
+        ): WorkflowAutomation {
             createAttempts++
-            throw ApiFailure.Network(IOException("Automation response was lost"))
+            return createRule(workflowId, request)
         }
 
         override suspend fun updateAutomation(
@@ -1016,6 +1029,87 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
         model.save(editor)
         runCurrent()
         assertEquals(1, service.createAttempts)
+    }
+
+    @Test
+    fun savingEventRulesRecordsSavedRuleIdOnCreateAndUpdate() = check { service, model ->
+        val created =
+            WorkflowAutomationVariant3(
+                id = "gmail-created",
+                ownerUserId = service.summary.ownerUserId,
+                enabled = false,
+                chatThreadId = null,
+                nextRunAt = null,
+                lastRunAt = null,
+                official = null,
+                kind = WorkflowAutomationVariant3Kind.EVENT,
+                schedule = JsonNull,
+                scheduleSummary = JsonNull,
+                eventType = WorkflowAutomationVariant3EventType.GMAIL_NEW_MESSAGE,
+                eventConfig =
+                    WorkflowAutomationVariant3EventConfig(
+                        provider = WorkflowAutomationVariant3EventConfigProvider.GMAIL,
+                        event = WorkflowAutomationVariant3EventConfigEvent.NEW_MESSAGE,
+                        match =
+                            WorkflowAutomationVariant3EventConfigMatch(
+                                subject =
+                                    WorkflowAutomationVariant3EventConfigMatchSubject(
+                                        contains = "Release",
+                                    ),
+                            ),
+                    ),
+            )
+        val updated =
+            created.copy(
+                eventConfig =
+                    created.eventConfig.copy(
+                        match =
+                            WorkflowAutomationVariant3EventConfigMatch(
+                                subject =
+                                    WorkflowAutomationVariant3EventConfigMatchSubject(
+                                        contains = "Launch",
+                                    ),
+                            ),
+                    ),
+            )
+        service.connectionsRead = { setOf("gmail") }
+        service.createRule = { _, _ -> created }
+        service.updateRule = { id, _ ->
+            assertEquals(created.id, id)
+            updated
+        }
+
+        model.select(service.summary.id, WorkflowTab.Automations)
+        model.visibilityChanged(true)
+        runCurrent()
+
+        val createDraft =
+            WorkflowEdit.Rule(
+                id = null,
+                original =
+                    RuleFields(
+                        trigger = EditableTrigger.Gmail,
+                        timezone = "UTC",
+                        subject = "Release",
+                    ),
+            )
+        model.edit(createDraft)
+        model.save(createDraft)
+        runCurrent()
+
+        assertEquals(created.id, model.state.value.savedRuleId)
+        model.ruleSaveFocusRestored(created.id)
+        assertNull(model.state.value.savedRuleId)
+
+        val opened = checkNotNull(created.editableRule("UTC"))
+        val updateDraft = opened.copy(value = opened.value.copy(subject = "Launch"))
+        model.edit(updateDraft)
+        model.save(updateDraft)
+        runCurrent()
+
+        assertEquals(created.id, model.state.value.savedRuleId)
+        model.ruleSaveFocusRestored(created.id)
+        assertNull(model.state.value.savedRuleId)
     }
 }
 

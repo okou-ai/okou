@@ -9,8 +9,8 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactCatalogOpening
-import ai.okou.android.state.ArtifactOpeningRow
 import ai.okou.android.state.ArtifactPageState
+import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.app.Activity
@@ -218,7 +218,7 @@ internal fun ArtifactsRoute(
                 onSelect = { item, visit ->
                     returnFocus.cancel()
                     val row = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == item.id }
-                    page.openingRow = row?.let { ArtifactOpeningRow(it.index, it.offset) }
+                    page.openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
                     page.catalogOpening =
                         ArtifactCatalogOpening(
                             visibleQuery,

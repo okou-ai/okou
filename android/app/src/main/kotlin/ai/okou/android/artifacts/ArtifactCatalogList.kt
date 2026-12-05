@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchGroupHeading
@@ -76,20 +77,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -297,7 +293,7 @@ internal fun ArtifactCatalogList(
                                     )
                                 canChooseAlternative ->
                                     with(returnFocus) {
-                                        PreserveCatalogRowPosition.alternativeRow(item.id)
+                                        PreserveReturnRowPosition.alternativeRow(item.id)
                                     }
                                 else -> Modifier
                             }
@@ -366,7 +362,7 @@ internal fun Modifier.artifactReturnRowFocus(
     model: ArtifactCatalogModel?,
     query: ArtifactQuery,
 ): Modifier =
-    then(PreserveCatalogRowPosition).focusRequester(requester).onFocusChanged {
+    then(PreserveReturnRowPosition).focusRequester(requester).onFocusChanged {
         if (!it.hasFocus && request.refreshRow?.key == rowKey) {
             val latest = model?.state?.value
             // A row removed by refresh still needs a focus handoff.
@@ -375,20 +371,6 @@ internal fun Modifier.artifactReturnRowFocus(
             }
         }
     }
-
-// Return targets are already visible. Keep their position until the focus request is consumed.
-internal data object PreserveCatalogRowPosition : ModifierNodeElement<CatalogRowPositionNode>() {
-    override fun create() = CatalogRowPositionNode()
-
-    override fun update(node: CatalogRowPositionNode) = Unit
-}
-
-internal class CatalogRowPositionNode : Modifier.Node(), BringIntoViewModifierNode {
-    override suspend fun bringIntoView(
-        childCoordinates: LayoutCoordinates,
-        boundsProvider: () -> Rect?,
-    ) = Unit
-}
 
 @Composable
 internal fun rememberArtifactCatalogSkeleton(
@@ -449,7 +431,7 @@ private fun ArtifactRow(
         title = item.title,
         selected = selected,
         onClick = onClick,
-        modifier = modifier.focusProperties { canFocus = true }.testTag("artifact_row"),
+        modifier = modifier.testTag("artifact_row"),
         leading = { ArtifactThumbnail(item, model) },
     ) {
         Text(stringResource(R.string.artifact_metadata, stringResource(item.kind.label()), date))

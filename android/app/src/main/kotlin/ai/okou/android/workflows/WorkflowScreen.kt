@@ -3,10 +3,12 @@ package ai.okou.android.workflows
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceFilterRow
@@ -23,11 +25,14 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
+import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.WorkflowConnectorVisit
 import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowScope
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkflowsRoute
+import ai.okou.android.state.rememberDirectoryOpeningRow
+import ai.okou.android.state.rememberDirectoryReturnFocus
 import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
 import ai.okou.android.state.rememberWorkflowPageState
@@ -123,6 +128,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val SECTION_EDITOR_FOCUS = "section"
+private const val RULE_EDITOR_FOCUS_PREFIX = "rule:"
 private val workflowDirectoryListPadding = PaddingValues(bottom = 20.dp)
 
 // Keep the stroke within a 40 dp surface centered in the 48 dp touch target.
@@ -219,15 +225,16 @@ internal fun WorkflowScreen(
         WorkflowSnackbarHost(detailSnackbar, manageTimeout = false)
     }
     var editorReturnFocus by rememberWorkflowEditorReturnFocus(route.id, route.tab)
-    val savedScheduleRuleId =
-        state.savedScheduleRuleId?.takeIf { id ->
+    val savedRuleId =
+        state.savedRuleId?.takeIf { id ->
             editing == null &&
                 !state.writing &&
                 route.tab == WorkflowTab.Automations &&
                 detail?.automations?.any { it.id == id } == true
         }
     var discard by rememberWorkflowDiscardConfirmation(route.id, editing != null)
-    val returnFocus = remember(query, query.keyword, route.scope) { DirectoryReturnFocus() }
+    val returnFocus = rememberDirectoryReturnFocus(query.keyword, route.scope)
+    var openingRow by rememberDirectoryOpeningRow(query.keyword, route.scope)
     val directoryState = rememberWorkflowPageState()
     val draftFocusAction = route.draftReturn?.action
     val canNavigate = editing == null && !state.writing
@@ -241,7 +248,14 @@ internal fun WorkflowScreen(
             editing != null -> exitEditor()
             state.writing -> Unit
             route.id != null && !wide && !directEntry && !handoffPending -> {
-                returnFocus.returningFrom(route.id, inputMode.inputMode)
+                returnFocus.returningFrom(
+                    route.id,
+                    inputMode.inputMode,
+                    keyboardOnly = false,
+                    previousIndex = openingRow?.index,
+                    rowOffset = openingRow?.offset,
+                )
+                openingRow = null
                 changeRoute(route.copy(id = null, tab = WorkflowTab.Instructions))
             }
             else -> onClose()
@@ -306,12 +320,24 @@ internal fun WorkflowScreen(
                             changeRoute(route.copy(scope = it))
                         }
                     },
-                    onSelect = {
+                    onSelect = { workflowId ->
                         returnFocus.cancel()
+                        val row =
+                            query.position.layoutInfo.visibleItemsInfo.firstOrNull {
+                                it.key == workflowId
+                            }
+                        openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
                         if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
                         keyboard?.hide()
-                        if (it != route.id)
-                            changeRoute(route.copy(id = it, tab = WorkflowTab.Instructions))
+                        if (workflowId != route.id)
+                            changeRoute(
+                                route.copy(id = workflowId, tab = WorkflowTab.Instructions),
+                            )
+                    },
+                    rowStillPresent = { id ->
+                        model?.state?.value?.catalog?.any {
+                            it.id == id && it.matches(route.scope, query.keyword)
+                        } != false
                     },
                     returnFocus = returnFocus,
                 )
@@ -366,14 +392,17 @@ internal fun WorkflowScreen(
                             feedback = detailFeedback,
                             onTab = { if (it != route.tab) changeRoute(route.copy(tab = it)) },
                             editorReturnFocus =
-                                savedScheduleRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus,
-                            savedScheduleRuleId = savedScheduleRuleId,
+                                savedRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus,
+                            savedRuleId = savedRuleId,
                             onEditorFocusRestored = {
                                 editorReturnFocus = null
-                                savedScheduleRuleId?.let(model::scheduleSaveFocusRestored)
+                                savedRuleId?.let(model::ruleSaveFocusRestored)
                             },
                             onEdit = { edit, focused ->
-                                editorReturnFocus = edit.focusKey.takeIf { focused }
+                                editorReturnFocus =
+                                    if (focused || (edit as? WorkflowEdit.Rule)?.id != null)
+                                        edit.focusKey
+                                    else null
                                 model.edit(edit)
                             },
                             onToggle = model::toggle,
@@ -399,7 +428,12 @@ internal fun WorkflowScreen(
 private val WorkflowEdit.focusKey: String
     get() = (this as? WorkflowEdit.Rule)?.id?.let(::ruleEditorFocusKey) ?: SECTION_EDITOR_FOCUS
 
-private fun ruleEditorFocusKey(ruleId: String) = "rule:$ruleId"
+private fun ruleEditorFocusKey(ruleId: String) = "$RULE_EDITOR_FOCUS_PREFIX$ruleId"
+
+private fun String.ruleIdFromEditorFocusKey(): String? = takeIf {
+    it.startsWith(RULE_EDITOR_FOCUS_PREFIX)
+}
+    ?.removePrefix(RULE_EDITOR_FOCUS_PREFIX)
 
 @Composable
 private fun WorkflowToolbar(
@@ -502,6 +536,7 @@ private fun WorkflowDirectory(
     onCreateFocusRestored: () -> Unit,
     onScope: (WorkflowScope) -> Unit,
     onSelect: (String) -> Unit,
+    rowStillPresent: (String) -> Boolean,
     returnFocus: DirectoryReturnFocus,
 ) {
     val text = query.keyword
@@ -567,6 +602,21 @@ private fun WorkflowDirectory(
     val backFocus = remember { FocusRequester() }
     // The first layout can still show the top of the list before the saved anchor is applied.
     val readyToRestoreFocus = if (catalog == null) state.catalogFailure != null else anchor == null
+    val returnRequest = returnFocus.pending
+    val rowsOffset = if (accessFeedback != null && rows.isNotEmpty()) 1 else 0
+    val returnRow =
+        restoreRow
+            ?.takeIf { canNavigate && state.catalogFailure != WorkflowReadFailure.Unavailable }
+            ?.let { key ->
+                val index = rows.indexOfFirst { it.id == key }
+                if (index < 0) null else RowPosition(key, rowsOffset + index)
+            }
+    val canChooseAlternative =
+        returnRequest != null &&
+            returnRow == null &&
+            canNavigate &&
+            state.catalogFailure != WorkflowReadFailure.Unavailable &&
+            rows.isNotEmpty()
     Column(
         modifier
             .restoreDirectoryFocus(
@@ -575,11 +625,13 @@ private fun WorkflowDirectory(
                 query.position,
                 rowFocus,
                 backFocus,
-                rowEnabled =
-                    restoreRow != null &&
-                        canNavigate &&
-                        state.catalogFailure != WorkflowReadFailure.Unavailable &&
-                        rows.any { it.id == restoreRow },
+                rowEnabled = returnRow != null,
+                requestMissingRowAlternative = { request ->
+                    canChooseAlternative &&
+                        returnFocus.requestNearestVisibleRow(query.position, request.previousIndex)
+                },
+                revealRow = returnRow,
+                refreshInProgress = state.catalogRefreshing,
             )
             .testTag("workflow_directory"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -690,16 +742,34 @@ private fun WorkflowDirectory(
                                         )
                                     }
                                 items(rows, key = { it.id }) { row ->
+                                    val focusModifier =
+                                        when {
+                                            returnRow?.key == row.id ->
+                                                Modifier.then(PreserveReturnRowPosition)
+                                                    .focusRequester(rowFocus)
+                                                    .onFocusChanged {
+                                                        if (
+                                                            !it.hasFocus &&
+                                                                returnRequest?.refreshRow?.key ==
+                                                                    row.id &&
+                                                                rowStillPresent(row.id)
+                                                        ) {
+                                                            returnFocus.finish(returnRequest)
+                                                        }
+                                                    }
+                                            canChooseAlternative ->
+                                                with(returnFocus) {
+                                                    PreserveReturnRowPosition.alternativeRow(row.id)
+                                                }
+                                            else -> Modifier
+                                        }
                                     WorkflowRow(
                                         row,
                                         rules?.let { it[row.id].orEmpty() },
                                         connections,
                                         row.id == route.id,
                                         canNavigate,
-                                        modifier =
-                                            if (row.id == restoreRow)
-                                                Modifier.focusRequester(rowFocus)
-                                            else Modifier,
+                                        modifier = focusModifier,
                                         onSelect = { onSelect(row.id) },
                                     )
                                 }
@@ -890,7 +960,7 @@ private fun WorkflowDetailPane(
     feedback: @Composable () -> Unit,
     onTab: (WorkflowTab) -> Unit,
     editorReturnFocus: String?,
-    savedScheduleRuleId: String?,
+    savedRuleId: String?,
     onEditorFocusRestored: () -> Unit,
     onEdit: (WorkflowEdit, Boolean) -> Unit,
     onToggle: (WorkflowAutomation) -> Unit,
@@ -914,22 +984,71 @@ private fun WorkflowDetailPane(
             // Compose the tabs even when a restored list starts below them.
             listHeight == 0 || listHeight - tabsHeight >= minimumBodyHeight.roundToPx()
         }
+    val topClearance = if (pinTabs) tabsHeight else 0
     val editEnabled = actionsEnabled && !state.writing && !handoffPending
     val connectionFeedback =
         state.connectionAccessFeedback().takeIf {
             tab == WorkflowTab.Automations && detail.automations.any { it.source.connector != null }
         }
-    val savedRuleIndex =
-        savedScheduleRuleId?.let { id -> detail.automations.indexOfFirst { it.id == id } } ?: -1
-    LaunchedEffect(savedScheduleRuleId, savedRuleIndex, connectionFeedback, position) {
-        if (
-            savedRuleIndex >= 0 &&
-                position.layoutInfo.visibleItemsInfo.none { it.key == savedScheduleRuleId }
-        ) {
+    val targetRuleId =
+        if (tab == WorkflowTab.Automations)
+            savedRuleId ?: editorReturnFocus?.ruleIdFromEditorFocusKey()
+        else null
+    val targetRuleIndex =
+        targetRuleId?.let { id -> detail.automations.indexOfFirst { it.id == id } } ?: -1
+    var ruleRevealed by remember(targetRuleId, targetRuleIndex) { mutableStateOf(false) }
+    var sectionRevealed by remember(editorReturnFocus, tab) { mutableStateOf(false) }
+    val restoreSectionAction =
+        editorReturnFocus == SECTION_EDITOR_FOCUS ||
+            (tab == WorkflowTab.Automations &&
+                targetRuleId != null &&
+                targetRuleIndex < 0 &&
+                detail.canAddAutomation)
+    LaunchedEffect(
+        targetRuleId,
+        targetRuleIndex,
+        connectionFeedback,
+        position,
+        tabsHeight,
+        topClearance,
+    ) {
+        if (targetRuleId == null) {
+            ruleRevealed = false
+            return@LaunchedEffect
+        }
+        if (tabsHeight == 0) return@LaunchedEffect
+        if (targetRuleIndex < 0) {
+            if (!detail.canAddAutomation) onEditorFocusRestored()
+            return@LaunchedEffect
+        }
+        val visible = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == targetRuleId }
+        if (visible == null || (topClearance > 0 && visible.offset < topClearance)) {
             // The workflow header, tabs and Trigger rules heading precede the rule rows.
             val rulesStart = if (connectionFeedback == null) 3 else 4
-            position.scrollToItem(rulesStart + savedRuleIndex)
+            position.scrollToItem(rulesStart + targetRuleIndex, scrollOffset = -topClearance)
         }
+        if (detail.automations[targetRuleIndex].editableRule(timezone) == null) {
+            onEditorFocusRestored()
+        } else {
+            ruleRevealed = true
+        }
+    }
+    LaunchedEffect(restoreSectionAction, tab, position, tabsHeight, topClearance) {
+        if (!restoreSectionAction) {
+            sectionRevealed = false
+            return@LaunchedEffect
+        }
+        if (tabsHeight == 0) return@LaunchedEffect
+        val sectionKey =
+            when (tab) {
+                WorkflowTab.Instructions -> "workflow_instructions_section"
+                WorkflowTab.Automations -> "workflow_trigger_rules_heading"
+            }
+        val visible = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == sectionKey }
+        if (visible == null || (topClearance > 0 && visible.offset < topClearance)) {
+            position.scrollToItem(2, scrollOffset = -topClearance)
+        }
+        sectionRevealed = true
     }
     WorkflowPaneLayout(
         modifier = Modifier.testTag("workflow_detail"),
@@ -950,13 +1069,13 @@ private fun WorkflowDetailPane(
                 else item(key = "tabs") { tabs() }
                 when (tab) {
                     WorkflowTab.Instructions ->
-                        item {
+                        item(key = "workflow_instructions_section") {
                             WorkflowSectionHeader(R.string.workflow_instructions_heading) {
                                 if (detail.canManage) {
                                     WorkflowEditorAction(
                                         R.string.workflow_edit_instructions,
                                         enabled = editEnabled,
-                                        restoreFocus = editorReturnFocus == SECTION_EDITOR_FOCUS,
+                                        restoreFocus = sectionRevealed && restoreSectionAction,
                                         onFocusRestored = onEditorFocusRestored,
                                     ) { focused ->
                                         onEdit(detail.editableInstructions(), focused)
@@ -976,7 +1095,7 @@ private fun WorkflowDetailPane(
                                     WorkflowEditorAction(
                                         R.string.workflow_add_automation,
                                         enabled = editEnabled,
-                                        restoreFocus = editorReturnFocus == SECTION_EDITOR_FOCUS,
+                                        restoreFocus = sectionRevealed && restoreSectionAction,
                                         onFocusRestored = onEditorFocusRestored,
                                     ) { focused ->
                                         onEdit(
@@ -1005,8 +1124,7 @@ private fun WorkflowDetailPane(
                                 actionsEnabled = actionsEnabled && !handoffPending,
                                 timezone = timezone,
                                 onEdit = onEdit,
-                                restoreEditorFocus =
-                                    editorReturnFocus == ruleEditorFocusKey(rule.id),
+                                restoreEditorFocus = ruleRevealed && targetRuleId == rule.id,
                                 onEditorFocusRestored = onEditorFocusRestored,
                                 onToggle = onToggle,
                                 onViewConnection = onViewConnection,

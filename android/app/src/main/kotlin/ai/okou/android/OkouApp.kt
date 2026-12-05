@@ -104,6 +104,7 @@ import ai.okou.android.state.rememberChatConnectorVisit
 import ai.okou.android.state.rememberChatSearchState
 import ai.okou.android.state.rememberConnectorsOpen
 import ai.okou.android.state.rememberConversationCodeVisit
+import ai.okou.android.state.rememberConversationFindHost
 import ai.okou.android.state.rememberConversationLinkPosition
 import ai.okou.android.state.rememberConversationLinkReturns
 import ai.okou.android.state.rememberConversationQueueFlag
@@ -347,7 +348,18 @@ internal fun OkouApp(
     LaunchedEffect(chatArtifacts, target) {
         (target as? WorkspaceTarget.Chat)?.let { chatArtifacts?.inlineImages?.revisit(it.id) }
     }
-    var findVisit by remember(chats, target) { mutableStateOf<ConversationFindVisit?>(null) }
+    val findHost = rememberConversationFindHost()
+    val activeFindChatId = (target as? WorkspaceTarget.Chat)?.id
+    val findVisit = findHost.visit?.takeIf { listOwner != null && it.threadId == activeFindChatId }
+    LaunchedEffect(listOwner, activeFindChatId, findHost.visit) {
+        if (
+            listOwner != null &&
+                findHost.visit != null &&
+                findHost.visit?.threadId != activeFindChatId
+        ) {
+            findHost.visit = null
+        }
+    }
     // Window configuration changes on resize. IME insets only change the space inside the panes.
     val window = currentWindowSizeDp()
     val listWidth = workspaceListPaneWidth(window.width, window.height)
@@ -588,7 +600,7 @@ internal fun OkouApp(
             keyboard?.hide()
         }
         if (returnToActions) restoreConversationActionsFocus = find.restoreActionsFocus
-        findVisit = null
+        findHost.visit = null
     }
 
     val activeFind = findVisit
@@ -599,8 +611,8 @@ internal fun OkouApp(
                     (state.phase == HistoryPhase.Missing ||
                         activeFind.hasLoadedMessages && state.transcript == null)
             }
-            if (findVisit === activeFind) {
-                if (showingFind) closeFind() else findVisit = null
+            if (findHost.visit === activeFind) {
+                if (showingFind) closeFind() else findHost.visit = null
             }
         }
     }
@@ -1292,7 +1304,10 @@ internal fun OkouApp(
         val find = findVisit
         if (settings == null && find != null) {
             if (find.target == null) closeFind(returnToActions = true)
-            else find.returnToResults(returnInputMode.inputMode)
+            else {
+                focus.clearFocus()
+                find.returnToResults(returnInputMode.inputMode)
+            }
             return
         }
         when (settings) {
@@ -1379,6 +1394,24 @@ internal fun OkouApp(
             ?.takeIf { target is WorkspaceTarget.Chat }
             ?.uiState
             ?.collectAsStateWithLifecycle()
+    val findHistoryTranscript =
+        historyState?.value?.takeIf { it.thread?.id == findVisit?.threadId }?.transcript
+    LaunchedEffect(findVisit, findHistoryTranscript, listOwner, chatArtifacts) {
+        val active = findVisit
+        if (
+            active != null &&
+                active.needsSnapshot &&
+                listOwner != null &&
+                findHistoryTranscript != null
+        ) {
+            active.hydrateSnapshot(
+                findHistoryTranscript,
+                listOwner.history.checkpoint(active.threadId)?.rows.orEmpty(),
+                chatArtifacts != null,
+                chatArtifacts?.inlineImages?.names(active.threadId),
+            )
+        }
+    }
     val missingHistory by
         remember(historyState, controlThreadId) {
             derivedStateOf {
@@ -1907,6 +1940,7 @@ internal fun OkouApp(
                         { restoreFocus ->
                             val find = findVisit
                             if (find != null) {
+                                focus.clearFocus()
                                 find.returnToResults(returnInputMode.inputMode)
                             } else {
                                 val history = chats?.history
@@ -1917,13 +1951,14 @@ internal fun OkouApp(
                                         ?.takeIf { it.thread?.id == selected.id }
                                         ?.transcript
                                 val rows = history?.checkpoint(selected.id)?.rows.orEmpty()
-                                findVisit =
+                                findHost.visit =
                                     ConversationFindVisit(
                                         transcript,
                                         rows,
                                         chatArtifacts != null,
                                         restoreFocus,
                                         chatArtifacts?.inlineImages?.names(selected.id),
+                                        threadId = selected.id,
                                     )
                             }
                         }
@@ -2437,7 +2472,12 @@ internal fun OkouApp(
                                         WorkspaceFeedbackHost(
                                             snackbar,
                                             Modifier.testTag("chat_list_feedback"),
-                                            restorePaneFocus = { settingsFocus.requestFocus() },
+                                            restorePaneFocus = { threadId ->
+                                                listUndoFocus.returningFrom(
+                                                    threadId.orEmpty(),
+                                                    InputMode.Keyboard,
+                                                )
+                                            },
                                         )
                                     },
                                 )
@@ -2552,11 +2592,10 @@ internal fun OkouApp(
                                 }
                                 return@detailPane
                             }
-                            val find = findVisit
-                            if (showingFind && find != null) {
+                            if (showingFind) {
                                 Box(Modifier.fillMaxSize().imePadding()) {
                                     ConversationFind(
-                                        find,
+                                        checkNotNull(findVisit),
                                         onClose = { closeFind(returnToActions = true) },
                                     )
                                 }
@@ -2655,7 +2694,7 @@ internal fun OkouApp(
                                                     thread?.let {
                                                         conversationArtifactActions(it.id)
                                                     },
-                                                findTarget = find?.target,
+                                                findTarget = findVisit?.target,
                                                 linkPosition = linkPosition,
                                                 onLink = ::openMessageLink,
                                                 canOpenTriggerLink = ::canOpenTriggerLink,
