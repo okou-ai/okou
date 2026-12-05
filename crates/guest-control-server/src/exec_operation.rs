@@ -71,7 +71,7 @@ use crate::agent_command::{GuestAgentProgram, spawn_agent_command_with_pipes};
 use crate::drain::{BoundedDrainResult, DrainCancellation};
 use crate::error::to_io_error;
 use crate::exec_control::ExecControlGuard;
-use crate::helper_output::captured_or_discarded;
+use crate::helper_output::{captured_or_discarded, elapsed_ms};
 use crate::log::log;
 use crate::process::kill_and_reap_child;
 use crate::process_containment::{
@@ -467,7 +467,7 @@ impl ExecCompletion<'_> {
             ExecResultFrame {
                 seq: self.seq,
                 termination,
-                duration_ms: duration_ms(self.started),
+                duration_ms: elapsed_ms(self.started),
                 stdout,
                 stderr,
                 diagnostic,
@@ -1519,10 +1519,6 @@ fn append_exec_control_environment<'a>(
         env.push((CANONICAL_WORKLOAD_CGROUP_PROCS_ENV, workload_endpoint));
         env.push((CANONICAL_TOOL_CGROUP_PROCS_ENV, tool_endpoint));
     }
-}
-
-fn duration_ms(started: Instant) -> u32 {
-    u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]

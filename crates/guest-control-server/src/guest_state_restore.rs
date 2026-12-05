@@ -13,7 +13,7 @@ use guest_control_proto::{
 use crate::drain::{BoundedDrainHandle, BoundedDrainResult, DrainCancellation};
 use crate::error::to_io_error;
 use crate::helper_input::FixedInputWriter;
-use crate::helper_output::{captured_or_empty, truncate_utf8};
+use crate::helper_output::{captured_or_empty, elapsed_ms, truncate_utf8};
 use crate::log::log;
 use crate::process::{kill_and_reap_child, spawn_in_own_process_group};
 use crate::quiesce::OperationGuard;
@@ -420,8 +420,4 @@ fn failed_output(
         },
         diagnostic: truncate_utf8(diagnostic, MAX_DIAGNOSTIC_BYTES),
     }
-}
-
-fn elapsed_ms(started: Instant) -> u32 {
-    u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX)
 }
