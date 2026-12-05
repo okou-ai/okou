@@ -106,6 +106,8 @@ its source file is evicted. Reuse a fitted decode at the same size and use
 the local file for zoom tiles. Foreground reauthorization for the same version can
 reuse both results. A replacement selects a new immutable cache key; denial
 retires the visible image and actions without erasing local media caches.
+When an inline image lookup confirms access again, chat and document
+galleries include that source at every display size.
 Save reading and playback position on departure.
 A different image starts at fit. Cancel work outside the current or
 adjacent range. Terminal failure or single-item access loss removes

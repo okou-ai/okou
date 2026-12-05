@@ -103,7 +103,7 @@ internal class InlineArtifactImages(
                                     onAuthorized = { authorized ->
                                         current?.ensureActive()
                                         grant = authorized
-                                        retireOtherVersions(request, authorized)
+                                        reconcileGrant(request, authorized)
                                         if (
                                             cached?.bitmap == null ||
                                                 cached.grant?.version != authorized.version
@@ -131,7 +131,7 @@ internal class InlineArtifactImages(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (unavailable: InlineCoverTemporarilyUnavailable) {
-                            retireOtherVersions(
+                            reconcileGrant(
                                 request,
                                 unavailable.originalGrant,
                                 originalOnly = true,
@@ -199,23 +199,27 @@ internal class InlineArtifactImages(
         )
     }
 
-    private fun retireOtherVersions(
+    private fun reconcileGrant(
         reading: InlineImageRequest,
         grant: InlineImageGrant,
         originalOnly: Boolean = false,
     ) {
-        val removed =
-            entries
-                .filter { (request, slot) ->
-                    request != reading &&
-                        request.source == reading.source &&
-                        slot.value?.state?.grant?.let {
-                            if (originalOnly) it.originalVersion != grant.originalVersion
-                            else it.version != grant.version
-                        } == true
-                }
-                .keys
-        refresh(removed, discard = true)
+        val obsolete = entries.filter { (request, slot) ->
+            if (request == reading || request.source != reading.source) return@filter false
+            val state = slot.value?.state ?: return@filter false
+            val previous =
+                state.grant ?: return@filter state.status == InlineImageStatus.Unavailable
+            if (originalOnly) previous.originalVersion != grant.originalVersion
+            else previous.version != grant.version
+        }
+        if (obsolete.isEmpty()) return
+        for ((request, slot) in obsolete) {
+            // A denied tile can already be retrying its lookup. Only an obsolete grant
+            // has version-specific work to cancel.
+            if (slot.value?.state?.grant != null) reads.remove(request)?.cancel()
+            discardEntry(request, slot)
+        }
+        entryChanges.value++
     }
 
     fun get(request: InlineImageRequest): InlineImageState? =
@@ -300,15 +304,23 @@ internal class InlineArtifactImages(
         for (request in requests) {
             reads.remove(request)?.cancel()
             val slot = entries[request] ?: continue
-            val observed = slot.subscriptionCount.value > 0
-            if (discard && !observed) {
-                entries.remove(request)
+            if (discard) {
+                discardEntry(request, slot)
                 continue
             }
-            slot.value = if (discard) null else slot.value?.copy(needsRefresh = true)
-            if (observed && request.source !in denied.value) startRead(request, get(request))
+            slot.value = slot.value?.copy(needsRefresh = true)
+            if (slot.subscriptionCount.value > 0 && request.source !in denied.value)
+                startRead(request, get(request))
         }
         if (discard) entryChanges.value++
+    }
+
+    private fun discardEntry(request: InlineImageRequest, slot: MutableStateFlow<Entry?>) {
+        if (slot.subscriptionCount.value == 0) entries.remove(request, slot)
+        else {
+            slot.value = null
+            if (request.source !in denied.value) startRead(request, null)
+        }
     }
 
     private fun put(request: InlineImageRequest, entry: Entry) {

@@ -53,15 +53,51 @@ class InlineArtifactImagesTest {
 
                     fixture.readyReferenceDenied = false
                     images.revisit(document.threadId)
-                    val restored = images.observe(document).first { it?.bitmap != null }
+                    val resized = document.copy(width = 160)
+                    val restored = images.observe(resized).first { it?.bitmap != null }
                     assertEquals(fixture.filename, restored?.grant?.filename)
                     assertEquals(emptySet<String>(), images.unavailableSources(document.threadId))
+                    assertEquals(emptySet<String>(), images.unavailableSources(chat.threadId))
                     assertEquals(2, fixture.references.size)
                     assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
                 }
             } finally {
                 owners.clear()
                 Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun aRestoredGrantKeepsAnInFlightLookupForAnotherWidth() =
+        runTest(timeout = 15.seconds) {
+            ChatListApiFixture().use { api ->
+                val fixture = InlineImageFixture(api)
+                fixture.install(earlier = false)
+                val images =
+                    InlineArtifactImages(api.service.artifacts, backgroundScope) { throw it }
+                val narrow =
+                    InlineImageRequest(CHAT_PERSONAL, "/artifacts/${fixture.readyReference}", 80)
+                images.revoke(narrow.source)
+                val visible =
+                    images.observe(narrow).stateIn(backgroundScope, SharingStarted.Eagerly, null)
+                visible.first { it?.status == InlineImageStatus.Unavailable }
+
+                val started = CompletableDeferred<Unit>()
+                val release = CountDownLatch(1)
+                fixture.beforeReadyReference = {
+                    if (started.complete(Unit)) check(release.await(10, TimeUnit.SECONDS))
+                }
+                try {
+                    images.revisit(narrow.threadId)
+                    started.await()
+                    images.observe(narrow.copy(width = 160)).first { it?.bitmap != null }
+                    assertEquals(emptySet<String>(), images.unavailableSources(narrow.threadId))
+                } finally {
+                    release.countDown()
+                }
+                visible.first { it?.bitmap != null }
+                assertEquals(2, fixture.references.size)
+                assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
             }
         }
 
