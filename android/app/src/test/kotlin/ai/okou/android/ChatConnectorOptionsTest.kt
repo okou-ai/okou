@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -415,37 +416,154 @@ class ChatConnectorOptionsTest {
     }
 
     @Test
-    fun aPolicyFailureIsShownOnlyInTheComposerThatSubmittedIt() {
+    fun aPolicyFailureRollsBackWithAPanelSnackbarAndDoesNotLeakToAnotherComposer() {
         openNewChat()
         openPicker()
         val application = app
+        val deniedPolicy = "Access for 工作日历, Deny"
+        val error = "Could not save the access policy."
+        val repairBefore = compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot()
+        val policyBefore =
+            compose.onNodeWithContentDescription(primaryPolicy).getUnclippedBoundsInRoot()
         application.connectors.rejectPolicyWrite = 503
         val save = CountDownLatch(1)
         application.connectors.policyWriteReplyGate = save
         try {
             compose.onNodeWithContentDescription(primaryPolicy).performClick()
             compose.onNodeWithText("Deny").performClick()
-            waitText("Saving access policy…")
+            compose.waitUntil(10_000) { application.connectors.policyWriteReplyStarted.count == 0L }
+            // Optimistic update shows Deny immediately with no inline saving copy or locking.
+            compose.onNodeWithContentDescription(deniedPolicy).assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithText("Saving access policy…").assertDoesNotExist()
+            compose.onNodeWithTag(repairTag).assertIsEnabled()
+            assertEquals(repairBefore, compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot())
+            assertEquals(
+                policyBefore,
+                compose.onNodeWithContentDescription(deniedPolicy).getUnclippedBoundsInRoot(),
+            )
+
             closeOptions()
             openProjectDraftFromComposer()
-            openPicker()
-            compose.onNodeWithText("Saving access policy…").assertIsDisplayed()
+            openPicker(deniedPolicy)
+            compose.onNodeWithText("Saving access policy…").assertDoesNotExist()
         } finally {
             save.countDown()
         }
+        // Failure in the originating draft rolls back the shared state without leaking a Snackbar
+        // into the unrelated Project draft.
         compose.waitUntilAtLeastOneExists(
             hasContentDescription(primaryPolicy) and isEnabled(),
             10_000,
         )
-        val error = "Could not save the access policy."
         compose.onNodeWithText(error).assertDoesNotExist()
+
+        // Failing while the originating picker stays open rolls back and shows an overlay Snackbar
+        // without shifting row bounds, and closing the picker does not replay it.
+        val repairInProject = compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot()
         compose.onNodeWithContentDescription(primaryPolicy).performClick()
         compose.onNodeWithText("Deny").performClick()
-        waitText(error)
-        compose.onNodeWithContentDescription(primaryPolicy).assertIsEnabled()
+        compose.waitUntilAtLeastOneExists(hasText(error) and hasAnyAncestor(isPopup()), 10_000)
+        compose.onNodeWithContentDescription(primaryPolicy).assertIsDisplayed().assertIsEnabled()
+        assertEquals(repairInProject, compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot())
         closeOptions()
+        compose.onNodeWithText(error).assertDoesNotExist()
         openPicker()
         compose.onNodeWithText(error).assertDoesNotExist()
+    }
+
+    @Test
+    fun aPolicyFailureAfterClosingThePickerShowsASnackbarOnTheOriginatingDraft() {
+        openNewChat()
+        openPicker()
+        val application = app
+        val deniedPolicy = "Access for 工作日历, Deny"
+        val error = "Could not save the access policy."
+        application.connectors.rejectPolicyWrite = 400
+        val save = CountDownLatch(1)
+        application.connectors.policyWriteReplyGate = save
+        try {
+            compose.onNodeWithContentDescription(primaryPolicy).performClick()
+            compose.onNodeWithText("Deny").performClick()
+            compose.waitUntil(10_000) { application.connectors.policyWriteReplyStarted.count == 0L }
+            compose.onNodeWithContentDescription(deniedPolicy).assertIsDisplayed()
+            closeOptions()
+            compose.onNodeWithText(error).assertDoesNotExist()
+        } finally {
+            save.countDown()
+        }
+        compose.waitUntilAtLeastOneExists(
+            hasText(error) and hasAnyAncestor(hasTestTag("conversation_feedback")),
+            10_000,
+        )
+        openPicker(primaryPolicy)
+        compose.onNodeWithText(error).assertDoesNotExist()
+    }
+
+    @Test
+    fun aPolicyFailureAfterClosingThePickerShowsASnackbarOnTheOriginatingChat() {
+        waitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        waitForComposer()
+        openPicker()
+        val application = app
+        val deniedPolicy = "Access for 工作日历, Deny"
+        val error = "Could not save the access policy."
+        application.connectors.losePolicyReply = true
+        val save = CountDownLatch(1)
+        application.connectors.policyWriteReplyGate = save
+        try {
+            compose.onNodeWithContentDescription(primaryPolicy).performClick()
+            compose.onNodeWithText("Deny").performClick()
+            compose.waitUntil(10_000) { application.connectors.policyWriteReplyStarted.count == 0L }
+            compose.onNodeWithContentDescription(deniedPolicy).assertIsDisplayed()
+            closeOptions()
+        } finally {
+            save.countDown()
+        }
+        waitText(error)
+        compose.onNodeWithText(error).assertIsDisplayed()
+    }
+
+    @Test
+    fun consecutivePickerSelectionsCoalesceToTheLatestPolicy() {
+        openNewChat()
+        openPicker()
+        val application = app
+        val firstGate = CountDownLatch(1)
+        val firstStarted = CountDownLatch(1)
+        application.connectors.onPolicyWriteReply = {
+            firstStarted.countDown()
+            firstGate.await()
+        }
+        try {
+            compose.onNodeWithContentDescription(primaryPolicy).performClick()
+            compose.onNodeWithText("Deny").performClick()
+            compose.waitUntil(10_000) { firstStarted.count == 0L }
+            val deniedPolicy = "Access for 工作日历, Deny"
+            compose.onNodeWithContentDescription(deniedPolicy).assertIsDisplayed().performClick()
+            compose.onNodeWithText("Allow for 1h").performClick()
+            compose
+                .onNodeWithContentDescription("Access for 工作日历, Allow", substring = true)
+                .assertIsDisplayed()
+                .performClick()
+            compose.onNodeWithText("Allow for 24h").performClick()
+            application.connectors.onPolicyWriteReply = null
+        } finally {
+            firstGate.countDown()
+        }
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                connectorOptions().state.value.pendingPolicies.isEmpty() &&
+                    application.connectors.policyWriteChoices.size == 2
+            }
+        }
+        assertEquals(
+            listOf(
+                CONNECTOR_CALENDAR_PRIMARY to "deny",
+                CONNECTOR_CALENDAR_PRIMARY to "allow-24h",
+            ),
+            application.connectors.policyWriteChoices.toList(),
+        )
     }
 
     @Test
@@ -462,11 +580,17 @@ class ChatConnectorOptionsTest {
         try {
             compose.onNodeWithContentDescription(primaryPolicy).performClick()
             compose.onNodeWithText("Deny").performClick()
-            waitText("Saving access policy…")
-            closeOptions()
+            compose.waitUntil(10_000) { application.connectors.policyWriteReplyStarted.count == 0L }
+            compose.onNodeWithContentDescription(deniedPolicy).assertIsDisplayed()
+            compose.onNodeWithText("Saving access policy…").assertDoesNotExist()
+            inSheet(hasContentDescription("Back")).performClick()
+            waitTag(calendarTag)
+            compose.onNodeWithTag("chat-connector-manage").assertIsEnabled()
+            inSheet(hasContentDescription("Back")).performClick()
+            dismissParentOptions()
             openProjectDraftFromComposer()
             field.assertTextContains(message)
-            openPicker()
+            openPicker(deniedPolicy)
             closeOptions()
 
             application.chats.disconnectSend = true
@@ -564,7 +688,8 @@ class ChatConnectorOptionsTest {
         try {
             compose.onNodeWithContentDescription(primaryPolicy).performClick()
             compose.onNodeWithText("Deny").performClick()
-            waitText("Saving access policy…")
+            compose.waitUntil(10_000) { app.connectors.policyWriteReplyStarted.count == 0L }
+            compose.onNodeWithContentDescription("Access for 工作日历, Deny").assertIsDisplayed()
             dismissSheet()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
@@ -724,7 +849,10 @@ class ChatConnectorOptionsTest {
 
     private fun dismissSheet() {
         compose
-            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+            .onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
+                    !hasAnyAncestor(isPopup()),
+            )
             .performSemanticsAction(SemanticsActions.Dismiss)
     }
 

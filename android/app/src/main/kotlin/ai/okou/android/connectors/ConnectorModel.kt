@@ -158,6 +158,24 @@ class ConnectorModel(
                     refreshDetail()
                 }
             },
+            onPolicyAccountMissing = { slug, id ->
+                replaceAccount(ConnectorAccountTarget(slug, id), id) { null }
+                recentServices.remove(slug)
+                if (canLoad()) {
+                    refreshDirectory()
+                    refreshDetail()
+                }
+            },
+            onPolicyAccessLost = { slug, id ->
+                replaceAccount(ConnectorAccountTarget(slug, id), id) { it.copy(policy = null) }
+            },
+            canReportPolicyFailure = { origin ->
+                when (origin) {
+                    is ConnectorPolicyOrigin.Directory ->
+                        open && mutableState.value.slug == origin.slug
+                    is ConnectorPolicyOrigin.Composer -> true
+                }
+            },
             onError = ::reportSessionFailure,
         )
     private val recentMatches =
@@ -217,6 +235,7 @@ class ConnectorModel(
             hidePermissions()
             clearImpact()
             pauseReads()
+            chatOptions.dismissPolicyFailures { it.origin is ConnectorPolicyOrigin.Directory }
         }
     }
 
@@ -374,6 +393,9 @@ class ConnectorModel(
             return
         }
         renameEditor = null
+        chatOptions.dismissPolicyFailures {
+            it.origin is ConnectorPolicyOrigin.Directory && it.origin.slug != slug
+        }
         previous.slug?.let { previousSlug ->
             val snapshot =
                 ServiceReadSnapshot(
@@ -593,10 +615,10 @@ class ConnectorModel(
     internal fun setMemberPolicy(id: String, choice: ConnectorAccountPolicyRequestPolicy) {
         val target = currentAccount(id) ?: return
         if (!canStart()) return
-        if (mutableState.value.accountsFor(target.slug).find { it.id == id }?.policy == null) return
-        runAction(ConnectorAction(target), refreshOnFailure = false) {
-            chatOptions.updateMemberPolicy(target.slug, id, choice)
-        }
+        val account = mutableState.value.accountsFor(target.slug).find { it.id == id } ?: return
+        val key = ConnectorAccountKey(target.slug, id)
+        if (account.policy == null && key !in chatOptions.state.value.pendingPolicies) return
+        chatOptions.saveDirectoryPolicy(target.slug, id, choice, account.policy)
     }
 
     internal fun disconnect(id: String) {

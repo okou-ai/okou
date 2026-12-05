@@ -505,7 +505,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun policyReceiptsUpdateBothTheDirectoryAndThePicker() =
-        withModel(CONNECTOR_CALENDAR) { _, model ->
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
             val picker = model.chatOptions
             val id = CONNECTOR_CALENDAR_PRIMARY
             picker.showOverview(opening = true)
@@ -517,7 +517,39 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 }
             }
 
-            model.setMemberPolicy(id, ConnectorAccountPolicyRequestPolicy.DENY)
+            val firstGate = CountDownLatch(1)
+            fixture.policyWriteReplyGate = firstGate
+            try {
+                model.setMemberPolicy(id, ConnectorAccountPolicyRequestPolicy.DENY)
+                assertNull(model.uiState.value.action)
+                assertTrue(model.uiState.value.canChangeAccounts)
+                assertEquals(
+                    false,
+                    picker.state.value
+                        .displayedPolicy(
+                            CONNECTOR_CALENDAR,
+                            id,
+                            model.uiState.value
+                                .accountsFor(CONNECTOR_CALENDAR)
+                                .single { it.id == id }
+                                .policy,
+                        )
+                        ?.enabled,
+                )
+                assertEquals(
+                    false,
+                    picker.state.value
+                        .displayedPolicy(
+                            CONNECTOR_CALENDAR,
+                            id,
+                            picker.state.value.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id),
+                        )
+                        ?.enabled,
+                )
+            } finally {
+                firstGate.countDown()
+            }
+            fixture.policyWriteReplyGate = null
             model.await {
                 it.accountsFor(CONNECTOR_CALENDAR).single { it.id == id }.policy?.enabled == false
             }
@@ -527,12 +559,31 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             )
 
             model.setOpen(false)
-            picker.savePolicy(
-                ComposerTarget(),
-                CONNECTOR_CALENDAR,
-                id,
-                ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS,
-            )
+            val secondGate = CountDownLatch(1)
+            fixture.policyWriteReplyGate = secondGate
+            try {
+                picker.savePolicy(
+                    ComposerTarget(),
+                    CONNECTOR_CALENDAR,
+                    id,
+                    ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS,
+                )
+                assertEquals(
+                    true,
+                    picker.state.value
+                        .displayedPolicy(
+                            CONNECTOR_CALENDAR,
+                            id,
+                            model.uiState.value
+                                .accountsFor(CONNECTOR_CALENDAR)
+                                .single { it.id == id }
+                                .policy,
+                        )
+                        ?.enabled,
+                )
+            } finally {
+                secondGate.countDown()
+            }
             model.await {
                 it.accountsFor(CONNECTOR_CALENDAR).single { it.id == id }.policy?.enabled == true
             }
@@ -540,6 +591,71 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 true,
                 picker.state.value.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id)?.enabled,
             )
+        }
+
+    @Test
+    fun directoryPolicyErrorsInvalidateMissingAndForbiddenAccountsWithoutLocking() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            val id = CONNECTOR_CALENDAR_PRIMARY
+            fixture.rejectPolicyWrite = 403
+            model.setMemberPolicy(id, ConnectorAccountPolicyRequestPolicy.DENY)
+            val forbidden =
+                withTimeout(10.seconds) {
+                    model.chatOptions.state
+                        .first { it.policyFailures.isNotEmpty() && it.pendingPolicies.isEmpty() }
+                        .policyFailures
+                        .single()
+                }
+            assertEquals(
+                ConnectorPolicyOrigin.Directory(CONNECTOR_CALENDAR),
+                forbidden.value.origin,
+            )
+            assertNull(model.uiState.value.action)
+            assertNull(
+                model.uiState.value.accountsFor(CONNECTOR_CALENDAR).single { it.id == id }.policy,
+            )
+            model.chatOptions.dismissPolicyFailure(forbidden)
+
+            fixture.rejectPolicyWrite = null
+            model.pause()
+            model.resume()
+            model.await {
+                it.accountsFor(CONNECTOR_CALENDAR).single { it.id == id }.policy?.enabled == true
+            }
+
+            fixture.removeAccount(id)
+            model.setMemberPolicy(id, ConnectorAccountPolicyRequestPolicy.DENY)
+            val missing =
+                withTimeout(10.seconds) {
+                    model.chatOptions.state
+                        .first { it.policyFailures.isNotEmpty() && it.pendingPolicies.isEmpty() }
+                        .policyFailures
+                        .single()
+                }
+            assertEquals(ConnectorPolicyOrigin.Directory(CONNECTOR_CALENDAR), missing.value.origin)
+            model.await { it.accountsFor(CONNECTOR_CALENDAR).none { account -> account.id == id } }
+        }
+
+    @Test
+    fun leavingServiceDetailSuppressesLateDirectoryPolicyFailures() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            val id = CONNECTOR_CALENDAR_PRIMARY
+            fixture.rejectPolicyWrite = 400
+            val gate = CountDownLatch(1)
+            fixture.policyWriteReplyGate = gate
+            try {
+                model.setMemberPolicy(id, ConnectorAccountPolicyRequestPolicy.DENY)
+                withContext(Dispatchers.IO) {
+                    assertTrue(fixture.policyWriteReplyStarted.await(10, TimeUnit.SECONDS))
+                }
+                model.select(null)
+            } finally {
+                gate.countDown()
+            }
+            withTimeout(10.seconds) {
+                model.chatOptions.state.first { it.pendingPolicies.isEmpty() }
+            }
+            assertTrue(model.chatOptions.state.value.policyFailures.isEmpty())
         }
 
     @Test

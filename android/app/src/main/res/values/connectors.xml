@@ -123,7 +123,6 @@
     <string name="chat_connector_manage">Manage connectors</string>
     <string name="chat_connector_policy_remaining">%1$s remaining</string>
     <string name="chat_connector_policies_failed">Could not load access policies.</string>
-    <string name="chat_connector_saving">Saving access policy…</string>
     <string name="chat_connector_save_failed">Could not save the access policy.</string>
     <string name="connector_device_denied">The provider denied authorization.</string>
     <string name="connector_device_expired">The device code expired. Start authorization again.</string>

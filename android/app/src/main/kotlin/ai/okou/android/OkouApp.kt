@@ -450,6 +450,7 @@ internal fun OkouApp(
         LaunchedEffect(chatArtifacts) { chatArtifacts.clearSaveConfirmation() }
     }
     var conversationFeedbackInOptions by remember(chats, target) { mutableStateOf(false) }
+    var connectorFeedbackInSheet by remember(chats, target) { mutableStateOf(false) }
     val savedCodeVisit = rememberConversationCodeVisit()
     val renderContext = LocalContext.current.applicationContext
     val codeReading =
@@ -1278,15 +1279,19 @@ internal fun OkouApp(
         chats?.listPaneVisibilityChanged(showChatList)
         onDispose { chats?.listPaneVisibilityChanged(false) }
     }
-    LaunchedEffect(newChat, provisionalId, provisionalChat, createdId) {
+    LaunchedEffect(newChat, provisionalId, provisionalChat, createdId, composerConnectorOptions) {
         if (newChat != null && navigation.target == newChat && provisionalId != null) {
             conversations.open(provisionalId)
+            val draftKey = ComposerTarget(projectId = newChat.projectId).key
+            if (createdId != null) {
+                composerConnectorOptions?.handOffPolicyOrigin(
+                    draftKey,
+                    ComposerTarget(threadId = createdId).key,
+                )
+            }
             if (provisionalChat != null) {
                 if (createdId != null) {
-                    conversations.handOffComposer(
-                        ComposerTarget(projectId = newChat.projectId).key,
-                        createdId,
-                    )
+                    conversations.handOffComposer(draftKey, createdId)
                     openChat(
                         provisionalChat,
                         keepAttachmentVisit =
@@ -1563,8 +1568,11 @@ internal fun OkouApp(
             onFocusedConversationUndo = { resourcesFocus.requestFocus() },
             provisionalChats = provisionalChats,
             visibleConversationId = visibleConversationId,
+            firstSendFeedbackTarget = firstSendFeedbackTarget,
             firstSendFailure = firstSendFailure,
             dismissFirstSendFailure = { composer?.dismissFirstSendFailure(it) },
+            connectorOptions = composerConnectorOptions,
+            connectorFeedbackInSheet = connectorFeedbackInSheet,
             navigationError =
                 conversationNavigationErrors.firstOrNull { it.threadId == visibleConversationId },
             dismissNavigationError = { conversationNavigationErrors.remove(it) },
@@ -2777,7 +2785,8 @@ internal fun OkouApp(
                                                         feedback =
                                                             conversationSnackbar.takeIf {
                                                                 visibleConversationId ==
-                                                                    provisionalId
+                                                                    provisionalId &&
+                                                                    !conversationFeedbackInOptions
                                                             },
                                                         restorePaneFocus = {
                                                             resourcesFocus.requestFocus()
@@ -2873,6 +2882,9 @@ internal fun OkouApp(
                                                 },
                                             onOptionsFeedbackInOverlay = {
                                                 conversationFeedbackInOptions = it
+                                            },
+                                            onConnectorFeedbackInSheet = {
+                                                connectorFeedbackInSheet = it
                                             },
                                             attachmentPicker = attachmentPicker,
                                             openUploadedAttachment = openComposerAttachment,

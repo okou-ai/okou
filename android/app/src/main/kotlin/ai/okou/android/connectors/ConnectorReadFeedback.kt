@@ -2,20 +2,26 @@ package ai.okou.android.connectors
 
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.PaneFeedback
+import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ContentReadFeedback
 import ai.okou.android.paneReadError
+import ai.okou.android.showFeedbackFailure
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 internal data class ConnectorReadNotice(val round: Long, @StringRes val message: Int)
@@ -29,17 +35,21 @@ internal fun ConnectorRead<*>.notice(@StringRes message: Int = R.string.connecto
 internal fun rememberConnectorReadFeedback(
     notice: ConnectorReadNotice?,
     announcements: PaneReadAnnouncements,
-): SnackbarHostState = rememberConnectorReadFeedback(listOfNotNull(notice), announcements)
+    extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
+): SnackbarHostState =
+    rememberConnectorReadFeedback(listOfNotNull(notice), announcements, extraErrors)
 
 @Composable
 internal fun rememberConnectorReadFeedback(
     notices: List<ConnectorReadNotice>,
     announcements: PaneReadAnnouncements,
+    extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ): SnackbarHostState {
     val snackbar = remember { SnackbarHostState() }
     announcements.RetireOnExit(notices.map { it.round })
     PaneFeedback(
-        notices.mapNotNull { paneReadError(it.round, it.message, announcements, snackbar) },
+        notices.mapNotNull { paneReadError(it.round, it.message, announcements, snackbar) } +
+            extraErrors(snackbar),
     )
     return snackbar
 }
@@ -49,9 +59,30 @@ internal fun ConnectorReadFeedbackHost(
     notices: List<ConnectorReadNotice>,
     announcements: PaneReadAnnouncements,
     modifier: Modifier = Modifier,
+    extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ) {
-    val snackbar = rememberConnectorReadFeedback(notices, announcements)
+    val snackbar = rememberConnectorReadFeedback(notices, announcements, extraErrors)
     Box(modifier) { WorkspaceFeedbackHost(snackbar, Modifier) }
+}
+
+@Composable
+internal fun connectorPolicyFailureError(
+    receipt: FeedbackReceipt<ConnectorPolicyFailure>?,
+    snackbar: SnackbarHostState,
+    onDismiss: (FeedbackReceipt<ConnectorPolicyFailure>) -> Unit,
+): PaneFeedbackError? {
+    receipt ?: return null
+    val message = stringResource(R.string.chat_connector_save_failed)
+    return PaneFeedbackError(receipt.order) {
+        val dismiss = rememberUpdatedState(onDismiss)
+        LaunchedEffect(snackbar, receipt, message) {
+            try {
+                snackbar.showFeedbackFailure(message)
+            } finally {
+                dismiss.value(receipt)
+            }
+        }
+    }
 }
 
 @Composable

@@ -1,0 +1,203 @@
+package ai.okou.android.connectors
+
+import ai.okou.android.CONNECTOR_CALENDAR
+import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
+import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import java.util.concurrent.CountDownLatch
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+class ConnectorPolicyFlowTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun accountPanelShowsOptimisticTimedPolicyAndRollsBackWithPanelSnackbarOnFailure() =
+        withCalendar { fixture, _ ->
+            compose.onNodeWithText("工作日历").performClick()
+            val allowAlways = "Access for 工作日历, Allow Always"
+            val error = "Could not save the access policy."
+            compose.onNodeWithContentDescription(allowAlways).assertIsDisplayed()
+            val renameBounds = compose.onNodeWithText("Rename").getUnclippedBoundsInRoot()
+            val disconnectBounds =
+                compose.onNodeWithText("Disconnect account").getUnclippedBoundsInRoot()
+
+            fixture.rejectPolicyWrite = 400
+            val gate = CountDownLatch(1)
+            fixture.policyWriteReplyGate = gate
+            try {
+                compose.onNodeWithContentDescription(allowAlways).performClick()
+                compose.onNodeWithText("Allow for 1h").performClick()
+                compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
+                compose
+                    .onNodeWithContentDescription("Access for 工作日历, Allow 1h")
+                    .assertIsDisplayed()
+                    .assertIsEnabled()
+                compose.onNodeWithText("Submitting…").assertDoesNotExist()
+                compose.onNodeWithText("Rename").assertIsEnabled()
+                compose.onNodeWithText("Disconnect account").assertIsEnabled()
+                assertEquals(
+                    renameBounds,
+                    compose.onNodeWithText("Rename").getUnclippedBoundsInRoot(),
+                )
+                assertEquals(
+                    disconnectBounds,
+                    compose.onNodeWithText("Disconnect account").getUnclippedBoundsInRoot(),
+                )
+            } finally {
+                gate.countDown()
+            }
+
+            compose.waitUntilAtLeastOneExists(hasText(error) and hasAnyAncestor(isPopup()), 10_000)
+            compose.onNodeWithContentDescription(allowAlways).assertIsDisplayed().assertIsEnabled()
+            assertEquals(renameBounds, compose.onNodeWithText("Rename").getUnclippedBoundsInRoot())
+            assertEquals(
+                disconnectBounds,
+                compose.onNodeWithText("Disconnect account").getUnclippedBoundsInRoot(),
+            )
+
+            // Closing the account panel while the Snackbar is displayed must not replay it on
+            // detail.
+            dismissSheet()
+            compose.waitUntilDoesNotExist(hasTestTag("connector-sheet"), 10_000)
+            compose.onNodeWithText(error).assertDoesNotExist()
+        }
+
+    @Test
+    fun closingAccountPanelBeforeFailureShowsSnackbarOnServiceDetail() =
+        withCalendar { fixture, _ ->
+            compose.onNodeWithText("工作日历").performClick()
+            val allowAlways = "Access for 工作日历, Allow Always"
+            val error = "Could not save the access policy."
+            fixture.losePolicyReply = true
+            val gate = CountDownLatch(1)
+            fixture.policyWriteReplyGate = gate
+            try {
+                compose.onNodeWithContentDescription(allowAlways).performClick()
+                compose.onNodeWithText("Deny").performClick()
+                compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
+                compose.onNodeWithContentDescription("Access for 工作日历, Deny").assertIsDisplayed()
+                dismissSheet()
+                compose.waitUntilDoesNotExist(hasTestTag("connector-sheet"), 10_000)
+            } finally {
+                gate.countDown()
+            }
+
+            compose.waitUntilAtLeastOneExists(hasText(error), 10_000)
+            compose.onNodeWithText(error).assertIsDisplayed()
+            compose.onNodeWithText("工作日历").performClick()
+            compose.onNodeWithContentDescription(allowAlways).assertIsDisplayed()
+            // Opening the account panel after the detail Snackbar appeared must not replay it.
+            compose.onNodeWithText(error).assertDoesNotExist()
+        }
+
+    @Test
+    fun consecutiveSelectionsInAccountPanelCoalesceToTheLatestPolicy() =
+        withCalendar { fixture, model ->
+            compose.onNodeWithText("工作日历").performClick()
+            val allowAlways = "Access for 工作日历, Allow Always"
+            val firstStarted = CountDownLatch(1)
+            val firstGate = CountDownLatch(1)
+            fixture.onPolicyWriteReply = {
+                firstStarted.countDown()
+                firstGate.await()
+            }
+            try {
+                compose.onNodeWithContentDescription(allowAlways).performClick()
+                compose.onNodeWithText("Deny").performClick()
+                compose.waitUntil(10_000) { firstStarted.count == 0L }
+                compose
+                    .onNodeWithContentDescription("Access for 工作日历, Deny")
+                    .assertIsDisplayed()
+                    .performClick()
+                compose.onNodeWithText("Allow for 1h").performClick()
+                compose
+                    .onNodeWithContentDescription("Access for 工作日历, Allow 1h")
+                    .assertIsDisplayed()
+                    .performClick()
+                compose.onNodeWithText("Allow for 7d").performClick()
+                compose
+                    .onNodeWithContentDescription("Access for 工作日历, Allow 7d")
+                    .assertIsDisplayed()
+                fixture.onPolicyWriteReply = null
+            } finally {
+                firstGate.countDown()
+            }
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { model.chatOptions.state.value.pendingPolicies.isEmpty() }
+            }
+            assertEquals(
+                listOf(
+                    CONNECTOR_CALENDAR_PRIMARY to "deny",
+                    CONNECTOR_CALENDAR_PRIMARY to "allow-7d",
+                ),
+                fixture.policyWriteChoices.toList(),
+            )
+            compose.onNodeWithContentDescription("Access for 工作日历, Allow 7d").assertIsDisplayed()
+        }
+
+    private fun dismissSheet() {
+        compose
+            .onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
+                    !hasAnyAncestor(isPopup()),
+            )
+            .performSemanticsAction(SemanticsActions.Dismiss)
+    }
+
+    private fun withCalendar(exercise: (ConnectorApiFixture, ConnectorModel) -> Unit) {
+        ConnectorApiFixture().use { fixture ->
+            val store = ViewModelStore()
+            try {
+                val model = compose.runOnIdle {
+                    ViewModelProvider.create(
+                            store,
+                            viewModelFactory {
+                                initializer {
+                                    ConnectorModel(fixture.service, { true }) { error ->
+                                        throw AssertionError("Unexpected session failure", error)
+                                    }
+                                }
+                            },
+                        )[ConnectorModel::class]
+                }
+                compose.setContent { OkouTheme(false) { ConnectorsPage(model, null) {} } }
+                compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
+                compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Permission update required"), 10_000)
+                exercise(fixture, model)
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+}
