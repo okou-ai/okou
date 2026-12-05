@@ -165,6 +165,54 @@ class ConnectorPolicyFlowTest {
             compose.onNodeWithContentDescription("Access for 工作日历, Allow 7d").assertIsDisplayed()
         }
 
+    @Test
+    fun policyFailureStaysAheadOfLaterRefreshErrorAndClearsOnNextSelection() =
+        withCalendar(allowSessionFailures = true) { fixture, model ->
+            compose.onNodeWithText("工作日历").performClick()
+            val allowAlways = "Access for 工作日历, Allow Always"
+            val policyError = "Could not save the access policy."
+            val refreshError = "Could not refresh connectors."
+
+            fixture.rejectPolicyWrite = 400
+            compose.onNodeWithContentDescription(allowAlways).performClick()
+            compose.onNodeWithText("Deny").performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText(policyError) and hasAnyAncestor(isPopup()),
+                10_000,
+            )
+
+            // A later warm refresh failure must queue behind the active policy failure, not preempt
+            // or drop it.
+            fixture.accountRetryAfterSeconds = 0
+            fixture.failAccountReads = true
+            compose.runOnIdle {
+                model.pause()
+                model.resume()
+            }
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { model.uiState.value.accounts.failureRound != null }
+            }
+            compose.onNodeWithText(policyError).assertIsDisplayed()
+            compose.onNodeWithText(refreshError).assertDoesNotExist()
+
+            // Starting a new selection on the same account clears its stale policy failure and
+            // advances the queued refresh notice.
+            fixture.rejectPolicyWrite = null
+            val gate = CountDownLatch(1)
+            fixture.policyWriteReplyGate = gate
+            try {
+                compose.onNodeWithContentDescription(allowAlways).performClick()
+                compose.onNodeWithText("Allow for 1h").performClick()
+                compose.waitUntilDoesNotExist(hasText(policyError), 10_000)
+                compose.waitUntilAtLeastOneExists(
+                    hasText(refreshError) and hasAnyAncestor(isPopup()),
+                    10_000,
+                )
+            } finally {
+                gate.countDown()
+            }
+        }
+
     private fun dismissSheet() {
         compose
             .onNode(
@@ -174,7 +222,10 @@ class ConnectorPolicyFlowTest {
             .performSemanticsAction(SemanticsActions.Dismiss)
     }
 
-    private fun withCalendar(exercise: (ConnectorApiFixture, ConnectorModel) -> Unit) {
+    private fun withCalendar(
+        allowSessionFailures: Boolean = false,
+        exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
+    ) {
         ConnectorApiFixture().use { fixture ->
             val store = ViewModelStore()
             try {
@@ -184,7 +235,12 @@ class ConnectorPolicyFlowTest {
                             viewModelFactory {
                                 initializer {
                                     ConnectorModel(fixture.service, { true }) { error ->
-                                        throw AssertionError("Unexpected session failure", error)
+                                        if (!allowSessionFailures) {
+                                            throw AssertionError(
+                                                "Unexpected session failure",
+                                                error,
+                                            )
+                                        }
                                     }
                                 }
                             },

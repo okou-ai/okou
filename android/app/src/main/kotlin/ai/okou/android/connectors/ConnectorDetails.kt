@@ -127,13 +127,8 @@ internal fun ConnectorDetails(
         }
     val policyFailureErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> =
         { snackbar ->
-            listOf(
-                connectorPolicyFailureError(
-                    policyFailure,
-                    snackbar,
-                    model.chatOptions::dismissPolicyFailure,
-                ),
-            )
+            val shown = rememberShownPolicyFailures(model.chatOptions::dismissPolicyFailure)
+            listOf(connectorPolicyFailureError(policyFailure, snackbar, shown))
         }
     val renameEditor = model.renameEditor?.takeIf { it.target.slug == state.slug }
     var panel by remember {

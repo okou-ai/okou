@@ -4,6 +4,7 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
+import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.normalizedRenameName
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -198,7 +199,6 @@ class ConnectorModel(
     private var deviceJob: Job? = null
     private var verificationJob: Job? = null
     private var verificationFailures = 0
-    private var readFailureRound = 0L
     private var permissionsRequested = false
     private var open = false
     private var foreground = true
@@ -1316,7 +1316,7 @@ class ConnectorModel(
             publish = {
                 publish(
                     if (it.isConfirmed) it.copy(confirmedAt = snapshotClock.markNow())
-                    else it.copy(failureRound = ++readFailureRound),
+                    else it.copy(failureRound = nextPaneFeedbackOrder()),
                 )
             },
         )

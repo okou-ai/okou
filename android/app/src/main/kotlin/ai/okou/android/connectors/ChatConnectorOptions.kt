@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.ConnectorOverviewItemAccountsItem
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.isFreshMemorySnapshot
+import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.settings.canRetryRejectedSettingWrite
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -82,6 +83,16 @@ internal data class ChatConnectorOptionsState(
         confirmed: ConnectorMemberPolicy?,
     ): ConnectorMemberPolicy? =
         pendingPolicies[ConnectorAccountKey(slug, connectionId)]?.projected ?: confirmed
+
+    fun withoutPolicyFailuresFor(
+        slug: String,
+        connectionId: String,
+    ): List<FeedbackReceipt<ConnectorPolicyFailure>> {
+        val retained = policyFailures.filterNot {
+            it.value.slug == slug && it.value.connectionId == connectionId
+        }
+        return if (retained.size == policyFailures.size) policyFailures else retained
+    }
 }
 
 private data class ConfirmedMemberPolicy(
@@ -120,7 +131,6 @@ internal class ChatConnectorOptions(
     private val recentPolicies = mutableMapOf<String, Map<String, ConfirmedMemberPolicy>>()
     private val policyJobs = mutableMapOf<ConnectorAccountKey, Job>()
     private var policyVersion = 0L
-    private var readFailureRound = 0L
 
     fun invalidate(slug: String, changedConnection: String? = null) =
         invalidateCache(slug, changedConnection, cancelPendingPolicy = true)
@@ -148,9 +158,7 @@ internal class ChatConnectorOptions(
                 } else previous.pendingPolicies
             val failures =
                 if (cancelPendingPolicy && changedConnection != null) {
-                    previous.policyFailures.filterNot {
-                        it.value.slug == slug && it.value.connectionId == changedConnection
-                    }
+                    previous.withoutPolicyFailuresFor(slug, changedConnection)
                 } else previous.policyFailures
             previous.copy(
                 overview = previous.overview.copy(confirmedAt = null),
@@ -540,12 +548,18 @@ internal class ChatConnectorOptions(
                         else existing.projected,
                     origin = origin,
                 )
-            if (updated != existing) {
-                mutable.update { state ->
-                    if (state.pendingPolicies[key]?.version == existing.version) {
-                        state.copy(pendingPolicies = state.pendingPolicies + (key to updated))
-                    } else state
-                }
+            mutable.update { state ->
+                val failures = state.withoutPolicyFailuresFor(key.slug, key.connectionId)
+                val pendingChanged =
+                    updated != existing && state.pendingPolicies[key]?.version == existing.version
+                if (!pendingChanged && failures.size == state.policyFailures.size) state
+                else
+                    state.copy(
+                        pendingPolicies =
+                            if (pendingChanged) state.pendingPolicies + (key to updated)
+                            else state.pendingPolicies,
+                        policyFailures = failures,
+                    )
             }
             return
         }
@@ -557,7 +571,10 @@ internal class ChatConnectorOptions(
                 version = ++policyVersion,
             )
         mutable.update { state ->
-            state.copy(pendingPolicies = state.pendingPolicies + (key to pending))
+            state.copy(
+                pendingPolicies = state.pendingPolicies + (key to pending),
+                policyFailures = state.withoutPolicyFailuresFor(key.slug, key.connectionId),
+            )
         }
         if (policyJobs[key]?.isActive != true) {
             val job =
@@ -835,7 +852,7 @@ internal class ChatConnectorOptions(
         when {
             data != null -> copy(confirmedAt = clock.markNow())
             failure == ConnectorReadFailure.Unavailable -> this
-            else -> copy(failureRound = ++readFailureRound)
+            else -> copy(failureRound = nextPaneFeedbackOrder())
         }
 }
 

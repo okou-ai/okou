@@ -470,6 +470,25 @@ class ChatConnectorOptionsTest {
     }
 
     @Test
+    fun missingAccountDuringOpenPickerSaveKeepsPopupSnackbarAndReturnsToOverview() {
+        app.connectors.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+        openNewChat()
+        openPicker()
+        val error = "Could not save the access policy."
+        app.connectors.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+        compose.onNodeWithContentDescription(primaryPolicy).performClick()
+        compose.onNodeWithText("Deny").performClick()
+
+        compose.waitUntilAtLeastOneExists(hasText(error) and hasAnyAncestor(isPopup()), 10_000)
+        waitTag("chat-connector-service-slack")
+        compose.onNodeWithTag(calendarTag).assertDoesNotExist()
+        compose.onNode(hasText(error) and hasAnyAncestor(isPopup())).assertIsDisplayed()
+        inSheet(hasContentDescription("Back")).performClick()
+        dismissParentOptions()
+        compose.onNodeWithText(error).assertDoesNotExist()
+    }
+
+    @Test
     fun aPolicyFailureAfterClosingThePickerShowsASnackbarOnTheOriginatingDraft() {
         openNewChat()
         openPicker()

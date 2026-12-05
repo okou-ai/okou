@@ -29,6 +29,7 @@ import ai.okou.android.connectors.connectorSmallType
 import ai.okou.android.connectors.label
 import ai.okou.android.connectors.needsAttention
 import ai.okou.android.connectors.notice
+import ai.okou.android.connectors.rememberShownPolicyFailures
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.paneReadError
@@ -273,6 +274,9 @@ internal fun ChatConnectorOptionsButton(
     val policyFailure =
         state?.policyFailures?.firstOrNull { it.value.origin.composerTargetKey == target.key }
     if (showingConnectors) {
+        val shownPolicyFailures = options?.let {
+            rememberShownPolicyFailures(it::dismissPolicyFailure)
+        }
         key(page, slug.takeIf { showingAccounts }) {
             readAnnouncements.RetireOnExit(listOfNotNull(readNotice?.round))
         }
@@ -283,12 +287,8 @@ internal fun ChatConnectorOptionsButton(
                     ?.let {
                         paneReadError(it.round, it.message, readAnnouncements, connectorSnackbar)
                     },
-                options?.let {
-                    connectorPolicyFailureError(
-                        policyFailure,
-                        connectorSnackbar,
-                        it::dismissPolicyFailure,
-                    )
+                shownPolicyFailures?.let {
+                    connectorPolicyFailureError(policyFailure, connectorSnackbar, it)
                 },
             ),
         )
@@ -447,7 +447,7 @@ internal fun ChatConnectorOptionsButton(
         onBack = if (showingSubpage) ({ back() }) else null,
         backFocus = modelBackFocus.takeIf { showingModel },
         snackbar = actionFeedback ?: sheetFeedback,
-        popupSnackbarInBody = hasReadContent && actionFeedback == null,
+        popupSnackbarInBody = actionFeedback == null,
         manageSnackbarTimeout = actionFeedback == null,
     ) {
         if (showingWorkflow) {

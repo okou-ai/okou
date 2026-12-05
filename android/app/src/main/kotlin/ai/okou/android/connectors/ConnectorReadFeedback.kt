@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -65,22 +66,51 @@ internal fun ConnectorReadFeedbackHost(
     Box(modifier) { WorkspaceFeedbackHost(snackbar, Modifier) }
 }
 
+internal class ShownPolicyFailures(
+    private val onDismiss: (FeedbackReceipt<ConnectorPolicyFailure>) -> Unit,
+) {
+    private val shown = LinkedHashSet<FeedbackReceipt<ConnectorPolicyFailure>>()
+
+    fun markShown(receipt: FeedbackReceipt<ConnectorPolicyFailure>) {
+        shown.add(receipt)
+    }
+
+    fun dismiss(receipt: FeedbackReceipt<ConnectorPolicyFailure>) {
+        shown.remove(receipt)
+        onDismiss(receipt)
+    }
+
+    fun retireShown() {
+        val pending = shown.toList()
+        shown.clear()
+        pending.forEach(onDismiss)
+    }
+}
+
+@Composable
+internal fun rememberShownPolicyFailures(
+    onDismiss: (FeedbackReceipt<ConnectorPolicyFailure>) -> Unit,
+): ShownPolicyFailures {
+    val latestDismiss = rememberUpdatedState(onDismiss)
+    val tracker = remember { ShownPolicyFailures { latestDismiss.value(it) } }
+    DisposableEffect(tracker) { onDispose { tracker.retireShown() } }
+    return tracker
+}
+
 @Composable
 internal fun connectorPolicyFailureError(
     receipt: FeedbackReceipt<ConnectorPolicyFailure>?,
     snackbar: SnackbarHostState,
-    onDismiss: (FeedbackReceipt<ConnectorPolicyFailure>) -> Unit,
+    shown: ShownPolicyFailures,
 ): PaneFeedbackError? {
     receipt ?: return null
     val message = stringResource(R.string.chat_connector_save_failed)
     return PaneFeedbackError(receipt.order) {
-        val dismiss = rememberUpdatedState(onDismiss)
+        val currentShown = rememberUpdatedState(shown)
         LaunchedEffect(snackbar, receipt, message) {
-            try {
-                snackbar.showFeedbackFailure(message)
-            } finally {
-                dismiss.value(receipt)
-            }
+            currentShown.value.markShown(receipt)
+            snackbar.showFeedbackFailure(message)
+            currentShown.value.dismiss(receipt)
         }
     }
 }

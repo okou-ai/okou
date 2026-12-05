@@ -27,6 +27,7 @@ import ai.okou.android.chat.recoversInBackground
 import ai.okou.android.chat.rowActions
 import ai.okou.android.connectors.ChatConnectorOptions
 import ai.okou.android.connectors.connectorPolicyFailureError
+import ai.okou.android.connectors.rememberShownPolicyFailures
 import ai.okou.android.updates.updateFocusOutline
 import android.os.SystemClock
 import androidx.compose.animation.animateContentSize
@@ -323,8 +324,14 @@ internal fun WorkspaceChatFeedback(
             hiddenConnectorPolicyErrors.forEach(connectorOptions::dismissPolicyFailure)
         }
     }
+    val shownComposerPolicyFailures =
+        if (!connectorFeedbackInSheet && activeComposerKey != null && connectorOptions != null) {
+            key(activeComposerKey) {
+                rememberShownPolicyFailures(connectorOptions::dismissPolicyFailure)
+            }
+        } else null
     val connectorPolicyError =
-        if (connectorFeedbackInSheet || activeComposerKey == null) null
+        if (shownComposerPolicyFailures == null) null
         else
             composerPolicyFailures.firstOrNull {
                 it.value.origin.composerTargetKey == activeComposerKey
@@ -380,11 +387,11 @@ internal fun WorkspaceChatFeedback(
                         }
                     }
                 },
-                connectorOptions?.let { options ->
+                shownComposerPolicyFailures?.let { shown ->
                     connectorPolicyFailureError(
                         connectorPolicyError,
                         conversationSnackbar,
-                        options::dismissPolicyFailure,
+                        shown,
                     )
                 },
                 copyError?.let { error ->
