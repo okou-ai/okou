@@ -5,7 +5,10 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.InlineImageFixture
 import ai.okou.android.TestOkouApplication
 import androidx.lifecycle.ViewModelStore
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -27,6 +30,57 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class InlineArtifactImagesTest {
+    @Test
+    fun aDocumentChangeLeavesAnInFlightChatImageReadAlone() =
+        runTest(timeout = 15.seconds) {
+            ChatListApiFixture().use { api ->
+                val fixture = InlineImageFixture(api)
+                fixture.install(earlier = false)
+                val images =
+                    InlineArtifactImages(api.service.artifacts, backgroundScope) { throw it }
+                val document =
+                    InlineImageRequest(
+                        artifactDocumentImageScope("document"),
+                        "/artifacts/${fixture.earlierReference}",
+                        80,
+                    )
+                val documentState =
+                    images.observe(document).stateIn(backgroundScope, SharingStarted.Eagerly, null)
+                documentState.first { it?.bitmap != null }
+
+                val started = CompletableDeferred<Unit>()
+                val release = CountDownLatch(1)
+                fixture.beforeReadyReference = {
+                    started.complete(Unit)
+                    check(release.await(10, TimeUnit.SECONDS))
+                }
+                val chat =
+                    InlineImageRequest(
+                        CHAT_PERSONAL,
+                        "/artifacts/${fixture.readyReference}",
+                        80,
+                    )
+                val chatState =
+                    images.observe(chat).stateIn(backgroundScope, SharingStarted.Eagerly, null)
+                try {
+                    started.await()
+                    images.invalidate(setOf(document.threadId))
+                    testScheduler.runCurrent()
+                    documentState.first { it?.bitmap != null }
+                } finally {
+                    release.countDown()
+                }
+                chatState.first { it?.bitmap != null }
+                assertEquals(2, fixture.references.count { it == fixture.earlierReference })
+                assertEquals(1, fixture.references.count { it == fixture.readyReference })
+
+                fixture.filename = "renamed.png"
+                images.revisit(CHAT_PERSONAL)
+                chatState.first { it?.grant?.filename == "renamed.png" }
+                assertEquals(2, fixture.references.count { it == fixture.earlierReference })
+            }
+        }
+
     @Test
     fun metadataPressureKeepsVisibleCoversAndAllowsEvictedDenialsToBeRechecked() =
         runTest(timeout = 15.seconds) {

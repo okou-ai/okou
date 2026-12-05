@@ -46,36 +46,33 @@ internal class InlineArtifactImages(
     private data class Entry(
         val state: InlineImageState,
         val key: MemoryCache.Key?,
-        val revision: Long,
+        val needsRefresh: Boolean = false,
     )
-
-    private data class Read(val revision: Long, val job: Job)
 
     private val entries = linkedMapOf<InlineImageRequest, MutableStateFlow<Entry?>>()
     private val entryChanges = MutableStateFlow(0L)
-    private val refresh = MutableStateFlow(0L)
     private val denied = MutableStateFlow<Set<String>>(emptySet())
-    private val reads = mutableMapOf<InlineImageRequest, Read>()
+    private val reads = mutableMapOf<InlineImageRequest, Job>()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observe(request: InlineImageRequest): Flow<InlineImageState?> =
-        combine(refresh, denied) { revision, sources -> revision to (request.source in sources) }
+        denied
+            .map { request.source in it }
             .distinctUntilChanged()
-            .flatMapLatest { (revision, unavailable) ->
+            .flatMapLatest { unavailable ->
                 if (unavailable)
                     return@flatMapLatest flowOf(InlineImageState(InlineImageStatus.Unavailable))
                 val slot = entries.getOrPut(request) { MutableStateFlow(null) }
                 slot
                     .onSubscription {
-                        val entry = slot.value ?: return@onSubscription
                         val cached = get(request)
                         if (
-                            entry.revision != revision ||
-                                cached?.status == InlineImageStatus.Loading
+                            cached == null ||
+                                slot.value?.needsRefresh == true ||
+                                cached.status == InlineImageStatus.Loading
                         )
-                            startRead(request, revision, cached)
+                            startRead(request, cached)
                     }
-                    .onEach { if (it == null) startRead(request, revision, null) }
                     .map(::render)
                     .onCompletion {
                         if (slot.value == null && slot.subscriptionCount.value == 0)
@@ -84,10 +81,8 @@ internal class InlineArtifactImages(
                     }
             }
 
-    private fun startRead(request: InlineImageRequest, revision: Long, cached: InlineImageState?) {
-        val previous = reads[request]
-        if (previous?.revision == revision && previous.job.isActive) return
-        previous?.job?.cancel()
+    private fun startRead(request: InlineImageRequest, cached: InlineImageState?) {
+        if (reads[request]?.isActive == true) return
         val cachedKey = entries[request]?.value?.key
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
@@ -117,7 +112,6 @@ internal class InlineArtifactImages(
                                                         authorized,
                                                     ),
                                                     null,
-                                                    revision,
                                                 ),
                                             )
                                     },
@@ -179,13 +173,13 @@ internal class InlineArtifactImages(
                             ?: cachedKey.takeIf {
                                 result.bitmap != null && result.bitmap === cached?.bitmap
                             }
-                    put(request, Entry(result.copy(bitmap = null), retainedKey, revision))
+                    put(request, Entry(result.copy(bitmap = null), retainedKey))
                     if (result.status == InlineImageStatus.Unavailable) revoke(request.source)
                 } finally {
-                    if (reads[request]?.job === current) reads.remove(request)
+                    if (reads[request] === current) reads.remove(request)
                 }
             }
-        reads[request] = Read(revision, job)
+        reads[request] = job
         job.start()
     }
 
@@ -217,7 +211,7 @@ internal class InlineArtifactImages(
                         } == true
                 }
                 .keys
-        forget(removed)
+        refresh(removed, discard = true)
     }
 
     fun get(request: InlineImageRequest): InlineImageState? =
@@ -263,9 +257,8 @@ internal class InlineArtifactImages(
     fun revoke(source: String) {
         val next = (denied.value - source) + source
         denied.value = if (next.size <= MaxRecentImages) next else next - next.first()
-        reads.keys.filter { it.source == source }.forEach { reads.remove(it)?.job?.cancel() }
-        val unavailable =
-            Entry(InlineImageState(InlineImageStatus.Unavailable), null, refresh.value)
+        reads.keys.filter { it.source == source }.forEach { reads.remove(it)?.cancel() }
+        val unavailable = Entry(InlineImageState(InlineImageStatus.Unavailable), null)
         entries.filterKeys { it.source == source }.values.forEach { it.value = unavailable }
         entryChanges.value++
     }
@@ -275,21 +268,23 @@ internal class InlineArtifactImages(
             (entries.keys + reads.keys).filter {
                 threadIds == null || it.threadId in threadIds
             }
-        forget(removed)
+        refresh(removed, discard = true)
         denied.value -= removed.map { it.source }.toSet()
-        refresh.value++
     }
 
     fun revalidate() {
-        refresh.value++
+        refresh(entries.keys + reads.keys)
     }
 
     fun forgetVersion(version: String) {
-        forget(entries.filterValues { it.value?.state?.grant?.originalVersion == version }.keys)
-        refresh.value++
+        refresh(
+            entries.filterValues { it.value?.state?.grant?.originalVersion == version }.keys,
+            discard = true,
+        )
     }
 
     fun revisit(threadId: String) {
+        refresh((entries.keys + reads.keys).filter { it.threadId == threadId })
         if (denied.value.isNotEmpty()) {
             val retained = entries.keys.groupBy { it.source }
             denied.value =
@@ -297,17 +292,22 @@ internal class InlineArtifactImages(
                     retained[source]?.none { it.threadId == threadId } == true
                 }
         }
-        refresh.value++
     }
 
-    private fun forget(requests: Collection<InlineImageRequest>) {
+    private fun refresh(requests: Collection<InlineImageRequest>, discard: Boolean = false) {
         if (requests.isEmpty()) return
         for (request in requests) {
-            reads.remove(request)?.job?.cancel()
+            reads.remove(request)?.cancel()
             val slot = entries[request] ?: continue
-            if (slot.subscriptionCount.value == 0) entries.remove(request) else slot.value = null
+            val observed = slot.subscriptionCount.value > 0
+            if (discard && !observed) {
+                entries.remove(request)
+                continue
+            }
+            slot.value = if (discard) null else slot.value?.copy(needsRefresh = true)
+            if (observed && request.source !in denied.value) startRead(request, get(request))
         }
-        entryChanges.value++
+        if (discard) entryChanges.value++
     }
 
     private fun put(request: InlineImageRequest, entry: Entry) {
