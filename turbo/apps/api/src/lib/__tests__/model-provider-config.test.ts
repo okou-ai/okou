@@ -8,6 +8,7 @@ import {
   findMatchingPermissions,
   matchFirewallRequestDecision,
 } from "@okouai/connectors/firewall-rule-matcher";
+import { projectRunnerRuntimeFirewall } from "@okouai/connectors/firewall-metadata/runner-runtime-catalog";
 import {
   MODEL_PROVIDER_TYPES,
   getCatalogRunModelRouteAccess,
@@ -17,6 +18,8 @@ import {
   normalizeRunModelId,
 } from "../model-provider-config";
 import {
+  ANTIGRAVITY_FIREWALL_PLACEHOLDER,
+  ANTIGRAVITY_FIREWALL_SECRET,
   MODEL_PROVIDER_FIREWALL_CONFIGS,
   getModelProviderFirewall,
 } from "../model-provider-firewalls";
@@ -387,6 +390,128 @@ describe("codex-oauth-token codex provider", () => {
       CHATGPT_REFRESH_TOKEN:
         MODEL_PROVIDER_ENV_PLACEHOLDERS.CHATGPT_REFRESH_TOKEN,
     });
+  });
+});
+
+describe("antigravity cloud code firewall", () => {
+  function decideAntigravity(method: string, url: string) {
+    const config = getModelProviderFirewall("antigravity");
+    if (!config) {
+      throw new Error("Expected antigravity model-provider firewall");
+    }
+    const projected = projectRunnerRuntimeFirewall(config);
+    const denySet = new Set(config.defaultPolicies?.deny ?? []);
+    const askSet = new Set(config.defaultPolicies?.ask ?? []);
+    const permissionNames = [
+      ...new Set(
+        config.apis.flatMap((api) => {
+          return (api.permissions ?? []).map((permission) => {
+            return permission.name;
+          });
+        }),
+      ),
+    ];
+    const policies = {
+      [projected.name]: {
+        allow: permissionNames.filter((name) => {
+          return !denySet.has(name) && !askSet.has(name);
+        }),
+        deny: [...denySet],
+        ask: [...askSet],
+        unknownPolicy: config.defaultPolicies?.unknownPolicy ?? "allow",
+      },
+    };
+    const decision = matchFirewallRequestDecision(
+      [projected],
+      method,
+      url,
+      policies,
+    );
+    return { projected, decision };
+  }
+
+  it.each([
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+      "antigravity:cloud-code",
+    ],
+    [
+      "GET",
+      "https://www.googleapis.com/oauth2/v2/userinfo",
+      "antigravity:userinfo",
+    ],
+    [
+      "GET",
+      "https://aicode.googleapis.com/v1alpha:fetchLicenses",
+      "antigravity:cloud-code",
+    ],
+  ] as const)(
+    "allows %s %s under %s with placeholder bearer injection",
+    (method, url, permission) => {
+      const { projected, decision } = decideAntigravity(method, url);
+      expect(decision).toMatchObject({
+        kind: "allow",
+        firewallName: projected.name,
+        permission,
+      });
+      if (decision.kind !== "allow") {
+        throw new Error("Expected allow decision");
+      }
+      const matchedApi = projected.apis.find((api) => {
+        return api.base === decision.base;
+      });
+      expect(matchedApi?.auth.headers).toStrictEqual({
+        Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
+      });
+      expect(projected.placeholders).toStrictEqual({
+        [ANTIGRAVITY_FIREWALL_SECRET]: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
+      });
+    },
+  );
+
+  it.each([
+    [
+      "GET",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:recordClientEvent",
+    ],
+    ["POST", "https://www.googleapis.com/oauth2/v2/userinfo"],
+    ["POST", "https://oauth2.googleapis.com/token"],
+    [
+      "POST",
+      "https://aicode.googleapis.com/v1alpha/remote:setUserAccountSettings",
+    ],
+    ["GET", "https://aicode.googleapis.com/v1alpha:unknown"],
+  ] as const)("fails closed with unknown_endpoint for %s %s", (method, url) => {
+    const { projected, decision } = decideAntigravity(method, url);
+    expect(decision).toMatchObject({
+      kind: "block",
+      firewallName: projected.name,
+      reason: "unknown_endpoint",
+    });
+    if (
+      decision.kind === "block" &&
+      url === "https://oauth2.googleapis.com/token"
+    ) {
+      const tokenApi = projected.apis.find((api) => {
+        return api.base === decision.base;
+      });
+      expect(tokenApi?.auth.headers).toStrictEqual({});
+    }
   });
 });
 
