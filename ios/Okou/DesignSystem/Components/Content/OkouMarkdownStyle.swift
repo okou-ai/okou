@@ -185,6 +185,11 @@ extension AttributedString {
     runs.contains { inlineCodeChip($0) != nil }
   }
 
+  /// The code of every span that `withInlineCodeChips()` draws as a chip.
+  var inlineCodeChips: [String] {
+    runs.compactMap { inlineCodeChip($0) }
+  }
+
   /// The code a run's chip shows, or `nil` when the run stays text.
   private func inlineCodeChip(_ run: Runs.Run) -> String? {
     guard run.inlinePresentationIntent?.contains(.code) == true, run.link == nil,

@@ -68,7 +68,9 @@ struct MessageTableView: View {
   }
 
   /// The widest word of each column at the reader's body size, so narrow columns break between
-  /// words where they can. Unspaced scripts fall back to the capped minimum.
+  /// words where they can. Unspaced scripts fall back to the capped minimum. A drawn inline code
+  /// chip cannot wrap, so its column also keeps the widest chip whole, as Web's table keeps
+  /// unbreakable code whole and scrolls; a narrower column would squeeze the chip's drawing.
   private func minimumWidths() -> [CGFloat] {
     let traits = UITraitCollection(
       preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
@@ -76,12 +78,19 @@ struct MessageTableView: View {
     let attributes: [NSAttributedString.Key: Any] = [
       .font: OkouTypography.font(ofSize: size, weight: .semibold)
     ]
-    return table.words.map { words in
+    return table.words.indices.map { column in
       var widest: CGFloat = 0
-      for word in words {
+      for word in table.words[column] {
         widest = max(widest, ceil((word as NSString).size(withAttributes: attributes).width))
       }
-      return min(widest, MessageTableLayout.maximumMinimum)
+      var chip: CGFloat = 0
+      if !voiceOver {
+        for code in table.chips[column] {
+          let metrics = OkouInlineCodeChip.Metrics(code: code, dynamicTypeSize: dynamicTypeSize)
+          chip = max(chip, metrics.size.width)
+        }
+      }
+      return max(min(widest, MessageTableLayout.maximumMinimum), chip)
         + MessageTableLayout.horizontalPadding * 2
     }
   }
@@ -117,7 +126,8 @@ extension MessageTable.Alignment {
 
 /// Lays out row backgrounds followed by the row-major cells. Column widths follow each column's
 /// natural width; a table wider than its container shares up to 1.5 container widths in
-/// proportion to how much each column would need beyond its longest word, then scrolls.
+/// proportion to how much each column would need beyond its minimum (its longest word or
+/// chip), then scrolls. No column is narrower than its minimum unless its content is.
 struct MessageTableLayout: Layout {
   static let horizontalPadding: CGFloat = 13
   static let verticalPadding: CGFloat = 6
@@ -202,12 +212,16 @@ struct MessageTableLayout: Layout {
   static func columnWidths(
     natural: [CGFloat], minimums: [CGFloat], available: CGFloat?
   ) -> [CGFloat] {
-    guard let available else { return natural.map { min($0, provisionalMaximum) } }
-    let total = natural.reduce(0, +)
-    guard total > available else { return natural }
     let floors = natural.indices.map { column in
       min(natural[column], minimums.indices.contains(column) ? minimums[column] : natural[column])
     }
+    guard let available else {
+      return natural.indices.map { column in
+        max(min(natural[column], provisionalMaximum), floors[column])
+      }
+    }
+    let total = natural.reduce(0, +)
+    guard total > available else { return natural }
     let floorTotal = floors.reduce(0, +)
     let target = min(total, max(available * 1.5, floorTotal))
     let slack = natural.indices.map { natural[$0] - floors[$0] }
