@@ -4271,6 +4271,13 @@
       "when": 1796438293236,
       "tag": "1688_add_memory_version_retiring_at",
       "breakpoints": true
+    },
+    {
+      "idx": 1689,
+      "version": "7",
+      "when": 1796441424403,
+      "tag": "1689_delete_revoked_desktop_hosts",
+      "breakpoints": true
     }
   ]
 }
