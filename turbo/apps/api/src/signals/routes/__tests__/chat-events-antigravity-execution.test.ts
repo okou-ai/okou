@@ -11,12 +11,13 @@ import {
   runnersSteerContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-events";
+import { slackInteractiveContract } from "@okouai/api-contracts/contracts/slack-interactive";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
-import { object, string } from "zod";
+import { array, object, string, unknown as zUnknown } from "zod";
 import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../../lib/model-provider-firewalls";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -35,6 +36,7 @@ import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { runnersRoutes } from "../runners";
 import { slackEventsRoutes } from "../slack-events";
+import { slackInteractiveRoutes } from "../slack-interactive";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
@@ -770,7 +772,7 @@ describe("Antigravity execution", () => {
   );
 
   it(
-    "auto-resumes a blocked Slack Antigravity conversation after reconnect and leaves same-account usage_limit alone",
+    "auto-resumes a blocked Slack Antigravity conversation after reconnect or account replacement and labels Google AI in the model picker",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const slack = createPublicSlackOrgApi(context);
@@ -783,6 +785,16 @@ describe("Antigravity execution", () => {
             }
           },
         });
+      const slackRepliesSince = (startIndex: number) => {
+        return context.mocks.slack.chat.postMessage.mock.calls
+          .slice(startIndex)
+          .map(([message]) => {
+            return (
+              object({ text: string().optional() }).parse(message).text ?? ""
+            );
+          })
+          .join("\n");
+      };
       await owner.run(async () => {
         const runnerGroup = await provision();
         const installed = await slack.installOrg({
@@ -801,6 +813,11 @@ describe("Antigravity execution", () => {
           permalink:
             "https://workspace.slack.com/archives/C012AGYRECOVER/p1710000000000001",
         });
+        context.mocks.slack.views.open.mockResolvedValue({
+          ok: true,
+          view: { id: "V_AGY_MODEL_RECOVERY" },
+        });
+        context.mocks.slack.views.update.mockResolvedValue({ ok: true });
         server.use(
           http.get("https://slack.com/api/conversations.members", () => {
             return HttpResponse.json({
@@ -883,14 +900,7 @@ describe("Antigravity execution", () => {
           [200],
         );
         await flushWaitUntilForTest();
-        const reconnectReplies = context.mocks.slack.chat.postMessage.mock.calls
-          .slice(beforeReconnectFailure)
-          .map(([message]) => {
-            return (
-              object({ text: string().optional() }).parse(message).text ?? ""
-            );
-          })
-          .join("\n");
+        const reconnectReplies = slackRepliesSince(beforeReconnectFailure);
         expect(reconnectReplies).toContain(
           GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE,
         );
@@ -923,15 +933,7 @@ describe("Antigravity execution", () => {
           [200],
         );
         await flushWaitUntilForTest();
-        const usageLimitReplies =
-          context.mocks.slack.chat.postMessage.mock.calls
-            .slice(beforeUsageLimitFailure)
-            .map(([message]) => {
-              return (
-                object({ text: string().optional() }).parse(message).text ?? ""
-              );
-            })
-            .join("\n");
+        const usageLimitReplies = slackRepliesSince(beforeUsageLimitFailure);
         expect(usageLimitReplies).toContain(
           "Your Google AI subscription has reached its usage limit.",
         );
@@ -943,21 +945,116 @@ describe("Antigravity execution", () => {
         });
         await flushWaitUntilForTest();
 
-        createRouteMocks(context).clerk.session(actor.userId, orgId);
-        const events = await readProjectedChatEvents(context, {
-          threadId,
-          headers: sessionHeaders,
+        const readThreadRunIds = async () => {
+          createRouteMocks(context).clerk.session(actor.userId, orgId);
+          const events = await readProjectedChatEvents(context, {
+            threadId,
+            headers: sessionHeaders,
+          });
+          return [
+            ...new Set(
+              events.flatMap((row) => {
+                return row.eventType === "input.prompt" && row.runId
+                  ? [row.runId]
+                  : [];
+              }),
+            ),
+          ].sort();
+        };
+        expect(await readThreadRunIds()).toStrictEqual(
+          [first.runId, continued.runId].sort(),
+        );
+
+        const buttons = array(object({ action_id: string(), value: string() }));
+        const messageSchema = object({
+          blocks: array(object({ elements: zUnknown().optional() })).optional(),
         });
-        const runIds = [
-          ...new Set(
-            events.flatMap((row) => {
-              return row.eventType === "input.prompt" && row.runId
-                ? [row.runId]
-                : [];
-            }),
-          ),
-        ].sort();
-        expect(runIds).toStrictEqual([first.runId, continued.runId].sort());
+        const switchAction = context.mocks.slack.chat.postMessage.mock.calls
+          .slice(beforeUsageLimitFailure)
+          .flatMap(([message]) => {
+            const parsed = messageSchema.safeParse(message);
+            return parsed.success ? (parsed.data.blocks ?? []) : [];
+          })
+          .flatMap((block) => {
+            const parsed = buttons.safeParse(block.elements);
+            return parsed.success ? parsed.data : [];
+          })
+          .find((button) => {
+            return button.action_id === "switch_model";
+          });
+        if (!switchAction) {
+          throw new Error(
+            "Expected Slack usage_limit reply to include a switch_model action",
+          );
+        }
+        const interactiveBody = new URLSearchParams({
+          payload: JSON.stringify({
+            type: "block_actions",
+            trigger_id: "slack-antigravity-recovery-trigger",
+            team: { id: installed.slackWorkspaceId },
+            user: { id: installed.slackUserId },
+            channel: { id: "C012AGYRECOVER" },
+            actions: [switchAction],
+          }),
+        }).toString();
+        await accept(
+          setupApp({ context, routes: slackInteractiveRoutes })(
+            slackInteractiveContract,
+          ).post({
+            body: interactiveBody,
+            extraHeaders: {
+              "content-type": "application/x-www-form-urlencoded",
+              ...createBddIntegrationApi(context).signedSlackIngressHeaders(
+                interactiveBody,
+                timestamp,
+              ),
+            },
+          }),
+          [200],
+        );
+        await flushWaitUntilForTest();
+        const modalJson = JSON.stringify(
+          context.mocks.slack.views.update.mock.lastCall?.[0],
+        );
+        expect(modalJson).toContain("Your Google AI subscription");
+        expect(modalJson).not.toContain("Your Claude subscription");
+
+        server.use(
+          http.get("https://www.googleapis.com/oauth2/v1/userinfo", () => {
+            return HttpResponse.json({
+              id: "9999",
+              email: "second@gmail.com",
+            });
+          }),
+        );
+        const replacementId = await connectGoogleAccount(orgId, actor.userId);
+        await flushWaitUntilForTest();
+        expect(replacementId).not.toBe(connectedId);
+
+        const replaced = await runsApi.nextReceivedExecution(runnerGroup);
+        owner.rememberExecution(replaced.runId, replaced.sandboxToken);
+        expect(replaced.cliAgentType).toBe("antigravity");
+        expect(replaced.prompt).toContain("continue");
+        expect(executionEnvironment(replaced).OKOU_CHAT_THREAD_ID).toBe(
+          threadId,
+        );
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: replaced.runId,
+            exitCode: 0,
+            completion: {
+              cliAgentType: "antigravity",
+              cliAgentSessionId: `antigravity-recovered-${replaced.runId}`,
+              cliAgentSessionHistoryDisposition: "native_only",
+            },
+          },
+          { authorization: `Bearer ${replaced.sandboxToken}` },
+          [200],
+        );
+        await flushWaitUntilForTest();
+        expect(await readThreadRunIds()).toStrictEqual(
+          [first.runId, continued.runId, replaced.runId].sort(),
+        );
       });
     },
   );
