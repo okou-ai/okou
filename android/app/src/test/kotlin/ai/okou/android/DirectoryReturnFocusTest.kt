@@ -1,15 +1,17 @@
 package ai.okou.android
 
+import ai.okou.android.chat.ConversationFind
+import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.HistoryCheckpoint
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.projectHistory
+import ai.okou.android.state.ConversationFindHost
+import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.rememberConversationFindHost
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,17 +32,16 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -179,76 +180,6 @@ class DirectoryReturnFocusTest {
     }
 
     @Test
-    fun revealsRowBelowStickyHeaderMinTopOffset() = withKeyboard {
-        val returnFocus =
-            DirectoryReturnFocus().apply { returningFrom("row-12", InputMode.Keyboard) }
-        val keys = List(20) { "row-$it" }
-        compose.setContent {
-            val position = rememberLazyListState()
-            val row = remember { FocusRequester() }
-            val fallback = remember { FocusRequester() }
-            val headerHeight = with(LocalDensity.current) { 56.dp.roundToPx() }
-            OkouTheme(false) {
-                Column(
-                    Modifier.height(260.dp)
-                        .restoreDirectoryFocus(
-                            returnFocus,
-                            ready = true,
-                            position = position,
-                            row = row,
-                            fallback = fallback,
-                            rowEnabled = true,
-                            revealRow = DirectoryReturnFocus.RowPosition("row-12", 13),
-                            minTopOffset = headerHeight,
-                        ),
-                ) {
-                    Button(
-                        onClick = {},
-                        modifier = Modifier.focusRequester(fallback).testTag("fallback"),
-                    ) {
-                        Text("Fallback")
-                    }
-                    LazyColumn(Modifier.height(200.dp), state = position) {
-                        stickyHeader(key = "sticky") {
-                            Button(
-                                onClick = {},
-                                modifier = Modifier.fillMaxWidth().height(56.dp).testTag("sticky"),
-                            ) {
-                                Text("Sticky")
-                            }
-                        }
-                        items(keys, key = { it }) { key ->
-                            Button(
-                                onClick = {},
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .height(48.dp)
-                                        .then(
-                                            if (key == "row-12")
-                                                Modifier.then(PreserveReturnRowPosition)
-                                                    .focusRequester(row)
-                                            else Modifier,
-                                        )
-                                        .testTag(key),
-                            ) {
-                                Text(key)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        val target = compose.onNodeWithTag("row-12").assertIsDisplayed().assertIsFocused()
-        val sticky = compose.onNodeWithTag("sticky").assertIsDisplayed()
-        assertTrue(
-            "Expected revealed row below sticky header",
-            target.getUnclippedBoundsInRoot().top >=
-                sticky.getUnclippedBoundsInRoot().bottom - 1.dp,
-        )
-    }
-
-    @Test
     fun touchModeMissingRowFocusesNearestAlternativeOrFinishesWithoutFocusingFallback() {
         val returnFocus = DirectoryReturnFocus()
         var rows by mutableStateOf(listOf("row-0", "row-1", "row-2"))
@@ -346,9 +277,13 @@ class DirectoryReturnFocusTest {
                 HistoryCheckpoint(event.threadId, rows, HistoryCursor(event.id, event.seqId)),
             )
         var observed: ConversationFindVisit? = null
+        var hostRef: ConversationFindHost? = null
         restoration.setContent {
             val host = rememberConversationFindHost()
-            SideEffect { observed = host.visit }
+            SideEffect {
+                hostRef = host
+                observed = host.visit
+            }
             OkouTheme(false) {
                 Button(
                     onClick = {
@@ -390,7 +325,118 @@ class DirectoryReturnFocusTest {
             assertEquals(HISTORY_LAST_EVENT, restored.returnFocus.pending?.rowKey)
             assertEquals(InputMode.Keyboard, restored.returnFocus.pending?.inputMode)
             assertNull(restored.target)
+
+            checkNotNull(hostRef).visit =
+                ConversationFindVisit(
+                    transcript = transcript,
+                    rows = rows,
+                    artifactCards = false,
+                    restoreActionsFocus = false,
+                    threadId = CHAT_PERSONAL,
+                    initialQuery = "release note",
+                    initialTarget =
+                        ConversationFindTarget(
+                            id = HISTORY_LAST_EVENT,
+                            markdownBlockPath = "0",
+                            markdownImage = "x".repeat(600),
+                            initiallyPositioned = true,
+                        ),
+                    initialFocusOnEntry = false,
+                )
         }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            val restoredTarget = checkNotNull(checkNotNull(observed).target)
+            assertEquals(HISTORY_LAST_EVENT, restoredTarget.id)
+            assertEquals("0", restoredTarget.markdownBlockPath)
+            assertNull(restoredTarget.markdownImage)
+            assertTrue(restoredTarget.positioned)
+            assertFalse(restoredTarget.highlighted)
+        }
+    }
+
+    @Test
+    fun conversationFindMissingHitRowFocusesNearestSurvivingRowOrQueryFallback() = withKeyboard {
+        val surviving =
+            HistoryEvent.decode(
+                historyEventWire(
+                    id = "11111111-1111-4111-8111-111111111111",
+                    seq = 1L,
+                    type = "output.message",
+                    payload = """{"content":"Launch marker 02"}""",
+                ),
+            )
+        val rows = listOf(surviving)
+        val transcript =
+            projectHistory(
+                HistoryCheckpoint(
+                    surviving.threadId,
+                    rows,
+                    HistoryCursor(surviving.id, surviving.seqId),
+                ),
+            )
+        var visit by
+            mutableStateOf(
+                ConversationFindVisit(
+                        transcript = null,
+                        rows = emptyList(),
+                        artifactCards = false,
+                        restoreActionsFocus = false,
+                        threadId = CHAT_PERSONAL,
+                        initialQuery = "Launch marker",
+                        initialFocusedResult = "00000000-0000-4000-8000-000000000099",
+                        initialOpeningRow = DirectoryOpeningRow(1, 0),
+                        initialFocusOnEntry = false,
+                        awaitingSnapshot = true,
+                    )
+                    .apply { returnToResults(InputMode.Keyboard) },
+            )
+        var showingFind by mutableStateOf(true)
+        var focusManagerRef: androidx.compose.ui.focus.FocusManager? = null
+        compose.setContent {
+            val focusManager = LocalFocusManager.current
+            SideEffect { focusManagerRef = focusManager }
+            OkouTheme(false) {
+                if (showingFind) ConversationFind(visit = visit, onClose = {})
+            }
+        }
+
+        compose.runOnIdle { visit.hydrateSnapshot(transcript, rows, false, null) }
+        compose.waitUntil(5_000) {
+            compose
+                .onAllNodesWithText("Launch marker 02", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.onNodeWithText("Launch marker 02", substring = true).assertIsFocused()
+
+        compose.runOnIdle {
+            focusManagerRef?.clearFocus()
+            showingFind = false
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            visit =
+                ConversationFindVisit(
+                        transcript = null,
+                        rows = emptyList(),
+                        artifactCards = false,
+                        restoreActionsFocus = false,
+                        threadId = CHAT_PERSONAL,
+                        initialQuery = "Unmatched keyword",
+                        initialFocusedResult = "00000000-0000-4000-8000-000000000099",
+                        initialOpeningRow = DirectoryOpeningRow(1, 0),
+                        initialFocusOnEntry = false,
+                        awaitingSnapshot = true,
+                    )
+                    .apply {
+                        returnToResults(InputMode.Keyboard)
+                        hydrateSnapshot(transcript, rows, false, null)
+                    }
+            showingFind = true
+        }
+        compose.waitUntil(5_000) { compose.runOnIdle { visit.results?.isEmpty() == true } }
+        compose.onNodeWithTag("conversation_find_query").assertIsFocused()
     }
 
     private fun withKeyboard(test: () -> Unit) {

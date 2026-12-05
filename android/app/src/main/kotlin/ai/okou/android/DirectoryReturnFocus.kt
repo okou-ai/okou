@@ -140,7 +140,6 @@ internal fun Modifier.restoreDirectoryFocus(
     requestMissingRowAlternative: (DirectoryReturnFocus.Request) -> Boolean = { false },
     revealRow: DirectoryReturnFocus.RowPosition? = null,
     refreshInProgress: Boolean = false,
-    minTopOffset: Int = 0,
 ): Modifier {
     if (!ready) return observeReturnFocus(returnFocus)
     val request = returnFocus.pending ?: return this
@@ -157,20 +156,19 @@ internal fun Modifier.restoreDirectoryFocus(
     }
     val rowOffset = request.rowOffset
     if (revealRow != null) {
-        var scrolled by remember(request, revealRow, minTopOffset) { mutableStateOf(false) }
+        var scrolled by remember(request, revealRow) { mutableStateOf(false) }
         if (!scrolled) {
-            LaunchedEffect(request, position, revealRow, minTopOffset) {
+            LaunchedEffect(request, position, revealRow) {
                 if (rowOffset != null && focusKey == request.rowKey) {
                     position.scrollToItem(revealRow.index, scrollOffset = -rowOffset)
                 }
-                // A shorter window, sticky header, or refresh can leave the return target
-                // offscreen or hidden behind pinned chrome.
-                val visible =
-                    position.layoutInfo.visibleItemsInfo.firstOrNull {
+                // A shorter window or a different search can leave the return target offscreen.
+                if (
+                    position.layoutInfo.visibleItemsInfo.none {
                         it.key == revealRow.key && it.index == revealRow.index
                     }
-                if (visible == null || (minTopOffset > 0 && visible.offset < minTopOffset)) {
-                    position.scrollToItem(revealRow.index, scrollOffset = -minTopOffset)
+                ) {
+                    position.scrollToItem(revealRow.index)
                 }
                 scrolled = true
             }

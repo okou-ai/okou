@@ -844,7 +844,8 @@ internal fun rememberDirectoryReturnFocus(vararg inputs: Any?): DirectoryReturnF
             listSaver<DirectoryReturnFocus, Any?>(
                 save = { focus ->
                     val request = focus.pending
-                    if (request == null) emptyList()
+                    if (request == null || request.rowKey.length > MAX_SAVED_SEARCH_QUERY_CHARS)
+                        emptyList()
                     else
                         listOf(
                             request.rowKey,
@@ -892,20 +893,24 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
                 save = { host ->
                     val visit = host.visit ?: return@listSaver emptyList()
                     val query = visit.savedQuery()
+                    val target = visit.target
                     if (
                         visit.threadId.isEmpty() ||
                             visit.threadId.length > MAX_SAVED_CONVERSATION_EVENT_ID_CHARS ||
-                            query.text.length > MAX_SAVED_SEARCH_QUERY_CHARS
+                            query.text.length > MAX_SAVED_SEARCH_QUERY_CHARS ||
+                            (target != null &&
+                                target.id.length > MAX_SAVED_CONVERSATION_EVENT_ID_CHARS)
                     ) {
                         return@listSaver emptyList()
                     }
-                    val target =
-                        visit.target?.takeIf {
-                            it.id.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS &&
-                                (it.markdownBlockPath?.length ?: 0) <= 128 &&
-                                (it.markdownImage?.length ?: 0) <= 512
+                    val focusedResult =
+                        visit.focusedResult
+                            ?.takeIf { it.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS }
+                            .orEmpty()
+                    val pendingReturn =
+                        visit.returnFocus.pending?.takeIf {
+                            it.rowKey.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS
                         }
-                    val pendingReturn = visit.returnFocus.pending
                     listOf(
                         visit.threadId,
                         query.text,
@@ -913,7 +918,7 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
                         query.selection.end,
                         visit.position.firstVisibleItemIndex,
                         visit.position.firstVisibleItemScrollOffset,
-                        visit.focusedResult.orEmpty(),
+                        focusedResult,
                         visit.openingRow?.index,
                         visit.openingRow?.offset,
                         pendingReturn?.rowKey.orEmpty(),
@@ -924,10 +929,10 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
                         visit.focusOnEntry,
                         target != null,
                         target?.id.orEmpty(),
-                        target?.markdownBlockPath.orEmpty(),
+                        target?.markdownBlockPath?.takeIf { it.length <= 128 }.orEmpty(),
                         target?.isRun == true,
                         target?.bodyIndex,
-                        target?.markdownImage.orEmpty(),
+                        target?.markdownImage?.takeIf { it.length <= 512 }.orEmpty(),
                         target?.positioned == true,
                     )
                 },

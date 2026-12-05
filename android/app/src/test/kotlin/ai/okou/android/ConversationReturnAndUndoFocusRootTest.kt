@@ -2,6 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ConfirmedWorkflowResources
 import ai.okou.android.artifacts.WorkflowResource
+import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConversationHistorySync
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -26,6 +28,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.time.Duration
 import java.util.UUID
@@ -66,7 +69,7 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
         val originalQualifiers = RuntimeEnvironment.getQualifiers()
         try {
             app.responseGate.countDown()
-            awaitText("Personal chat")
+            awaitListAndNames()
             compose.onNodeWithText("Personal chat").performClick()
             awaitText("Launch marker", partial = true)
 
@@ -194,7 +197,7 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
     fun chatListUndoTimeoutRestoresListFocusInsteadOfSettings() = withHardwareKeyboard {
         installArchiveUndoHandler()
         app.responseGate.countDown()
-        awaitText("Personal chat")
+        awaitListAndNames()
 
         compose.onNodeWithTag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
         compose.onNodeWithText("Archive chat").performClick()
@@ -213,7 +216,7 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
         withHardwareKeyboard {
             installArchiveUndoHandler()
             app.responseGate.countDown()
-            awaitText("Personal chat")
+            awaitListAndNames()
 
             // Archive CHAT_PERSONAL in Inbox, then view Archived where CHAT_PERSONAL is visible.
             compose.onNodeWithTag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
@@ -249,7 +252,7 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
         withHardwareKeyboard {
             installArchiveUndoHandler()
             app.responseGate.countDown()
-            awaitText("Personal chat")
+            awaitListAndNames()
 
             // Manual focus move off the list Undo Snackbar is preserved when it times out.
             compose.onNodeWithTag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
@@ -397,6 +400,25 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
                     now,
                 ),
             )
+        }
+    }
+
+    private fun awaitListAndNames() {
+        awaitText("Personal chat")
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                val state =
+                    ViewModelProvider(compose.activity)[SessionModel::class.java]
+                        .uiState
+                        .value
+                        .ready
+                        ?.chats
+                        ?.uiState
+                        ?.value ?: return@runOnIdle false
+                state.confirmedAt != null &&
+                    state.projectsPhase != ChatReadPhase.Loading &&
+                    state.indicatorsPhase != ChatReadPhase.Loading
+            }
         }
     }
 
