@@ -31,6 +31,41 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TestOkouApplication::class)
 class InlineArtifactImagesTest {
     @Test
+    fun reopeningADocumentRechecksAnImageDeniedInAnotherChat() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val fixture = InlineImageFixture(api).apply { readyReferenceDenied = true }
+                    fixture.install(earlier = false)
+                    val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                    owners.put("catalog", model)
+                    val images = model.inlineImages
+                    val source = "/artifacts/${fixture.readyReference}"
+                    val chat = InlineImageRequest(CHAT_PERSONAL, source, 80)
+                    val document = chat.copy(threadId = artifactDocumentImageScope("document"))
+
+                    images.observe(chat).first { it?.status == InlineImageStatus.Unavailable }
+                    assertEquals(setOf(source), images.unavailableSources(document.threadId))
+                    images.observe(document).first { it?.status == InlineImageStatus.Unavailable }
+                    assertEquals(listOf(fixture.readyReference), fixture.references.toList())
+
+                    fixture.readyReferenceDenied = false
+                    images.revisit(document.threadId)
+                    val restored = images.observe(document).first { it?.bitmap != null }
+                    assertEquals(fixture.filename, restored?.grant?.filename)
+                    assertEquals(emptySet<String>(), images.unavailableSources(document.threadId))
+                    assertEquals(2, fixture.references.size)
+                    assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
     fun aDocumentChangeLeavesAnInFlightChatImageReadAlone() =
         runTest(timeout = 15.seconds) {
             ChatListApiFixture().use { api ->

@@ -52,6 +52,7 @@ internal class InlineArtifactImages(
     private val entries = linkedMapOf<InlineImageRequest, MutableStateFlow<Entry?>>()
     private val entryChanges = MutableStateFlow(0L)
     private val denied = MutableStateFlow<Set<String>>(emptySet())
+    private val unavailableEntry = Entry(InlineImageState(InlineImageStatus.Unavailable), null)
     private val reads = mutableMapOf<InlineImageRequest, Job>()
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -60,11 +61,14 @@ internal class InlineArtifactImages(
             .map { request.source in it }
             .distinctUntilChanged()
             .flatMapLatest { unavailable ->
-                if (unavailable)
-                    return@flatMapLatest flowOf(InlineImageState(InlineImageStatus.Unavailable))
                 val slot = entries.getOrPut(request) { MutableStateFlow(null) }
                 slot
                     .onSubscription {
+                        if (unavailable) {
+                            // A revisit must also recheck denials first reported in another scope.
+                            slot.value = unavailableEntry
+                            return@onSubscription
+                        }
                         val cached = get(request)
                         if (
                             cached == null ||
@@ -215,7 +219,7 @@ internal class InlineArtifactImages(
     }
 
     fun get(request: InlineImageRequest): InlineImageState? =
-        if (request.source in denied.value) InlineImageState(InlineImageStatus.Unavailable)
+        if (request.source in denied.value) unavailableEntry.state
         else render(entries[request]?.value)?.copy(newlyLoaded = false)
 
     fun observeThumbnail(threadId: String, source: String) =
@@ -234,14 +238,12 @@ internal class InlineArtifactImages(
         }
 
     fun unavailableSources(threadId: String): Set<String> =
-        entries
-            .filter { (request, slot) ->
+        entries.mapNotNullTo(denied.value.toMutableSet()) { (request, slot) ->
+            request.source.takeIf {
                 request.threadId == threadId &&
-                    (request.source in denied.value ||
-                        slot.value?.state?.status == InlineImageStatus.Unavailable)
+                    slot.value?.state?.status == InlineImageStatus.Unavailable
             }
-            .keys
-            .mapTo(mutableSetOf()) { it.source }
+        }
 
     fun names(threadId: String) =
         entryChanges.map { authorizedNames(threadId) }.distinctUntilChanged()
@@ -258,8 +260,7 @@ internal class InlineArtifactImages(
         val next = (denied.value - source) + source
         denied.value = if (next.size <= MaxRecentImages) next else next - next.first()
         reads.keys.filter { it.source == source }.forEach { reads.remove(it)?.cancel() }
-        val unavailable = Entry(InlineImageState(InlineImageStatus.Unavailable), null)
-        entries.filterKeys { it.source == source }.values.forEach { it.value = unavailable }
+        entries.filterKeys { it.source == source }.values.forEach { it.value = unavailableEntry }
         entryChanges.value++
     }
 
