@@ -2,7 +2,7 @@ use std::{io, sync::Arc, time::Duration};
 
 use guest_contracts::agent_instructions::InstructionOperation;
 use guest_control_proto::{
-    ExecCapturedOutput, ExecTermination, MSG_GUEST_AGENT_INSTRUCTIONS,
+    ExecCapturedOutput, ExecTermination, MSG_ERROR, MSG_GUEST_AGENT_INSTRUCTIONS,
     MSG_GUEST_AGENT_INSTRUCTIONS_RESULT,
 };
 use sandbox::AgentInstructionsRequest;
@@ -99,6 +99,43 @@ async fn instruction_result_validation_settles_each_terminal_operation() {
             NormalOperationReadiness::Idle
         );
     }
+    release_tx.send(()).unwrap();
+    guest.await.unwrap();
+}
+
+#[tokio::test]
+async fn instruction_error_frames_preserve_classification_and_retire_operations() {
+    const DIAGNOSTIC: &str = "instruction operation unavailable";
+
+    let (host_stream, guest_stream) = make_pair();
+    let (release_tx, release_rx) = oneshot::channel();
+    let guest = tokio::spawn(async move {
+        let mut guest = MockGuest::new(guest_stream);
+        guest.complete_handshake().await;
+        for payload in [guest_control_proto::encode_error(DIAGNOSTIC), vec![0]] {
+            let request = guest.expect_message(MSG_GUEST_AGENT_INSTRUCTIONS).await;
+            guest.send_response(MSG_ERROR, request.seq, &payload).await;
+        }
+        release_rx.await.unwrap();
+    });
+    let host = host_from_stream(host_stream).await.unwrap();
+    let request = request();
+
+    for (kind, message) in [
+        (io::ErrorKind::Other, Some(DIAGNOSTIC)),
+        (io::ErrorKind::InvalidData, None),
+    ] {
+        let error = host
+            .guest_agent_instructions(&request, Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), kind);
+        if let Some(message) = message {
+            assert_eq!(error.to_string(), message);
+        }
+        drop(host.try_fence_normal_operations().unwrap());
+    }
+
     release_tx.send(()).unwrap();
     guest.await.unwrap();
 }

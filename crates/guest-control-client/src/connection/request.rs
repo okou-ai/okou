@@ -555,13 +555,6 @@ pub(crate) fn normal_operation_transition_error(
     )
 }
 
-fn guest_error_from_response(response: &RawMessage) -> io::Error {
-    match guest_control_proto::decode_error(&response.payload) {
-        Ok(message) => io::Error::other(message.to_owned()),
-        Err(error) => protocol_error::invalid_data(error),
-    }
-}
-
 /// Validate a fixed helper's response envelope before decoding its result payload.
 pub(crate) fn validate_fixed_helper_response(
     response: &RawMessage,
@@ -569,7 +562,7 @@ pub(crate) fn validate_fixed_helper_response(
     operation: &str,
 ) -> io::Result<()> {
     if response.msg_type == MSG_ERROR {
-        return Err(guest_error_from_response(response));
+        return Err(protocol_error::guest_error(&response.payload));
     }
     if response.msg_type != expected_response_type {
         return Err(io::Error::new(
@@ -609,7 +602,7 @@ impl GuestControlClient {
     ) -> io::Result<RawMessage> {
         let response = request_on_shared(&self.shared, request_type, &[], timeout).await?;
         if response.msg_type == MSG_ERROR {
-            return Err(guest_error_from_response(&response));
+            return Err(protocol_error::guest_error(&response.payload));
         }
         if response.msg_type != expected_response_type {
             return Err(io::Error::new(
