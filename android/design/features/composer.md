@@ -64,7 +64,7 @@ attachments and Send. Messages use remaining height. When the user
 is at the end, keep following. During older reading keep its anchor.
 Stop and jump placement follow [reading and live history](conversation.md#reading-and-live-history).
 Use the compact full-screen panel with scrollable body and accessible Back
-and submit for tool, task review and artifact sharing.
+and submit for tool and artifact sharing.
 
 The For You direction editor uses the shared width and mode rules with a
 [vertical layout exception](for-you.md#low-space-above-the-keyboard)
@@ -448,7 +448,7 @@ position throughout.
   text cap is 156dp at baseline, attachments remain inline. At 479dp
   keep one line and count entry across IME, then resize to 480dp and
   retain draft, cursor, upload and reading position. At 200% text in
-  short landscape, exercise full-screen review with both actions reachable.
+  short landscape, exercise a compact full-screen panel with both actions reachable.
 - In ordinary mode, compare a single line, two entered lines, and two
   wrapped lines at default and large text. Verify that the one-line field
   keeps its height and that multiline growth uses 6dp above and below the

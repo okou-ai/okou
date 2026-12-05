@@ -182,12 +182,11 @@ inset on the composer. When there is more below or a feedback
 row, fade the last 24dp of the transcript to the page background. Make
 the final message and controls entirely visible at the end.
 
-| Priority             | When                                                                | Target                                  |
-| -------------------- | ------------------------------------------------------------------- | --------------------------------------- |
-| `Review and confirm` | Available confirmation with incomplete visible action               | Reveal and focus its main action        |
-| `New reply`          | Newest reply unseen at a restored old position or after new arrival | Jump to latest and clear when displayed |
-| `View progress`      | Active run and more than 80dp from end                              | Reveal current progress at the end      |
-| `Back to latest`     | Otherwise more than 80dp from end                                   | End of transcript                       |
+| Priority         | When                                                                | Target                                  |
+| ---------------- | ------------------------------------------------------------------- | --------------------------------------- |
+| `New reply`      | Newest reply unseen at a restored old position or after new arrival | Jump to latest and clear when displayed |
+| `View progress`  | Active run and more than 80dp from end                              | Reveal current progress at the end      |
+| `Back to latest` | Otherwise more than 80dp from end                                   | End of transcript                       |
 
 Use a 48dp circle and centered 20dp `arrow_downward` for the icon-only
 state. Label the control `Back to latest`. The labelled variant has at least
@@ -225,7 +224,7 @@ automatic-read failure.
 
 Each delivered user message starts a turn, including a follow-up delivered
 to a running task. Keep each turn's most recent reply in the transcript
-and attach activity, Stop, confirmations, results and recovery to the
+and attach activity, Stop, results and recovery to the
 appropriate turn and task identity. Distinct earlier replies can expand
 into a timeline. Count a streaming reply once and count only independent
 earlier replies as steps. Deduplicate results within the same turn.
@@ -237,10 +236,9 @@ Use a 48dp-minimum identity row. Place the 32 × 32dp Okou avatar with
 8dp gap and a 14/20sp name. Align the reply's left edge with the avatar
 and leave 4dp below the identity row. In queued, processing and replying
 states start the 8s brand daydream `AnimatedVectorDrawable` before the
-first paragraph. Keep crop, collar and background fixed. Resume animation
-when work continues after confirmation. Use a normal front-facing
-static vector for historical normal replies, waiting confirmation and
-completion. Use front-facing crossed eyes for failure and a surprised
+first paragraph. Keep crop, collar and background fixed. Use a normal
+front-facing static vector for historical normal replies and completion.
+Use front-facing crossed eyes for failure and a surprised
 expression for stopped. At reduced motion use the matching static state.
 
 When a run fails or stops before the first reply, keep that same
@@ -268,7 +266,7 @@ for queue and the [running pulse](inbox.md#running-pulse) at base phase
 for active work. Pause animation outside the foreground and viewport.
 
 At the end of a full transcript, keep 24dp from the last visible activity,
-stopped status, failure or confirmation card border, or completion footer
+stopped status, failure card border, or completion footer
 to the input frame. Measure from the bottom of the visible artwork, text,
 or outer border. The row can include some of that space below its visible
 content. Keep the whole inline Stop target in the row and continue to move
@@ -300,8 +298,7 @@ govern confirmed and failed transitions.
 | Two or more               | Expandable summary in place with latest reply still visible. Count each earlier independent reply as a step. Start collapsed and restore expansion by turn. |
 
 Use known execution duration, otherwise elapsed since turn start.
-Exclude pre-start queuing and include waiting for confirmation after
-start. At less than an hour round to seconds, otherwise round to minutes,
+Exclude pre-start queuing. At less than an hour round to seconds, otherwise round to minutes,
 carrying into the next unit. Show up to two successive units at or below
 hours, omitting trailing zero. For example, 59.5 seconds is one minute,
 and 1h 59m 30s is two hours. In progress use `Working for 1 min · 1 step`.
@@ -310,8 +307,7 @@ omit step count, and with unknown duration use just the count when
 present. Completion, stop, failure or the next delivered user message
 ends the turn.
 
-Use `schedule` for queued or superseded, rotating arrows for processing,
-`manufacturing` for replying, a shield for pending confirmation,
+Use `schedule` for queued or superseded, `manufacturing` for replying,
 `check_circle` for complete, `error` for failure, and `stop` for stopped.
 Use `chat_bubble` for an unknown reply phase.
 All phases use `OnSurfaceVariant`. Use 12/16sp statistics and 16dp
@@ -383,7 +379,7 @@ empty or unavailable. At the end of the transcript, keep a late suggestion
 visible as the footer grows. While reading above the end, preserve the visible
 message and its viewport offset. Keep the draft, input focus, and expanded work
 summary when the chip appears. Remove the footer on the next in-progress send,
-queued message or new turn. Stop, failure and confirmation use their own feedback.
+queued message or new turn. Stop and failure use their own feedback.
 
 Keep the latest usable result per chat in the current account and workspace's
 [process-memory cache](../shared/state-and-feedback.md#data-patterns). On reentry,
@@ -429,16 +425,20 @@ result in place when available, using generic copy if that result lacks
 a reason. Late legacy records leave the confirmed reason in place.
 Retain separate cards for failures in separate delivered turns.
 
-Use the [task card](#task-card) geometry and same width as reply text.
-Anchor 8dp below identity, content, or artifacts. Use ordinary card
-color for the run failure. Display account, usage, and balance with
-`bodyMedium`, supporting labels, primary values and tabular numbers.
-Use 8dp horizontal and 4dp vertical label/value gaps. Below 16 base-font
-units of content width (256dp at base size), present each pair vertically with 4dp between
-label and value and 8dp between pairs. The primary action is a filled
-`Button`, secondary an `OutlinedButton`, with defaults, 8dp gaps and
-wrapping actions. Use supporting text for loading/verification and
-`Error` for confirmed recovery-operation failure.
+Use `Surface` at the same width as reply text, with 1dp decorative
+`OutlineVariant`, 12dp corners, and 16dp horizontal and 12dp vertical
+padding, anchored 8dp below identity, content, or artifacts. Use ordinary
+card color for the run failure. Title uses 16/24sp `OnSurface` at weight 500.
+Description starts 4dp below in 14/20sp `OnSurfaceVariant`. Display
+account, usage, and balance 8dp below with `bodyMedium`, supporting labels,
+primary values and tabular numbers. Use 8dp horizontal and 4dp vertical
+label/value gaps. Below 16 base-font units of content width (256dp at base
+size), present each pair vertically with 4dp between label and value and
+8dp between pairs. Leave 8dp between content or state and actions, and 8dp
+between wrapping controls. The primary action is a filled `Button`,
+secondary an `OutlinedButton`, with defaults and at least 48 × 48dp touch
+area. Use supporting text for loading/verification and `Error` for
+confirmed recovery-operation failure.
 
 | Confirmed failure                                       | Explanation and available action                                                                                                       |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -492,63 +492,6 @@ workspace's effective `_geminiAntigravity` switch is enabled. Use the
 existing Continue action in either state. Keep paid usage reset limited to
 eligible Codex accounts.
 
-## Task confirmations
-
-Keep required actions in the originating step. Summarize intent, relevant
-objects and next action. Link directly for view-only items. For a
-permission, external change, or payment, show scope and consequences
-and use its confirmation flow. Confirmed service acceptance, completed
-external action, payment approval and payment completion are separate
-states. Keep the originating message and receipt.
-
-### Task card
-
-Use `Surface`, 1dp decorative `OutlineVariant`, 12dp corners,
-16dp horizontal and 12dp vertical padding and 8dp gap from preceding
-content or the next card. Title uses 16/24sp `OnSurface`, weight 700
-for confirmation and 500 for recovery. Description starts 4dp below
-in 14/20sp `OnSurfaceVariant`. Leave 8dp between content or state
-and actions, and 8dp between controls. Each action has at least
-48 × 48dp touch area. Place a required review action close to its
-affected content and allow the read jump to reveal it.
-
-### Review and results
-
-Use the shared adaptive panel with fixed heading and action group,
-scrollable body, and the compact full-screen variant. Group permission
-scope, site, and recipient data in the page surface with 1dp theme
-border, 12dp corners, 8dp vertical and 12dp horizontal padding.
-Use 14/20sp, medium field labels and supporting values 4dp apart,
-with 12dp between groups. Duration and scheduled time use the shared
-outlined selector. Apply native buttons, 8dp gaps and system insets.
-`Skip` is a default Material 3 `TextButton` where supported.
-
-- Permissions list service, account, grantee, scope and purpose. Group
-  batch permissions by service and show permitted durations. Confirm
-  just the current request. Open the applicable account if a link or
-  different account is needed.
-- Browser input identifies the site and exact field. Use the trusted
-  confirmation surface and route passwords and codes only into its
-  intended controls. Return to the original message for the result.
-- Mail and external work show recipients, subject, body, or the
-  actual target and impact. Confirm to perform the offered operation.
-  Cancel returns without executing. Use the existing accessible details
-  page for complex forms and refresh the original request on return.
-- Show `Submitting…` in the same sized action, preventing duplicates.
-  A closed panel can show status on the card. Use `Accepted` only for
-  accepted submission. On normal failure or unknown response restore the
-  action in place with input and choices preserved. Direct the user to
-  the actual external result if duplicate execution would matter.
-- Browser input alone can reconcile its original input operation.
-  Show `Checking the result…` in the existing status row. Use confirmed
-  completion, cancellation or expiry. Exhausted verification explains
-  the uncertainty and preserves context for checking the result.
-- Confirmation elsewhere or expiry updates the original card. An
-  open review keeps answers and body scroll, displays the result in
-  the premeasured status row, and changes actions to Done. A completed
-  or expired review remains readable. Done returns to the same
-  message and focus. Announce a transition once.
-
 ## Reply actions
 
 When usable reply content exists, show reply actions at the end of the
@@ -579,7 +522,7 @@ cannot open it. Artifacts, hosted pages and templates use their name,
 type and available thumbnail. Keep cards in message order and open
 the [appropriate preview](artifacts-and-sharing.md#artifact-previews).
 Use a type icon with missing art. Play media on user action.
-Task cards use their own controls and 8dp spacing. Keep cached
+Recovery cards use their own controls and 8dp spacing. Keep cached
 details available within access scope.
 
 ## Inline images
@@ -782,7 +725,7 @@ are reached through Find.
   turns. Check read attribution at the visible boundary, including
   newer reply and manual unread races.
 - Compare queued or running with zero, one, and multiple replies,
-  pending confirmation, completed, stopped and failed. Scroll Stop
+  completed, stopped and failed. Scroll Stop
   partially offscreen and then back. Exercise fixed status geometry,
   terminal identity before first reply, and late suggestions.
 - Verify the 24dp clearance before the composer at the end of a full
@@ -796,8 +739,7 @@ are reached through Find.
   Stop glyphs, activity text, and Okou completion mark all use the active
   palette's `OnSurfaceVariant`, and that the app bar Stop uses the
   default Material 3 `IconButton` foreground during handoff.
-- Verify categorized recovery, unsafe automatic re-execution avoided
-  on an unknown external result, and same-account reset recovery.
+- Verify categorized recovery and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
   Verify a later server failure merges with the original turn card.
 - Verify a Google AI usage-limit failure shows the active account's known

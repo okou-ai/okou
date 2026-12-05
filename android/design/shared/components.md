@@ -302,7 +302,7 @@ label and value use 38% `OnSurface`, disabled outline uses 12%. Show field
 failure via `isError`, which colors the label, hint, outline, and cursor with
 `Error` while the value stays readable in `OnSurface`.
 
-Outlined selectors for settings, workflow schedules, and task options use
+Outlined selectors for settings, workflow schedules, and connector access policies use
 the same field frame and above-label rules. The time field launches the
 platform time picker and shows an `OnSurfaceVariant` clock. Secure inputs
 and Clerk follow their owning component.

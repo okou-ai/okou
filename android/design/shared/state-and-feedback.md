@@ -118,7 +118,7 @@ Snackbar in the originating pane.
   synchronization share one bar below the conversation app bar. Paging wins
   the accessible label `Loading earlier messages…`. Other sync uses `Syncing messages…`.
   A third consecutive new-message sync failure shows the bar immediately.
-  Active send, queue, processing, reply, confirmation and recovery feedback
+  Active send, queue, processing, reply and recovery feedback
   can supersede a freshness-only bar before it appears. Once visible the bar
   completes the same read lifecycle as usual.
 - Workspace search with partial results shows the bar after 250ms of waiting
@@ -221,7 +221,7 @@ workspace entry.
   the edit and restores eligibility based on the current value.
 
 Use field supporting text for single-field validation and save failures.
-For multi-field, task, or fieldless actions use a 14/20sp status row 8dp above
+For multi-field or fieldless actions use a 14/20sp status row 8dp above
 the controls, measured for the longest status. Use supporting color for
 reconciliation and `Error` for confirmed failure. Use the original button
 for progress, or the status row for controls without a label. Keep the
@@ -245,11 +245,10 @@ write budget intact.
 | [Send in an existing chat](../features/composer.md#send-and-queue)                  | Same message receipt or delivery, safely resendable under deduplication or confirmed nonexecution  |
 | [Standalone Project creation](../features/inbox.md#project-management)              | Same creation and Project identity                                                                 |
 | [First send in a new chat](../features/composer.md#first-send-confirmation)         | Original chat, message, and any new Project. Reuse the in-memory submission and keep newer drafts. |
-| [Browser input](../features/conversation.md#task-confirmations)                     | Original operation's completion, cancellation or expiry                                            |
 | [Reset usage and continue](../features/conversation.md#failed-replies-and-recovery) | Original reset for the same account, consuming at most one allowance across retries                |
 | [Connector authorization](../features/connectors.md#authorization)                  | Original OAuth or device-code attempt and its confirmed account                                    |
 
-Use actionable copy at the affected field, attachment, task card, operation
+Use actionable copy at the affected field, attachment, recovery card, operation
 group or pane. Express partial completion with confirmed effects and an
 appropriate next action. Explain permission use in the feature that needs it.
 After user cancellation return to the origin and preserve content and
