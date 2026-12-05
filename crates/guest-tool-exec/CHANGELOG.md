@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.139](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.138...guest-tool-exec-v0.3.139) (2026-12-05)
+
+
+### Bug Fixes
+
+* **guest-tool-exec:** isolate antigravity run_command processes into per-tool cgroups ([#54510](https://github.com/okou-ai/okou/issues/54510)) ([189ec49](https://github.com/okou-ai/okou/commit/189ec496d08611104e14052874948906cbe11369))
+
 ## [0.3.138](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.137...guest-tool-exec-v0.3.138) (2026-12-05)
 
 ## [0.3.137](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.136...guest-tool-exec-v0.3.137) (2026-12-04)

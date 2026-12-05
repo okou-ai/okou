@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.90.0](https://github.com/okou-ai/okou/compare/android-v0.89.1...android-v0.90.0) (2026-12-05)
+
+
+### Features
+
+* **android:** unify video and audio playback, previews, and media3 disk caching ([#54467](https://github.com/okou-ai/okou/issues/54467)) ([01f768c](https://github.com/okou-ai/okou/commit/01f768cfdaa880f362ba89e902b8aab61cd085cf))
+
+
+### Bug Fixes
+
+* **android:** align google ai account visibility, recovery, and model picker ([#54496](https://github.com/okou-ai/okou/issues/54496)) ([b80f6e0](https://github.com/okou-ai/okou/commit/b80f6e0de4bf8d9408a4c6a4e79ca0b8284765d4))
+* **android:** extend shared return-focus reveal and undo focus restoration ([#54476](https://github.com/okou-ai/okou/issues/54476)) ([e9998fa](https://github.com/okou-ai/okou/commit/e9998fa3366565cd115f69ac49148758ba066858))
+* **android:** make conversation snackbar a pure overlay ([#54470](https://github.com/okou-ai/okou/issues/54470)) ([7413676](https://github.com/okou-ai/okou/commit/74136763929117042ba002bbc4f83f23c0a3c68e))
+* **android:** order debug lint analysis after apk packaging ([#54473](https://github.com/okou-ai/okou/issues/54473)) ([198f862](https://github.com/okou-ai/okou/commit/198f86204a4a659b7476766efa37ba43c27fa211))
+* **android:** separate chat options dismiss from back and unify sub-panel behavior ([#54491](https://github.com/okou-ai/okou/issues/54491)) ([156eded](https://github.com/okou-ai/okou/commit/156eded2e19adea83853a80b3e16dff8124cd033))
+
+
+### Documentation
+
+* **android:** remove unimplemented task confirmations from android/design ([#54458](https://github.com/okou-ai/okou/issues/54458)) ([f96e7e2](https://github.com/okou-ai/okou/commit/f96e7e20b01c015c0646d3e85c959f5aacaefbaa))
+* **android:** specify artifact catalog search and filter chips ([#54465](https://github.com/okou-ai/okou/issues/54465)) ([12fc1de](https://github.com/okou-ai/okou/commit/12fc1de9869385c0197c2a1d2afc8ef15b78c8cf))
+* **android:** unify shared coil image cache specification ([#54461](https://github.com/okou-ai/okou/issues/54461)) ([6ed30aa](https://github.com/okou-ai/okou/commit/6ed30aa1876690d4f8f2fa325c4866f30b6dd4f8))
+
+
+### Refactoring
+
+* **android:** unify connector member access policy with silent optimistic saves ([#54494](https://github.com/okou-ai/okou/issues/54494)) ([c212bbd](https://github.com/okou-ai/okou/commit/c212bbdcec1075747bfe7337fffe5a99dc48c200))
+* **android:** unify email updates toggle with optimistic settings saves ([#54460](https://github.com/okou-ai/okou/issues/54460)) ([98d7886](https://github.com/okou-ai/okou/commit/98d78860e3636df8161bea50f07d8c31da66967d))
+* retire workflow run history reads ([#54478](https://github.com/okou-ai/okou/issues/54478)) ([546d610](https://github.com/okou-ai/okou/commit/546d61023728f49398bfe42626aa4d56f09f3bb7))
+
 ## [0.89.1](https://github.com/okou-ai/okou/compare/android-v0.89.0...android-v0.89.1) (2026-12-05)
 
 

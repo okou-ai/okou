@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.75](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.74...runner-storage-v0.12.75) (2026-12-05)
+
+
+### Performance Improvements
+
+* **runner:** inline warm storage archives across home, sandbox, and multi-batch starts ([#54430](https://github.com/okou-ai/okou/issues/54430)) ([0f35bc4](https://github.com/okou-ai/okou/commit/0f35bc4932c3230ced2e39e95b22445e8a16bb93))
+
 ## [0.12.74](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.73...runner-storage-v0.12.74) (2026-12-05)
 
 ## [0.12.73](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.72...runner-storage-v0.12.73) (2026-12-04)

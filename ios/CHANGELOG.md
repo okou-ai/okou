@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.87.9](https://github.com/okou-ai/okou/compare/ios-v0.87.8...ios-v0.87.9) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ios:** stop squeezing inline code chips in chat tables ([#54485](https://github.com/okou-ai/okou/issues/54485)) ([a62a2a4](https://github.com/okou-ai/okou/commit/a62a2a42d4d46184f21c84b30e2a63b30c7a8dbe))
+
+
+### Performance Improvements
+
+* **ios:** keep drawn answers when collapsed work adds no deliverable ([#54500](https://github.com/okou-ai/okou/issues/54500)) ([3c5d10d](https://github.com/okou-ai/okou/commit/3c5d10d60fecdef1a369155a042b3d36c3698bdc))
+
 ## [0.87.8](https://github.com/okou-ai/okou/compare/ios-v0.87.7...ios-v0.87.8) (2026-12-05)
 
 
