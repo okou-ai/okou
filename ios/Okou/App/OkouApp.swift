@@ -73,6 +73,7 @@ struct OkouApp: App {
 
   init() {
     #if DEBUG || STAGING
+      PerfTrace.startIfEnabled()
       if case .success(let configuration) = configuration {
         StagingPreviewAccess.configure(
           apiURL: configuration.apiURL,

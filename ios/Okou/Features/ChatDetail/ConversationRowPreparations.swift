@@ -22,6 +22,9 @@ final class ConversationRowPreparations {
 
   func isRunning(_ id: UUID) -> Bool { running[id] != nil }
 
+  /// Measurement-only probe support.
+  var runningCount: Int { running.count }
+
   /// Sizes the rows can reuse at the layout: displayed first, then just measured, then cached.
   func reusableMeasurements(
     for rows: [ConversationCollectionRow], layout: ConversationMeasurementLayout,

@@ -134,8 +134,11 @@ final class ChatSidebarStore {
     let contents = Computed<ChatListContents> { get in
       guard try get(lifetime) else { throw CancellationError() }
       let threads = try get(threads)
-      return try ChatListContents(
-        projects: get(projects), threads: threads, filter: get(selection))
+      let projects = try get(projects)
+      let filter = try get(selection)
+      return PerfTrace.measure("sidebar.contents", count: threads.count) {
+        ChatListContents(projects: projects, threads: threads, filter: filter)
+      }
     }
     self.contents = contents
     hasUnreadThreads = Computed { get in
@@ -144,14 +147,18 @@ final class ChatSidebarStore {
     }
     presentation = Computed { get in
       let contents = try get(contents)
-      return try ChatSidebarPresentation(
-        filter: get(selection),
-        projects: contents.projects.map {
-          .init(
-            project: $0.project, section: .init($0.threads),
-            hasHiddenArchivedChats: $0.hasHiddenArchivedThreads)
-        },
-        chats: .init(contents.threads), hasHiddenArchivedChats: contents.hasHiddenArchivedThreads)
+      let filter = try get(selection)
+      let count = contents.threads.count + contents.projects.reduce(0) { $0 + $1.threads.count }
+      return PerfTrace.measure("sidebar.presentation", count: count) {
+        ChatSidebarPresentation(
+          filter: filter,
+          projects: contents.projects.map {
+            .init(
+              project: $0.project, section: .init($0.threads),
+              hasHiddenArchivedChats: $0.hasHiddenArchivedThreads)
+          },
+          chats: .init(contents.threads), hasHiddenArchivedChats: contents.hasHiddenArchivedThreads)
+      }
     }
   }
 
