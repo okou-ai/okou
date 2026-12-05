@@ -1011,7 +1011,6 @@ private fun SettingsSheetFeedbackBody(
 ) {
     val density = LocalDensity.current
     val latestContentHeight = remember { IntArray(1) }
-    var contentHeight by remember { mutableIntStateOf(0) }
     var restingContentHeight by remember { mutableIntStateOf(0) }
     var feedbackHeight by remember { mutableIntStateOf(0) }
     val showInlineFeedback = snackbar != null && !popupSnackbar
@@ -1034,19 +1033,9 @@ private fun SettingsSheetFeedbackBody(
     if (clearance > 0.dp) {
         val restingDp = with(density) { restingContentHeight.toDp() }.coerceAtMost(availableHeight)
         val viewportCap =
-            when {
-                scrollTogether || fullScreen -> availableHeight
-                restingDp > 0.dp -> restingDp
-                else ->
-                    (with(density) { contentHeight.toDp() } + clearance).coerceAtMost(
-                        availableHeight,
-                    )
-            }
+            if (!scrollTogether && !fullScreen && restingDp > 0.dp) restingDp else availableHeight
         // If the overlay would leave less than one touch target, put it in the scroll content.
-        scrollNotice =
-            scrollTogether ||
-                (viewportCap - clearance < 48.dp &&
-                    (fullScreen || restingDp > 0.dp || availableHeight - clearance < 48.dp))
+        scrollNotice = scrollTogether || viewportCap - clearance < 48.dp
         // Keep an already-open panel and its footer in place while the visible scroll viewport
         // shrinks.
         viewport =
@@ -1117,8 +1106,6 @@ private fun SettingsSheetFeedbackBody(
                                 latestContentHeight[0] = it.height
                                 if (!currentHasActiveInlineFeedback.value) {
                                     restingContentHeight = it.height
-                                } else if (contentHeight != it.height) {
-                                    contentHeight = it.height
                                 }
                             },
                         verticalArrangement =
