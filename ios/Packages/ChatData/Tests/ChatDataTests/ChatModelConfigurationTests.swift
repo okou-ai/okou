@@ -82,7 +82,7 @@ final class ChatModelConfigurationTests: XCTestCase {
     XCTAssertNil(body["reasoningEffort"])
   }
 
-  func testExplicitNewChatChoiceAndSendOptionsDoNotBorrowGlobalDefault() async throws {
+  func testExplicitNewChatChoiceIsSavedAtCreationAndSendsCarryNoModelSettings() async throws {
     let requests = Mutex<[URLRequest]>([])
     let fixture = ChatHTTPFixture { request in
       requests.withLock { $0.append(request) }
@@ -109,13 +109,13 @@ final class ChatModelConfigurationTests: XCTestCase {
     XCTAssertEqual(creation["model"] as? String, "claude-model")
     XCTAssertEqual(creation["reasoningEffort"] as? String, "extra")
     XCTAssertEqual(thread.modelSettings["claude-model"]?.effort, "extra")
-    let fast = ChatModelSelection(model: "codex-model", serviceTier: "priority")
-    _ = try await commands.send(
-      thread: thread, text: "Example", modelSelection: fast, reasoningEffort: "max")
-    let send = try XCTUnwrap(requests.withLock { $0.last }).bodyObject()
-    XCTAssertEqual(send["model"] as? String, "codex-model")
-    let options = try XCTUnwrap(send["runOptions"] as? [String: String])
-    XCTAssertEqual(options, ["codexServiceTier": "fast", "reasoningEffort": "max"])
+    _ = try await commands.send(thread: thread, text: "Example")
+    let sendRequest = try XCTUnwrap(requests.withLock { $0.last })
+    XCTAssertEqual(sendRequest.url?.path, "/api/chat/events")
+    // Like Web, the chat's saved settings apply; a send never names a model.
+    let send = try sendRequest.bodyObject()
+    XCTAssertNil(send["model"])
+    XCTAssertNil(send["runOptions"])
     XCTAssertFalse(requests.withLock { $0.contains { $0.httpMethod == "PUT" } })
   }
 

@@ -42,7 +42,8 @@ export const chatNormalSendBodyShape = {
   /**
    * Selected model id, or null for Auto. The API resolves the effective
    * provider from org policy and available credentials. Existing threads may
-   * omit it to reuse the thread's persisted selection.
+   * omit it to reuse the thread's persisted selection. It applies only to this
+   * chat; the member default changes only through the model preference API.
    */
   model: selectedModelRequestSchema.nullable().optional(),
   runOptions: chatRunOptionsRequestSchema.optional(),

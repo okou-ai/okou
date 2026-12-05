@@ -796,6 +796,68 @@ describe("new chat event member defaults", () => {
       });
     },
   );
+
+  it(
+    "chat-events-member-defaults-003 keeps the member default when a reply names its chat's model",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
+        claude: true,
+      });
+
+      signIn(actor);
+      await accept(
+        userModelPreferenceApi.update({
+          headers,
+          body: { selectedModel: "claude-sonnet-5-5", serviceTier: null },
+        }),
+        [200],
+      );
+      const { body: saved } = await accept(
+        userModelPreferenceApi.get({ headers }),
+        [200],
+      );
+      const earlier = await chat.createThread(actor, {
+        model: "claude-fable-5-1",
+      });
+
+      const reply = await sendPromptAndClaim(actor, runnerGroup, {
+        threadId: earlier.id,
+        prompt: "Reply in an earlier chat on its own model",
+        model: "claude-fable-5-1",
+        runOptions: { reasoningEffort: "high" },
+      });
+      const replyMetadata = await chat.readThreadMetadata(actor, earlier.id);
+      await completeNativeRun({
+        runId: reply.runId,
+        sandboxToken: reply.execution.sandboxToken,
+        cliAgentType: "claude-code",
+      });
+      signIn(actor);
+      const { body: current } = await accept(
+        userModelPreferenceApi.get({ headers }),
+        [200],
+      );
+
+      const next = await sendPromptAndClaim(actor, runnerGroup, {
+        prompt: "Start the next chat",
+      });
+      const nextMetadata = await chat.readThreadMetadata(actor, next.threadId);
+
+      expect(replyMetadata).toMatchObject({
+        selectedModel: "claude-fable-5-1",
+        modelSettings: { "claude-fable-5-1": { effort: "high" } },
+      });
+      expect(current).toMatchObject({
+        selectedModel: "claude-sonnet-5-5",
+        serviceTier: null,
+      });
+      expect(current.modelSettings).toStrictEqual(saved.modelSettings);
+      expect(nextMetadata).toMatchObject({
+        selectedModel: "claude-sonnet-5-5",
+      });
+    },
+  );
 });
 
 describe("CHAT effort: thread configuration", () => {

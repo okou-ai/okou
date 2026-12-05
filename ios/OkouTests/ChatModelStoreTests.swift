@@ -174,9 +174,9 @@ final class ChatModelCommandTests: XCTestCase {
       )
       XCTAssertEqual(creation["model"] as? String, model)
       XCTAssertEqual(creation["reasoningEffort"] as? String, explicit ? "extra" : nil)
-      XCTAssertEqual(send["model"] as? String, model)
-      XCTAssertEqual(
-        (send["runOptions"] as? [String: String])?["reasoningEffort"], explicit ? "extra" : nil)
+      // Creation saved the choice on the chat, so the first message names no model.
+      XCTAssertNil(send["model"])
+      XCTAssertNil(send["runOptions"])
       XCTAssertEqual(workspace.modelStore.configuration?.preference.selectedModel, nextDefault)
       workspace.startNewChat()
       XCTAssertEqual(workspace.newModelSelection.selection.model, nextDefault)
@@ -288,7 +288,7 @@ final class ChatModelCommandTests: XCTestCase {
     XCTAssertEqual(reads.withLock { $0 }, 2)
   }
 
-  func testRetryAfterRestartKeepsCapturedModelEffortAndFast() async throws {
+  func testRetryAfterRestartLeavesModelSettingsToTheChat() async throws {
     let changed = Mutex(false)
     let sends = Mutex<[Data]>([])
     let fixture = ChatHTTPFixture { request in
@@ -352,7 +352,7 @@ final class ChatModelCommandTests: XCTestCase {
     let first = conversation(firstSelection)
     await firstSelection.open()
     await first.composer.synchronize()
-    first.draft = "Retry with the configuration that admitted this message"
+    first.draft = "Retry on the chat's current settings"
     await first.send()
     XCTAssertTrue(try XCTUnwrap(first.pending.first).needsRetry)
     first.close()
@@ -371,11 +371,11 @@ final class ChatModelCommandTests: XCTestCase {
     XCTAssertEqual(bodies.count, 2)
     XCTAssertEqual(
       bodies.first?["clientEventId"] as? String, bodies.last?["clientEventId"] as? String)
+    // Neither attempt names a model. The retry runs on the chat's current settings, so a Fast
+    // setting from before the change cannot conflict with the chat's new model.
     for body in bodies {
-      XCTAssertEqual(body["model"] as? String, "codex-model")
-      let options = try XCTUnwrap(body["runOptions"] as? [String: String])
-      XCTAssertEqual(options["reasoningEffort"], "max")
-      XCTAssertEqual(options["codexServiceTier"], "fast")
+      XCTAssertNil(body["model"])
+      XCTAssertNil(body["runOptions"])
     }
   }
 }
