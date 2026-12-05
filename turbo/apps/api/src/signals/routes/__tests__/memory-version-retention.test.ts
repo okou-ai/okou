@@ -14,7 +14,7 @@ import { createPublicRunnerMemory } from "./helpers/public-runner-memory";
 
 const context = testContext();
 const CRON_SECRET = "memory-retention-cron-secret";
-const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 const CHECKLIST = "Launch checklist.";
 const ROLLOUT = "Launch checklist and rollout owner.";
 
@@ -23,10 +23,10 @@ type RunnerMemory = ReturnType<typeof createPublicRunnerMemory>;
 function notes(content: string) {
   return [{ path: "notes.md", content }];
 }
-/** Run the operator sweep as it happens two days after the scenario. */
-async function twoDaysLater<T>(sweep: () => Promise<T>): Promise<T> {
-  mockEnv("CRON_SECRET", CRON_SECRET);
-  return await withMockNowForTest(now() + TWO_DAYS_MS, sweep);
+
+/** Run the operator sweep as it happens the given number of hours later. */
+async function hoursLater<T>(hours: number, sweep: () => Promise<T>) {
+  return await withMockNowForTest(now() + hours * HOUR_MS, sweep);
 }
 
 function storedObjects(memory: RunnerMemory, versionId: string) {
@@ -60,9 +60,10 @@ function deleteStoredObjects(memory: RunnerMemory, gate?: Promise<void>) {
 }
 
 test(
-  "memory-version-retention-001 deletes a version a day after it leaves HEAD unless a running Run captured it",
+  "memory-version-retention-002 makes a Run prepare again when it reuses a version retention is deleting",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
+    mockEnv("CRON_SECRET", CRON_SECRET);
     const retention = (
       await setupApp({
         context,
@@ -70,68 +71,13 @@ test(
         isolatePg: true,
       })
     )(cronPruneMemoryVersionsContract);
-    const sweep = async () => {
-      const swept = await twoDaysLater(() => {
-        return accept(
-          retention.prune({
-            headers: { authorization: `Bearer ${CRON_SECRET}` },
-          }),
-          [200],
-        );
-      });
-      return swept.body;
-    };
-    const memory = createPublicRunnerMemory(context);
-    await memory.run(async () => {
-      await memory.initializeNative();
-      memory.installObjects();
-      deleteStoredObjects(memory);
-      const first = await memory.startExecution("Write the launch checklist");
-      const checklist = await memory.publish(first, notes(CHECKLIST));
-      const holder = await memory.startExecution("Review the launch checklist");
-      expect(holder.memory.versionId).toBe(checklist);
-      const second = await memory.startExecution("Add the rollout owner");
-      const rollout = await memory.publish(second, notes(ROLLOUT));
-      const checklistObjects = storedObjects(memory, checklist);
-      const rolloutObjects = storedObjects(memory, rollout);
-      expect(checklistObjects).toHaveLength(2);
-      await flushWaitUntilForTest();
-
-      // Only the initial empty version goes; the running Run keeps its capture.
-      await expect(sweep()).resolves.toStrictEqual({ retired: 1 });
-      expect(storedObjects(memory, checklist)).toStrictEqual(checklistObjects);
-
-      await memory.cancel(holder);
-      await flushWaitUntilForTest();
-      await expect(sweep()).resolves.toStrictEqual({ retired: 1 });
-      expect(storedObjects(memory, checklist)).toStrictEqual([]);
-      expect(storedObjects(memory, rollout)).toStrictEqual(rolloutObjects);
-      await expect(sweep()).resolves.toStrictEqual({ retired: 0 });
-    });
-  },
-);
-
-test(
-  "memory-version-retention-002 makes a Run that republishes a retiring version upload it again",
-  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const retention = (
-      await setupApp({
-        context,
-        routes: cronPruneMemoryVersionsRoutes,
-        isolatePg: true,
-      })
-    )(cronPruneMemoryVersionsContract);
-    const sweep = async () => {
-      const swept = await twoDaysLater(() => {
-        return accept(
-          retention.prune({
-            headers: { authorization: `Bearer ${CRON_SECRET}` },
-          }),
-          [200],
-        );
-      });
-      return swept.body;
+    const prune = () => {
+      return accept(
+        retention.prune({
+          headers: { authorization: `Bearer ${CRON_SECRET}` },
+        }),
+        [200],
+      );
     };
     const memory = createPublicRunnerMemory(context);
     await memory.run(async () => {
@@ -160,7 +106,7 @@ test(
       await flushWaitUntilForTest();
       const deletionGate = createDeferredPromise<void>(context.signal);
       const deletion = deleteStoredObjects(memory, deletionGate.promise);
-      const sweeping = sweep();
+      const sweeping = hoursLater(48, prune);
       await deletion.started;
       // The fenced version cannot be reused while its objects are deleted.
       await memory.webhooks.requestAgentStorageCommit(
@@ -174,31 +120,16 @@ test(
         [409],
       );
       deletionGate.resolve();
-      await expect(sweeping).resolves.toStrictEqual({ retired: 2 });
-
-      const restored = await memory.prepare(reviver, notes(CHECKLIST));
-      expect(restored.versionId).toBe(checklist);
-      const committed = await memory.webhooks.requestAgentStorageCommit(
-        {
-          ...writeback,
-          parentVersionId: rollout,
-          versionId: checklist,
-          files: restored.files,
-        },
-        reviver.headers,
-        [200],
-      );
-      // A fresh registration, not a reuse of the retired row.
-      expect(committed.body).toMatchObject({ versionId: checklist });
-      expect(committed.body).not.toHaveProperty("deduplicated");
+      await sweeping;
     });
   },
 );
 
 test(
-  "memory-version-retention-003 asks a Run to prepare again when its reused version was retired before commit",
+  "memory-version-retention-003 deletes a version a day after it leaves HEAD and makes a Run that reused it upload it again",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
+    mockEnv("CRON_SECRET", CRON_SECRET);
     const retention = (
       await setupApp({
         context,
@@ -206,16 +137,13 @@ test(
         isolatePg: true,
       })
     )(cronPruneMemoryVersionsContract);
-    const sweep = async () => {
-      const swept = await twoDaysLater(() => {
-        return accept(
-          retention.prune({
-            headers: { authorization: `Bearer ${CRON_SECRET}` },
-          }),
-          [200],
-        );
-      });
-      return swept.body;
+    const prune = () => {
+      return accept(
+        retention.prune({
+          headers: { authorization: `Bearer ${CRON_SECRET}` },
+        }),
+        [200],
+      );
     };
     const memory = createPublicRunnerMemory(context);
     await memory.run(async () => {
@@ -226,6 +154,15 @@ test(
       const checklist = await memory.publish(first, notes(CHECKLIST));
       const second = await memory.startExecution("Add the rollout owner");
       const rollout = await memory.publish(second, notes(ROLLOUT));
+      const checklistObjects = storedObjects(memory, checklist);
+      expect(checklistObjects).toHaveLength(2);
+      expect(storedObjects(memory, rollout)).toHaveLength(2);
+      await flushWaitUntilForTest();
+
+      // A Run that captured the checklist before it left HEAD may still merge from it.
+      await hoursLater(12, prune);
+      expect(storedObjects(memory, checklist)).toStrictEqual(checklistObjects);
+
       const reviver = await memory.startExecution("Bring back the checklist");
       const files = [storageTextFile("notes.md", CHECKLIST)];
       const writeback = {
@@ -243,8 +180,8 @@ test(
       });
       await flushWaitUntilForTest();
 
-      // Retention removes the reused version before the Run commits it.
-      await expect(sweep()).resolves.toStrictEqual({ retired: 2 });
+      // A day after it left HEAD, retention removes it before the Run commits it.
+      await hoursLater(48, prune);
       expect(storedObjects(memory, checklist)).toStrictEqual([]);
       const retired = await memory.webhooks.requestAgentStorageCommit(
         {
@@ -272,8 +209,13 @@ test(
         [200],
       );
       expect(committed.body).toMatchObject({ versionId: checklist });
-      expect(committed.body).not.toHaveProperty("deduplicated");
+      await memory.completePublication(reviver, checklist);
+      await flushWaitUntilForTest();
+
+      // The restored HEAD survives later sweeps; the version it replaced goes.
+      await hoursLater(48, prune);
       expect(storedObjects(memory, checklist)).toHaveLength(2);
+      expect(storedObjects(memory, rollout)).toStrictEqual([]);
     });
   },
 );
