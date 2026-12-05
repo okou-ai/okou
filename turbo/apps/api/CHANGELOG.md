@@ -11,6 +11,36 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.178.1](https://github.com/okou-ai/okou/compare/api-v2.178.0...api-v2.178.1) (2026-12-05)
+
+
+### Documentation
+
+* include antigravity in local agent session search guidance ([#54394](https://github.com/okou-ai/okou/issues/54394)) ([35ac90d](https://github.com/okou-ai/okou/commit/35ac90da5998af1d4f5e1b0ff667f811db32aafd))
+
+## [2.178.0](https://github.com/okou-ai/okou/compare/api-v2.177.0...api-v2.178.0) (2026-12-05)
+
+
+### Features
+
+* **antigravity:** surface personal memory under dedicated mount ([#54335](https://github.com/okou-ai/okou/issues/54335)) ([c5af491](https://github.com/okou-ai/okou/commit/c5af4911be7c45410afe064f6d1a85696fb9d6c3))
+* **api:** delete memory versions a day after they leave head ([#54392](https://github.com/okou-ai/okou/issues/54392)) ([31374c1](https://github.com/okou-ai/okou/commit/31374c18a10a9efbbad29c5404011611b1cf3a8e))
+
+
+### Performance Improvements
+
+* **api:** extend enqueue preparation receipts to idle existing-chat sends ([#54353](https://github.com/okou-ai/okou/issues/54353)) ([5eaa247](https://github.com/okou-ai/okou/commit/5eaa247a641733420ec600559f09268bcfc9947a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.0
+    * @okouai/core bumped to 8.915.4
+    * @okouai/db bumped to 2.83.1
+    * @okouai/pi-agent-runtime bumped to 1.52.167
+
 ## [2.177.0](https://github.com/okou-ai/okou/compare/api-v2.176.0...api-v2.177.0) (2026-12-05)
 
 

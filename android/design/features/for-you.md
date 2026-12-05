@@ -115,12 +115,25 @@ below. This fallback applies to custom directions. An unavailable
 destination again.
 
 Include the card's context and current attachments. Collapsing preserves
-the card draft.
+the card draft. Use the shared Chat Options entry, editing availability and
+workflow suggestions. Chat Options offers Attachments and Workflows; model
+and connector settings remain scoped to chats. Touching the card body
+dismisses slash suggestions, while touching the composer preserves them.
+Limit suggestion height using the current app-bar height, including zero
+while the low-space layout hides the bar.
+
+Use the shared draft-attachment preview and thumbnails. Prefer a readable
+local staged file; otherwise open an uploaded attachment through the same
+authorized artifact preview as chats and load its remote thumbnail. Returning
+preserves the card draft and editor state.
 
 - While the original submission is in progress or its result is unknown,
-  keep the card, destination, text and attachments visible. Disable editing
-  and Send and continue checking the original destination and message in the
-  background. Use the [shared send backoff](../shared/state-and-feedback.md#automatic-retries).
+  keep the card, destination, text and attachments visible. Keep `+` and the
+  input text start fixed, disable editing, Chat Options and Send, and close
+  slash suggestions and any open Chat Options. Disable attachment removal
+  and recovery while retaining previews. Continue checking the original
+  destination and message in the background. Use the
+  [shared send backoff](../shared/state-and-feedback.md#automatic-retries).
   Any safe resend uses the original identifiers and frozen content.
   Continue checking without resending when those identifiers can no longer
   safely prevent duplicates. An unavailable observation alone does not settle

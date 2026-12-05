@@ -7,6 +7,8 @@ import android.os.Looper
 import android.text.format.Formatter
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -20,7 +22,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -31,6 +35,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -135,6 +140,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
     @Test
     fun lostResponseKeepsTheDraftLockedUntilTheSameMessageIsConfirmed() {
         val fixture = feed.composer
+        ComposerWorkflowApiFixture(fixture)
         fixture.disconnectSend = true
         fixture.inputDisposition = "unavailable"
         val firstRead = CountDownLatch(1)
@@ -162,11 +168,16 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
             compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor)).performClick()
             openDirection("Personal chat")
             input.assertTextContains(SUGGESTION_NOTE)
+            val options = compose.onNodeWithTag("chat-options-button").assertIsEnabled()
+            val optionsBounds = options.getUnclippedBoundsInRoot()
+            val inputBounds = input.getUnclippedBoundsInRoot()
             val originalTap =
                 checkNotNull(send.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
             send.performClick()
             awaitRequest(firstRead)
             assertChecking()
+            assertEquals(optionsBounds, options.getUnclippedBoundsInRoot())
+            assertEquals(inputBounds, input.getUnclippedBoundsInRoot())
             // Repeat a callback retained from before the original Send became disabled.
             compose.runOnIdle { originalTap() }
             assertEquals(1, sentRequests().size)
@@ -257,6 +268,51 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         assertEquals(2, sentRequests().size)
     }
 
+    @Test
+    fun uploadedDirectionFileOpensWithoutItsLocalCopyAndReturnsToTheDraft() {
+        openFeed()
+        openDirection("Personal chat")
+        input.performTextInput(SUGGESTION_NOTE)
+        addUploadedAttachment()
+        val selection = TextRange(4, 12)
+        input.performTextInputSelection(selection)
+        val chat = feed.composer.chats
+        val previous = chat.commandResponse
+        val remote = chat.server.url("/direction-notes")
+        chat.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/web/file-url" -> {
+                    assertEquals(CHAT_EVENT, request.requestUrl?.queryParameter("file_id"))
+                    assertEquals("Bearer fixture-token", request.getHeader("Authorization"))
+                    jsonResponse(
+                        """{"url":"$remote","downloadUrl":"$remote","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                    )
+                }
+                "/direction-notes" -> jsonResponse("Interview notes")
+                else -> previous(request)
+            }
+        }
+        val target = ComposerTarget(suggestionId = FIRST_SUGGESTION)
+        compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            val composer = checkNotNull(session.uiState.value.ready?.composer)
+            val attachment = composer.uiState.value.attachments(target).single()
+            val local = composer.attachmentFile(attachment.key)
+            assertTrue(local.delete())
+            assertFalse(local.exists())
+        }
+
+        compose.onNodeWithContentDescription("notes.txt").performClick()
+        awaitText("Interview notes")
+        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        awaitDestination("Personal chat")
+        input
+            .assertTextContains(SUGGESTION_NOTE)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, selection))
+        compose.onNodeWithContentDescription("notes.txt").assertIsDisplayed()
+        assertTrue(sentRequests().isEmpty())
+    }
+
     private fun openDirection(destination: String) {
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
         awaitDestination(destination)
@@ -272,6 +328,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         assertTrue(notice.bottom <= editor.top)
         input.assertIsEnabled().assertTextContains(SUGGESTION_NOTE)
         send.assertIsEnabled()
+        compose.onNodeWithTag("chat-options-button").assertIsEnabled()
     }
 
     private fun assertChecking() {
@@ -280,6 +337,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         awaitDestination("Personal chat")
         input.assertIsNotEnabled().assertTextContains(SUGGESTION_NOTE)
         send.assertIsNotEnabled()
+        compose.onNodeWithTag("chat-options-button").assertIsDisplayed().assertIsNotEnabled()
         compose.onNodeWithContentDescription("notes.txt").assertIsDisplayed()
         compose
             .onNodeWithContentDescription(label(R.string.chat_attachment_remove, "notes.txt"))

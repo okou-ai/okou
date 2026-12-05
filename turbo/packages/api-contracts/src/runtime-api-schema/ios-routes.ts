@@ -582,6 +582,14 @@ export const iosClientContracts: readonly {
     route: remoteDevicesContract.create,
   },
   {
+    id: "ios.remoteDevicesContract.rename",
+    route: remoteDevicesContract.rename,
+  },
+  {
+    id: "ios.remoteDevicesContract.delete",
+    route: remoteDevicesContract.delete,
+  },
+  {
     id: "ios.remoteDevicesContract.moveChannel",
     route: remoteDevicesContract.legacyMove,
   },

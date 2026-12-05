@@ -95,6 +95,7 @@ import { validatePermanentBrowserOwnerStorage } from "./test-browser-owner-stora
 import { validateBrowserOwnerDdlReplay } from "./test-browser-owner-ddl-replay";
 import { validateProactiveSchedulePreparation } from "./test-proactive-schedule-preparation";
 import { validateHostedDomainVerificationInvalidation } from "./test-hosted-domain-verification-invalidation";
+import { validateRevokedDesktopHostCleanup } from "./test-revoked-desktop-host-cleanup";
 import { validateEmailIntegrationMigration } from "./test-email-integration-migration";
 import { validatePermanentSshStorage } from "./test-ssh-storage-permanent";
 import { validateCustomConnectorCloudflareStorage } from "./test-custom-connector-cloudflare-storage-permanent";
@@ -2930,6 +2931,10 @@ async function main(): Promise<void> {
       await migrationTimestamp(
         "1650_invalidate_domain_verification_without_record_checks",
       ),
+    );
+    await validateRevokedDesktopHostCleanup(
+      dbUrl1,
+      await migrationTimestamp("1689_delete_revoked_desktop_hosts"),
     );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");

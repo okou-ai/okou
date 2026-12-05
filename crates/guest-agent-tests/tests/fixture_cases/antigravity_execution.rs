@@ -17,6 +17,11 @@ use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use guest_agent_tests as common;
 use guest_contracts::diagnostics::{CliTerminationReason, FailureReason};
+#[cfg(target_os = "linux")]
+use guest_contracts::env::CliFramework;
+use guest_contracts::env::RunArtifact;
+#[cfg(target_os = "linux")]
+use guest_contracts::storage_manifest::{MEMORY_STORAGE_NAME, member_memory_mount};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -31,19 +36,14 @@ fn runtime(
     root: &Path,
     server: &str,
     mode: &str,
+    memory: Option<RunArtifact>,
 ) -> Result<GuestRuntime, Box<dyn std::error::Error>> {
     common::ensure_canonical_workspace_for_test()?;
     let dir = root.join(mode);
     let home = dir.join("home");
     fs::create_dir_all(&home)?;
-    if matches!(
-        mode,
-        "resume"
-            | "resume-missing"
-            | "resume-mismatch"
-            | "resume-missing-no-recovery"
-            | "resume-missing-empty-recovery"
-    ) {
+    let retained = mode.starts_with("resume");
+    if retained {
         let conversations = home.join(".gemini/antigravity-cli/conversations");
         fs::create_dir_all(&conversations)?;
         let mut valid_db = b"SQLite format 3\0".to_vec();
@@ -58,15 +58,11 @@ fn runtime(
         &guest_contracts::env::RunPayload {
             prompt: PROMPT.into(),
             append_system_prompt: if mode == "empty-append" { "" } else { RULE }.into(),
-            native_continuation: if matches!(
-                mode,
-                "recovery"
-                    | "resume"
-                    | "resume-missing"
-                    | "resume-mismatch"
-                    | "resume-missing-no-recovery"
-                    | "resume-missing-empty-recovery"
-            ) {
+            artifacts: memory
+                .map(|artifact| serde_json::to_string(&[artifact]))
+                .transpose()?
+                .unwrap_or_default(),
+            native_continuation: if retained || mode == "recovery" {
                 serde_json::to_string(&guest_contracts::env::NativeContinuation {
                     session_id: Some(RESUMED_SESSION.into()),
                     generation_run_id: Some(THREAD.into()),
@@ -142,7 +138,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "resume-missing-no-recovery",
         "resume-missing-empty-recovery",
     ] {
-        let runtime = runtime(root.path(), &server.base_url, mode)?;
+        let runtime = runtime(root.path(), &server.base_url, mode, None)?;
         let dir = root.path().join(mode);
         let token = CancellationToken::new();
         let execute =
@@ -341,6 +337,88 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn antigravity_startup_recall_uses_only_selected_memory()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let masker = SecretMasker::from_raw("");
+    let relative_mount = Path::new(member_memory_mount(CliFramework::Antigravity))
+        .strip_prefix(guest_agent::paths::CANONICAL_GUEST_HOME_DIR)?;
+    let mount = root.path().join("resume-memory/home").join(relative_mount);
+    fs::create_dir_all(&mount)?;
+    fs::write(mount.join("MEMORY.md"), "Detailed fixture data on demand.")?;
+
+    let first = "First Run Memory.";
+    let next = "Resumed Run Memory.";
+    let long_summary = format!("{next}\n{}", "记忆🦊".repeat(400));
+    for (turn, (mode, text, selected)) in [
+        ("memory", first, true),
+        ("resume-memory", long_summary.as_str(), true),
+        ("resume-memory", " \n", true),
+        ("resume-memory", "Leftover unselected Memory.", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fs::write(mount.join("memory_summary.md"), text)?;
+        let artifact = selected.then(|| RunArtifact {
+            name: MEMORY_STORAGE_NAME.into(),
+            mount_path: mount.display().to_string(),
+            storage_id: THREAD.into(),
+            version_id: format!("memory-version-{turn}"),
+            missing_root_policy: None,
+        });
+        let runtime = runtime(root.path(), &server.base_url, mode, artifact)?;
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            common::execute_cli_with_cancellation_for_runtime(
+                &runtime,
+                &masker,
+                common::spawn_dummy_heartbeat(),
+                CancellationToken::new(),
+            ),
+        )
+        .await??;
+        assert_eq!(result.exit_code, 0);
+        assert_eq!(
+            fs::read_to_string(runtime.paths.session_id_file())?,
+            RESUMED_SESSION
+        );
+
+        let append = fs::read_to_string(root.path().join(mode).join("startup-append"))?;
+        assert!(append.starts_with(RULE));
+        assert!(!append.contains("Detailed fixture data on demand."));
+        assert_eq!(
+            append.contains(mount.join("MEMORY.md").to_str().unwrap()),
+            selected,
+        );
+        let excerpt = append
+            .split_once("<personal_memory_summary>\n")
+            .and_then(|(_, rest)| rest.split_once("\n</personal_memory_summary>"))
+            .map(|(excerpt, _)| excerpt);
+        match turn {
+            0 => assert_eq!(excerpt, Some(first)),
+            1 => {
+                let excerpt = excerpt.expect("the resumed Run must recall its selected summary");
+                assert!(excerpt.starts_with(next));
+                assert!(!append.contains(first));
+                assert!((2497..=2500).contains(&excerpt.len()));
+                assert!(excerpt.contains("[truncated:"));
+            }
+            _ => assert_eq!(excerpt, None),
+        }
+        if !selected {
+            assert_eq!(append, RULE);
+        }
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn antigravity_acp_steers_active_input_into_active_turn()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -351,7 +429,7 @@ async fn antigravity_acp_steers_active_input_into_active_turn()
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
     let masker = SecretMasker::from_raw("");
 
-    let runtime = runtime(root.path(), &server.base_url, "steer")?;
+    let runtime = runtime(root.path(), &server.base_url, "steer", None)?;
     let dir = root.path().join("steer");
 
     let active_input = ActiveInputRuntime::new(

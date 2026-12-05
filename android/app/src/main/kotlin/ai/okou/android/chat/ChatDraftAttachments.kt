@@ -97,7 +97,7 @@ internal fun ChatDraftAttachments(
     openLocalImage: (DraftChatAttachment, () -> Unit) -> Unit,
     restoreImage: String?,
     onImageFocusRestored: () -> Unit,
-    canRemove: Boolean = true,
+    editAvailable: Boolean = true,
     horizontalContentPadding: Dp = 0.dp,
 ) {
     var previewKey by rememberDraftAttachmentPreview()
@@ -141,7 +141,7 @@ internal fun ChatDraftAttachments(
                         else reselect(attachment)
                     },
                     remove = { model.removeAttachment(attachment.key) },
-                    canRemove = canRemove,
+                    editAvailable = editAvailable,
                 )
             }
         }
@@ -223,7 +223,7 @@ private fun ChatDraftAttachmentCard(
     onFocusRestored: () -> Unit,
     recover: () -> Unit,
     remove: () -> Unit,
-    canRemove: Boolean,
+    editAvailable: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
@@ -261,6 +261,7 @@ private fun ChatDraftAttachmentCard(
     val removeLabel = stringResource(R.string.chat_attachment_remove, attachment.filename)
     val primaryAction =
         Modifier.clickable(
+                enabled = !recoverable || editAvailable,
                 role = Role.Button,
                 onClickLabel = if (retryable) retry else reselect.takeIf { recoverable },
                 onClick = if (recoverable) recover else open,
@@ -350,7 +351,7 @@ private fun ChatDraftAttachmentCard(
             }
             IconButton(
                 onClick = remove,
-                enabled = canRemove,
+                enabled = editAvailable,
                 modifier =
                     Modifier.align(Alignment.TopEnd)
                         .minimumInteractiveComponentSize()
@@ -419,7 +420,11 @@ private fun ChatDraftAttachmentCard(
                         )
                     }
                 }
-                IconButton(onClick = remove, enabled = canRemove, modifier = Modifier.size(48.dp)) {
+                IconButton(
+                    onClick = remove,
+                    enabled = editAvailable,
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(painterResource(R.drawable.ic_close), removeLabel, Modifier.size(20.dp))
                 }
             }

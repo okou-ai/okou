@@ -4,8 +4,12 @@ mod acp;
 mod auth;
 mod backend;
 mod events;
+#[cfg(target_os = "linux")]
+mod memory;
 
 pub(super) use backend::execute_antigravity_acp_for_runtime;
+#[cfg(target_os = "linux")]
+pub(super) use memory::recall_prompt;
 
 use std::collections::BTreeSet;
 use std::fs;

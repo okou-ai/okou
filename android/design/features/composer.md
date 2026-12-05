@@ -22,15 +22,18 @@ starts. Draft and selection include only actual input.
 | Area                 | Specification                                                                                                                                                                                                                                                                                                                                                                               |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Outer insets         | 20dp per side on phone, 24dp from 600dp window width. Bottom 14dp on phone, 16dp in two panes shared with Inbox's floating action. Calculate from the available bottom edge after system insets.                                                                                                                                                                                            |
-| Input interior       | No frame-level horizontal padding. Vertical 5dp per edge in one pane, 4dp in two, including the outline. The input row has 5dp end inset in one pane, 4dp in two. Text has 8dp end inset; no start inset after `+`, 4dp after the compact attachment count, or 16dp when neither leading action is present.                                                                                 |
+| Input interior       | No frame-level horizontal padding. Vertical 5dp per edge in one pane, 4dp in two, including the outline. The input row has 5dp end inset in one pane, 4dp in two. Text has 8dp end inset; no start inset after `+`, or 4dp after the compact attachment count.                                                                                                                              |
 | Single and multiline | Set the ordinary text region's minimum to the larger of 48dp or one line height plus 22dp. Center a single line within it. Give the text 6dp above and below as it grows beyond the minimum, whether wrapped or entered. Anchor expansion upward and scroll the text within its cap. A default single-line two-pane composer has 56dp outer height.                                         |
 | Height cap           | At standard text size cap the text area at 30% of pre-IME window height, clamped to 48–160dp. Measure attachments and outer padding separately. Grow for larger text while preserving available content.                                                                                                                                                                                    |
 | Actions              | `+` at the frame start uses the standard `IconButton` with a 24dp supporting-color icon and an independent 48dp target. Place input directly after that target, without another gap. Keep compact action targets adjacent. End action is a Material 3 `FilledIconButton` with a 48dp touch area, 40dp circular visible container and 20dp send symbol. Use its enabled and disabled colors. |
 
 At the default ordinary single-line size, the Send circle has equal top, bottom and
 end clearance: 9dp in one pane and 8dp in two. Keep the leading and trailing
-touch targets at 48dp without overlap with the editor. A 320dp-wide ordinary
-frame with `+` leaves 211dp for text, starting 48dp from the frame start.
+touch targets at 48dp without overlap with the editor. Always retain `+` at
+the frame start, including while capabilities are unavailable or editing is
+locked. Disable it when the editor is locked or no option is available.
+A 320dp-wide ordinary frame leaves 211dp for text, starting 48dp from the
+frame start.
 
 Give inline draft attachments their own 8dp horizontal `LazyRow` content
 insets and retain the 8dp gap between cards. Clip scrolling content at the
@@ -158,6 +161,14 @@ corners, 16/24sp heading and 14/20sp supporting text. Use 24dp icons,
 16dp horizontal and 8dp vertical row padding, and a 1dp divider with
 8dp on each side between groups. Group labels are supporting 13/20sp,
 aligned to the leading icon and 4dp above the first row.
+
+Use the editor's availability for Chat Options and workflow insertion in
+every chat-style composer, including For You. When editing becomes locked,
+close open Chat Options and slash suggestions and prevent workflow
+selection. Keep attachment capabilities present while locked so the option
+groups and input geometry do not change. Ordinary chat sends keep their
+existing editable next-draft behavior; For You submission and confirmation
+use the lock described in its [send outcomes](for-you.md#directions-and-send-outcomes).
 
 | Entry                    | Action                                                                                                                                                                                                                                                       |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -432,8 +443,8 @@ position throughout.
 - Check text starts immediately after the 48dp `+` target and retains an
   independent hit area. Tap the first text position to edit and the leading
   target to open Chat Options. Verify Send keeps its full 48dp target. Check
-  compact attachment count spacing and the 16dp text inset without leading
-  actions. Scroll inline attachments through both ends and check rounded
+  compact attachment count spacing and the disabled fixed `+` when no action
+  is available. Scroll inline attachments through both ends and check rounded
   clipping, large-text card fitting and unchanged attachment-panel spacing.
 - Open outside Project, existing Project, and pending-name destinations.
   Verify the label starts the chip for Outside Projects. For an existing
@@ -488,6 +499,11 @@ position throughout.
 - Test slash composition, commit and keyboard letter/symbol changes while
   the popup stays stable. Test partial replacement with a suffix,
   grouped matching, key selection, short-window fallback, and dismissal.
+  Repeat selection and inside/outside-touch dismissal in For You, including
+  a large-text app bar and the hidden-bar low-space layout. Lock a direction
+  during submission/confirmation: retain the leading target and text start,
+  disable `+`, close suggestions/options, and prevent draft mutation. Reject
+  the send and verify editing and options recover without reopening a sheet.
 - Fail one of several uploads through retry exhaustion. Try original
   manual retry, reselect, only failures, returning from skip confirmation,
   and confirming an unchanged skip set. Inspect layout in both themes.

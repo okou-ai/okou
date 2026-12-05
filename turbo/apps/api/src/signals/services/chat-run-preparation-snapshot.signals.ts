@@ -3,6 +3,7 @@ import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { chatEvents } from "@okouai/db/schema/chat-event";
+import { chatEventSequences } from "@okouai/db/schema/chat-event-sequence";
 import { chatNetworkBodyCaptures } from "@okouai/db/schema/chat-network-body-capture";
 import {
   memberMemories,
@@ -23,7 +24,6 @@ import {
   isNull,
   lt,
   ne,
-  not,
   notExists,
   notInArray,
   or,
@@ -202,10 +202,13 @@ function pickedPromptColumns(
   };
 }
 
-function pickedPromptHistory(
-  head: ReturnType<typeof buildPreparationTables>["head"],
-  hasCapacity: SQL,
-) {
+const promptHistorySchema = zEnum([
+  "completed_predecessor",
+  "no_run_events",
+  "read",
+]);
+
+function threadPromptHistorySql() {
   const query = new QueryBuilder();
   const predecessor = exists(
     query
@@ -247,18 +250,22 @@ function pickedPromptHistory(
         ),
       ),
   );
+  return sql`CASE
+    WHEN ${isNotNull(chatThreads.frameworkSessionRunId)} AND ${predecessor}
+      THEN 'completed_predecessor'
+    WHEN NOT ${hasRunEvents} THEN 'no_run_events'
+    ELSE 'read'
+  END`;
+}
+
+function pickedPromptHistory(
+  head: ReturnType<typeof buildPreparationTables>["head"],
+  hasCapacity: SQL,
+) {
   return sql`CASE WHEN ${hasCapacity}
     AND ${inArray(head.contextType, ["web", "agent_run"])}
-    THEN CASE
-      WHEN ${isNotNull(chatThreads.frameworkSessionRunId)} AND ${predecessor}
-        THEN 'completed_predecessor'
-      WHEN NOT ${hasRunEvents} THEN 'no_run_events'
-      ELSE 'read'
-    END ELSE 'read' END`.mapWith(
-    zodEnumDriverValueDecoder(
-      zEnum(["completed_predecessor", "no_run_events", "read"]),
-    ),
-  );
+    THEN ${threadPromptHistorySql()}
+    ELSE 'read' END`.mapWith(zodEnumDriverValueDecoder(promptHistorySchema));
 }
 
 function pickedPhoneUseGrant(hasCapacity: SQL) {
@@ -322,6 +329,21 @@ function currentProjectOwner(needed?: SQL) {
     eq(projects.userId, chatThreads.userId),
     eq(projects.orgId, chatThreads.orgId),
     needed,
+  );
+}
+
+const computerUseHostGrantColumns = Object.freeze({
+  hostId: computerUseHosts.id,
+  displayName: computerUseHosts.displayName,
+});
+
+function computerUseHostGrantJoin(needed?: SQL) {
+  return and(
+    needed,
+    eq(computerUseHosts.id, chatThreads.computerUseHostId),
+    eq(computerUseHosts.orgId, chatThreads.orgId),
+    eq(computerUseHosts.userId, chatThreads.userId),
+    isNull(computerUseHosts.revokedAt),
   );
 }
 
@@ -425,10 +447,7 @@ function preparationSnapshotQuery(
       archiveCache: memberMemoryHeadFields.archiveCache,
       thread: pickedThreadColumns,
       titled: threadTitled,
-      computerUseHostGrant: {
-        hostId: computerUseHosts.id,
-        displayName: computerUseHosts.displayName,
-      },
+      computerUseHostGrant: computerUseHostGrantColumns,
       phoneUseGrant: {
         deviceId: phoneGrant.deviceId,
         grantId: phoneGrant.grantId,
@@ -457,16 +476,7 @@ function preparationSnapshotQuery(
         eq(chatThreads.orgId, owner.orgId),
       ),
     )
-    .leftJoin(
-      computerUseHosts,
-      and(
-        hasCapacity,
-        eq(computerUseHosts.id, chatThreads.computerUseHostId),
-        eq(computerUseHosts.orgId, chatThreads.orgId),
-        eq(computerUseHosts.userId, chatThreads.userId),
-        isNull(computerUseHosts.revokedAt),
-      ),
-    )
+    .leftJoin(computerUseHosts, computerUseHostGrantJoin(hasCapacity))
     .leftJoinLateral(phoneGrant, sql`true`)
     .leftJoin(projects, pickedProjectJoin(head, hasCapacity, requestInput))
     .leftJoin(
@@ -544,10 +554,16 @@ const memoryRevisionColumns = Object.freeze({
   archiveSize: memberMemoryHeadFields.revision.archiveSize,
 });
 
-export const firstEnqueuedChatPreparationSchema = object({
+export const enqueuedChatPreparationSchema = object({
   activeCount: pgInt8ToSafeIntegerSchema,
   thread: contextProjectionSchema(pickedThreadColumns),
   titled: boolean(),
+  promptHistory: promptHistorySchema,
+  isPlatformTaskThread: boolean(),
+  computerUseHostGrant: contextProjectionSchema(
+    computerUseHostGrantColumns,
+  ).nullable(),
+  phoneUseGrant: object({ deviceId: uuid(), grantId: uuid() }).nullable(),
   currentProject: contextProjectionSchema(currentProjectColumns).nullable(),
   memory: object({ storageId: uuid(), hasHead: boolean() }).nullable(),
   revision: contextProjectionSchema(memoryRevisionColumns)
@@ -559,7 +575,7 @@ export const firstEnqueuedChatPreparationSchema = object({
 });
 
 /** Scalar read owned by normal input publication, whose CTEs share one snapshot. */
-export function firstEnqueuedChatPreparationSql(
+export function enqueuedChatPreparationSql(
   input: EnqueuedChatInputFacts,
   claimId: string,
 ) {
@@ -568,20 +584,19 @@ export function firstEnqueuedChatPreparationSql(
     .select({ count: count() })
     .from(activeAgentRuns)
     .where(eq(activeAgentRuns.orgId, input.orgId));
-  const earlierEvents = query
+  const activeRun = query
+    .select({ runId: activeAgentRuns.runId })
+    .from(activeAgentRuns)
+    .where(eq(activeAgentRuns.chatThreadId, input.chatThreadId));
+  const earlierQueuedInputs = query
     .select({ id: chatEvents.id })
     .from(chatEvents)
-    .where(eq(chatEvents.chatThreadId, input.chatThreadId));
-  const phoneGrants = query
-    .select({ id: phoneUseGrants.id })
-    .from(phoneUseGrants)
-    .where(
-      and(
-        eq(phoneUseGrants.orgId, input.orgId),
-        eq(phoneUseGrants.userId, input.userId),
-        eq(phoneUseGrants.threadId, input.chatThreadId),
-      ),
-    );
+    .where(queuedThreadInputCondition(input.chatThreadId));
+  const snapshotLastSeqId = query
+    .select({ lastSeqId: chatEventSequences.lastSeqId })
+    .from(chatEventSequences)
+    .where(eq(chatEventSequences.chatThreadId, input.chatThreadId));
+  const phoneGrant = pickedPhoneUseGrant(sql`true`);
   const { memory, revision, archiveCache } = memberMemoryHeadFields;
   const facts = query
     .select({
@@ -589,6 +604,15 @@ export function firstEnqueuedChatPreparationSql(
         'activeCount', (${activeCount})::text,
         'thread', ${contextJsonProjection(pickedThreadColumns)},
         'titled', ${threadTitled},
+        'promptHistory', ${threadPromptHistorySql()},
+        'isPlatformTaskThread', ${platformTaskThreadCondition({
+          ...input,
+          threadId: input.chatThreadId,
+        })},
+        'computerUseHostGrant', CASE WHEN ${isNotNull(computerUseHosts.id)} THEN
+          ${contextJsonProjection(computerUseHostGrantColumns)} END,
+        'phoneUseGrant', CASE WHEN ${isNotNull(phoneGrant.grantId)} THEN
+          jsonb_build_object('deviceId', ${phoneGrant.deviceId}, 'grantId', ${phoneGrant.grantId}) END,
         'currentProject', CASE WHEN ${isNotNull(projects.id)} THEN ${contextJsonProjection(currentProjectColumns)} END,
         'memory', CASE WHEN ${isNotNull(memory.storageId)} THEN jsonb_build_object(
           'storageId', ${memory.storageId}, 'hasHead', ${memory.hasHead}) END,
@@ -596,9 +620,11 @@ export function firstEnqueuedChatPreparationSql(
           ${contextJsonProjection(memoryRevisionColumns)} || jsonb_build_object('isEmpty', ${revision.isEmpty}) END,
         'archiveCache', CASE WHEN ${isNotNull(archiveCache.cacheKey)} THEN
           ${contextJsonProjection(archiveCache)} END
-      )`.mapWith(zodDriverValueDecoder(firstEnqueuedChatPreparationSchema)),
+      )`.mapWith(zodDriverValueDecoder(enqueuedChatPreparationSchema)),
     })
     .from(chatThreads)
+    .leftJoin(computerUseHosts, computerUseHostGrantJoin())
+    .leftJoinLateral(phoneGrant, sql`true`)
     .leftJoin(
       projects,
       currentProjectOwner(currentProjectNotCaptured(input.projectReferences)),
@@ -611,22 +637,16 @@ export function firstEnqueuedChatPreparationSql(
         eq(chatThreads.id, input.chatThreadId),
         eq(chatThreads.orgId, input.orgId),
         eq(chatThreads.userId, input.userId),
-        notExists(earlierEvents),
-        isNull(chatThreads.computerUseHostId),
-        notExists(phoneGrants),
-        not(
-          platformTaskThreadCondition({
-            ...input,
-            threadId: input.chatThreadId,
-          }),
-        ),
+        notExists(activeRun),
+        notExists(earlierQueuedInputs),
       ),
     );
-  // The reservation observes concurrent appends even if this statement's
-  // snapshot cannot see them. The first position and winning idle lease prove
-  // there was no earlier queue head or launch hidden by that snapshot.
-  return sql`CASE WHEN (SELECT seq_id FROM inserted) = 1
-    AND (SELECT claim_id FROM normal_send_queue) = ${claimId}::uuid
+  // The sequence reservation observes concurrent appends even when this
+  // statement's snapshot cannot see them. Winning the idle lease and matching
+  // snapshot last_seq_id + 1 proves no concurrent append or earlier head was
+  // hidden by that snapshot.
+  return sql`CASE WHEN (SELECT claim_id FROM normal_send_queue) = ${claimId}::uuid
+    AND COALESCE((${snapshotLastSeqId}), 0) + 1 = (SELECT seq_id FROM inserted)
     THEN (${facts}) END`;
 }
 
@@ -635,7 +655,7 @@ export type EnqueuedChatPreparation = ReturnType<
 >;
 
 export function materializeEnqueuedChatPreparation(
-  row: zInfer<typeof firstEnqueuedChatPreparationSchema>,
+  row: zInfer<typeof enqueuedChatPreparationSchema>,
   input: EnqueuedChatInputFacts,
   event: {
     readonly contextType: "web" | "agent_run";
@@ -661,11 +681,7 @@ export function materializeEnqueuedChatPreparation(
           requiredOfficialWorkflowIds: null,
         },
         captureNetworkBodies: input.captureNetworkBodies,
-        isPlatformTaskThread: false,
-        phoneUseGrant: null,
-        computerUseHostGrant: null,
         projectReferences: [],
-        promptHistory: "no_run_events",
       },
       input.chatThreadId,
       input.userId,

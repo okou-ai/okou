@@ -18,7 +18,9 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -671,10 +673,25 @@ class ForYouRootTest : ForYouRootFixture() {
         awaitDestination("Personal chat")
         compose.onNodeWithTag("message_input").performTextInput(SUGGESTION_NOTE)
 
-        addUnreadableDirectionAttachment()
-        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
-        awaitText(label(R.string.composer_skip_attachments_title))
-        compose.onNodeWithText(label(R.string.composer_skip_attachments_send)).performClick()
+        val attachment = addUnreadableDirectionAttachment().assertIsEnabled()
+        val submitted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        feed.composer.beforeSendReturn = {
+            submitted.countDown()
+            release.await()
+        }
+        try {
+            compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+            awaitText(label(R.string.composer_skip_attachments_title))
+            compose.onNodeWithText(label(R.string.composer_skip_attachments_send)).performClick()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                submitted.count == 0L
+            }
+            attachment.assertIsDisplayed().assertIsNotEnabled()
+        } finally {
+            release.countDown()
+        }
 
         val nextCard = compose.onNodeWithText(NEXT_SUGGESTION_TITLE)
         val failure = compose.onNodeWithText(label(R.string.for_you_action_failed))

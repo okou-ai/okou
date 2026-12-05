@@ -1,5 +1,28 @@
 # Changelog
 
+## [10.56.1](https://github.com/okou-ai/okou/compare/cli-v10.56.0...cli-v10.56.1) (2026-12-05)
+
+
+### Documentation
+
+* include antigravity in local agent session search guidance ([#54394](https://github.com/okou-ai/okou/issues/54394)) ([35ac90d](https://github.com/okou-ai/okou/commit/35ac90da5998af1d4f5e1b0ff667f811db32aafd))
+
+## [10.56.0](https://github.com/okou-ai/okou/compare/cli-v10.55.11...cli-v10.56.0) (2026-12-05)
+
+
+### Features
+
+* **antigravity:** surface personal memory under dedicated mount ([#54335](https://github.com/okou-ai/okou/issues/54335)) ([c5af491](https://github.com/okou-ai/okou/commit/c5af4911be7c45410afe064f6d1a85696fb9d6c3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.167.0
+    * @okouai/core bumped to 8.915.4
+    * @okouai/pi-agent-runtime bumped to 1.52.167
+
 ## [10.55.11](https://github.com/okou-ai/okou/compare/cli-v10.55.10...cli-v10.55.11) (2026-12-05)
 
 

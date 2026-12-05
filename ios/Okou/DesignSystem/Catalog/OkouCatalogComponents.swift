@@ -130,6 +130,15 @@
               OkouRowLabel("Language", okouSymbol: "languages")
             }
             .frame(minHeight: OkouControl.groupedRow)
+            Divider().padding(.leading, OkouControl.rowLeadingSlot + OkouSpace.md)
+            OkouValueRow(value: Text(verbatim: "Off")) {
+              OkouRowLabel(
+                Text(verbatim: "Build Mac"), detail: Text(verbatim: "2 connections · SSH · VNC")
+              ) {
+                OkouIcon("monitor", size: OkouIconSize.standard)
+              }
+            }
+            .frame(minHeight: OkouControl.groupedRow)
           }
           .padding(.horizontal, OkouSpace.lg)
           .modifier(OkouSurfaceStyle())

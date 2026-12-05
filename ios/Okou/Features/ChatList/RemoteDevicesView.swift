@@ -87,7 +87,9 @@ struct RemoteDeviceRows: View {
             NavigationLink {
               RemoteDeviceDetailView(deviceID: device.id, resources: resources, webURL: webURL)
             } label: {
-              OkouRowLabel(Text(verbatim: device.displayName)) {
+              OkouRowLabel(
+                Text(verbatim: device.displayName), detail: Text(verbatim: device.connectionSummary)
+              ) {
                 OkouIcon("monitor", size: OkouIconSize.standard)
               }
             }
@@ -155,6 +157,10 @@ private struct RemoteDeviceDetailView: View {
   let webURL: URL
   @LoadableValue private var directory: Loadable<[ChatRemoteDevice]>
   @ResolvedValue private var write: RemoteDeviceResources.WriteState?
+  @State private var renaming = false
+  @State private var name = ""
+  @State private var confirmsDelete = false
+  @Environment(\.dismiss) private var dismiss
 
   init(deviceID: UUID, resources: RemoteDeviceResources, webURL: URL) {
     self.deviceID = deviceID
@@ -191,7 +197,7 @@ private struct RemoteDeviceDetailView: View {
           HStack {
             VStack(alignment: .leading, spacing: OkouSpace.xs) {
               Text(verbatim: connection.displayName)
-              Text(verbatim: protocolName(connection.kind))
+              Text(verbatim: connection.detail)
                 .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
             }
             Spacer()
@@ -221,24 +227,83 @@ private struct RemoteDeviceDetailView: View {
       } header: {
         Text("Connections").okouSectionHeader()
       }
+      Section {
+        Button("Rename device") {
+          name = device.displayName
+          renaming = true
+        }
+        Button(role: .destructive) {
+          confirmsDelete = true
+        } label: {
+          Text("Delete device").foregroundStyle(OkouColor.destructive)
+        }
+      }
+      .disabled(write?.saving == true)
       if let error = write?.error { Text(error).foregroundStyle(OkouColor.destructive) }
     }
     .okouGroupedBackground()
     .navigationTitle(device.displayName).navigationBarTitleDisplayMode(.inline)
+    .alert("Rename device", isPresented: $renaming) {
+      TextField("Device name", text: $name)
+      Button("Cancel", role: .cancel) {}
+      Button("Save") {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task { await resources.apply(.rename(device.id, trimmed)) }
+      }
+      .disabled(!isValidDeviceName(name))
+    }
+    .alert(Text("Delete \(device.displayName)?"), isPresented: $confirmsDelete) {
+      Button("Cancel", role: .cancel) {}
+      Button("Delete device", role: .destructive) {
+        Task {
+          if await resources.apply(.delete(device.id)) { dismiss() }
+        }
+      }
+    } message: {
+      Text("This permanently deletes the device and all its connections.")
+    }
   }
+}
 
-  private func protocolName(_ kind: ChatRemoteDevice.Connection.Kind) -> String {
-    switch kind {
+/// The API trims a device name and accepts one to 120 UTF-16 code units.
+private func isValidDeviceName(_ name: String) -> Bool {
+  let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+  return !trimmed.isEmpty && trimmed.utf16.count <= 120
+}
+
+extension ChatRemoteDevice {
+  /// The Web card's summary: the number of connections and their kinds, or that there are none.
+  fileprivate var connectionSummary: String {
+    guard !connections.isEmpty else { return String(localized: "No connections") }
+    var kinds: [String] = []
+    for connection in connections where !kinds.contains(connection.kind.protocolName) {
+      kinds.append(connection.kind.protocolName)
+    }
+    return ([String(localized: "\(connections.count) connections")] + kinds)
+      .joined(separator: " · ")
+  }
+}
+
+extension ChatRemoteDevice.Connection {
+  fileprivate var directoryKey: String { "\(kind.rawValue):\(id)" }
+
+  /// The protocol, then when a paired Desktop or iPhone last checked in, as on the Web.
+  fileprivate var detail: String {
+    guard let lastSeenAt else { return kind.protocolName }
+    let lastSeen = lastSeenAt.formatted(.relative(presentation: .named))
+    return "\(kind.protocolName) · \(String(localized: "Last seen \(lastSeen)"))"
+  }
+}
+
+extension ChatRemoteDevice.Connection.Kind {
+  fileprivate var protocolName: String {
+    switch self {
     case .desktop: "Okou Desktop"
     case .ios: "iOS"
     case .ssh: "SSH"
     case .vnc: "VNC"
     }
   }
-}
-
-extension ChatRemoteDevice.Connection {
-  fileprivate var directoryKey: String { "\(kind.rawValue):\(id)" }
 }
 
 private struct CreateRemoteDeviceView: View {
