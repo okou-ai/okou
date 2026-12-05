@@ -34,7 +34,6 @@ const MAX_PENDING_TICKETS_PER_RUN: usize = 16;
 const MAX_HANDSHAKES: usize = 16;
 const MAX_CONNECTIONS_PER_RUN: usize = 8;
 const MAX_MESSAGE_BYTES: usize = 256;
-const GENERATION_HEADER: &str = "x-okou-runner-heartbeat-generation";
 
 #[derive(Deserialize)]
 struct FirstFrame {
@@ -322,9 +321,7 @@ impl IngressHandler {
         if request.headers().contains_key(UPGRADE) || !has_empty_body(&request) {
             return response(StatusCode::BAD_REQUEST, "");
         }
-        let mut generations = request.headers().get_all(GENERATION_HEADER).iter();
-        if !matches!((generations.next(), generations.next()), (Some(value), None) if value == &self.identity.heartbeat_generation().to_string())
-        {
+        if !self.has_current_heartbeat_generation(&request) {
             return response(StatusCode::NOT_FOUND, "");
         }
         let ticket = match run_wss.issue(run_id).await {
