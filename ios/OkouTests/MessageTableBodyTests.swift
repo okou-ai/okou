@@ -51,7 +51,9 @@ final class MessageTableBodyTests: XCTestCase {
             .first(where: { $0.name == "url" })?.value == "/artifacts/\(image)"
         {
           return ChatHTTPResponse(
-            body: #"{"filename":"Chart.png","contentType":"image/png","size":100,"preview":{"kind":"image"}}"#)
+            body: """
+              {"filename":"Chart.png","contentType":"image/png","size":100,"preview":{"kind":"image"}}
+              """)
         }
         guard url.path == "/api/artifact-references/\(image)" else {
           throw URLError(.unsupportedURL)
