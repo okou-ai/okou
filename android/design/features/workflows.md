@@ -22,14 +22,14 @@ edges of the search field.
 Open a full detail page on phones or the right pane on wide. In wide
 layout, filtering the left pane keeps the right detail. Back preserves
 catalog query, filter and scroll. Use the [catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
-for list, detail, automations and runs, and shared read states. Chat
+for list, detail and automations, and shared read states. Chat
 slash candidates have their own [persistent directory](composer.md#slash-workflow-suggestions).
 
 Detail starts with name, purpose, command and sharing scope. The command
 label uses [`OnTertiaryContainer` text on `TertiaryContainer`](../shared/components.md#color-exceptions),
 8dp corners, 12/16sp text, 4dp vertical and 8dp horizontal padding.
 Use equal primary tabs for
-`Instructions`, `Automations`, and `Run history`, pinned when they reach the top of
+`Instructions` and `Automations`, pinned when they reach the top of
 content. Keep each tab's scroll position. Render Instructions as text.
 Pin the filled `Use in chat` action to the bottom of the detail.
 It inserts an editable command into the new-chat draft. Run only on
@@ -50,7 +50,7 @@ Markdown image syntax. Use the shared [edit and discard rules](../shared/state-a
 and confirmed saves and sharing. An affected authorized scope
 updates only after confirmation.
 
-## Automations and runs
+## Automations
 
 Show the member's own Trigger Rules under Automation. A member who can
 use a workflow, including one shared with the workspace, can create a
@@ -74,9 +74,6 @@ rule for themselves. System-managed rules are read-only.
 - On failure or unknown result, keep confirmed values, input and
   actionable status. Unknown creation uses `Could not confirm creation` in the editor.
   Normal sync updates the rules list.
-- Run history uses shared rows in time order with trigger and result.
-  Use the shared status label and dot and open the conversation where
-  it is accessible.
 
 ## Schedule editor
 

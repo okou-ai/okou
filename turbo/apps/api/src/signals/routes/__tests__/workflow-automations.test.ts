@@ -2804,13 +2804,8 @@ describe("okou workflow automations execution", () => {
         name: `repair-lazy-${randomUUID().slice(0, 8)}`,
         visibility: "public",
       });
-      const {
-        asActor,
-        automations,
-        workflowDetail,
-        chatThreadById,
-        chatThreadMetadata,
-      } = setupClients();
+      const { asActor, automations, chatThreadById, chatThreadMetadata } =
+        setupClients();
       asActor(actor);
 
       const created = await accept(
@@ -2900,26 +2895,6 @@ describe("okou workflow automations execution", () => {
       await flushWaitUntilForTest();
       const secondThreadId = secondTrigger.body.chatThreadId;
       expect(secondThreadId).not.toBe(firstThreadId);
-
-      const history = await accept(
-        workflowDetail.runHistory({
-          headers: AUTH_HEADERS,
-          params: { workflowId },
-          query: {},
-        }),
-        [200],
-      );
-      expect(history.body.runs).toHaveLength(2);
-      expect(history.body.runs[0]).toMatchObject({
-        chatThreadId: secondThreadId,
-        trigger: "manual",
-      });
-      expect(history.body.runs[1]).toMatchObject({
-        id: firstRunId,
-        status: "cancelled",
-        chatThreadId: null,
-        trigger: null,
-      });
 
       const afterRepair = await accept(
         automations.get({

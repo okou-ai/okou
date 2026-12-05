@@ -291,8 +291,6 @@ internal fun OkouApp(
     var workflowOrigin by rememberWorkspaceNavigation()
     var workflowRoute by rememberWorkflowsRoute()
     var workflowChatReturns by rememberWorkflowChatReturns()
-    val workflowHistoryReturnFocus =
-        remember(workflows, workflowRoute.id, workflowRoute.tab) { DirectoryReturnFocus() }
     val returnInputMode = LocalInputModeManager.current
     val workflowQuery = rememberChatSearchState()
     val workflowPositions =
@@ -1105,7 +1103,6 @@ internal fun OkouApp(
                 when (activeComposer.prefillNew(prefix)) {
                     ComposerPrefillResult.Ready -> {
                         handoff = null
-                        workflowHistoryReturnFocus.cancel()
                         if (fromSearch) leaveWorkflowChat()
                         clearConversationLinks()
                         focus.clearFocus()
@@ -1252,25 +1249,15 @@ internal fun OkouApp(
     val provisionalChat = provisionalId?.let { id ->
         list.threads.firstOrNull { it.id == id && it.hidden != true }
     }
-    val needsWorkflowSourceChats =
-        showWorkflows &&
-            workflowRoute.tab == WorkflowTab.History &&
-            remember(workflowInput) {
-                    derivedStateOf(structuralEqualityPolicy()) {
-                        workflowInput?.value?.history?.runs?.any { it.chatThreadId != null } == true
-                    }
-                }
-                .value
     // An open conversation uses the live list projection for its title and chat actions.
     val needsChatList =
-        needsWorkflowSourceChats ||
-            (settings == null &&
-                !showWorkflows &&
-                !showingConnectors &&
-                (showArtifacts ||
-                    showList ||
-                    (provisionalId != null && provisionalChat == null) ||
-                    target is WorkspaceTarget.Chat))
+        settings == null &&
+            !showWorkflows &&
+            !showingConnectors &&
+            (showArtifacts ||
+                showList ||
+                (provisionalId != null && provisionalChat == null) ||
+                target is WorkspaceTarget.Chat)
     DisposableEffect(chats, needsChatList) {
         chats?.listVisibilityChanged(needsChatList)
         onDispose { chats?.listVisibilityChanged(false) }
@@ -1499,7 +1486,7 @@ internal fun OkouApp(
             },
         )
     }
-    // Workflow history also shows feedback from chat operations.
+    // Workflow pages also show feedback from chat operations.
     if (chats != null) {
         val creation = projectCreation
         if (creation?.phase == ProjectCreatePhase.Confirmed) {
@@ -1636,24 +1623,6 @@ internal fun OkouApp(
                     } else null,
                 connectionReturn = workflowConnectionReturn,
                 onConnectionFocusRestored = { workflowConnectionReturn = null },
-                sourceChatAvailable = { id ->
-                    list.threads.any { it.id == id && it.hidden != true }
-                },
-                historyReturnFocus = workflowHistoryReturnFocus,
-                onOpenChat = { runId, threadId ->
-                    if (!handoffPending) {
-                        list.threads
-                            .firstOrNull { it.id == threadId && it.hidden != true }
-                            ?.let {
-                                workflowHistoryReturnFocus.returningFrom(
-                                    runId,
-                                    returnInputMode.inputMode,
-                                )
-                                openChat(it)
-                                changeWorkflowRoute(workflowRoute.copy(mode = WorkflowsMode.Chat))
-                            }
-                    }
-                },
             )
         }
         return

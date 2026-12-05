@@ -51,7 +51,7 @@ development and implementation conventions.
 | [For You](features/for-you.md)                             | Entry, unread count, paging, composition, feedback, and credit reminders |
 | [Conversation](features/conversation.md)                   | Message reading, read state, run feedback, recovery, and message actions |
 | [Composer](features/composer.md)                           | Input, drafts, attachments, references, delivery, and Project targeting  |
-| [Workflows](features/workflows.md)                         | Workflow directory, editor, schedules, and run history                   |
+| [Workflows](features/workflows.md)                         | Workflow directory, editor, schedules, and automations                   |
 | [Connectors](features/connectors.md)                       | Discovery, accounts, authorization, and member access policies           |
 | [Artifacts and sharing](features/artifacts-and-sharing.md) | Artifacts, original images, previews, saving, sharing, and access        |
 | [Settings](features/settings.md)                           | Appearance, language, preferences, models, credits, and email            |

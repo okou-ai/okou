@@ -48,7 +48,6 @@
     <string name="workflow_github_reviewed">Pull request GitHub examinée</string>
     <string name="workflow_github_run">Exécution du workflow GitHub terminée</string>
     <string name="workflow_gmail">Gmail</string>
-    <string name="workflow_history">Historique</string>
     <string name="workflow_instructions">Instructions</string>
     <string name="workflow_instructions_heading">Instructions du workflow</string>
     <string name="workflow_keep_editing">Continuer la modification</string>
@@ -79,7 +78,6 @@
     <string name="workflow_next_run">Prochaine exécution · %1$s</string>
     <string name="workflow_no_instructions">Aucune instruction pour le moment</string>
     <string name="workflow_no_matches">Aucun workflow correspondant</string>
-    <string name="workflow_no_recent_runs">Aucune exécution récente</string>
     <string name="workflow_no_rules">Aucune automatisation pour le moment</string>
     <string name="workflow_notion">Notion</string>
     <string name="workflow_notion_child">Sous-page Notion créée</string>
@@ -89,7 +87,6 @@
     <string name="workflow_paused">Automatisations en pause</string>
     <string name="workflow_private">Moi uniquement</string>
     <string name="workflow_purpose">Objectif</string>
-    <string name="workflow_recent_runs">Exécutions récentes</string>
     <string name="workflow_resume_provider">Connectez %1$s pour reprendre cette règle.</string>
     <string name="workflow_refresh_failed">Impossible d’actualiser. Les dernières données chargées sont affichées.</string>
     <string name="workflow_rule_paused">En pause</string>
@@ -126,19 +123,8 @@
     <string name="workflow_rule_change_failed">Impossible de modifier cette règle.</string>
     <string name="workflow_rule_network_failed">Impossible de modifier cette règle. Vérifiez votre connexion et réessayez.</string>
     <string name="workflow_write_conflict">Ce workflow a changé pendant l’enregistrement. Vos modifications sont conservées.</string>
-    <string name="workflow_history_earlier">Afficher les exécutions précédentes</string>
-    <string name="workflow_history_event">Événement</string>
-    <string name="workflow_history_loading">Chargement de l’historique des exécutions…</string>
-    <string name="workflow_history_open_chat">Ouvrir la conversation d’origine</string>
-    <string name="workflow_history_unavailable">Historique des exécutions indisponible</string>
-    <string name="workflow_run_pending">En attente</string>
-    <string name="workflow_run_running">En cours</string>
-    <string name="workflow_run_timeout">Délai dépassé</string>
-    <string name="workflow_history_trigger_unavailable">Déclencheur indisponible</string>
     <string name="workflow_history_scheduled">Déclenchement planifié</string>
-    <string name="workflow_history_manual">Exécution manuelle</string>
     <string name="workflow_catalog_refresh_failed">Impossible d’actualiser le répertoire des workflows. Les workflows chargés restent affichés.</string>
-    <string name="workflow_history_earlier_failed">Impossible de charger les exécutions précédentes.</string>
     <string name="workflow_rule_checking">Vérification du résultat…</string>
     <string name="workflow_rule_unconfirmed">Le résultat reste à confirmer.</string>
     <string name="workflow_event">Événement</string>

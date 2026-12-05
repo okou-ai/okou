@@ -48,7 +48,6 @@
     <string name="workflow_github_reviewed">GitHub पुल रिक्वेस्ट की समीक्षा हुई</string>
     <string name="workflow_github_run">GitHub वर्कफ़्लो रन पूरा हुआ</string>
     <string name="workflow_gmail">Gmail</string>
-    <string name="workflow_history">रन इतिहास</string>
     <string name="workflow_instructions">निर्देश</string>
     <string name="workflow_instructions_heading">वर्कफ़्लो के निर्देश</string>
     <string name="workflow_keep_editing">संपादन जारी रखें</string>
@@ -79,7 +78,6 @@
     <string name="workflow_next_run">अगला रन · %1$s</string>
     <string name="workflow_no_instructions">अभी कोई निर्देश नहीं है</string>
     <string name="workflow_no_matches">कोई मेल खाता वर्कफ़्लो नहीं है</string>
-    <string name="workflow_no_recent_runs">हाल का कोई ऑटोमेशन रन नहीं है</string>
     <string name="workflow_no_rules">अभी कोई ऑटोमेशन नहीं है</string>
     <string name="workflow_notion">Notion</string>
     <string name="workflow_notion_child">Notion उपपेज बना</string>
@@ -89,7 +87,6 @@
     <string name="workflow_paused">ऑटोमेशन रुके हुए हैं</string>
     <string name="workflow_private">सिर्फ़ मैं</string>
     <string name="workflow_purpose">उद्देश्य</string>
-    <string name="workflow_recent_runs">हाल के ऑटोमेशन रन</string>
     <string name="workflow_resume_provider">इस नियम को फिर से चलाने के लिए %1$s कनेक्ट करें।</string>
     <string name="workflow_refresh_failed">रीफ़्रेश नहीं हो सका। पिछला लोड किया गया डेटा दिख रहा है।</string>
     <string name="workflow_rule_paused">रुका हुआ</string>
@@ -125,19 +122,8 @@
     <string name="workflow_rule_change_failed">यह नियम बदला नहीं जा सका।</string>
     <string name="workflow_rule_network_failed">यह नियम बदला नहीं जा सका। अपना कनेक्शन जाँचें और फिर कोशिश करें।</string>
     <string name="workflow_write_conflict">सहेजते समय यह वर्कफ़्लो बदल गया। आपके बदलाव सुरक्षित हैं।</string>
-    <string name="workflow_history_earlier">पिछले रन दिखाएँ</string>
-    <string name="workflow_history_event">इवेंट</string>
-    <string name="workflow_history_loading">रन का इतिहास लोड हो रहा है…</string>
-    <string name="workflow_history_open_chat">संबंधित चैट खोलें</string>
-    <string name="workflow_history_unavailable">रन का इतिहास उपलब्ध नहीं है</string>
-    <string name="workflow_run_pending">लंबित</string>
-    <string name="workflow_run_running">चल रहा है</string>
-    <string name="workflow_run_timeout">समय सीमा समाप्त</string>
-    <string name="workflow_history_trigger_unavailable">ट्रिगर उपलब्ध नहीं है</string>
     <string name="workflow_history_scheduled">शेड्यूल किया गया ट्रिगर</string>
-    <string name="workflow_history_manual">मैन्युअल रन</string>
     <string name="workflow_catalog_refresh_failed">वर्कफ़्लो निर्देशिका रीफ़्रेश नहीं हो सकी। लोड किए गए वर्कफ़्लो दिख रहे हैं।</string>
-    <string name="workflow_history_earlier_failed">पिछले रन लोड नहीं हो सके।</string>
     <string name="workflow_rule_checking">नतीजे की जाँच हो रही है…</string>
     <string name="workflow_rule_unconfirmed">नतीजे की अभी पुष्टि नहीं हुई है।</string>
     <string name="workflow_event">इवेंट</string>

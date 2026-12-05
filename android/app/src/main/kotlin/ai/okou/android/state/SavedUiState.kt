@@ -996,7 +996,6 @@ internal enum class WorkflowsMode {
 internal enum class WorkflowTab {
     Instructions,
     Automations,
-    History,
 }
 
 internal enum class WorkflowScope {

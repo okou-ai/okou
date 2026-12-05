@@ -49,18 +49,12 @@ internal fun WorkflowTabs(
     current: WorkflowTab,
     pick: (WorkflowTab) -> Unit,
     modifier: Modifier = Modifier,
-    historyFocus: FocusRequester,
 ) {
     val colors = MaterialTheme.colorScheme
     val tabs = WorkflowTab.entries
     val labels = workflowTabLabels()
     val widestLabel = workflowTabLabelSizes(labels).maxOf { it.width }
-    val tabFocus =
-        remember(historyFocus) {
-            tabs.map {
-                if (it == WorkflowTab.History) historyFocus else FocusRequester()
-            }
-        }
+    val tabFocus = remember { tabs.map { FocusRequester() } }
     val stepRight = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     Column(modifier.fillMaxWidth().background(colors.background)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -161,7 +155,6 @@ private fun workflowTabLabels(): List<String> =
             when (tab) {
                 WorkflowTab.Instructions -> R.string.workflow_instructions
                 WorkflowTab.Automations -> R.string.workflow_automations
-                WorkflowTab.History -> R.string.workflow_history
             },
         )
     }

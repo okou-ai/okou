@@ -91,9 +91,6 @@ class ColdStartDirectoryDetailTest {
                     onViewConnection = null,
                     connectionReturn = null,
                     onConnectionFocusRestored = {},
-                    sourceChatAvailable = { false },
-                    historyReturnFocus = remember { DirectoryReturnFocus() },
-                    onOpenChat = { _, _ -> },
                 )
             }
         }

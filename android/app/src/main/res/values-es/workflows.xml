@@ -48,7 +48,6 @@
     <string name="workflow_github_reviewed">Solicitud de cambios de GitHub revisada</string>
     <string name="workflow_github_run">Ejecución del flujo de GitHub finalizada</string>
     <string name="workflow_gmail">Gmail</string>
-    <string name="workflow_history">Historial</string>
     <string name="workflow_instructions">Instrucciones</string>
     <string name="workflow_instructions_heading">Instrucciones del flujo</string>
     <string name="workflow_keep_editing">Seguir editando</string>
@@ -79,7 +78,6 @@
     <string name="workflow_next_run">Próxima ejecución · %1$s</string>
     <string name="workflow_no_instructions">Aún no hay instrucciones</string>
     <string name="workflow_no_matches">No hay flujos que coincidan</string>
-    <string name="workflow_no_recent_runs">No hay ejecuciones de automatización recientes</string>
     <string name="workflow_no_rules">Aún no hay automatizaciones</string>
     <string name="workflow_notion">Notion</string>
     <string name="workflow_notion_child">Subpágina de Notion creada</string>
@@ -89,7 +87,6 @@
     <string name="workflow_paused">Automatizaciones en pausa</string>
     <string name="workflow_private">Solo yo</string>
     <string name="workflow_purpose">Propósito</string>
-    <string name="workflow_recent_runs">Ejecuciones recientes</string>
     <string name="workflow_resume_provider">Conecta %1$s para reanudar esta regla.</string>
     <string name="workflow_refresh_failed">No se pudo actualizar. Se muestran los últimos datos cargados.</string>
     <string name="workflow_rule_paused">En pausa</string>
@@ -126,19 +123,8 @@
     <string name="workflow_rule_change_failed">No se pudo cambiar esta regla.</string>
     <string name="workflow_rule_network_failed">No se pudo cambiar esta regla. Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="workflow_write_conflict">Este flujo de trabajo cambió durante el guardado. Tus cambios se conservan.</string>
-    <string name="workflow_history_earlier">Ver ejecuciones anteriores</string>
-    <string name="workflow_history_event">Evento</string>
-    <string name="workflow_history_loading">Cargando el historial de ejecuciones…</string>
-    <string name="workflow_history_open_chat">Abrir el chat de origen</string>
-    <string name="workflow_history_unavailable">Historial de ejecuciones no disponible</string>
-    <string name="workflow_run_pending">Pendiente</string>
-    <string name="workflow_run_running">En ejecución</string>
-    <string name="workflow_run_timeout">Tiempo agotado</string>
-    <string name="workflow_history_trigger_unavailable">Activador no disponible</string>
     <string name="workflow_history_scheduled">Activación programada</string>
-    <string name="workflow_history_manual">Ejecución manual</string>
     <string name="workflow_catalog_refresh_failed">No se pudo actualizar el directorio de flujos. Se muestran los flujos cargados.</string>
-    <string name="workflow_history_earlier_failed">No se pudieron cargar las ejecuciones anteriores.</string>
     <string name="workflow_rule_checking">Comprobando el resultado…</string>
     <string name="workflow_rule_unconfirmed">El resultado aún no se ha confirmado.</string>
     <string name="workflow_event">Evento</string>

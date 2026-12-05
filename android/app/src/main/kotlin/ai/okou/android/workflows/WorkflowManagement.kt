@@ -376,7 +376,7 @@ private fun ruleScheduleZone(rule: WorkflowAutomation): String? =
     }
 
 @Composable
-internal fun workflowTimestamp(time: String, timezone: String): String {
+private fun workflowTimestamp(time: String, timezone: String): String {
     val locale = LocalConfiguration.current.locales[0]
     return remember(time, timezone, locale) {
         try {

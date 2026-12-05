@@ -148,7 +148,7 @@ Pin, pin reorder, rename, mute, archive and delete project their visible result
 from memory before the request completes. Definitive refusals remove their
 local edits immediately, including any unsent reorder steps. A rejected chat
 deletion restores the row and shows one Snackbar in the chat list. Deleting a
-linked chat from a workflow run returns feedback to the run history.
+chat opened from a workflow returns feedback to that workflow.
 Canonical event IDs settle submitted changes, including events observed before
 a snapshot rebase. Chat list reads retry while the foreground needs the list,
 after 3, 3, 6, 12, 24, and then every 48 seconds. A valid server `Retry-After`

@@ -42,7 +42,7 @@ projection defined in the feature chapter while events continue.
 
 ## Catalog memory cache
 
-Scope workflow catalog, detail, automation rules, run history, connector
+Scope workflow catalog, detail, automation rules, connector
 catalog and account detail caches independently by account, workspace
 and read range. Time their ten-minute lifetime from successful read or
 confirmed write. On each open or tab entry, reuse a valid entry

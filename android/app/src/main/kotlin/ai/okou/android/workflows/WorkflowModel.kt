@@ -6,8 +6,6 @@ import ai.okou.android.api.generated.WorkflowAutomation
 import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailShadowedBy
 import ai.okou.android.api.generated.WorkflowDetailVisibility
-import ai.okou.android.api.generated.WorkflowRunHistory
-import ai.okou.android.api.generated.WorkflowRunHistoryEntry
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryShadowedBy
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
@@ -36,14 +34,10 @@ internal data class WorkflowState(
     val connections: Set<String>? = null,
     val detail: WorkflowDetail? = null,
     val detailReadStart: WorkflowReadStart? = null,
-    val history: WorkflowRunHistory? = null,
-    val historyReadStart: WorkflowReadStart? = null,
     val catalogFailure: WorkflowReadFailure? = null,
     val rulesFailure: WorkflowReadFailure? = null,
     val connectionsFailure: WorkflowReadFailure? = null,
     val detailFailure: WorkflowReadFailure? = null,
-    val historyFailure: WorkflowReadFailure? = null,
-    val historyRead: WorkflowHistoryRead? = null,
     val writing: Boolean = false,
     val toggles: Map<String, WorkflowToggle> = emptyMap(),
     val issue: WorkflowWriteIssue? = null,
@@ -62,12 +56,6 @@ internal data class WorkflowReadStart(val workflowId: String, val startedAt: Tim
 private fun WorkflowState.editingFor(detail: WorkflowDetail?): WorkflowEditSession? = detail?.let {
     val session = editing ?: return null
     if (writing || session.receiveConfirmed(it)) session else null
-}
-
-internal enum class WorkflowHistoryRead(val loading: Boolean, val earlier: Boolean = false) {
-    Latest(true),
-    Earlier(true, earlier = true),
-    EarlierPaused(false, earlier = true),
 }
 
 internal enum class WorkflowTogglePhase {
@@ -135,9 +123,6 @@ internal constructor(
     private val details =
         LinkedHashMap<String, CachedWorkflowDetail>(WORKFLOW_DETAIL_CACHE_CAPACITY, 0.75f, true)
     private var detailLoad: Job? = null
-    private val histories =
-        LinkedHashMap<String, CachedWorkflowHistory>(WORKFLOW_DETAIL_CACHE_CAPACITY, 0.75f, true)
-    private var historyLoad: Job? = null
     private val readsAfterWrite = mutableSetOf<WorkflowReadScope>()
 
     internal fun visibilityChanged(open: Boolean, retainCurrentVisit: Boolean = false) {
@@ -166,12 +151,11 @@ internal constructor(
         if (foreground == resumed) return
         foreground = resumed
         // Foreground changes retain the current visit, including the active editor.
-        if (resumed) refresh() else stopReads(keepEarlierRequest = true)
+        if (resumed) refresh() else stopReads()
     }
 
-    private fun stopReads(keepCatalog: Boolean = false, keepEarlierRequest: Boolean = false) {
+    private fun stopReads(keepCatalog: Boolean = false) {
         stopWorkflowReads(keepCatalog)
-        cancelHistoryRead(keepEarlierRequest)
         connectionsRead.cancel()
     }
 
@@ -200,31 +184,6 @@ internal constructor(
         details[id]?.let { details[id] = it.copy(readAt = null) }
     }
 
-    private fun cancelHistoryRead(keepEarlierRequest: Boolean = false) {
-        historyLoad?.cancel()
-        historyLoad = null
-        val current = mutable.value
-        val read =
-            when (current.historyRead) {
-                WorkflowHistoryRead.Earlier,
-                WorkflowHistoryRead.EarlierPaused ->
-                    WorkflowHistoryRead.EarlierPaused.takeIf { keepEarlierRequest }
-                WorkflowHistoryRead.Latest,
-                null -> null
-            }
-        if (read != current.historyRead || current.historyReadStart != null) {
-            mutable.value =
-                current.copy(
-                    historyRead = read,
-                    historyReadStart = null,
-                    historyFailure =
-                        current.historyFailure.takeUnless {
-                            current.historyRead?.earlier == true && read == null
-                        },
-                )
-        }
-    }
-
     internal fun select(id: String?, tab: WorkflowTab = WorkflowTab.Instructions) {
         val previousSelection = selected
         val newSelection = previousSelection != id
@@ -239,11 +198,9 @@ internal constructor(
         }
         selected = id
         this.tab = tab
-        cancelHistoryRead()
         if (newSelection) cancelDetailRead()
         val now = monotonicMillis()
         val cached = id?.let(details::get)
-        val history = id?.let(histories::get)?.takeIf { tab == WorkflowTab.History }
         val current = mutable.value
         mutable.value =
             current.copy(
@@ -251,9 +208,7 @@ internal constructor(
                     if (newSelection)
                         cached?.takeIf { it.readAt.isFreshMemorySnapshot(now) }?.detail
                     else current.detail,
-                history = history?.takeIf { it.readAt.isFreshMemorySnapshot(now) }?.page,
                 detailFailure = current.detailFailure.takeUnless { newSelection },
-                historyFailure = null,
                 toggles = if (newSelection) emptyMap() else current.toggles,
                 issue = current.issue.takeUnless { newSelection },
                 savedScheduleRuleId =
@@ -271,8 +226,6 @@ internal constructor(
                     WorkflowTab.Instructions -> setOf(WorkflowReadScope.Detail)
                     WorkflowTab.Automations ->
                         setOf(WorkflowReadScope.Detail, WorkflowReadScope.Connections)
-                    WorkflowTab.History ->
-                        setOf(WorkflowReadScope.Detail, WorkflowReadScope.History)
                 },
             )
         }
@@ -291,23 +244,16 @@ internal constructor(
         val detail = selected?.let {
             details[it]?.takeIf { entry -> entry.readAt.isFreshMemorySnapshot(now) }?.detail
         }
-        val history =
-            selected
-                ?.let(histories::get)
-                ?.takeIf { tab == WorkflowTab.History && it.readAt.isFreshMemorySnapshot(now) }
-                ?.page
         mutable.value =
             current.copy(
                 catalog = catalog,
                 rules = rules,
                 connections = connections,
                 detail = detail,
-                history = history,
                 catalogFailure = current.catalogFailure.takeIf { catalog != null },
                 rulesFailure = current.rulesFailure.takeIf { rules != null },
                 connectionsFailure = current.connectionsFailure.takeIf { connections != null },
                 detailFailure = current.detailFailure.takeIf { detail != null },
-                historyFailure = current.historyFailure.takeIf { history != null },
             )
     }
 
@@ -322,17 +268,6 @@ internal constructor(
         }
         for (scope in activeScopes) when (scope) {
             WorkflowReadScope.Detail -> selected?.let(::loadDetail)
-            WorkflowReadScope.History ->
-                if (tab == WorkflowTab.History) {
-                    selected?.let { id ->
-                        val current = mutable.value
-                        val cursor =
-                            current.history?.nextCursor.takeIf {
-                                current.historyRead == WorkflowHistoryRead.EarlierPaused
-                            }
-                        loadHistory(id, cursor)
-                    }
-                }
             WorkflowReadScope.Catalog -> loadCatalog()
             WorkflowReadScope.Rules -> loadDirectoryRules()
             WorkflowReadScope.Connections -> loadConnections()
@@ -447,12 +382,10 @@ internal constructor(
         val current = mutable.value
         val previouslyKnown = current.catalog.orEmpty().mapTo(mutableSetOf()) { it.id }
         previouslyKnown.addAll(details.keys)
-        previouslyKnown.addAll(histories.keys)
         selected?.let(previouslyKnown::add)
         val removed = previouslyKnown.filter { it !in summaries && updates[it] == null }
         for (id in removed) {
             details.remove(id)
-            histories.remove(id)
             rulesRead.pending?.updates?.set(id, null)
         }
         details.replaceAll { id, cached ->
@@ -461,10 +394,7 @@ internal constructor(
             else cached.copy(detail = cached.detail.withSummary(summary))
         }
         val lostSelected = selected?.let(removed::contains) == true
-        if (lostSelected) {
-            cancelDetailRead()
-            cancelHistoryRead()
-        }
+        if (lostSelected) cancelDetailRead()
         val detail = current.detail?.let { details[it.id]?.detail }
         mutable.value =
             current.copy(
@@ -474,10 +404,6 @@ internal constructor(
                 rules = if (removed.isEmpty()) current.rules else current.rules?.minus(removed),
                 detail = detail,
                 detailReadStart = current.detailReadStart.takeUnless { lostSelected },
-                history = current.history.takeUnless { lostSelected },
-                historyRead = current.historyRead.takeUnless { lostSelected },
-                historyReadStart = current.historyReadStart.takeUnless { lostSelected },
-                historyFailure = current.historyFailure.takeUnless { lostSelected },
                 detailFailure =
                     if (lostSelected) WorkflowReadFailure.Unavailable else current.detailFailure,
                 editing = current.editingFor(detail),
@@ -513,9 +439,7 @@ internal constructor(
         rulesRead.invalidate()
         connectionsRead.invalidate()
         cancelDetailRead()
-        cancelHistoryRead()
         details.clear()
-        histories.clear()
         mutable.value =
             mutable.value.copy(
                 catalog = null,
@@ -523,8 +447,6 @@ internal constructor(
                 rules = null,
                 connections = null,
                 detail = null,
-                history = null,
-                historyFailure = null,
                 catalogFailure = WorkflowReadFailure.Unavailable,
                 rulesFailure = null,
                 connectionsFailure = null,
@@ -539,7 +461,6 @@ internal constructor(
     private fun loadDetail(id: String) {
         if (detailLoad?.isActive == true) return
         val state = mutable.value
-        val restoringAccess = state.detailFailure == WorkflowReadFailure.Unavailable
         val failure = state.detailFailure.whileReading(state.detail != null)
         if (
             failure != state.detailFailure ||
@@ -575,16 +496,12 @@ internal constructor(
                         detail?.official != null -> {
                         recordDetailUpdate(id, null, sequence)
                         details.remove(id)
-                        histories.remove(id)
-                        cancelHistoryRead()
                         val current = mutable.value
                         mutable.value =
                             current.copy(
                                 catalog = current.catalog?.filterNot { it.id == id },
                                 rules = current.rules?.minus(id),
                                 detail = null,
-                                history = null,
-                                historyFailure = null,
                                 detailFailure = WorkflowReadFailure.Unavailable,
                                 editing = null,
                                 savedScheduleRuleId = null,
@@ -595,8 +512,6 @@ internal constructor(
                     }
                     detail != null -> {
                         publishDetail(detail, sequence)
-                        if (restoringAccess && mutable.value.history == null)
-                            refresh(setOf(WorkflowReadScope.History))
                         null
                     }
                     else -> error
@@ -618,124 +533,6 @@ internal constructor(
                         else toggle
                     },
             )
-    }
-
-    internal fun loadEarlierRuns() {
-        if (!authorized() || !visible || !foreground || tab != WorkflowTab.History) return
-        val id = selected ?: return
-        val cursor = mutable.value.history?.nextCursor ?: return
-        loadHistory(id, cursor)
-    }
-
-    private fun loadHistory(id: String, cursor: String?) {
-        if (
-            historyLoad?.isActive == true ||
-                mutable.value.detailFailure == WorkflowReadFailure.Unavailable
-        )
-            return
-        val cached = histories[id]
-        val current = mutable.value
-        val earlier = cursor != null
-        mutable.value =
-            current.copy(
-                historyRead =
-                    if (earlier) WorkflowHistoryRead.Earlier else WorkflowHistoryRead.Latest,
-                historyFailure =
-                    current.historyFailure.whileReading(current.history != null).takeIf {
-                        (current.historyRead?.earlier == true) == earlier
-                    },
-            )
-        historyLoad = viewModelScope.launch {
-            if (!earlier) {
-                mutable.value =
-                    mutable.value.copy(
-                        historyReadStart = WorkflowReadStart(id, readClock.markNow()),
-                    )
-            }
-            try {
-                retryReads({ mutable.value = mutable.value.copy(historyFailure = it) }) {
-                    val response = read {
-                        // Revalidate through the previous oldest row. Newer runs can push that
-                        // row past the previous page boundary while the user's position
-                        // remains.
-                        val previous = if (cursor == null) cached?.page else null
-                        fetchHistory(id, cursor, previous)
-                    }
-                    if (!authorized() || selected != id || tab != WorkflowTab.History)
-                        return@retryReads null
-                    val error = response.exceptionOrNull()
-                    if (error.denied() || (error as? ApiFailure.Http)?.status == 404) {
-                        histories.remove(id)
-                        mutable.value =
-                            mutable.value.copy(
-                                history = null,
-                                historyFailure = WorkflowReadFailure.Unavailable,
-                            )
-                        return@retryReads null
-                    }
-                    if (error != null) return@retryReads error
-                    val page = response.getOrThrow()
-                    val entry =
-                        if (cursor == null || cached == null) {
-                            CachedWorkflowHistory(page, monotonicMillis())
-                        } else {
-                            cached.copy(
-                                page =
-                                    page.copy(
-                                        runs = (cached.page.runs + page.runs).distinctBy { it.id },
-                                    ),
-                            )
-                        }
-                    histories[id] = entry
-                    if (histories.size > WORKFLOW_DETAIL_CACHE_CAPACITY)
-                        histories.remove(histories.keys.first())
-                    mutable.value = mutable.value.copy(history = entry.page, historyFailure = null)
-                    null
-                }
-            } finally {
-                if (isActive) {
-                    val current = mutable.value
-                    val paused =
-                        WorkflowHistoryRead.EarlierPaused.takeIf {
-                            earlier && current.history != null && current.historyFailure != null
-                        }
-                    mutable.value = current.copy(historyRead = paused, historyReadStart = null)
-                }
-            }
-        }
-    }
-
-    private suspend fun fetchHistory(
-        id: String,
-        cursor: String?,
-        previous: WorkflowRunHistory?,
-    ): WorkflowRunHistory {
-        val oldest = previous?.runs?.lastOrNull()
-        val earlierCursor = previous?.nextCursor
-        val runs = mutableListOf<WorkflowRunHistoryEntry>()
-        val visited = mutableSetOf<String?>()
-        var before = cursor
-        while (visited.add(before)) {
-            val page = service.workflowRunHistory(id, before)
-            val oldestIndex =
-                oldest?.let { run -> page.runs.indexOfFirst { it.id == run.id } } ?: -1
-            if (earlierCursor != null && oldestIndex in 0 until page.runs.lastIndex) {
-                // The original cursor still points past this row. Leave the rest for Load earlier.
-                runs.addAll(page.runs.take(oldestIndex + 1))
-                return WorkflowRunHistory(runs.distinctBy { it.id }, earlierCursor)
-            }
-            runs.addAll(page.runs)
-            if (
-                oldest == null ||
-                    page.nextCursor == null ||
-                    oldestIndex >= 0 ||
-                    page.runs.lastOrNull()?.let { it.createdAt < oldest.createdAt } == true
-            ) {
-                return page.copy(runs = runs.distinctBy { it.id })
-            }
-            before = page.nextCursor
-        }
-        throw ApiFailure.IncompatibleResponse()
     }
 
     private suspend fun retryReads(
@@ -1067,11 +864,8 @@ internal constructor(
 
 private data class CachedWorkflowDetail(val detail: WorkflowDetail, val readAt: Long?)
 
-private data class CachedWorkflowHistory(val page: WorkflowRunHistory, val readAt: Long)
-
 private enum class WorkflowReadScope {
     Detail,
-    History,
     Catalog,
     Rules,
     Connections,

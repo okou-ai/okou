@@ -551,15 +551,7 @@ test(
     memberRun.rememberExecution(execution.runId, execution.sandboxToken);
     expect(destinations).not.toContain(ownLaunch.chatThreadId);
 
-    const [history, lifecycle, privateChat] = await Promise.all([
-      accept(
-        detail.runHistory({
-          headers: memberHeaders,
-          params: { workflowId: release },
-          query: {},
-        }),
-        [200],
-      ),
+    const [lifecycle, privateChat] = await Promise.all([
       chat.requestThreadEvents(member, {}, [200]),
       chat.requestReadThreadMetadata(
         member,
@@ -567,7 +559,6 @@ test(
         [404],
       ),
     ]);
-    expect(history.body.runs).toMatchObject([{ id: execution.runId }]);
     if (lifecycle.status !== 200) {
       throw new Error("Expected the member's new Chat lifecycle");
     }
@@ -580,23 +571,13 @@ test(
 
     await workflows.demoteWorkflow(owner, release);
     signIn(member);
-    await Promise.all([
-      accept(
-        detail.runHistory({
-          headers: memberHeaders,
-          params: { workflowId: release },
-          query: {},
-        }),
-        [404],
-      ),
-      accept(
-        automations.run({
-          headers: memberHeaders,
-          params: { id: own.body.id },
-        }),
-        [404],
-      ),
-    ]);
+    await accept(
+      automations.run({
+        headers: memberHeaders,
+        params: { id: own.body.id },
+      }),
+      [404],
+    );
     await expect(
       chat.requestThreadEvents(owner, afterSetup, [200]),
     ).resolves.toMatchObject({
