@@ -1,9 +1,4 @@
 import { agentRunColumns } from "../columns/agent-run";
-import type {
-  AgentRunSecretNames,
-  AgentRunVars,
-} from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
-import type { JsonValue } from "@okouai/db/jsonb-contracts/shared";
 
 import {
   pgTable,
@@ -11,30 +6,18 @@ import {
   check,
   boolean,
   text,
-  jsonb,
   varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 const migrationColumns = {
   ...agentRunColumns(),
-  officialWorkflowProvenance: jsonb(
-    "official_workflow_provenance",
-  ).$type<JsonValue>(),
-  // Retain historical statistics outside application runtime projections.
-  artifactResult: varchar("artifact_result", { length: 20 }),
-  // Retain historical diagnostics without exposing this column to application
-  // INSERT, SELECT or RETURNING projections.
-  error: text("error"),
-  // Diagnostic data lives in Axiom. Retain physical storage without exposing
-  // these columns to application INSERT, SELECT or RETURNING projections.
-  appendSystemPrompt: text("append_system_prompt"),
-  vars: jsonb("vars").$type<AgentRunVars>(),
-  secretNames: jsonb("secret_names").$type<AgentRunSecretNames>(),
-  // Retain physical storage until this runtime is independently deployed,
-  // preceding API SQL drains and incompatible rollback targets are excluded.
-  // Physical contraction is tracked by #40886.
-  creditAdmitted: boolean("credit_admitted").notNull().default(false),
+  // Unused application columns retained for API versions that still name them
+  // in INSERT projections. Drop them physically in a later release.
+  sandboxReuseResult: varchar("sandbox_reuse_result", { length: 50 }),
+  homeReuseResult: varchar("workspace_reuse_result", { length: 50 }),
+  activeInputEnabled: boolean("active_input_enabled").default(false).notNull(),
+  triggerBrief: text("trigger_brief"),
 };
 
 /**
@@ -275,93 +258,6 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
               ${table.launchSnapshot}->'executionMode' = '"api-inference"'::jsonb AND
               ${table.launchSnapshot}->'inferenceContractVersion' = '1'::jsonb
             ))
-          )
-        )`,
-    ),
-    check(
-      "agent_runs_official_workflow_provenance_check",
-      sql`(
-          ${table.officialWorkflowProvenance} IS NULL OR (
-            jsonb_typeof(${table.officialWorkflowProvenance}) = 'object'
-            AND ${table.officialWorkflowProvenance} ?& ARRAY['schemaVersion', 'definitions']
-            AND (${table.officialWorkflowProvenance} - 'schemaVersion' - 'definitions') = '{}'::jsonb
-            AND ${table.officialWorkflowProvenance}->'schemaVersion' = '2'::jsonb
-            AND jsonb_typeof(${table.officialWorkflowProvenance}->'definitions') = 'array'
-            AND jsonb_array_length(${table.officialWorkflowProvenance}->'definitions') > 0
-            AND NOT jsonb_path_exists(${table.officialWorkflowProvenance}, '$.definitions[*] ? (
-              @.type() != "object" || !exists(@.name) || @.name.type() != "string" ||
-              !(@.name like_regex "^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$") ||
-              !exists(@.revision) || @.revision.type() != "string" || !(@.revision like_regex "^[0-9a-f]{64}$") ||
-              exists(@.keyvalue() ? (@.key != "name" && @.key != "revision" && @.key != "contentBundle")) ||
-              !exists(@.contentBundle) || @.contentBundle.type() != "object" ||
-              !exists(@.contentBundle.sha256) || @.contentBundle.sha256.type() != "string" ||
-              !(@.contentBundle.sha256 like_regex "^[0-9a-f]{64}$") ||
-              !exists(@.contentBundle.archiveBytes) || @.contentBundle.archiveBytes.type() != "number" ||
-              @.contentBundle.archiveBytes < 1 || @.contentBundle.archiveBytes > 33554432 ||
-              @.contentBundle.archiveBytes.floor() != @.contentBundle.archiveBytes ||
-              exists(@.contentBundle.keyvalue() ? (@.key != "sha256" && @.key != "archiveBytes"))
-            )')
-          ) OR (
-            jsonb_typeof(${table.officialWorkflowProvenance}) = 'object' AND
-            ${table.officialWorkflowProvenance} ?& ARRAY[
-              'schemaVersion',
-              'definitions'
-            ] AND
-            (
-              ${table.officialWorkflowProvenance} -
-              'schemaVersion' -
-              'definitions'
-            ) = '{}'::jsonb AND
-            ${table.officialWorkflowProvenance} -> 'schemaVersion' = '1'::jsonb AND
-            jsonb_typeof(
-              ${table.officialWorkflowProvenance} -> 'definitions'
-            ) = 'array' AND
-            jsonb_array_length(
-              ${table.officialWorkflowProvenance} -> 'definitions'
-            ) > 0 AND
-            NOT jsonb_path_exists(
-              ${table.officialWorkflowProvenance},
-              '$.definitions[*] ? (
-                @.type() != "object" ||
-                !exists(@.name) ||
-                @.name.type() != "string" ||
-                !(@.name like_regex "^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$") ||
-                !exists(@.revision) ||
-                @.revision.type() != "string" ||
-                !(@.revision like_regex "^[0-9a-f]{64}$") ||
-                !exists(@.artifact) ||
-                @.artifact.type() != "object" ||
-                exists(
-                  @.keyvalue() ? (
-                    @.key != "name" &&
-                    @.key != "revision" &&
-                    @.key != "artifact"
-                  )
-                ) ||
-                !exists(@.artifact.orgId) ||
-                @.artifact.orgId != "__system__" ||
-                !exists(@.artifact.userId) ||
-                @.artifact.userId != "__org__" ||
-                !exists(@.artifact.storageName) ||
-                @.artifact.storageName.type() != "string" ||
-                !(@.artifact.storageName like_regex "^.{1,255}.?$") ||
-                !exists(@.artifact.storageId) ||
-                @.artifact.storageId.type() != "string" ||
-                !(@.artifact.storageId like_regex "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$") ||
-                !exists(@.artifact.storageVersion) ||
-                @.artifact.storageVersion.type() != "string" ||
-                !(@.artifact.storageVersion like_regex "^[0-9a-f]{64}$") ||
-                exists(
-                  @.artifact.keyvalue() ? (
-                    @.key != "orgId" &&
-                    @.key != "userId" &&
-                    @.key != "storageName" &&
-                    @.key != "storageId" &&
-                    @.key != "storageVersion"
-                  )
-                )
-              )'
-            )
           )
         )`,
     ),

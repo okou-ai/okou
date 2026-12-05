@@ -154,7 +154,6 @@ import {
 import { chatEventTypeIn } from "./chat-event-type.service";
 import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
 import {
-  normalChatInputContextSql,
   prepareChatEvent,
   prepareChatEventReplacement,
   chatEventInsertSql,
@@ -1514,7 +1513,6 @@ function normalSendEvent(params: {
         ? {
             agentRunContext: {
               sourceRunId: params.chatRunSource.runId,
-              sourceChatThreadId: params.chatRunSource.threadId,
             },
           }
         : {
@@ -1710,7 +1708,6 @@ function normalSendPublicationFailure(
 
 function normalSendThreadPublication(
   input: ReturnType<typeof normalSendInputPlan>,
-  after?: string,
 ) {
   const existing = input.existingPlan;
   if (!existing) {
@@ -1733,7 +1730,7 @@ function normalSendThreadPublication(
   const values = { ...conditional, ...ordinary };
   const lock = sql`SELECT ${chatThreads.id} AS id,
     ${replacement ? replacement.where : sql`false`} AS can_replace
-    FROM ${chatThreads} WHERE ${lockCondition} AND ${normalChatInputWriteGate(after)} FOR UPDATE`;
+    FROM ${chatThreads} WHERE ${lockCondition} AND ${normalChatInputWritten} FOR UPDATE`;
   const set = normalChatInputUpdateSet(chatThreads, values);
   const write = dialect.buildUpdateQuery({
     table: chatThreads,
@@ -1895,11 +1892,7 @@ function normalSendBasePublication(
       "Normal chat input sequence exceeds the safe integer boundary",
     ),
   });
-  const context = normalChatInputContextSql(event, normalChatInputWritten);
-  const threadPublication = normalSendThreadPublication(
-    input,
-    context ? "normal_send_context" : undefined,
-  );
+  const threadPublication = normalSendThreadPublication(input);
   const createdPlan =
     thread.kind === "new" ? newSendThreadInsertPlan(args, thread) : null;
   const createdList = normalSendCreatedListEvent(args, input);
@@ -1911,7 +1904,7 @@ function normalSendBasePublication(
         },
       ]
     : (threadPublication?.listEvents ?? []);
-  let after = context ? "normal_send_context" : undefined;
+  let after: string | undefined;
   if (threadPublication) {
     after = listEvents.length
       ? "normal_send_list_event_" + (listEvents.length - 1)
@@ -1921,7 +1914,6 @@ function normalSendBasePublication(
     prepared,
     guards,
     failures,
-    context,
     threadPublication,
     createdPlan,
     listEvents,
@@ -2103,7 +2095,6 @@ function normalSendPreparedPublication(
       row: prompt,
       conflict: target === null ? ("id" as const) : ("any" as const),
       relation,
-      context: base.context ?? undefined,
       threadLock: base.threadPublication?.lock,
       threadWrite: base.threadPublication?.write,
       listEvents: base.listEvents,

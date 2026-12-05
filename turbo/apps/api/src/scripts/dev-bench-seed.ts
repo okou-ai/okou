@@ -632,7 +632,6 @@ function appendRunEvents(
     selectedModel: args.profile.selectedModel,
     chatThreadId: args.threadId,
     summary: `Synthetic ${args.profile.slug} run ${String(args.runIndex)}`,
-    triggerBrief: args.workflowAutomationBrief,
   });
   args.rows.runRows.push({
     id: runId,

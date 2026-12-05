@@ -4271,6 +4271,13 @@
       "when": 1796438293236,
       "tag": "1688_add_memory_version_retiring_at",
       "breakpoints": true
+    },
+    {
+      "idx": 1689,
+      "version": "7",
+      "when": 1796440930861,
+      "tag": "1689_drop_dead_run_storage",
+      "breakpoints": true
     }
   ]
 }

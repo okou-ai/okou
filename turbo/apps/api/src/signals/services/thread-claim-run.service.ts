@@ -524,12 +524,10 @@ function buildWorkflowAutomationQueuedLaunchMaterial(args: {
 
 function workflowAutomationRunMetadata(
   automation: LaunchAutomation,
-  triggerBrief: string | undefined,
   autonomyBudget: number,
 ) {
   return {
     workflowAutomationId: automation.id,
-    triggerBrief,
     autonomyBudget,
   };
 }
@@ -545,7 +543,6 @@ type QueuedAutomationLaunch =
       readonly automation: LaunchAutomation;
       readonly chatThreadId: string;
       readonly apiStartTime: number;
-      readonly triggerBrief: string | undefined;
       readonly callbacks: readonly RunLaunchCallbackRecord[];
       readonly autonomyBudget: number;
       readonly recordLastRunId: boolean;
@@ -1533,7 +1530,6 @@ export function createThreadClaimRunObjects(
         automation: target.automation,
         chatThreadId: event.chatThreadId,
         apiStartTime: head.apiStartTime,
-        triggerBrief: event.triggerBrief ?? undefined,
         callbacks: material.callbacks,
         autonomyBudget: autonomyBudget.autonomyBudget,
         recordLastRunId: material.recordLastRunId,
@@ -1577,7 +1573,6 @@ export function createThreadClaimRunObjects(
           reasoningEffort: model.reasoningEffort ?? null,
           agentRunMetadata: workflowAutomationRunMetadata(
             automation,
-            launch.triggerBrief,
             launch.autonomyBudget,
           ),
         },
@@ -3170,14 +3165,12 @@ function agentRunLaunchMetadataInput(metadata: AgentRunMetadata): {
   readonly workflowAutomationId: string | null;
   readonly codexServiceTier: CodexServiceTier | null;
   readonly reasoningEffort: ReasoningEffort | null;
-  readonly triggerBrief: string | null;
 } {
   return {
     autonomyBudget: metadata.autonomyBudget,
     workflowAutomationId: metadata.workflowAutomationId ?? null,
     codexServiceTier: metadata.codexServiceTier ?? null,
     reasoningEffort: metadata.reasoningEffort ?? null,
-    triggerBrief: metadata.triggerBrief ?? null,
   };
 }
 
@@ -3727,7 +3720,6 @@ function officialRunnerGroup(group: string | undefined): string {
 interface AgentRunMetadata {
   // Run provenance for workflow schedule automations.
   readonly workflowAutomationId?: string;
-  readonly triggerBrief?: string;
   readonly autonomyBudget?: number;
   readonly codexServiceTier?: CodexServiceTier;
   readonly reasoningEffort?: ReasoningEffort | null;
