@@ -12,8 +12,10 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.SendRequest
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.historyEventWire
+import ai.okou.android.resolvePalette
 import ai.okou.android.showFeedbackFailure
 import android.content.res.Configuration
 import android.os.LocaleList
@@ -603,12 +605,8 @@ class ConversationTurnFeedbackTest {
     @Test
     fun completionMarkUsesOnSurfaceVariantInLightAndDarkThemes() {
         val dark = mutableStateOf(false)
-        var onSurface = Color.Unspecified
-        var onSurfaceVariant = Color.Unspecified
         compose.setContent {
             OkouTheme(dark = dark.value) {
-                onSurface = MaterialTheme.colorScheme.onSurface
-                onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
                 Surface(color = MaterialTheme.colorScheme.surface) {
                     ConversationCompletionRow(
                         followup = null,
@@ -620,15 +618,16 @@ class ConversationTurnFeedbackTest {
         }
         val mark = compose.onNodeWithTag("conversation_finish_mark")
         for (isDark in listOf(false, true)) {
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
             compose.runOnIdle { dark.value = isDark }
             val pixels = mark.captureToImage().toPixelMap()
             assertTrue(
                 "dark=$isDark completion mark uses OnSurfaceVariant",
-                pixels.containsColor(onSurfaceVariant),
+                pixels.containsColor(colors.onSurfaceVariant),
             )
             assertFalse(
                 "dark=$isDark completion mark does not use full OnSurface",
-                pixels.containsColor(onSurface),
+                pixels.containsColor(colors.onSurface),
             )
         }
     }
@@ -638,10 +637,12 @@ class ConversationTurnFeedbackTest {
         val cacheDir = Files.createTempDirectory("stop-tint-test").toFile()
         val cacheStore = ChatCacheStore(compose.activity, cacheDir)
         val identity = WorkspaceIdentity("https://api.example.test", "user", "session", "workspace")
-        val lease = cacheStore.open(identity) { true }
+        var lease: ChatCacheStore.Lease? = null
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val viewModelStore = ViewModelStore()
+        var testError: Throwable? = null
         try {
+            val activeLease = cacheStore.open(identity) { true }.also { lease = it }
             val service =
                 object : RunControlService {
                     override suspend fun historySnapshot(threadId: String) =
@@ -660,7 +661,7 @@ class ConversationTurnFeedbackTest {
                     override suspend fun sendControl(request: SendRequest) =
                         error("Unexpected write")
                 }
-            val history = ConversationHistoryModel(service, lease, scope, { true }, {}, {})
+            val history = ConversationHistoryModel(service, activeLease, scope, { true }, {}, {})
             val runControlsModel =
                 ViewModelProvider(
                     viewModelStore,
@@ -690,22 +691,16 @@ class ConversationTurnFeedbackTest {
             val placement = ConversationStopPlacement()
             val dark = mutableStateOf(false)
             val inlineButton = mutableStateOf(true)
-            var onSurface = Color.Unspecified
-            var onSurfaceVariant = Color.Unspecified
-            var toolbarForeground = Color.Unspecified
             compose.setContent {
                 OkouTheme(dark = dark.value) {
                     val colors = MaterialTheme.colorScheme
-                    onSurface = colors.onSurface
-                    onSurfaceVariant = colors.onSurfaceVariant
-                    toolbarForeground = colors.primary
                     Surface(color = colors.surface) {
                         if (inlineButton.value) {
                             Box(Modifier.background(colors.surface).testTag("stop_inline")) {
                                 ConversationStopButton(controls, placement, inline = true)
                             }
                         } else {
-                            CompositionLocalProvider(LocalContentColor provides toolbarForeground) {
+                            CompositionLocalProvider(LocalContentColor provides colors.primary) {
                                 Box(Modifier.background(colors.surface).testTag("stop_toolbar")) {
                                     ConversationStopButton(controls, placement, inline = false)
                                 }
@@ -716,6 +711,7 @@ class ConversationTurnFeedbackTest {
             }
             val stopLabel = compose.activity.getString(R.string.controls_stop)
             for (isDark in listOf(false, true)) {
+                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
                 compose.runOnIdle {
                     dark.value = isDark
                     inlineButton.value = true
@@ -726,11 +722,11 @@ class ConversationTurnFeedbackTest {
                     compose.onNodeWithTag("stop_inline").captureToImage().toPixelMap()
                 assertTrue(
                     "dark=$isDark enabled inline Stop uses OnSurfaceVariant",
-                    enabledPixels.containsColor(onSurfaceVariant),
+                    enabledPixels.containsColor(colors.onSurfaceVariant),
                 )
                 assertFalse(
                     "dark=$isDark enabled inline Stop does not use full OnSurface",
-                    enabledPixels.containsColor(onSurface),
+                    enabledPixels.containsColor(colors.onSurface),
                 )
 
                 compose.runOnIdle { placement.reportInlineSlot(null) }
@@ -739,11 +735,11 @@ class ConversationTurnFeedbackTest {
                     compose.onNodeWithTag("stop_inline").captureToImage().toPixelMap()
                 assertTrue(
                     "dark=$isDark retained inline Stop uses OnSurfaceVariant",
-                    retainedPixels.containsColor(onSurfaceVariant),
+                    retainedPixels.containsColor(colors.onSurfaceVariant),
                 )
                 assertFalse(
                     "dark=$isDark retained inline Stop does not use full OnSurface",
-                    retainedPixels.containsColor(onSurface),
+                    retainedPixels.containsColor(colors.onSurface),
                 )
 
                 compose.runOnIdle { inlineButton.value = false }
@@ -752,19 +748,37 @@ class ConversationTurnFeedbackTest {
                     compose.onNodeWithTag("stop_toolbar").captureToImage().toPixelMap()
                 assertTrue(
                     "dark=$isDark toolbar Stop preserves IconButton default contentColor",
-                    toolbarPixels.containsColor(toolbarForeground),
+                    toolbarPixels.containsColor(colors.primary),
                 )
                 assertFalse(
                     "dark=$isDark toolbar Stop does not override contentColor with OnSurfaceVariant",
-                    toolbarPixels.containsColor(onSurfaceVariant),
+                    toolbarPixels.containsColor(colors.onSurfaceVariant),
                 )
             }
+        } catch (error: Throwable) {
+            testError = error
+            throw error
         } finally {
-            viewModelStore.clear()
-            scope.cancel()
-            lease.close()
-            runBlocking { cacheStore.close() }
-            cacheDir.deleteRecursively()
+            var cleanupError: Throwable? = null
+            fun cleanup(step: () -> Unit) {
+                try {
+                    step()
+                } catch (error: Throwable) {
+                    if (cleanupError == null) cleanupError = error
+                    else cleanupError.addSuppressed(error)
+                }
+            }
+            cleanup { viewModelStore.clear() }
+            cleanup { scope.cancel() }
+            cleanup { lease?.close() }
+            cleanup { runBlocking { cacheStore.close() } }
+            cleanup { cacheDir.deleteRecursively() }
+            val primary = testError
+            if (primary != null) {
+                cleanupError?.let(primary::addSuppressed)
+            } else {
+                cleanupError?.let { throw it }
+            }
         }
     }
 
