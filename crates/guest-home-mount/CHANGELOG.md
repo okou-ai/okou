@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.2.134](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.133...guest-home-mount-v0.2.134) (2026-12-05)
+
 ## [0.2.133](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.132...guest-home-mount-v0.2.133) (2026-12-05)
 
 ## [0.2.132](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.131...guest-home-mount-v0.2.132) (2026-12-04)
