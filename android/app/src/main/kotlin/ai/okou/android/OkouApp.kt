@@ -798,13 +798,14 @@ internal fun OkouApp(
         focus.clearFocus()
         keyboard?.hide()
         artifacts?.showArtifactVisit(visit)
+        val searchEntry = visit?.entries?.getOrNull(visit.selectedIndex)
         navigation =
             navigation.copy(
                 artifacts =
                     ArtifactsDestination(
                         searchResultId = searchResultId,
-                        searchResultIsImage =
-                            visit?.let { it.entries[it.selectedIndex].isImage } == true,
+                        searchResultIsImage = searchEntry?.isImage == true,
+                        searchResultIsVideo = searchEntry?.isVideo == true,
                     ),
             )
     }
@@ -1713,6 +1714,7 @@ internal fun OkouApp(
                 onClose = { closeArtifacts(restoreFocus = searchArtifactId == null) },
                 searchArtifactId = searchArtifactId,
                 searchArtifactIsImage = navigation.artifacts?.searchResultIsImage == true,
+                searchArtifactIsVideo = navigation.artifacts?.searchResultIsVideo == true,
                 startupRecovery = startupRecovery.takeIf { chats == null },
                 onSource = { source ->
                     leaveWorkflowChat()

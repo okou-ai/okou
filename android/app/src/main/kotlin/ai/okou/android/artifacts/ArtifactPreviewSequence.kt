@@ -390,6 +390,7 @@ internal fun ArtifactPreviewSequence(
                                 active = active,
                                 paging = pager.isScrollInProgress,
                                 autoPlay = initialAutoPlay,
+                                animationScale = animationScale,
                                 localFile = entry.localFile,
                                 thumbnail = thumbnail.takeIf { model.canUseOpeningThumbnail(id) },
                                 pagingActions = pagingActions,

@@ -3,6 +3,7 @@ package ai.okou.android.state
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.artifacts.ArtifactFilter
+import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ExternalImagePreviewPrefix
@@ -612,6 +613,7 @@ internal data class ArtifactsDestination(
     val sourceId: String? = null,
     val searchResultId: String? = null,
     val searchResultIsImage: Boolean = false,
+    val searchResultIsVideo: Boolean = false,
 )
 
 internal data class ConversationLinkReturn(
@@ -659,6 +661,7 @@ private fun WorkspaceNavigation.savedFields(): List<Any> {
         forYouReturnThread.orEmpty(),
         artifacts?.searchResultIsImage == true,
         settingsReturnDirectly,
+        artifacts?.searchResultIsVideo == true,
     )
 }
 
@@ -682,6 +685,7 @@ private fun restoreWorkspaceNavigation(fields: List<Any?>): WorkspaceNavigation 
                 sourceId = (fields.getOrNull(5) as? String)?.ifEmpty { null },
                 searchResultId = (fields.getOrNull(10) as? String)?.ifEmpty { null },
                 searchResultIsImage = fields.getOrNull(14) == true,
+                searchResultIsVideo = fields.getOrNull(16) == true,
             )
         } else null
     val searchMessageAnchor =
@@ -1023,6 +1027,7 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
 internal data class ArtifactCatalogOpening(
     val query: ArtifactQuery,
     val isImage: Boolean,
+    val isVideo: Boolean = false,
 )
 
 internal class ArtifactPageState(
@@ -1043,15 +1048,19 @@ internal class ArtifactPageState(
 
 @Composable
 internal fun rememberArtifactPageState(
-    resolvedPreviewIsImage: (String) -> Boolean? = { null },
+    resolvedPreviewKind: (String) -> ArtifactKind? = { null },
 ): ArtifactPageState =
     rememberSaveable(
         saver =
             listSaver<ArtifactPageState, Any?>(
                 save = { page ->
                     val opening = page.catalogOpening
+                    val resolvedKind = page.selectedId?.let(resolvedPreviewKind)
                     val openingImage = opening?.let {
-                        page.selectedId?.let(resolvedPreviewIsImage) ?: it.isImage
+                        resolvedKind?.let { kind -> kind == ArtifactKind.Image } ?: it.isImage
+                    }
+                    val openingVideo = opening?.let {
+                        resolvedKind?.let { kind -> kind == ArtifactKind.Video } ?: it.isVideo
                     }
                     listOf(
                         page.filter.name,
@@ -1065,6 +1074,7 @@ internal fun rememberArtifactPageState(
                         opening?.query?.keyword,
                         openingImage,
                         page.openingRow?.offset,
+                        openingVideo,
                     )
                 },
                 restore = { saved ->
@@ -1090,6 +1100,7 @@ internal fun rememberArtifactPageState(
                                 ArtifactCatalogOpening(
                                     ArtifactQuery(it, saved[7] as String),
                                     saved[8] as Boolean,
+                                    saved.getOrNull(10) == true,
                                 )
                             },
                     )

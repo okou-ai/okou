@@ -55,7 +55,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
@@ -98,6 +97,7 @@ internal fun ArtifactVideoViewer(
     var expanded by rememberImageViewerExpanded()
     val opened = rememberArtifactMediaOpened()
     val position = rememberArtifactMediaPosition()
+    val animationScale = rememberImageViewerAnimationScale()
     ImageViewerSurface(
         wide,
         expanded,
@@ -132,6 +132,7 @@ internal fun ArtifactVideoViewer(
             active = true,
             paging = false,
             autoPlay = false,
+            animationScale = animationScale,
             preserveEntryFocus = { restoreSourceFocus || startupBackFocus?.isFocused == true },
             onViewportFocusRestored =
                 onSourceFocusRestored.takeIf {
@@ -162,6 +163,7 @@ internal fun VideoViewerPage(
     active: Boolean,
     paging: Boolean,
     autoPlay: Boolean,
+    animationScale: Float = rememberImageViewerAnimationScale(),
     localFile: File? = null,
     thumbnail: Bitmap? = null,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
@@ -260,13 +262,20 @@ internal fun VideoViewerPage(
             else -> null
         }
 
-    val waitingForMetadata = !hasPlayableSource && failureLabel == null
+    val adjacent = !active
+    val showEarlySkeleton = remember { adjacent }
+    val waitingForMetadata = !adjacent && !hasPlayableSource && failureLabel == null
     val metadataLoading =
         when {
             startupLoading != null -> waitingForMetadata && startupLoading
+            model == null -> rememberPreparationSkeleton(preparing = waitingForMetadata)
             else ->
                 rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waitingForMetadata })
         }
+    val showMetadataSkeleton =
+        !hasPlayableSource &&
+            failureLabel == null &&
+            (metadataLoading || adjacent || showEarlySkeleton)
     val preparingSpinner = rememberPreparationSkeleton(controller.preparing)
 
     val needsViewportFocus = focusForPaging || onViewportFocusRestored != null
@@ -274,10 +283,15 @@ internal fun VideoViewerPage(
         if (needsViewportFocus) {
             val focus = remember { FocusRequester() }
             val label = description ?: stringResource(R.string.artifact_video)
-            val focusOnEntry = remember { focusForPaging && !preserveEntryFocus() }
-            if (focusOnEntry || onViewportFocusRestored != null) {
+            val focusOnEntry: (() -> Boolean)? =
+                if (!focusForPaging || remember(adjacent) { preserveEntryFocus() }) null
+                else ({ !preserveEntryFocus() })
+            if (focusOnEntry != null || onViewportFocusRestored != null) {
                 LaunchedEffect(focus, onViewportFocusRestored != null) {
-                    if ((focusOnEntry || onViewportFocusRestored != null) && focus.requestFocus()) {
+                    if (
+                        (onViewportFocusRestored != null || focusOnEntry?.invoke() == true) &&
+                            focus.requestFocus()
+                    ) {
                         onViewportFocusRestored?.invoke()
                     }
                 }
@@ -318,8 +332,7 @@ internal fun VideoViewerPage(
             }
             if (!controller.opened && hasPlayableSource && failureLabel == null) {
                 VideoPlayBadge(
-                    modifier =
-                        Modifier.testTag("artifact_video_play_overlay").clearAndSetSemantics {},
+                    modifier = Modifier.testTag("artifact_video_play_overlay"),
                     size = 56.dp,
                     iconSize = 28.dp,
                 )
@@ -339,20 +352,13 @@ internal fun VideoViewerPage(
             when {
                 failureLabel != null -> ContentReadFailure(failureLabel, Modifier.fillMaxSize())
                 !hasPlayableSource -> {
-                    if (metadataLoading) {
-                        val width = minOf(260.dp, maxWidth, maxHeight * (16f / 9f))
-                        val label = stringResource(R.string.inline_video_loading)
-                        Spacer(
-                            Modifier.size(width, width * 9f / 16f)
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    RoundedCornerShape(8.dp),
-                                )
-                                .semantics {
-                                    contentDescription = label
-                                    liveRegion = LiveRegionMode.Polite
-                                }
-                                .testTag("artifact_video_loading_skeleton"),
+                    if (showMetadataSkeleton) {
+                        ViewerLoadingSkeleton(
+                            ratio = 16f / 9f,
+                            animationScale = if (adjacent) 0f else animationScale,
+                            announce = metadataLoading,
+                            loadingLabel = R.string.inline_video_loading,
+                            tag = "artifact_video_loading_skeleton",
                         )
                     }
                 }
@@ -436,6 +442,28 @@ internal fun VideoViewerPage(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun ArtifactVideoStartupPlaceholder(loading: Boolean, modifier: Modifier) {
+    val animationScale = rememberImageViewerAnimationScale()
+    Column(modifier.background(MaterialTheme.colorScheme.surface)) {
+        BoxWithConstraints(
+            Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (loading) {
+                ViewerLoadingSkeleton(
+                    ratio = 16f / 9f,
+                    animationScale = animationScale,
+                    announce = true,
+                    loadingLabel = R.string.inline_video_loading,
+                    tag = "artifact_video_loading_skeleton",
+                )
+            }
+        }
+        Spacer(Modifier.fillMaxWidth().heightIn(min = VideoControlsBarHeight))
     }
 }
 

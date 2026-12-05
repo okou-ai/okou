@@ -935,6 +935,12 @@ class SavedUiStateTest {
                 target = WorkspaceTarget.Chat("chat"),
                 settings = SettingsDestination.ModelAccounts,
                 search = SearchRoute.ReturnOnBack,
+                artifacts =
+                    ArtifactsDestination(
+                        sourceId = "chat",
+                        searchResultId = "video-1",
+                        searchResultIsVideo = true,
+                    ),
                 searchMessageAnchor = SearchMessageAnchor(22, 0..3),
                 settingsReturnDirectly = true,
             )

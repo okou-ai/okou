@@ -17,6 +17,7 @@ import ai.okou.android.chat.displayName
 import ai.okou.android.chat.sourceLink
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.updates.updateFocusOutline
@@ -61,7 +62,9 @@ internal fun ChatArtifactLinkPreview(
     onSource: ((ConfirmedChat) -> Unit)? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    val page = rememberArtifactPageState()
+    val page = rememberArtifactPageState { id ->
+        model.state.value.preview(id)?.info?.item?.kind
+    }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
     LifecycleStartEffect(model, link) {
         model.select(link)
@@ -102,7 +105,9 @@ internal fun ChatArtifactResources(
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
-    val page = rememberArtifactPageState()
+    val page = rememberArtifactPageState { id ->
+        model.state.value.preview(id)?.info?.item?.kind
+    }
     val focusReturn = remember(model, threadId) { DirectoryReturnFocus() }
     val inputMode = LocalInputModeManager.current
     val rowFocus = remember { FocusRequester() }
@@ -126,6 +131,7 @@ internal fun ChatArtifactResources(
         if (unavailable != null) {
             page.selectedId = null
             page.openingRow = null
+            page.catalogOpening = null
             page.restoreSourceArtifactId = null
             model.showArtifactVisit(null)
         }
@@ -172,6 +178,7 @@ internal fun ChatArtifactResources(
             )
             page.selectedId = null
             page.openingRow = null
+            page.catalogOpening = null
             page.restoreSourceArtifactId = null
             model.showArtifactVisit(null)
             model.select(null)
@@ -212,6 +219,8 @@ internal fun ChatArtifactResources(
                 threads = threads,
                 onSource = onSource,
                 scopeTitle = stringResource(R.string.chat_resources),
+                openingIsImage = page.catalogOpening?.isImage == true,
+                openingIsVideo = page.catalogOpening?.isVideo == true,
             )
         }
         return
@@ -495,6 +504,12 @@ internal fun ChatArtifactResources(
                         recordOpeningRow(item.id)
                         val visit = artifacts.artifactVisit(item.id, query, result?.nextCursor)
                         model.showArtifactVisit(visit)
+                        page.catalogOpening =
+                            ArtifactCatalogOpening(
+                                query,
+                                item.kind == ArtifactKind.Image,
+                                item.kind == ArtifactKind.Video,
+                            )
                         page.selectedId = item.id
                         page.restoreSourceArtifactId = null
                         model.select(item.id, item)
