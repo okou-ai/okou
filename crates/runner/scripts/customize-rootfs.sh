@@ -277,18 +277,27 @@ install_inline_file() {
   install_chroot_file "$tmp_path" "$dest" "$mode"
 }
 
-install_chroot_symlink() {
-  local target="$1"
-  local dest="$2"
-  local safe_dest safe_parent
-  safe_dest="$(resolve_chroot_dest "$dest")"
-  safe_parent="${safe_dest%/*}"
-  if [[ -z "$safe_parent" ]]; then
-    safe_parent="/"
+install_chroot_tool_shim() {
+  local shim_dir="$1"
+  local shim_path="$2"
+  local target="$3"
+  if [[ "${shim_path%/*}" != "$shim_dir" ]]; then
+    echo "error: tool shim path ${shim_path} must live directly under ${shim_dir}" >&2
+    exit 1
   fi
-  sudo chroot "$MOUNT_DIR" install -d -o 0 -g 0 -m 755 -- "$safe_parent"
-  sudo chroot "$MOUNT_DIR" rm -f -- "$safe_dest"
-  sudo chroot "$MOUNT_DIR" ln -s -- "$target" "$safe_dest"
+  local leaf="${shim_path##*/}"
+  if [[ -z "$leaf" || "$leaf" == "." || "$leaf" == ".." ]]; then
+    echo "error: unsafe tool shim basename in: ${shim_path}" >&2
+    exit 1
+  fi
+  local safe_dir
+  safe_dir="$(resolve_chroot_dest "$shim_dir")"
+  # Replace any pre-existing directory or symlink at shim_dir so the shim
+  # directory is always a fresh root-owned 0755 directory containing only the
+  # immutable symlink to guest-tool-exec.
+  sudo chroot "$MOUNT_DIR" rm -rf -- "$safe_dir"
+  sudo chroot "$MOUNT_DIR" install -d -o 0 -g 0 -m 755 -- "$safe_dir"
+  sudo chroot "$MOUNT_DIR" ln -s -- "$target" "${safe_dir}/${leaf}"
 }
 
 # Install one versioned Okou CLI bundle from its npm pack tarball.
@@ -381,7 +390,7 @@ if ! sudo chroot "$MOUNT_DIR" test -x "$(resolve_chroot_dest "$TOOL_EXEC_DEST")"
   exit 1
 fi
 
-install_chroot_symlink "$TOOL_EXEC_DEST" "$TOOL_EXEC_BASH_SHIM_DEST"
+install_chroot_tool_shim "$TOOL_EXEC_SHIM_DIR" "$TOOL_EXEC_BASH_SHIM_DEST" "$TOOL_EXEC_DEST"
 
 printf '%s\n' \
   '{' \

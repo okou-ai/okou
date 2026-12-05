@@ -287,23 +287,38 @@ check_required_file_matches() {
 
 check_required_tool_shim_symlink() {
   local shim_dir="$1" shim_path="$2" expected_target="$3" expected_owner_mode="$4" name="$5"
-  local resolved_dir
-  if ! resolved_dir="$(resolve_rootfs_path "$shim_dir")"; then
-    errors+=("${name} cannot resolve shim directory at ${shim_dir}")
+  if [[ "${shim_path%/*}" != "$shim_dir" ]]; then
+    errors+=("${name} shim path ${shim_path} is outside shim directory ${shim_dir}")
     return
   fi
-  if [[ -L "${MOUNT_DIR}${shim_dir}" || ! -d "${MOUNT_DIR}${resolved_dir}" ]]; then
+  local parent_dir="${shim_dir%/*}"
+  local dir_leaf="${shim_dir##*/}"
+  if [[ -z "$parent_dir" ]]; then
+    parent_dir="/"
+  fi
+  local resolved_parent
+  if ! resolved_parent="$(resolve_rootfs_path "$parent_dir")"; then
+    errors+=("${name} cannot resolve shim parent directory at ${parent_dir}")
+    return
+  fi
+  local dir_entry
+  if [[ "$resolved_parent" == "/" ]]; then
+    dir_entry="/${dir_leaf}"
+  else
+    dir_entry="${resolved_parent}/${dir_leaf}"
+  fi
+  if [[ -L "${MOUNT_DIR}${dir_entry}" || ! -d "${MOUNT_DIR}${dir_entry}" ]]; then
     errors+=("${name} shim directory is missing or symlinked at ${shim_dir}")
     return
   fi
   local dir_meta
-  dir_meta="$(stat -c%u:%g:%a "${MOUNT_DIR}${resolved_dir}")"
+  dir_meta="$(stat -c%u:%g:%a "${MOUNT_DIR}${dir_entry}")"
   if [[ "$dir_meta" != "$expected_owner_mode" ]]; then
     errors+=("${name} shim directory ${shim_dir} has owner:mode ${dir_meta}, expected ${expected_owner_mode}")
     return
   fi
   local leaf="${shim_path##*/}"
-  local link_host_path="${MOUNT_DIR}${resolved_dir}/${leaf}"
+  local link_host_path="${MOUNT_DIR}${dir_entry}/${leaf}"
   if [[ ! -L "$link_host_path" ]]; then
     errors+=("${name} symlink not found at ${shim_path}")
     return

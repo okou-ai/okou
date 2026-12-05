@@ -4,7 +4,7 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
 use std::os::unix::process::CommandExt;
-use std::path::{Component, Path};
+use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 
@@ -281,71 +281,49 @@ fn classify_cgroup_path(path: &Path) -> CgroupRole {
 }
 
 fn is_canonical_runtime_path(path: &Path) -> bool {
-    if path.as_os_str().as_encoded_bytes().ends_with(b"/") {
-        return false;
-    }
-    if path
-        .to_str()
-        .is_some_and(guest_contracts::managed_task::is_task_runtime_path)
-    {
-        return true;
-    }
-    let components = path.components().collect::<Vec<_>>();
-    let [
-        Component::RootDir,
-        Component::Normal(base),
-        Component::Normal(operation),
-        Component::Normal(workload),
-        Component::Normal(runtime),
-    ] = components.as_slice()
-    else {
+    let Some(path) = path.to_str() else {
         return false;
     };
-    *base == "vm0-exec"
-        && is_valid_operation_component(operation)
-        && *workload == WORKLOAD_CGROUP_NAME
-        && *runtime == RUNTIME_CGROUP_NAME
+    if guest_contracts::managed_task::is_task_runtime_path(path) {
+        return true;
+    }
+    let components = path.split('/').collect::<Vec<_>>();
+    matches!(
+        components.as_slice(),
+        ["", "vm0-exec", operation, workload, runtime]
+            if is_valid_operation_component(operation)
+                && *workload == WORKLOAD_CGROUP_NAME
+                && *runtime == RUNTIME_CGROUP_NAME
+    )
 }
 
 fn is_canonical_tool_path(path: &Path) -> bool {
-    if path.as_os_str().as_encoded_bytes().ends_with(b"/") {
-        return false;
-    }
-    if path
-        .to_str()
-        .is_some_and(guest_contracts::managed_task::is_task_tool_path)
-    {
-        return true;
-    }
-    let components = path.components().collect::<Vec<_>>();
-    let [
-        Component::RootDir,
-        Component::Normal(base),
-        Component::Normal(operation),
-        Component::Normal(workload),
-        Component::Normal(tools),
-        Component::Normal(tool),
-    ] = components.as_slice()
-    else {
+    let Some(path) = path.to_str() else {
         return false;
     };
-    *base == "vm0-exec"
-        && is_valid_operation_component(operation)
-        && *workload == WORKLOAD_CGROUP_NAME
-        && *tools == TOOLS_CGROUP_NAME
-        && is_valid_tool_component(tool)
+    if guest_contracts::managed_task::is_task_tool_path(path) {
+        return true;
+    }
+    let components = path.split('/').collect::<Vec<_>>();
+    matches!(
+        components.as_slice(),
+        ["", "vm0-exec", operation, workload, tools, tool]
+            if is_valid_operation_component(operation)
+                && *workload == WORKLOAD_CGROUP_NAME
+                && *tools == TOOLS_CGROUP_NAME
+                && is_valid_tool_component(tool)
+    )
 }
 
-fn is_valid_operation_component(component: &OsStr) -> bool {
-    let bytes = component.as_encoded_bytes();
-    bytes.starts_with(EXEC_CGROUP_NAME_PREFIX.as_bytes())
-        && bytes.len() > EXEC_CGROUP_NAME_PREFIX.len()
-}
-
-fn is_valid_tool_component(component: &OsStr) -> bool {
+fn is_valid_operation_component(component: &str) -> bool {
     component
-        .to_str()
-        .and_then(|name| name.strip_prefix(TOOL_CGROUP_NAME_PREFIX))
+        .strip_prefix(EXEC_CGROUP_NAME_PREFIX)
+        .is_some_and(|suffix| !suffix.is_empty())
+}
+
+fn is_valid_tool_component(component: &str) -> bool {
+    component
+        .strip_prefix(TOOL_CGROUP_NAME_PREFIX)
         .is_some_and(|id| {
             !id.is_empty()
                 && id.len() <= MAX_TOOL_ID_DIGITS

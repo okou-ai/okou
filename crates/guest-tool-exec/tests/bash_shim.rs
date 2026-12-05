@@ -24,7 +24,11 @@ fn current_process_is_in_canonical_tool_cgroup() -> bool {
                 && operation.len() > "exec-".len()
                 && tool
                     .strip_prefix("tool-")
-                    .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+                    .is_some_and(|id| {
+                        !id.is_empty()
+                            && id.len() <= 20
+                            && id.bytes().all(|b| b.is_ascii_digit())
+                    })
     )
 }
 

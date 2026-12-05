@@ -805,8 +805,9 @@ fn rootfs_scripts_install_explicit_runtime_tool_hooks() {
         "customize-rootfs.sh should use the canonical tool bash shim path"
     );
     assert!(
-        CUSTOMIZE_SCRIPT
-            .contains(r#"install_chroot_symlink "$TOOL_EXEC_DEST" "$TOOL_EXEC_BASH_SHIM_DEST""#),
+        CUSTOMIZE_SCRIPT.contains(
+            r#"install_chroot_tool_shim "$TOOL_EXEC_SHIM_DIR" "$TOOL_EXEC_BASH_SHIM_DEST" "$TOOL_EXEC_DEST""#
+        ),
         "customize-rootfs.sh should install the Antigravity bash tool shim symlink"
     );
     assert!(
@@ -927,6 +928,17 @@ errors=()
 check_required_tool_shim_symlink "{shim_dir}" "{shim_path}" "{tool_exec}" "${{owner}}:755" "tool shim"
 test "${{#errors[@]}}" -eq 1
 grep -Fq "symlink not found" <<< "${{errors[0]}}"
+
+# Symlinked shim directory is rejected even if target dir has 0755 and valid bash link.
+mkdir -p "${{MOUNT_DIR}}/tmp/other-shim"
+chmod 755 "${{MOUNT_DIR}}/tmp/other-shim"
+ln -sfn "{tool_exec}" "${{MOUNT_DIR}}/tmp/other-shim/bash"
+rm -rf "${{MOUNT_DIR}}{shim_dir}"
+ln -s /tmp/other-shim "${{MOUNT_DIR}}{shim_dir}"
+errors=()
+check_required_tool_shim_symlink "{shim_dir}" "{shim_path}" "{tool_exec}" "${{owner}}:755" "tool shim"
+test "${{#errors[@]}}" -eq 1
+grep -Fq "missing or symlinked" <<< "${{errors[0]}}"
 "#,
         shim_dir = guest_contracts::guest_binary::TOOL_EXEC_SHIM_DIR,
         shim_path = guest_contracts::guest_binary::TOOL_EXEC_BASH_SHIM_PATH,
