@@ -50,13 +50,11 @@ def inspect_message(flow: http.HTTPFlow) -> Awaitable[None] | None:
         body = message.content.encode() if isinstance(message.content, str) else message.content
         owner.feed(body)
     except BaseException:
-        release(flow)
-        websocket_retention.schedule_message_trim(flow)
+        _finish_message_inspection(flow)
         raise
     if owner.has_pending():
         return _complete_message(flow, owner)
-    release(flow)
-    websocket_retention.schedule_message_trim(flow)
+    _finish_message_inspection(flow)
     return None
 
 
@@ -64,9 +62,21 @@ async def _complete_message(flow: http.HTTPFlow, owner: CooperativeResponseInspe
     try:
         await owner.drain()
     finally:
-        if flow.metadata.get(metadata_keys.WEBSOCKET_INSPECTION) is owner:
-            release(flow)
-        websocket_retention.schedule_message_trim(flow)
+        _finish_message_inspection(flow, expected_owner=owner)
+
+
+def _finish_message_inspection(
+    flow: http.HTTPFlow,
+    *,
+    expected_owner: CooperativeResponseInspection | None = None,
+) -> None:
+    """Retire the message's inspection before scheduling a history trim."""
+    if (
+        expected_owner is None
+        or flow.metadata.get(metadata_keys.WEBSOCKET_INSPECTION) is expected_owner
+    ):
+        release(flow)
+    websocket_retention.schedule_message_trim(flow)
 
 
 def release(flow: http.HTTPFlow) -> None:
