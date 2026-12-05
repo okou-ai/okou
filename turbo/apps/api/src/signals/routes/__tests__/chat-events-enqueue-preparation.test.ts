@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import {
-  assistantEvent,
   createChatEventsFixture,
   userMessages,
 } from "./helpers/chat-events-fixture";
@@ -10,7 +9,7 @@ import {
 const context = testContext();
 const {
   chat,
-  chatCallbacks,
+  webhooks,
   entitledNativeChatActor,
   sendChatRun,
   runExecution,
@@ -18,6 +17,31 @@ const {
   completeChatRunOk,
   cancelChatRun,
 } = createChatEventsFixture(context);
+
+async function completeRunWithReply(
+  runId: string,
+  sandboxHeaders: { readonly authorization: string },
+  replyText: string,
+) {
+  await webhooks.requestAgentEvents(
+    {
+      runId,
+      events: [
+        {
+          type: "assistant",
+          sequenceNumber: 0,
+          message: { content: [{ type: "text", text: replyText }] },
+        },
+      ],
+    },
+    sandboxHeaders,
+    [200],
+  );
+  await completeChatRunOk(runId, sandboxHeaders, {
+    lastEventSequence: 0,
+  });
+  await flushWaitUntilForTest();
+}
 
 describe("chat enqueue preparation receipts", () => {
   it("preserves thread continuity and memory on idle follow-up sends in an existing chat", async () => {
@@ -32,11 +56,11 @@ describe("chat enqueue preparation receipts", () => {
       prompt: "first turn in an existing chat",
     });
     const firstExecution = await runExecution(first.runId);
-    chatCallbacks.mockChatOutputEvents([assistantEvent(0, "first reply")]);
-    await completeChatRunOk(first.runId, firstExecution.sandboxHeaders, {
-      lastEventSequence: 0,
-    });
-    await flushWaitUntilForTest();
+    await completeRunWithReply(
+      first.runId,
+      firstExecution.sandboxHeaders,
+      "first reply",
+    );
 
     const followUp = await sendChatRun(actor, {
       threadId: thread.id,
@@ -117,11 +141,11 @@ describe("chat enqueue preparation receipts", () => {
       prompt: "initial turn before effort update",
     });
     const firstExecution = await runExecution(first.runId);
-    chatCallbacks.mockChatOutputEvents([assistantEvent(0, "initial reply")]);
-    await completeChatRunOk(first.runId, firstExecution.sandboxHeaders, {
-      lastEventSequence: 0,
-    });
-    await flushWaitUntilForTest();
+    await completeRunWithReply(
+      first.runId,
+      firstExecution.sandboxHeaders,
+      "initial reply",
+    );
 
     const followUp = await sendChatRun(actor, {
       threadId: thread.id,
@@ -171,13 +195,11 @@ describe("chat enqueue preparation receipts", () => {
       cloudBrowserEnabled: toggledCloudBrowser,
     });
 
-    chatCallbacks.mockChatOutputEvents([
-      assistantEvent(0, "toggled browser reply"),
-    ]);
-    await completeChatRunOk(changed.runId, changedExecution.sandboxHeaders, {
-      lastEventSequence: 0,
-    });
-    await flushWaitUntilForTest();
+    await completeRunWithReply(
+      changed.runId,
+      changedExecution.sandboxHeaders,
+      "toggled browser reply",
+    );
 
     const unchanged = await chat.sendAndLaunch(actor, {
       threadId: thread.id,
@@ -225,11 +247,11 @@ describe("chat enqueue preparation receipts", () => {
       [201],
     );
 
-    chatCallbacks.mockChatOutputEvents([assistantEvent(0, "done blocking")]);
-    await completeChatRunOk(first.runId, firstExecution.sandboxHeaders, {
-      lastEventSequence: 0,
-    });
-    await flushWaitUntilForTest();
+    await completeRunWithReply(
+      first.runId,
+      firstExecution.sandboxHeaders,
+      "done blocking",
+    );
 
     const events = await waitForThreadMessages(actor, thread.id, (items) => {
       return userMessages(items).some((event) => {
