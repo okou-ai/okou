@@ -39,7 +39,7 @@ fn manifest(storages: Vec<StorageEntry>, artifacts: Vec<ArtifactEntry>) -> Stora
 }
 
 #[test]
-fn home_artifact_inline_requires_one_isolated_full_root_cleanup() {
+fn reused_home_inline_allows_isolated_multi_entry_and_rejects_unsafe_layouts() {
     use crate::storage_cache::PendingGuestArchives;
 
     let skill = "/home/user/skill";
@@ -50,7 +50,7 @@ fn home_artifact_inline_requires_one_isolated_full_root_cleanup() {
         ("/home/user/skill/output", skill, "v1", false, false),
         ("/tmp/vm0-storage-cache/output", skill, "v1", false, false),
         ("/home/user/output", "/mnt/skill", "v1", false, false),
-        ("/home/user/output", skill, "v2", false, false),
+        ("/home/user/output", skill, "v2", false, true),
         ("/home/user/output", skill, "v1", true, false),
     ];
     for (target, skill_mount, skill_version, empty, allowed) in cases {
@@ -61,15 +61,101 @@ fn home_artifact_inline_requires_one_isolated_full_root_cleanup() {
             vec![artifact(target, "artifact", "v2", empty)],
         );
         let plan = build_storage_plan(&desired, Some(&previous)).unwrap();
-        assert_eq!(
-            plan.can_inline_home_artifact_replacement(),
-            allowed,
-            "{target}"
-        );
+        assert_eq!(plan.can_retain_home_archives(), allowed, "{target}");
         assert_eq!(
             PendingGuestArchives::mounts_allow_inline(&plan.into_guest_manifest()),
             allowed,
             "{target}"
+        );
+    }
+
+    // Multiple unchanged ReuseOrRepair artifacts, a changed storage, a changed
+    // artifact, an empty artifact, and a removed mount under /home/user stay eligible.
+    let mut prev_artifacts = (0..180)
+        .map(|i| {
+            artifact(
+                &format!("/home/user/skills/s-{i}"),
+                &format!("s-{i}"),
+                "v1",
+                false,
+            )
+        })
+        .collect::<Vec<_>>();
+    prev_artifacts.push(artifact("/home/user/memory", "memory", "v1", false));
+    prev_artifacts.push(artifact("/home/user/removed-art", "removed", "v1", false));
+    let before = manifest(
+        vec![
+            storage("/home/user/kept-storage", "kept", "v1"),
+            storage("/home/user/changed-storage", "changed", "v1"),
+            storage("/home/user/removed-storage", "old", "v1"),
+        ],
+        prev_artifacts,
+    );
+    let previous = StorageFingerprints::from_manifest(&before);
+    let mut next_artifacts = (0..180)
+        .map(|i| {
+            artifact(
+                &format!("/home/user/skills/s-{i}"),
+                &format!("s-{i}"),
+                "v1",
+                false,
+            )
+        })
+        .collect::<Vec<_>>();
+    next_artifacts.push(artifact("/home/user/memory", "memory", "v2", false));
+    next_artifacts.push(artifact("/home/user/scratch", "scratch", "v1", true));
+    let desired = manifest(
+        vec![
+            storage("/home/user/kept-storage", "kept", "v1"),
+            storage("/home/user/changed-storage", "changed", "v2"),
+        ],
+        next_artifacts,
+    );
+    let plan = build_storage_plan(&desired, Some(&previous)).unwrap();
+    assert!(plan.can_retain_home_archives());
+    assert!(PendingGuestArchives::mounts_allow_inline(
+        &plan.into_guest_manifest()
+    ));
+
+    // Warm storage-only download with zero artifacts is also eligible.
+    let storage_only_prev = StorageFingerprints::from_manifest(&manifest(
+        vec![storage("/home/user/s1", "s1", "v1")],
+        vec![],
+    ));
+    let storage_only_plan = build_storage_plan(
+        &manifest(vec![storage("/home/user/s1", "s1", "v2")], vec![]),
+        Some(&storage_only_prev),
+    )
+    .unwrap();
+    assert!(storage_only_plan.can_retain_home_archives());
+    assert!(PendingGuestArchives::mounts_allow_inline(
+        &storage_only_plan.into_guest_manifest()
+    ));
+
+    // A removed mount that overlaps a preserved mount or sits outside /home/user is rejected.
+    for bad_removed in ["/home/user/kept-storage/nested", "/mnt/removed"] {
+        let overlap_prev = StorageFingerprints::from_manifest(&manifest(
+            vec![
+                storage("/home/user/kept-storage", "kept", "v1"),
+                storage(bad_removed, "old", "v1"),
+            ],
+            vec![],
+        ));
+        let overlap_plan = build_storage_plan(
+            &manifest(
+                vec![
+                    storage("/home/user/kept-storage", "kept", "v1"),
+                    storage("/home/user/changed", "changed", "v2"),
+                ],
+                vec![],
+            ),
+            Some(&overlap_prev),
+        )
+        .unwrap();
+        assert!(!overlap_plan.can_retain_home_archives(), "{bad_removed}");
+        assert!(
+            !PendingGuestArchives::mounts_allow_inline(&overlap_plan.into_guest_manifest()),
+            "{bad_removed}"
         );
     }
 }

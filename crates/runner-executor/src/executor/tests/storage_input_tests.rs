@@ -84,11 +84,8 @@ fn apply_guest_storage(
         }
     }
     for call in overrides.storage_manifest_calls().iter().skip(first_call) {
-        let (json, mut files) = if call.manifest_json.starts_with(storage_files::INPUT_MAGIC) {
-            let (json, payload) = storage_files::split_input(&call.manifest_json).unwrap();
-            // The fixture rewrites Guest paths and re-encodes an owned Host
-            // input; production Guest application borrows this payload instead.
-            let files = storage_files::decode(payload)
+        let decode_groups = |payload: &[u8]| {
+            storage_files::decode(payload)
                 .unwrap()
                 .into_iter()
                 .map(|group| storage_files::StorageFiles {
@@ -104,52 +101,87 @@ fn apply_guest_storage(
                         })
                         .collect(),
                 })
-                .collect();
-            (json, files)
-        } else {
-            (call.manifest_json.as_slice(), Vec::new())
+                .collect::<Vec<_>>()
         };
-        let mut manifest: Manifest = serde_json::from_slice(json).unwrap();
-        for entry in &mut manifest.storages {
-            entry.mount_path = guest_path(root, &entry.mount_path).to_str().unwrap().into();
-            if let Some(url) = &mut entry.archive_url {
-                if let Some(path) = url.strip_prefix("file://") {
-                    *url = format!("file://{}", guest_path(root, path).display());
-                } else if let Some(remote) = remote {
-                    *url = remote.into();
+        let stage_inline_archives = |archives: &[u8]| {
+            for (path, content) in storage_files::inline_archives::decode(archives).unwrap() {
+                let staged = guest_path(root, path);
+                fs::create_dir_all(staged.parent().unwrap()).unwrap();
+                fs::write(staged, content).unwrap();
+            }
+        };
+        let batches = if call.manifest_json.starts_with(storage_files::INPUT_MAGIC) {
+            let (json, payload) = storage_files::split_input(&call.manifest_json).unwrap();
+            if let Some(ordered) =
+                storage_files::inline_archives::split_ordered_payload(payload).unwrap()
+            {
+                stage_inline_archives(ordered.archives);
+                vec![
+                    (json, Vec::new()),
+                    (
+                        ordered.decoded_manifest,
+                        decode_groups(ordered.decoded_files),
+                    ),
+                ]
+            } else if storage_files::inline_archives::is_archive_payload(payload) {
+                stage_inline_archives(payload);
+                vec![(json, Vec::new())]
+            } else if let Some(mixed) =
+                storage_files::inline_archives::split_mixed_payload(payload).unwrap()
+            {
+                stage_inline_archives(mixed.archives);
+                vec![(json, decode_groups(mixed.decoded_files))]
+            } else {
+                // The fixture rewrites Guest paths and re-encodes an owned Host
+                // input; production Guest application borrows this payload instead.
+                vec![(json, decode_groups(payload))]
+            }
+        } else {
+            vec![(call.manifest_json.as_slice(), Vec::new())]
+        };
+        for (json, mut files) in batches {
+            let mut manifest: Manifest = serde_json::from_slice(json).unwrap();
+            for entry in &mut manifest.storages {
+                entry.mount_path = guest_path(root, &entry.mount_path).to_str().unwrap().into();
+                if let Some(url) = &mut entry.archive_url {
+                    if let Some(path) = url.strip_prefix("file://") {
+                        *url = format!("file://{}", guest_path(root, path).display());
+                    } else if let Some(remote) = remote {
+                        *url = remote.into();
+                    }
                 }
             }
-        }
-        for entry in &mut manifest.artifacts {
-            entry.mount_path = guest_path(root, &entry.mount_path).to_str().unwrap().into();
-            if let Some(url) = &mut entry.archive_url
-                && let Some(path) = url.strip_prefix("file://")
-            {
-                *url = format!("file://{}", guest_path(root, path).display());
+            for entry in &mut manifest.artifacts {
+                entry.mount_path = guest_path(root, &entry.mount_path).to_str().unwrap().into();
+                if let Some(url) = &mut entry.archive_url
+                    && let Some(path) = url.strip_prefix("file://")
+                {
+                    *url = format!("file://{}", guest_path(root, path).display());
+                }
             }
+            for path in &mut manifest.cleanup_paths {
+                *path = guest_path(root, path).to_str().unwrap().into();
+            }
+            for group in &mut files {
+                group.mount_path = guest_path(root, &group.mount_path).to_str().unwrap().into();
+            }
+            let json = serde_json::to_vec(&manifest).unwrap();
+            let success = if files.is_empty() {
+                guest_storage_apply::run_manifest_bytes(&json)
+            } else {
+                let groups = files
+                    .iter()
+                    .map(|group| (group.mount_path.as_str(), group.files.as_slice()))
+                    .collect::<Vec<_>>();
+                guest_storage_apply::run_storage_files_bytes(
+                    &storage_files::encode_input(&json, &groups).unwrap(),
+                )
+            };
+            assert!(
+                success,
+                "Guest must apply the actual resolved content package Storage input"
+            );
         }
-        for path in &mut manifest.cleanup_paths {
-            *path = guest_path(root, path).to_str().unwrap().into();
-        }
-        for group in &mut files {
-            group.mount_path = guest_path(root, &group.mount_path).to_str().unwrap().into();
-        }
-        let json = serde_json::to_vec(&manifest).unwrap();
-        let success = if files.is_empty() {
-            guest_storage_apply::run_manifest_bytes(&json)
-        } else {
-            let groups = files
-                .iter()
-                .map(|group| (group.mount_path.as_str(), group.files.as_slice()))
-                .collect::<Vec<_>>();
-            guest_storage_apply::run_storage_files_bytes(
-                &storage_files::encode_input(&json, &groups).unwrap(),
-            )
-        };
-        assert!(
-            success,
-            "Guest must apply the actual resolved content package Storage input"
-        );
     }
 }
 

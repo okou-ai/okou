@@ -157,7 +157,7 @@ fn run_path_in_runtime(
         }
     };
 
-    run_manifest_with_files_in_runtime(manifest, Vec::new(), None, runtime_dir)
+    run_manifest_with_files_in_runtime(manifest, Vec::new(), None, None, runtime_dir)
 }
 
 /// Apply a manifest supplied as JSON bytes.
@@ -192,7 +192,7 @@ fn run_manifest_bytes_in_context(
         }
     };
 
-    run_manifest_with_files_in_runtime(manifest, Vec::new(), None, runtime_dir)
+    run_manifest_with_files_in_runtime(manifest, Vec::new(), None, None, runtime_dir)
 }
 
 /// Apply bounded binary storage input after validating all mount bindings and files.
@@ -225,19 +225,26 @@ fn run_storage_files_in_context(
         invalid_binary_input(error)
     })?;
     if let Some(ordered) = ordered {
-        run_framed_storage_batch(json, ordered.archives, runtime_dir)?;
+        run_framed_storage_batch(
+            json,
+            ordered.archives,
+            Some(ordered.decoded_manifest),
+            runtime_dir,
+        )?;
         return run_framed_storage_batch(
             ordered.decoded_manifest,
             ordered.decoded_files,
+            None,
             runtime_dir,
         );
     }
-    run_framed_storage_batch(json, payload, runtime_dir)
+    run_framed_storage_batch(json, payload, None, runtime_dir)
 }
 
 fn run_framed_storage_batch(
     json: &[u8],
     payload: &[u8],
+    extra_manifest_json: Option<&[u8]>,
     runtime_dir: Option<&Path>,
 ) -> Result<(), ApplyFailure> {
     use guest_contracts::storage_files::inline_archives;
@@ -282,7 +289,13 @@ fn run_framed_storage_batch(
     if archives.is_none() && packed_files::is_packed(&manifest) {
         packed_files::apply(manifest, files, runtime_dir)
     } else {
-        run_manifest_with_files_in_runtime(manifest, files, archives, runtime_dir)
+        run_manifest_with_files_in_runtime(
+            manifest,
+            files,
+            archives,
+            extra_manifest_json,
+            runtime_dir,
+        )
     }
 }
 
@@ -295,6 +308,7 @@ fn run_manifest_with_files_in_runtime(
     manifest: Manifest,
     files: Vec<guest_contracts::storage_files::StorageFiles<&[u8]>>,
     archives: Option<std::collections::HashMap<&str, &[u8]>>,
+    extra_manifest_json: Option<&[u8]>,
     runtime_dir: Option<&Path>,
 ) -> Result<(), ApplyFailure> {
     if let (Some(archives), Some(readiness)) = (&archives, &manifest.archive_readiness)
@@ -337,8 +351,7 @@ fn run_manifest_with_files_in_runtime(
     };
     let plan_start = Instant::now();
     let mut plan = RunPlan::from_manifest(&manifest);
-    let check_inline_paths =
-        archives.is_some() && !files.is_empty() && !plan.cleanup_paths.is_empty();
+    let check_inline_paths = archives.is_some() && !plan.cleanup_paths.is_empty();
     if let Some(archives) = archives {
         let started = Instant::now();
         let bound = bind_inline_archives(&mut plan.download_tasks, &archives);
@@ -358,8 +371,37 @@ fn run_manifest_with_files_in_runtime(
         );
         return Err(ApplyFailure::Failed);
     }
-    if check_inline_paths && !inline_paths::on_home_filesystem(&plan) {
-        return Err(ApplyFailure::InlineArchiveStagingRequired);
+    if check_inline_paths {
+        let extra_manifest = extra_manifest_json
+            .map(manifest::parse)
+            .transpose()
+            .map_err(|error| {
+                log_error!(
+                    LOG_TAG,
+                    "Failed to parse ordered decoded storage manifest: {error}"
+                );
+                ApplyFailure::Failed
+            })?;
+        let extra_paths = extra_manifest
+            .as_ref()
+            .map(|decoded| {
+                decoded
+                    .storages
+                    .iter()
+                    .map(|entry| entry.mount_path.as_str())
+                    .chain(
+                        decoded
+                            .artifacts
+                            .iter()
+                            .map(|entry| entry.mount_path.as_str()),
+                    )
+                    .chain(decoded.cleanup_paths.iter().map(String::as_str))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if !inline_paths::on_home_filesystem(&plan, &extra_paths) {
+            return Err(ApplyFailure::InlineArchiveStagingRequired);
+        }
     }
     let quarantine = match runtime_dir
         .map(|runtime| quarantine::Quarantine::for_manifest(&manifest, runtime))

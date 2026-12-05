@@ -13,7 +13,7 @@ use std::os::fd::OwnedFd;
 use std::path::Path;
 
 #[cfg(target_os = "linux")]
-pub(super) fn on_home_filesystem(plan: &RunPlan<'_>) -> bool {
+pub(super) fn on_home_filesystem(plan: &RunPlan<'_>, extra_paths: &[&str]) -> bool {
     use guest_contracts::storage_files::STAGED_ARCHIVE_DIR;
 
     let home = Path::new("/home/user");
@@ -22,24 +22,30 @@ pub(super) fn on_home_filesystem(plan: &RunPlan<'_>) -> bool {
     };
     // The runner ordinarily creates the staging directory under /tmp. A
     // redirected staging directory could have reached a replacement target.
-    stage_is_separate(&root, Path::new(STAGED_ARCHIVE_DIR)) && on_filesystem(home, &root, plan)
+    stage_is_separate(&root, Path::new(STAGED_ARCHIVE_DIR))
+        && on_filesystem(home, &root, plan, extra_paths)
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(super) fn on_home_filesystem(_plan: &RunPlan<'_>) -> bool {
+pub(super) fn on_home_filesystem(_plan: &RunPlan<'_>, _extra_paths: &[&str]) -> bool {
     false
 }
 
 #[cfg(target_os = "linux")]
-fn on_filesystem(home: &Path, root: &OwnedFd, plan: &RunPlan<'_>) -> bool {
+fn on_filesystem(home: &Path, root: &OwnedFd, plan: &RunPlan<'_>, extra_paths: &[&str]) -> bool {
     use std::os::unix::ffi::OsStrExt;
     use std::path::Component;
 
-    let paths = plan.cleanup_paths.iter().map(String::as_str).chain(
-        plan.download_tasks
-            .iter()
-            .map(crate::download::DownloadTask::mount_path),
-    );
+    let paths = plan
+        .cleanup_paths
+        .iter()
+        .map(String::as_str)
+        .chain(
+            plan.download_tasks
+                .iter()
+                .map(crate::download::DownloadTask::mount_path),
+        )
+        .chain(extra_paths.iter().copied());
     let mut checked = std::collections::HashSet::new();
     let flags = OFlags::PATH | OFlags::CLOEXEC;
     let resolve = ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_XDEV;
@@ -167,9 +173,15 @@ mod tests {
 
         let missing = test_plan(&home.join("absent/name"));
         let redirected = test_plan(&link.join("absent/name"));
-        assert!(on_filesystem(&home, &root_fd, &missing));
-        assert!(!on_filesystem(&home, &root_fd, &redirected));
-        assert!(!on_filesystem(&home, &root_fd, &test_plan(&home)));
+        assert!(on_filesystem(&home, &root_fd, &missing, &[]));
+        assert!(!on_filesystem(&home, &root_fd, &redirected, &[]));
+        assert!(!on_filesystem(&home, &root_fd, &test_plan(&home), &[]));
+        assert!(!on_filesystem(
+            &home,
+            &root_fd,
+            &missing,
+            &[link.join("decoded").to_str().unwrap()],
+        ));
     }
 
     #[test]
@@ -181,18 +193,53 @@ mod tests {
         std::os::unix::fs::symlink(root.path(), &link).unwrap();
         let root_fd = open_directory(&home).unwrap();
         let mut plan = test_plan(&link);
-        assert!(on_filesystem(&home, &root_fd, &plan));
+        assert!(on_filesystem(&home, &root_fd, &plan, &[]));
         assert!(link.symlink_metadata().unwrap().is_symlink());
 
         plan.preserved_paths
             .push(link.join("keep").to_str().unwrap().into());
-        assert!(!on_filesystem(&home, &root_fd, &plan));
+        assert!(!on_filesystem(&home, &root_fd, &plan, &[]));
         plan.preserved_paths.clear();
         plan.empty_artifacts
             .push(crate::plan::EmptyArtifactPreparation {
                 label: "retained root".into(),
                 mount_path: link.to_str().unwrap().into(),
             });
-        assert!(!on_filesystem(&home, &root_fd, &plan));
+        assert!(!on_filesystem(&home, &root_fd, &plan, &[]));
+    }
+
+    #[test]
+    fn validates_multiple_cleanup_paths_and_removed_mounts() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let kept = home.join("kept");
+        let removed = home.join("removed");
+        let symlink_target = home.join("replace-link");
+        let parent_link = home.join("parent-link");
+        std::fs::create_dir_all(&kept).unwrap();
+        std::fs::create_dir_all(&removed).unwrap();
+        std::os::unix::fs::symlink(root.path(), &symlink_target).unwrap();
+        std::os::unix::fs::symlink(root.path(), &parent_link).unwrap();
+        let root_fd = open_directory(&home).unwrap();
+
+        let mut plan = RunPlan {
+            cleanup_paths: vec![
+                removed.to_string_lossy().into_owned(),
+                symlink_target.to_string_lossy().into_owned(),
+            ],
+            preserved_paths: vec![kept.to_string_lossy().into_owned()],
+            empty_artifacts: vec![],
+            download_tasks: vec![],
+        };
+        assert!(on_filesystem(
+            &home,
+            &root_fd,
+            &plan,
+            &[home.join("extra-ok").to_str().unwrap()],
+        ));
+
+        plan.cleanup_paths
+            .push(parent_link.join("child").to_string_lossy().into_owned());
+        assert!(!on_filesystem(&home, &root_fd, &plan, &[]));
     }
 }

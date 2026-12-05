@@ -250,6 +250,167 @@ fn ordered_binary_storage_prepares_decoded_targets_after_archive_success() {
 }
 
 #[test]
+fn inline_archive_and_ordered_pair_decline_unverified_cleanup_before_mutation() {
+    use guest_contracts::storage_files::{
+        PreparedInput, STAGED_ARCHIVE_DIR, StorageFile, inline_archives,
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let archive = std::fs::read(shared_workflow_archive(
+        root.path(),
+        &[("file", b"archived")],
+    ))
+    .unwrap();
+    let source = format!("{STAGED_ARCHIVE_DIR}/decline-cleanup.tar.gz");
+    let archived = root.path().join("archived");
+    let decoded = root.path().join("decoded");
+    std::fs::create_dir_all(&archived).unwrap();
+    std::fs::create_dir_all(&decoded).unwrap();
+    std::fs::write(archived.join("file"), b"preserve-archived").unwrap();
+    std::fs::write(decoded.join("file"), b"preserve-decoded").unwrap();
+
+    let archive_manifest = serde_json::to_vec(&json!({
+        "cleanupPaths": [&archived],
+        "storageMounts": [
+            {"mountPath": &archived, "archiveUrl": format!("file://{source}")},
+        ]
+    }))
+    .unwrap();
+    let archive_only =
+        inline_archives::encode_input(&archive_manifest, &[(&source, &archive)]).unwrap();
+    assert_eq!(
+        super::run_storage_files_in_context(&archive_only, None),
+        Err(super::ApplyFailure::InlineArchiveStagingRequired)
+    );
+    assert_eq!(
+        std::fs::read(archived.join("file")).unwrap(),
+        b"preserve-archived"
+    );
+
+    let files = [StorageFile {
+        path: "file".into(),
+        mode: 0o640,
+        mtime: 1234,
+        content: b"decoded".to_vec(),
+    }];
+    let decoded_manifest = serde_json::to_vec(&json!({
+        "storageMounts": [
+            {"mountPath": &decoded, "archiveUrl": "decoded://"},
+        ]
+    }))
+    .unwrap();
+    let decoded_input =
+        PreparedInput::new(decoded_manifest, vec![(decoded.to_str().unwrap(), &files)]).unwrap();
+    let ordered = inline_archives::encode_ordered_input(
+        &archive_manifest,
+        &[(&source, &archive)],
+        &decoded_input,
+    )
+    .unwrap();
+    assert_eq!(
+        super::run_storage_files_in_context(&ordered, None),
+        Err(super::ApplyFailure::InlineArchiveStagingRequired)
+    );
+    assert_eq!(
+        std::fs::read(archived.join("file")).unwrap(),
+        b"preserve-archived"
+    );
+    assert_eq!(
+        std::fs::read(decoded.join("file")).unwrap(),
+        b"preserve-decoded"
+    );
+}
+
+#[test]
+fn multi_batch_inline_archives_match_staged_metadata_and_contents() {
+    use guest_contracts::storage_files::{
+        PreparedInput, STAGED_ARCHIVE_DIR, StorageFile, inline_archives,
+    };
+    use std::os::unix::fs::MetadataExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let archive_a = std::fs::read(shared_workflow_archive(
+        root.path(),
+        &[("nested/a.txt", b"payload-a")],
+    ))
+    .unwrap();
+    let archive_b = std::fs::read(shared_workflow_archive(
+        root.path(),
+        &[("nested/b.txt", b"payload-b")],
+    ))
+    .unwrap();
+    let source_a = format!("{STAGED_ARCHIVE_DIR}/multi-a.tar.gz");
+    let source_b = format!("{STAGED_ARCHIVE_DIR}/multi-b.tar.gz");
+    let mount_a = root.path().join("mount-a");
+    let mount_b = root.path().join("mount-b");
+    let mount_dec = root.path().join("mount-dec");
+
+    let batch0_manifest = serde_json::to_vec(&json!({
+        "storageMounts": [
+            {"mountPath": &mount_a, "archiveUrl": format!("file://{source_a}")}
+        ]
+    }))
+    .unwrap();
+    let batch0 =
+        inline_archives::encode_input(&batch0_manifest, &[(&source_a, &archive_a)]).unwrap();
+
+    let batch1_manifest = serde_json::to_vec(&json!({
+        "storageMounts": [
+            {"mountPath": &mount_b, "archiveUrl": format!("file://{source_b}")}
+        ]
+    }))
+    .unwrap();
+    let files = [StorageFile {
+        path: "dec.txt".into(),
+        mode: 0o640,
+        mtime: 4321,
+        content: b"payload-dec".to_vec(),
+    }];
+    let decoded_manifest = serde_json::to_vec(&json!({
+        "storageMounts": [
+            {"mountPath": &mount_dec, "archiveUrl": "decoded://"}
+        ]
+    }))
+    .unwrap();
+    let decoded = PreparedInput::new(
+        decoded_manifest,
+        vec![(mount_dec.to_str().unwrap(), &files)],
+    )
+    .unwrap();
+    let batch1 = inline_archives::encode_ordered_input(
+        &batch1_manifest,
+        &[(&source_b, &archive_b)],
+        &decoded,
+    )
+    .unwrap();
+
+    assert!(super::run_storage_files_bytes(&batch0));
+    assert!(super::run_storage_files_bytes(&batch1));
+
+    let a_meta = mount_a.join("nested/a.txt").metadata().unwrap();
+    let b_meta = mount_b.join("nested/b.txt").metadata().unwrap();
+    let d_meta = mount_dec.join("dec.txt").metadata().unwrap();
+    assert_eq!(
+        std::fs::read(mount_a.join("nested/a.txt")).unwrap(),
+        b"payload-a"
+    );
+    assert_eq!(
+        std::fs::read(mount_b.join("nested/b.txt")).unwrap(),
+        b"payload-b"
+    );
+    assert_eq!(
+        std::fs::read(mount_dec.join("dec.txt")).unwrap(),
+        b"payload-dec"
+    );
+    assert_eq!(a_meta.mode() & 0o777, 0o755);
+    assert_eq!(b_meta.mode() & 0o777, 0o755);
+    assert_eq!(d_meta.mode() & 0o777, 0o640);
+    assert_eq!(a_meta.mtime(), 1);
+    assert_eq!(b_meta.mtime(), 1);
+    assert_eq!(d_meta.mtime(), 4321);
+}
+
+#[test]
 fn binary_storage_rejects_an_unbound_inline_source_before_cleanup() {
     use guest_contracts::storage_files::{STAGED_ARCHIVE_DIR, inline_archives};
 

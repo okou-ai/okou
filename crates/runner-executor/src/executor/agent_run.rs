@@ -1434,8 +1434,10 @@ async fn populate_storage_plan(
     let result = if matches!(
         startup_path,
         SandboxStartupPath::Blank | SandboxStartupPath::Cold
-    ) || (startup_path == SandboxStartupPath::Home
-        && plan.can_retain_home_archives())
+    ) || (matches!(
+        startup_path,
+        SandboxStartupPath::Home | SandboxStartupPath::Sandbox
+    ) && plan.can_retain_home_archives())
     {
         crate::storage_cache::populate_cache_retaining_warm_archives(
             plan,
