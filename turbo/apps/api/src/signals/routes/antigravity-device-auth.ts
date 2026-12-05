@@ -160,9 +160,6 @@ const cancel$ = command(async ({ get, set }, signal: AbortSignal) => {
     case "invalid_token": {
       return badRequestMessage(result.message);
     }
-    case "session_ended": {
-      return antigravityDeviceAuthSessionEnded(result.message);
-    }
     case "forbidden": {
       return notFound(result.message);
     }

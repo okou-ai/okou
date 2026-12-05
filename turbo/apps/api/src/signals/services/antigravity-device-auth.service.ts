@@ -126,7 +126,6 @@ type CompleteResult =
 type CancelResult =
   | { readonly status: "cancelled" }
   | { readonly status: "invalid_token"; readonly message: string }
-  | { readonly status: "session_ended"; readonly message: string }
   | { readonly status: "forbidden"; readonly message: string };
 
 function randomBase64Url(): string {
