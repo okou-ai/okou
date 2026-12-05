@@ -17,6 +17,8 @@ import {
   normalizeRunModelId,
 } from "../model-provider-config";
 import {
+  ANTIGRAVITY_FIREWALL_PLACEHOLDER,
+  ANTIGRAVITY_FIREWALL_SECRET,
   MODEL_PROVIDER_FIREWALL_CONFIGS,
   getModelProviderFirewall,
 } from "../model-provider-firewalls";
@@ -386,6 +388,166 @@ describe("codex-oauth-token codex provider", () => {
       CHATGPT_ACCOUNT_ID: MODEL_PROVIDER_ENV_PLACEHOLDERS.CHATGPT_ACCOUNT_ID,
       CHATGPT_REFRESH_TOKEN:
         MODEL_PROVIDER_ENV_PLACEHOLDERS.CHATGPT_REFRESH_TOKEN,
+    });
+  });
+});
+
+describe("antigravity cloud code firewall", () => {
+  const antigravityPolicies = {
+    [MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity.name]: {
+      allow: ["antigravity:cloud-code", "antigravity:userinfo"],
+      deny: [],
+      ask: [],
+      unknownPolicy: "deny" as const,
+    },
+  };
+
+  function decideAntigravity(method: string, url: string) {
+    return matchFirewallRequestDecision(
+      [MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity],
+      method,
+      url,
+      antigravityPolicies,
+    );
+  }
+
+  it("declares Cloud Code, userinfo, OAuth denial, and AI Code shadow APIs with placeholder auth", () => {
+    const config = MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity;
+    const expectedAuthHeader = `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`;
+
+    expect(
+      config.apis.map((api) => {
+        return api.base;
+      }),
+    ).toStrictEqual([
+      "https://daily-cloudcode-pa.googleapis.com",
+      "https://www.googleapis.com/oauth2/v2/userinfo",
+      "https://oauth2.googleapis.com/token",
+      "https://aicode.googleapis.com",
+    ]);
+    expect(config.apis[0]!.auth.headers).toStrictEqual({
+      Authorization: expectedAuthHeader,
+    });
+    expect(config.apis[1]!.auth.headers).toStrictEqual({
+      Authorization: expectedAuthHeader,
+    });
+    expect(config.apis[2]!.auth.headers).toStrictEqual({});
+    expect(config.apis[2]!.permissions).toStrictEqual([]);
+    expect(config.apis[3]!.auth.headers).toStrictEqual({
+      Authorization: expectedAuthHeader,
+    });
+    expect(config.defaultPolicies).toStrictEqual({ unknownPolicy: "deny" });
+    expect(config.placeholders).toStrictEqual({
+      [ANTIGRAVITY_FIREWALL_SECRET]: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
+    });
+  });
+
+  it.each([
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAdminControls",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchUserInfo",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:listExperiments",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:writeTrajectoryAcls",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse",
+      "antigravity:cloud-code",
+    ],
+    [
+      "GET",
+      "https://www.googleapis.com/oauth2/v2/userinfo",
+      "antigravity:userinfo",
+    ],
+    [
+      "GET",
+      "https://aicode.googleapis.com/v1alpha:fetchConfig",
+      "antigravity:cloud-code",
+    ],
+    [
+      "GET",
+      "https://aicode.googleapis.com/v1alpha:fetchLicenses",
+      "antigravity:cloud-code",
+    ],
+    [
+      "GET",
+      "https://aicode.googleapis.com/v1alpha/remote:listAvailableModels",
+      "antigravity:cloud-code",
+    ],
+    [
+      "GET",
+      "https://aicode.googleapis.com/v1alpha/remote:getUserAccountSettings",
+      "antigravity:cloud-code",
+    ],
+    [
+      "GET",
+      "https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary",
+      "antigravity:cloud-code",
+    ],
+  ] as const)("allows %s %s under %s", (method, url, permission) => {
+    expect(decideAntigravity(method, url)).toMatchObject({
+      kind: "allow",
+      firewallName: MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity.name,
+      permission,
+    });
+  });
+
+  it.each([
+    [
+      "GET",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateChat",
+    ],
+    [
+      "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:recordClientEvent",
+    ],
+    ["POST", "https://www.googleapis.com/oauth2/v2/userinfo"],
+    ["POST", "https://oauth2.googleapis.com/token"],
+    ["POST", "https://aicode.googleapis.com/v1alpha:fetchConfig"],
+    ["GET", "https://aicode.googleapis.com/v1alpha:unknown"],
+  ] as const)("fails closed with unknown_endpoint for %s %s", (method, url) => {
+    expect(decideAntigravity(method, url)).toMatchObject({
+      kind: "block",
+      firewallName: MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity.name,
+      reason: "unknown_endpoint",
     });
   });
 });

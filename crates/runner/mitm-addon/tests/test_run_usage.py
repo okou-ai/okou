@@ -61,7 +61,7 @@ def write_subscription_registration(tmp_path):
     )
 
 
-def write_antigravity_registration(tmp_path):
+def write_antigravity_registration(tmp_path, *, extra_cloud_code_rules: tuple[str, ...] = ()):
     firewall_name = "model-provider:antigravity"
     return _write_registry(
         tmp_path,
@@ -96,7 +96,7 @@ def write_antigravity_registration(tmp_path):
                                             "POST /v1internal:writeTrajectoryAcls",
                                             "POST /v1internal:generateContent",
                                             "POST /v1internal:streamGenerateContent",
-                                            "POST /v1internal:streamGenerateChat",
+                                            *extra_cloud_code_rules,
                                         ],
                                     }
                                 ],
@@ -1154,7 +1154,10 @@ async def test_antigravity_unsupported_post_fails_closed_without_anthropic_fallb
     content_type,
     body,
 ):
-    path = write_antigravity_registration(tmp_path)
+    path = write_antigravity_registration(
+        tmp_path,
+        extra_cloud_code_rules=("POST /v1internal:streamGenerateChat",),
+    )
     with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
         flow = await admit(
             real_flow,
