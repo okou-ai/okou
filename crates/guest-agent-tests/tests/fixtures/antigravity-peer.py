@@ -453,7 +453,8 @@ if mode == "steer-rpc-error":
         },
     )
     send_error(steer_req["id"], -32002, "Session not found")
-    finish(session)
+    assert read_msg() is None
+    (directory / "eof-observed").write_text("1")
     sys.exit(0)
 
 if mode == "steer-early-exit":
@@ -542,6 +543,35 @@ if mode == "steer-executor-not-idle":
         {
             "sessionUpdate": "agent_message_chunk",
             "content": {"type": "text", "text": "\n⚠ executor is not idle\n"},
+        },
+    )
+    send_result(steer_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-quota":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-quota-steer",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 68h12m36s.\n",
+            },
         },
     )
     send_result(steer_req["id"], {"stopReason": "end_turn"})

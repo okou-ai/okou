@@ -1247,6 +1247,39 @@ fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
         .unwrap();
     assert!(!dup_done.turn_progress);
     assert!(dup_done.events.is_empty());
+
+    // Standalone or streaming quota notices do not count as turn progress unless
+    // followed by non-quota assistant output.
+    let mut quota_projector = EventProjector::new(MODEL, None, &masker);
+    quota_projector.begin_session(SESSION_ID.into());
+    for chunk in [
+        "\n⚠ Individual quota reached. ",
+        "Please upgrade your subscription to increase your limits. Resets in 36s.\n",
+    ] {
+        let projected = quota_projector
+            .project_notification_with_progress(&agent_text(chunk))
+            .unwrap();
+        assert!(!projected.turn_progress, "{chunk:?}");
+    }
+    quota_projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+    assert!(quota_projector.has_terminal_prompt_failure());
+
+    let mut quoted_quota = EventProjector::new(MODEL, None, &masker);
+    quoted_quota.begin_session(SESSION_ID.into());
+    assert!(
+        !quoted_quota
+            .project_notification_with_progress(&agent_text(QUOTA_NOTICE))
+            .unwrap()
+            .turn_progress
+    );
+    assert!(
+        quoted_quota
+            .project_notification_with_progress(&agent_text("This was only an example."))
+            .unwrap()
+            .turn_progress
+    );
+    quoted_quota.record_prompt_response(&json!({"stopReason": "end_turn"}));
+    assert!(!quoted_quota.has_terminal_prompt_failure());
 }
 
 #[test]

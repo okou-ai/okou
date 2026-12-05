@@ -318,7 +318,7 @@ async fn run_antigravity_acp(
                 }
                 AcpRunEvent::Incoming(Ok(AcpIncoming::Notification(notification))) => {
                     let projected = projector.project_notification_with_progress(&notification)?;
-                    if projected.turn_progress && !projector.has_executor_failure() {
+                    if projected.turn_progress && !projector.has_terminal_prompt_failure() {
                         confirm_sole_pending_steer(
                             &in_flight_prompts,
                             &mut pending_steered,
@@ -335,14 +335,14 @@ async fn run_antigravity_acp(
                             if let Some(frame) = pending_steered.remove(&id) {
                                 let cancelled = result.get("stopReason").and_then(Value::as_str)
                                     == Some("cancelled");
-                                if cancelled || projector.has_executor_failure() {
+                                if cancelled || projector.has_terminal_prompt_failure() {
                                     active_input.mark_backend_failed(&frame);
                                 } else {
                                     active_input.mark_backend_accepted_without_replay(&frame)?;
                                 }
                             }
                             sink.ingest_all(flushed).await?;
-                            if active_input_open && projector.has_executor_failure() {
+                            if active_input_open && projector.has_terminal_prompt_failure() {
                                 active_input.close_terminal();
                                 active_input_open = false;
                             }

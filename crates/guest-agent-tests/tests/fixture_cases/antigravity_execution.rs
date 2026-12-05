@@ -49,6 +49,8 @@ fn runtime(
         let conversations = home.join(".gemini/antigravity-cli/conversations");
         fs::create_dir_all(&conversations)?;
         let mut valid_db = b"SQLite format 3\0".to_vec();
+        valid_db.extend_from_slice(&32_768u16.to_be_bytes());
+        valid_db.extend_from_slice(&[2, 2]);
         valid_db.resize(512, 0);
         fs::write(
             conversations.join(format!("{RESUMED_SESSION}.db")),
@@ -609,42 +611,55 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let masker = SecretMasker::from_raw("");
 
-    for (mode, steers, expected_steered, expected_exit_code) in [
+    for (mode, steers, expected_steered, expected_exit_code, expected_checkpointed) in [
         (
             "steer-rpc-error",
             vec![(STEER_EVENT_ID, "Rejected steer.")],
             vec![],
             Some(1),
+            false,
         ),
         (
             "steer-early-exit",
             vec![(STEER_EVENT_ID, "Child exits before reading.")],
             vec![],
             Some(17),
+            false,
         ),
         (
             "steer-natural-finish-then-rpc-error",
             vec![(STEER_EVENT_ID, "Race against prompt #1 completion.")],
             vec![],
             Some(1),
+            true,
         ),
         (
             "steer-executor-not-idle",
             vec![(STEER_EVENT_ID, "Executor not idle rejection.")],
             vec![],
             Some(1),
+            true,
+        ),
+        (
+            "steer-quota",
+            vec![(STEER_EVENT_ID, "Quota exhausted on steer.")],
+            vec![],
+            Some(1),
+            true,
         ),
         (
             "steer-cancelled-response",
             vec![(STEER_EVENT_ID, "Cancelled steer response.")],
             vec![],
             Some(0),
+            true,
         ),
         (
             "steer-response-only",
             vec![(STEER_EVENT_ID, "Confirmed by Ok(result) only.")],
             vec![STEER_EVENT_ID],
             Some(0),
+            true,
         ),
         (
             "steer-concurrent-two",
@@ -654,12 +669,14 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
             ],
             vec![STEER_EVENT_ID, STEER_EVENT_ID_2],
             Some(0),
+            true,
         ),
         (
             "steer-session-change-error",
             vec![(STEER_EVENT_ID, "Orphaned by early protocol error.")],
             vec![],
             None,
+            false,
         ),
     ] {
         let server = common::RecordingServer::start(200, Duration::ZERO).await?;
@@ -709,6 +726,12 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
                     "{mode}: {:?}",
                     result.control_error
                 );
+                if mode == "steer-quota" {
+                    assert_eq!(
+                        result.failure_diagnostic.unwrap().failure_reason,
+                        Some(FailureReason::UsageLimit)
+                    );
+                }
             }
             None => {
                 let err = result.expect_err(mode);
@@ -717,6 +740,14 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
                     "{mode}: {err}"
                 );
             }
+        }
+        assert_eq!(
+            dir.join("checkpointed-session").exists(),
+            expected_checkpointed,
+            "{mode}"
+        );
+        if mode == "steer-rpc-error" {
+            assert!(dir.join("eof-observed").exists(), "{mode}");
         }
         assert!(
             !controller.sink_in_flight(),

@@ -90,7 +90,6 @@ fn read_sqlite_db_header(file: &mut File) -> Option<u32> {
     }
     let page_size_bytes: [u8; 2] = header.get(16..18)?.try_into().ok()?;
     match u16::from_be_bytes(page_size_bytes) {
-        0 => Some(0),
         1 => Some(65_536),
         page_size if page_size >= 512 && page_size.is_power_of_two() => Some(u32::from(page_size)),
         _ => None,
@@ -163,7 +162,7 @@ fn is_valid_sqlite_wal_header(file: &mut File, db_page_size: u32) -> bool {
     if !(512..=65_536).contains(&wal_page_size) || !wal_page_size.is_power_of_two() {
         return false;
     }
-    if db_page_size == 0 || wal_page_size != db_page_size {
+    if wal_page_size != db_page_size {
         return false;
     }
     let words = [
@@ -484,12 +483,12 @@ impl ResolvedSessionHistory {
                     return Err(SessionHistoryDigestError::ExceedsMaxBytes);
                 }
                 let digest = if wal_len == 0 && journal_len == 0 {
-                    let file = this
-                        .file
-                        .try_clone()
-                        .map_err(|error| read_history_error(&this.path, error))?;
-                    DecodedSessionHistoryReader::open(this.path.clone(), file, max_bytes)?
-                        .digest(max_bytes)?
+                    let mut hasher = Sha256::new();
+                    hash_exact_file(&mut this.file, db_len, &this.path, &mut hasher)?;
+                    SessionHistoryDigest {
+                        size_bytes: db_len,
+                        sha256_hex: hex::encode(hasher.finalize()),
+                    }
                 } else {
                     let mut hasher = Sha256::new();
                     hasher.update(SQLITE_RETAINED_DIGEST_DOMAIN);

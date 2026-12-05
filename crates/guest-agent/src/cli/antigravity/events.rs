@@ -207,10 +207,15 @@ impl<'a> EventProjector<'a> {
                 if let Some(delta) = extract_text_chunk(update) {
                     self.project_text_delta(delta)?;
                 }
-                let after_len = self.active_text.as_ref().map_or(0, |a| a.text.len());
+                let turn_progress = self.active_text.as_ref().is_some_and(|active| {
+                    active.text.len() > before_len && !is_quota_notice_candidate(&active.text)
+                });
+                if turn_progress {
+                    self.ends_with_quota_notice = false;
+                }
                 Ok(ProjectedNotification {
                     events: Vec::new(),
-                    turn_progress: after_len > before_len,
+                    turn_progress,
                 })
             }
             "tool_call" => {
@@ -257,8 +262,8 @@ impl<'a> EventProjector<'a> {
         events
     }
 
-    pub(super) fn has_executor_failure(&self) -> bool {
-        self.settled_executor_failure.is_some()
+    pub(super) fn has_terminal_prompt_failure(&self) -> bool {
+        self.settled_executor_failure.is_some() || self.ends_with_quota_notice
     }
 
     /// Finish after every prompt settled, accounting for failures that ACP
@@ -579,6 +584,31 @@ fn is_quota_notice(text: &str) -> bool {
         .strip_prefix(QUOTA_NOTICE_PREFIX)
         .and_then(|reset| reset.strip_suffix('.'))
         .is_some_and(is_reset_duration)
+}
+
+/// True while `text` can still end as Antigravity's standalone quota notice.
+fn is_quota_notice_candidate(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if QUOTA_NOTICE_PREFIX.starts_with(trimmed) {
+        return true;
+    }
+    let Some(rest) = trimmed.strip_prefix(QUOTA_NOTICE_PREFIX) else {
+        return false;
+    };
+    let rest = rest.trim_end();
+    if rest.is_empty() {
+        return true;
+    }
+    if let Some(duration) = rest.strip_suffix('.') {
+        return is_reset_duration(duration);
+    }
+    rest.len() <= 32
+        && rest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'h' | b'm' | b's'))
 }
 
 /// Descending whole hour, minute and second fields such as `68h12m36s`.

@@ -351,9 +351,16 @@ fn retained_antigravity_history_validates_sqlite_database_file() {
         !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
     );
 
-    // Valid SQLite 3 database header (>= 100 bytes)
-    let mut valid_db = b"SQLite format 3\0".to_vec();
-    valid_db.resize(512, 0);
+    // SQLite 3 magic with invalid zero page size (>= 100 bytes) must be rejected
+    let mut zero_page_db = b"SQLite format 3\0".to_vec();
+    zero_page_db.resize(512, 0);
+    std::fs::write(&db_path, &zero_page_db).unwrap();
+    assert!(
+        !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+
+    // Valid SQLite 3 database header (>= 100 bytes, valid power-of-two page size)
+    let valid_db = crate::session_history::test_sqlite_db_bytes(4096, 512);
     std::fs::write(&db_path, &valid_db).unwrap();
     assert!(
         retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
