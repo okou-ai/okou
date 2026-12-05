@@ -78,6 +78,16 @@ class InlineArtifactImagesTest {
                 images.revisit(CHAT_PERSONAL)
                 chatState.first { it?.grant?.filename == "renamed.png" }
                 assertEquals(2, fixture.references.count { it == fixture.earlierReference })
+
+                fixture.filename = "after-reconnect.png"
+                val changed = setOf(document.threadId)
+                images.invalidate(changed)
+                images.revalidate(excluding = changed)
+                testScheduler.runCurrent()
+                documentState.first { it?.bitmap != null }
+                chatState.first { it?.grant?.filename == "after-reconnect.png" }
+                assertEquals(3, fixture.references.count { it == fixture.earlierReference })
+                assertEquals(3, fixture.references.count { it == fixture.readyReference })
             }
         }
 

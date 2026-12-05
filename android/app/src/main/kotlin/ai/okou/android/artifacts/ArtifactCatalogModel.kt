@@ -206,7 +206,7 @@ internal constructor(
             catalogChanges.collect { changes ->
                 if (changes.artifactThreads.isNotEmpty())
                     inlineImages.invalidate(changes.artifactThreads)
-                if (changes.resync) inlineImages.revalidate()
+                if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
                 val threadId = mutable.value.query.chatThreadId ?: return@collect
                 if (catalogVisible && (changes.resync || threadId in changes.artifactThreads)) {
                     readCatalog()

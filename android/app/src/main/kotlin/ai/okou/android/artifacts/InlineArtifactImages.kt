@@ -272,8 +272,8 @@ internal class InlineArtifactImages(
         denied.value -= removed.map { it.source }.toSet()
     }
 
-    fun revalidate() {
-        refresh(entries.keys + reads.keys)
+    fun revalidate(excluding: Set<String>) {
+        refresh((entries.keys + reads.keys).filterNot { it.threadId in excluding })
     }
 
     fun forgetVersion(version: String) {
