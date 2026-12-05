@@ -209,6 +209,10 @@ const cronComputerUseScreenshotCleanupResponseSchema = object({
   cleaned: number(),
 });
 
+const cronPruneMemoryVersionsResponseSchema = object({
+  retired: number().int().nonnegative(),
+});
+
 const cronBrowserReconcileResponseSchema = object({
   checked: number().int().nonnegative(),
   stopped: number().int().nonnegative(),
@@ -459,6 +463,19 @@ export const cronComputerUseScreenshotCleanupContract = c.router({
   },
 });
 
+export const cronPruneMemoryVersionsContract = c.router({
+  prune: {
+    method: "GET",
+    path: "/api/cron/prune-memory-versions",
+    headers: authHeadersSchema,
+    responses: {
+      200: cronPruneMemoryVersionsResponseSchema,
+      401: apiErrorSchema,
+    },
+    summary: "Delete Memory versions a day after they leave HEAD",
+  },
+});
+
 export const cronBrowserReconcileContract = c.router({
   reconcile: {
     method: "GET",
@@ -611,6 +628,8 @@ export type CronConnectorOauthStateCleanupContract =
   typeof cronConnectorOauthStateCleanupContract;
 export type CronComputerUseScreenshotCleanupContract =
   typeof cronComputerUseScreenshotCleanupContract;
+export type CronPruneMemoryVersionsContract =
+  typeof cronPruneMemoryVersionsContract;
 export type CronBrowserReconcileContract = typeof cronBrowserReconcileContract;
 export type CronSyncSkillsContract = typeof cronSyncSkillsContract;
 export type CronConnectorCatalogContract = typeof cronConnectorCatalogContract;
@@ -632,6 +651,7 @@ export {
   cronTelegramCleanupResponseSchema,
   cronConnectorOauthStateCleanupResponseSchema,
   cronComputerUseScreenshotCleanupResponseSchema,
+  cronPruneMemoryVersionsResponseSchema,
   cronBrowserReconcileResponseSchema,
   cronSyncSkillsResponseSchema,
   cronExecuteWorkflowAutomationsResponseSchema,

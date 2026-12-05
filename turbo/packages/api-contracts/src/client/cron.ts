@@ -19,6 +19,7 @@ import type {
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
   cronProjectChatEventSearchContract as OriginalCronProjectChatEventSearchContract,
+  cronPruneMemoryVersionsContract as OriginalCronPruneMemoryVersionsContract,
   cronPruneStoragePresignedUrlsContract as OriginalCronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract as OriginalCronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract as OriginalCronReconcileImageGenerationsContract,
@@ -259,6 +260,19 @@ export const cronProjectChatEventSearchContract: ClientDescriptor<
   project: {
     method: "GET",
     path: "/api/cron/project-chat-event-search",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
+};
+
+export const cronPruneMemoryVersionsContract: ClientDescriptor<
+  typeof OriginalCronPruneMemoryVersionsContract
+> = {
+  prune: {
+    method: "GET",
+    path: "/api/cron/prune-memory-versions",
     statuses: {
       200: true,
       401: true,

@@ -209,6 +209,7 @@ readonly OFFICIAL_WORKFLOW_STORAGE_RETIREMENT_PATH=turbo/packages/db/src/migrati
 readonly ARTIFACT_STORAGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1658_drop_retired_artifact_tables_and_rename_shares.sql
 readonly WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_PATH=turbo/packages/db/src/migrations/1660_retire_legacy_workflow_attachment_ownership.sql
 readonly CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_PATH=turbo/packages/db/src/migrations/1677_drop_claimed_workflow_attachment_run_fk.sql
+readonly MEMORY_VERSION_RETIREMENT_FENCE_PATH=turbo/packages/db/src/migrations/1688_add_memory_version_retiring_at.sql
 readonly SSH_NEEDS_REBIND_INDEPENDENT_PATH=turbo/packages/db/src/runtime/ssh-connection.ts
 
 fail() {
@@ -829,6 +830,17 @@ if [[ ! "$claimed_workflow_attachment_removal_commit" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 if ! git merge-base --is-ancestor "$claimed_workflow_attachment_removal_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates the claimed Workflow attachment removal: ${claimed_workflow_attachment_removal_commit}."
+fi
+
+# Memory version retention deletes the objects of fenced versions. Earlier APIs
+# ignore the 1688 fence and can publish a retiring version whose objects are gone.
+memory_version_retirement_fence_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$MEMORY_VERSION_RETIREMENT_FENCE_PATH" | sed -n '1p')
+if [[ ! "$memory_version_retirement_fence_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Memory version retirement fence on main."
+fi
+if ! git merge-base --is-ancestor "$memory_version_retirement_fence_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Memory version retirement fence: ${memory_version_retirement_fence_commit}."
 fi
 
 # The first API release with archive readers only prepares storage. Physical

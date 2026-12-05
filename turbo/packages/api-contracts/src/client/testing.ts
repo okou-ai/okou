@@ -251,6 +251,7 @@ import {
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
   cronProjectChatEventSearchContract as OriginalCronProjectChatEventSearchContract,
+  cronPruneMemoryVersionsContract as OriginalCronPruneMemoryVersionsContract,
   cronPruneStoragePresignedUrlsContract as OriginalCronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract as OriginalCronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract as OriginalCronReconcileImageGenerationsContract,
@@ -282,6 +283,7 @@ import {
   cronProcessUsageEventsContract,
   cronProcessUserExportsContract,
   cronProjectChatEventSearchContract,
+  cronPruneMemoryVersionsContract,
   cronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract,
@@ -1029,6 +1031,7 @@ export const clientDescriptorContracts: readonly (readonly [
     cronProjectChatEventSearchContract,
     OriginalCronProjectChatEventSearchContract,
   ],
+  [cronPruneMemoryVersionsContract, OriginalCronPruneMemoryVersionsContract],
   [
     cronPruneStoragePresignedUrlsContract,
     OriginalCronPruneStoragePresignedUrlsContract,

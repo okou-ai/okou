@@ -121,6 +121,10 @@
       "schedule": "0 * * * *"
     },
     {
+      "path": "/api/cron/prune-memory-versions",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/reconcile-browsers",
       "schedule": "* * * * *"
     },
