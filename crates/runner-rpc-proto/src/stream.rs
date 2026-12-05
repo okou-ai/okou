@@ -9,7 +9,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::{
     Delivery, HEADER_BYTES, MAX_RESPONSE_BYTES, MAX_RESPONSE_STREAM_BYTES, Response, ResponseState,
-    encode, invalid, parse,
+    encode, invalid, parse, read_frame_size,
 };
 
 pub const MAX_DATA_BYTES: usize = 64 * 1024;
@@ -129,17 +129,13 @@ impl<R: AsyncRead + Unpin> Reader<R> {
             return Ok(None);
         }
         self.failed = true;
-        let mut header = [0; HEADER_BYTES];
-        let (first, rest) = header.split_at_mut(1);
-        if self.reader.read(first).await? == 0 {
+        let Some(size) = read_frame_size(&mut self.reader).await? else {
             if !self.state.control.terminal {
                 return Err(invalid("RPC stream ended without completion"));
             }
             self.failed = false;
             return Ok(None);
-        }
-        self.reader.read_exact(rest).await?;
-        let size = u32::from_be_bytes(header) as usize;
+        };
         if self.state.control.terminal || size == 0 || size > MAX_DATA_BYTES + 1 {
             return Err(invalid("invalid RPC stream frame length"));
         }
