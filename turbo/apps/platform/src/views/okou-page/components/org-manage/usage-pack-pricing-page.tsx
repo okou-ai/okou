@@ -841,26 +841,37 @@ function MemberUsageConfiguration({
   );
 }
 
+// Illustrative task budgets, rounded conservatively from usage estimates.
+// Use purchased credits only; package bonuses do not inflate the examples.
+const ESTIMATED_CREDITS_PER_EVERYDAY_TASK = 100;
+const ESTIMATED_CREDITS_PER_RESEARCH_TASK = 250;
+
 /* One price, expressed as a floor. A workspace pays the plan plus at least one
-   paid package, and paid packages run from $20 to $200. The line under the
-   figure prints what makes it up. */
+   paid package, and paid packages run from $20 to $200. The figure carries the
+   credits the lowest package buys; the line under it prints what makes it up. */
 function PlanPrice({
+  tier,
   basePriceUsd,
   catalog,
 }: {
+  readonly tier: UsagePackPlanTier;
   readonly basePriceUsd: number;
   readonly catalog: readonly MemberUsagePackOption[];
 }) {
-  const packagePrices = catalog
-    .filter((item) => {
-      return item.usagePackUsd !== 0;
-    })
-    .map((item) => {
-      return item.priceUsd;
-    });
+  const paidPackages = catalog.filter((item) => {
+    return item.usagePackUsd !== 0;
+  });
+  const packagePrices = paidPackages.map((item) => {
+    return item.priceUsd;
+  });
   const lowestPackageUsd = Math.min(...packagePrices);
   const highestPackageUsd = Math.max(...packagePrices);
+  const lowestPackage = paidPackages.find((item) => {
+    return item.priceUsd === lowestPackageUsd;
+  });
+  const lowestPackageCredits = lowestPackage?.totalCredits;
   const usdWholeFormat = useGet(usdWholeFormat$);
+  const numberFormat = useGet(numberFormat$);
   return (
     <div className="-mx-6 mt-4 border-y border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-4">
       <p className="text-2xl font-medium leading-tight tabular-nums text-foreground">
@@ -874,8 +885,39 @@ function PlanPrice({
           {i18n.t(($) => {
             return $.billing.plans.perMonth;
           })}
+          {lowestPackageCredits === undefined
+            ? null
+            : ` · ${i18n.t(
+                ($) => {
+                  return $.billing.plans.usagePacks.packCredits;
+                },
+                { credits: numberFormat.format(lowestPackageCredits) },
+              )}`}
         </span>
       </p>
+      {tier === "pro" && lowestPackage && (
+        <p className="mt-2 text-xs leading-snug text-muted-foreground">
+          {i18n.t(
+            ($) => {
+              return $.billing.plans.usagePacks.taskEstimate;
+            },
+            {
+              everyday: numberFormat.format(
+                Math.floor(
+                  lowestPackage.purchasedCredits /
+                    ESTIMATED_CREDITS_PER_EVERYDAY_TASK,
+                ),
+              ),
+              research: numberFormat.format(
+                Math.floor(
+                  lowestPackage.purchasedCredits /
+                    ESTIMATED_CREDITS_PER_RESEARCH_TASK,
+                ),
+              ),
+            },
+          )}
+        </p>
+      )}
       <p className="mt-2 text-sm leading-snug text-muted-foreground">
         {i18n.t(
           ($) => {
@@ -928,7 +970,12 @@ function planHighlights(
     ];
   }
   return [
-    concurrentAgents,
+    i18n.t(
+      ($) => {
+        return $.billing.plans.highlights.cloudComputers;
+      },
+      { slots: numberFormat.format(planConcurrentSlots(tier)) },
+    ),
     i18n.t(($) => {
       return $.billing.plans.highlights.create;
     }),
@@ -1093,7 +1140,11 @@ function PlanSelectionCard({
         {planDescription(plan.tier)}
       </p>
 
-      <PlanPrice basePriceUsd={plan.basePriceUsd} catalog={catalog} />
+      <PlanPrice
+        tier={plan.tier}
+        basePriceUsd={plan.basePriceUsd}
+        catalog={catalog}
+      />
 
       <PlanHighlights tier={plan.tier} />
 

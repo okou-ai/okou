@@ -1093,9 +1093,10 @@
         "advancedTools": "수십 가지 고급 도구 내장",
         "appPermissions": "범위와 기한을 지정한 앱 접근",
         "browserAndComputer": "브라우저 및 컴퓨터 사용",
+        "cloudComputers": "나를 위한 클라우드 컴퓨터 {{slots}}대",
         "concurrentAgents": "{{slots}}개 작업 동시 실행",
         "connectedAutomations": "앱 연동 및 예약 자동화",
-        "create": "발표 자료, 문서, 이미지, 웹사이트, 차트",
+        "create": "슬라이드, 문서, 이미지, 사이트 및 차트 · 다운로드 및 내보내기",
         "everythingInBuiltForTeams": "{{plan}}의 모든 기능으로 팀과 함께 작업",
         "exports": "PDF, Excel, Google Docs, Sheets",
         "memberManagement": "멤버 역할 및 사용량 패키지",
@@ -1193,6 +1194,7 @@
         "selectPlan": "{{plan}} 시작하기",
         "selectUsage": "{{name}} 사용량",
         "stepOfTotal": "{{total}}단계 중 {{current}}단계",
+        "taskEstimate": "일상 작업 약 {{everyday}}개 또는 리서치 작업 약 {{research}}개",
         "totalCreditsWithBonus": "{{credits}} 크레딧 · 보너스 {{bonus}}"
       }
     },

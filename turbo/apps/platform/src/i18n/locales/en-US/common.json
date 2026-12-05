@@ -1097,9 +1097,10 @@
         "advancedTools": "Dozens of advanced tools, built in",
         "appPermissions": "Scoped, time-limited app access",
         "browserAndComputer": "Browser & computer use",
+        "cloudComputers": "{{slots}} cloud computers for you",
         "concurrentAgents": "{{slots}} tasks running at once",
         "connectedAutomations": "Scheduled & app automations",
-        "create": "Slides, docs, images, sites & charts",
+        "create": "Slides, docs, images, sites & charts · Download & export",
         "everythingInBuiltForTeams": "Everything in {{plan}}, built for teamwork",
         "exports": "PDF, Excel, Google Docs & Sheets",
         "memberManagement": "Member roles & usage packages",
@@ -1197,6 +1198,7 @@
         "selectPlan": "Start with {{plan}}",
         "selectUsage": "Usage for {{name}}",
         "stepOfTotal": "Step {{current}} of {{total}}",
+        "taskEstimate": "≈ {{everyday}} everyday tasks or ≈ {{research}} research tasks",
         "totalCreditsWithBonus": "{{credits}} credits · {{bonus}} bonus"
       }
     },
