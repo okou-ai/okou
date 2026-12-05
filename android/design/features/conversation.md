@@ -217,9 +217,9 @@ the reading position relative to its existing 16dp reference. When
 feedback occupies the bottom lane, reserve its measured height as before.
 
 Use `stop_circle` at 20dp in a circular 48 × 48dp target with default
-ripple. Tint the inline glyph with the active theme's
-[`OnSurface` at 60% opacity](../shared/components.md#color-exceptions),
-matching the [Okou completion mark](#completion-and-follow-ups).
+ripple. Tint the inline glyph with the active theme's `OnSurfaceVariant`,
+matching the activity text and the
+[Okou completion mark](#completion-and-follow-ups).
 Use this tint for both the enabled icon and the glyph retained in the
 row when the app bar owns the action. Use the default Material 3
 `IconButton` foreground in the app bar. The accessible name is `Stop task`.
@@ -281,7 +281,7 @@ show a short line, the official 16dp
 four-petal Okou mark, the normal completion event's local date and time,
 and a second short line. Use 18dp × 1dp `OutlineVariant` lines, 9dp gaps,
 and a minimum row height of 24dp. Render the decorative mark in
-[`OnSurface` at 60% opacity](../shared/components.md#color-exceptions).
+`OnSurfaceVariant`, matching the completion timestamp.
 Vertically center all items in the row.
 
 Use 12/16sp regular `OnSurfaceVariant` text, the app locale, device time
@@ -730,9 +730,9 @@ are reached through Find.
   Check that late completion and suggestions preserve older reading
   positions and that Snackbar and IME insets keep the last action reachable.
 - In light and dark appearance, verify the enabled and retained inline
-  Stop glyphs match the Okou completion mark at 60% `OnSurface` opacity.
-  Check that activity text uses `OnSurfaceVariant` and the app bar Stop
-  uses the default Material 3 `IconButton` foreground during handoff.
+  Stop glyphs, activity text, and Okou completion mark all use the active
+  palette's `OnSurfaceVariant`, and that the app bar Stop uses the
+  default Material 3 `IconButton` foreground during handoff.
 - Verify categorized recovery, unsafe automatic re-execution avoided
   on an unknown external result, and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
