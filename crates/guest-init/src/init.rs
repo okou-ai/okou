@@ -21,7 +21,7 @@ use std::path::Path;
 
 use guest_contracts::process_containment::{
     AGENT_MEMORY_MIN_BYTES, CGROUP_V2_MOUNT_PATH, EXEC_CGROUP_BASE_PATH,
-    REQUIRED_CGROUP_CONTROLLERS, REQUIRED_CGROUP_SUBTREE_CONTROL,
+    REQUIRED_CGROUP_SUBTREE_CONTROL, missing_required_cgroup_controllers,
 };
 
 const CGROUP_CONTROLLERS_FILE: &str = "cgroup.controllers";
@@ -277,11 +277,8 @@ fn enable_required_controllers(cgroup: &Path) -> Result<(), InitError> {
 }
 
 fn verify_required_controllers(content: &str, state: &str) -> Result<(), InitError> {
-    let controllers = content.split_ascii_whitespace().collect::<Vec<_>>();
-    let missing = REQUIRED_CGROUP_CONTROLLERS
-        .into_iter()
-        .filter(|required| !controllers.contains(required))
-        .collect::<Vec<_>>();
+    let missing =
+        missing_required_cgroup_controllers(content.split_ascii_whitespace()).collect::<Vec<_>>();
     if missing.is_empty() {
         return Ok(());
     }

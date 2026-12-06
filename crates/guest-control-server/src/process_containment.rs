@@ -19,10 +19,10 @@ use guest_contracts::exec_terminal::{
 };
 use guest_contracts::process_containment::{
     AGENT_MEMORY_MIN_BYTES, CGROUP_V2_MOUNT_PATH, CONTROL_CGROUP_NAME, CONTROL_CPU_WEIGHT,
-    EXEC_CGROUP_BASE_PATH, EXEC_CGROUP_NAME_PREFIX, REQUIRED_CGROUP_CONTROLLERS,
-    REQUIRED_CGROUP_SUBTREE_CONTROL, RUNTIME_CGROUP_NAME, TOOL_CGROUP_NAME_PREFIX,
-    TOOL_MEMORY_OOM_GROUP, TOOLS_CGROUP_NAME, WORKLOAD_CGROUP_NAME, WORKLOAD_MEMORY_OOM_GROUP,
-    WorkloadResourceEvents, WorkloadResourcePolicy, parse_populated,
+    EXEC_CGROUP_BASE_PATH, EXEC_CGROUP_NAME_PREFIX, REQUIRED_CGROUP_SUBTREE_CONTROL,
+    RUNTIME_CGROUP_NAME, TOOL_CGROUP_NAME_PREFIX, TOOL_MEMORY_OOM_GROUP, TOOLS_CGROUP_NAME,
+    WORKLOAD_CGROUP_NAME, WORKLOAD_MEMORY_OOM_GROUP, WorkloadResourceEvents,
+    WorkloadResourcePolicy, missing_required_cgroup_controllers, parse_populated,
 };
 use guest_contracts::storage_resources::StorageResourceUsage;
 use guest_control_proto::ExecProcessRole;
@@ -845,13 +845,12 @@ fn enable_required_controllers(group_path: &Path) -> Result<(), ProcessContainme
     .map_err(|error| ProcessContainmentError::new("enable cgroup controllers", error))?;
     let enabled = fs::read_to_string(group_path.join(CGROUP_SUBTREE_CONTROL_FILE))
         .map_err(|error| ProcessContainmentError::new("read cgroup controllers", error))?;
-    let enabled = enabled
+    let controllers = enabled
         .split_ascii_whitespace()
-        .map(|controller| controller.trim_start_matches('+'))
-        .collect::<HashSet<_>>();
-    if REQUIRED_CGROUP_CONTROLLERS
-        .into_iter()
-        .all(|controller| enabled.contains(controller))
+        .map(|controller| controller.trim_start_matches('+'));
+    if missing_required_cgroup_controllers(controllers)
+        .next()
+        .is_none()
     {
         return Ok(());
     }
