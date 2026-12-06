@@ -707,7 +707,6 @@ private fun WorkflowDirectory(
                         modifier =
                             Modifier.fillMaxWidth()
                                 .focusRequester(searchFocus)
-                                .onFocusChanged { if (!it.isFocused) query.cancelComposition() }
                                 .testTag("workflow_query"),
                         clearLabel = stringResource(R.string.workflow_clear_search),
                         enabled = inputEnabled,

@@ -190,7 +190,7 @@ internal fun WorkspaceSearchScreen(
                     Modifier.focusRequester(inputFocus)
                         .onFocusChanged {
                             inputFocused = it.isFocused
-                            if (it.isFocused) onInputFocusGained() else search.cancelComposition()
+                            if (it.isFocused) onInputFocusGained()
                         }
                         .testTag("chat_search_query"),
             )

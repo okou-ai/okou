@@ -18,6 +18,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -27,6 +28,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -53,6 +55,64 @@ internal fun WorkspaceSearchInput(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val style = workspaceSearchTextStyle().copy(color = MaterialTheme.colorScheme.onSurface)
+    val commitHistory =
+        remember(state) {
+            val initialCommitted = state.committedSearchText()
+            SearchInputCommitHistory(
+                committedText = initialCommitted.orEmpty(),
+                committedSelection =
+                    if (initialCommitted != null) state.selection else TextRange.Zero,
+                composing = initialCommitted == null,
+            )
+        }
+    LaunchedEffect(state) {
+        snapshotFlow {
+            state.committedSearchText()?.let { CommittedSearchSnapshot(it, state.selection) }
+        }
+            .collect { committed ->
+                if (committed == null) {
+                    commitHistory.composing = true
+                } else {
+                    commitHistory.composing = false
+                    commitHistory.committedText = committed.text
+                    commitHistory.committedSelection = committed.selection
+                }
+            }
+    }
+    DisposableEffect(state) {
+        onDispose {
+            if (commitHistory.composing || state.composition != null) {
+                commitHistory.composing = false
+                state.revertUncommittedSearchText(
+                    commitHistory.committedText,
+                    commitHistory.committedSelection,
+                )
+            }
+        }
+    }
+    val clearInput = {
+        onClear()
+        commitHistory.composing = state.composition != null
+        if (state.composition == null) {
+            commitHistory.committedText = state.text.toString()
+            commitHistory.committedSelection = state.selection
+        }
+    }
+    val revertOnBlur = Modifier.onFocusChanged { focusState ->
+        val wasFocused = commitHistory.focused
+        commitHistory.focused = focusState.isFocused
+        if (
+            wasFocused &&
+                !focusState.isFocused &&
+                (commitHistory.composing || state.composition != null)
+        ) {
+            commitHistory.composing = false
+            state.revertUncommittedSearchText(
+                commitHistory.committedText,
+                commitHistory.committedSelection,
+            )
+        }
+    }
     if (leadingAction != null) {
         val hasText = state.text.isNotEmpty()
         WorkspaceSearchField(
@@ -65,9 +125,11 @@ internal fun WorkspaceSearchInput(
                 enabled = enabled,
                 inputTransformation = inputTransformation,
                 modifier =
-                    Modifier.weight(1f).fillMaxHeight().then(modifier).semantics {
-                        contentDescription = label
-                    },
+                    Modifier.weight(1f)
+                        .fillMaxHeight()
+                        .then(modifier)
+                        .then(revertOnBlur)
+                        .semantics { contentDescription = label },
                 textStyle = style,
                 lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -85,7 +147,7 @@ internal fun WorkspaceSearchInput(
                 },
             )
             if (hasText) {
-                SearchClearIconButton(onClear, clearLabel, enabled)
+                SearchClearIconButton(clearInput, clearLabel, enabled)
             }
         }
         return
@@ -94,7 +156,7 @@ internal fun WorkspaceSearchInput(
         state = state,
         enabled = enabled,
         inputTransformation = inputTransformation,
-        modifier = modifier.semantics { contentDescription = label },
+        modifier = modifier.then(revertOnBlur).semantics { contentDescription = label },
         textStyle = style,
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -106,7 +168,7 @@ internal fun WorkspaceSearchInput(
                 label,
                 clearLabel,
                 style,
-                onClear,
+                clearInput,
                 input,
                 enabled = enabled,
             )
@@ -244,6 +306,15 @@ internal fun hasPendingSearchText(
     composition: TextRange?,
     committedKeyword: String,
 ): Boolean = composition != null && text.trim().toString() != committedKeyword
+
+private data class CommittedSearchSnapshot(val text: String, val selection: TextRange)
+
+private class SearchInputCommitHistory(
+    var committedText: String,
+    var committedSelection: TextRange,
+    var composing: Boolean,
+    var focused: Boolean = false,
+)
 
 private class DisplayedSearchValue<T>(var value: T)
 

@@ -501,7 +501,6 @@ private fun ConnectorDirectory(
                         modifier =
                             Modifier.fillMaxWidth()
                                 .focusRequester(searchFocus)
-                                .onFocusChanged { if (!it.isFocused) route.cancelComposition() }
                                 .testTag("connector-search"),
                         clearLabel = stringResource(R.string.connector_clear),
                     )

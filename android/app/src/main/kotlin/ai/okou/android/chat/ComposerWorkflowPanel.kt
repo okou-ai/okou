@@ -9,7 +9,6 @@ import ai.okou.android.committedSearchText
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.hasPendingSearchText
 import ai.okou.android.retainSearchResultsWhileComposing
-import ai.okou.android.revertUncommittedSearchText
 import ai.okou.android.searchClearAction
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,7 +59,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -169,37 +167,21 @@ internal class ComposerWorkflowPickerState(
     val input: TextFieldState,
     val position: LazyListState,
 ) {
-    private var committedSelection = input.selection
-    private var composing = false
     var committedQuery by mutableStateOf(input.committedSearchText().orEmpty())
         private set
 
     val hasPendingInput: Boolean
         get() = hasPendingSearchText(input.text, input.composition, committedQuery.trim())
 
-    fun onComposingChange(active: Boolean) {
-        composing = active
-    }
-
     fun commitQuery(value: String) {
-        composing = false
-        committedSelection = input.selection
         if (committedQuery == value) return
         committedQuery = value
         position.requestScrollToItem(0)
     }
 
     fun clearQuery() {
-        composing = false
         input.clearText()
-        committedSelection = TextRange.Zero
         commitQuery("")
-    }
-
-    fun cancelComposition() {
-        val hadComposition = composing || input.composition != null
-        composing = false
-        if (hadComposition) input.revertUncommittedSearchText(committedQuery, committedSelection)
     }
 }
 
@@ -219,7 +201,7 @@ internal fun ComposerWorkflowPickerContent(
     val input = pickerState.input
     val position = pickerState.position
     val committedQuery = pickerState.committedQuery
-    ObserveCommittedSearchInput(input, pickerState::onComposingChange, pickerState::commitQuery)
+    ObserveCommittedSearchInput(input, onCommit = pickerState::commitQuery)
     val searchFocus = remember { FocusRequester() }
     val state by catalog.state.collectAsStateWithLifecycle()
     val displayedState =
@@ -242,7 +224,6 @@ internal fun ComposerWorkflowPickerContent(
                 modifier =
                     Modifier.fillMaxWidth()
                         .focusRequester(searchFocus)
-                        .onFocusChanged { if (!it.isFocused) pickerState.cancelComposition() }
                         .testTag("composer-workflow-search"),
             )
             ComposerWorkflowRows(

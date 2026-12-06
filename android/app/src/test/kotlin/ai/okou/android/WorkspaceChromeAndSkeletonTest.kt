@@ -17,6 +17,8 @@ import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ComposerWorkflowCatalog
 import ai.okou.android.chat.ComposerWorkflowPickerContent
 import ai.okou.android.chat.ComposerWorkflowService
+import ai.okou.android.chat.ConversationFind
+import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryCheckpoint
 import ai.okou.android.chat.HistoryCursor
@@ -31,6 +33,7 @@ import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.ConnectorsPage
 import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.state.ChatSearchState
+import android.os.Looper
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
@@ -59,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -95,6 +99,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -109,6 +114,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -382,8 +388,9 @@ class WorkspaceChromeAndSkeletonTest {
         val alpha = ComposerWorkflowsItem("alpha", "deploy-alpha", "Alpha workflow", null)
         val beta = ComposerWorkflowsItem("beta", "deploy-beta", "Beta workflow", null)
         val unrelated = ComposerWorkflowsItem("other", "aaa-triage", "Other workflow", null)
-        var currentRows = listOf(unrelated, alpha)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val currentRows = AtomicReference(listOf(unrelated, alpha))
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.Main.immediate)
         val ime = ChromeTestImeController()
         try {
             val catalog =
@@ -391,7 +398,7 @@ class WorkspaceChromeAndSkeletonTest {
                     service =
                         object : ComposerWorkflowService {
                             override suspend fun composerWorkflows(): ComposerWorkflows =
-                                currentRows
+                                currentRows.get()
 
                             override suspend fun recentComposerWorkflows(): List<String> =
                                 emptyList()
@@ -421,7 +428,16 @@ class WorkspaceChromeAndSkeletonTest {
                 }
             }
 
-            compose.waitUntilExactlyOneExists(hasText("/aaa-triage"), 5_000)
+            fun awaitCatalogIdle(condition: () -> Boolean = { true }) {
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    job.children.none { it.isActive } && condition()
+                }
+            }
+
+            awaitCatalogIdle {
+                compose.onAllNodes(hasText("/aaa-triage")).fetchSemanticsNodes().size == 1
+            }
             compose
                 .onNodeWithTag("composer-workflow-search")
                 .performTouchInput { click() }
@@ -436,18 +452,19 @@ class WorkspaceChromeAndSkeletonTest {
                 assertTrue(checkNotNull(ime.connection).setComposingText("xyz", 1))
             }
             compose.waitForIdle()
+            awaitCatalogIdle()
             compose.runOnIdle {
-                currentRows = listOf(unrelated, beta)
+                currentRows.set(listOf(unrelated, beta))
                 catalog.refresh()
             }
-            compose.waitUntil(5_000) {
-                catalog.state.value.snapshot?.workflows == listOf(unrelated, beta)
-            }
+            awaitCatalogIdle { catalog.state.value.snapshot?.workflows == listOf(unrelated, beta) }
             compose.onNodeWithText("/deploy-alpha").assertIsDisplayed()
             compose.onNodeWithText("/deploy-beta").assertDoesNotExist()
 
             compose.runOnIdle { remountGeneration++ }
-            compose.waitUntilExactlyOneExists(hasText("/deploy-beta"), 5_000)
+            awaitCatalogIdle {
+                compose.onAllNodes(hasText("/deploy-beta")).fetchSemanticsNodes().size == 1
+            }
             compose.onNodeWithText("/aaa-triage").assertDoesNotExist()
 
             compose
@@ -458,41 +475,90 @@ class WorkspaceChromeAndSkeletonTest {
             val remountedConnection = checkNotNull(ime.connection)
             val gamma = ComposerWorkflowsItem("gamma", "deploy-gamma", "Gamma workflow", null)
             compose.runOnIdle { assertTrue(remountedConnection.setComposingRegion(0, 6)) }
+            awaitCatalogIdle()
             compose.runOnIdle {
-                currentRows = listOf(unrelated, gamma)
+                currentRows.set(listOf(unrelated, gamma))
                 catalog.refresh()
             }
-            compose.waitUntilExactlyOneExists(hasText("/deploy-gamma"), 5_000)
+            awaitCatalogIdle {
+                compose.onAllNodes(hasText("/deploy-gamma")).fetchSemanticsNodes().size == 1
+            }
         } finally {
             scope.cancel()
         }
     }
 
     @Test
-    fun searchFocusLossCancelsUncommittedImeCompositionAcrossWorkspaceAndConnectorSearch() {
+    fun searchFocusLossCancelsUncommittedImeCompositionAcrossSearchSurfaces() {
         val search = ChatSearchState("Release")
+        val artifactInput = TextFieldState()
+        val findPrompt =
+            HistoryEvent.decode(
+                historyEventWire(
+                    id = "77777777-7777-4777-8777-777777777777",
+                    seq = 36,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}""",
+                ),
+            )
+        val findReply = HistoryEvent.decode(historyEventWire())
+        val findRows = listOf(findPrompt, findReply)
+        val findVisit =
+            ConversationFindVisit(
+                projectHistory(
+                    HistoryCheckpoint(
+                        findReply.threadId,
+                        findRows,
+                        HistoryCursor(findReply.id, findReply.seqId),
+                    ),
+                ),
+                findRows,
+                artifactCards = false,
+                restoreActionsFocus = false,
+                initialFocusOnEntry = false,
+            )
         val ime = ChromeTestImeController()
-        var showConnectors by mutableStateOf(false)
+        var surface by mutableIntStateOf(0)
         lateinit var focusManager: FocusManager
         compose.setContent {
             focusManager = LocalFocusManager.current
             OkouTheme(false) {
                 InterceptPlatformTextInput(ime.interceptor) {
-                    if (!showConnectors) {
-                        WorkspaceSearchScreen(
-                            state = ChatListUiState(confirmedAt = 1),
-                            search = search,
-                            focusOnEntry = false,
-                            onFocused = {},
-                            onClose = {},
-                            onOpen = {},
-                        )
-                    } else {
-                        ConnectorsPage(
-                            model = null,
-                            listWidth = null,
-                            close = {},
-                        )
+                    when (surface) {
+                        0 ->
+                            WorkspaceSearchScreen(
+                                state = ChatListUiState(confirmedAt = 1),
+                                search = search,
+                                focusOnEntry = false,
+                                onFocused = {},
+                                onClose = {},
+                                onOpen = {},
+                            )
+                        1 ->
+                            ConnectorsPage(
+                                model = null,
+                                listWidth = null,
+                                close = {},
+                            )
+                        2 ->
+                            ArtifactCatalogList(
+                                model = null,
+                                state = ArtifactCatalogState(),
+                                refreshSnackbar = remember { SnackbarHostState() },
+                                input = artifactInput,
+                                query = ArtifactQuery(),
+                                onFilter = {},
+                                position = rememberLazyListState(),
+                                selectedId = null,
+                                returnFocus = remember { DirectoryReturnFocus() },
+                                onSelect = { _, _ -> },
+                                onClose = {},
+                            )
+                        else ->
+                            if (findVisit.target == null) {
+                                ConversationFind(findVisit) {}
+                            }
                     }
                 }
             }
@@ -510,7 +576,7 @@ class WorkspaceChromeAndSkeletonTest {
             assertEquals("Release", search.savedQuery().text)
         }
 
-        compose.runOnIdle { showConnectors = true }
+        compose.runOnIdle { surface = 1 }
         val connectorField = compose.onNodeWithTag("connector-search")
         connectorField.performTouchInput { click() }.assertIsFocused()
         compose.waitUntil(5_000) { ime.connection != null }
@@ -520,6 +586,39 @@ class WorkspaceChromeAndSkeletonTest {
         compose.waitForIdle()
         compose.runOnIdle { focusManager.clearFocus() }
         connectorField.assertTextEquals("Calendar")
+
+        compose.runOnIdle { surface = 2 }
+        val artifactField = compose.onNodeWithTag("artifact_query")
+        artifactField.performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("Launch", 1)) }
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
+        compose.waitForIdle()
+        compose.runOnIdle { focusManager.clearFocus() }
+        artifactField.assertTextEquals("Launch")
+        compose.runOnIdle { assertEquals("Launch", artifactInput.text.toString()) }
+
+        compose.runOnIdle { surface = 3 }
+        compose.waitUntilExactlyOneExists(hasText("Browse turns"), 5_000)
+        val findField = compose.onNodeWithTag("conversation_find_query")
+        findField.performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("Native", 1)) }
+        compose.waitForIdle()
+        compose.onNode(hasText("Hello") and hasClickAction()).performClick()
+        compose.runOnIdle {
+            assertEquals(findPrompt.id, findVisit.target?.id)
+            assertEquals("", findVisit.keyword)
+            assertEquals("", findVisit.input.text.toString())
+            assertEquals("", findVisit.savedQuery().text)
+        }
+        compose.runOnIdle { findVisit.returnToResults(InputMode.Touch) }
+        compose.waitUntilExactlyOneExists(hasText("Browse turns"), 5_000)
+        compose.runOnIdle {
+            assertEquals("", findVisit.keyword)
+            assertEquals("", findVisit.input.text.toString())
+        }
     }
 
     @Test

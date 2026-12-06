@@ -9,6 +9,7 @@ import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.revertUncommittedSearchText
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.workspaceSearchFocusOutline
@@ -122,6 +123,7 @@ internal class ConversationFindVisit(
     private var resultImageNames: Map<String, String>? = null
     private var committedInput = initialQuery
     private var committedSelection = initialSelection
+    private var composing = false
 
     val needsSnapshot: Boolean
         get() = snapshot == null
@@ -173,8 +175,13 @@ internal class ConversationFindVisit(
             )
     }
 
+    fun onComposingChange(active: Boolean) {
+        composing = active
+    }
+
     fun savedQuery(): TextFieldValue {
-        if (input.composition == null) {
+        val uncommitted = composing || input.composition != null
+        if (!uncommitted) {
             committedInput = input.text.toString()
             committedSelection = input.selection
         }
@@ -244,6 +251,7 @@ internal class ConversationFindVisit(
     }
 
     fun commitQuery(value: String) {
+        composing = false
         committedInput = value
         committedSelection = input.selection
         val normalized = normalizeFindText(value)
@@ -257,7 +265,14 @@ internal class ConversationFindVisit(
         position.requestScrollToItem(0)
     }
 
+    fun cancelComposition() {
+        val hadComposition = composing || input.composition != null
+        composing = false
+        if (hadComposition) input.revertUncommittedSearchText(committedInput, committedSelection)
+    }
+
     fun open(result: FindResult) {
+        cancelComposition()
         returnFocus.cancel()
         val row = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == result.id }
         openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
@@ -606,7 +621,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
     LaunchedEffect(visit, cacheDirectory) { visit.search(cacheDirectory) }
-    ObserveCommittedSearchInput(visit.input, onCommit = visit::commitQuery)
+    ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
     val keyword = visit.keyword
     val results = visit.results
     val returnRequest = visit.returnFocus.pending
