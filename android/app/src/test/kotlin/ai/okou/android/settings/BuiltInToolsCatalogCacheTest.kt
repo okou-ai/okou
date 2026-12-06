@@ -1,0 +1,265 @@
+package ai.okou.android.settings
+
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ProactiveSettingsApiFixture
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.HttpRejection
+import ai.okou.android.auth.WorkspaceIdentity
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TestTimeSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.builtins.SetSerializer
+import kotlinx.serialization.builtins.serializer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class BuiltInToolsCatalogCacheTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun catalogUsesMonotonicClockIndependentlyOfWallClockAndRevalidatesSilentlyWhenFresh() =
+        runTest {
+            val clock = TestTimeSource()
+            var wallMillis = 1_000L
+            val initial = listOf(DataToolFamily("finance", emptyMap()))
+            val refreshed = listOf(DataToolFamily("social", emptyMap()))
+            var nextCatalog = CompletableDeferred(initial)
+            var reads = 0
+            val service =
+                object : FixtureService() {
+                    override suspend fun catalog(): List<DataToolFamily> {
+                        reads++
+                        return nextCatalog.await()
+                    }
+                }
+            val settings =
+                BuiltInToolsSettings(
+                    backgroundScope,
+                    service,
+                    identity,
+                    cache = null,
+                    authorized = { true },
+                    onSessionFailure = {},
+                    nowMillis = { wallMillis },
+                    catalogClock = clock,
+                    notice = {},
+                )
+
+            settings.show()
+            runCurrent()
+            assertEquals(initial, settings.state.value.catalog.value)
+            assertEquals(1, reads)
+
+            // Wall clock jumps far forward, but monotonic clock is still within 10 minutes.
+            wallMillis += 60 * 60_000L
+            clock += 2.minutes
+            nextCatalog = CompletableDeferred()
+            settings.hidePage()
+            settings.show()
+            runCurrent()
+            assertEquals(2, reads)
+            assertEquals(initial, settings.state.value.catalog.value)
+            assertFalse(settings.state.value.catalog.refreshing)
+            assertNull(settings.state.value.catalog.initialReadStartedAt)
+
+            nextCatalog.complete(refreshed)
+            runCurrent()
+            assertEquals(refreshed, settings.state.value.catalog.value)
+        }
+
+    @Test
+    fun openPageRetainsExpiredCatalogAcrossForegroundResumeWhileReentryResetsToColdRead() =
+        runTest {
+            val clock = TestTimeSource()
+            val families = listOf(DataToolFamily("finance", emptyMap()))
+            var nextCatalog = CompletableDeferred(families)
+            val service =
+                object : FixtureService() {
+                    override suspend fun catalog() = nextCatalog.await()
+                }
+            val settings =
+                BuiltInToolsSettings(
+                    backgroundScope,
+                    service,
+                    identity,
+                    cache = null,
+                    authorized = { true },
+                    onSessionFailure = {},
+                    catalogClock = clock,
+                    notice = {},
+                )
+
+            settings.show()
+            runCurrent()
+            assertEquals(families, settings.state.value.catalog.value)
+
+            // Backgrounding and returning to foreground while the page stays open keeps content.
+            settings.setForeground(false)
+            clock += 10.minutes
+            nextCatalog = CompletableDeferred()
+            settings.setForeground(true)
+            runCurrent()
+            assertEquals(families, settings.state.value.catalog.value)
+            assertTrue(settings.state.value.catalog.refreshing)
+            assertNull(settings.state.value.catalog.initialReadStartedAt)
+
+            // Leaving and re-entering after expiry discards the snapshot for cold first-read.
+            settings.hidePage()
+            nextCatalog = CompletableDeferred()
+            settings.show()
+            runCurrent()
+            assertNull(settings.state.value.catalog.value)
+            assertFalse(settings.state.value.catalog.refreshing)
+            val firstColdMark = checkNotNull(settings.state.value.catalog.initialReadStartedAt)
+
+            // Re-entering again on the exact same monotonic tick produces a distinct TimeMark.
+            settings.hidePage()
+            settings.show()
+            runCurrent()
+            val secondColdMark = checkNotNull(settings.state.value.catalog.initialReadStartedAt)
+            assertNotEquals(firstColdMark, secondColdMark)
+        }
+
+    @Test
+    fun catalog401And403EvictCachedSnapshot() = runTest {
+        val clock = TestTimeSource()
+        val families = listOf(DataToolFamily("finance", emptyMap()))
+        for (denial in
+            listOf<Exception>(
+                ApiFailure.Http(403, null, null, null),
+                HttpRejection(401, null, null),
+            )) {
+            var failWith: Exception? = null
+            var held: CompletableDeferred<List<DataToolFamily>>? = null
+            val service =
+                object : FixtureService() {
+                    override suspend fun catalog(): List<DataToolFamily> {
+                        held?.let {
+                            return it.await()
+                        }
+                        failWith?.let { throw it }
+                        return families
+                    }
+                }
+            val settings =
+                BuiltInToolsSettings(
+                    backgroundScope,
+                    service,
+                    identity,
+                    cache = null,
+                    authorized = { true },
+                    onSessionFailure = {},
+                    catalogClock = clock,
+                    notice = {},
+                )
+            settings.show()
+            runCurrent()
+            assertEquals(families, settings.state.value.catalog.value)
+
+            failWith = denial
+            settings.refresh()
+            runCurrent()
+            assertNull(settings.state.value.catalog.value)
+            assertTrue(settings.state.value.catalog.initialFailure)
+            assertNull(settings.state.value.catalog.refreshFailure)
+
+            // Re-entering after eviction starts a cold read rather than restoring evicted data.
+            failWith = null
+            val next = CompletableDeferred<List<DataToolFamily>>()
+            held = next
+            settings.hidePage()
+            settings.show()
+            runCurrent()
+            assertNull(settings.state.value.catalog.value)
+            assertNotNull(settings.state.value.catalog.initialReadStartedAt)
+            next.complete(families)
+            runCurrent()
+            assertEquals(families, settings.state.value.catalog.value)
+        }
+    }
+
+    @Test
+    fun persistedToolAndImageCacheTimestampsUseInjectedWallClock() = runTest {
+        val file = temporary.newFolder().resolve("settings.preferences_pb")
+        val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
+        val fixedWallMillis = 1_700_000_000_123L
+        val settings =
+            BuiltInToolsSettings(
+                backgroundScope,
+                FixtureService(),
+                identity,
+                cache = cache,
+                authorized = { true },
+                onSessionFailure = {},
+                nowMillis = { fixedWallMillis },
+                catalogClock = TestTimeSource(),
+                notice = {},
+            )
+        settings.show()
+        runCurrent()
+
+        val disabled =
+            cache.load(identity, "built-in-tools-disabled", SetSerializer(String.serializer()))
+        val image = cache.load(identity, "image-generation-model", String.serializer())
+        assertEquals(fixedWallMillis, disabled?.readAt)
+        assertEquals(fixedWallMillis, image?.readAt)
+    }
+
+    @Test
+    fun proactiveSettingsPersistedCacheUsesInjectedWallClock() = runTest {
+        ChatListApiFixture().use { api ->
+            ProactiveSettingsApiFixture(api)
+            val file = temporary.newFolder().resolve("proactive.preferences_pb")
+            val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
+            val fixedWallMillis = 1_700_000_000_456L
+            val model =
+                ProactiveSettingsModel(
+                    backgroundScope,
+                    api.service.proactivePreferences,
+                    api.identity,
+                    cache,
+                    authorized = { true },
+                    onSessionFailure = {},
+                    notice = {},
+                    nowMillis = { fixedWallMillis },
+                )
+            model.show()
+            model.morningBrief.state.first { it.confirmed != null }
+            val cached =
+                cache.load(
+                    api.identity,
+                    ProactiveSetting.MorningBrief.cacheKey,
+                    ProactivePreference.serializer(),
+                )
+            assertEquals(fixedWallMillis, cached?.readAt)
+        }
+    }
+
+    private open class FixtureService : BuiltInToolsService {
+        override suspend fun catalog(): List<DataToolFamily> = emptyList()
+
+        override suspend fun disabledTools(): Set<String> = emptySet()
+
+        override suspend fun setEnabled(id: String, enabled: Boolean): Boolean = enabled
+
+        override suspend fun imageModel(): String? = "gpt-image-2"
+
+        override suspend fun selectImageModel(id: String): String = id
+    }
+
+    private companion object {
+        val identity = WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a")
+    }
+}

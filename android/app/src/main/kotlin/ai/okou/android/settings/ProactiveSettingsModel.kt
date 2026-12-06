@@ -53,6 +53,7 @@ internal class ProactiveSettingsModel(
     authorized: () -> Boolean,
     onSessionFailure: (Exception) -> Unit,
     notice: (SettingsNotice) -> Unit,
+    nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val settings =
         ProactiveSetting.entries.associateWith { setting ->
@@ -64,6 +65,7 @@ internal class ProactiveSettingsModel(
                 cache,
                 authorized,
                 onSessionFailure,
+                nowMillis,
             ) {
                 notice(setting.failureNotice)
             }
@@ -95,6 +97,7 @@ internal class ProactiveSettingOwner(
     private val cache: WorkspaceSettingsCache?,
     private val authorized: () -> Boolean,
     private val onSessionFailure: (Exception) -> Unit,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
     private val reportSaveFailure: () -> Unit,
 ) {
     private enum class WriteOutcome {
@@ -295,7 +298,7 @@ internal class ProactiveSettingOwner(
                 identity,
                 setting.cacheKey,
                 ProactivePreference.serializer(),
-                ConfirmedSetting(value, System.currentTimeMillis()),
+                ConfirmedSetting(value, nowMillis()),
             )
         }
     }

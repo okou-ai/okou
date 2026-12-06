@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -10,6 +11,7 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.monotonicTimeSource
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
@@ -343,6 +345,9 @@ class BuiltInToolsPageTest {
                 authorized = { true },
                 onSessionFailure = onSessionFailure,
                 nowMillis = nowMillis,
+                catalogClock =
+                    if (nowMillis == System::currentTimeMillis) MemorySnapshotClock
+                    else monotonicTimeSource(nowMillis),
                 notice = {
                     if (it == SettingsNotice.ImageModelSaveFailed) {
                         imageFailure.value = FeedbackReceipt(it)

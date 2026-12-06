@@ -1,14 +1,19 @@
 package ai.okou.android.settings
 
+import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.TimedMemorySnapshot
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedTransportRetryDelayMillis
 import ai.okou.android.api.generated.defaultImageToolModel
+import ai.okou.android.api.httpRejection
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
 import java.io.IOException
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -56,19 +61,50 @@ internal class BuiltInToolsSettings(
     private val authorized: () -> Boolean,
     private val onSessionFailure: (Exception) -> Unit,
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val catalogClock: TimeSource = MemorySnapshotClock,
     private val notice: (SettingsNotice) -> Unit,
 ) {
     private val mutable = MutableStateFlow(BuiltInToolsState())
     val state = mutable.asStateFlow()
     private var visit = 0L
     private var visible = false
+    private var foreground = true
     private var read: Job? = null
+    private var catalogSnapshot: TimedMemorySnapshot<List<DataToolFamily>>? = null
     private var toolRevision = 0L
     private var imageRevision = 0L
 
-    fun show() {
+    fun show(foreground: Boolean = true) {
+        this.foreground = foreground
+        if (visible) {
+            if (foreground) refresh()
+            return
+        }
         visible = true
-        refresh()
+        val retained = catalogSnapshot?.forEntry()
+        if (retained == null) {
+            catalogSnapshot = null
+            mutable.update {
+                if (it.catalog == SettingsRead<List<DataToolFamily>>()) it
+                else it.copy(catalog = SettingsRead())
+            }
+        } else {
+            clearCatalogFeedback()
+        }
+        if (foreground) refresh()
+    }
+
+    fun setForeground(active: Boolean) {
+        if (foreground == active) return
+        foreground = active
+        if (!visible) return
+        if (active) {
+            refresh()
+        } else {
+            read?.cancel()
+            read = null
+            clearCatalogFeedback()
+        }
     }
 
     fun hidePage() {
@@ -84,7 +120,7 @@ internal class BuiltInToolsSettings(
     }
 
     fun refresh() {
-        if (!visible || !authorized()) return
+        if (!visible || !foreground || !authorized()) return
         // Reconnecting starts fresh reads even if a request on the old link is still pending.
         read?.cancel()
         clearCatalogFeedback()
@@ -97,35 +133,49 @@ internal class BuiltInToolsSettings(
 
     private suspend fun refreshCatalog() {
         val current = state.value.catalog
-        if (current.value != null && !current.isStale(nowMillis())) return
-        val startedAt = if (current.value == null) markContentReadStart() else null
+        val hasVisibleCatalog = current.value != null
+        val expiredWhileOpen = hasVisibleCatalog && catalogSnapshot?.isFresh() != true
+        val startedAt = if (!hasVisibleCatalog) markContentReadStart(catalogClock) else null
         mutable.update {
             it.copy(
                 catalog =
                     it.catalog.copy(
                         unavailable = false,
-                        refreshing = current.value != null,
+                        refreshing = expiredWhileOpen,
                         initialReadStartedAt = startedAt,
                     ),
             )
         }
         try {
+            var terminalError: Exception? = null
             val families =
-                readResource(reportFailure = false, retryIo = true, load = service::catalog)
+                readResource(
+                    reportFailure = false,
+                    retryIo = true,
+                    onTerminalError = { terminalError = it },
+                    load = service::catalog,
+                )
             currentCoroutineContext().ensureActive()
             if (!authorized()) return
-            mutable.update {
-                it.copy(
-                    catalog =
-                        if (families == null)
+            if (families == null) {
+                val denied = terminalError.isCatalogAccessDenied()
+                if (denied) catalogSnapshot = null
+                mutable.update {
+                    val retainedValue = if (denied) null else it.catalog.value
+                    it.copy(
+                        catalog =
                             it.catalog.copy(
+                                value = retainedValue,
                                 unavailable = true,
                                 refreshing = false,
                                 initialReadStartedAt = null,
-                                refreshFailure = current.value?.let { SettingsRefreshFailure() },
-                            )
-                        else SettingsRead(value = families, readAt = nowMillis()),
-                )
+                                refreshFailure = retainedValue?.let { SettingsRefreshFailure() },
+                            ),
+                    )
+                }
+            } else {
+                catalogSnapshot = TimedMemorySnapshot(families, catalogClock.markNow())
+                mutable.update { it.copy(catalog = SettingsRead(value = families)) }
             }
         } finally {
             if (startedAt != null) {
@@ -347,27 +397,31 @@ internal class BuiltInToolsSettings(
     private suspend fun <T : Any> readResource(
         reportFailure: Boolean = true,
         retryIo: Boolean = false,
+        onTerminalError: (Exception) -> Unit = {},
         load: suspend () -> T,
     ): T? {
         var value: T? = null
-        retryBoundedRead(
-            canRead = authorized,
-            retryDelay = { error, retries ->
-                if (retryIo && error is IOException) error.boundedTransportRetryDelayMillis(retries)
-                else error.boundedApiRetryDelayMillis(retries)
-            },
-        ) {
-            try {
-                value = load()
-                null
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (reportFailure && authorized()) onSessionFailure(error)
-                error.takeIf { authorized() }
+        val failure =
+            retryBoundedRead(
+                canRead = authorized,
+                retryDelay = { error, retries ->
+                    if (retryIo && error is IOException)
+                        error.boundedTransportRetryDelayMillis(retries)
+                    else error.boundedApiRetryDelayMillis(retries)
+                },
+            ) {
+                try {
+                    value = load()
+                    null
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (reportFailure && authorized()) onSessionFailure(error)
+                    error.takeIf { authorized() }
+                }
             }
-        }
+        if (failure != null) onTerminalError(failure)
         return value
     }
 
@@ -376,7 +430,7 @@ internal class BuiltInToolsSettings(
             identity,
             disabledToolsCache,
             disabledToolsSerializer,
-            ConfirmedSetting(value, System.currentTimeMillis()),
+            ConfirmedSetting(value, nowMillis()),
         )
     }
 
@@ -385,7 +439,17 @@ internal class BuiltInToolsSettings(
             identity,
             imageModelCache,
             String.serializer(),
-            ConfirmedSetting(value, System.currentTimeMillis()),
+            ConfirmedSetting(value, nowMillis()),
         )
     }
+}
+
+private fun Exception?.isCatalogAccessDenied(): Boolean {
+    val status =
+        when (this) {
+            is ApiFailure.Http -> status
+            is IOException -> httpRejection()?.status
+            else -> null
+        }
+    return this is ApiFailure.Unauthenticated || status == 401 || status == 403
 }

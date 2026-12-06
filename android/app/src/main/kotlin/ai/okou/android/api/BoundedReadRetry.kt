@@ -2,9 +2,15 @@ package ai.okou.android.api
 
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal val continuousRetryDelays = listOf(3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L)
@@ -23,6 +29,24 @@ internal fun continuousRetryDelayMillis(retries: Int, retryAfterSeconds: Long? =
     retryAfterDelayMillis(retryAfterSeconds)
         ?: continuousRetryDelays[retries.coerceAtMost(continuousRetryDelays.lastIndex)]
 
+/** Await a scheduled retry delay that a manual user action can advance immediately. */
+internal class InterruptibleRetryWait {
+    private var pending: CompletableDeferred<Unit>? = null
+
+    fun advance(): Boolean = pending?.complete(Unit) == true
+
+    suspend fun await(waitMillis: Long, onWaiting: () -> Unit = {}) {
+        val signal = CompletableDeferred<Unit>()
+        pending = signal
+        try {
+            onWaiting()
+            withTimeoutOrNull(waitMillis) { signal.await() }
+        } finally {
+            if (pending === signal) pending = null
+        }
+    }
+}
+
 /**
  * The caller handles each attempt and returns an error when the read failed. A null result means
  * the caller finished or abandoned the read. Return the last error when retrying must stop.
@@ -40,16 +64,32 @@ internal suspend fun <E : Throwable> retryBoundedRead(
 internal suspend fun <E : Throwable> retryBoundedRead(
     canRead: () -> Boolean,
     retryDelay: (E, Int) -> Long?,
+    awaitRetry: suspend (Long, E) -> Unit = { wait, _ -> delay(wait) },
     attempt: suspend () -> E?,
+): E? =
+    retryBoundedReadWithRemaining(
+        canRead = canRead,
+        retryDelay = retryDelay,
+        awaitRetry = awaitRetry,
+    ) { _ ->
+        attempt()
+    }
+
+internal suspend fun <E : Throwable> retryBoundedReadWithRemaining(
+    canRead: () -> Boolean,
+    retryDelay: (E, Int) -> Long? = { error, retries -> error.boundedApiRetryDelayMillis(retries) },
+    awaitRetry: suspend (Long, E) -> Unit = { wait, _ -> delay(wait) },
+    attempt: suspend (remainingRetries: Int) -> E?,
 ): E? {
     var retries = 0
     if (!canRead()) return null
     while (true) {
-        val error = attempt() ?: return null
+        val remaining = (finiteReadRetryDelays.size - retries).coerceAtLeast(0)
+        val error = attempt(remaining) ?: return null
         if (error is CancellationException) throw error
         val wait = retryDelay(error, retries) ?: return error
         if (!canRead()) return null
-        delay(wait)
+        awaitRetry(wait, error)
         currentCoroutineContext().ensureActive()
         if (!canRead()) return null
         retries++
@@ -73,6 +113,75 @@ internal suspend fun <T> readWithBoundedRetry(
         }
     if (failure != null) throw failure
     return (completed ?: throw CancellationException("Read owner retired")).getOrThrow()
+}
+
+/**
+ * Retries transient failures using the shared 3..48s foreground backoff while respecting
+ * `Retry-After` without advancing exponential backoff or running retries in the background.
+ */
+internal suspend fun <T> retryContinuousForegroundRead(
+    canRead: () -> Boolean,
+    foreground: StateFlow<Boolean>,
+    onFailure: (Exception, retryable: Boolean) -> Boolean,
+    read: suspend () -> T,
+): T? {
+    var backoffFailures = 0
+    while (canRead()) {
+        currentCoroutineContext().ensureActive()
+        try {
+            return read()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (!canRead()) return null
+            val retryable = error.isTransientApiFailure()
+            if (!onFailure(error, retryable) || !retryable) return null
+            val retryAfter = retryAfterDelayMillis(error.retryAfterSeconds())
+            val backgrounded =
+                if (retryAfter != null) {
+                    awaitRetryAfterObservingBackground(retryAfter, foreground)
+                } else {
+                    val wait = continuousRetryDelayMillis(backoffFailures)
+                    !foreground.value ||
+                        withTimeoutOrNull(wait) { foreground.first { !it } } != null
+                }
+            foreground.first { it }
+            currentCoroutineContext().ensureActive()
+            if (!canRead()) return null
+            backoffFailures =
+                when {
+                    backgrounded -> 0
+                    retryAfter != null -> backoffFailures
+                    else -> (backoffFailures + 1).coerceAtMost(continuousRetryDelays.lastIndex)
+                }
+        }
+    }
+    return null
+}
+
+private suspend fun awaitRetryAfterObservingBackground(
+    waitMillis: Long,
+    foreground: StateFlow<Boolean>,
+): Boolean {
+    if (!foreground.value) {
+        delay(waitMillis)
+        return true
+    }
+    var backgrounded = false
+    coroutineScope {
+        val watcher =
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                foreground.first { !it }
+                backgrounded = true
+            }
+        try {
+            delay(waitMillis)
+        } finally {
+            watcher.cancel()
+        }
+    }
+    return backgrounded
 }
 
 /** Timing after the operation owner has decided that another attempt is eligible. */
@@ -102,7 +211,7 @@ internal fun IOException.boundedTransportRetryDelayMillis(retries: Int): Long? {
     return boundedRetryDelayMillis(retries, this)
 }
 
-private fun isTransientHttpStatus(status: Int): Boolean =
+internal fun isTransientHttpStatus(status: Int): Boolean =
     status == 408 || status == 429 || status in 500..599
 
 internal fun Throwable.canRetryUnexecutedWrite(): Boolean =

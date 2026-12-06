@@ -1,19 +1,21 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.TimedLruSnapshots
+import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.ConnectorOverviewItemAccountsItem
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.freshestMemorySnapshotMark
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.nextPaneFeedbackOrder
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -93,10 +95,7 @@ internal data class ChatConnectorOptionsState(
     }
 }
 
-private data class ConfirmedMemberPolicy(
-    val value: ConnectorMemberPolicy?,
-    val confirmedAt: TimeMark,
-)
+private const val RECENT_POLICY_LIMIT = 8
 
 private class MemberPolicyRead(val accountIds: Set<String>, val job: Job)
 
@@ -118,7 +117,11 @@ internal class ChatConnectorOptions(
     private var overviewRequest: Job? = null
     private val accountRequests = mutableMapOf<String, Job>()
     private val policyRequests = mutableMapOf<String, MemberPolicyRead>()
-    private val recentPolicies = mutableMapOf<String, Map<String, ConfirmedMemberPolicy>>()
+    private val recentPolicies =
+        TimedLruSnapshots<String, Map<String, TimedMemorySnapshot<ConnectorMemberPolicy?>>>(
+            RECENT_POLICY_LIMIT,
+            clock,
+        )
     private val policyJobs = mutableMapOf<ConnectorAccountKey, Job>()
     private var policyVersion = 0L
 
@@ -330,12 +333,25 @@ internal class ChatConnectorOptions(
         val request =
             scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    retryConnectorRead(
-                        read = { service.accountPolicies(slug) },
-                        canRead = authorized,
-                        onError = onError,
-                        publish = { publishPolicies(slug, ids, it.cached()) },
-                    )
+                    withConnectorReadClock<Map<String, ConnectorMemberPolicy>>(
+                        clock,
+                        update = { transform ->
+                            mutable.update { snapshot ->
+                                val current = snapshot.details[slug] ?: return@update snapshot
+                                val next = current.copy(policies = transform(current.policies))
+                                if (next != current)
+                                    snapshot.copy(details = snapshot.details + (slug to next))
+                                else snapshot
+                            }
+                        },
+                    ) {
+                        retryConnectorRead(
+                            read = { service.accountPolicies(slug) },
+                            canRead = authorized,
+                            onError = onError,
+                            publish = { publishPolicies(slug, ids, it.cached()) },
+                        )
+                    }
                 } finally {
                     if (policyRequests[slug]?.job === coroutineContext.job)
                         policyRequests.remove(slug)
@@ -355,9 +371,10 @@ internal class ChatConnectorOptions(
         val values = read.data
         if (values != null) {
             val confirmedAt = checkNotNull(read.confirmedAt)
-            recentPolicies[slug] = ids.associateWith {
-                ConfirmedMemberPolicy(values[it], confirmedAt)
-            }
+            putRecentPolicies(
+                slug,
+                ids.associateWith { TimedMemorySnapshot(values[it], confirmedAt) },
+            )
         } else if (read.failure == ConnectorReadFailure.Unavailable) {
             recentPolicies.remove(slug)
         }
@@ -383,10 +400,8 @@ internal class ChatConnectorOptions(
         slug: String,
         ids: List<String>,
     ): ConnectorRead<Map<String, ConnectorMemberPolicy>> {
-        val saved = recentPolicies[slug] ?: return ConnectorRead()
-        val fresh = ids.mapNotNull { id ->
-            saved[id]?.takeIf { it.confirmedAt.isFreshMemorySnapshot() }?.let { id to it }
-        }
+        val saved = recentPolicies.getFresh(slug) ?: return ConnectorRead()
+        val fresh = ids.mapNotNull { id -> saved[id]?.forEntry()?.let { id to it } }
         val values = fresh.mapNotNull { (id, policy) -> policy.value?.let { id to it } }.toMap()
         val confirmedAt =
             fresh
@@ -401,24 +416,33 @@ internal class ChatConnectorOptions(
     }
 
     private fun retainOverviewPolicies(incoming: Map<String, ChatConnectorSummary>) {
-        recentPolicies.entries.removeAll { entry ->
-            val accounts = incoming[entry.key]?.accounts.orEmpty().associateBy { it.connectionId }
+        recentPolicies.retainEntries { slug, snapshot ->
+            val accounts = incoming[slug]?.accounts.orEmpty().associateBy { it.connectionId }
             val retained =
-                entry.value.filter { (id, policy) ->
+                snapshot.value.filter { (id, policy) ->
                     val account = accounts[id]
                     account != null &&
-                        policy.confirmedAt.isFreshMemorySnapshot() &&
+                        policy.isFresh() &&
                         (policy.value == null || policy.value.enabled == account.enabled)
                 }
-            if (retained.isNotEmpty()) entry.setValue(retained)
-            retained.isEmpty()
+            val freshest = freshestMemorySnapshotMark(retained.values.map { it.confirmedAt })
+            freshest?.let { TimedMemorySnapshot(retained, it) }
         }
     }
 
     private fun forgetPolicy(slug: String, connectionId: String) {
-        val saved = recentPolicies[slug] ?: return
-        val retained = saved - connectionId
-        if (retained.isEmpty()) recentPolicies.remove(slug) else recentPolicies[slug] = retained
+        val saved = recentPolicies.getFresh(slug) ?: return
+        putRecentPolicies(slug, saved - connectionId)
+    }
+
+    private fun putRecentPolicies(
+        slug: String,
+        policies: Map<String, TimedMemorySnapshot<ConnectorMemberPolicy?>>,
+    ) {
+        val fresh = policies.filterValues { it.isFresh() }
+        val freshest = freshestMemorySnapshotMark(fresh.values.map { it.confirmedAt })
+        if (freshest == null) recentPolicies.remove(slug)
+        else recentPolicies.putSnapshot(slug, TimedMemorySnapshot(fresh, freshest))
     }
 
     private fun cancelDetails(slug: String) {
@@ -775,9 +799,11 @@ internal class ChatConnectorOptions(
         if (refreshOverview) overviewRequest?.cancel()
         val interrupted = policyRequests[slug]?.job?.isActive == true
         cancelPolicyRead(slug)
-        recentPolicies[slug] =
-            recentPolicies[slug].orEmpty() +
-                (connectionId to ConfirmedMemberPolicy(value, clock.markNow()))
+        putRecentPolicies(
+            slug,
+            recentPolicies.getFresh(slug).orEmpty() +
+                (connectionId to TimedMemorySnapshot(value, clock.markNow())),
+        )
         mutable.update { snapshot ->
             val overview = snapshot.overview
             val summaries =

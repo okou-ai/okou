@@ -4,7 +4,9 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.contentReadCacheIsStale
+import ai.okou.android.markContentReadStart
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -285,7 +287,7 @@ class ConversationHistoryModel(
         if (retired || !authorized() || job?.isActive == true) return
         val ticket = generation
         val eviction = accessEvictions[thread.id]
-        val readRound = state.readRound ?: MemorySnapshotClock.markNow()
+        val readRound = state.readRound ?: markContentReadStart(MemorySnapshotClock)
         val startedAt = wallMillis()
         var cachedConfirmation =
             if (eviction != null) null
@@ -488,7 +490,10 @@ class ConversationHistoryModel(
         publish(mutable.value.copy(detailPhase = ChatReadPhase.Loading, detailFailure = null))
         detailJob = scope.launch {
             try {
-                val detail = service.threadDetail(thread.id)
+                val detail =
+                    readWithBoundedRetry({ !retired && authorized() && current(ticket) }) {
+                        service.threadDetail(thread.id)
+                    }
                 requireCurrent(ticket)
                 publish(mutable.value.copy(detail = detail, detailPhase = ChatReadPhase.Ready))
             } catch (cancelled: CancellationException) {

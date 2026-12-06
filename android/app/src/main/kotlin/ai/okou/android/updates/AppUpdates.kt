@@ -1,10 +1,17 @@
 package ai.okou.android.updates
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.InterruptibleRetryWait
 import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
+import ai.okou.android.api.httpRejection
+import ai.okou.android.api.isTransientApiFailure
+import ai.okou.android.api.isTransientHttpStatus
 import ai.okou.android.api.retryAfterDelayMillis
+import ai.okou.android.api.retryAfterSeconds
+import ai.okou.android.api.retryBoundedRead
 import androidx.annotation.MainThread
 import java.io.Closeable
 import java.io.EOFException
@@ -15,9 +22,9 @@ import java.net.SocketException
 import java.net.UnknownHostException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -38,7 +45,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
@@ -221,8 +227,8 @@ class AppUpdates(
     private var windowCheckJob: Job? = null
     private var checkJob: Job? = null
     private var transferJob: Job? = null
-    private val checkRetry = RetryDelay()
-    private val downloadRetry = RetryDelay()
+    private val checkRetry = InterruptibleRetryWait()
+    private val downloadRetry = InterruptibleRetryWait()
     @Volatile private var transferTicket = 0L
 
     init {
@@ -359,30 +365,41 @@ class AppUpdates(
 
     private suspend fun readRelease(): AndroidUpdates? {
         serverRetryAfter = null
-        var retries = 0
-        while (true) {
-            mutable.update { it.copy(check = UpdateCheck.Checking) }
-            try {
-                return service.check().also { currentCoroutineContext().ensureActive() }
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                classify(error, UpdateProblem.Check)
-                val retryable = error.isTemporaryNetworkFailure()
-                if (!retryable || retries == 2) {
-                    val finishedAt = clock.markNow()
-                    val retryAfter = error.retryAfter()
-                    nextVisibleCheck =
-                        finishedAt + maxOf(updateCheckInterval, retryAfter ?: updateCheckInterval)
-                    if (retryable) serverRetryAfter = retryAfter?.let { finishedAt + it }
-                    mutable.update { it.copy(check = UpdateCheck.Failed) }
-                    return null
-                }
-                retries++
-                checkRetry.awaitNextAttempt(error) {
-                    mutable.update { it.copy(check = UpdateCheck.Waiting) }
+        var result: AndroidUpdates? = null
+        val error =
+            retryBoundedRead(
+                canRead = { true },
+                retryDelay = { failure, retries -> failure.updateRetryDelayMillis(retries) },
+                awaitRetry = { wait, _ ->
+                    checkRetry.await(wait) {
+                        mutable.update { it.copy(check = UpdateCheck.Waiting) }
+                    }
+                },
+            ) {
+                mutable.update { it.copy(check = UpdateCheck.Checking) }
+                try {
+                    result = service.check().also { currentCoroutineContext().ensureActive() }
+                    null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    classify(error, UpdateProblem.Check)
+                    error
                 }
             }
+        if (error != null) {
+            val finishedAt = clock.markNow()
+            val retryAfter = retryAfterDelayMillis(error.retryAfterSeconds())?.milliseconds
+            nextVisibleCheck =
+                finishedAt + maxOf(updateCheckInterval, retryAfter ?: updateCheckInterval)
+            if (error.isTemporaryNetworkFailure()) {
+                serverRetryAfter = retryAfter?.let { finishedAt + it }
+            }
+            mutable.update { it.copy(check = UpdateCheck.Failed) }
+            return null
         }
+        return result
     }
 
     fun requireUpdate(requirement: RequiredUpdate) {
@@ -432,60 +449,59 @@ class AppUpdates(
     }
 
     private suspend fun downloadSelected(release: AndroidUpdatesRelease, ticket: Long) {
-        var retries = 0
-        while (ticket == transferTicket) {
-            try {
-                persist()
-                service.download(release) { bytes ->
+        var retrying = false
+        val error =
+            retryBoundedRead(
+                canRead = { ticket == transferTicket },
+                retryDelay = { failure, retries -> failure.updateRetryDelayMillis(retries) },
+                awaitRetry = { wait, failure ->
+                    val problem = classify(failure, UpdateProblem.Download)
+                    downloadRetry.await(wait) {
+                        if (ticket == transferTicket) {
+                            mutable.update {
+                                it.copy(
+                                    transfer = UpdateTransfer.Waiting(release),
+                                    problem = problem,
+                                )
+                            }
+                        }
+                    }
+                },
+            ) {
+                if (retrying) {
                     mutable.update {
-                        val transfer = it.transfer
-                        if (ticket == transferTicket && transfer is UpdateTransfer.Downloading)
-                            it.copy(transfer = transfer.copy(downloadedBytes = bytes))
-                        else it
+                        it.copy(transfer = UpdateTransfer.Downloading(release), problem = null)
                     }
                 }
-                currentCoroutineContext().ensureActive()
-                if (ticket == transferTicket)
-                    mutable.update {
-                        it.copy(transfer = UpdateTransfer.Ready(release), problem = null)
+                retrying = true
+                try {
+                    persist()
+                    service.download(release) { bytes ->
+                        mutable.update {
+                            val transfer = it.transfer
+                            if (ticket == transferTicket && transfer is UpdateTransfer.Downloading)
+                                it.copy(transfer = transfer.copy(downloadedBytes = bytes))
+                            else it
+                        }
                     }
-                return
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (ticket != transferTicket) return
-                val failure = classify(error, UpdateProblem.Download)
-                if (!error.isTemporaryNetworkFailure() || retries == 2) {
-                    mutable.update { it.withDownloadFailure(release, failure) }
-                    return
-                }
-                retries++
-                downloadRetry.awaitNextAttempt(error) {
-                    mutable.update {
-                        it.copy(transfer = UpdateTransfer.Waiting(release), problem = failure)
-                    }
-                }
-                if (ticket != transferTicket) return
-                mutable.update {
-                    it.copy(transfer = UpdateTransfer.Downloading(release), problem = null)
+                    currentCoroutineContext().ensureActive()
+                    if (ticket == transferTicket)
+                        mutable.update {
+                            it.copy(transfer = UpdateTransfer.Ready(release), problem = null)
+                        }
+                    null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (ticket != transferTicket) return@retryBoundedRead null
+                    classify(error, UpdateProblem.Download)
+                    error
                 }
             }
-        }
-    }
-
-    private class RetryDelay {
-        private var pending: CompletableDeferred<Unit>? = null
-
-        fun advance() = pending?.complete(Unit) == true
-
-        suspend fun awaitNextAttempt(error: Exception, showWaiting: () -> Unit) {
-            val signal = CompletableDeferred<Unit>()
-            pending = signal
-            try {
-                showWaiting()
-                withTimeoutOrNull(error.retryAfter() ?: 3.seconds) { signal.await() }
-            } finally {
-                if (pending === signal) pending = null
-            }
+        if (error != null && ticket == transferTicket) {
+            val failure = classify(error, UpdateProblem.Download)
+            mutable.update { it.withDownloadFailure(release, failure) }
         }
     }
 
@@ -578,19 +594,16 @@ class AppUpdates(
     }
 }
 
-private fun Exception.retryAfter() =
-    retryAfterDelayMillis((this as? ApiFailure.Http)?.retryAfterSeconds)?.milliseconds
+private fun Exception.updateRetryDelayMillis(retries: Int): Long? =
+    if (isTemporaryNetworkFailure()) boundedRetryDelayMillis(retries, this) else null
 
 private fun Exception.isTemporaryNetworkFailure(): Boolean =
-    when (this) {
-        is ApiFailure.Http -> status == 408 || status == 429 || status in 500..599
-        is ApiFailure.Network,
-        is InterruptedIOException,
-        is SocketException,
-        is UnknownHostException,
-        is EOFException -> true
-        else -> false
-    }
+    isTransientApiFailure() ||
+        this is IOException && httpRejection()?.let { isTransientHttpStatus(it.status) } == true ||
+        this is InterruptedIOException ||
+        this is SocketException ||
+        this is UnknownHostException ||
+        this is EOFException
 
 private fun higherMinimum(first: String?, second: String?): String? =
     listOfNotNull(first, second).filter(::isAndroidVersion).maxWithOrNull { left, right ->

@@ -38,8 +38,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 
 @Composable
 internal fun BuiltInToolsPage(
@@ -52,9 +54,15 @@ internal fun BuiltInToolsPage(
 ) {
     val modelState = model?.state?.collectAsStateWithLifecycle()
     val state = modelState?.value ?: remember { BuiltInToolsState() }
-    LifecycleResumeEffect(model) {
-        model?.show()
-        onPauseOrDispose { model?.hidePage() }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    DisposableEffect(model) {
+        model?.show(foreground = active)
+        onDispose { model?.hidePage() }
+    }
+    DisposableEffect(model, active) {
+        model?.setForeground(active)
+        onDispose { model?.setForeground(false) }
     }
     Text(
         stringResource(R.string.settings_tool_scope, workspace),

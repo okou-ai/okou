@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.readWithBoundedRetry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -187,7 +188,9 @@ internal constructor(
             requireCurrent()
             val suggestion =
                 try {
-                    service.suggestFollowup(threadId, key)
+                    readWithBoundedRetry({ current() && followupKey == key }) {
+                        service.suggestFollowup(threadId, key)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {

@@ -23,6 +23,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
@@ -144,12 +145,13 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 clock += 1.seconds
                 withContext(Dispatchers.IO) { assertTrue(initial.await(10, TimeUnit.SECONDS)) }
                 val dispatch = checkNotNull(model.uiState.value.matches?.entries?.startedAt)
-                assertEquals(clock.markNow(), dispatch)
+                assertEquals(Duration.ZERO, dispatch.elapsedNow())
 
                 clock += 1.seconds
                 initialReply.countDown()
                 withContext(Dispatchers.IO) { assertTrue(retry.await(10, TimeUnit.SECONDS)) }
                 assertEquals(dispatch, model.uiState.value.matches?.entries?.startedAt)
+                assertEquals(1.seconds, dispatch.elapsedNow())
 
                 model.setFilter(next)
                 assertEquals(next, model.uiState.value.matches?.filter)

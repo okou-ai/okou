@@ -140,6 +140,7 @@ internal constructor(
                 authorized,
                 ::reportSessionFailure,
                 ::reportActionFailure,
+                nowMillis = nowMillis,
             )
         }
     internal val defaultModel =
@@ -155,6 +156,7 @@ internal constructor(
                 cache,
                 authorized,
                 ::reportSessionFailure,
+                nowMillis = nowMillis,
                 notice = ::reportActionFailure,
             )
         }

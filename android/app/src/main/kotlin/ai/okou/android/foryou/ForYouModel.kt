@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.ForYouConsumeRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.api.generated.ForYouReceiptSnapshot
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.chat.AttachmentSkip
 import ai.okou.android.chat.ChatComposerModel
@@ -158,7 +159,10 @@ internal constructor(
                 summaryDirty = false
                 try {
                     composerReady.await()
-                    val unread = service.unreadCount()
+                    val unread =
+                        readWithBoundedRetry({ foreground && authorized() }) {
+                            service.unreadCount()
+                        }
                     requireCurrent()
                     mutable.update { it.copy(unreadCount = unread) }
                 } catch (cancelled: CancellationException) {
@@ -575,7 +579,10 @@ internal constructor(
         // An action replaces the background lookup before publishing fresh metadata.
         sourceReads.put(id, job)?.cancel()
         try {
-            val result = service.source(id)
+            val result =
+                readWithBoundedRetry({ foreground && visible && authorized() }) {
+                    service.source(id)
+                }
             requireCurrent()
             checkedSources += id
             mutable.update {

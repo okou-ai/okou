@@ -28,6 +28,7 @@ import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2Kind
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3Kind
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
@@ -403,7 +404,12 @@ internal class ChatComposerOwner(
             contextJob =
                 connection.scope.launch {
                     try {
-                        val ready = connection.service.newChatReady()
+                        val ready =
+                            readWithBoundedRetry({
+                                connection.current() && connection.canUseRemote()
+                            }) {
+                                connection.service.newChatReady()
+                            }
                         currentCoroutineContext().ensureActive()
                         restoring?.join()
                         if (connection.current()) {
