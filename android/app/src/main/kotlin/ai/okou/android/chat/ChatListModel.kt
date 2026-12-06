@@ -315,6 +315,17 @@ internal fun ChatListUiState.isUnread(threadId: String): Boolean {
     return unread && automaticReadIntents[threadId]?.isUnread(serverUnreadAt) != false
 }
 
+internal fun ChatListUiState.canConfirmCachedRead(
+    threadId: String,
+    boundary: HistoryReadBoundary?,
+): Boolean {
+    if (boundary == null) return false
+    if (readIntents[threadId]?.action == ChatRowAction.MarkUnread) return false
+    if (!isUnread(threadId)) return false
+    val serverUnreadAt = displayUnreadAt?.get(threadId) ?: return false
+    return boundary.watermark >= serverUnreadAt
+}
+
 internal fun ChatListUiState.unreadChatIds(): Set<String> {
     val serverUnread = displayUnreadAt.orEmpty().keys
     if (readIntents.isEmpty() && automaticReadIntents.isEmpty()) return serverUnread
@@ -445,6 +456,9 @@ class ChatListModel(
             wallMillis = wallMillis,
             markRead = ::acknowledgeDisplayedRead,
             projectRead = ::projectAutomaticRead,
+            canConfirmCachedRead = { id, confirmation ->
+                mutable.value.canConfirmCachedRead(id, confirmation.readBoundary)
+            },
         )
     private val sync = ChatListSync(service, dispatcher)
     private var confirmed: CachedChats? = null
