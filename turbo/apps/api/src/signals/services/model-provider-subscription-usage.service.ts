@@ -362,10 +362,10 @@ function unavailableAntigravityProviderResult(
   provider: ModelProviderResponse,
   error: unknown,
 ): RefreshedProviderResult | null {
-  if (
-    error instanceof AntigravityAccountUnavailable &&
-    error.reason === "reconnect_required"
-  ) {
+  if (!(error instanceof AntigravityAccountUnavailable)) {
+    return null;
+  }
+  if (error.reason === "reconnect_required") {
     return {
       provider: {
         ...provider,
@@ -375,7 +375,24 @@ function unavailableAntigravityProviderResult(
       cacheSnapshot: null,
     };
   }
-  return null;
+  return { provider, cacheSnapshot: null };
+}
+
+async function readAntigravitySubscriptionMetadata(
+  accessToken: string,
+  signal: AbortSignal,
+) {
+  const result = await settle(
+    fetchAntigravitySubscriptionMetadata({ accessToken }, signal),
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!result.ok && result.error instanceof HttpStatusError) {
+    startUntrackedBestEffortCleanup(
+      result.error.response.body?.cancel() ?? Promise.resolve(),
+    );
+  }
+  return result;
 }
 
 const refreshAntigravityProvider$ = command(
@@ -413,14 +430,10 @@ const refreshAntigravityProvider$ = command(
       }
       throw grant.error;
     }
-    const firstMetadata = await settle(
-      fetchAntigravitySubscriptionMetadata(
-        { accessToken: grant.value.accessToken },
-        signal,
-      ),
+    const firstMetadata = await readAntigravitySubscriptionMetadata(
+      grant.value.accessToken,
       signal,
     );
-    signal.throwIfAborted();
     if (firstMetadata.ok) {
       return {
         provider: withSubscriptionMetadata(args.provider, firstMetadata.value),
@@ -428,11 +441,6 @@ const refreshAntigravityProvider$ = command(
           ? buildUsageCacheSnapshot(firstMetadata.value)
           : null,
       };
-    }
-    if (firstMetadata.error instanceof HttpStatusError) {
-      startUntrackedBestEffortCleanup(
-        firstMetadata.error.response.body?.cancel() ?? Promise.resolve(),
-      );
     }
     if (
       grant.value.refreshed ||
@@ -469,13 +477,18 @@ const refreshAntigravityProvider$ = command(
       }
       throw retriedGrant.error;
     }
-    const metadata = await fetchAntigravitySubscriptionMetadata(
-      { accessToken: retriedGrant.value.accessToken },
+    const retriedMetadata = await readAntigravitySubscriptionMetadata(
+      retriedGrant.value.accessToken,
       signal,
     );
+    if (!retriedMetadata.ok) {
+      throw retriedMetadata.error;
+    }
     return {
-      provider: withSubscriptionMetadata(args.provider, metadata),
-      cacheSnapshot: metadata ? buildUsageCacheSnapshot(metadata) : null,
+      provider: withSubscriptionMetadata(args.provider, retriedMetadata.value),
+      cacheSnapshot: retriedMetadata.value
+        ? buildUsageCacheSnapshot(retriedMetadata.value)
+        : null,
     };
   },
 );
