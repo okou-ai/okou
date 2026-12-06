@@ -21,14 +21,14 @@ final class ChatAttachmentTests: XCTestCase {
       let path = request.url?.path ?? ""
       paths.withLock { $0.append(path) }
       switch path {
-      case "/api/uploads/prepare":
+      case "/api/uploads/prepare" where request.httpMethod == "POST":
         let body = try JSONDecoder().decode(Prepare.self, from: chatRequestBody(request))
         XCTAssertEqual(body.filename, "invoice.pdf")
         XCTAssertEqual(body.size, 7)
         XCTAssertNil(body.multipart)
         XCTAssertNotNil(request.value(forHTTPHeaderField: "Authorization"))
         return preparedUpload(request: request)
-      case "/storage/file":
+      case "/storage/file" where request.httpMethod == "PUT":
         XCTAssertEqual(chatRequestBody(request), Data("invoice".utf8))
         XCTAssertEqual(request.httpMethod, "PUT")
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
@@ -36,20 +36,20 @@ final class ChatAttachmentTests: XCTestCase {
         XCTAssertNil(request.value(forHTTPHeaderField: "X-Client-Session-Id"))
         XCTAssertEqual(request.value(forHTTPHeaderField: "x-amz-meta-owner"), "signed-owner")
         return ChatHTTPResponse(status: 200, body: "")
-      case "/api/uploads/complete":
+      case "/api/uploads/complete" where request.httpMethod == "POST":
         XCTAssertEqual(
           try JSONDecoder().decode(
             [String: String].self,
             from: chatRequestBody(request))["id"], fileID)
         return completedUpload()
-      case let path where path.hasSuffix("/connector-selections"):
+      case "/api/chat-threads/\(threadID)/connector-selections" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: #"{"selections":[],"selectedConnections":[]}"#)
-      case let path where path.hasSuffix("/metadata"):
+      case "/api/chat-threads/\(threadID)/metadata" where request.httpMethod == "GET":
         return ChatHTTPResponse(
           body:
             "{\"id\":\"\(threadID)\",\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
         )
-      case "/api/chat/events":
+      case "/api/chat/events" where request.httpMethod == "POST":
         sent.withLock { $0 = chatRequestBody(request) }
         return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(threadID)\"}")
       default: throw URLError(.unsupportedURL)
@@ -113,14 +113,16 @@ final class ChatAttachmentTests: XCTestCase {
     let progress = Mutex<[Double]>([])
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/uploads/prepare":
+      case "/api/uploads/prepare" where request.httpMethod == "POST":
         return preparedUpload(request: request, partCount: 5)
-      case "/api/uploads/multipart/complete":
+      case "/api/uploads/multipart/complete" where request.httpMethod == "POST":
         XCTAssertEqual(stored.withLock { $0 }, Set(1...5))
         return ChatHTTPResponse(body: "{\"id\":\"\(fileID)\",\"url\":\"artifact://\(fileID)\"}")
       default:
-        let number = try XCTUnwrap(Int(request.url?.lastPathComponent ?? ""))
-        XCTAssertEqual(request.httpMethod, "PUT")
+        guard request.httpMethod == "PUT", let url = request.url,
+          let number = Int(url.lastPathComponent),
+          (1...5).contains(number), url.path == "/storage/\(number)"
+        else { throw URLError(.unsupportedURL) }
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(
           chatRequestBody(request),
@@ -175,22 +177,23 @@ final class ChatAttachmentTests: XCTestCase {
       let path = request.url?.path ?? ""
       paths.withLock { $0.append(path) }
       switch path {
-      case "/api/uploads/prepare":
+      case "/api/uploads/prepare" where request.httpMethod == "POST":
         let body = try JSONDecoder().decode(Prepare.self, from: chatRequestBody(request))
         XCTAssertEqual(body.multipart, true)
         return preparedUpload(request: request, partCount: 2)
-      case "/storage/1":
+      case "/storage/1" where request.httpMethod == "PUT":
         XCTAssertEqual(chatRequestBody(request), Data(repeating: 42, count: 5 * 1024 * 1024))
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         if let status = failureStatus.withLock({ $0 }) {
           return ChatHTTPResponse(status: status, body: "")
         }
         return ChatHTTPResponse(status: 200, body: "")
-      case "/storage/2":
+      case "/storage/2" where request.httpMethod == "PUT":
         XCTAssertEqual(chatRequestBody(request), Data([42]))
         return ChatHTTPResponse(status: 200, body: "")
-      case "/api/uploads/multipart/abort": return ChatHTTPResponse(body: "{\"id\":\"\(fileID)\"}")
-      case "/api/uploads/multipart/complete":
+      case "/api/uploads/multipart/abort" where request.httpMethod == "POST":
+        return ChatHTTPResponse(body: "{\"id\":\"\(fileID)\"}")
+      case "/api/uploads/multipart/complete" where request.httpMethod == "POST":
         let body = try JSONDecoder().decode(CompletedParts.self, from: chatRequestBody(request))
         XCTAssertEqual(body.partCount, 2)
         XCTAssertEqual(body.uploadId, "multipart-identity")
@@ -241,13 +244,15 @@ final class ChatAttachmentTests: XCTestCase {
     defer { for gate in gates { gate.continuation.finish() } }
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/uploads/prepare": return preparedUpload(request: request, partCount: 2)
+      case "/api/uploads/prepare" where request.httpMethod == "POST":
+        return preparedUpload(request: request, partCount: 2)
       case "/storage/1", "/storage/2":
+        guard request.httpMethod == "PUT" else { throw URLError(.unsupportedURL) }
         let index = request.url?.lastPathComponent == "1" ? 0 : 1
         started.fulfill()
         for await _ in gates[index].stream { break }
         return ChatHTTPResponse(status: 200, body: "")
-      case "/api/uploads/multipart/abort":
+      case "/api/uploads/multipart/abort" where request.httpMethod == "POST":
         aborted.fulfill()
         return ChatHTTPResponse(body: "{\"id\":\"\(fileID)\"}")
       default:

@@ -509,7 +509,8 @@ extension XCTestCase {
   {
     AttachmentFlowFixture(
       failSend: failSend,
-      workflows: { _ in
+      workflows: { request in
+        guard request.url?.query == nil else { throw URLError(.unsupportedURL) }
         return ChatHTTPResponse(body: workflowResponse)
       })
   }

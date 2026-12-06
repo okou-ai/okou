@@ -225,6 +225,7 @@ final class ChatArtifactTests: XCTestCase {
 
   func testDetailsPreserveHTMLPresentationsAndKeepPPTXAsAFile() async throws {
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       if request.url?.path == "/api/artifacts/by-url" {
         let link = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
           .queryItems?.first(where: { $0.name == "url" })?.value

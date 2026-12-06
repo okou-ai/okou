@@ -38,10 +38,12 @@ final class MentionNavigationFixture: Sendable {
     let paths = MentionRequestLog()
     self.paths = paths
     http = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       let path = request.url!.path
       paths.value.withLock { $0.append(path) }
       switch path {
       case "/api/workflows/for-composer":
+        guard request.url?.query == nil else { throw URLError(.unsupportedURL) }
         guard let workflows else { throw URLError(.unsupportedURL) }
         return try await workflows(request)
       case "/api/workflows/recent":

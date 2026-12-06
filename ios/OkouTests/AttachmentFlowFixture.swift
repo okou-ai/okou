@@ -53,7 +53,7 @@ final class AttachmentFlowFixture: Sendable {
       if path == "/api/chat-drafts/composer" {
         return try Self.composerDraftResponse(request, path: path, state: state)
       }
-      if let response = Self.supportResponse(path: path) {
+      if request.httpMethod == "GET", let response = Self.supportResponse(path: path) {
         return response
       }
       switch path {
@@ -124,9 +124,15 @@ final class AttachmentFlowFixture: Sendable {
     workflows: ChatHTTPFixture.Handler?,
     recent: @Sendable (URLRequest) async throws -> ChatHTTPResponse?
   ) async throws -> ChatHTTPResponse {
-    if path == "/api/workflows/for-composer" {
+    switch (request.httpMethod, path) {
+    case ("GET", "/api/workflows/for-composer"):
+      guard request.url?.query == nil else { throw URLError(.unsupportedURL) }
       guard let workflows else { throw URLError(.unsupportedURL) }
       return try await workflows(request)
+    case ("GET", "/api/workflows/recent"), ("POST", "/api/workflows/recent/use"),
+      ("POST", "/api/workflows/recent/import"):
+      break
+    default: throw URLError(.unsupportedURL)
     }
     if let response = try await recent(request) { return response }
     struct History: Decodable { let workflowIds: [String] }
@@ -134,7 +140,7 @@ final class AttachmentFlowFixture: Sendable {
     if request.httpMethod == "POST" {
       let used = try JSONDecoder().decode(History.self, from: chatRequestBody(request)).workflowIds
       ids = state.value.withLock { value in
-        if path.hasSuffix("/use") {
+        if path == "/api/workflows/recent/use" {
           var seen = Set<String>()
           value.recentWorkflowIDs = (used + (value.recentWorkflowIDs ?? [])).filter {
             seen.insert($0).inserted
@@ -152,6 +158,7 @@ final class AttachmentFlowFixture: Sendable {
   private static func navigationResponse(
     _ request: URLRequest, path: String, threadList: ChatHTTPFixture.Handler?
   ) async throws -> ChatHTTPResponse {
+    guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
     if let threadList { return try await threadList(request) }
     switch path {
     case "/api/chat-threads/snapshot":
@@ -177,9 +184,9 @@ final class AttachmentFlowFixture: Sendable {
       )
     case "/api/feature-switches/enabled": return ChatHTTPResponse(body: #"{"enabled":[]}"#)
     case "/api/v2/models": return userModelsResponse()
-    case let path where path.hasSuffix("/connector-selections"):
+    case "/api/chat-threads/\(Self.threadID)/connector-selections":
       return ChatHTTPResponse(body: "{\"selections\":[]}")
-    case let path where path.hasSuffix("/metadata"):
+    case "/api/chat-threads/\(Self.threadID)/metadata":
       return ChatHTTPResponse(
         body:
           "{\"id\":\"\(Self.threadID)\",\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"

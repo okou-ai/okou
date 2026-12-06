@@ -126,7 +126,7 @@ final class ForYouDraftTests: XCTestCase {
         }
       },
       feed: { request in
-        if request.url?.path == "/api/feed/summary" {
+        if request.httpMethod == "GET", request.url?.path == "/api/feed/summary" {
           return ChatHTTPResponse(body: #"{"hasUnread":false}"#)
         }
         let isConsume = request.httpMethod == "POST"
