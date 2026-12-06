@@ -4179,10 +4179,16 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertEquals(2, source.archiveIds.size)
             assertEquals(1, source.archiveIds.distinct().size)
 
-            // Feed observes the archive event during the second retry wait.
+            // Feed observes the archive event during the second retry wait and settles immediately.
             source.publishProjectArchived(true, source.archiveIds.first())
             model.refreshMetadata()
             runCurrent()
+
+            val settledImmediately = model.uiState.value
+            assertFalse(settledImmediately.projectList.organizing)
+            assertNull(settledImmediately.projectList.organizationFailure)
+            assertEquals(true, settledImmediately.projects.single().archived)
+
             advanceTimeBy(3_000)
             runCurrent()
 

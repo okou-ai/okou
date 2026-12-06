@@ -25,6 +25,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -603,13 +604,14 @@ internal constructor(
         if (confirmed.enabled != rule.enabled) return
         if (!confirmed.enabled && !confirmed.canEnable(state.connections)) return
         val enabled = !confirmed.enabled
+        fun canRetryToggle(current: WorkflowState): Boolean =
+            authorized() &&
+                selected == detail.id &&
+                current.toggles[rule.id]?.phase == WorkflowTogglePhase.Submitting
         changeRule(rule.id, toggleTo = enabled) {
             retryUnexecutedWrite(
-                canWrite = {
-                    authorized() &&
-                        selected == detail.id &&
-                        mutable.value.toggles[rule.id]?.phase == WorkflowTogglePhase.Submitting
-                },
+                canWrite = { canRetryToggle(mutable.value) },
+                awaitRetired = { mutable.first { !canRetryToggle(it) } },
             ) {
                 service.setAutomationEnabled(rule.id, enabled)
             }

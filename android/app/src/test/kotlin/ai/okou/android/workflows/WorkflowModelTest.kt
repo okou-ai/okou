@@ -1369,21 +1369,28 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             assertTrue(model.state.value.toggles.isEmpty())
             assertNull(model.state.value.issue)
 
-            // Leaving the workflow (even when reentering before backoff expires) stops retrying.
+            // Leaving the workflow preempts retry backoff immediately (without blocking writing)
+            // and never replays even when reentering before the Retry-After window elapses.
             var secondAttempts = 0
             service.detailRead = { service.detail.copy(automations = listOf(paused)) }
             service.toggle = { _, _ ->
                 secondAttempts++
-                throw ApiFailure.Http(429, null, null, 5L)
+                throw ApiFailure.Http(429, null, null, 60L)
             }
             model.toggle(paused)
             runCurrent()
             assertEquals(1, secondAttempts)
+            assertTrue(model.state.value.writing)
             model.select(null)
+            runCurrent()
+            assertFalse(model.state.value.writing)
+            assertTrue(model.state.value.toggles.isEmpty())
             advanceTimeBy(2_000)
             runCurrent()
             model.select(service.summary.id, WorkflowTab.Automations)
-            advanceTimeBy(3_000)
+            runCurrent()
+            assertFalse(model.state.value.writing)
+            advanceTimeBy(60_000)
             runCurrent()
             assertEquals(1, secondAttempts)
             assertFalse(model.state.value.writing)

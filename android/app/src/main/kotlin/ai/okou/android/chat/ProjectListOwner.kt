@@ -18,8 +18,11 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val ProjectNameLimit = 120
 
@@ -117,10 +120,15 @@ internal class ProjectListOwner(
     private val readState: () -> ProjectListUiState,
     private val publish: (ProjectListUiState) -> Unit,
 ) {
+    private val stateUpdates = MutableStateFlow(0L)
+
     // Write through to the list snapshot so all Project consumers observe the same transition.
     private var state: ProjectListUiState
         get() = readState()
-        set(value) = publish(value)
+        set(value) {
+            publish(value)
+            stateUpdates.value++
+        }
 
     private var confirmedProjects: ConfirmedProjects? = null
     private var createRequest: CreateRequest? = null
@@ -257,7 +265,7 @@ internal class ProjectListOwner(
                             (state.phase != ChatReadPhase.Ready || !acknowledged)
                 }
             } finally {
-                organization = null
+                if (organization === pending) organization = null
                 if (current()) {
                     publishProjects(
                         state.copy(
@@ -534,7 +542,7 @@ internal class ProjectListOwner(
                 ) {
                     failure = error
                     retries++
-                    delay(wait)
+                    withTimeoutOrNull(wait) { stateUpdates.first { isConfirmedByFeed() } }
                     continue
                 }
                 return error
