@@ -42,7 +42,6 @@ type Receipt = Pick<
   "id" | "payloadHash" | "status" | "reason"
 >;
 
-// Explicit column selection keeps retired `outbox_id` out of every generated query.
 function receiptSelection() {
   return {
     id: mailNotifications.id,
