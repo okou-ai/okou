@@ -60,7 +60,7 @@
     "saxes": "6.0.0",
     "svgpath": "2.6.0",
     "tar": "^8.0.5",
-    "tsup": "^8.5.1",
+    "tsup": "^9.0.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "undici": "^8.12.2",
     "vitest": "^5.1.2",
