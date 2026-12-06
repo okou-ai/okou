@@ -270,7 +270,7 @@ describe("Google AI subscription usage", () => {
   });
 
   it("reuses the cached Google AI access token across usage cache expirations", async () => {
-    const baseTimeMs = Date.parse("2026-12-06T12:00:00.000Z");
+    const baseTimeMs = Math.floor(now() / 1000) * 1000;
     mockNow(baseTimeMs);
     const resetAt = inHours(4);
     const { quotaRequests, refreshRequests } = mockGoogle({

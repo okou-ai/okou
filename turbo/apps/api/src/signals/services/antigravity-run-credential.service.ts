@@ -10,7 +10,7 @@ import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls"
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
-import { settle } from "../utils";
+import { settle, startUntrackedBestEffortCleanup } from "../utils";
 import {
   ANTIGRAVITY_TOKEN_URL,
   antigravityOAuthClient,
@@ -124,12 +124,17 @@ async function refreshAccessToken(refreshToken: string, signal: AbortSignal) {
   if (!response.ok) {
     if (response.status === 400) {
       const body = await settle(response.json(), signal);
+      signal.throwIfAborted();
       const rejected = rejectedGrantSchema.safeParse(
         body.ok ? body.value : null,
       );
       if (rejected.success) {
         return { ok: false, errorCode: rejected.data.error } as const;
       }
+    } else {
+      startUntrackedBestEffortCleanup(
+        response.body?.cancel() ?? Promise.resolve(),
+      );
     }
     throw new AntigravityTokenRefreshError(
       `Google AI access token refresh failed with status ${response.status}`,
@@ -152,15 +157,22 @@ async function refreshAccessToken(refreshToken: string, signal: AbortSignal) {
   return { ok: true, data: parsed.data } as const;
 }
 
+interface AntigravityAccountScope {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly accountId: string;
+  readonly runId?: string;
+}
+
+interface AntigravitySecretRow {
+  readonly name: string;
+  readonly encryptedValue: string;
+}
+
 const readAntigravityAccountCiphertexts$ = command(
   async (
     { get },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly accountId: string;
-      readonly runId?: string;
-    },
+    args: AntigravityAccountScope,
     signal: AbortSignal,
   ): Promise<PersonalSubscriptionAccountCiphertexts | null> => {
     const plan = personalSubscriptionAccountCiphertextsReadPlan({
@@ -183,15 +195,8 @@ const readAntigravityAccountCiphertexts$ = command(
 const markAntigravityGrantRejected$ = command(
   async (
     { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly accountId: string;
-      readonly runId?: string;
-      readonly secret: {
-        readonly name: string;
-        readonly encryptedValue: string;
-      };
+    args: AntigravityAccountScope & {
+      readonly secret: AntigravitySecretRow;
       readonly errorCode: string;
     },
     signal: AbortSignal,
@@ -286,15 +291,8 @@ const markAntigravityGrantRejected$ = command(
 const persistAntigravityAccessToken$ = command(
   async (
     { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly accountId: string;
-      readonly runId?: string;
-      readonly refreshSecret: {
-        readonly name: string;
-        readonly encryptedValue: string;
-      };
+    args: AntigravityAccountScope & {
+      readonly refreshSecret: AntigravitySecretRow;
       readonly accessToken: string;
       readonly expiry: Date;
       readonly featureSwitchContext: FeatureSwitchContext;
@@ -393,24 +391,9 @@ const persistAntigravityAccessToken$ = command(
   },
 );
 
-interface AntigravityAccountScope {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly accountId: string;
-  readonly runId?: string;
-}
-
-interface AntigravitySecretRow {
-  readonly name: string;
-  readonly encryptedValue: string;
-}
-
-function antigravityAccountScope(args: {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly accountId: string;
-  readonly runId?: string;
-}): AntigravityAccountScope {
+function antigravityAccountScope(
+  args: AntigravityAccountScope,
+): AntigravityAccountScope {
   return {
     orgId: args.orgId,
     userId: args.userId,
@@ -558,7 +541,7 @@ export const refreshAntigravityAccessToken$ = command(
       args.featureSwitchContext,
       signal,
     );
-    if (!refreshToken) {
+    if (!refreshToken?.trim()) {
       throw new AntigravityAccountUnavailable("missing");
     }
     const startedAt = nowDate().getTime();

@@ -798,7 +798,8 @@ describe("Antigravity execution", () => {
     "retains in-flight Antigravity credentials across account replacement and disconnect, and classifies retained invalid_grant as reconnect_required",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, orgId, owner, provision } = prepareAntigravityMember();
+      const { actor, orgId, owner, provision, accountId } =
+        prepareAntigravityMember();
       await owner.run(async () => {
         await provision();
 
@@ -884,18 +885,28 @@ describe("Antigravity execution", () => {
           actor.userId,
         );
         const sessionHeaders = { authorization: "Bearer clerk-session" };
+        // Retired account A is hidden from Settings while replacement account B is active.
         createRouteMocks(context).clerk.session(actor.userId, orgId);
-        const listed = await accept(
-          setupApp({ context, routes: meModelProvidersListRoutes })(
-            personalModelProvidersMainContract,
-          ).list({ headers: sessionHeaders }),
+        await accept(
+          setupApp({ context, routes: meModelProviderAccountRoutes })(
+            personalModelProviderAccountsByIdContract,
+          ).delete({ params: { id: accountId() }, headers: sessionHeaders }),
+          [404],
+        );
+        createRouteMocks(context).clerk.session(actor.userId, orgId);
+        const activeReplacement = await accept(
+          setupApp({ context, routes: meModelProviderAccountRoutes })(
+            personalModelProviderAccountsByIdContract,
+          ).activate({
+            params: { id: replacementAccountId },
+            headers: sessionHeaders,
+          }),
           [200],
         );
-        expect(
-          listed.body.modelProviders.filter((provider) => {
-            return provider.type === "antigravity";
-          }),
-        ).toMatchObject([{ id: replacementAccountId, isActive: true }]);
+        expect(activeReplacement.body).toMatchObject({
+          id: replacementAccountId,
+          isActive: true,
+        });
 
         // Run 1 keeps resolving its retained account A (cached and forced refresh).
         const retainedCachedA = await firewall.requestFirewallAuth(
@@ -939,6 +950,7 @@ describe("Antigravity execution", () => {
         );
         expect(initialB.body).toMatchObject({
           headers: { Authorization: "Bearer access-b-1" },
+          refreshedConnectors: ["antigravity"],
         });
         expect(refreshCountB).toBe(1);
 
@@ -1025,7 +1037,7 @@ describe("Antigravity execution", () => {
     "caches Antigravity access tokens across requests, honors forceRefresh and expiry buffer, and invalidates cache on reconnect",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const baseTimeMs = Date.parse("2026-12-06T12:00:00.000Z");
+      const baseTimeMs = Math.floor(now() / 1000) * 1000;
       mockNow(baseTimeMs);
       const { actor, orgId, owner, provision, accountId } =
         prepareAntigravityMember();
@@ -1122,6 +1134,20 @@ describe("Antigravity execution", () => {
           [200],
         );
         expect(afterForced.body).toMatchObject({
+          headers: { Authorization: "Bearer cached-google-access-2" },
+          refreshedConnectors: [],
+          refreshedSecrets: [],
+        });
+        expect(refreshCount).toBe(2);
+
+        // One second before the 60s expiry buffer still hits cache.
+        mockNow(baseTimeMs + 539 * 1000);
+        const beforeBuffer = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          { ...firewallBody, forceRefresh: false },
+          [200],
+        );
+        expect(beforeBuffer.body).toMatchObject({
           headers: { Authorization: "Bearer cached-google-access-2" },
           refreshedConnectors: [],
           refreshedSecrets: [],
