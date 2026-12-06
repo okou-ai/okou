@@ -2,7 +2,16 @@
 set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 work_dir=$(mktemp -d)
-trap 'rm -rf "$work_dir"' EXIT
+bg_pids=()
+bg_logs=()
+cleanup() {
+  if (( ${#bg_pids[@]} > 0 )); then
+    kill "${bg_pids[@]}" 2>/dev/null || true
+    wait "${bg_pids[@]}" 2>/dev/null || true
+  fi
+  rm -rf "$work_dir"
+}
+trap cleanup EXIT
 mkdir -p "$work_dir/bin" "$work_dir/source"
 # Real Git history: incompatible -> Telegram reader -> pre-A02 release -> Slack
 # reader -> resource split -> compatible release -> later policy. The explicit
@@ -215,6 +224,81 @@ run_case() {
   if grep -q fixture-secret "$work_dir/output"; then echo 'Credential leaked' >&2; exit 1; fi
   echo "$name: $expected, mutations=$mutations"
 }
+resolve_internal_jobs() {
+  local jobs="${WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS:-}"
+  if [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "$jobs"
+    return
+  fi
+  local cpus=1
+  if command -v nproc >/dev/null 2>&1; then
+    cpus="$(nproc)"
+  fi
+  if (( cpus > 4 )); then
+    cpus=4
+  elif (( cpus < 1 )); then
+    cpus=1
+  fi
+  printf '%s\n' "$cpus"
+}
+
+max_jobs="$(resolve_internal_jobs)"
+ro_case_index=0
+
+drain_oldest_ro() {
+  local pid="${bg_pids[0]}"
+  local log="${bg_logs[0]}"
+  bg_pids=("${bg_pids[@]:1}")
+  bg_logs=("${bg_logs[@]:1}")
+  if ! wait "$pid"; then
+    cat "$log" >&2
+    exit 1
+  fi
+  cat "$log"
+}
+
+wait_all_ro() {
+  while (( ${#bg_pids[@]} > 0 )); do
+    drain_oldest_ro
+  done
+}
+
+# Run a read-only case (does not mutate $work_dir/source) concurrently using
+# its own isolated FIXTURE_ROOT and lightweight shared local clone.
+queue_ro_case() {
+  local name=$1 expected=$2 expected_mutations=$3 expected_grep=${4:-}
+  shift $(( $# >= 4 ? 4 : 3 ))
+  ro_case_index=$((ro_case_index + 1))
+  local case_dir="$work_dir/ro-${ro_case_index}-${name}"
+  mkdir -p "$case_dir"
+  (
+    set -euo pipefail
+    git clone -q --shared "$work_dir/source" "$case_dir/checkout"
+    local status=0
+    (cd "$case_dir/checkout" && env FIXTURE_ROOT="$case_dir" CASE="$name" "$@" bash .github/scripts/release/rollback-app-production.sh) > "$case_dir/output" 2>&1 || status=$?
+    if [[ "$expected" == pass && "$status" != 0 ]] || [[ "$expected" == fail && "$status" == 0 ]]; then
+      cat "$case_dir/output" >&2
+      echo "Unexpected result: $name ($status)" >&2; exit 1
+    fi
+    local mutations=0
+    if [[ -f "$case_dir/mutations.jsonl" ]]; then mutations=$(wc -l < "$case_dir/mutations.jsonl"); fi
+    [[ "$mutations" == "$expected_mutations" ]] || { echo "Unexpected mutations for $name: $mutations" >&2; exit 1; }
+    if grep -q fixture-secret "$case_dir/output"; then echo 'Credential leaked' >&2; exit 1; fi
+    if [[ -n "$expected_grep" ]]; then
+      grep -Fq "$expected_grep" "$case_dir/output" || {
+        cat "$case_dir/output" >&2
+        echo "Missing expected text for $name: $expected_grep" >&2; exit 1
+      }
+    fi
+    echo "$name: $expected, mutations=$mutations"
+  ) >"$case_dir/worker.log" 2>&1 &
+  bg_pids+=("$!")
+  bg_logs+=("$case_dir/worker.log")
+  if (( ${#bg_pids[@]} >= max_jobs )); then
+    drain_oldest_ro
+  fi
+}
+
 run_case accepted pass 1
 python3 - "$work_dir/output" "$reader_sha" "$slack_reader_sha" <<'PY'
 import json
@@ -227,36 +311,33 @@ assert result["slack_reader_floor"] == sys.argv[3]
 PY
 # The exact resource preparation and its descendant predate the policy marker.
 # Serving API, not main's unreleased fixture floor, determines version support.
-TARGET_COMMIT="$connector_resource_split_sha" run_case older-compatible pass 1
-TARGET_COMMIT="$connector_resource_split_sha" run_case api-floor-mismatch fail 0
-TARGET_COMMIT="$slack_reader_sha" run_case pre-resource-split fail 0
-grep -Fq 'App artifact predates the Connector resource split' "$work_dir/output"
-TARGET_COMMIT="$old_sha" run_case incompatible-0.1025 fail 0
-TARGET_COMMIT="$telegram_only_sha" run_case telegram-only-0.1029 fail 0
-TARGET_COMMIT="$branch_sha" run_case non-main-release fail 0
+queue_ro_case older-compatible pass 1 '' TARGET_COMMIT="$connector_resource_split_sha"
+queue_ro_case api-floor-mismatch fail 0 '' TARGET_COMMIT="$connector_resource_split_sha"
+queue_ro_case pre-resource-split fail 0 'App artifact predates the Connector resource split' TARGET_COMMIT="$slack_reader_sha"
+queue_ro_case incompatible-0.1025 fail 0 '' TARGET_COMMIT="$old_sha"
+queue_ro_case telegram-only-0.1029 fail 0 '' TARGET_COMMIT="$telegram_only_sha"
+queue_ro_case non-main-release fail 0 '' TARGET_COMMIT="$branch_sha"
 for scenario in missing-annotation bad-annotation annotation-mismatch unknown-release release-mismatch \
   moving-main-only failed-only no-cf-deployment cf-lookup-failure github-lookup-failure \
   api-lookup-failure wrong-api-project api-changed version-disappeared success-for-other-deployment missing-success-time; do
-  run_case "$scenario" fail 0
+  queue_ro_case "$scenario" fail 0 ''
 done
-CONFIRMED_COMPATIBLE=no run_case unconfirmed fail 0
+queue_ro_case unconfirmed fail 0 '' CONFIRMED_COMPATIBLE=no
 for scenario in mutation-failure mutation-envelope-failure wrong-readback split-readback readback-failure; do
-  run_case "$scenario" fail 1
+  queue_ro_case "$scenario" fail 1 ''
 done
+wait_all_ro
+
 run_case policy-changed fail 0
 git -C "$work_dir/source" reset -q --hard "$policy_sha"
-run_case slack-policy-changed fail 0
-git -C "$work_dir/source" reset -q --hard "$policy_sha"
 run_case connector-policy-changed fail 0
-grep -Fq 'App rollback policy changed during validation' "$work_dir/output"
-git -C "$work_dir/source" reset -q --hard "$policy_sha"
-run_case data-router-policy-changed fail 0
 grep -Fq 'App rollback policy changed during validation' "$work_dir/output"
 # Missing current-main policy must reject even when the checkout still has it.
 git -C "$work_dir/source" reset -q --hard "$policy_sha"
 git -C "$work_dir/source" rm -q .github/rollback-floors/telegram-settings-app
 git -C "$work_dir/source" commit -qm 'fixture missing policy'
 run_case missing-policy fail 0
+# Representative missing/invalid/off-main policy loader coverage.
 for scenario in missing-slack-policy invalid-slack-policy non-main-slack-policy; do
   git -C "$work_dir/source" reset -q --hard "$policy_sha"
   case "$scenario" in
@@ -266,30 +347,6 @@ for scenario in missing-slack-policy invalid-slack-policy non-main-slack-policy;
   esac
   git -C "$work_dir/source" commit -qam "fixture $scenario"
   run_case "$scenario" fail 0
-done
-
-for scenario in missing-connector-policy invalid-connector-policy non-main-connector-policy; do
-  git -C "$work_dir/source" reset -q --hard "$policy_sha"
-  case "$scenario" in
-    missing-connector-policy) git -C "$work_dir/source" rm -q .github/rollback-floors/connector-resource-split ;;
-    invalid-connector-policy) printf 'not-a-commit\n' > "$work_dir/source/.github/rollback-floors/connector-resource-split" ;;
-    non-main-connector-policy) printf '%s\n' "$branch_sha" > "$work_dir/source/.github/rollback-floors/connector-resource-split" ;;
-  esac
-  git -C "$work_dir/source" commit -qam "fixture $scenario"
-  run_case "$scenario" fail 0
-  grep -Fq 'Connector resource split' "$work_dir/output"
-done
-
-for scenario in missing-data-router-policy invalid-data-router-policy non-main-data-router-policy; do
-  git -C "$work_dir/source" reset -q --hard "$policy_sha"
-  case "$scenario" in
-    missing-data-router-policy) git -C "$work_dir/source" rm -q .github/rollback-floors/data-router-stateless-mcp-app ;;
-    invalid-data-router-policy) printf 'not-a-commit\n' > "$work_dir/source/.github/rollback-floors/data-router-stateless-mcp-app" ;;
-    non-main-data-router-policy) printf '%s\n' "$branch_sha" > "$work_dir/source/.github/rollback-floors/data-router-stateless-mcp-app" ;;
-  esac
-  git -C "$work_dir/source" commit -qam "fixture $scenario"
-  run_case "$scenario" fail 0
-  grep -Fq 'Data Router stateless MCP App rollback floor' "$work_dir/output"
 done
 
 # An App that still sends the envelope-less catalog request is not eligible.

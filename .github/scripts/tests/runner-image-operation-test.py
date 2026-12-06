@@ -4,7 +4,9 @@
 import contextlib
 import fcntl
 import hashlib
+import io
 import json
+import multiprocessing
 import os
 import select
 import signal
@@ -13,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent
@@ -1001,5 +1004,63 @@ class ImageOperationTest(unittest.TestCase):
         self.assertEqual(marker.read_text().splitlines(), ["prepared"])
 
 
+SLOW_TESTS_FIRST = (
+    "test_launch_timeout_observes_the_original_accepted_service",
+    "test_claim_retries_a_timed_out_unit_observation",
+)
+
+
+def _resolve_internal_jobs() -> int:
+    raw = os.environ.get("WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS", "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return max(1, min(4, os.cpu_count() or 1))
+
+
+def _run_single_test(test_name: str) -> tuple[str, bool, str]:
+    suite = unittest.TestSuite([ImageOperationTest(test_name)])
+    stream = io.StringIO()
+    result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
+    return test_name, result.wasSuccessful(), stream.getvalue()
+
+
+def _run_parallel() -> int:
+    names = list(unittest.defaultTestLoader.getTestCaseNames(ImageOperationTest))
+    priority = {name: index for index, name in enumerate(SLOW_TESTS_FIRST)}
+    names.sort(key=lambda name: (priority.get(name, len(priority)), name))
+    workers = min(_resolve_internal_jobs(), len(names))
+    if workers <= 1:
+        unittest.main()
+        return 0
+
+    started = time.monotonic()
+    failures: list[tuple[str, str]] = []
+    ctx = (
+        multiprocessing.get_context("fork")
+        if "fork" in multiprocessing.get_all_start_methods()
+        else None
+    )
+    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
+        futures = [pool.submit(_run_single_test, name) for name in names]
+        for future in as_completed(futures):
+            test_name, ok, output = future.result()
+            if not ok:
+                failures.append((test_name, output))
+
+    elapsed = time.monotonic() - started
+    if failures:
+        for test_name, output in sorted(failures):
+            sys.stderr.write(f"=== FAIL: {test_name} ===\n{output}\n")
+        sys.stderr.write(
+            f"Ran {len(names)} tests in {elapsed:.3f}s\n\nFAILED ({len(failures)} failed)\n"
+        )
+        return 1
+    sys.stderr.write(f"Ran {len(names)} tests in {elapsed:.3f}s\n\nOK\n")
+    return 0
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1:
+        unittest.main()
+    else:
+        sys.exit(_run_parallel())

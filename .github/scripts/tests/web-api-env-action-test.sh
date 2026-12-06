@@ -7,6 +7,7 @@ ACTION="${REPO_ROOT}/.github/actions/web-api-env/action.yml"
 BROWSER_EXTENSION_ID="11111111-1111-4111-8111-111111111111"
 EXPECTED_BUILD_COMMIT_SHA="$(git -C "$REPO_ROOT" rev-parse --verify HEAD)"
 TEMP_DIRS=()
+BG_PIDS=()
 REGISTRY_PID=""
 GITHUB_APP_VAR_SUFFIXES=(
   SLUG
@@ -23,6 +24,10 @@ cleanup() {
   if [[ -n "$REGISTRY_PID" ]]; then
     kill "$REGISTRY_PID" 2>/dev/null || true
     wait "$REGISTRY_PID" 2>/dev/null || true
+  fi
+  if [[ "${#BG_PIDS[@]}" -gt 0 ]]; then
+    kill "${BG_PIDS[@]}" 2>/dev/null || true
+    wait "${BG_PIDS[@]}" 2>/dev/null || true
   fi
   if [[ "${#TEMP_DIRS[@]}" -gt 0 ]]; then
     rm -rf "${TEMP_DIRS[@]}"
@@ -226,6 +231,91 @@ build_doppler_secrets_json() {
     '
 }
 
+CACHED_WORK_DIR="$(mktemp -d)"
+TEMP_DIRS+=("$CACHED_WORK_DIR")
+CACHED_ACTION_SCRIPT="${CACHED_WORK_DIR}/web-api-env-action.sh"
+extract_action_script > "$CACHED_ACTION_SCRIPT"
+
+BASE_DOPPLER_SECRETS_JSON="$(build_doppler_secrets_json)"
+BASE_REPO_VARS_JSON="$(jq -cn '{
+  GH_OAUTH_CLIENT_ID: "github-gh-client-id",
+  SLACK_OAUTH_CLIENT_ID: "github-slack-client-id",
+  GOOGLE_ADS_DEVELOPER_TOKEN: "github-google-ads-var",
+  FINICITY_PARTNER_ID: "github-finicity-partner-id",
+  LINK_STRIPE_PUBLISHABLE_KEY: "pk_live_github_link_fixture",
+  POSTHOG_KEY: "github-posthog-key",
+  POSTHOG_HOST: "https://posthog.github.test",
+  ATOM_URL: "https://atom.github.test",
+  STRIPE_OAUTH_CLIENT_ID: "ca_test_connect_client",
+  STRIPE_CONCURRENCY_PORTAL_CONFIGURATION_ID: "bpc_test_concurrency",
+  MICROSOFT_TEAMS_BOT_APP_ID: "github-teams-bot-app-id",
+  MICROSOFT_TEAMS_APP_TENANT_ID: "github-teams-app-tenant-id",
+  OKOU_PRICE_PRO: "price_test_pro",
+  ATOM_GRANT_PRICE: "price_test_atom_grant",
+  GMAIL_PUBSUB_TOPIC_NAME: "projects/github/topics/gmail",
+  GMAIL_PUBSUB_PUSH_AUDIENCE: "https://api.github.test/api/webhooks/gmail",
+  GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: "gmail-push@github.test",
+  GOOGLE_WORKSPACE_EVENTS_PUBSUB_TOPIC_NAME: "projects/github/topics/google-workspace-events",
+  GOOGLE_WORKSPACE_EVENTS_PUBSUB_PUSH_AUDIENCE: "https://api.github.test/api/webhooks/google-workspace-events",
+  GOOGLE_WORKSPACE_EVENTS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: "workspace-events-push@github.test",
+  R2_MARKETING_HANDOFF_BUCKET_NAME: "marketing-handoff-prod",
+  R2_MARKETING_HANDOFF_BUCKET_NAME_DEV: "marketing-handoff-dev",
+  OKOU_PUBLIC_ARTIFACTS_BASE_URL: "https://cdn.okou.test",
+  OKOU_PUBLIC_HOST_DOMAIN: "okou.app",
+  OKOU_HOST_SCHEME: "https",
+  OKOU_ONE_TIME_CAMPAIGN: "test-campaign",
+  APNS_KEY_ID: "TESTKEY001",
+  APNS_TEAM_ID: "TESTTEAM01",
+  R2_STATIC_BUCKET_NAME: "static-releases",
+  R2_PREFILL_BUCKET_NAME: "prefill-prod-fixture",
+  MARKETING_PREFILL_READER_REF: "pr-123",
+  GCP_LLM_PROJECT_ID: "vm0-ai-488909",
+  GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: "projects/662642595011/locations/global/workloadIdentityPools/vercel-vm0-api/providers/vercel",
+  GCP_LLM_SERVICE_ACCOUNT_EMAIL: "llm-dev@vm0-ai-488909.iam.gserviceaccount.com",
+  GCP_FCM_SERVICE_ACCOUNT_EMAIL: "fcm-dev@vm0-ai-488909.iam.gserviceaccount.com"
+}')"
+BASE_REPO_SECRETS_JSON="$(jq -cn '{
+  R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID: "private-prod-key",
+  R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY: "private-prod-secret",
+  R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID_DEV: "private-dev-key",
+  R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY_DEV: "private-dev-secret",
+  GH_OAUTH_CLIENT_SECRET: "github-gh-client-secret",
+  SLACK_OAUTH_CLIENT_SECRET: "github-slack-client-secret",
+  GOOGLE_ADS_DEVELOPER_TOKEN: "github-google-ads-secret",
+  OKOU_DATA_ROUTER_URL: "https://data.okou.ai/mcp",
+  OKOU_DATA_TOKEN: "github-data-router-token",
+  OKOU_BROWSER_USE_API_KEY: "github-browser-use-api-key",
+  STEAM_WEB_API_KEY: "github-steam-web-api-key",
+  LINK_OAUTH_CLIENT_ID: "github-link-client-id",
+  LINK_OAUTH_CLIENT_SECRET: "github-link-client-secret",
+  FINICITY_APP_KEY: "github-finicity-app-key",
+  FINICITY_APP_SECRET: "github-finicity-app-secret",
+  OKOU_MACHINE_SECRET_KEY: "github-atom-machine-secret",
+  MICROSOFT_TEAMS_BOT_APP_PASSWORD: "github-teams-bot-app-password",
+  VERCEL_AUTOMATION_BYPASS_SECRET: "github-vercel-bypass-secret",
+  STRIPE_WEBHOOK_SECRET: "github-stripe-billing-webhook-secret",
+  STRIPE_AUTOMATION_WEBHOOK_SECRET: "github-stripe-automation-webhook-secret",
+  R2_MARKETING_HANDOFF_ACCESS_KEY_ID: "handoff-prod-key",
+  R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY: "handoff-prod-secret",
+  R2_MARKETING_HANDOFF_ACCESS_KEY_ID_DEV: "handoff-dev-key",
+  R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY_DEV: "handoff-dev-secret",
+  DISCORD_OAUTH_CLIENT_SECRET: "github-discord-oauth-secret",
+  R2_STATIC_ACCESS_KEY_ID: "static-release-key",
+  R2_STATIC_SECRET_ACCESS_KEY: "static-release-secret",
+  R2_PREFILL_ACCESS_KEY_ID: "prefill-prod-key",
+  R2_PREFILL_SECRET_ACCESS_KEY: "prefill-prod-secret",
+  R2_PREFILL_PREVIEW_BUCKET_NAME: "prefill-preview-fixture",
+  R2_PREFILL_ACCESS_KEY_ID_DEV: "prefill-preview-key",
+  R2_PREFILL_SECRET_ACCESS_KEY_DEV: "prefill-preview-secret",
+  APNS_PRIVATE_KEY_BASE64: "github-apns-test-key",
+  PREVIEW_KMS_KEY_ID: "github-preview-kms-key",
+  PREVIEW_KMS_ACCESS_KEY_ID: "github-preview-kms-access-key",
+  PREVIEW_KMS_SECRET_ACCESS_KEY: "github-preview-kms-secret",
+  SECRETS_KMS_KEY_ID: "github-production-kms-key",
+  AWS_ACCESS_KEY_ID: "github-production-kms-access-key",
+  AWS_SECRET_ACCESS_KEY: "github-production-kms-secret"
+}')"
+
 run_action() {
   local doppler_secrets_json="$1"
   local test_dir="$2"
@@ -237,44 +327,16 @@ run_action() {
   local input_api_backend_url="${8-https://pr-123-api-backend.okou.test}"
   local input_extension_release_created="${9:-true}"
   local input_extension_id="${10-$BROWSER_EXTENSION_ID}"
-  local action_script="${test_dir}/web-api-env-action.sh"
   local github_output="${test_dir}/github-output"
-  local repo_vars_json
-  local repo_secrets_json
+  local repo_vars_json="$BASE_REPO_VARS_JSON"
+  local repo_secrets_json="$BASE_REPO_SECRETS_JSON"
 
-  repo_vars_json='{"GH_OAUTH_CLIENT_ID":"github-gh-client-id","SLACK_OAUTH_CLIENT_ID":"github-slack-client-id","GOOGLE_ADS_DEVELOPER_TOKEN":"github-google-ads-var","FINICITY_PARTNER_ID":"github-finicity-partner-id","LINK_STRIPE_PUBLISHABLE_KEY":"pk_live_github_link_fixture","POSTHOG_KEY":"github-posthog-key","POSTHOG_HOST":"https://posthog.github.test","ATOM_URL":"https://atom.github.test","STRIPE_OAUTH_CLIENT_ID":"ca_test_connect_client","STRIPE_CONCURRENCY_PORTAL_CONFIGURATION_ID":"bpc_test_concurrency","MICROSOFT_TEAMS_BOT_APP_ID":"github-teams-bot-app-id","MICROSOFT_TEAMS_APP_TENANT_ID":"github-teams-app-tenant-id","OKOU_PRICE_PRO":"price_test_pro","ATOM_GRANT_PRICE":"price_test_atom_grant","GMAIL_PUBSUB_TOPIC_NAME":"projects/github/topics/gmail","GMAIL_PUBSUB_PUSH_AUDIENCE":"https://api.github.test/api/webhooks/gmail","GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL":"gmail-push@github.test","GOOGLE_WORKSPACE_EVENTS_PUBSUB_TOPIC_NAME":"projects/github/topics/google-workspace-events","GOOGLE_WORKSPACE_EVENTS_PUBSUB_PUSH_AUDIENCE":"https://api.github.test/api/webhooks/google-workspace-events","GOOGLE_WORKSPACE_EVENTS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL":"workspace-events-push@github.test","R2_MARKETING_HANDOFF_BUCKET_NAME":"marketing-handoff-prod","R2_MARKETING_HANDOFF_BUCKET_NAME_DEV":"marketing-handoff-dev"}'
-  repo_vars_json="$(jq -c '. + {OKOU_PUBLIC_ARTIFACTS_BASE_URL: "https://cdn.okou.test", OKOU_PUBLIC_HOST_DOMAIN: "okou.app", OKOU_HOST_SCHEME: "https", OKOU_ONE_TIME_CAMPAIGN: "test-campaign"}' <<< "$repo_vars_json")"
-  repo_secrets_json='{"R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID":"private-prod-key","R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY":"private-prod-secret","R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID_DEV":"private-dev-key","R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY_DEV":"private-dev-secret","GH_OAUTH_CLIENT_SECRET":"github-gh-client-secret","SLACK_OAUTH_CLIENT_SECRET":"github-slack-client-secret","GOOGLE_ADS_DEVELOPER_TOKEN":"github-google-ads-secret","OKOU_DATA_ROUTER_URL":"https://data.okou.ai/mcp","OKOU_DATA_TOKEN":"github-data-router-token","OKOU_BROWSER_USE_API_KEY":"github-browser-use-api-key","STEAM_WEB_API_KEY":"github-steam-web-api-key","LINK_OAUTH_CLIENT_ID":"github-link-client-id","LINK_OAUTH_CLIENT_SECRET":"github-link-client-secret","FINICITY_APP_KEY":"github-finicity-app-key","FINICITY_APP_SECRET":"github-finicity-app-secret","OKOU_MACHINE_SECRET_KEY":"github-atom-machine-secret","MICROSOFT_TEAMS_BOT_APP_PASSWORD":"github-teams-bot-app-password","VERCEL_AUTOMATION_BYPASS_SECRET":"github-vercel-bypass-secret","STRIPE_WEBHOOK_SECRET":"github-stripe-billing-webhook-secret","STRIPE_AUTOMATION_WEBHOOK_SECRET":"github-stripe-automation-webhook-secret","R2_MARKETING_HANDOFF_ACCESS_KEY_ID":"handoff-prod-key","R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY":"handoff-prod-secret","R2_MARKETING_HANDOFF_ACCESS_KEY_ID_DEV":"handoff-dev-key","R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY_DEV":"handoff-dev-secret"}'
-  repo_vars_json="$(jq -c '. + {APNS_KEY_ID: "TESTKEY001", APNS_TEAM_ID: "TESTTEAM01"}' <<< "$repo_vars_json")"
-  repo_vars_json="$(jq -c '. + {
-    R2_STATIC_BUCKET_NAME: "static-releases",
-    R2_PREFILL_BUCKET_NAME: "prefill-prod-fixture",
-    MARKETING_PREFILL_READER_REF: "pr-123"
-  }' <<< "$repo_vars_json")"
-  repo_secrets_json="$(jq -c '. + {
-    DISCORD_OAUTH_CLIENT_SECRET: "github-discord-oauth-secret",
-    R2_STATIC_ACCESS_KEY_ID: "static-release-key",
-    R2_STATIC_SECRET_ACCESS_KEY: "static-release-secret",
-    R2_PREFILL_ACCESS_KEY_ID: "prefill-prod-key",
-    R2_PREFILL_SECRET_ACCESS_KEY: "prefill-prod-secret",
-    R2_PREFILL_PREVIEW_BUCKET_NAME: "prefill-preview-fixture",
-    R2_PREFILL_ACCESS_KEY_ID_DEV: "prefill-preview-key",
-    R2_PREFILL_SECRET_ACCESS_KEY_DEV: "prefill-preview-secret",
-    APNS_PRIVATE_KEY_BASE64: "github-apns-test-key",
-    PREVIEW_KMS_KEY_ID: "github-preview-kms-key",
-    PREVIEW_KMS_ACCESS_KEY_ID: "github-preview-kms-access-key",
-    PREVIEW_KMS_SECRET_ACCESS_KEY: "github-preview-kms-secret",
-    SECRETS_KMS_KEY_ID: "github-production-kms-key",
-    AWS_ACCESS_KEY_ID: "github-production-kms-access-key",
-    AWS_SECRET_ACCESS_KEY: "github-production-kms-secret"
-  }' <<< "$repo_secrets_json")"
-  # Repository defaults; the caller supplies GitHub Environment overrides in
-  # the same resolved vars object used by the deployment workflow.
-  repo_vars_json="$(jq -c '. + {GCP_LLM_PROJECT_ID: "vm0-ai-488909", GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: "projects/662642595011/locations/global/workloadIdentityPools/vercel-vm0-api/providers/vercel", GCP_LLM_SERVICE_ACCOUNT_EMAIL: "llm-dev@vm0-ai-488909.iam.gserviceaccount.com", GCP_FCM_SERVICE_ACCOUNT_EMAIL: "fcm-dev@vm0-ai-488909.iam.gserviceaccount.com"}' <<< "$repo_vars_json")"
-  repo_vars_json="$(jq -c --argjson overrides "$var_overrides" '. + $overrides' <<< "$repo_vars_json")"
-  repo_secrets_json="$(jq -c --argjson overrides "$secret_overrides" '. + $overrides' <<< "$repo_secrets_json")"
-
-  extract_action_script > "$action_script"
+  if [[ "$var_overrides" != "{}" ]]; then
+    repo_vars_json="$(jq -c --argjson overrides "$var_overrides" '. + $overrides' <<< "$repo_vars_json")"
+  fi
+  if [[ "$secret_overrides" != "{}" ]]; then
+    repo_secrets_json="$(jq -c --argjson overrides "$secret_overrides" '. + $overrides' <<< "$repo_secrets_json")"
+  fi
 
   env \
     RUNNER_TEMP="$test_dir" \
@@ -291,7 +353,45 @@ run_action() {
     REPO_VARS_JSON="$repo_vars_json" \
     REPO_SECRETS_JSON="$repo_secrets_json" \
     DOPPLER_SECRETS_JSON="$doppler_secrets_json" \
-    bash "$action_script"
+    bash "$CACHED_ACTION_SCRIPT"
+}
+
+resolve_internal_jobs() {
+  local jobs="${WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS:-}"
+  if [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "$jobs"
+    return
+  fi
+  local cpus=1
+  if command -v nproc >/dev/null 2>&1; then
+    cpus="$(nproc)"
+  fi
+  if (( cpus > 4 )); then
+    cpus=4
+  elif (( cpus < 1 )); then
+    cpus=1
+  fi
+  printf '%s\n' "$cpus"
+}
+
+MAX_JOBS="$(resolve_internal_jobs)"
+BG_LOGS=()
+
+drain_oldest_bg() {
+  local pid="${BG_PIDS[0]}"
+  local log="${BG_LOGS[0]}"
+  BG_PIDS=("${BG_PIDS[@]:1}")
+  BG_LOGS=("${BG_LOGS[@]:1}")
+  if ! wait "$pid"; then
+    cat "$log" >&2
+    exit 1
+  fi
+}
+
+wait_all_bg() {
+  while (( ${#BG_PIDS[@]} > 0 )); do
+    drain_oldest_bg
+  done
 }
 
 integration_config_keys='[
@@ -388,7 +488,7 @@ integration_repo_vars="$(
   ' <<< "$integration_repo_secrets"
 )"
 integration_secrets="$(
-  build_doppler_secrets_json | jq -c --argjson vars "$integration_doppler_json" '. + $vars'
+  jq -c --argjson vars "$integration_doppler_json" '. + $vars' <<< "$BASE_DOPPLER_SECRETS_JSON"
 )"
 for integration_app in api web; do
   integration_dir="$(mktemp -d)"
@@ -443,7 +543,7 @@ done
 machine_secret_dir="$(mktemp -d)"
 TEMP_DIRS+=("$machine_secret_dir")
 machine_secret_output="$(run_action \
-  "$(build_doppler_secrets_json | jq -c 'del(.LINK_OAUTH_CLIENT_ID, .LINK_OAUTH_CLIENT_SECRET, .LINK_STRIPE_PUBLISHABLE_KEY, .ANTIGRAVITY_OAUTH_CLIENT_ID, .ANTIGRAVITY_OAUTH_CLIENT_SECRET)')" \
+  "$(jq -c 'del(.LINK_OAUTH_CLIENT_ID, .LINK_OAUTH_CLIENT_SECRET, .LINK_STRIPE_PUBLISHABLE_KEY, .ANTIGRAVITY_OAUTH_CLIENT_ID, .ANTIGRAVITY_OAUTH_CLIENT_SECRET)' <<< "$BASE_DOPPLER_SECRETS_JSON")" \
   "$machine_secret_dir" api preview "" \
   '{"OKOU_MACHINE_SECRET_KEY":" preview-canonical-machine-secret=bytes "}' "" 2>&1)"
 machine_secret_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${machine_secret_dir}/github-output")"
@@ -460,7 +560,7 @@ api_backend_url_absent_dir="$(mktemp -d)"
 TEMP_DIRS+=("$api_backend_url_absent_dir")
 status=0
 api_backend_url_absent_output="$(
-  run_action "$(build_doppler_secrets_json)" "$api_backend_url_absent_dir" api preview "" "" pr-123 "" 2>&1
+  run_action "$BASE_DOPPLER_SECRETS_JSON" "$api_backend_url_absent_dir" api preview "" "" pr-123 "" 2>&1
 )" || status=$?
 if [[ "$status" -eq 0 || -e "${api_backend_url_absent_dir}/web-api-api-preview.env" ]]; then
   fail "missing API backend URL must fail before creating an environment file"
@@ -469,7 +569,7 @@ assert_contains "$api_backend_url_absent_output" "::error::api-backend-url is re
 
 success_dir="$(mktemp -d)"
 TEMP_DIRS+=("$success_dir")
-success_output="$(run_action "$(build_doppler_secrets_json)" "$success_dir" 2>&1)"
+success_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$success_dir" 2>&1)"
 success_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${success_dir}/github-output")"
 assert_no_fixture_secret_values "$success_output"
 assert_env_value "$success_env_file" SECRETS_KMS_KEY_ID "github-preview-kms-key"
@@ -554,7 +654,7 @@ assert_env_absent_value "$success_env_file" "github-artifact-preview-waf-secret"
 
 preview_web_dir="$(mktemp -d)"
 TEMP_DIRS+=("$preview_web_dir")
-preview_web_output="$(run_action "$(build_doppler_secrets_json)" "$preview_web_dir" web preview 2>&1)"
+preview_web_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$preview_web_dir" web preview 2>&1)"
 preview_web_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${preview_web_dir}/github-output")"
 assert_no_fixture_secret_values "$preview_web_output"
 assert_preview_job_ref_absent "$preview_web_env_file"
@@ -570,7 +670,7 @@ assert_env_key_absent "$preview_web_env_file" POSTHOG_HOST
 
 production_web_dir="$(mktemp -d)"
 TEMP_DIRS+=("$production_web_dir")
-production_web_output="$(run_action "$(build_doppler_secrets_json)" "$production_web_dir" web production \
+production_web_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$production_web_dir" web production \
   '{"MCP_OAUTH_ISSUER":"https://clerk.example.test","MCP_RESOURCE_URL":"https://wrong-resource.example.test/mcp"}' 2>&1)"
 production_web_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_web_dir}/github-output")"
 assert_no_fixture_secret_values "$production_web_output"
@@ -595,7 +695,7 @@ assert_env_absent_value "$production_web_env_file" "github-artifact-preview-waf-
 
 production_api_dir="$(mktemp -d)"
 TEMP_DIRS+=("$production_api_dir")
-production_api_doppler_json="$(build_doppler_secrets_json | jq -c '. + {BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret"}')"
+production_api_doppler_json="$(jq -c '. + {BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret"}' <<< "$BASE_DOPPLER_SECRETS_JSON")"
 production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production '{"GCP_LLM_SERVICE_ACCOUNT_EMAIL":"llm-prod@vm0-ai-488909.iam.gserviceaccount.com","GCP_FCM_SERVICE_ACCOUNT_EMAIL":"fcm-prod@vm0-ai-488909.iam.gserviceaccount.com"}' '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
 production_api_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_api_dir}/github-output")"
 for web_file in "$preview_web_env_file" "$production_web_env_file"; do
@@ -610,31 +710,51 @@ assert_env_value "$production_api_env_file" R2_PREFILL_BUCKET_NAME "prefill-prod
 assert_env_value "$production_api_env_file" R2_PREFILL_ACCESS_KEY_ID "prefill-prod-key"
 assert_env_value "$production_api_env_file" R2_PREFILL_SECRET_ACCESS_KEY "prefill-prod-secret"
 
-prefill_dir="$(mktemp -d)"
-TEMP_DIRS+=("$prefill_dir")
 # Clearing the selection rolls back the reader. A configured key may also be
 # present while another PR or the shared staging deployment is being built.
-assert_prefill_preview_off() {
+queue_prefill_preview_off() {
   local ref="$1"
   local selection="$2"
-  local overrides key
-  overrides="$(jq -nc --arg selected "$selection" '{MARKETING_PREFILL_READER_REF: $selected}')"
-  run_action "$production_api_doppler_json" "$prefill_dir" api preview "$overrides" '{}' "$ref" > "$prefill_dir/off.log"
-  for key in R2_PREFILL_BUCKET_NAME R2_PREFILL_ACCESS_KEY_ID R2_PREFILL_SECRET_ACCESS_KEY; do
-    assert_env_key_absent "$prefill_dir/web-api-api-preview.env" "$key"
-  done
+  local case_dir
+  case_dir="$(mktemp -d)"
+  TEMP_DIRS+=("$case_dir")
+  (
+    local overrides key
+    overrides="$(jq -nc --arg selected "$selection" '{MARKETING_PREFILL_READER_REF: $selected}')"
+    run_action "$production_api_doppler_json" "$case_dir" api preview "$overrides" '{}' "$ref" > "$case_dir/off.log"
+    for key in R2_PREFILL_BUCKET_NAME R2_PREFILL_ACCESS_KEY_ID R2_PREFILL_SECRET_ACCESS_KEY; do
+      assert_env_key_absent "$case_dir/web-api-api-preview.env" "$key"
+    done
+  ) >"${case_dir}/worker.log" 2>&1 &
+  BG_PIDS+=("$!")
+  BG_LOGS+=("${case_dir}/worker.log")
+  if (( ${#BG_PIDS[@]} >= MAX_JOBS )); then
+    drain_oldest_bg
+  fi
 }
-assert_prefill_preview_off pr-123 ""
-assert_prefill_preview_off pr-124 pr-123
-assert_prefill_preview_off staging-123456789abc staging-123456789abc
-if run_action "$production_api_doppler_json" "$prefill_dir" api preview '{}' '{"R2_PREFILL_PREVIEW_BUCKET_NAME":null}' > "$prefill_dir/missing-bucket.log" 2>&1; then
-  fail "selected preview requires its dedicated bucket"
-fi
-assert_contains "$(cat "$prefill_dir/missing-bucket.log")" "R2_PREFILL_PREVIEW_BUCKET_NAME is missing"
-if run_action "$production_api_doppler_json" "$prefill_dir" api preview '{}' '{"R2_PREFILL_SECRET_ACCESS_KEY_DEV":null}' > "$prefill_dir/missing-secret.log" 2>&1; then
-  fail "configured preview prefill bucket requires its dedicated reader credentials"
-fi
-assert_contains "$(cat "$prefill_dir/missing-secret.log")" "R2_PREFILL_SECRET_ACCESS_KEY_DEV is missing"
+queue_prefill_preview_off pr-123 ""
+queue_prefill_preview_off pr-124 pr-123
+queue_prefill_preview_off staging-123456789abc staging-123456789abc
+for prefill_missing in \
+  'R2_PREFILL_PREVIEW_BUCKET_NAME|selected preview requires its dedicated bucket' \
+  'R2_PREFILL_SECRET_ACCESS_KEY_DEV|configured preview prefill bucket requires its dedicated reader credentials'; do
+  prefill_case_dir="$(mktemp -d)"
+  TEMP_DIRS+=("$prefill_case_dir")
+  (
+    missing_key="${prefill_missing%%|*}"
+    failure_msg="${prefill_missing#*|}"
+    override_json="$(jq -cn --arg key "$missing_key" '{($key): null}')"
+    if run_action "$production_api_doppler_json" "$prefill_case_dir" api preview '{}' "$override_json" > "$prefill_case_dir/missing.log" 2>&1; then
+      fail "$failure_msg"
+    fi
+    assert_contains "$(cat "$prefill_case_dir/missing.log")" "${missing_key} is missing"
+  ) >"${prefill_case_dir}/worker.log" 2>&1 &
+  BG_PIDS+=("$!")
+  BG_LOGS+=("${prefill_case_dir}/worker.log")
+  if (( ${#BG_PIDS[@]} >= MAX_JOBS )); then
+    drain_oldest_bg
+  fi
+done
 assert_no_fixture_secret_values "$production_api_output"
 assert_env_value "$production_api_env_file" POSTHOG_KEY "github-posthog-key"
 assert_env_value "$production_api_env_file" POSTHOG_HOST "https://posthog.github.test"
@@ -688,14 +808,21 @@ assert_preview_job_ref_absent "$production_api_env_file"
 for kms_secret in PREVIEW_KMS_KEY_ID PREVIEW_KMS_ACCESS_KEY_ID PREVIEW_KMS_SECRET_ACCESS_KEY; do
   missing_kms_dir="$(mktemp -d)"
   TEMP_DIRS+=("$missing_kms_dir")
-  missing_kms_secret="$(jq -cn --arg key "$kms_secret" '{($key): null}')"
-  status=0
-  missing_kms_output="$(run_action "$(build_doppler_secrets_json)" "$missing_kms_dir" api preview "" "$missing_kms_secret" 2>&1)" || status=$?
-  if [[ "$status" -eq 0 ]]; then
-    fail "preview must reject incomplete KMS credentials instead of using production credentials"
+  (
+    missing_kms_secret="$(jq -cn --arg key "$kms_secret" '{($key): null}')"
+    status=0
+    missing_kms_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$missing_kms_dir" api preview "" "$missing_kms_secret" 2>&1)" || status=$?
+    if [[ "$status" -eq 0 ]]; then
+      fail "preview must reject incomplete KMS credentials instead of using production credentials"
+    fi
+    assert_contains "$missing_kms_output" "${kms_secret} is missing from GitHub secrets"
+    assert_no_fixture_secret_values "$missing_kms_output"
+  ) >"${missing_kms_dir}/worker.log" 2>&1 &
+  BG_PIDS+=("$!")
+  BG_LOGS+=("${missing_kms_dir}/worker.log")
+  if (( ${#BG_PIDS[@]} >= MAX_JOBS )); then
+    drain_oldest_bg
   fi
-  assert_contains "$missing_kms_output" "${kms_secret} is missing from GitHub secrets"
-  assert_no_fixture_secret_values "$missing_kms_output"
 done
 
 # Both default API renders have no Doppler Discord config.
@@ -706,25 +833,28 @@ for discord_env_file in "$success_env_file" "$production_api_env_file"; do
   assert_env_absent_value "$discord_env_file" "github-discord-oauth-secret"
 done
 
-missing_dir="$(mktemp -d)"
-TEMP_DIRS+=("$missing_dir")
-status=0
-missing_output="$(run_action "$(build_doppler_secrets_json GH_OAUTH_CLIENT_SECRET)" "$missing_dir" 2>&1)" || status=$?
-if [[ "$status" -eq 0 || -s "${missing_dir}/github-output" ]]; then
-  fail "missing Doppler OAuth client secret must stop environment publication"
-fi
-assert_contains "$missing_output" "::error::GH_OAUTH_CLIENT_SECRET is missing from Doppler OAuth config"
-assert_no_fixture_secret_values "$missing_output"
-
-missing_stripe_dir="$(mktemp -d)"
-TEMP_DIRS+=("$missing_stripe_dir")
-status=0
-missing_stripe_output="$(run_action "$(build_doppler_secrets_json STRIPE_OAUTH_CLIENT_ID)" "$missing_stripe_dir" 2>&1)" || status=$?
-if [[ "$status" -eq 0 || -s "${missing_stripe_dir}/github-output" ]]; then
-  fail "missing Doppler OAuth client id must stop environment publication"
-fi
-assert_contains "$missing_stripe_output" "::error::STRIPE_OAUTH_CLIENT_ID is missing from Doppler OAuth config"
-assert_no_fixture_secret_values "$missing_stripe_output"
+for missing_oauth_case in \
+  'GH_OAUTH_CLIENT_SECRET|missing Doppler OAuth client secret must stop environment publication' \
+  'STRIPE_OAUTH_CLIENT_ID|missing Doppler OAuth client id must stop environment publication'; do
+  missing_oauth_dir="$(mktemp -d)"
+  TEMP_DIRS+=("$missing_oauth_dir")
+  (
+    oauth_key="${missing_oauth_case%%|*}"
+    failure_msg="${missing_oauth_case#*|}"
+    status=0
+    missing_oauth_output="$(run_action "$(jq -c --arg key "$oauth_key" 'del(.[$key])' <<< "$BASE_DOPPLER_SECRETS_JSON")" "$missing_oauth_dir" 2>&1)" || status=$?
+    if [[ "$status" -eq 0 || -s "${missing_oauth_dir}/github-output" ]]; then
+      fail "$failure_msg"
+    fi
+    assert_contains "$missing_oauth_output" "::error::${oauth_key} is missing from Doppler OAuth config"
+    assert_no_fixture_secret_values "$missing_oauth_output"
+  ) >"${missing_oauth_dir}/worker.log" 2>&1 &
+  BG_PIDS+=("$!")
+  BG_LOGS+=("${missing_oauth_dir}/worker.log")
+  if (( ${#BG_PIDS[@]} >= MAX_JOBS )); then
+    drain_oldest_bg
+  fi
+done
 
 assert_env_value "$production_api_env_file" OKOU_DATA_ROUTER_URL "https://data.okou.ai/mcp"
 assert_env_value "$production_api_env_file" OKOU_DATA_TOKEN "github-data-router-token"
@@ -766,7 +896,7 @@ IFS= read -r registry_origin <&"${EXTENSION_REGISTRY[0]}"
 lookup_dir="$(mktemp -d)"
 TEMP_DIRS+=("$lookup_dir")
 BROWSER_USE_API_URL="$registry_origin" run_action \
-  "$(build_doppler_secrets_json)" "$lookup_dir" api preview \
+  "$BASE_DOPPLER_SECRETS_JSON" "$lookup_dir" api preview \
   "{}" "{}" pr-123 https://pr-123-api-backend.okou.test false "" \
   > "${lookup_dir}/output"
 lookup_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${lookup_dir}/github-output")"
@@ -775,7 +905,7 @@ missing_lookup_dir="$(mktemp -d)"
 TEMP_DIRS+=("$missing_lookup_dir")
 status=0
 missing_lookup_output="$(BROWSER_USE_API_URL="$registry_origin" run_action \
-  "$(build_doppler_secrets_json)" "$missing_lookup_dir" api production \
+  "$BASE_DOPPLER_SECRETS_JSON" "$missing_lookup_dir" api production \
   "{}" "{}" "" https://api.okou.test false "" 2>&1)" || status=$?
 if [[ "$status" -eq 0 || -s "${missing_lookup_dir}/github-output" ]]; then
   fail "expected an unavailable extension to stop environment publication"
@@ -791,23 +921,30 @@ for picker_env_file in "$success_env_file" "$production_api_env_file"; do
   assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_API_KEY
 done
 for picker_mode in api:preview api:production web:preview web:production; do
-  picker_app="${picker_mode%%:*}"
-  picker_environment="${picker_mode##*:}"
   picker_dir="$(mktemp -d)"
   TEMP_DIRS+=("$picker_dir")
-  picker_json="$(build_doppler_secrets_json | jq -c --arg environment "$picker_environment" '. + {
-    GOOGLE_PICKER_APP_ID: "123456789012",
-    GOOGLE_PICKER_API_KEY: ("doppler-picker-" + $environment)
-  }')"
-  picker_output="$(run_action "$picker_json" "$picker_dir" "$picker_app" "$picker_environment" 2>&1)"
-  picker_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${picker_dir}/github-output")"
-  assert_no_fixture_secret_values "$picker_output"
-  if [[ "$picker_app" == "api" ]]; then
-    assert_env_value "$picker_env_file" GOOGLE_PICKER_APP_ID "123456789012"
-    assert_env_value "$picker_env_file" GOOGLE_PICKER_API_KEY "doppler-picker-${picker_environment}"
-  else
-    assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_APP_ID
-    assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_API_KEY
+  (
+    picker_app="${picker_mode%%:*}"
+    picker_environment="${picker_mode##*:}"
+    picker_json="$(jq -c --arg environment "$picker_environment" '. + {
+      GOOGLE_PICKER_APP_ID: "123456789012",
+      GOOGLE_PICKER_API_KEY: ("doppler-picker-" + $environment)
+    }' <<< "$BASE_DOPPLER_SECRETS_JSON")"
+    picker_output="$(run_action "$picker_json" "$picker_dir" "$picker_app" "$picker_environment" 2>&1)"
+    picker_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${picker_dir}/github-output")"
+    assert_no_fixture_secret_values "$picker_output"
+    if [[ "$picker_app" == "api" ]]; then
+      assert_env_value "$picker_env_file" GOOGLE_PICKER_APP_ID "123456789012"
+      assert_env_value "$picker_env_file" GOOGLE_PICKER_API_KEY "doppler-picker-${picker_environment}"
+    else
+      assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_APP_ID
+      assert_env_key_absent "$picker_env_file" GOOGLE_PICKER_API_KEY
+    fi
+  ) >"${picker_dir}/worker.log" 2>&1 &
+  BG_PIDS+=("$!")
+  BG_LOGS+=("${picker_dir}/worker.log")
+  if (( ${#BG_PIDS[@]} >= MAX_JOBS )); then
+    drain_oldest_bg
   fi
 done
 
@@ -831,7 +968,7 @@ for hosted_domain_mode in api:preview api:production web:production; do
   hosted_domain_environment="${hosted_domain_mode##*:}"
   hosted_domain_dir="$(mktemp -d)"
   TEMP_DIRS+=("$hosted_domain_dir")
-  hosted_domain_json="$(build_doppler_secrets_json | jq -c --arg environment "$hosted_domain_environment" '. + {
+  hosted_domain_json="$(jq -c --arg environment "$hosted_domain_environment" '. + {
     HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES: ("preview-" + $environment + ".example.test"),
     HOSTED_SITE_DOMAIN_CONNECT_PRIVATE_KEY_BASE64: "ZmFrZS1kb21haW4tY29ubmVjdC1rZXk=",
     HOSTED_SITE_DOMAIN_CONNECT_KEY_HOST: "_key1",
@@ -840,19 +977,26 @@ for hosted_domain_mode in api:preview api:production web:production; do
     HOSTED_SITE_CUSTOM_DOMAIN_TARGET: ("connect-" + $environment + ".example.test"),
     HOSTED_SITE_CUSTOM_DOMAIN_WORKER: "zero-host-worker",
     HOSTED_SITE_CUSTOM_DOMAIN_APEX_ADDRESSES: "203.0.113.3"
-  }')"
-  hosted_domain_output="$(run_action "$hosted_domain_json" "$hosted_domain_dir" "$hosted_domain_app" "$hosted_domain_environment" 2>&1)"
-  hosted_domain_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${hosted_domain_dir}/github-output")"
-  assert_not_contains "$hosted_domain_output" "fixture-domain-token-"
-  assert_not_contains "$hosted_domain_output" "ZmFrZS1kb21haW4tY29ubmVjdC1rZXk="
-  for hosted_domain_key in "${hosted_domain_keys[@]}"; do
-    if [[ "$hosted_domain_app" == "api" ]]; then
-      hosted_domain_expected="$(jq -r --arg key "$hosted_domain_key" '.[$key]' <<< "$hosted_domain_json")"
-      assert_env_value "$hosted_domain_env_file" "$hosted_domain_key" "$hosted_domain_expected"
-    else
-      assert_env_key_absent "$hosted_domain_env_file" "$hosted_domain_key"
-    fi
-  done
+  }' <<< "$BASE_DOPPLER_SECRETS_JSON")"
+  (
+    hosted_domain_output="$(run_action "$hosted_domain_json" "$hosted_domain_dir" "$hosted_domain_app" "$hosted_domain_environment" 2>&1)"
+    hosted_domain_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${hosted_domain_dir}/github-output")"
+    assert_not_contains "$hosted_domain_output" "fixture-domain-token-"
+    assert_not_contains "$hosted_domain_output" "ZmFrZS1kb21haW4tY29ubmVjdC1rZXk="
+    for hosted_domain_key in "${hosted_domain_keys[@]}"; do
+      if [[ "$hosted_domain_app" == "api" ]]; then
+        hosted_domain_expected="$(jq -r --arg key "$hosted_domain_key" '.[$key]' <<< "$hosted_domain_json")"
+        assert_env_value "$hosted_domain_env_file" "$hosted_domain_key" "$hosted_domain_expected"
+      else
+        assert_env_key_absent "$hosted_domain_env_file" "$hosted_domain_key"
+      fi
+    done
+  ) >"${hosted_domain_dir}/worker.log" 2>&1 &
+  BG_PIDS+=("$!")
+  BG_LOGS+=("${hosted_domain_dir}/worker.log")
+  if (( ${#BG_PIDS[@]} >= MAX_JOBS )); then
+    drain_oldest_bg
+  fi
 done
 
 # Database pool overrides stay absent when unset so env:validate applies schema
@@ -868,23 +1012,32 @@ for db_pool_key in "${db_pool_keys[@]}"; do
   assert_env_key_absent "$production_api_env_file" "$db_pool_key"
 done
 for db_pool_mode in api:preview api:production web:production; do
-  db_pool_app="${db_pool_mode%%:*}"
-  db_pool_environment="${db_pool_mode##*:}"
   db_pool_dir="$(mktemp -d)"
   TEMP_DIRS+=("$db_pool_dir")
-  db_pool_vars='{"DB_POOL_MIN":"1","DB_POOL_MAX":"8","DB_POOL_IDLE_TIMEOUT_MS":"5000","DB_POOL_CONNECT_TIMEOUT_MS":"3000"}'
-  run_action "$(build_doppler_secrets_json)" "$db_pool_dir" "$db_pool_app" "$db_pool_environment" "$db_pool_vars" > "${db_pool_dir}/output"
-  db_pool_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${db_pool_dir}/github-output")"
-  if [[ "$db_pool_app" == "api" ]]; then
-    assert_env_value "$db_pool_env_file" DB_POOL_MIN "1"
-    assert_env_value "$db_pool_env_file" DB_POOL_MAX "8"
-    assert_env_value "$db_pool_env_file" DB_POOL_IDLE_TIMEOUT_MS "5000"
-    assert_env_value "$db_pool_env_file" DB_POOL_CONNECT_TIMEOUT_MS "3000"
-  else
-    for db_pool_key in "${db_pool_keys[@]}"; do
-      assert_env_key_absent "$db_pool_env_file" "$db_pool_key"
-    done
+  (
+    db_pool_app="${db_pool_mode%%:*}"
+    db_pool_environment="${db_pool_mode##*:}"
+    db_pool_vars='{"DB_POOL_MIN":"1","DB_POOL_MAX":"8","DB_POOL_IDLE_TIMEOUT_MS":"5000","DB_POOL_CONNECT_TIMEOUT_MS":"3000"}'
+    run_action "$BASE_DOPPLER_SECRETS_JSON" "$db_pool_dir" "$db_pool_app" "$db_pool_environment" "$db_pool_vars" > "${db_pool_dir}/output"
+    db_pool_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${db_pool_dir}/github-output")"
+    if [[ "$db_pool_app" == "api" ]]; then
+      assert_env_value "$db_pool_env_file" DB_POOL_MIN "1"
+      assert_env_value "$db_pool_env_file" DB_POOL_MAX "8"
+      assert_env_value "$db_pool_env_file" DB_POOL_IDLE_TIMEOUT_MS "5000"
+      assert_env_value "$db_pool_env_file" DB_POOL_CONNECT_TIMEOUT_MS "3000"
+    else
+      for db_pool_key in "${db_pool_keys[@]}"; do
+        assert_env_key_absent "$db_pool_env_file" "$db_pool_key"
+      done
+    fi
+  ) >"${db_pool_dir}/worker.log" 2>&1 &
+  BG_PIDS+=("$!")
+  BG_LOGS+=("${db_pool_dir}/worker.log")
+  if (( ${#BG_PIDS[@]} >= MAX_JOBS )); then
+    drain_oldest_bg
   fi
 done
+
+wait_all_bg
 
 echo "web-api-env-action-test: ok"

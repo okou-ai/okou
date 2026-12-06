@@ -105,16 +105,21 @@ cleanup_ready=$(
   fail "cleanup readiness marker was invalid"
 
 # A late Turbo start tries to acquire the same namespace while cleanup
-# still owns deletion.
+# still owns deletion. Record the generated holder command so the orphan
+# lease-expiry case can run concurrently with the heartbeat-survival case.
+lease_seconds=5
+holder_command_file="${tmp_dir}/holder-command"
 PATH="${fake_bin}:$PATH" \
   JOB_REF=pr-42 \
   METAL_HOSTS=metal-a.example.test \
   METAL_USER=runner \
   MOCK_LOCK_ROOT="$lock_root" \
+  MOCK_HOLDER_COMMAND_FILE="$holder_command_file" \
   MOCK_ORDER_LOG="$order_log" \
   MOCK_OWNER=late-start \
   MOCK_SSH_ATTEMPT_FIFO="$late_attempt_fifo" \
   RUNNER_LIFECYCLE_LOCK_TIMEOUT_SECONDS=5 \
+  RUNNER_LIFECYCLE_LOCK_LEASE_SECONDS="$lease_seconds" \
   "$lock_script" "$fake_bin/late-start-critical" \
   >"${tmp_dir}/late.out" 2>"${tmp_dir}/late.err" &
 late_pid=$!
@@ -143,33 +148,6 @@ background_pids=()
 [ "$(cat "$order_log")" = $'delete\nstart' ] ||
   fail "cleanup and late start did not serialize in ownership order"
 
-# A protected command that outlives the lease must keep its lock: the owner
-# heartbeats over the same channel that carries the release signal.
-lease_seconds=5
-holder_command_file="${tmp_dir}/holder-command"
-lease_lock_root="${tmp_dir}/lease-locks"
-mkdir -p "$lease_lock_root"
-
-PATH="${fake_bin}:$PATH" \
-  JOB_REF=pr-77 \
-  METAL_HOSTS=metal-lease.example.test \
-  METAL_USER=runner \
-  MOCK_LOCK_ROOT="$lease_lock_root" \
-  MOCK_HOLDER_COMMAND_FILE="$holder_command_file" \
-  RUNNER_LIFECYCLE_LOCK_TIMEOUT_SECONDS=5 \
-  RUNNER_LIFECYCLE_LOCK_LEASE_SECONDS="$lease_seconds" \
-  timeout "$((lease_seconds * 4))" "$lock_script" sleep "$((lease_seconds * 2))" \
-  >"${tmp_dir}/lease.out" 2>"${tmp_dir}/lease.err" || {
-  sed 's/^/  /' "${tmp_dir}/lease.err" >&2
-  fail "heartbeats did not keep the lock while the protected command ran"
-}
-! grep -q "was lost while the protected command was running" "${tmp_dir}/lease.err" ||
-  fail "the lease expired under an owner that was still heartbeating"
-
-lease_lock_file="${lease_lock_root}/metal-lease.example.test-pr-77.lock"
-flock --exclusive --timeout 5 "$lease_lock_file" true ||
-  fail "the lock was still held after the protected command completed"
-
 # Every host keeps its own heartbeat writer, so releasing must still reach
 # end-of-input on each channel once the protected command finishes.
 multi_lock_root="${tmp_dir}/multi-locks"
@@ -194,10 +172,27 @@ for multi_host in metal-one.example.test metal-two.example.test; do
     fail "the lock on ${multi_host} was still held after release"
 done
 
-# An orphaned holder never sees end-of-input on a half-open transport, so the
-# lease is the only thing that stops it from blocking the host indefinitely.
+# Run the two real-time lease checks concurrently on independent lock roots:
+# 1) a protected command that outlives the lease (lease_seconds + 1) keeps its
+#    lock via heartbeats;
+# 2) an orphaned holder with a half-open stdin expires once its lease elapses.
+lease_lock_root="${tmp_dir}/lease-locks"
+mkdir -p "$lease_lock_root"
+PATH="${fake_bin}:$PATH" \
+  JOB_REF=pr-77 \
+  METAL_HOSTS=metal-lease.example.test \
+  METAL_USER=runner \
+  MOCK_LOCK_ROOT="$lease_lock_root" \
+  RUNNER_LIFECYCLE_LOCK_TIMEOUT_SECONDS=5 \
+  RUNNER_LIFECYCLE_LOCK_LEASE_SECONDS="$lease_seconds" \
+  timeout "$((lease_seconds * 4))" "$lock_script" sleep "$((lease_seconds + 1))" \
+  >"${tmp_dir}/lease.out" 2>"${tmp_dir}/lease.err" &
+heartbeat_pid=$!
+background_pids+=("$heartbeat_pid")
+
 [ -s "$holder_command_file" ] || fail "the mock did not record the remote holder command"
 holder_command=$(cat "$holder_command_file")
+orphan_lock_file="${lock_root}/metal-a.example.test-pr-42.lock"
 orphan_fifo="${tmp_dir}/orphan-stdin"
 mkfifo "$orphan_fifo"
 exec {orphan_fd}<>"$orphan_fifo"
@@ -215,10 +210,10 @@ orphan_marker=$(
 ) || fail "the orphaned holder never acquired the lock"
 [ "$orphan_marker" = "VM0_RUNNER_LIFECYCLE_LOCK_ACQUIRED" ] ||
   fail "the orphaned holder reported an invalid acquisition marker"
-flock --exclusive --timeout 1 "$lease_lock_file" true &&
+flock --exclusive --timeout 1 "$orphan_lock_file" true &&
   fail "the orphaned holder did not actually hold the lock"
 
-flock --exclusive --timeout "$((lease_seconds * 3))" "$lease_lock_file" true ||
+flock --exclusive --timeout "$((lease_seconds * 3))" "$orphan_lock_file" true ||
   fail "the orphaned holder kept the lock past its lease"
 orphan_status=0
 wait "$orphan_pid" || orphan_status=$?
@@ -227,7 +222,18 @@ grep -Fxq VM0_RUNNER_LIFECYCLE_LOCK_LEASE_EXPIRED "${tmp_dir}/orphan.out" ||
   fail "the orphaned holder did not distinguish lease expiration from EOF"
 ! grep -Fxq VM0_RUNNER_LIFECYCLE_LOCK_RELEASED "${tmp_dir}/orphan.out" ||
   fail "the orphaned holder reported a normal release"
-background_pids=()
 exec {orphan_fd}>&-
+
+wait "$heartbeat_pid" || {
+  sed 's/^/  /' "${tmp_dir}/lease.err" >&2
+  fail "heartbeats did not keep the lock while the protected command ran"
+}
+background_pids=()
+! grep -q "was lost while the protected command was running" "${tmp_dir}/lease.err" ||
+  fail "the lease expired under an owner that was still heartbeating"
+
+lease_lock_file="${lease_lock_root}/metal-lease.example.test-pr-77.lock"
+flock --exclusive --timeout 5 "$lease_lock_file" true ||
+  fail "the lock was still held after the protected command completed"
 
 echo "runner-lifecycle-lock-test: ok"

@@ -64,19 +64,24 @@ case "$(uname -m)" in
 esac
 
 tmp="$(mktemp -d)"
+bg_pids=()
 cleanup() {
+  if (( ${#bg_pids[@]} > 0 )); then
+    kill "${bg_pids[@]}" 2>/dev/null || true
+    wait "${bg_pids[@]}" 2>/dev/null || true
+  fi
   rm -rf "$tmp"
 }
 trap cleanup EXIT
 
+python_bin="$(command -v python3)"
 test_home="$tmp/home"
-data_dir="$tmp/vm0-runner"
-fake_bin="$data_dir/fake-bin"
+base_data_dir="$tmp/base-vm0-runner"
+base_fake_bin="$base_data_dir/fake-bin"
 runner_release=v999.0.0
-invocation_log="$data_dir/runner-invocations"
 mkdir -p \
   "$test_home" \
-  "$fake_bin"
+  "$base_fake_bin"
 
 fake_runner="$tmp/fake-runner"
 cat > "$fake_runner" <<'EOF'
@@ -130,12 +135,12 @@ exit 1
 EOF
 chmod +x "$fake_runner"
 for host in runner-promotion-a runner-promotion-b; do
-  runner_bin_dir="$data_dir/$host/bin/$runner_release"
-  mkdir -p "$runner_bin_dir" "$data_dir/$host/runners/$runner_release"
+  runner_bin_dir="$base_data_dir/$host/bin/$runner_release"
+  mkdir -p "$runner_bin_dir" "$base_data_dir/$host/runners/$runner_release"
   cp "$fake_runner" "$runner_bin_dir/runner"
 done
 
-fake_systemctl="$fake_bin/systemctl"
+fake_systemctl="$base_fake_bin/systemctl"
 cat > "$fake_systemctl" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -180,11 +185,16 @@ if grep -Fq -- "flock" "$gc_task"; then
   exit 1
 fi
 
+prepare_case_data_dir() {
+  local case_dir=$1
+  cp -a "$base_data_dir" "$case_dir"
+}
+
 run_production_playbook() {
-  local playbook=$1 output=$2
-  shift 2
+  local case_data_dir=$1 playbook=$2 output=$3
+  shift 3
   HOME="$test_home" \
-    PATH="$fake_bin:$PATH" \
+    PATH="$case_data_dir/fake-bin:$PATH" \
     ANSIBLE_CONFIG="$ansible_config" \
     ANSIBLE_NOCOLOR=1 \
     AXIOM_TOKEN_SESSIONS=fixture-production=token \
@@ -192,39 +202,78 @@ run_production_playbook() {
     ansible-playbook \
       -i "$inventory" \
       --forks 2 \
-      -e "data_dir=$data_dir/{{ inventory_hostname }}" \
-      -e "runner_host_env_file=$tmp/host.env" \
+      -e "ansible_python_interpreter=$python_bin" \
+      -e "data_dir=$case_data_dir/{{ inventory_hostname }}" \
+      -e "runner_host_env_file=$case_data_dir/host.env" \
       -e "runner_version=999.0.0" \
       -e "runner_target=$runner_target" \
       -v "$@" "$playbook" >"$output" 2>&1 </dev/null
 }
 
 run_promotion() {
-  run_production_playbook "$promote_playbook" "$1" -e "promotion_warning_dir=$2"
+  run_production_playbook "$1" "$promote_playbook" "$2" -e "promotion_warning_dir=$3"
 }
 
-drain_failure="$data_dir/runner-promotion-a/fail-drain-v101.0.0"
-touch "$drain_failure"
+# Run the four independent playbook scenarios in two concurrent pairs (isolated
+# fixture directories) so parallel shard runs stay within 4 vCPUs.
+drain_data_dir="$tmp/case-drain"
+prepare_case_data_dir "$drain_data_dir"
+touch "$drain_data_dir/runner-promotion-a/fail-drain-v101.0.0"
 drain_warning_dir="$tmp/drain-warnings"
 mkdir -p "$drain_warning_dir"
-if ! run_promotion "$tmp/drain-warning-output" "$drain_warning_dir"; then
+run_promotion "$drain_data_dir" "$tmp/drain-warning-output" "$drain_warning_dir" &
+drain_pid=$!
+bg_pids+=("$drain_pid")
+
+discovery_data_dir="$tmp/case-discovery"
+prepare_case_data_dir "$discovery_data_dir"
+touch "$discovery_data_dir/fail-service-discovery"
+discovery_warning_dir="$tmp/discovery-warnings"
+mkdir -p "$discovery_warning_dir"
+run_promotion "$discovery_data_dir" "$tmp/discovery-warning-output" "$discovery_warning_dir" &
+discovery_pid=$!
+bg_pids+=("$discovery_pid")
+
+if ! wait "$drain_pid"; then
   cat "$tmp/drain-warning-output" >&2
   exit 1
 fi
-rm -f "$drain_failure"
-if grep -Fq -e 'fixture-production=token' -e 'fixture-prod-telemetry=token' "$invocation_log" "$tmp/drain-warning-output"; then
+if ! wait "$discovery_pid"; then
+  cat "$tmp/discovery-warning-output" >&2
+  exit 1
+fi
+bg_pids=()
+
+readiness_data_dir="$tmp/case-readiness"
+prepare_case_data_dir "$readiness_data_dir"
+touch "$readiness_data_dir/fail-wait-running"
+readiness_warning_dir="$tmp/readiness-warnings"
+mkdir -p "$readiness_warning_dir"
+run_promotion "$readiness_data_dir" "$tmp/readiness-failure-output" "$readiness_warning_dir" &
+readiness_pid=$!
+bg_pids+=("$readiness_pid")
+
+rollback_data_dir="$tmp/case-rollback"
+prepare_case_data_dir "$rollback_data_dir"
+run_production_playbook "$rollback_data_dir" "$rollback_playbook" "$tmp/rollback-output" \
+  -e rollback_mode=graceful -e official_runner_secret=test -e api_url=https://api.example.test &
+rollback_pid=$!
+bg_pids+=("$rollback_pid")
+
+drain_invocation_log="$drain_data_dir/runner-invocations"
+if grep -Fq -e 'fixture-production=token' -e 'fixture-prod-telemetry=token' "$drain_invocation_log" "$tmp/drain-warning-output"; then
   echo "Axiom token appeared in Runner arguments or promotion output" >&2
   exit 1
 fi
 
-assert_line_count "$invocation_log" 2 \
+assert_line_count "$drain_invocation_log" 2 \
   "gc --keep-latest 6 --protect-version $runner_release"
-assert_line_count "$invocation_log" 4 "doctor --name $runner_release"
-assert_line_count "$invocation_log" 2 \
+assert_line_count "$drain_invocation_log" 4 "doctor --name $runner_release"
+assert_line_count "$drain_invocation_log" 2 \
   "service wait-running --name $runner_release --timeout-secs 300"
-assert_line_count "$invocation_log" 0 "service drain --name $runner_release"
+assert_line_count "$drain_invocation_log" 0 "service drain --name $runner_release"
 for old_release in v100.0.0 v101.0.0 v102.0.0; do
-  assert_line_count "$invocation_log" 2 "service drain --name $old_release"
+  assert_line_count "$drain_invocation_log" 2 "service drain --name $old_release"
 done
 jq -es '
   length == 1 and (.[0] | length == 1 and (.[0] |
@@ -234,54 +283,41 @@ jq -es '
   ))
 ' "$drain_warning_dir"/*.json >/dev/null
 
-rm -f "$invocation_log"
-touch "$data_dir/fail-service-discovery"
-discovery_warning_dir="$tmp/discovery-warnings"
-mkdir -p "$discovery_warning_dir"
-if ! run_promotion "$tmp/discovery-warning-output" "$discovery_warning_dir"; then
-  cat "$tmp/discovery-warning-output" >&2
-  exit 1
-fi
-rm -f "$data_dir/fail-service-discovery"
-
-assert_line_count "$invocation_log" 0 "service drain --name v100.0.0"
-assert_line_count "$invocation_log" 2 \
+discovery_invocation_log="$discovery_data_dir/runner-invocations"
+assert_line_count "$discovery_invocation_log" 0 "service drain --name v100.0.0"
+assert_line_count "$discovery_invocation_log" 2 \
   "gc --keep-latest 6 --protect-version $runner_release"
 assert_tree_contains "$discovery_warning_dir" '"service": "vm0-runner-*.service"'
 assert_tree_contains "$discovery_warning_dir" '"state": "enumeration_failed"'
 assert_tree_contains "$discovery_warning_dir" '"error": "systemctl discovery unavailable"'
 
-rm -f "$invocation_log"
-touch "$data_dir/fail-wait-running"
-readiness_warning_dir="$tmp/readiness-warnings"
-mkdir -p "$readiness_warning_dir"
-if run_promotion "$tmp/readiness-failure-output" "$readiness_warning_dir"; then
+if wait "$readiness_pid"; then
   echo "target readiness failure unexpectedly succeeded" >&2
   cat "$tmp/readiness-failure-output" >&2
   exit 1
 fi
-rm -f "$data_dir/fail-wait-running"
+readiness_invocation_log="$readiness_data_dir/runner-invocations"
 assert_contains "$tmp/readiness-failure-output" \
   "Runner $runner_release failed readiness or health checks."
-assert_line_count "$invocation_log" 2 \
+assert_line_count "$readiness_invocation_log" 2 \
   "service stop --name $runner_release --force --cleanup failed-start"
 for old_release in v100.0.0 v101.0.0 v102.0.0; do
-  assert_line_count "$invocation_log" 0 "service drain --name $old_release"
+  assert_line_count "$readiness_invocation_log" 0 "service drain --name $old_release"
 done
-assert_line_count "$invocation_log" 0 \
+assert_line_count "$readiness_invocation_log" 0 \
   "gc --keep-latest 6 --protect-version $runner_release"
 
-rm -f "$invocation_log"
-if ! run_production_playbook "$rollback_playbook" "$tmp/rollback-output" \
-  -e rollback_mode=graceful -e official_runner_secret=test -e api_url=https://api.example.test; then
+if ! wait "$rollback_pid"; then
   cat "$tmp/rollback-output" >&2
   exit 1
 fi
-assert_line_count "$invocation_log" 1 \
-  "service install --name $runner_release --config $data_dir/runner-promotion-a/runners/$runner_release/runner.yaml --env-from-stdin"
-assert_line_count "$invocation_log" 1 \
-  "service install --name $runner_release --config $data_dir/runner-promotion-b/runners/$runner_release/runner.yaml --env-from-stdin"
-if grep -Fq -e 'fixture-production=token' -e 'fixture-prod-telemetry=token' "$invocation_log" "$tmp/rollback-output"; then
+bg_pids=()
+rollback_invocation_log="$rollback_data_dir/runner-invocations"
+assert_line_count "$rollback_invocation_log" 1 \
+  "service install --name $runner_release --config $rollback_data_dir/runner-promotion-a/runners/$runner_release/runner.yaml --env-from-stdin"
+assert_line_count "$rollback_invocation_log" 1 \
+  "service install --name $runner_release --config $rollback_data_dir/runner-promotion-b/runners/$runner_release/runner.yaml --env-from-stdin"
+if grep -Fq -e 'fixture-production=token' -e 'fixture-prod-telemetry=token' "$rollback_invocation_log" "$tmp/rollback-output"; then
   echo "Axiom token appeared in Runner arguments or rollback output" >&2
   exit 1
 fi
@@ -295,7 +331,9 @@ promotion_script="$(
   yq -r '.jobs.promote-runner-production.steps[] | select(.id == "promote-runner") | .run' \
     "$release_workflow"
 )"
-cat > "$fake_bin/ansible-playbook" <<'EOF'
+workflow_fake_bin="$tmp/workflow-fake-bin"
+mkdir -p "$workflow_fake_bin"
+cat > "$workflow_fake_bin/ansible-playbook" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -318,14 +356,14 @@ case "$PROMOTION_WORKFLOW_CASE" in
     ;;
 esac
 EOF
-chmod +x "$fake_bin/ansible-playbook"
+chmod +x "$workflow_fake_bin/ansible-playbook"
 
 run_promotion_workflow() (
   local case_name=$1
   local work_dir="$tmp/workflow-$case_name"
   mkdir -p "$work_dir"
   cd "$repo_root"
-  PATH="$fake_bin:$PATH" \
+  PATH="$workflow_fake_bin:$PATH" \
     RUNNER_TEMP="$work_dir" \
     GITHUB_OUTPUT="$work_dir/output" \
     GITHUB_STEP_SUMMARY="$work_dir/summary" \

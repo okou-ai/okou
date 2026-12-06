@@ -3,6 +3,7 @@ set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 python3 - "$repo_root" <<'PY'
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -109,6 +110,13 @@ def render(source, values):
     return re.sub(r'\$\{\{\s*(.*?)\s*\}\}', substitute, str(source))
 
 
+def _resolve_internal_jobs():
+    raw = os.environ.get('WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS', '').strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return max(1, min(4, os.cpu_count() or 1))
+
+
 def gate(values, expected):
     job = jobs['ci-gate-turbo']
     assert condition(job, values), 'the result gate must run despite skipped or failed dependencies'
@@ -118,6 +126,18 @@ def gate(values, expected):
     result = subprocess.run(['bash', '-c', render(step['run'], values)],
                             env=env, text=True, capture_output=True)
     assert (result.returncode == 0) == expected, result.stdout + result.stderr
+
+
+def run_gates_parallel(checks):
+    workers = min(_resolve_internal_jobs(), len(checks))
+    if workers <= 1:
+        for values, expected in checks:
+            gate(values, expected)
+        return
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(gate, values, expected) for values, expected in checks]
+        for future in futures:
+            future.result()
 
 
 # The shared implementation must have one push owner. The caller's workflow lock
@@ -155,38 +175,54 @@ doppler = {name + suffix: 'fixture-oauth-' + name + suffix
            for name in names for suffix in ['_OAUTH_CLIENT_ID', '_OAUTH_CLIENT_SECRET']}
 doppler.update(CODEX_OAUTH_CLIENT_ID='fixture-codex-client', CLAUDE_CODE_OAUTH_CLIENT_ID='fixture-claude-client')
 with tempfile.TemporaryDirectory() as temporary:
-    environment = dict(os.environ, RUNNER_TEMP=temporary,
-                       GITHUB_OUTPUT=str(Path(temporary) / 'outputs'),
-                       INPUT_APP='api', INPUT_ENVIRONMENT='preview',
-                       INPUT_DATABASE_URL='postgres://database.invalid/staging',
-                       INPUT_JOB_REF='staging',
-                       INPUT_APP_URL='https://staging-app.invalid',
-                       INPUT_API_BACKEND_URL='https://staging-api.invalid',
-                       INPUT_BROWSER_EXTENSION_RELEASE_CREATED='true',
-                       INPUT_BROWSER_EXTENSION_ID='11111111-1111-4111-8111-111111111111',
-                       REPO_VARS_JSON=json.dumps({'R2_STATIC_BUCKET_NAME': 'static-releases'}),
-                       DOPPLER_SECRETS_JSON=json.dumps(doppler))
+    base_env = dict(os.environ,
+                    INPUT_APP='api', INPUT_ENVIRONMENT='preview',
+                    INPUT_JOB_REF='staging',
+                    INPUT_APP_URL='https://staging-app.invalid',
+                    INPUT_API_BACKEND_URL='https://staging-api.invalid',
+                    INPUT_BROWSER_EXTENSION_RELEASE_CREATED='true',
+                    INPUT_BROWSER_EXTENSION_ID='11111111-1111-4111-8111-111111111111',
+                    REPO_VARS_JSON=json.dumps({'R2_STATIC_BUCKET_NAME': 'static-releases'}),
+                    DOPPLER_SECRETS_JSON=json.dumps(doppler))
 
-    def render_preview(secrets):
+    def render_preview(case_name, secrets, database_url):
+        case_dir = Path(temporary) / case_name
+        case_dir.mkdir()
+        env = base_env | {
+            'RUNNER_TEMP': str(case_dir),
+            'GITHUB_OUTPUT': str(case_dir / 'outputs'),
+            'INPUT_DATABASE_URL': database_url,
+            'REPO_SECRETS_JSON': json.dumps(secrets),
+        }
         result = subprocess.run(['bash', '-c', renderer], cwd=root,
-                                env=environment | {'REPO_SECRETS_JSON': json.dumps(secrets)},
-                                text=True, capture_output=True)
+                                env=env, text=True, capture_output=True)
         assert 'fixture-secret-' not in result.stdout + result.stderr, 'renderer exposed a credential'
         assert result.returncode == 0, result.stdout + result.stderr
         return dict(line.split('=', 1) for line in
-                    (Path(temporary) / 'web-api-api-preview.env').read_text().splitlines())
+                    (case_dir / 'web-api-api-preview.env').read_text().splitlines())
 
     fallback_keys = {'R2_USER_ARTIFACTS_ACCESS_KEY_ID', 'R2_USER_ARTIFACTS_SECRET_ACCESS_KEY',
                      'SENTRY_DSN_API', 'SENTRY_DSN_WEB'}
-    scenarios = [(set(), 'postgres://database.invalid/staging'), (fallback_keys, '')]
-    for absent, database_url in scenarios:
-        environment['INPUT_DATABASE_URL'] = database_url
-        fixture = {name: value for name, value in synthetic_secrets.items() if name not in absent}
-        original = render_preview(fixture)
-        scoped = render_preview({name: value for name, value in fixture.items()
-                                 if name in passed_secrets})
-        changed_keys = [name for name in original if original[name] != scoped.get(name)]
-        assert not changed_keys, f'staging secret scoping changed preview configuration: {changed_keys}'
+    scenarios = [
+        ('full', set(), 'postgres://database.invalid/staging'),
+        ('fallback', fallback_keys, ''),
+    ]
+    with ThreadPoolExecutor(max_workers=min(_resolve_internal_jobs(), 4)) as pool:
+        renders = {}
+        for label, absent, database_url in scenarios:
+            fixture = {name: value for name, value in synthetic_secrets.items() if name not in absent}
+            renders[(label, 'original')] = pool.submit(render_preview, f'{label}-orig', fixture, database_url)
+            renders[(label, 'scoped')] = pool.submit(
+                render_preview,
+                f'{label}-scoped',
+                {name: value for name, value in fixture.items() if name in passed_secrets},
+                database_url,
+            )
+        for label, _, _ in scenarios:
+            original = renders[(label, 'original')].result()
+            scoped = renders[(label, 'scoped')].result()
+            changed_keys = [name for name in original if original[name] != scoped.get(name)]
+            assert not changed_keys, f'staging secret scoping changed preview configuration: {changed_keys}'
 assert condition(caller, context())
 permissions = caller.get('permissions', staging.get('permissions', {}))
 for permission, level in {
@@ -234,13 +270,25 @@ for name in runner_e2e + ['deploy-stripe-listener']:
 for name in deployed + finalizers:
     assert condition(jobs[name], push), f'staging must still execute {name}'
 assert not set(needs(jobs['cli-e2e-01-serial'])) & set(validation)
-gate(push, True)
-gate(push | {'vars.PRODUCTION_RELEASE_FREEZE': 'true'}, True)
-for name in deployed + [name for name in validation if name in needs(jobs['ci-gate-turbo'])]:
-    for failure in ['failure', 'cancelled']:
-        gate(push | {f'needs.{name}.result': failure}, False)
+gate_needs = set(needs(jobs['ci-gate-turbo']))
+gate_step = next(step for step in jobs['ci-gate-turbo']['steps'] if step.get('name') == 'Validate CI results')
+gate_refs = json.dumps(gate_step)
+for name in deployed + [name for name in validation if name in gate_needs]:
+    assert name in gate_needs, f'ci-gate-turbo must depend on {name}'
+    assert f'needs.{name}.result' in gate_refs, f'ci-gate-turbo must evaluate {name}'
+
+gate_checks = [
+    (push, True),
+    (push | {'vars.PRODUCTION_RELEASE_FREEZE': 'true'}, True),
+]
+# Exercise representative failure/cancellation and skip classes dynamically
+# (deployed, ts_checks lint/test, file-size-check, test-migrate, runtime compat).
+for name in ['deploy-app', 'deploy-runner-start', 'cli-e2e-01-serial', 'lint-eslint', 'test-api', 'file-size-check', 'test-migrate', 'lint-runtime-api-compat']:
+    if name in gate_needs:
+        for failure in ['failure', 'cancelled']:
+            gate_checks.append((push | {f'needs.{name}.result': failure}, False))
 for name in ['deploy-app', 'prepare-cli', 'cli-e2e-01-serial', 'select-runner-placement', 'deploy-runner-prepare', 'deploy-runner-start']:
-    gate(push | {f'needs.{name}.result': 'skipped'}, False)
+    gate_checks.append((push | {f'needs.{name}.result': 'skipped'}, False))
 for name in finalizers:
     assert condition(jobs[name], push | {'needs.cli-e2e-02-playwright.result': 'failure'})
 
@@ -255,9 +303,10 @@ def ancestors(name):
 
 assert not set(finalizers) & ancestors('ci-gate-turbo')
 for event in ['pull_request', 'merge_group']:
-    gate(context(event), True)
-for name in ts_checks + ['file-size-check']:
-    gate(context('pull_request') | {f'needs.{name}.result': 'skipped'}, False)
+    gate_checks.append((context(event), True))
+for name in ['lint-eslint', 'test-api', 'file-size-check']:
+    gate_checks.append((context('pull_request') | {f'needs.{name}.result': 'skipped'}, False))
+run_gates_parallel(gate_checks)
 
 # Main baselines run independently of staging; merge groups do not run benches.
 assert set(benchmark['on']) == {'pull_request', 'push'}

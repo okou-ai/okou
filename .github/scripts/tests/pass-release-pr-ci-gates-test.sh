@@ -10,6 +10,22 @@ SECURITY_WORKFLOW="${SOURCE_REPO_ROOT}/.github/workflows/security.yml"
 TEST_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TEST_ROOT"' EXIT
 
+# Reuse an already-installed rustup toolchain so fixture lockfile checks do not
+# trigger an internet download of the pinned repo toolchain from the repo CWD.
+if [[ -z "${RUSTUP_TOOLCHAIN:-}" ]] && command -v rustup >/dev/null 2>&1; then
+  installed_toolchain="$(
+    rustup toolchain list 2>/dev/null | awk '
+      /no installed/ || NF == 0 { next }
+      /\([^)]*default[^)]*\)/ { preferred = $1; exit }
+      !fallback { fallback = $1 }
+      END { if (preferred != "") print preferred; else if (fallback != "") print fallback }
+    '
+  )"
+  if [[ -n "$installed_toolchain" ]]; then
+    export RUSTUP_TOOLCHAIN="$installed_toolchain"
+  fi
+fi
+
 fail() {
   echo "FAIL: $1" >&2
   exit 1

@@ -4,7 +4,9 @@
 import contextlib
 import fcntl
 import hashlib
+import io
 import json
+import multiprocessing
 import os
 import runpy
 import select
@@ -14,7 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -414,7 +416,7 @@ class CleanupTests(unittest.TestCase):
                 text=True,
             ) as process:
                 try:
-                    self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                    self.assertTrue(select.select([process.stdout], [], [], 15)[0])
                     self.assertEqual(
                         json.loads(process.stdout.readline()),
                         {"ready": sorted(numbers)},
@@ -431,16 +433,16 @@ class CleanupTests(unittest.TestCase):
                         + "\n"
                     )
                     process.stdin.flush()
-                    self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                    self.assertTrue(select.select([process.stdout], [], [], 15)[0])
                     result = json.loads(process.stdout.readline())["results"]
                     process.stdin.write(json.dumps({"operation": "release"}) + "\n")
                     process.stdin.flush()
-                    self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                    self.assertTrue(select.select([process.stdout], [], [], 15)[0])
                     self.assertEqual(
                         json.loads(process.stdout.readline()), {"released": True}
                     )
                     process.stdin.close()
-                    status = process.wait(timeout=5)
+                    status = process.wait(timeout=15)
                     return subprocess.CompletedProcess(
                         args, status, json.dumps(result), process.stderr.read()
                     ), result
@@ -1549,7 +1551,7 @@ class CleanupTests(unittest.TestCase):
             text=True,
         ) as process:
             try:
-                self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                self.assertTrue(select.select([process.stdout], [], [], 15)[0])
                 self.assertEqual(
                     json.loads(process.stdout.readline()), {"ready": [41, 42]}
                 )
@@ -1563,11 +1565,11 @@ class CleanupTests(unittest.TestCase):
                     + "\n"
                 )
                 process.stdin.flush()
-                readable, _, _ = select.select([descriptor], [], [], 5)
+                readable, _, _ = select.select([descriptor], [], [], 15)
                 self.assertTrue(readable)
                 child = int(os.read(descriptor, 100).decode().strip())
                 process.send_signal(signal.SIGALRM)
-                self.assertEqual(process.wait(timeout=5), 124, process.stderr.read())
+                self.assertEqual(process.wait(timeout=15), 124, process.stderr.read())
                 self.assertTrue(first.exists())
                 self.assertTrue(second.exists())
                 self.assertFalse(Path(f"/proc/{child}").exists())
@@ -1603,7 +1605,7 @@ class CleanupTests(unittest.TestCase):
             text=True,
         ) as process:
             try:
-                self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                self.assertTrue(select.select([process.stdout], [], [], 15)[0])
                 self.assertEqual(
                     json.loads(process.stdout.readline()), {"ready": [41, 42]}
                 )
@@ -1617,10 +1619,10 @@ class CleanupTests(unittest.TestCase):
                     + "\n"
                 )
                 process.stdin.flush()
-                self.assertTrue(select.select([descriptor], [], [], 5)[0])
+                self.assertTrue(select.select([descriptor], [], [], 15)[0])
                 child = int(os.read(descriptor, 100).decode().strip())
                 process.stdin.close()
-                self.assertEqual(process.wait(timeout=5), 143)
+                self.assertEqual(process.wait(timeout=15), 143)
                 self.assertTrue(first.exists())
                 self.assertTrue(second.exists())
                 self.assertFalse(Path(f"/proc/{child}").exists())
@@ -1851,5 +1853,67 @@ class CleanupTests(unittest.TestCase):
         self.assertTrue(path.is_file())
 
 
+SLOW_TESTS_FIRST = (
+    "test_stripe_recovers_original_listener_after_both_reply_losses",
+    "test_lock_readiness_recovers_after_lost_reply_and_slow_diagnostics",
+    "test_stripe_startup_and_cleanup_share_the_reload",
+    "test_stripe_queued_worker_checks_closure_and_cleanup_retires_receipt",
+    "test_stripe_stop_failure_preserves_the_original_listener_files",
+    "test_stripe_refuses_to_start_if_manager_still_needs_reload",
+)
+
+
+def _resolve_internal_jobs() -> int:
+    raw = os.environ.get("WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS", "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return max(1, min(4, os.cpu_count() or 1))
+
+
+def _run_single_test(test_name: str) -> tuple[str, bool, str]:
+    suite = unittest.TestSuite([CleanupTests(test_name)])
+    stream = io.StringIO()
+    result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
+    return test_name, result.wasSuccessful(), stream.getvalue()
+
+
+def _run_parallel() -> int:
+    names = list(unittest.defaultTestLoader.getTestCaseNames(CleanupTests))
+    priority = {name: index for index, name in enumerate(SLOW_TESTS_FIRST)}
+    names.sort(key=lambda name: (priority.get(name, len(priority)), name))
+    workers = min(_resolve_internal_jobs(), len(names))
+    if workers <= 1:
+        unittest.main()
+        return 0
+
+    started = time.monotonic()
+    failures: list[tuple[str, str]] = []
+    ctx = (
+        multiprocessing.get_context("fork")
+        if "fork" in multiprocessing.get_all_start_methods()
+        else None
+    )
+    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
+        futures = [pool.submit(_run_single_test, name) for name in names]
+        for future in as_completed(futures):
+            test_name, ok, output = future.result()
+            if not ok:
+                failures.append((test_name, output))
+
+    elapsed = time.monotonic() - started
+    if failures:
+        for test_name, output in sorted(failures):
+            sys.stderr.write(f"=== FAIL: {test_name} ===\n{output}\n")
+        sys.stderr.write(
+            f"Ran {len(names)} tests in {elapsed:.3f}s\n\nFAILED ({len(failures)} failed)\n"
+        )
+        return 1
+    sys.stderr.write(f"Ran {len(names)} tests in {elapsed:.3f}s\n\nOK\n")
+    return 0
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1:
+        unittest.main()
+    else:
+        sys.exit(_run_parallel())

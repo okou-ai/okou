@@ -154,4 +154,99 @@ if run_owned --validate-only >/dev/null 2>&1; then
   fail "missing native suite was accepted"
 fi
 
+for invalid_jobs in 0 -1 abc; do
+  WORKFLOW_SCRIPT_TEST_JOBS="$invalid_jobs" expect_failure "invalid jobs" --validate-only
+done
+
+# Verify parallel execution truly overlaps sibling tests, caps nested
+# internal concurrency, preserves non-interleaved group/timing output, and
+# propagates exact non-zero exit codes without launching queued tests.
+parallel_dir="${TEST_ROOT}/parallel-tests"
+parallel_manifest="${TEST_ROOT}/parallel-manifest"
+mkdir -p "$parallel_dir"
+fifo_a="${TEST_ROOT}/fifo-a"
+fifo_b="${TEST_ROOT}/fifo-b"
+mkfifo "$fifo_a" "$fifo_b"
+
+cat > "${parallel_dir}/first-test.sh" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'first-internal=%s\n' "\${WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS:-unset}"
+printf 'a\n' > "${fifo_a}"
+IFS= read -r peer < "${fifo_b}"
+[ "\$peer" = "b" ]
+printf 'first-done\n'
+SCRIPT
+
+cat > "${parallel_dir}/second-test.sh" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'second-internal=%s\n' "\${WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS:-unset}"
+IFS= read -r peer < "${fifo_a}"
+[ "\$peer" = "a" ]
+printf 'b\n' > "${fifo_b}"
+# Parallel workers must restore default SIGINT disposition so tests can trap INT.
+caught_int=0
+trap 'caught_int=1' INT
+kill -INT \$\$
+[ "\$caught_int" -eq 1 ]
+printf 'second-done\n'
+SCRIPT
+
+cat > "$parallel_manifest" <<'MANIFEST'
+1 first-test.sh
+1 second-test.sh
+MANIFEST
+
+parallel_output="$(
+  WORKFLOW_SCRIPT_TESTS_DIR="$parallel_dir" \
+    WORKFLOW_SCRIPT_TEST_MANIFEST="$parallel_manifest" \
+    WORKFLOW_SCRIPT_TEST_SHARD_COUNT=1 \
+    WORKFLOW_SCRIPT_TEST_JOBS=2 \
+    "$RUNNER" 1
+)"
+[[ "$parallel_output" == *"first-internal=2"* ]] \
+  || fail "parallel shard runner must default WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS=2"
+[[ "$parallel_output" == *"second-internal=2"* ]] \
+  || fail "parallel shard runner must export WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS=2 to all workers"
+[[ "$parallel_output" == *"::group::first-test.sh"* && "$parallel_output" == *"::group::second-test.sh"* ]] \
+  || fail "parallel shard runner must emit group headers for each test"
+[[ "$parallel_output" == *"::notice title=Workflow script timing::first-test.sh:"* ]] \
+  || fail "parallel shard runner must emit timing notice for first-test.sh"
+[[ "$parallel_output" == *"::notice title=Workflow script timing::second-test.sh:"* ]] \
+  || fail "parallel shard runner must emit timing notice for second-test.sh"
+
+queued_marker="${TEST_ROOT}/queued-ran"
+cat > "${parallel_dir}/first-test.sh" <<'SCRIPT'
+#!/usr/bin/env bash
+exit 29
+SCRIPT
+cat > "${parallel_dir}/second-test.sh" <<'SCRIPT'
+#!/usr/bin/env bash
+sleep 0.1
+exit 0
+SCRIPT
+cat > "${parallel_dir}/third-test.sh" <<SCRIPT
+#!/usr/bin/env bash
+touch "${queued_marker}"
+SCRIPT
+cat > "$parallel_manifest" <<'MANIFEST'
+1 first-test.sh
+1 second-test.sh
+1 third-test.sh
+MANIFEST
+
+status=0
+WORKFLOW_SCRIPT_TESTS_DIR="$parallel_dir" \
+  WORKFLOW_SCRIPT_TEST_MANIFEST="$parallel_manifest" \
+  WORKFLOW_SCRIPT_TEST_SHARD_COUNT=1 \
+  WORKFLOW_SCRIPT_TEST_JOBS=2 \
+  "$RUNNER" 1 >/dev/null 2>&1 || status=$?
+if [[ "$status" -ne 29 ]]; then
+  fail "parallel shard runner must propagate exact failure exit status, got ${status}"
+fi
+if [[ -e "$queued_marker" ]]; then
+  fail "parallel shard runner must not start queued tests after an earlier failure"
+fi
+
 echo "workflow-script-test-shards-test: ok"

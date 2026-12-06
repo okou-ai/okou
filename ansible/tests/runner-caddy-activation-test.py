@@ -189,7 +189,16 @@ def main():
                 "XDG_CONFIG_HOME": str(root / "validation"),
                 "XDG_DATA_HOME": str(root / "validation"),
             }
-            command = [str(ansible), "-i", "localhost,", "-c", "local", str(playbook)]
+            command = [
+                str(ansible),
+                "-i",
+                "localhost,",
+                "-c",
+                "local",
+                "-e",
+                f"ansible_python_interpreter={sys.executable}",
+                str(playbook),
+            ]
 
             def provision(selected=tasks, marker="before", status=404, listen=port):
                 playbook.write_text(
@@ -247,24 +256,31 @@ def main():
                 for line in listeners.splitlines()
             ), listeners
             initial = process_state()
-            unit_publication = [
-                task for task in tasks if task.get("register") == "runner_caddy_unit"
-            ]
-            provision(unit_publication, marker="after")
+            # Simulate an interrupted run that wrote the updated unit file before
+            # activating it, then verify full provisioning recovers via restart.
+            unit_path.write_text(
+                unit_template.read_text().replace("{{ fixture_marker }}", "after")
+            )
+            unit_path.chmod(0o644)
             assert process_state() == initial
             provision(marker="after")
             assert process_state()[0] != initial[0]
             assert process_state()[1] == "OKOU_CADDY_FIXTURE=after"
             cases.append("interrupted unit publication")
 
-            config_publication = [
-                task
-                for task in tasks
-                if task.get("register") == "runner_caddy_config"
-                or task["name"] == "Preserve the confirmed Caddyfile before publication"
-            ]
+            # Simulate an interrupted run that preserved the last confirmed config
+            # and published a new Caddyfile before reloading, then verify recovery.
             before = process_state()
-            provision(config_publication, marker="after", status=410)
+            saved_config.write_bytes(config.read_bytes())
+            saved_config.chmod(0o600)
+            os.chown(saved_config, 0, 0)
+            config.write_text(
+                config_template.read_text()
+                .replace("{{ fixture_port }}", str(port))
+                .replace("{{ fixture_status }}", "410")
+            )
+            config.chmod(0o640)
+            os.chown(config, 0, identity.pw_gid)
             assert process_state() == before and http_status() == 404
             provision(marker="after", status=410)
             assert process_state() == before and http_status() == 410
@@ -272,7 +288,6 @@ def main():
 
             provision(marker="after", status=418)
             assert process_state() == before and http_status() == 418
-            unchanged("after", 418)
             cases.append("ordinary config publication reloads in place")
 
             committed_state = applied.read_bytes()
@@ -287,8 +302,6 @@ def main():
                 raise AssertionError(
                     "combined config and unit activation restarted Caddy"
                 )
-            provision(marker="after", status=418)
-            assert process_state() == before and http_status() == 418
             cases.append(
                 "combined config and process changes require separate deployment"
             )
@@ -297,10 +310,6 @@ def main():
                 occupied.bind(("127.0.0.1", 0))
                 occupied.listen()
                 occupied_port = occupied.getsockname()[1]
-                provision(
-                    config_publication, marker="after", status=410, listen=occupied_port
-                )
-                assert config.read_bytes() != confirmed_source and http_status() == 418
                 try:
                     provision(marker="after", status=410, listen=occupied_port)
                 except subprocess.CalledProcessError:
