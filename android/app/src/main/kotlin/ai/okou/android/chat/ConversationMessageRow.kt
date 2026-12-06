@@ -224,7 +224,12 @@ internal fun ConversationMessageRow(
                     actionContext = actionContext,
                 )
                 if (entry.earlier.isNotEmpty() && artifactActions != null) {
-                    EarlierReplyArtifacts(entry, artifactActions, interactiveLinks = links != null)
+                    EarlierReplyArtifacts(
+                        entry,
+                        artifactActions,
+                        interactiveLinks = links != null,
+                        actionContext = actionContext,
+                    )
                 }
             }
         else ->
@@ -318,19 +323,40 @@ private fun OutgoingMessageBubble(
     }
 }
 
+private data class EarlierReplyLayoutInput(
+    val earlier: List<ReplyArtifact>,
+    val blocks: List<HistoryBlock>,
+    val interactiveLinks: Boolean,
+    val requireUrlTerminator: Boolean,
+    val actionContext: ConversationActionContext?,
+)
+
 @Composable
 private fun EarlierReplyArtifacts(
     entry: ConversationMessage,
     actions: ChatArtifactActions,
     interactiveLinks: Boolean,
+    actionContext: ConversationActionContext?,
 ) {
     // Reuse the earlier replies' parsed results across chunks of the latest reply.
     val candidates = remember(entry.earlier) { earlierReplyArtifacts(entry.earlier) }
     if (candidates.isEmpty()) return
     val group =
-        rememberMarkdownLayout(Triple(candidates, entry.message.blocks, interactiveLinks)) {
-            (earlier, blocks, links) ->
-            earlier.afterLatestReply(blocks, links)
+        rememberMarkdownLayout(
+            EarlierReplyLayoutInput(
+                candidates,
+                entry.message.blocks,
+                interactiveLinks,
+                entry.message.streaming,
+                actionContext,
+            ),
+        ) { input ->
+            input.earlier.afterLatestReply(
+                input.blocks,
+                input.interactiveLinks,
+                input.requireUrlTerminator,
+                input.actionContext,
+            )
         }
     if (group.cards.isNotEmpty()) {
         val spacing =
@@ -654,11 +680,19 @@ private fun MessageBody(
         val threadId = returnActions.threadId
         val interactiveLinks = links != null
         val showCode = code != null
-        LaunchedEffect(message, imageRequest, images, threadId, interactiveLinks, showCode) {
+        LaunchedEffect(
+            message,
+            imageRequest,
+            images,
+            threadId,
+            interactiveLinks,
+            showCode,
+            actionContext,
+        ) {
             val (source, key, autoPlay) = imageRequest
             val candidates =
                 withContext(Dispatchers.Default) {
-                    message.replyPreviewPages(interactiveLinks, showCode)
+                    message.replyPreviewPages(interactiveLinks, showCode, actionContext)
                 }
             val unavailable = images.unavailableSources(threadId)
             val pages = candidates.filter { (focus, page) ->
