@@ -155,13 +155,22 @@ class NativeShellTest {
     @Test
     fun launcherRelaunchAfterNonLauncherStartReusesActivityAndBackExitsApp() =
         onIsolatedDevice("launcher-relaunch") {
-            scenario = ActivityScenario.launch(Intent(app, MainActivity::class.java))
+            val initialStart =
+                device.executeShellCommand(
+                    "am start -W -f 0x10008000" +
+                        " -n ${app.packageName}/${MainActivity::class.java.name}",
+                )
+            assertTrue(
+                "Initial start succeeded: $initialStart",
+                initialStart.contains("Status: ok"),
+            )
             device.awaitChatList(app)
             var initialActivity: MainActivity? = null
             var initialSession: SessionModel? = null
-            requireNotNull(scenario).onActivity { activity ->
+            awaitActivity("Initial MainActivity resumed") { activity ->
                 initialActivity = activity
                 initialSession = ViewModelProvider(activity)[SessionModel::class.java]
+                true
             }
             val expectedActivity = checkNotNull(initialActivity)
             val expectedSession = checkNotNull(initialSession)
@@ -200,76 +209,78 @@ class NativeShellTest {
     @Test
     fun launcherRelaunchOverChildActivityFinishesDuplicateAndPreservesChild() =
         onIsolatedDevice("launcher-relaunch-over-child") {
-            scenario = ActivityScenario.launch(Intent(app, MainActivity::class.java))
+            val initialStart =
+                device.executeShellCommand(
+                    "am start -W -f 0x10008000" +
+                        " -n ${app.packageName}/${MainActivity::class.java.name}",
+                )
+            assertTrue(
+                "Initial start succeeded: $initialStart",
+                initialStart.contains("Status: ok"),
+            )
             device.awaitChatList(app)
             var initialActivity: MainActivity? = null
             var initialSession: SessionModel? = null
-            requireNotNull(scenario).onActivity { activity ->
+            awaitActivity("Initial MainActivity resumed") { activity ->
                 initialActivity = activity
                 initialSession = ViewModelProvider(activity)[SessionModel::class.java]
+                true
             }
             val expectedActivity = checkNotNull(initialActivity)
             val expectedSession = checkNotNull(initialSession)
             var childActivity: ComponentActivity? = null
-            try {
-                instrumentation.runOnMainSync {
-                    expectedActivity.startActivity(
-                        Intent(expectedActivity, ComponentActivity::class.java),
-                    )
-                }
-                await("Child activity resumed on top of MainActivity") {
-                    childActivity =
-                        activitiesInStage(Stage.RESUMED)
-                            .filterIsInstance<ComponentActivity>()
-                            .firstOrNull { it !is MainActivity }
-                    childActivity != null
-                }
-                val expectedChild = checkNotNull(childActivity)
-
-                assertTrue("Home key injected", device.pressHome())
-                await("Child activity stopped after pressing Home") {
-                    !device.hasObject(By.pkg(app.packageName)) &&
-                        activitiesInStage(Stage.STOPPED).contains(expectedChild)
-                }
-
-                val output =
-                    device.executeShellCommand(
-                        "am start -a android.intent.action.MAIN" +
-                            " -c android.intent.category.LAUNCHER" +
-                            " -f 0x10200000" +
-                            " -n ${app.packageName}/${MainActivity::class.java.name}",
-                    )
-                assertFalse("Launcher relaunch failed: $output", output.contains("Error:"))
-                await("Duplicate MainActivity finished and child activity resumed") {
-                    activitiesInStage(Stage.RESUMED).contains(expectedChild) &&
-                        activeMainActivities() == listOf(expectedActivity)
-                }
-
-                assertTrue(
-                    "System Back closes child activity",
-                    device.pressKeyCode(KeyEvent.KEYCODE_BACK),
+            instrumentation.runOnMainSync {
+                expectedActivity.startActivity(
+                    Intent(expectedActivity, ComponentActivity::class.java),
                 )
-                device.awaitChatList(app)
-                awaitActivity("Closing child returned to original MainActivity and SessionModel") {
-                    activity ->
-                    activity === expectedActivity &&
-                        ViewModelProvider(activity)[SessionModel::class.java] === expectedSession
-                }
-
-                assertTrue(
-                    "System Back from root leaves app",
-                    device.pressKeyCode(KeyEvent.KEYCODE_BACK),
-                )
-                assertTrue(
-                    "Back from root chat list leaves the app",
-                    device.wait(Until.gone(By.pkg(app.packageName)), WAIT),
-                )
-            } finally {
-                val child = childActivity
-                if (child != null) {
-                    instrumentation.runOnMainSync { if (!child.isFinishing) child.finish() }
-                }
             }
+            await("Child activity resumed on top of MainActivity") {
+                childActivity =
+                    activitiesInStage(Stage.RESUMED)
+                        .filterIsInstance<ComponentActivity>()
+                        .firstOrNull { it !is MainActivity }
+                childActivity != null
+            }
+            val expectedChild = checkNotNull(childActivity)
+
+            assertTrue("Home key injected", device.pressHome())
+            await("Child activity stopped after pressing Home") {
+                !device.hasObject(By.pkg(app.packageName)) &&
+                    activitiesInStage(Stage.STOPPED).contains(expectedChild)
+            }
+
+            val output =
+                device.executeShellCommand(
+                    "am start -a android.intent.action.MAIN" +
+                        " -c android.intent.category.LAUNCHER" +
+                        " -f 0x10200000" +
+                        " -n ${app.packageName}/${MainActivity::class.java.name}",
+                )
+            assertFalse("Launcher relaunch failed: $output", output.contains("Error:"))
+            await("Duplicate MainActivity finished and child activity resumed") {
+                activitiesInStage(Stage.RESUMED).contains(expectedChild) &&
+                    activeMainActivities() == listOf(expectedActivity)
+            }
+
+            assertTrue(
+                "System Back closes child activity",
+                device.pressKeyCode(KeyEvent.KEYCODE_BACK),
+            )
+            device.awaitChatList(app)
+            awaitActivity("Closing child returned to original MainActivity and SessionModel") {
+                activity ->
+                activity === expectedActivity &&
+                    ViewModelProvider(activity)[SessionModel::class.java] === expectedSession
+            }
+
+            assertTrue(
+                "System Back from root leaves app",
+                device.pressKeyCode(KeyEvent.KEYCODE_BACK),
+            )
+            assertTrue(
+                "Back from root chat list leaves the app",
+                device.wait(Until.gone(By.pkg(app.packageName)), WAIT),
+            )
         }
 
     private fun launch() {
@@ -279,8 +290,18 @@ class NativeShellTest {
     }
 
     private fun closeActivity() {
-        scenario?.close()
-        scenario = null
+        val activeScenario = scenario
+        if (activeScenario != null) {
+            activeScenario.close()
+            scenario = null
+            return
+        }
+        val active = activeActivities()
+        if (active.isEmpty()) return
+        instrumentation.runOnMainSync {
+            active.forEach { if (!it.isFinishing && !it.isDestroyed) it.finish() }
+        }
+        await("Launched activities finished") { activeActivities().isEmpty() }
     }
 
     private fun text(id: Int): UiObject2 =
@@ -395,17 +416,19 @@ class NativeShellTest {
         return result
     }
 
-    private fun activeMainActivities(): List<MainActivity> {
-        var result: List<MainActivity> = emptyList()
+    private fun activeActivities(): List<android.app.Activity> {
+        var result: List<android.app.Activity> = emptyList()
         instrumentation.runOnMainSync {
             val monitor = ActivityLifecycleMonitorRegistry.getInstance()
             result =
                 listOf(Stage.CREATED, Stage.STARTED, Stage.RESUMED, Stage.PAUSED, Stage.STOPPED)
                     .flatMap { monitor.getActivitiesInStage(it) }
-                    .filterIsInstance<MainActivity>()
         }
         return result
     }
+
+    private fun activeMainActivities(): List<MainActivity> =
+        activeActivities().filterIsInstance<MainActivity>()
 
     private fun await(description: String, check: () -> Boolean) {
         assertTrue(
