@@ -1210,6 +1210,7 @@ private fun WorkflowTime(
     val context = LocalContext.current
     val dark = LocalOkouDarkMode.current
     val latestPick by rememberUpdatedState(pick)
+    val latestFieldFocus by rememberUpdatedState(fieldFocus)
     var showing by remember { mutableStateOf(false) }
     if (showing && enabled) {
         DisposableEffect(context, dark) {
@@ -1222,7 +1223,7 @@ private fun WorkflowTime(
                     context,
                     theme,
                     { _, pickedHour, pickedMinute ->
-                        fieldFocus.rememberControl(WorkflowRuleControl.Time)
+                        latestFieldFocus.rememberControl(WorkflowRuleControl.Time)
                         latestPick(
                             String.format(Locale.ROOT, "%02d:%02d", pickedHour, pickedMinute),
                         )

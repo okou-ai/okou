@@ -525,12 +525,7 @@ private fun ModelAccountRow(
     }
 
     Column(
-        Modifier.padding(
-            start = 16.dp,
-            end = 16.dp,
-            top = if (isActive) 8.dp else 0.dp,
-            bottom = 12.dp,
-        ),
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (account.needsReconnect) {

@@ -45,16 +45,18 @@ internal fun ProjectMovePicker(
     dismiss: () -> Unit,
     move: (String?) -> Unit,
 ) {
-    val initialKey = destinations.firstOrNull()?.let { it.id ?: OUTSIDE_DESTINATION_KEY }
+    fun destinationKey(destination: ChatProjectDestination): String =
+        destination.id?.let { "project:$it" } ?: OUTSIDE_DESTINATION_KEY
+    val initialKey = destinations.firstOrNull()?.let(::destinationKey)
     SettingsChoicePanel(
         title = stringResource(R.string.chat_move_project),
         dismiss = dismiss,
         initialKey = initialKey,
-        isAvailable = { key -> destinations.any { (it.id ?: OUTSIDE_DESTINATION_KEY) == key } },
+        isAvailable = { key -> destinations.any { destinationKey(it) == key } },
     ) { position ->
         LazyColumn(Modifier.fillMaxWidth()) {
-            items(destinations, key = { it.id ?: OUTSIDE_DESTINATION_KEY }) { destination ->
-                val key = destination.id ?: OUTSIDE_DESTINATION_KEY
+            items(destinations, key = ::destinationKey) { destination ->
+                val key = destinationKey(destination)
                 val icon =
                     if (destination.id == null) R.drawable.ic_folder_open else R.drawable.ic_folder
                 SettingsChoiceRow(

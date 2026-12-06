@@ -261,8 +261,7 @@ internal fun PersonalInstructionsSettings(
                 val focus = remember { FocusRequester() }
                 val restoreFocus = remember { editorFocused }
                 val restoreKeyboard = remember { editorKeyboardVisible }
-                var retainedSelection by
-                    remember(editing) { mutableStateOf(editing.field.selection) }
+                var retainedSelection by remember(editing) { mutableStateOf<TextRange?>(null) }
                 val keyboardVisible = WindowInsets.isImeVisible
                 SideEffect {
                     if (editorFocused && lifecycle.currentState == Lifecycle.State.RESUMED) {
@@ -281,7 +280,11 @@ internal fun PersonalInstructionsSettings(
                     if (restoreFocusAfterDiscard && discardRevision == null) {
                         restoreFocusAfterDiscard = false
                         val selection = retainedSelection
-                        if (focus.requestFocus() && editing.field.selection != selection) {
+                        if (
+                            focus.requestFocus() &&
+                                selection != null &&
+                                editing.field.selection != selection
+                        ) {
                             editing.field.edit {
                                 this.selection =
                                     TextRange(

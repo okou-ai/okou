@@ -987,7 +987,9 @@ class ForYouRootTest : ForYouRootFixture() {
             .onNodeWithContentDescription(label(R.string.for_you_position_description, 1, 3))
             .assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
-        position.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        position.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val style = layouts.single().layoutInput.style
         assertEquals(OkouTypography.labelLarge.fontSize, style.fontSize)
         assertEquals(OkouTypography.labelLarge.lineHeight, style.lineHeight)
