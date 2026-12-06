@@ -398,9 +398,19 @@ internal fun SettingsTrigger(
     val focus = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current.inputMode
     val showContent = open && enabled && (visible || keepOpenWhenHidden)
-    // Resolve return focus before Compose detaches the hidden trigger.
-    val restoreRelatedFocus =
-        !visible && (focused || restoreFocus || pendingFallbackInputMode != null)
+    // Latch return focus before Compose detaches the hidden trigger.
+    val triggerHadFocus = !visible && (focused || restoreFocus)
+    SideEffect {
+        if (
+            !visible &&
+                !showContent &&
+                triggerHadFocus &&
+                (fallbackFocus != null || awaitFallbackFocus) &&
+                pendingFallbackInputMode == null
+        ) {
+            pendingFallbackInputMode = inputMode
+        }
+    }
     if (visible) {
         trigger(Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused }) {
             if (enabled) {
@@ -418,23 +428,22 @@ internal fun SettingsTrigger(
         fallbackFocus,
         awaitFallbackFocus,
         inputMode,
+        pendingFallbackInputMode,
     ) {
         if (!visible && !showContent) {
             open = false
             restoreFocus = false
-            val waitingMode = pendingFallbackInputMode
-            if (waitingMode != null && waitingMode != inputMode) {
+            val waitingMode = pendingFallbackInputMode ?: inputMode.takeIf { triggerHadFocus }
+            if (waitingMode == null) return@LaunchedEffect
+            if (pendingFallbackInputMode != null && waitingMode != inputMode) {
                 pendingFallbackInputMode = null
-            } else if (restoreRelatedFocus) {
-                if (fallbackFocus != null) {
-                    pendingFallbackInputMode = null
-                    fallbackFocus.requestFocus()
-                } else {
-                    pendingFallbackInputMode =
-                        if (awaitFallbackFocus) waitingMode ?: inputMode else null
-                }
+            } else if (fallbackFocus != null) {
+                pendingFallbackInputMode = null
+                fallbackFocus.requestFocus()
+            } else {
+                pendingFallbackInputMode = if (awaitFallbackFocus) waitingMode else null
             }
-        } else {
+        } else if (visible) {
             val resumeOrigin =
                 pendingFallbackInputMode != null && pendingFallbackInputMode == inputMode
             pendingFallbackInputMode = null
