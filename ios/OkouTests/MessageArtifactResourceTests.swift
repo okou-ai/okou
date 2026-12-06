@@ -580,10 +580,15 @@ private struct ArtifactReadFixture {
     }
     owner.addTeardownBlock { await server.stop() }
     let origin = try await server.start()
+    let references: Set<String> = [
+      "image00001.png", "image00002.png", "image00003.png", "image00003"
+    ]
     let http = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       if request.url?.path == "/api/artifacts/by-url",
         let link = request.url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) })?
-          .queryItems?.first(where: { $0.name == "url" })?.value
+          .queryItems?.first(where: { $0.name == "url" })?.value,
+        references.contains(where: { link == "/artifacts/" + $0 })
       {
         let (status, name) = state.value.withLock { value in
           value.detailLinks.append(link)
@@ -596,8 +601,8 @@ private struct ArtifactReadFixture {
             {"filename":"\(name)","contentType":"\(contentType)","size":100,"preview":{"kind":"\(ChatArtifact(source: .reference("id", fragment: ""), filename: name, contentType: contentType).kind.rawValue)"}}
             """)
       }
-      guard request.url?.path.hasPrefix("/api/artifact-references/") == true,
-        let id = request.url?.lastPathComponent
+      guard let id = request.url?.lastPathComponent, references.contains(id),
+        request.url?.path == "/api/artifact-references/\(id)"
       else { throw URLError(.unsupportedURL) }
       let (status, name) = state.value.withLock { value in
         value.references.append(id)

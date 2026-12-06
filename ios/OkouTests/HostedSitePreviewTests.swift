@@ -11,10 +11,18 @@ final class HostedSitePreviewTests: XCTestCase {
   func testExpiredSitePreviewRenewsOnceAndManualRetryResolvesFreshAccess() async throws {
     let resolution = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/artifacts/by-url" {
+      guard request.httpMethod == "GET", let url = request.url else {
+        throw URLError(.unsupportedURL)
+      }
+      let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+      if url.path == "/api/artifacts/by-url",
+        query == [URLQueryItem(name: "url", value: "https://court.okou.app/lessons?week=2#serve")]
+      {
         return ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"No detail\"}}")
       }
-      guard request.url?.path == "/api/host/sites/court/preview" else {
+      guard url.path == "/api/host/sites/court/preview",
+        query == [URLQueryItem(name: "hostname", value: "court.okou.app")]
+      else {
         throw URLError(.unsupportedURL)
       }
       let attempt = resolution.withLock {
@@ -62,10 +70,18 @@ final class HostedSitePreviewTests: XCTestCase {
   func testSitePreviewRenewalCannotRetainAccessAfterTheAuthorityDeniesIt() async throws {
     let denied = Mutex(false)
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/artifacts/by-url" {
+      guard request.httpMethod == "GET", let url = request.url else {
+        throw URLError(.unsupportedURL)
+      }
+      let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+      if url.path == "/api/artifacts/by-url",
+        query == [URLQueryItem(name: "url", value: "https://court.okou.app/")]
+      {
         return ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"No detail\"}}")
       }
-      guard request.url?.path == "/api/host/sites/court/preview" else {
+      guard url.path == "/api/host/sites/court/preview",
+        query == [URLQueryItem(name: "hostname", value: "court.okou.app")]
+      else {
         throw URLError(.unsupportedURL)
       }
       if denied.withLock({ $0 }) {

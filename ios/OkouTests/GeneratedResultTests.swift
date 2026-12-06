@@ -248,8 +248,18 @@ final class GeneratedResultTests: XCTestCase {
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/artifacts/by-url" {
+      guard request.httpMethod == "GET", let url = request.url else {
+        throw URLError(.unsupportedURL)
+      }
+      if url.path == "/api/artifacts/by-url",
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [
+          URLQueryItem(name: "url", value: "/artifacts/text000001.txt")
+        ]
+      {
         return ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"No detail\"}}")
+      }
+      guard url.path == "/api/artifact-references/text000001.txt" else {
+        throw URLError(.unsupportedURL)
       }
       let waits = first.withLock { value in
         let result = value
@@ -491,6 +501,11 @@ private final class GeneratedResultFixture: Sendable {
               "preview": ["kind": kind]
             ]))
         }
+        guard request.httpMethod == "GET",
+          let file = files.first(where: {
+            request.url?.path == "/api/artifact-references/\($0.reference)"
+          })
+        else { throw URLError(.unsupportedURL) }
         let resolution = state.resolutions.withLock {
           $0 += 1
           return $0
@@ -498,8 +513,6 @@ private final class GeneratedResultFixture: Sendable {
         if state.denied.withLock({ $0 }) {
           return ChatHTTPResponse(status: 403, body: "{\"error\":{\"message\":\"Forbidden\"}}")
         }
-        guard let file = files.first(where: { request.url?.lastPathComponent == $0.reference })
-        else { return ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"Deleted\"}}") }
         let contentURL = origin.appendingPathComponent(file.reference).appending(queryItems: [
           URLQueryItem(name: "signature", value: String(resolution))
         ])

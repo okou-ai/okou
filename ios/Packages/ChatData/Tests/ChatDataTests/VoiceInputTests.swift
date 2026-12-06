@@ -194,6 +194,7 @@ final class VoiceInputTests: XCTestCase {
 
   func testEphemeralVoiceStorageIsolatesSessionsAndCleansUpOnDiscard() async throws {
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/voice-io/transcribe/segment":
         return ChatHTTPResponse(body: #"{"transcript":"Ephemeral note","language":"en"}"#)
