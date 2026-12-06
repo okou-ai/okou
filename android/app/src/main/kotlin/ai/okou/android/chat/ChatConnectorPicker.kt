@@ -35,12 +35,12 @@ import ai.okou.android.paneReadError
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.ModelPickerContent
+import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.rememberComposerOptions
 import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.annotation.StringRes
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,7 +87,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -710,10 +709,7 @@ internal fun ChatConnectorOptionsButton(
             }
         } else {
             val serviceSlug = summary.entry.slug
-            ConnectorOptionFeedback(
-                R.string.connector_access_scope,
-                Modifier.padding(horizontal = 8.dp),
-            )
+            ConnectorOptionFeedback(R.string.connector_access_scope)
             if (rows.isEmpty()) ConnectorOptionFeedback(R.string.connector_empty_connected)
             val policies = detail.policies
             Column {
@@ -768,7 +764,7 @@ private fun ChatConnectorReadPlaceholder(
 private fun ChatOptionsHeading(label: Int) {
     Text(
         stringResource(label),
-        modifier = Modifier.padding(start = 12.dp).semantics { heading() },
+        modifier = Modifier.padding(start = 16.dp).semantics { heading() },
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -791,7 +787,7 @@ private fun ChatConnectorRow(
             .heightIn(min = 72.dp)
             .clip(RoundedCornerShape(12.dp))
             .then(if (!needsRepair && modifier != Modifier) modifier.focusable() else Modifier)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -842,8 +838,8 @@ private fun ConnectorOptionRow(
             .fillMaxWidth()
             .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .settingsRowClickable(enabled, onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -871,7 +867,7 @@ private fun ConnectorOptionRow(
 private fun ConnectorOptionFeedback(message: Int, modifier: Modifier = Modifier) {
     Text(
         stringResource(message),
-        modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = connectorFeedbackType(),
     )

@@ -54,7 +54,7 @@ stable until a confirmed result, then update its original row.
 | Service mark and title | Catalog uses a 40 × 40dp 12dp-rounded theme surface-variant backing, a 20dp brand mark and 12dp to label. Detail uses 48 × 48dp, 12dp corners, 24dp mark and 12dp to title. Chat account group uses 20dp mark with 8dp gap.                                                                                                                                                                                                                          |
 | Brand state            | Reuse the same centered, aspect-fit service art across surfaces. Apply the supplied scale and clip to its frame. Only assets designated for inversion invert in dark. Keep colored brands in their original color. Reserve the leading space before or on error. First successful load fades in 150ms decelerating. Reuse cached art or update theme immediately. Reduced motion presents directly. The icon is decorative when the name is present. |
 | Detail groups          | Use shared 24/32sp title and 16/24sp description. Separate accounts and permissions with 1dp theme border and 16dp group top and inner spacing. Primary account action is 8dp below the last row.                                                                                                                                                                                                                                                    |
-| Account row            | `bodyLarge` (16/24sp) name, `bodyMedium` (14/20sp) identifier and status, 4dp between lines and a shared trailing chevron. Grow with type. Use `Error` with text for required reauthorization or permission update, supporting color for other states.                                                                                                                                                                                                                            |
+| Account row            | `bodyLarge` (16/24sp) name, `bodyMedium` (14/20sp) identifier and status, 4dp between lines and a default 24dp trailing chevron. Grow with type. Use `Error` with text for required reauthorization or permission update, supporting color for other states.                                                                                                                                                                                                                            |
 
 An available account panel shows its identifier and the same member access
 policy as the [chat picker](#connectors-in-chat). The policy menu offers
@@ -134,10 +134,13 @@ scroll body independently, and transition only the affected content.
    catalog and Back restores overview. Back from a service returns to
    the overview at its previous scroll position.
 2. **One service.** Use the service title. Give rows a minimum height of
-   72dp, 12dp side and 8dp vertical padding, a `bodyLarge` name and
-   `bodyMedium` supporting identity. Allow wrapping. Use the shared
-   outlined member policy selector for available accounts and a
-   `TextButton` for accounts needing repair. Use 48 × 48dp minimum
+   72dp, 16dp horizontal and 8dp vertical padding, 12dp element spacing, a
+   `bodyLarge` name and `bodyMedium` supporting identity, aligning scope and
+   feedback copy at 16dp horizontal padding. Allow wrapping. Use the shared
+   outlined member policy selector (with default 24dp trailing `expand_more`)
+   for available accounts and a `TextButton` for accounts needing repair (in
+   service detail, the `TextButton` policy selector uses `ButtonDefaults.IconSize`
+   18dp `expand_more` with `ButtonDefaults.IconSpacing`). Use 48 × 48dp minimum
    targets. Completing or cancelling repair restores the service and account.
 
 Show the effective policy and time remaining, with `Expired` on expiry.

@@ -5,7 +5,6 @@ import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -16,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 
 internal data class ProjectMoveFocus(val threadId: String, val projectId: String)
 
@@ -65,10 +63,7 @@ internal fun ProjectMovePicker(
                     enabled = true,
                     onClick = { move(destination.id) },
                     modifier = position(key),
-                    leading = {
-                        Icon(painterResource(icon), contentDescription = null, Modifier.size(20.dp))
-                    },
-                    leadingGap = 12.dp,
+                    leading = { Icon(painterResource(icon), contentDescription = null) },
                     selectable = false,
                 )
             }
@@ -136,14 +131,7 @@ internal fun FirstInputDestinationSheet(
                     enabled = true,
                     onClick = option.onSelect,
                     modifier = position(option.key),
-                    leading = {
-                        Icon(
-                            painterResource(option.icon),
-                            contentDescription = null,
-                            Modifier.size(20.dp),
-                        )
-                    },
-                    leadingGap = 12.dp,
+                    leading = { Icon(painterResource(option.icon), contentDescription = null) },
                 )
             }
         }

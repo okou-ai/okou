@@ -107,7 +107,6 @@ internal fun OkouOutlinedSelectionField(
             Icon(
                 painterResource(icon),
                 contentDescription = null,
-                modifier = Modifier.size(20.dp),
                 tint = if (enabled) colors.onSurfaceVariant else LocalContentColor.current,
             )
         }

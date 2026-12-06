@@ -50,6 +50,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -163,7 +164,7 @@ internal fun SessionEntryScreen(
                 waiting = state.signingOut || state.working,
             )
             if (choosing && !noWorkspace) {
-                SettingsGroup(color = MaterialTheme.colorScheme.surface) {
+                SettingsGroup {
                     state.memberships.forEachIndexed { index, workspace ->
                         key(workspace.id) {
                             if (index != 0) {
@@ -291,24 +292,24 @@ private fun SessionWorkspaceRow(
     Row(
         modifier
             .fillMaxWidth()
+            .clip(shape)
             .onFocusChanged { focused = it.isFocused }
             .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface)
             .clickable(role = Role.Button) { onClick(focused) }
-            .heightIn(min = 64.dp)
+            .heightIn(min = 56.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WorkspaceLogo(workspace.id, workspace.name, workspace.uploadedImageUrl, 36.dp)
+        WorkspaceLogo(workspace.id, workspace.name, workspace.uploadedImageUrl, 40.dp)
         Text(
             workspace.name,
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.bodyLarge,
         )
         Icon(
             painterResource(R.drawable.ic_chevron_right),
             contentDescription = null,
-            modifier = Modifier.size(20.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

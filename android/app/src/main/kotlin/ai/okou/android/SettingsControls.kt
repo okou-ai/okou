@@ -13,6 +13,7 @@ import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -91,6 +92,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -105,8 +107,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -126,9 +135,10 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -141,6 +151,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
@@ -272,7 +283,6 @@ internal fun SettingsRow(
             Icon(
                 painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
                 tint = muted,
             )
     }
@@ -687,6 +697,8 @@ internal fun SettingsSheet(
     centerCompactContent: Boolean = false,
     dismissible: Boolean = true,
     fullScreenInShortWindow: Boolean = false,
+    showDragHandle: Boolean = true,
+    keyboardReadingBody: Boolean = false,
     showBack: Boolean = false,
     onBack: (() -> Unit)? = null,
     backFocus: FocusRequester? = null,
@@ -706,9 +718,10 @@ internal fun SettingsSheet(
     val headerBackAction = onBack ?: onDismiss
     val useFeedbackBody = pinActions || (actions == null && scroll == SettingsSheetScroll.Body)
     val scrollWholePanel = scroll == SettingsSheetScroll.Panel && !fullScreen && !useFeedbackBody
-    val scrollModifier =
-        if (scroll == SettingsSheetScroll.None) Modifier
-        else Modifier.verticalScroll(retainedScroll ?: key(contentKey) { rememberScrollState() })
+    val sheetScroll =
+        if (scroll == SettingsSheetScroll.None) null
+        else retainedScroll ?: key(contentKey) { rememberScrollState() }
+    val scrollModifier = sheetScroll?.let { Modifier.verticalScroll(it) } ?: Modifier
     val modalSnackbar = outsideSnackbar.takeIf { !fullScreen && snackbar == null }
     val snackbarBodyBottom =
         if (modalSnackbar != null) remember { mutableStateOf<Int?>(null) } else null
@@ -718,6 +731,7 @@ internal fun SettingsSheet(
         onDismiss,
         dismissible = dismissible,
         fullScreen = fullScreen,
+        showDragHandle = showDragHandle,
         confirmDismiss = confirmDismiss,
         snackbar =
             modalSnackbar?.let { state ->
@@ -793,14 +807,94 @@ internal fun SettingsSheet(
                     alignment = if (centered) Alignment.Center else Alignment.BottomCenter,
                 )
             } else Modifier
+        val topPadding =
+            when {
+                fullScreen -> 0.dp
+                centered -> 16.dp
+                !showDragHandle -> 12.dp
+                else -> 0.dp
+            }
         val frame = if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
-        if (useFeedbackBody) {
+        if (keyboardReadingBody && pinActions && actions != null && sheetScroll != null) {
+            val measurer = rememberTextMeasurer(cacheSize = 1)
+            val bodyLineHeight = MaterialTheme.typography.bodyMedium.lineHeight
+            val pageKeys = if (centered) Modifier else Modifier.settingsSheetPageKeys(sheetScroll)
+            SubcomposeLayout(
+                modifier
+                    .then(frame)
+                    .then(sizeAnimation)
+                    .padding(settingsPanelContentPadding(compactHeight))
+                    .padding(top = topPadding),
+            ) { constraints ->
+                val loose = constraints.copy(minHeight = 0)
+                val actionsPlaceables =
+                    subcompose("actions") { actions() }.map { it.measure(loose) }
+                val actionsHeight = actionsPlaceables.maxOfOrNull { it.height } ?: 0
+                val actionGapPx = actionSpacing.roundToPx()
+                val titleHeightPx =
+                    measurer
+                        .measure(
+                            title,
+                            titleStyle,
+                            constraints = Constraints(maxWidth = constraints.maxWidth),
+                        )
+                        .size
+                        .height + 8.dp.roundToPx()
+                val bodyLineHeightPx = bodyLineHeight.roundToPx()
+                val scrollHeading =
+                    constraints.hasBoundedHeight &&
+                        constraints.maxHeight <
+                            actionsHeight + actionGapPx + titleHeightPx + bodyLineHeightPx
+                val headerPlaceables =
+                    if (scrollHeading) emptyList()
+                    else subcompose("header") { header() }.map { it.measure(loose) }
+                val headerHeight = headerPlaceables.maxOfOrNull { it.height } ?: 0
+                val maxBodyHeight =
+                    if (constraints.hasBoundedHeight) {
+                        (constraints.maxHeight - headerHeight - actionsHeight - actionGapPx)
+                            .coerceAtLeast(0)
+                    } else {
+                        Constraints.Infinity
+                    }
+                val bodyPlaceables =
+                    subcompose("body") {
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .then(pageKeys)
+                                    .keyboardReadingScroll(sheetScroll),
+                            ) {
+                                if (scrollHeading) header()
+                                Column(
+                                    Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    content = content,
+                                )
+                            }
+                        }
+                        .map {
+                            it.measure(constraints.copy(minHeight = 0, maxHeight = maxBodyHeight))
+                        }
+                val bodyHeight = bodyPlaceables.maxOfOrNull { it.height } ?: 0
+                val totalHeight =
+                    (headerHeight + bodyHeight + actionGapPx + actionsHeight).coerceIn(
+                        constraints.minHeight,
+                        constraints.maxHeight,
+                    )
+                layout(constraints.maxWidth, totalHeight) {
+                    headerPlaceables.forEach { it.placeRelative(0, 0) }
+                    bodyPlaceables.forEach { it.placeRelative(0, headerHeight) }
+                    actionsPlaceables.forEach {
+                        it.placeRelative(0, headerHeight + bodyHeight + actionGapPx)
+                    }
+                }
+            }
+        } else if (useFeedbackBody) {
             BoxWithConstraints(
                 modifier
                     .then(frame)
                     .then(sizeAnimation)
                     .padding(settingsPanelContentPadding(compactHeight))
-                    .padding(top = if (centered && !fullScreen) 16.dp else 0.dp),
+                    .padding(top = topPadding),
             ) {
                 val actionLineHeight = MaterialTheme.typography.labelLarge.lineHeight
                 val minimumControlsHeight =
@@ -917,7 +1011,7 @@ internal fun SettingsSheet(
                     frame
                         .then(sizeAnimation)
                         .padding(settingsPanelContentPadding(compactHeight))
-                        .padding(top = if (centered && !fullScreen) 16.dp else 0.dp)
+                        .padding(top = topPadding)
                         .then(if (scrollWholePanel) scrollModifier else Modifier),
                 ) {
                     Box(Modifier.onSizeChanged { headerHeight = it.height }) { header() }
@@ -1184,6 +1278,25 @@ internal fun WithButtonFocusOutline(
             ),
         content = content,
     )
+}
+
+@Composable
+private fun Modifier.settingsSheetPageKeys(scroll: ScrollState): Modifier {
+    val scope = rememberCoroutineScope()
+    return onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown || event.isCtrlPressed)
+            return@onPreviewKeyEvent false
+        val page = scroll.viewportSize.toFloat()
+        val distance =
+            when (event.key) {
+                Key.PageUp -> -page
+                Key.PageDown -> page
+                else -> return@onPreviewKeyEvent false
+            }
+        // The built-in Page keys send unused scroll to the draggable sheet at the content edge.
+        scope.launch { scroll.scroll(MutatePriority.UserInput) { scrollBy(distance) } }
+        true
+    }
 }
 
 @Composable
@@ -1518,8 +1631,7 @@ internal fun SettingsRadioRow(
                 Text(
                     title,
                     color = if (enabled) foreground else foreground.copy(alpha = 0.38f),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyLarge,
                 )
                 supportingText?.let {
                     Text(
@@ -1568,8 +1680,7 @@ internal fun SettingsChoiceRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
-    leadingGap: Dp = 8.dp,
-    trailing: @Composable (Color) -> Unit = {},
+    trailing: (@Composable (Color) -> Unit)? = null,
     selectionIndicator: (@Composable (Color) -> Unit)? = null,
     selectable: Boolean = true,
 ) {
@@ -1607,15 +1718,13 @@ internal fun SettingsChoiceRow(
                 .updateFocusOutline(shape, baseForeground, keyboardOnly = true)
                 .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
                 .then(interaction)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leading != null) {
-                Box(Modifier.padding(end = (leadingGap - 8.dp).coerceAtLeast(0.dp))) {
-                    CompositionLocalProvider(LocalContentColor provides leadingColor) {
-                        leading()
-                    }
+                CompositionLocalProvider(LocalContentColor provides leadingColor) {
+                    leading()
                 }
             }
             Text(
@@ -1624,15 +1733,14 @@ internal fun SettingsChoiceRow(
                 color = foreground,
                 style = MaterialTheme.typography.bodyLarge,
             )
-            trailing(foreground)
+            trailing?.invoke(foreground)
             if (selectable || selectionIndicator != null) {
-                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                     if (selectionIndicator != null) selectionIndicator(baseForeground)
                     else if (selected)
                         Icon(
                             painterResource(R.drawable.ic_check),
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp),
                             tint = foreground,
                         )
                 }

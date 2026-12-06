@@ -131,7 +131,12 @@ internal fun ConnectorAccountPolicyMenu(
             if (!outlined) {
                 TextButton(onClick = open, enabled = enabled, modifier = trigger.then(semantics)) {
                     Text(label)
-                    Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.size(16.dp))
+                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                    Icon(
+                        painterResource(R.drawable.ic_expand_more),
+                        contentDescription = null,
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                    )
                 }
                 return@SettingsTrigger
             }
@@ -174,7 +179,6 @@ internal fun ConnectorAccountPolicyMenu(
                     Icon(
                         painterResource(R.drawable.ic_expand_more),
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
                         tint = if (enabled) colors.onSurfaceVariant else LocalContentColor.current,
                     )
                 }

@@ -127,11 +127,14 @@ moving surrounding content when the chip appears or leaves.
 | Pending Project  | `create_new_folder` (folder with a plus) | `Send to` followed by the chosen name.  | Keep the name in the draft until first send. |
 
 Open the [shared selection panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-titled `Send to`. Show `Outside Projects`, then available Projects in list
-order, then `New project`. Mark the current choice with a check. Use the
-full-screen panel at compact height and let options scroll at large text
-sizes. Selection closes the panel. Cancel preserves the choice. Selecting
-New Project opens the name editor, focused and using
+titled `Send to`, using the shared choice rows (56dp minimum height, 16dp
+horizontal and 8dp vertical padding, 12dp spacing, `bodyLarge` wrapping
+labels, 24dp leading icons, and a 24dp trailing selection check slot). Show
+`Outside Projects` (`folder_open`), then available Projects (`folder`) in
+list order, then `New project` (`create_new_folder`). Mark the current choice
+with a check. Use the full-screen panel at compact height and let options
+scroll at large text sizes. Selection closes the panel. Cancel preserves the
+choice. Selecting New Project opens the name editor, focused and using
 [Project name validation](inbox.md#project-management).
 Use `Project name` and `Use this name`. Reopen a pending name for editing.
 Name confirmation updates the draft metadata. Cancelling restores the
@@ -160,10 +163,12 @@ failure Snackbar disappears.
 `+` opens the shared adaptive panel. Group entries as Attachments,
 References, and Chat Settings, in that order. Use 16dp outer panel
 padding. Options use 56dp one-line or 72dp two-line minimums, 12dp
-corners, 16/24sp heading and 14/20sp supporting text. Use 24dp icons,
-16dp horizontal and 8dp vertical row padding, and a 1dp divider with
-8dp on each side between groups. Group labels are supporting `titleSmall`
-(14/20sp, weight 500), aligned to the leading icon and 4dp above the first row.
+corners, `bodyLarge` (16/24sp) heading and `bodyMedium` (14/20sp)
+supporting text. Use 24dp leading icons and default 24dp trailing chevrons
+on navigation entries, 16dp horizontal and 8dp vertical row padding, 12dp
+element spacing, and a 1dp divider with 8dp on each side between groups.
+Group labels are supporting `titleSmall` (14/20sp, weight 500), aligned to
+the 16dp leading edge and 4dp above the first row.
 
 Use the editor's availability for Chat Options and workflow insertion in
 every chat-style composer, including For You. When editing becomes locked,
