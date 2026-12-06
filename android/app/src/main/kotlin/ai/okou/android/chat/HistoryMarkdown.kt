@@ -140,9 +140,15 @@ private fun imageFocusKey(messageBlock: String, path: String, source: String?) =
 internal fun HistoryMessage.replyPreviewPages(
     interactiveLinks: Boolean,
     showCode: Boolean,
+    actionContext: ConversationActionContext? = null,
 ): List<Pair<String, ArtifactPreviewEntry>> = blocks.flatMapIndexed { index, block ->
     block
-        .artifactMarkdownBlocks(interactiveLinks, showCode)
+        .artifactMarkdownBlocks(
+            interactiveLinks,
+            showCode,
+            requireUrlTerminator = streaming,
+            actionContext = actionContext,
+        )
         .galleryInserts()
         .mapNotNull { (path, insert) ->
             when (insert) {
@@ -722,26 +728,26 @@ private sealed interface HistoryMarkdownBlock {
         override fun endsWithVisibleCard(showArtifactCards: Boolean): Boolean =
             endsWithAction || (showArtifactCards && endsWithCard)
 
+        private fun isStandaloneWrapped(insert: MarkdownInsert): Boolean =
+            content.images.isEmpty() &&
+                (content.cards.size + content.actions.size) == 1 &&
+                isStandaloneCardWrapper(
+                    text.text.substring(0, insert.start),
+                    text.text.substring(insert.end),
+                )
+
         private fun startsWithInsert(inserts: List<MarkdownInsert>): Boolean {
             val first = inserts.firstOrNull() ?: return false
+            if (isStandaloneWrapped(first)) return true
+            if (first is MarkdownAction && first.retainsLabel) return false
             val firstContent = text.text.indexOfFirst { !it.isWhitespace() }
-            return firstContent < 0 ||
-                firstContent >= first.start ||
-                (inserts.size == 1 &&
-                    isStandaloneCardWrapper(
-                        text.text.substring(0, first.start),
-                        text.text.substring(first.end),
-                    ))
+            return firstContent < 0 || firstContent >= first.start
         }
 
         private fun endsWithInsert(inserts: List<MarkdownInsert>): Boolean {
             val last = inserts.lastOrNull() ?: return false
             return text.text.indexOfLast { !it.isWhitespace() } < last.end ||
-                (inserts.size == 1 &&
-                    isStandaloneCardWrapper(
-                        text.text.substring(0, last.start),
-                        text.text.substring(last.end),
-                    ))
+                isStandaloneWrapped(last)
         }
     }
 
@@ -1325,11 +1331,18 @@ internal fun earlierReplyArtifacts(earlier: List<HistoryMessage>): List<ReplyArt
 internal fun List<ReplyArtifact>.afterLatestReply(
     blocks: List<HistoryBlock>,
     interactiveLinks: Boolean,
+    requireUrlTerminator: Boolean = false,
+    actionContext: ConversationActionContext? = null,
 ): ReplyArtifactGroup {
     val latestIdentities = mutableSetOf<String>()
     var endsWithCard = false
     for (block in blocks) {
-        val markdown = block.artifactMarkdownBlocks(interactiveLinks)
+        val markdown =
+            block.artifactMarkdownBlocks(
+                interactiveLinks,
+                requireUrlTerminator = requireUrlTerminator,
+                actionContext = actionContext,
+            )
         markdown
             .asSequence()
             .flatMap { it.artifacts() }
@@ -1341,7 +1354,7 @@ internal fun List<ReplyArtifact>.afterLatestReply(
                     ?.let(latestIdentities::add)
             }
         }
-        endsWithCard = markdown.lastOrNull()?.endsWithCard == true
+        endsWithCard = markdown.lastOrNull()?.endsWithVisibleCard(showArtifactCards = true) == true
     }
     return ReplyArtifactGroup(
         filterNot { (messageArtifactIdentity(it.link) ?: it.link) in latestIdentities },
@@ -1352,14 +1365,22 @@ internal fun List<ReplyArtifact>.afterLatestReply(
 private fun HistoryBlock.artifactMarkdownBlocks(
     interactiveLinks: Boolean = false,
     showCode: Boolean = false,
+    requireUrlTerminator: Boolean = false,
+    actionContext: ConversationActionContext? = null,
 ): List<HistoryMarkdownBlock> =
-    if (kind == HistoryBlockKind.Text && mayContainArtifactCandidate(text))
+    if (
+        kind == HistoryBlockKind.Text &&
+            (mayContainArtifactCandidate(text) ||
+                (actionContext != null && mayContainUrlCandidate(text)))
+    )
         historyMarkdownBlocks(
             text,
             artifactCards = true,
             interactiveLinks = interactiveLinks,
             inlineImages = true,
             showCode = showCode,
+            requireUrlTerminator = requireUrlTerminator,
+            actionContext = actionContext,
         )
     else emptyList()
 

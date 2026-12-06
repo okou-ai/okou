@@ -542,30 +542,111 @@ class BareUrlMarkdownLayoutTest {
     @Test
     fun inlineMarkdownActionLinkRetainsCustomLabelWhileStandaloneActionOmitsIt() {
         val retired = "/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
+        val precedingImage = "https://a.okou.io/j0cekeay38.png"
+        val galleryOpened = mutableListOf<Pair<String, String>>()
         val source =
-            "Please review [Approve GitHub]($retired) next.\n\n[Standalone label]($retired)"
+            "$precedingImage\n\n[Approve GitHub]($retired) next.\n\n[Standalone label]($retired)"
         compose.setContent {
             OkouTheme(dark = false) {
                 HistoryMarkdown(
                     source = source,
                     style = MaterialTheme.typography.bodyLarge,
-                    artifacts = null,
-                    messageId = "action-labels",
-                    artifactTurnKey = "action-labels",
-                    links =
-                        ConversationLinkActions(
+                    artifacts =
+                        ChatArtifactActions(
                             open = { _, _ -> },
+                            openInlineImage = { link, key -> galleryOpened += link to key },
                             restoreKey = null,
                             restored = {},
                         ),
+                    messageId = "action-labels",
+                    artifactTurnKey = "action-labels",
+                    links = null,
                     actionContext = actionContext,
                 )
             }
         }
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
-        compose.onNodeWithText("Please review Approve GitHub").assertIsDisplayed()
+        val precedingBottom =
+            compose
+                .onNode(hasText("j0cekeay38.png") and hasClickAction())
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .bottom
+        val retainedLabelTop =
+            compose.onNodeWithText("Approve GitHub").fetchSemanticsNode().boundsInRoot.top
+        val firstActionBottom =
+            compose
+                .onAllNodesWithTag("conversation_unavailable_action_card")[0]
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .bottom
+        val secondActionTop =
+            compose
+                .onAllNodesWithTag("conversation_unavailable_action_card")[1]
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .top
+        assertEquals(12f, retainedLabelTop - precedingBottom, 1.5f)
         compose.onNodeWithText("next.", substring = true).assertIsDisplayed()
+        assertTrue(secondActionTop > firstActionBottom)
         compose.onAllNodes(hasText("Standalone label")).assertCountEquals(0)
+
+        // Verify replyPreviewPages focus keys stay aligned when an action precedes a card with
+        // interactiveLinks = false, and while streaming holds an unterminated tail URL.
+        val mixedMessage =
+            HistoryMessage(
+                "msg-mixed",
+                "run-1",
+                HistoryRole.Assistant,
+                listOf(
+                    HistoryBlock(
+                        HistoryBlockKind.Text,
+                        "[Approve GitHub]($retired) and $precedingImage and https://a.okou.io/bbbbbbbbbb.png",
+                    ),
+                ),
+                streaming = true,
+            )
+        val streamingPages =
+            mixedMessage.replyPreviewPages(
+                interactiveLinks = false,
+                showCode = false,
+                actionContext = actionContext,
+            )
+        assertEquals(listOf(precedingImage), streamingPages.map { it.second.source })
+        assertTrue(streamingPages.single().first.contains("/card/19/"))
+
+        val earlier =
+            earlierReplyArtifacts(
+                listOf(
+                    HistoryMessage(
+                        "earlier-1",
+                        "run-1",
+                        HistoryRole.Assistant,
+                        listOf(
+                            HistoryBlock(
+                                HistoryBlockKind.Text,
+                                "https://a.okou.io/bbbbbbbbbb.png",
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        val streamingGroup =
+            earlier.afterLatestReply(
+                mixedMessage.blocks,
+                interactiveLinks = true,
+                requireUrlTerminator = true,
+                actionContext = actionContext,
+            )
+        assertEquals(1, streamingGroup.cards.size)
+
+        val actionTailGroup =
+            earlier.afterLatestReply(
+                listOf(HistoryBlock(HistoryBlockKind.Text, retired)),
+                interactiveLinks = true,
+                actionContext = actionContext,
+            )
+        assertTrue(actionTailGroup.followsCard)
     }
 
     @Test
