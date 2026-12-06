@@ -377,7 +377,7 @@ class AdaptivePanelAndIconBaselineTest {
         assertFalse(textLayoutOf(labelNode).hasVisualOverflow)
 
         val createRow =
-            compose.onNodeWithText("New project").assertIsDisplayed().getUnclippedBoundsInRoot()
+            compose.onNodeWithText("New Project").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertDpEquals(56f, (createRow.bottom - createRow.top).value)
 
         compose.runOnIdle { showMovePicker.value = true }

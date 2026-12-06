@@ -1,6 +1,6 @@
 # For You
 
-Use `For you` for the Inbox entry and detail title. The feed presents a
+Use `For You` for the Inbox entry and detail title. The feed presents a
 suggestion, automation event or credit reminder for the active workspace,
 one card at a time.
 
@@ -17,7 +17,7 @@ exist in this workspace. The container is at least 16 × 16dp, pill shaped,
 with 4dp horizontal padding. Use `labelSmall` (11/16sp) and allow text
 scaling. Use the [theme override](../shared/components.md#color-exceptions)
 `Primary` / `OnPrimary`. Announce the label and count once, for example
-`For you, 3 unread cards`. At zero keep the complete row without a Badge.
+`For You, 3 unread cards`. At zero keep the complete row without a Badge.
 The chat list's Mark all read applies to chats only.
 
 Appear once the Inbox has a usable result, from matching authorized local
@@ -219,14 +219,14 @@ padding, default theme colors and ripple. Baseline visible height is 40dp
 with at least a 48 × 48dp touch area. Apply the common card read rule.
 Keep the button in place and disabled during acknowledgement. On success
 remove the reminder and show the next card or empty. On failure show
-`Could not acknowledge the credit expiration reminder` in a shared
+`Couldn’t acknowledge the credit expiry reminder.` in a shared
 Snackbar beneath the card and restore `Got it` as the original action.
 
 ## Loading, empty, and access
 
 Use the shared first-read threshold and content-sized skeleton when the
 feed has no cache. On a terminal first-read failure keep the title and Back
-and show `Couldn’t load For you` in the body. Recovery uses the existing
+and show `Couldn’t load For You` in the body. Recovery uses the existing
 automatic read triggers under [shared read feedback](../shared/state-and-feedback.md#content-reads).
 With cards already available, preserve them and their scroll on refresh and
 show a Snackbar on final refresh failure. The confirmed empty feed shows

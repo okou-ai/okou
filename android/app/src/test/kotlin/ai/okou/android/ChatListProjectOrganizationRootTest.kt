@@ -216,7 +216,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         } finally {
             releaseRejection.countDown()
         }
-        compose.waitUntilExactlyOneExists(hasText("Could not update the Project."), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("Couldn’t update the Project."), 10_000)
         research.assertIsFocused()
         assertTrue(
             operations.getUnclippedBoundsInRoot().top < research.getUnclippedBoundsInRoot().top,

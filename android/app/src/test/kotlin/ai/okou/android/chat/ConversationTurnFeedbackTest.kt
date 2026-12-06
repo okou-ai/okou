@@ -157,7 +157,7 @@ class ConversationTurnFeedbackTest {
             .assertExists()
 
         show(failure("future_reason"))
-        compose.onNodeWithText("This run couldn't finish").assertExists()
+        compose.onNodeWithText("This run couldn’t finish").assertExists()
         compose.onNodeWithText("Open the chat on the Okou website for details.").assertExists()
 
         show(failure("provider_image_too_large"))
@@ -188,7 +188,7 @@ class ConversationTurnFeedbackTest {
         compose.onNodeWithText("Continue").assertDoesNotExist()
 
         show(failure("firewall_auth_failed"))
-        compose.onNodeWithText("This run couldn't finish").assertExists()
+        compose.onNodeWithText("This run couldn’t finish").assertExists()
 
         show(history(historyEventWire(type = "run.cancelled", payload = "null")))
         header.assertExists()

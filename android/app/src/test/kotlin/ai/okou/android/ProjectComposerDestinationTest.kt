@@ -603,7 +603,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         }
         val inListFeedback = hasAnyAncestor(hasTestTag("chat_list_feedback"))
         compose.waitUntilExactlyOneExists(
-            hasText("Could not delete the Project.") and inListFeedback,
+            hasText("Couldn’t delete the Project.") and inListFeedback,
             10_000,
         )
         compose

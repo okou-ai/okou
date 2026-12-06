@@ -128,7 +128,7 @@ Snackbar in the originating pane.
 - Personal Instructions, workflow and connector screens, resource first
   pages, balances, model accounts and subscriptions use the shared read
   rules. A paged resource or artifact list that already has items uses
-  `Temporarily unable to load more` at the list end after bounded failure, in 14/20sp
+  `Couldn’t load more` at the list end after bounded failure, in 14/20sp
   supporting text with a 12dp gap. Keep existing items anchored and insert
   successful results there. Composer candidates, previews and access loss
   have local feedback. App updates use their own panel.
@@ -174,7 +174,7 @@ above and below 2:3. In a panel align an empty group to the body start.
 | Element | Empty                                                                                              | Terminal load failure                                                                                             |
 | ------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Art     | Static seated WebP, max 160 × 130dp or 112 × 91dp in compact height, panels, or constrained space  | Transparent kneeling-with-sign PNG at 978:793 aspect ratio, max width 160dp or 112dp in compact height and panels |
-| Text    | `titleMedium` (16/24sp, weight 500), `OnSurface`. Add `bodyMedium` (14/20sp) supporting text 6dp below and action 8dp below text. | `Temporarily unable to load` in `titleMedium` (16/24sp, weight 500), `OnSurface`                                  |
+| Text    | `titleMedium` (16/24sp, weight 500), `OnSurface`. Add `bodyMedium` (14/20sp) supporting text 6dp below and action 8dp below text. | `Couldn’t load` in `titleMedium` (16/24sp, weight 500), `OnSurface`                                               |
 | Gap     | 16dp between art and text, 12dp in compact height and panels                                       | Same 16/12dp gap                                                                                                  |
 
 Use the same transparent art and frame in both themes. Dark theme draws a
@@ -250,7 +250,8 @@ write budget intact.
 | [Connector authorization](../features/connectors.md#authorization)                  | Original OAuth or device-code attempt and its confirmed account                                    |
 
 Use actionable copy at the affected field, attachment, recovery card, operation
-group or pane. Express partial completion with confirmed effects and an
+group or pane, following [error copy and formatting](#error-copy-and-formatting).
+Express partial completion with confirmed effects and an
 appropriate next action. Explain permission use in the feature that needs it.
 After user cancellation return to the origin and preserve content and
 selection. Announce meaningful change once with Android semantics, preserve
@@ -299,10 +300,39 @@ The reversal is a separate write with its own first attempt and bounded
 budget under [Automatic retries](#automatic-retries). Retry only a
 recoverable failure when repeating the write is safe, and honor a valid
 `Retry-After` for the next eligible retry. On failure restore the latest
-confirmation and show `Could not undo the change.` once. If already confirmed
+confirmation and show `Couldn’t undo the change.` once. If already confirmed
 in the intended state, use that result. Preserve newer changes and other settings.
 Return focus to the original visible row or current list only when focus was
 inside the disappearing hint. Restore by normal sorting and stable anchors.
+
+## Error copy and formatting
+
+Use Material Design 3 UX writing conventions across all user-facing English
+error and failure copy. Feature chapters inherit these patterns unless a
+specific exception is documented.
+
+| Scenario                                | Standard English pattern                                                                                              |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Single-action failure                   | `Couldn’t <verb>…` (natural spoken contraction; avoid `Could not …`, action-style `Unable to …`, and passive `could not`) |
+| Failed save or submit with kept input   | `Couldn’t <verb>[ <object>]. Your <changes / draft / name> is/are kept.` (avoid `still here`, `has been kept`, `is/are preserved`) |
+| Optimistic setting rollback             | `Couldn’t save <setting>. Restored the previous <setting / policy / time zone / values>.` Use `Couldn’t save <target>.` when confirmed state was not optimistically mutated. |
+| Background refresh failure with cache   | `Couldn’t refresh[ <object>]. Showing the last loaded <object>.` in a Snackbar                                        |
+| Uncached read or load-more failure      | `Couldn’t load[ <object>]` for initial/local read failure; `Couldn’t load more` for paged list tail failure          |
+| No browser available for external link  | `Couldn’t open a browser.`                                                                                            |
+
+- **End-of-sentence punctuation:** End complete sentences in Snackbars, Toasts,
+  form `supportingText`, banners, full-sentence read/action notices, and
+  multi-sentence descriptions with a period (`.`). Omit the trailing period on
+  centered empty or load-failure titles (such as `Couldn’t load`, `Couldn’t load
+  For You`, `Couldn’t load preview`, `Couldn’t load image`), list-tail passive
+  status (`Couldn’t load more`), inline diagram captions (`Couldn’t render this
+  diagram`), and short status badges (`Upload failed`, `Download failed`, `Check
+  failed`, `Image unavailable`, `Video unavailable`, `Source unavailable`).
+- **Product proper nouns:** Consistently capitalize `Project`, `For You`,
+  `Personal Instructions`, `Morning Brief`, and `Suggestions` in user-facing UI
+  copy.
+- **Apostrophes:** Use the typographic right single quotation mark `’`
+  (`U+2019`) without backslash escaping in English Android string resources.
 
 ## Acceptance scenarios
 

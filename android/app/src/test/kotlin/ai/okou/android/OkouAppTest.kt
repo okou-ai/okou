@@ -497,7 +497,7 @@ class OkouAppTest {
             .assertWidthIsEqualTo(244.dp)
             .assertHeightIsEqualTo(160.dp)
         val filter = compose.onNodeWithText("Filter").getUnclippedBoundsInRoot()
-        val project = compose.onNodeWithText("New project").getUnclippedBoundsInRoot()
+        val project = compose.onNodeWithText("New Project").getUnclippedBoundsInRoot()
         val settings = compose.onNodeWithText("Settings").getUnclippedBoundsInRoot()
         assertTrue(filter.top < project.top && project.top < settings.top)
         assertNewProjectMenuAlignment(iconIndex = 1)
@@ -521,7 +521,7 @@ class OkouAppTest {
             compose.onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)
         val projectIcon =
             leadingIcons[iconIndex].assertWidthIsEqualTo(18.dp).assertHeightIsEqualTo(18.dp)
-        val projectText = compose.onNodeWithText("New project", useUnmergedTree = true)
+        val projectText = compose.onNodeWithText("New Project", useUnmergedTree = true)
         val settingsText = compose.onNodeWithText("Settings", useUnmergedTree = true)
         val labelStart = projectText.getUnclippedBoundsInRoot().left
         assertEquals(settingsText.getUnclippedBoundsInRoot().left, labelStart)

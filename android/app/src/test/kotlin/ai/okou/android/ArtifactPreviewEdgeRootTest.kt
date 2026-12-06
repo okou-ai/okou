@@ -73,8 +73,8 @@ internal class ArtifactPreviewEdgeRootTest : ArtifactCatalogRootTestFixture() {
             awaitText(fixture.summary.title)
             compose.waitUntil(5_000) { appends.get() >= 1 }
             compose.onNodeWithText(fixture.summary.title).performClick()
-            awaitText("Temporarily unable to load more")
-            assertPassiveStatus("Temporarily unable to load more")
+            awaitText("Couldn’t load more")
+            assertPassiveStatus("Couldn’t load more")
             awaitText("help teams move ongoing work forward", partial = true)
             assertEquals(2, appends.get())
 

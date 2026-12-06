@@ -9,7 +9,7 @@
     <string name="settings_tool_image_model">Image generation model</string>
     <string name="settings_tools_unavailable">Tools are temporarily unavailable.</string>
     <string name="settings_tool_save_failed">Couldn’t confirm this change.</string>
-    <string name="settings_tool_image_save_failed">Couldn’t save the image generation model</string>
+    <string name="settings_tool_image_save_failed">Couldn’t save the image generation model. Restored the previous setting.</string>
     <string name="settings_preferences_save_rolled_back">Couldn’t save settings. Restored the previous values.</string>
     <string name="settings_appearance_sync_failed">Couldn’t sync appearance. Applied it to this device.</string>
     <string name="settings_email_updates">Email updates</string>
@@ -17,9 +17,9 @@
     <string name="settings_email_receive">Receive emails</string>
     <string name="settings_email_unavailable">Email unavailable</string>
     <string name="settings_email_check_address">Check your account email</string>
-    <string name="settings_email_refresh_failed">Could not sync. Showing the last saved subscription.</string>
+    <string name="settings_email_refresh_failed">Couldn’t refresh. Showing the last loaded subscription.</string>
     <string name="settings_email_refreshing">Updating email subscription</string>
-    <string name="settings_email_save_failed">Could not update email subscription.</string>
+    <string name="settings_email_save_failed">Couldn’t save email subscription. Restored the previous setting.</string>
     <string name="settings_models">Models</string>
     <string name="settings_tools">Tools</string>
     <string name="settings_my_okou">My Okou</string>
@@ -36,7 +36,7 @@
     <string name="settings_account_provider_chatgpt" translatable="false">ChatGPT</string>
     <string name="settings_account_provider_claude" translatable="false">Claude</string>
     <string name="settings_account_provider_google_ai" translatable="false">Google AI</string>
-    <string name="settings_accounts_update_failed">Unable to refresh model accounts. Showing last known information.</string>
+    <string name="settings_accounts_update_failed">Couldn’t refresh model accounts. Showing the last loaded accounts.</string>
     <string name="settings_accounts_empty">No model accounts connected</string>
     <string name="settings_accounts_empty_help">Connect ChatGPT or Claude to view quotas and choose an account.</string>
     <string name="settings_account_not_connected">No accounts connected</string>
@@ -48,7 +48,7 @@
     <string name="settings_account_select">Select</string>
     <string name="settings_account_reconnect">Reconnect required</string>
     <string name="settings_account_switching">Switching…</string>
-    <string name="settings_account_switch_failed">Unable to switch model accounts.</string>
+    <string name="settings_account_switch_failed">Couldn’t switch model accounts.</string>
     <string name="settings_quota">Quota</string>
     <string name="settings_hour_quota">%1$d-hour quota</string>
     <string name="settings_minute_quota">%1$d-minute quota</string>
@@ -63,7 +63,7 @@
     <string name="settings_credits_less_than">&lt; %1$s</string>
     <string name="settings_credit_balance">Credit balance</string>
     <string name="settings_credit_scope">Okou credits in “%1$s”</string>
-    <string name="settings_credit_unavailable">Unable to view the balance right now.</string>
+    <string name="settings_credit_unavailable">Couldn’t load the balance.</string>
     <string name="settings_credit_member">Personal usage pack</string>
     <string name="settings_credit_workspace">Workspace balance</string>
     <string name="settings_credit_purchased">Purchased credits</string>
@@ -93,8 +93,8 @@
     <string name="settings_proactive_scope">These settings apply in “%1$s”.</string>
     <string name="settings_proactive_loading">Loading proactive services</string>
     <string name="settings_proactive_needs_timezone">Choose a timezone to schedule delivery.</string>
-    <string name="settings_proactive_read_failed">Unable to load this setting right now.</string>
-    <string name="settings_proactive_refresh_failed">Unable to sync. Showing the last confirmed setting.</string>
+    <string name="settings_proactive_read_failed">Couldn’t load this setting.</string>
+    <string name="settings_proactive_refresh_failed">Couldn’t refresh. Showing the last loaded setting.</string>
     <string name="settings_proactive_preparing">Preparing the schedule…</string>
     <string name="settings_proactive_schedule_failed">Your choice was saved. The schedule needs attention.</string>
     <string name="settings_morning_brief">Morning Brief</string>
@@ -110,5 +110,5 @@
     <string name="settings_suggestions_save_failed">Couldn’t save Suggestions. Restored the previous setting.</string>
     <string name="settings_timezone_save_rejected">Couldn’t save the time zone. Restored the previous time zone.</string>
     <string name="settings_timezone_schedule_update_failed">Time zone saved. Couldn’t update the Morning Brief schedule.</string>
-    <string name="settings_model_catalog_refresh_failed">Could not refresh available models. Showing the last loaded list.</string>
+    <string name="settings_model_catalog_refresh_failed">Couldn’t refresh available models. Showing the last loaded list.</string>
 </resources>

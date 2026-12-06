@@ -435,7 +435,7 @@ visible label or parent semantics.
 | Already done, Unplanned, Later, Fewer similar, Dismiss (For You feedback) | `check_circle`, `block`, `schedule`, `thumb_down`, `close`                                   |
 | Mode, Palette, Language, Time zone                                        | `brightness_6`, `palette`, `translate`, `schedule`                                           |
 | Credits, Model, Accounts, Security, Sign out                              | `paid`, `memory`, `account_circle`, `verified_user`, `logout`                                |
-| Cloud Browser, Built-in tools, Proactive, Morning brief                   | `language`, `build`, `auto_awesome`, `wb_twilight`                                           |
+| Cloud Browser, Built-in tools, Proactive, Morning Brief                   | `language`, `build`, `auto_awesome`, `wb_twilight`                                           |
 | Contacts or creators, Places and weather                                  | `contacts`, `location_on`                                                                    |
 | Update status or loop trigger, Download                                   | `update`, `download`                                                                         |
 

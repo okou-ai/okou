@@ -165,7 +165,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
 
             fixture.denied = fixture.first
             compose.onNodeWithText("Share image").performClick()
-            awaitText("Unable to share this file")
+            awaitText("Couldn’t share this file.")
             awaitText("Image unavailable")
             compose.onNodeWithTag("artifact_image_transform").assertDoesNotExist()
             compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
@@ -193,7 +193,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
 
             fixture.downloadDenied = fixture.first
             compose.onNodeWithText("Share image").performClick()
-            awaitText("Unable to share this file")
+            awaitText("Couldn’t share this file.")
             compose.waitUntilDoesNotExist(hasContentDescription("Image actions"), 10_000)
         } finally {
             releaseOriginal.countDown()

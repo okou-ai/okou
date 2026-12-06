@@ -500,7 +500,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertTrue(input.keys.none { it in setOf("inputModel", "model", "runOptions") })
             assertEquals(1, requests.size)
 
-            val saveFailure = hasText("Couldn’t save the model for this chat.")
+            val saveFailure =
+                hasText("Couldn’t save the model for this chat. Restored the previous setting.")
             val inModelPicker = hasAnyAncestor(hasTestTag("model-picker"))
             val conversationFeedback = hasTestTag("conversation_feedback")
             openModel()
@@ -1776,7 +1777,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         actions.performClick()
         compose.onNode(hasText("Mark as read") or hasText("Mark as unread")).performClick()
         awaitConversation { ready.chats.uiState.value.rowActionFailures.any { it.rejected } }
-        val secondError = hasText("Could not update the read status.") and conversationHost
+        val secondError = hasText("Couldn’t update the read status.") and conversationHost
         compose.onNode(failure).assertIsDisplayed()
         compose.onNode(secondError).assertDoesNotExist()
 

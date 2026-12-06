@@ -76,7 +76,7 @@ rule for themselves. System-managed rules are read-only.
   `View connections`. An already-enabled rule remains pauseable. Return to that
   rule and its available control.
 - On failure or unknown result, keep confirmed values, input and
-  actionable status. Unknown creation uses `Could not confirm creation` in the editor.
+  actionable status. Unknown creation uses `Couldn’t confirm creation. Close the editor and check the rules before trying again.` in the editor.
   Normal sync updates the rules list.
 
 ## Schedule editor

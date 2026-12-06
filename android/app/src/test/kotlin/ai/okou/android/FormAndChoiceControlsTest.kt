@@ -483,7 +483,7 @@ class FormAndChoiceControlsTest {
                 .assertIsSelected()
                 .assertIsNotFocused()
             assertContainsColor(roadmap.captureToImage().toPixelMap(), colors.secondaryContainer)
-            compose.onNode(hasText("New project") and hasAnyAncestor(isDialog())).performClick()
+            compose.onNode(hasText("New Project") and hasAnyAncestor(isDialog())).performClick()
             compose.runOnIdle { assertTrue(naming) }
         } finally {
             instrumentation.resetInTouchMode()

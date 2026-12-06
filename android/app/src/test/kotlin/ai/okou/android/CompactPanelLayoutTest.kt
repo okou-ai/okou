@@ -74,7 +74,7 @@ class CompactPanelLayoutTest {
 
         val bar = compose.onNodeWithTag("compact-panel-top-app-bar")
         val before = bar.getUnclippedBoundsInRoot()
-        compose.onNodeWithText("New project").assertIsDisplayed()
+        compose.onNodeWithText("New Project").assertIsDisplayed()
         compose.onNodeWithContentDescription("Project name").performTextReplacement("Field notes")
         compose.onNodeWithText("Create").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(before, bar.getUnclippedBoundsInRoot())

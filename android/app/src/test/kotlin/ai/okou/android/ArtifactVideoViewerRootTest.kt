@@ -419,7 +419,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
             // A second 403 before reaching STATE_READY must not retry indefinitely.
             player.emitHttpError(403)
         }
-        awaitText("Temporarily unable to load preview")
+        awaitText("Couldn’t load preview")
         assertEquals(2, grant.get())
         assertNull(compose.runOnIdle { players.current })
     }

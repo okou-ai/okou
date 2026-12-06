@@ -189,7 +189,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         awaitFileAction("Share file")
         compose.onNodeWithText("Share file").performClick()
         compose.onNodeWithText("File saved").assertDoesNotExist()
-        awaitText("Unable to share this file")
+        awaitText("Couldn’t share this file.")
         val pane = compose.onNodeWithTag("artifact_preview").getUnclippedBoundsInRoot()
         val feedback = compose.onNodeWithTag("artifact_action_feedback").getUnclippedBoundsInRoot()
         assertEquals(12.dp, feedback.left - pane.left)
@@ -294,7 +294,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             chooser = shadowOf(compose.activity).nextStartedActivity
             chooser != null ||
                 compose
-                    .onAllNodesWithText("Unable to", substring = true)
+                    .onAllNodesWithText("Couldn’t", substring = true)
                     .fetchSemanticsNodes()
                     .isNotEmpty()
         }
@@ -389,7 +389,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         openChatFile(fixture)
         fixture.denied = true
         compose.onNodeWithText("Share file").performClick()
-        awaitText("Unable to share this file")
+        awaitText("Couldn’t share this file.")
         compose.onNodeWithText("Share file").assertDoesNotExist()
         compose.onNodeWithText("Save file").assertDoesNotExist()
         compose.onNodeWithText(fixture.preview).assertIsDisplayed()

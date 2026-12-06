@@ -489,7 +489,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
             }
             compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
             compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-            val feedback = "Could not refresh. Showing last loaded data."
+            val feedback = "Couldn’t refresh. Showing the last loaded data."
             waitFor(feedback)
             compose.onNodeWithText(feedback).assertIsDisplayed()
             assertEquals(saveBounds, save.getUnclippedBoundsInRoot())
@@ -718,10 +718,10 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             compose.mainClock.autoAdvance = true
         }
         gate.countDown()
-        waitFor("Temporarily unable to load")
+        waitFor("Couldn’t load")
         val feedback =
             compose
-                .onNodeWithText("Temporarily unable to load")
+                .onNodeWithText("Couldn’t load")
                 .assertIsDisplayed()
                 .assert(
                     SemanticsMatcher.expectValue(
@@ -779,7 +779,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             } finally {
                 gate.countDown()
             }
-        val message = "Could not refresh the workflow directory. Showing loaded workflows."
+        val message = "Couldn’t refresh. Showing the last loaded workflows."
         waitFor(message)
         val snackbar = compose.onNodeWithTag("workflow_read_snackbar").assertIsDisplayed()
         val feedbackBounds = snackbar.getUnclippedBoundsInRoot()
@@ -1121,7 +1121,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     fun detailExplainsADraftReadFailureBesideUse() = withHardwareKeyboard {
         openWorkflowDetail()
         app.fixture.disconnectDraftRead = true
-        val error = "Could not open the new chat draft. Your existing draft is preserved."
+        val error = "Couldn’t open the new chat draft. Your draft is kept."
         compose.onNodeWithText("Workflow instructions").assertIsDisplayed()
         compose.onNodeWithText(error).assertDoesNotExist()
         val use = compose.onNodeWithTag("workflow_use").assertIsEnabled()
@@ -1174,7 +1174,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         }
         compose.waitUntil(10_000) {
             compose
-                .onAllNodesWithText("Could not open the new chat draft", substring = true)
+                .onAllNodesWithText("Couldn’t open the new chat draft", substring = true)
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
@@ -1212,7 +1212,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         instruction.performTextReplacement("Check the launch owner.")
         instruction.performTextInputSelection(TextRange(4, 8))
 
-        val error = "Could not save. Your changes are still here."
+        val error = "Couldn’t save. Your changes are kept."
         val save = compose.onNodeWithTag("workflow_save").assertIsEnabled()
         val saveBounds = save.getUnclippedBoundsInRoot()
         val fields = compose.onNodeWithTag("workflow_editor_fields")
@@ -1300,7 +1300,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val save = compose.onNodeWithTag("workflow_save")
         save.performClick()
 
-        val error = "This workflow changed while saving. Your edits are preserved."
+        val error = "This workflow changed while saving. Your changes are kept."
         compose.waitUntil(10_000) {
             compose.runOnIdle { model.state.value.detail?.instruction == latest }
         }
@@ -1792,7 +1792,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         }
 
         val failure =
-            hasText("Could not change this rule.") and
+            hasText("Couldn’t change this rule.") and
                 hasAnyAncestor(hasTestTag("workflow_rule_github"))
         compose.waitUntil(10_000) { compose.onAllNodes(failure).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(failure).assertIsDisplayed()
@@ -2167,8 +2167,8 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         waitFor("View connections")
         compose.onNodeWithText("View connections").performClick()
 
-        waitFor("Could not load connectors.")
-        val error = compose.onNodeWithText("Could not load connectors.")
+        waitFor("Couldn’t load connectors.")
+        val error = compose.onNodeWithText("Couldn’t load connectors.")
         error.assert(
             SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
         )
@@ -2270,7 +2270,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             val readMessage = app.getString(R.string.workflow_refresh_failed)
             waitFor(readMessage)
             val readFeedback = compose.onNodeWithText(readMessage).assertIsDisplayed()
-            val feedback = compose.onNodeWithText("Could not finish changing the chat.")
+            val feedback = compose.onNodeWithText("Couldn’t finish changing the chat.")
 
             compose.mainClock.autoAdvance = false
             try {
@@ -2323,7 +2323,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             compose.waitUntil(10_000) {
                 compose.runOnIdle { chat !in chats.uiState.value.pendingRowActions }
             }
-            compose.onNodeWithText("Could not finish changing the chat.").assertDoesNotExist()
+            compose.onNodeWithText("Couldn’t finish changing the chat.").assertDoesNotExist()
         } finally {
             releaseDelete.countDown()
         }
@@ -2826,7 +2826,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         result.performClick()
         val idleLabel = "Add to new chat draft"
         val pendingLabel = "Opening new chat draft…"
-        val error = "Could not open the new chat draft. Your existing draft is preserved."
+        val error = "Couldn’t open the new chat draft. Your draft is kept."
         waitFor(idleLabel)
         val use = compose.onNodeWithText(idleLabel)
         val opening = compose.onNodeWithText(pendingLabel)

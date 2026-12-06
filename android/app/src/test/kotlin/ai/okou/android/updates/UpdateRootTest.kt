@@ -688,7 +688,7 @@ class UpdateRootTest {
         assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
         assertTrue(intent.getBooleanExtra(Intent.EXTRA_RETURN_RESULT, false))
         returnFrom(install.requestCode, Activity.RESULT_FIRST_USER)
-        compose.onNodeWithText("Android could not install the update.").assertIsDisplayed()
+        compose.onNodeWithText("Android couldn’t install the update.").assertIsDisplayed()
         compose.onNodeWithText("Continue installation").assertIsEnabled().performClick()
         val retry = nextLaunch()
         assertEquals(intent.data, retry.intent.data)

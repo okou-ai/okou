@@ -168,7 +168,7 @@ server-scheduled continuation follows ordinary recovery.
 
 Display scoped account and quota cache and refresh on open, foreground
 or Web return. On failure restore confirmed account and
-`Unable to switch model accounts.` via Settings Snackbar. Connection, reauthorization,
+`Couldn’t switch model accounts.` via Settings Snackbar. Connection, reauthorization,
 and standalone usage reset use Web. An unconnected ChatGPT or Claude
 provider keeps its header and `No accounts connected` with the common management link.
 When no visible account remains after a read, use shared empty
@@ -207,7 +207,7 @@ details. Show zero only when confirmed.
 Restore confirmed scoped caches and refresh on open, foreground and
 return from Web. Revalidate administrator scope and remove the card
 after confirmed loss. Use top bar loading and shared terminal status,
-with `Unable to view the balance right now.` Snackbar if previous balance remains readable.
+with `Couldn’t load the balance.` Snackbar if previous balance remains readable.
 Use a default `TextButton` for `View credit details on Web` for expiration,
 purchase and history. For expiration reminders see [For You](for-you.md#purchased-credit-expiration).
 
@@ -274,7 +274,7 @@ latest remaining target value, settling only the submitted write while
 preserving newer edits, and save silently in the background with
 bounded retry for safe failures. On refusal, exhaustion or unknown
 result restore the latest confirmed value and show one
-`Could not update email subscription.` Snackbar in the open panel, or
+`Couldn’t save email subscription. Restored the previous setting.` Snackbar in the open panel, or
 one Settings Snackbar if the panel closed. Without a deliverable
 address, use `Email unavailable` and direct the user to verify the
 account email.

@@ -5,7 +5,7 @@
     <string name="auth_selection_failed">Couldn’t open this workspace.</string>
     <string name="auth_sign_out_failed">Couldn’t sign out.</string>
     <string name="controls_stop">Stop task</string>
-    <string name="controls_stop_failed">Could not stop the task.</string>
+    <string name="controls_stop_failed">Couldn’t stop the task.</string>
     <string name="app_name" translatable="false">Okou</string>
     <string name="settings">Settings</string>
     <string name="back">Back</string>
@@ -33,7 +33,7 @@
     <string name="auth_switch_workspace">Switch workspace</string>
     <string name="auth_switch_workspace_pending">Switching workspace</string>
     <string name="auth_switch_workspace_failed">Couldn’t switch to this workspace.</string>
-    <string name="auth_browser_unavailable">Install a browser to open workspace setup.</string>
+    <string name="auth_browser_unavailable">Couldn’t open a browser.</string>
     <string name="preference_color_theme">Color theme</string>
     <string name="preference_language">Language</string>
     <string name="palette_default">Default</string>
@@ -58,8 +58,8 @@
     <string name="language_zh_hant">繁體中文</string>
     <string name="instructions_title">Personal Instructions</string>
     <string name="instructions_loading">Loading Instructions…</string>
-    <string name="instructions_refresh_failed">Could not refresh. Showing the last loaded Instructions.</string>
-    <string name="instructions_load_failed">Temporarily unable to load</string>
+    <string name="instructions_refresh_failed">Couldn’t refresh. Showing the last loaded Instructions.</string>
+    <string name="instructions_load_failed">Couldn’t load</string>
     <string name="instructions_unavailable">Personal Instructions are unavailable in this context.</string>
     <string name="instructions_unsaved">You have unsaved changes.</string>
     <string name="instructions_draft_clear_failed">Couldn’t clear the local draft.</string>
@@ -73,7 +73,7 @@
     <string name="composer_send">Send</string>
     <string name="composer_send_to">Send to</string>
     <string name="composer_use_project_name">Use this name</string>
-    <string name="composer_project_target_unavailable">This project is unavailable. Choose another destination.</string>
+    <string name="composer_project_target_unavailable">This Project is unavailable. Choose another destination.</string>
     <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
     <string name="composer_project_destination">%1$s. Send to %2$s</string>
     <string name="composer_sending">Sending…</string>
@@ -108,13 +108,13 @@
     <string name="updates_version">New version: %1$s</string>
     <string name="updates_open_settings">Open Settings</string>
     <string name="updates_close">Close</string>
-    <string name="updates_error_check">Unable to check for updates.</string>
+    <string name="updates_error_check">Couldn’t check for updates.</string>
     <string name="updates_error_download">The download did not finish.</string>
-    <string name="updates_error_integrity">The downloaded package could not be verified.</string>
+    <string name="updates_error_integrity">Couldn’t verify the downloaded package.</string>
     <string name="updates_error_identity">This package cannot update this installation of Okou.</string>
-    <string name="updates_error_storage">Unable to save the update.</string>
+    <string name="updates_error_storage">Couldn’t save the update.</string>
     <string name="updates_error_interrupted">The download was interrupted.</string>
-    <string name="updates_error_install">Android could not install the update.</string>
+    <string name="updates_error_install">Android couldn’t install the update.</string>
     <string name="updates_unavailable">A suitable update is not available yet.</string>
     <string name="updates_android_unsupported">Update Android to a newer version, then check again.</string>
     <string name="settings_account">Account</string>

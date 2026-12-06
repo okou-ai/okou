@@ -63,7 +63,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val NETWORK_ACTION_FAILURE =
-    "Could not reach Okou. Check your connection and try again."
+    "Couldn’t reach Okou. Check your connection and try again."
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -216,7 +216,7 @@ class ConnectorAccountFlowTest {
                 releaseDetail.countDown()
             }
 
-            awaitText("Could not load connectors.")
+            awaitText("Couldn’t load connectors.")
             gmailDetail.assertDoesNotExist()
 
             fixture.denyCatalogDetail = false
@@ -251,7 +251,7 @@ class ConnectorAccountFlowTest {
                 model.pause()
                 model.resume()
             }
-            val feedback = hasText("Could not refresh connectors.")
+            val feedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
             compose.waitUntilAtLeastOneExists(feedback, 10_000)
             compose
                 .onNode(feedback and !hasAnyAncestor(hasTestTag("connector-directory")))
@@ -306,7 +306,7 @@ class ConnectorAccountFlowTest {
         awaitText("Gmail")
         fixture.denyAccountReads = true
         compose.onNodeWithTag("connector-gmail").performClick()
-        val error = "Could not load accounts."
+        val error = "Couldn’t load accounts."
         awaitText(error)
         compose
             .onNodeWithText(error)
@@ -326,7 +326,7 @@ class ConnectorAccountFlowTest {
         awaitText(permissions)
         fixture.denyPermissionReads = true
         compose.onNodeWithText(permissions).performClick()
-        val error = "Could not load permissions."
+        val error = "Couldn’t load permissions."
         awaitText(error)
         compose
             .onNodeWithText(error)
@@ -351,8 +351,8 @@ class ConnectorAccountFlowTest {
 
             fixture.unavailableCatalogSlugs = setOf("gmail")
             compose.runOnIdle { model.resume() }
-            awaitText("Could not load permissions.")
-            awaitText("Could not load connectors.")
+            awaitText("Couldn’t load permissions.")
+            awaitText("Couldn’t load connectors.")
             compose.onNodeWithText("读取邮件").assertDoesNotExist()
             compose.onNodeWithText("Close").performClick()
             compose.onNodeWithText("gmail@example.com").assertIsDisplayed()
@@ -361,7 +361,7 @@ class ConnectorAccountFlowTest {
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText("Connected").performClick()
             compose.onNodeWithTag("connector-gmail").performClick()
-            compose.onNodeWithText("Could not load connectors.").assertIsDisplayed()
+            compose.onNodeWithText("Couldn’t load connectors.").assertIsDisplayed()
         }
 
     @Test
@@ -525,7 +525,7 @@ class ConnectorAccountFlowTest {
             compose.onNodeWithText("Update permissions · Google Calendar").assertIsDisplayed()
             compose
                 .onNode(
-                    hasText("Could not load connectors.") and
+                    hasText("Couldn’t load connectors.") and
                         hasAnyAncestor(hasTestTag("connector-sheet")),
                 )
                 .assertIsDisplayed()
@@ -618,7 +618,7 @@ class ConnectorAccountFlowTest {
     @Test
     fun aFailedRenameCanBeDismissedBeforeNormalRefreshFindsTheNewName() =
         withCalendar { fixture, model ->
-            val failure = "Could not save. Your changes are still here."
+            val failure = "Couldn’t save. Your changes are kept."
             compose.onNodeWithText("工作日历").performClick()
             compose.onNodeWithText("Rename").performClick()
             compose.onNodeWithTag("connector-input").performTextReplacement("Meeting calendar")

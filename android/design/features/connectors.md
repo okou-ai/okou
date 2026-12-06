@@ -73,7 +73,7 @@ On explicit rejection, retry exhaustion, or a timeout or unknown outcome,
 revert only the unconfirmed policy to the latest confirmed value (applying
 missing-account or denied-access invalidation, and marking an uncertain
 outcome's policy cache for recheck on the next visit) and show one
-`Could not save the access policy.`
+`Couldn’t save the access policy. Restored the previous policy.`
 [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) in the open
 account panel, or in service detail if the panel has closed. Use the
 shared editor for account
@@ -116,7 +116,8 @@ step and action slots. Guard duplicate submission. Confirm and update
 only an account tied to that authorization result. Explain local failure
 using `Error` in the original field or operation status area. Clear
 temporary credential input after completion, cancellation, or leaving.
-Use the system browser for provider web URLs.
+Use the system browser for provider web URLs, showing `Couldn’t open a browser.`
+when no browser is available.
 
 ## Connectors in chat
 
@@ -161,7 +162,7 @@ recoverable failures follow
 When a save is explicitly rejected, exhausts its retries, or ends with a
 timeout or unknown outcome, revert only that unconfirmed change to the
 latest confirmed policy while access remains authorized and show one
-`Could not save the access policy.`
+`Couldn’t save the access policy. Restored the previous policy.`
 [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) in the open
 picker panel, or in the originating conversation or new-chat draft if the
 panel has closed. If the response was uncertain, mark that account's policy
@@ -225,7 +226,7 @@ the panel returns directly to the input, restoring draft, caret and keyboard.
   exhausted safe retries, or timeout/unknown outcome, verify rollback to
   the confirmed value (with missing-account or denied-access invalidation
   and next-visit recheck for uncertain outcomes) and one
-  `Could not save the access policy.` Snackbar in the open panel or in the
+  `Couldn’t save the access policy. Restored the previous policy.` Snackbar in the open panel or in the
   originating conversation, new-chat draft, or service detail after
   dismissal. Verify position and focus across Back and refresh feedback
   with a visible list.

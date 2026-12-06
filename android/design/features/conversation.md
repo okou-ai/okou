@@ -553,8 +553,8 @@ original draft, anchor and focus on return. Explain unavailable
 targets in the source.
 
 Send external URLs to Android, preferring Custom Tabs. The browser
-owns loading and its errors. Show an origin failure if Android
-cannot open it. Artifacts, hosted pages and templates use their name,
+owns loading and its errors. Show `Couldn’t open a browser.` in the origin
+Snackbar if Android cannot open it. Artifacts, hosted pages and templates use their name,
 type and available thumbnail. Keep cards in message order and open
 the [appropriate preview](artifacts-and-sharing.md#artifact-previews).
 Use a type icon with missing art. Play media on user action.
@@ -691,7 +691,7 @@ ordering, and line breaks. Inline code stays with body text.
   focus, or the originating reply when removed.
 - Copy full received fence contents at the time of tap with original
   spacing and line breaks. Android 13+ shows system feedback. Earlier
-  versions show `Code copied` in the reading region. Show `Couldn’t copy code`
+  versions show `Code copied` in the reading region. Show `Couldn’t copy code.`
   on error. Announce language, preview count and actions as a block.
 
 | Element           | Specification                                                                                                                                                                                                                                                                                                                                                                    |

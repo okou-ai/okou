@@ -2,7 +2,7 @@
 <resources>
     <string name="history_syncing">Syncing messages…</string>
     <string name="history_loading">Loading conversation…</string>
-    <string name="history_failed">Could not load this conversation.</string>
+    <string name="history_failed">Couldn’t load this conversation.</string>
     <string name="history_missing">This conversation was deleted or is unavailable.</string>
     <string name="history_empty">No messages yet.</string>
     <string name="history_rejected">Not sent</string>

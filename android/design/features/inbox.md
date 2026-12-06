@@ -217,14 +217,14 @@ Use the latest toggle if recovery finishes after the user has changed it.
   adaptive panel, an outlined field labelled `Project name`, and the
   `Cancel` / `Create` action pair. Focus the field on open. Trim ends,
   require nonblank input, and validate the 120-character limit at
-  submission with `Project name must be 120 characters or fewer` under the field. Short
+  submission with `Project name must be 120 characters or fewer.` under the field. Short
   height allows scroll to actions. Cancel preserves filter and scroll
   and returns to More.
 - For standalone creation, Create freezes the name and disables repeated
   submission and close with `Creating…` in the original action. An unknown
   result checks the same creation with `Checking…`. On rejection or if the
   check ends without confirmation, reenable editing and show
-  `Couldn’t create the project. The name has been kept.` under the field.
+  `Couldn’t create the Project. Your name is kept.` under the field.
   After an inconclusive check the Project may already exist. While the
   result is unconfirmed, submitting the same trimmed name from the retained
   editor checks the original creation again. A matching result confirms it.
@@ -239,7 +239,7 @@ Use the latest toggle if recovery finishes after the user has changed it.
   name in the field with accessibility name `New name`. Saving uses
   `Saving…` in place. Confirmation closes the form and updates list,
   search and app bars. Failure keeps new input and confirmed title and
-  uses field guidance `Could not save. Your changes are still here.`.
+  uses field guidance `Couldn’t save. Your changes are kept.`.
 - Project deletion uses the same destructive confirmation flow as
   [Delete Chat](#list-writes-and-undo): explain that its chats move outside
   Projects and running tasks continue. Confirming closes the dialog
@@ -253,7 +253,7 @@ Use the latest toggle if recovery finishes after the user has changed it.
   terminal failure or unknown result without confirmation, remove only the
   unconfirmed deletion projection while retaining newer confirmed state,
   restore the Project group and child membership and order, show one
-  `Could not delete the Project.` Snackbar in the originating list pane,
+  `Couldn’t delete the Project.` Snackbar in the originating list pane,
   and continue normal sync.
 
 ## List writes and Undo
@@ -274,7 +274,7 @@ confirmation. The inverse restores the original attribute and repositions
 the row by current filter and sort. Other successful projected changes
 use visible results. Pin and mute can be reversed from their menu.
 Bulk read uses confirmed indicator refresh to update the list after the
-workspace write. A failed request reports `Could not mark chats as read.`
+workspace write. A failed request reports `Couldn’t mark chats as read.`
 
 Start Move from the row or conversation menu. A sole destination can appear
 directly. For multiple destinations use the shared selection panel,
@@ -290,7 +290,7 @@ confirmation explaining loss of messages and draft, stopping running work,
 and pausing associated automations. On confirmation project the removal.
 Leave an open deleted chat for the list and preserve any other selected
 chat. On failed or unknown result restore the row and show
-`Could not delete the chat.` in the list. Continue normal sync.
+`Couldn’t delete the chat.` in the list. Continue normal sync.
 
 ## Workspace search
 
@@ -326,7 +326,7 @@ Use default IME commitment, focus and clear behavior from [search bars](../share
 Scope remote reads and bounded retry to workspace, query and type. For All,
 preserve successful or cached groups. Search terms and filters retain
 focus during readback. With partial results use the shared bar below
-filters and on terminal failure show `Some search results are temporarily unavailable` once.
+filters and on terminal failure show `Some search results are temporarily unavailable.` once.
 With no usable result use the ordinary failure in the results region.
 Complete successful emptiness uses the shared empty state. A single
 empty type offers `Search all types` keeping the query and focusing All.
@@ -374,7 +374,7 @@ position and focus.
   recoverable transient deletion failures within the shared bounded budget
   using the same operation identity; on terminal failure or unknown result
   without confirmation, restore the latest confirmed Project, child
-  membership, and order with one `Could not delete the Project.` Snackbar
+  membership, and order with one `Couldn’t delete the Project.` Snackbar
   in the list pane. Lose the standalone
   creation receipt and exhaust the checks. Verify the failure message and
   retained name. Resubmit that name in the same editor. Cover both a check
