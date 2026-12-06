@@ -9,6 +9,7 @@ import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.ChatDraftImageVisit
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.ServerDraftTarget
@@ -396,6 +397,112 @@ class MainActivityShareTest {
                 }
                 restoredText == largeText
             }
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w840dp-h900dp-notnight")
+    fun warmShareOnWideScreenDismissesWorkspaceChooserAndDraftImageViewer() {
+        val uploaded = CopyOnWriteArrayList<String>()
+        enableAttachmentFixture(uploaded)
+        val uri = Uri.parse("content://com.external.gallery/first.png")
+        shadowOf(app.contentResolver).registerInputStream(uri, ByteArray(64).inputStream())
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            compose.waitUntil(5_000) {
+                compose
+                    .onAllNodes(hasContentDescription("Switch workspace", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            app.incomingShares.submit(IncomingShare(text = "First", uris = listOf(uri)))
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                uploaded.contains("first.png")
+            }
+            compose
+                .onNodeWithContentDescription("Switch workspace", substring = true)
+                .performClick()
+            compose.onNodeWithText("Switch workspace").assertIsDisplayed()
+            scenario.onActivity { activity ->
+                val composer =
+                    checkNotNull(
+                        ViewModelProvider(activity)[SessionModel::class.java]
+                            .uiState
+                            .value
+                            .ready
+                            ?.composer,
+                    )
+                val key = composer.uiState.value.attachments(ComposerTarget()).single().key
+                composer.showDraftImages(ChatDraftImageVisit("new:", "new:", listOf(key), 0, false))
+            }
+
+            app.incomingShares.submit(IncomingShare(text = "Second wide share"))
+            compose.waitUntil(5_000) {
+                compose
+                    .onAllNodes(
+                        hasSetTextAction() and hasText("Second wide share", substring = true),
+                    )
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithText("Switch workspace").assertDoesNotExist()
+            scenario.onActivity { activity ->
+                val composer =
+                    checkNotNull(
+                        ViewModelProvider(activity)[SessionModel::class.java]
+                            .uiState
+                            .value
+                            .ready
+                            ?.composer,
+                    )
+                assertNull(composer.draftImageVisit)
+            }
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w411dp-h360dp-notnight")
+    fun returningToNewChatAfterSharePreservesReopenedDraftAttachmentsSheet() {
+        val uploaded = CopyOnWriteArrayList<String>()
+        enableAttachmentFixture(uploaded)
+        val uri = Uri.parse("content://com.external.docs/note.txt")
+        shadowOf(app.contentResolver).registerInputStream(uri, "note".byteInputStream())
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+
+        app.incomingShares.submit(IncomingShare(text = "Compact share", uris = listOf(uri)))
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                uploaded.contains("note.txt")
+            }
+            compose.waitUntil(5_000) {
+                compose
+                    .onAllNodes(hasContentDescription("Attachment count 1"))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("Attachment count 1").performClick()
+            compose.onNodeWithText("Done").assertIsDisplayed()
+            compose.onNodeWithContentDescription("note.txt").performClick()
+
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("Done")).fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("Done")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("note.txt").assertIsDisplayed()
         } finally {
             scenario.close()
         }

@@ -17,10 +17,12 @@ import android.os.Process
 class ShareEntryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val share = extractIncomingShare(this, intent)
-        if (share != null) {
-            forwardToMainActivity(share)
-            (application as OkouApplication).incomingShares.submit(share)
+        if (savedInstanceState == null) {
+            val share = extractIncomingShare(this, intent)
+            if (share != null) {
+                forwardToMainActivity(share)
+                (application as OkouApplication).incomingShares.submit(share)
+            }
         }
         finish()
     }

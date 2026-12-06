@@ -60,8 +60,7 @@ internal fun extractIncomingShare(context: Context, intent: Intent?): IncomingSh
             } else {
                 null
             }
-    val clipText =
-        if (extraText == null && rawUris.isEmpty()) extractClipText(intent.clipData) else null
+    val clipText = if (extraText == null) extractClipText(intent.clipData) else null
     val rawText = extraText ?: clipText.orEmpty()
 
     val extraSubject =

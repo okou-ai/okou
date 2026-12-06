@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.ProviderInfo
 import android.net.Uri
+import android.os.Bundle
 import android.os.Process
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -92,6 +93,22 @@ class IncomingShareTest {
         val share = extractIncomingShare(app, intent)
         assertNotNull(share)
         assertEquals("Summarize this receipt", share?.text)
+        assertEquals(listOf(uri), share?.uris)
+    }
+
+    @Test
+    fun extractsCombinedClipDataTextAndUriWithoutExtraText() {
+        val uri = Uri.parse("content://com.external.notes/clip.jpg")
+        val clip =
+            ClipData.newPlainText("caption", "Clip caption").apply { addItem(ClipData.Item(uri)) }
+        val intent =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "*/*"
+                clipData = clip
+            }
+        val share = extractIncomingShare(app, intent)
+        assertNotNull(share)
+        assertEquals("Clip caption", share?.text)
         assertEquals(listOf(uri), share?.uris)
     }
 
@@ -225,6 +242,25 @@ class IncomingShareTest {
         val controller = Robolectric.buildActivity(ShareEntryActivity::class.java, incoming)
         try {
             controller.create()
+            val activity = controller.get()
+            assertTrue(activity.isFinishing)
+            assertNull(app.incomingShares.pending.value)
+            assertNull(shadowOf(activity).nextStartedActivity)
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun shareEntryActivityIgnoresRecreatedInstanceWithNonNullSavedState() {
+        val incoming =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "Should not resubmit on recreate")
+            }
+        val controller = Robolectric.buildActivity(ShareEntryActivity::class.java, incoming)
+        try {
+            controller.create(Bundle())
             val activity = controller.get()
             assertTrue(activity.isFinishing)
             assertNull(app.incomingShares.pending.value)

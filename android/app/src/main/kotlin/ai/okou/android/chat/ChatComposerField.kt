@@ -192,13 +192,6 @@ internal fun ChatComposerField(
     var namingDestination by remember(target.key) { mutableStateOf(false) }
     var destinationReturn by
         remember(target.key) { mutableStateOf<Pair<TextFieldValue, Boolean>?>(null) }
-    LaunchedEffect(dismissOverlaysToken) {
-        if (dismissOverlaysToken > 0) {
-            choosingDestination = false
-            namingDestination = false
-            destinationReturn = null
-        }
-    }
     val captureDestinationReturn = rememberUpdatedState {
         destinationReturn = if (inputFocused) input.value to imeVisible else null
         choosingDestination = true
@@ -392,6 +385,15 @@ internal fun ChatComposerField(
         remember(model, target, draftKey) {
             mutableStateOf<AttachmentSendConfirmation?>(null)
         }
+    LaunchedEffect(dismissOverlaysToken) {
+        if (dismissOverlaysToken > 0) {
+            choosingDestination = false
+            namingDestination = false
+            destinationReturn = null
+            requestedImage = null
+            attachmentConfirmation = null
+        }
+    }
     var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }
     val sendEnabled = sendAvailable && state.canSend(target)
     fun canRequestSend(current: ComposerState): Boolean = sendAvailable && current.canSend(target)

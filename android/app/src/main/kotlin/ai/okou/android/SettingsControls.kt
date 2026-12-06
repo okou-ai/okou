@@ -407,6 +407,7 @@ internal fun SettingsTrigger(
     fallbackFocus: FocusRequester? = null,
     awaitFallbackFocus: Boolean = false,
     keepOpenWhenHidden: Boolean = false,
+    dismissToken: Int = 0,
     content: @Composable (dismiss: () -> Unit) -> Unit,
     trigger: @Composable (Modifier, open: () -> Unit) -> Unit,
 ) {
@@ -416,6 +417,13 @@ internal fun SettingsTrigger(
     val pendingFallback = remember { PendingFallbackFocus() }
     val focus = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current.inputMode
+    LaunchedEffect(dismissToken) {
+        if (dismissToken > 0) {
+            open = false
+            restoreFocus = false
+            pendingFallback.inputMode = null
+        }
+    }
     val showContent = open && enabled && (visible || keepOpenWhenHidden)
     // Latch return focus before Compose detaches the hidden trigger.
     val triggerHadFocus = !visible && (focused || restoreFocus)

@@ -231,7 +231,12 @@ class MainActivity : AppCompatActivity() {
                         incomingShare =
                             pendingShare.takeUnless { updateRequired || sessionState.signingOut },
                         consumeIncomingShare = { id ->
-                            incomingShares.consume(id)?.also { updateDetails.value = false }
+                            incomingShares.consume(id)?.also {
+                                updateDetails.value = false
+                                if (attempt is UpdateInstallAttempt.Explain) {
+                                    updateInstall.dismissExplanation(attempt)
+                                }
+                            }
                         },
                     )
                 }

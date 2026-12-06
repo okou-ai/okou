@@ -71,9 +71,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -136,6 +138,13 @@ internal fun SessionRoot(
                     if (ready != null) WorkspaceRealtimeLifecycle(ready.chats.updates)
                     val snackbar = remember { SnackbarHostState() }
                     var feedbackInOverlay by remember { mutableStateOf(false) }
+                    var avatarDismissToken by remember { mutableIntStateOf(0) }
+                    LaunchedEffect(avatarDismissToken) {
+                        if (avatarDismissToken > 0) {
+                            withFrameNanos {}
+                            avatarDismissToken = 0
+                        }
+                    }
                     val startupRecovery: (@Composable () -> Unit)? =
                         if (state.stage == SessionStage.Unavailable && !state.working) {
                             {
@@ -212,6 +221,7 @@ internal fun SessionRoot(
                                 switchWorkspace,
                                 restoreFocus = switchTarget == identity.workspaceId,
                                 onRestored = { switchTarget = null },
+                                dismissToken = avatarDismissToken,
                             )
                         },
                         updateToolbarAction = updateToolbarAction,
@@ -225,7 +235,9 @@ internal fun SessionRoot(
                             incomingShare.takeUnless {
                                 startupRecovery != null || workspaceSwitch?.failed == false
                             },
-                        consumeIncomingShare = consumeIncomingShare,
+                        consumeIncomingShare = { id ->
+                            consumeIncomingShare(id)?.also { avatarDismissToken++ }
+                        },
                     )
                 }
                 if (!state.signingOut) {
@@ -683,6 +695,7 @@ private fun WorkspaceAvatar(
     chooseWorkspace: (String) -> Unit,
     restoreFocus: Boolean,
     onRestored: () -> Unit,
+    dismissToken: Int = 0,
 ) {
     val size = workspaceSearchControlHeight()
     val enabled = !state.signingOut
@@ -690,6 +703,7 @@ private fun WorkspaceAvatar(
     val destinationFocus = remember { FocusRequester() }
     SettingsTrigger(
         enabled = enabled,
+        dismissToken = dismissToken,
         content = { dismiss ->
             WorkspaceChooser(
                 workspaceId,
