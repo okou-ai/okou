@@ -412,6 +412,25 @@ class ModelAccountResetUiTest {
             }
             compose.onNodeWithText("Reset usage").assertDoesNotExist()
             compose.onNodeWithText("active@example.test").assertIsFocused()
+
+            // If Reset usage is focused directly (no dialog open) and a background refresh drops
+            // credits to 0, focus still transfers cleanly to the account row on detach.
+            compose.runOnIdle {
+                state.value =
+                    WorkspaceSettingsState(
+                        accounts = SettingsRead(listOf(codex.copy(subscriptionResetCredits = 1L))),
+                    )
+            }
+            compose.onNodeWithText("active@example.test").performKeyInput { pressKey(Key.Tab) }
+            compose.onNodeWithText("Reset usage").assertIsFocused()
+            compose.runOnIdle {
+                state.value =
+                    WorkspaceSettingsState(
+                        accounts = SettingsRead(listOf(codex.copy(subscriptionResetCredits = 0L))),
+                    )
+            }
+            compose.onNodeWithText("Reset usage").assertDoesNotExist()
+            compose.onNodeWithText("active@example.test").assertIsFocused()
         } finally {
             instrumentation.resetInTouchMode()
         }

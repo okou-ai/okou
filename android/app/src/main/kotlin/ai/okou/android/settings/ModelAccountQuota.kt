@@ -28,9 +28,6 @@ internal fun RecoverySubscriptionsSubscriptionsItem.availableResetCredits(): Lon
         subscriptionResetSupported == true && !needsReconnect && it > 0L
     }
 
-internal fun RecoverySubscriptionsSubscriptionsItem.canResetUsage(): Boolean =
-    availableResetCredits() != null
-
 internal fun RecoverySubscriptionsSubscriptionsItem.resetCreditExpiresAt(
     nowMillis: Long,
 ): Instant? =

@@ -511,7 +511,7 @@ class ModelAccountResetModelTest {
                         subscriptionResetCredits = 1L,
                         subscriptionResetCreditsNextExpiresAt = "2023-11-15T00:00:00Z",
                     )
-                assertTrue(base.canResetUsage())
+                assertEquals(1L, base.availableResetCredits())
                 assertNotNull(base.resetCreditExpiresAt(now))
                 assertNull(
                     base
@@ -523,10 +523,10 @@ class ModelAccountResetModelTest {
                         .copy(subscriptionResetCreditsNextExpiresAt = "not-an-instant")
                         .resetCreditExpiresAt(now),
                 )
-                assertFalse(base.copy(needsReconnect = true).canResetUsage())
-                assertFalse(base.copy(subscriptionResetSupported = false).canResetUsage())
-                assertFalse(base.copy(subscriptionResetCredits = 0L).canResetUsage())
-                assertFalse(base.copy(subscriptionResetCredits = null).canResetUsage())
+                assertNull(base.copy(needsReconnect = true).availableResetCredits())
+                assertNull(base.copy(subscriptionResetSupported = false).availableResetCredits())
+                assertNull(base.copy(subscriptionResetCredits = 0L).availableResetCredits())
+                assertNull(base.copy(subscriptionResetCredits = null).availableResetCredits())
             }
         } finally {
             closeOwners(store)

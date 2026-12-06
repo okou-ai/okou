@@ -282,8 +282,12 @@ internal fun WorkspaceSettingsDataPage(
 }
 
 @Composable
-internal fun SettingsWebAction(label: String, section: String) {
-    TextButton(onClick = settingsWebClick(section)) {
+internal fun SettingsWebAction(
+    label: String,
+    section: String,
+    modifier: Modifier = Modifier,
+) {
+    TextButton(onClick = settingsWebClick(section), modifier = modifier) {
         Text(label)
     }
 }
@@ -559,18 +563,32 @@ private fun ModelAccountRow(
     val resetCredits = account.availableResetCredits()
     val showReset = resetCredits != null
     val rowFocus = remember { FocusRequester() }
+    val reconnectFocus = remember { FocusRequester() }
     val resetButtonFocus = remember { FocusRequester() }
     var resetFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(resetDialogOpen, resetting, showReset, restoreFocusAfterReset) {
+    // Capture focus before Compose detaches a hidden reset button.
+    val restoreHiddenResetFocus = !showReset && resetFocused
+    LaunchedEffect(
+        resetDialogOpen,
+        resetting,
+        showReset,
+        account.needsReconnect,
+        restoreFocusAfterReset,
+        restoreHiddenResetFocus,
+    ) {
         if (restoreFocusAfterReset) {
             if (resetDialogOpen || resetting) return@LaunchedEffect
             onResetFocusRestored()
             if (!showReset || !resetButtonFocus.requestFocus()) {
-                rowFocus.requestFocus()
+                if (!rowFocus.requestFocus() && account.needsReconnect) {
+                    reconnectFocus.requestFocus()
+                }
             }
-        } else if (!showReset && resetFocused) {
+        } else if (restoreHiddenResetFocus) {
             resetFocused = false
-            rowFocus.requestFocus()
+            if (!rowFocus.requestFocus() && account.needsReconnect) {
+                reconnectFocus.requestFocus()
+            }
         }
     }
     CompositionLocalProvider(LocalContentColor provides foreground) {
@@ -628,7 +646,11 @@ private fun ModelAccountRow(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (account.needsReconnect) {
-            SettingsWebAction(stringResource(R.string.settings_accounts_web_reconnect), "model")
+            SettingsWebAction(
+                stringResource(R.string.settings_accounts_web_reconnect),
+                "model",
+                Modifier.focusRequester(reconnectFocus),
+            )
         } else {
             val quotas = account.quotas()
             val currentTime = nowMillis()
