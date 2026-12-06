@@ -2271,7 +2271,6 @@ internal fun OkouApp(
                                     workspaceReady = workspaceReady,
                                     startupRecovery = startupRecovery,
                                     searchWorkflowsAvailable = searchWorkflowsAvailable,
-                                    searchArtifactsAvailable = searchArtifactsAvailable,
                                     handoffPending = handoffPending,
                                     workflowDraftError = workflowDraftError,
                                     onFocused = { focusSearch = false },
@@ -2291,6 +2290,9 @@ internal fun OkouApp(
                                         searchWorkflowId = id
                                     },
                                     onDismissWorkflowIntro = ::dismissWorkflowIntro,
+                                    onDismissUnavailableWorkflow = { id ->
+                                        if (searchWorkflowId == id) dismissWorkflowIntro()
+                                    },
                                     onUseWorkflow = { prefix, id ->
                                         workflowDraft(prefix, id, fromSearch = true)
                                     },
@@ -2805,7 +2807,6 @@ private fun WorkspaceSearchPane(
     workspaceReady: Boolean,
     startupRecovery: (@Composable () -> Unit)?,
     searchWorkflowsAvailable: Boolean,
-    searchArtifactsAvailable: Boolean,
     handoffPending: Boolean,
     workflowDraftError: WorkflowDraftError?,
     onFocused: () -> Unit,
@@ -2815,6 +2816,7 @@ private fun WorkspaceSearchPane(
     onOpenMessage: (SearchMessageHit) -> Unit,
     onSelectWorkflow: (String) -> Unit,
     onDismissWorkflowIntro: () -> Unit,
+    onDismissUnavailableWorkflow: (String) -> Unit,
     onUseWorkflow: (String, String) -> Unit,
     onOpenWorkflowDetails: (String) -> Unit,
     onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)?,
@@ -2840,9 +2842,10 @@ private fun WorkspaceSearchPane(
             workflowRead == SearchRead.AccessLost ||
             workflowRead is SearchRead.Ready && intro == null
     }
+    val currentDismissUnavailable by rememberUpdatedState(onDismissUnavailableWorkflow)
     LaunchedEffect(unavailableWorkflowId) {
-        if (unavailableWorkflowId != null && searchWorkflowId == unavailableWorkflowId) {
-            onDismissWorkflowIntro()
+        if (unavailableWorkflowId != null) {
+            currentDismissUnavailable(unavailableWorkflowId)
         }
     }
     val recents = workspaceSearch?.recentlyOpened?.collectAsStateWithLifecycle()?.value
@@ -2870,7 +2873,7 @@ private fun WorkspaceSearchPane(
         onMoreArtifacts = { term, cursor -> workspaceSearch?.nextArtifacts(term, cursor) },
         onOpenWorkflow =
             if (!searchWorkflowsAvailable) null else ({ hit -> onSelectWorkflow(hit.id) }),
-        onOpenArtifact = onOpenArtifact.takeIf { searchArtifactsAvailable },
+        onOpenArtifact = onOpenArtifact,
     )
     if (searchWorkflowsAvailable && intro != null) {
         SearchWorkflowIntro(
