@@ -435,6 +435,7 @@ test(
       },
     );
     expect(registration.status).toBe(204);
+    await registration.text();
 
     const sent = await owner.run(() => {
       return chat.sendAndLaunch(actor, { prompt: "Worker mTLS FCM check" });
@@ -463,6 +464,7 @@ test(
       }),
     });
     expect(completeRes.status).toBe(200);
+    await completeRes.text();
 
     const rejected: PromiseRejectedResult[] = [];
     while (boundHost.background.length > 0) {

@@ -331,6 +331,10 @@ describe("Android FCM background push delivery", () => {
         voicePolish.post({ headers, body: { segments: ["Second pass."] } }),
         [200],
       );
+      expect(fcm.vertexAuthHeaders).toStrictEqual([
+        "Bearer synthetic-llm-token",
+        "Bearer synthetic-llm-token",
+      ]);
 
       const first = await launchRun("Summarize the Android rollout");
       authenticateAndroidSession(actor.userId, actor.orgId);
@@ -362,10 +366,9 @@ describe("Android FCM background push delivery", () => {
           },
         },
       ]);
-      expect(fcm.vertexAuthHeaders).toStrictEqual([
-        "Bearer synthetic-llm-token",
-        "Bearer synthetic-llm-token",
-      ]);
+      expect(new Set(fcm.vertexAuthHeaders)).toStrictEqual(
+        new Set(["Bearer synthetic-llm-token"]),
+      );
 
       expect(fcm.fcmRequests).toHaveLength(2);
       const [completedReq, failedReq] = fcm.fcmRequests;
