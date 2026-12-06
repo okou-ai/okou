@@ -58,7 +58,7 @@ function mockGoogle(quota: GoogleQuota) {
   const quotaRequests: unknown[] = [];
   const refreshRequests: URLSearchParams[] = [];
   let revokeRefreshGrant = false;
-  let minAcceptedRefreshGeneration = 1;
+  let minAcceptedRefreshGeneration = 0;
   server.use(
     http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
       const form = new URLSearchParams(await request.text());
@@ -86,8 +86,15 @@ function mockGoogle(quota: GoogleQuota) {
     }),
     http.post(LOAD_CODE_ASSIST, ({ request }) => {
       const auth = request.headers.get("authorization") ?? "";
-      const match = /^Bearer test-google-usage-access-(\d+)$/.exec(auth);
-      const generation = match ? Number(match[1]) : 0;
+      let generation = -1;
+      if (auth === "Bearer test-google-sign-in-access") {
+        generation = 0;
+      } else {
+        const match = /^Bearer test-google-usage-access-(\d+)$/.exec(auth);
+        if (match) {
+          generation = Number(match[1]);
+        }
+      }
       if (generation < minAcceptedRefreshGeneration) {
         return new HttpResponse(null, { status: 401 });
       }
@@ -315,36 +322,36 @@ describe("Google AI subscription usage", () => {
       needsReconnect: false,
     });
     expect(quotaRequests).toHaveLength(1);
-    expect(refreshRequests).toHaveLength(1);
+    expect(refreshRequests).toHaveLength(0);
 
-    // Advance past the 5-minute usage cache TTL while the access token stays valid.
+    // Advance past the 5-minute usage cache TTL while the initial sign-in access token stays valid.
     mockNow(baseTimeMs + 6 * 60 * 1000);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "pro",
       needsReconnect: false,
     });
     expect(quotaRequests).toHaveLength(2);
-    expect(refreshRequests).toHaveLength(1);
+    expect(refreshRequests).toHaveLength(0);
 
     // Early upstream revocation of the cached access token triggers one forced refresh and recovers.
     mockNow(baseTimeMs + 12 * 60 * 1000);
-    invalidateAccessTokensBefore(2);
+    invalidateAccessTokensBefore(1);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "pro",
       needsReconnect: false,
     });
     expect(quotaRequests).toHaveLength(3);
-    expect(refreshRequests).toHaveLength(2);
+    expect(refreshRequests).toHaveLength(1);
 
     // Revoking the underlying refresh grant as well immediately surfaces needsReconnect.
     mockNow(baseTimeMs + 18 * 60 * 1000);
-    invalidateAccessTokensBefore(3);
+    invalidateAccessTokensBefore(2);
     revokeGrant();
     await expect(listGoogleAccount()).resolves.toMatchObject({
       needsReconnect: true,
       lastRefreshErrorCode: "invalid_grant",
     });
     expect(quotaRequests).toHaveLength(3);
-    expect(refreshRequests).toHaveLength(3);
+    expect(refreshRequests).toHaveLength(2);
   });
 });

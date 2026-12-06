@@ -11,6 +11,7 @@ import {
 import { projectRunnerRuntimeFirewall } from "@okouai/connectors/firewall-metadata/runner-runtime-catalog";
 import {
   MODEL_PROVIDER_TYPES,
+  getAllowedSecretNamesForType,
   getCatalogRunModelRouteAccess,
   getModelProviderEnvBindings,
   getSecretNameForType,
@@ -570,6 +571,17 @@ describe("built-in provider backend configuration", () => {
       "Built-in model",
     );
     expect(getSecretNameForType("built-in")).toBeUndefined();
+    expect(getAllowedSecretNamesForType("built-in")).toStrictEqual([]);
+    expect(getSecretNameForType("antigravity")).toBe(
+      "ANTIGRAVITY_REFRESH_TOKEN",
+    );
+    expect(getAllowedSecretNamesForType("antigravity")).toStrictEqual([
+      "ANTIGRAVITY_REFRESH_TOKEN",
+      "ANTIGRAVITY_ACCESS_TOKEN",
+    ]);
+    expect(
+      getAllowedSecretNamesForType("claude-code-oauth-token"),
+    ).toStrictEqual(["CLAUDE_CODE_OAUTH_TOKEN"]);
     expect(getModelProviderFirewall("openrouter-codex")).toBeDefined();
     expect(MODEL_PROVIDER_FIREWALL_CONFIGS).not.toHaveProperty("built-in");
   });

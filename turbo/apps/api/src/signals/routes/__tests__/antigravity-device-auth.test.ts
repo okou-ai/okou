@@ -133,13 +133,17 @@ describe("Antigravity Google sign-in", () => {
     const member = await optedInStaffMember();
     const receipts = googleAccount("Member@Gmail.com");
     const api = deviceAuthClient();
+    const loadCodeAssistHeaders: string[] = [];
     // Google's Cloud Code API answers the plan and quota reads after connect.
     // Regular expressions keep the method suffix: MSW reads `:name` in a path
     // string as a parameter.
     server.use(
       http.post(
         /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/,
-        () => {
+        ({ request }) => {
+          loadCodeAssistHeaders.push(
+            request.headers.get("authorization") ?? "",
+          );
           return HttpResponse.json({
             cloudaicompanionProject: "member-cloud-project",
             currentTier: { id: "free-tier", name: "Free" },
@@ -243,6 +247,12 @@ describe("Antigravity Google sign-in", () => {
       accountEmail: "member@gmail.com",
     });
     expect(JSON.stringify(listed.body)).not.toContain("google-refresh-token");
+    expect(loadCodeAssistHeaders).toStrictEqual(["Bearer google-access-token"]);
+    expect(
+      receipts.exchanges.filter((candidate) => {
+        return candidate.get("grant_type") === "refresh_token";
+      }),
+    ).toHaveLength(0);
 
     const replay = await accept(
       api.complete({

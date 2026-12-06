@@ -23,6 +23,7 @@ export async function expectClerkTestInstance(page: Page): Promise<void> {
 
 export interface ClerkEmailCodeSignInOptions {
   readonly activeOrganizationId: string;
+  readonly redirectUrl?: string;
 }
 
 export async function signInWithClerkEmailCode(
@@ -32,6 +33,9 @@ export async function signInWithClerkEmailCode(
   options: ClerkEmailCodeSignInOptions,
 ): Promise<string> {
   const signInUrl = new URL("/sign-in", appUrl);
+  if (options.redirectUrl) {
+    signInUrl.searchParams.set("redirect_url", options.redirectUrl);
+  }
   await page.goto(signInUrl.toString(), { waitUntil: "domcontentloaded" });
   const signInFormDeadline = performance.now() + 30_000;
   // Await the shared runtime before the form so a terminal failure does not
