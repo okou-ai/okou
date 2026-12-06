@@ -139,16 +139,18 @@ internal fun ArtifactsRoute(
         if (gallery == null) model?.select(selectedId)
     }
     if (model != null && searchArtifactId == null) {
-        ObserveCommittedSearchInput(input) { text ->
-            val keyword = text.trim()
-            val query = ArtifactQuery(page.filter, keyword)
-            if (query != model.state.value.query) {
-                returnFocus.cancel()
-                position.requestScrollToItem(0)
-                model.query(
-                    query,
-                    debounce = keyword.isNotEmpty(),
-                )
+        key(model) {
+            ObserveCommittedSearchInput(input) { text ->
+                val keyword = text.trim()
+                val query = ArtifactQuery(page.filter, keyword)
+                if (query != model.state.value.query) {
+                    returnFocus.cancel()
+                    position.requestScrollToItem(0)
+                    model.query(
+                        query,
+                        debounce = keyword.isNotEmpty(),
+                    )
+                }
             }
         }
     }
