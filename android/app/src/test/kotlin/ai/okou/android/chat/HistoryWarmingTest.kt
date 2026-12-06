@@ -754,19 +754,27 @@ class HistoryWarmingTest {
             // Non-selected thread catches up into Room cache even while foreground == false.
             model.warming.warmThread(CHAT_IN_PROJECT)
             assertEquals(1, catchUpCalls)
-            val lease = ready.cache.open(api.identity) { true }
-            assertEquals(48L, lease.loadHistory(CHAT_IN_PROJECT)!!.checkpoint.cursor.seqId)
 
-            // If catch-up reports notFoundThreads and snapshot sync returns 404, stale warmed
-            // history is cleared cleanly.
+            // Next warmThread reads cursor 48L from Room; if catch-up reports notFoundThreads and
+            // snapshot sync returns 404, stale warmed history is cleared cleanly.
             recoverSnapshots(
                 api,
                 seq = 55,
                 threads = listOf(CHAT_IN_PROJECT),
                 beforeSnapshot = { MockResponse().setResponseCode(404).setBody("{}") },
             )
+            var secondCursors: Map<String, Long>? = null
+            val notFoundCatchUp = api.historyCatchUp
+            api.historyCatchUp = { request ->
+                secondCursors = cursors(request)
+                notFoundCatchUp(request)
+            }
             model.warming.warmThread(CHAT_IN_PROJECT)
             runCurrent()
+            assertEquals(mapOf(CHAT_IN_PROJECT to 48L), secondCursors)
+
+            ready.store.clear()
+            val lease = ready.cache.open(api.identity) { true }
             assertNull(lease.loadHistory(CHAT_IN_PROJECT))
         }
     }
