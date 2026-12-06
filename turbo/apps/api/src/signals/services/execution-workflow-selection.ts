@@ -90,15 +90,12 @@ export function selectExecutionPackages(
   };
 }
 
-export function prepareRunPackageMounts(args: {
-  readonly sources: {
-    readonly customConnectorSkills: readonly NamedSkillBundle[];
-    readonly systemSkills: readonly NamedSkillBundle[];
-    readonly builtinConnectorSkills: readonly NamedSkillBundle[];
-    readonly templateGuidanceBundles: ExecutionPackageMounts["templateGuidanceBundles"];
-  };
+export function prepareRunPackageMounts(sources: {
+  readonly customConnectorSkills: readonly NamedSkillBundle[];
+  readonly systemSkills: readonly NamedSkillBundle[];
+  readonly builtinConnectorSkills: readonly NamedSkillBundle[];
+  readonly templateGuidanceBundles: ExecutionPackageMounts["templateGuidanceBundles"];
 }): ExecutionPackageMounts {
-  const { sources } = args;
   const seedSkills = new Map<string, NamedSkillBundle>();
   // Built-in connector Skills win over system Skills, then custom connector
   // Skills. Reinsert a winner to keep its position in the source order.

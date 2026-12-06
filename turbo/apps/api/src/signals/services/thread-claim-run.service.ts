@@ -2153,9 +2153,7 @@ export function createThreadClaimRunObjects(
         ),
         automation ? get(threadContext.automationTarget$) : null,
       ]);
-    const mounts = prepareRunPackageMounts({
-      sources: startupSources,
-    });
+    const mounts = prepareRunPackageMounts(startupSources);
     const selected = selectExecutionPackages(
       packageSources,
       ordinaryAutomation,
@@ -2163,10 +2161,7 @@ export function createThreadClaimRunObjects(
     if ("error" in selected) {
       return conflict(selected.error);
     }
-    return {
-      mounts,
-      bundles: selectExecutionContentBundles(selected, mounts),
-    };
+    return selectExecutionContentBundles(selected, mounts);
   });
   const executionBundles$ = computed(async (get) => {
     const [automation, captureNetworkBodies] = await Promise.all([
@@ -2195,7 +2190,7 @@ export function createThreadClaimRunObjects(
       }
     }
     const packagePlan = await get(runnerPackages$);
-    return isRouteError(packagePlan) ? null : packagePlan.bundles;
+    return isRouteError(packagePlan) ? null : packagePlan;
   });
   const executionBundleCache$ = createExecutionBundleCache(executionBundles$);
   /** The run token makes runner input a command; its result is passed on. */
