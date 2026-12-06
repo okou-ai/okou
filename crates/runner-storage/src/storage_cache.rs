@@ -1125,9 +1125,14 @@ impl PendingGuestArchives {
             .map(|write| write.bytes.as_ref())
     }
 
+    /// Number of published fresh archive bodies owned by this batch.
+    pub fn fresh_source_count(&self) -> usize {
+        self.fresh_permits.len()
+    }
+
     /// Whether this batch owns admission for one or more published fresh bodies.
     pub fn is_fresh(&self) -> bool {
-        !self.fresh_permits.is_empty()
+        self.fresh_source_count() > 0
     }
 
     /// Try attaching the held sources within the existing binary input limit.

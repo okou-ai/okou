@@ -1851,6 +1851,7 @@ async fn fresh_single_mixed_and_ordered_pair_inline_decline_and_cancel_cleanly()
     use runner_types::storage_fingerprints::StorageFingerprints;
 
     let fresh_archive = vec![0x5Au8; 96 * 1024];
+    let fresh_storage_archive = vec![0x3Cu8; 80 * 1024];
 
     for (partitioned, exit_code, cancel_mode) in [
         (false, 0, "none"),
@@ -1873,19 +1874,34 @@ async fn fresh_single_mixed_and_ordered_pair_inline_decline_and_cancel_cleanly()
         fixture.manifest.storages[0].mount_path = "/home/user/fresh-mixed-decoded".into();
         let source = fixture.manifest.storages.pop().unwrap();
         let server = MockServer::start_async().await;
-        let get = server
+        let get_artifact = server
             .mock_async(|when, then| {
-                when.method(GET).path("/fresh.tar.gz");
+                when.method(GET).path("/fresh-artifact.tar.gz");
                 then.status(200).body(fresh_archive.clone());
             })
             .await;
+        let get_storage = server
+            .mock_async(|when, then| {
+                when.method(GET).path("/fresh-storage.tar.gz");
+                then.status(200).body(fresh_storage_archive.clone());
+            })
+            .await;
+        let mut fresh_storage = api_storage(
+            &format!("{}-fresh-storage", source.vas_storage_name),
+            "/home/user/fresh-mixed-storage",
+            &source.vas_version_id,
+            &server.url("/fresh-storage.tar.gz"),
+        );
+        fresh_storage.archive_size = Some(fresh_storage_archive.len() as u64);
+        fixture.manifest.storages.push(fresh_storage);
+
         let fresh_name = format!("{}-fresh", source.vas_storage_name);
         let mut artifact = api_artifact(
             &fresh_name,
             "/home/user/fresh-mixed-artifact",
             "fresh-artifact-id",
             &source.vas_version_id,
-            &server.url("/fresh.tar.gz"),
+            &server.url("/fresh-artifact.tar.gz"),
         );
         artifact.archive_size = Some(fresh_archive.len() as u64);
         fixture.manifest.artifacts.push(artifact);
@@ -1940,10 +1956,11 @@ async fn fresh_single_mixed_and_ordered_pair_inline_decline_and_cancel_cleanly()
         .await
         .unwrap();
         drop(deferred);
-        get.assert_calls_async(1).await;
+        get_artifact.assert_calls_async(1).await;
+        get_storage.assert_calls_async(1).await;
 
         let mut input = receive.await.unwrap();
-        assert!(input.pending_archives.is_fresh());
+        assert_eq!(input.pending_archives.fresh_source_count(), 2);
         assert!(sandbox.write_files_calls().is_empty());
         if partitioned {
             input.initial.manifest.storages[0]
@@ -1994,6 +2011,11 @@ async fn fresh_single_mixed_and_ordered_pair_inline_decline_and_cancel_cleanly()
         };
 
         let ops = telemetry.pending_ops_snapshot();
+        let count_op = |target: &str| {
+            ops.iter()
+                .filter(|(action, success, _)| action == target && *success)
+                .count()
+        };
         let calls = sandbox.storage_manifest_calls();
         let declined = exit_code == inline_archives::STAGING_REQUIRED_EXIT_CODE;
         match cancel_mode {
@@ -2001,98 +2023,59 @@ async fn fresh_single_mixed_and_ordered_pair_inline_decline_and_cancel_cleanly()
                 assert!(matches!(result, Err(RunnerError::Cancelled)));
                 assert!(calls.is_empty());
                 assert!(sandbox.write_files_calls().is_empty());
-                assert!(
-                    !ops.iter()
-                        .any(|(action, _, _)| action == "storage_cache_fresh_delivery_inlined")
-                );
-                assert!(
-                    !ops.iter()
-                        .any(|(action, _, _)| action == "storage_cache_fresh_delivery_staged")
-                );
+                assert_eq!(count_op("storage_cache_fresh_delivery_inlined"), 0);
+                assert_eq!(count_op("storage_cache_fresh_delivery_staged"), 0);
             }
             "during_decline" => {
                 assert!(matches!(result, Err(RunnerError::Cancelled)));
                 assert_eq!(calls.len(), 1);
                 assert!(sandbox.write_files_calls().is_empty());
-                assert!(
-                    ops.iter()
-                        .any(|(action, _, _)| action == "runner_storage_mixed_inline_declined")
-                );
-                assert!(
-                    !ops.iter()
-                        .any(|(action, _, _)| action == "storage_cache_fresh_delivery_staged")
-                );
+                assert_eq!(count_op("runner_storage_mixed_inline_declined"), 1);
+                assert_eq!(count_op("storage_cache_fresh_delivery_inlined"), 0);
+                assert_eq!(count_op("storage_cache_fresh_delivery_staged"), 0);
             }
             _ => {
                 result.unwrap();
                 let (_, payload0) = storage_files::split_input(&calls[0].manifest_json).unwrap();
-                if partitioned {
+                let (archives, decoded_files) = if partitioned {
                     let ordered = inline_archives::split_ordered_payload(payload0)
                         .unwrap()
                         .expect("partitioned fresh + decoded uses ORDERED_TAG");
-                    assert_eq!(
-                        inline_archives::decode(ordered.archives)
-                            .unwrap()
-                            .values()
-                            .copied()
-                            .collect::<Vec<_>>(),
-                        [fresh_archive.as_slice()]
-                    );
-                    assert_eq!(
-                        storage_files::decode(ordered.decoded_files).unwrap()[0].mount_path,
-                        "/home/user/fresh-mixed-decoded"
-                    );
+                    (ordered.archives, ordered.decoded_files)
                 } else {
                     let mixed = inline_archives::split_mixed_payload(payload0)
                         .unwrap()
                         .expect("single fresh + decoded uses MIXED_TAG");
-                    assert_eq!(
-                        inline_archives::decode(mixed.archives)
-                            .unwrap()
-                            .values()
-                            .copied()
-                            .collect::<Vec<_>>(),
-                        [fresh_archive.as_slice()]
-                    );
-                    assert_eq!(
-                        storage_files::decode(mixed.decoded_files).unwrap()[0].mount_path,
-                        "/home/user/fresh-mixed-decoded"
-                    );
-                }
+                    (mixed.archives, mixed.decoded_files)
+                };
+                let mut decoded_sources = inline_archives::decode(archives)
+                    .unwrap()
+                    .into_values()
+                    .collect::<Vec<_>>();
+                decoded_sources.sort_by_key(|bytes| bytes.len());
+                assert_eq!(
+                    decoded_sources,
+                    [fresh_storage_archive.as_slice(), fresh_archive.as_slice()]
+                );
+                assert_eq!(
+                    storage_files::decode(decoded_files).unwrap()[0].mount_path,
+                    "/home/user/fresh-mixed-decoded"
+                );
                 if declined {
                     assert_eq!(calls.len(), if partitioned { 3 } else { 2 });
                     assert_eq!(sandbox.write_files_calls().len(), 1);
-                    assert_eq!(
-                        sandbox.write_files_calls()[0].files[0].content,
-                        fresh_archive
-                    );
-                    assert!(
-                        ops.iter()
-                            .any(|(action, _, _)| action == "runner_storage_mixed_inline_declined")
-                    );
-                    assert!(
-                        ops.iter()
-                            .any(|(action, _, _)| action == "storage_cache_fresh_delivery_staged")
-                    );
-                    assert!(
-                        !ops.iter()
-                            .any(|(action, _, _)| action == "storage_cache_fresh_delivery_inlined")
-                    );
+                    assert_eq!(sandbox.write_files_calls()[0].files.len(), 2);
+                    assert_eq!(count_op("runner_storage_mixed_inline_declined"), 1);
+                    assert_eq!(count_op("storage_cache_fresh_delivery_staged"), 2);
+                    assert_eq!(count_op("storage_cache_fresh_delivery_inlined"), 0);
                 } else {
                     assert_eq!(calls.len(), 1);
                     assert!(sandbox.write_files_calls().is_empty());
-                    assert!(
-                        ops.iter()
-                            .any(|(action, _, _)| action == "storage_cache_fresh_delivery_inlined")
-                    );
-                    assert!(
-                        !ops.iter()
-                            .any(|(action, _, _)| action == "storage_cache_fresh_delivery_staged")
-                    );
+                    assert_eq!(count_op("storage_cache_fresh_delivery_inlined"), 2);
+                    assert_eq!(count_op("storage_cache_fresh_delivery_staged"), 0);
                     assert_eq!(
-                        ops.iter()
-                            .any(|(action, _, _)| action == "runner_storage_manifest_ordered_pair"),
-                        partitioned
+                        count_op("runner_storage_manifest_ordered_pair"),
+                        usize::from(partitioned)
                     );
                 }
             }

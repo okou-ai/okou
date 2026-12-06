@@ -279,10 +279,10 @@ async fn download_storages_with_files_inner(
                     .await;
                     drop(input);
                     if !matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
-                        let action = inline_archive_telemetry_action(pending_archives.is_fresh());
+                        let fresh_count = pending_archives.fresh_source_count();
                         pending_archives.finish_without_staging(telemetry);
                         if result.is_ok() {
-                            telemetry.record(action, Duration::ZERO, true, None);
+                            record_inline_archive_telemetry(telemetry, fresh_count);
                         }
                         record_storage_batch_count(telemetry, 1);
                         return result.map(|_| ());
@@ -346,11 +346,23 @@ async fn download_storages_with_files_inner(
     .await
 }
 
-fn inline_archive_telemetry_action(is_fresh: bool) -> &'static str {
-    if is_fresh {
-        "storage_cache_fresh_delivery_inlined"
+fn record_inline_archive_telemetry(telemetry: &mut JobTelemetry, fresh_count: usize) {
+    if fresh_count > 0 {
+        for _ in 0..fresh_count {
+            telemetry.record(
+                "storage_cache_fresh_delivery_inlined",
+                Duration::ZERO,
+                true,
+                None,
+            );
+        }
     } else {
-        "storage_cache_warm_archives_inlined"
+        telemetry.record(
+            "storage_cache_warm_archives_inlined",
+            Duration::ZERO,
+            true,
+            None,
+        );
     }
 }
 
@@ -434,7 +446,7 @@ async fn apply_partitioned_with_archives<'a>(
                     )
                     .await;
                 }
-                let action = inline_archive_telemetry_action(pending_archives.is_fresh());
+                let fresh_count = pending_archives.fresh_source_count();
                 pending_archives.finish_without_staging(telemetry);
                 if result.is_ok() {
                     telemetry.record(
@@ -443,7 +455,7 @@ async fn apply_partitioned_with_archives<'a>(
                         true,
                         None,
                     );
-                    telemetry.record(action, Duration::ZERO, true, None);
+                    record_inline_archive_telemetry(telemetry, fresh_count);
                 }
                 record_storage_batch_count(telemetry, 1);
                 return result.map(|_| ());
@@ -481,10 +493,10 @@ async fn apply_partitioned_with_archives<'a>(
                 )
                 .await;
             }
-            let action = inline_archive_telemetry_action(pending_archives.is_fresh());
+            let fresh_count = pending_archives.fresh_source_count();
             pending_archives.finish_without_staging(telemetry);
             if result.is_ok() {
-                telemetry.record(action, Duration::ZERO, true, None);
+                record_inline_archive_telemetry(telemetry, fresh_count);
             }
             record_storage_batch_count(telemetry, total_batches);
             result?;
@@ -697,12 +709,7 @@ async fn apply_multi_batch_archives<'a>(
     .await;
     pending_archives.finish_without_staging(target.telemetry);
     remaining_result?;
-    target.telemetry.record(
-        "storage_cache_warm_archives_inlined",
-        Duration::ZERO,
-        true,
-        None,
-    );
+    record_inline_archive_telemetry(target.telemetry, 0);
     apply_prepared_batches(
         target,
         decoded.into_iter().map(PreparedStorageInput::Files),
