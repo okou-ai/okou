@@ -200,10 +200,11 @@ account, remaining count, consumption of one reset credit, and irreversibility.
 Cancelling restores focus to `Reset usage`. Confirming dismisses the dialog
 immediately and shows disabled `Resetting…` in the same measured button slot
 without layout shift. Retain one per-account idempotency key across unsettled
-retries in the workspace session until a definite outcome or terminal not-found
-response settles so retries consume at most one credit. Keep the reset write
-separate from the follow-up account refresh: a confirmed reset decrements the
-cached count immediately and refreshes quota windows without a redundant
+retries in the workspace session until a definite outcome, a confirmed server
+refresh showing the credit was spent or reset eligibility changed, or a terminal
+not-found response settles so retries consume at most one credit. Keep the reset
+write separate from the follow-up account refresh: a confirmed reset decrements
+the cached count immediately and refreshes quota windows without a redundant
 success Snackbar (any readback failure uses the account-refresh Snackbar rather
 than a reset error), an already-redeemed response refreshes silently, and
 nothing-to-reset, no-credit (updating cached count to zero), or failed/uncertain

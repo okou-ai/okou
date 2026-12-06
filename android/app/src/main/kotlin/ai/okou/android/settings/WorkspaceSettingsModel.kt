@@ -170,8 +170,11 @@ internal constructor(
     private var usagePackRead: Job? = null
     private var workspaceCreditsRead: Job? = null
     private var creditFailureReported = false
+
+    private data class PendingResetKey(val key: String, val baselineCredits: Long)
+
     private val refreshTokens = mutableMapOf<WorkspaceSettingsResource, Any>()
-    private val pendingResetKeys = mutableMapOf<String, String>()
+    private val pendingResetKeys = mutableMapOf<String, PendingResetKey>()
 
     internal fun visible(destination: SettingsDestination?) {
         if (visible == destination) return
@@ -344,6 +347,7 @@ internal constructor(
                         }
                 },
                 { mutable.value.accounts },
+                onConfirmed = ::reconcilePendingResetKeys,
             ) { data ->
                 mutable.update { it.copy(accounts = data) }
             }
@@ -439,7 +443,13 @@ internal constructor(
             accountsRefreshRequested = true
             refresh.cancel()
         }
-        val key = pendingResetKeys.getOrPut(accountId) { UUID.randomUUID().toString() }
+        val baselineCredits = account.subscriptionResetCredits ?: 0L
+        val key =
+            pendingResetKeys
+                .getOrPut(accountId) {
+                    PendingResetKey(UUID.randomUUID().toString(), baselineCredits)
+                }
+                .key
         mutable.update { latest -> latest.copy(resetting = latest.resetting + accountId) }
         viewModelScope.launch {
             var shouldRefresh = false
@@ -519,7 +529,22 @@ internal constructor(
         }
     }
 
-    private suspend fun saveCachedAccounts() {
+    private fun reconcilePendingResetKeys(
+        accounts: List<RecoverySubscriptionsSubscriptionsItem>,
+    ) {
+        if (pendingResetKeys.isEmpty()) return
+        val byId = accounts.associateBy { it.id }
+        val inFlight = mutable.value.resetting
+        pendingResetKeys.entries.removeAll { (id, pending) ->
+            if (id in inFlight) return@removeAll false
+            val fresh = byId[id]
+            fresh == null ||
+                !fresh.canResetUsage() ||
+                (fresh.subscriptionResetCredits ?: 0L) < pending.baselineCredits
+        }
+    }
+
+    private fun saveCachedAccounts() {
         val accounts = mutable.value.accounts
         val values = accounts.value
         val readAt = accounts.readAt
@@ -540,6 +565,7 @@ internal constructor(
         state: () -> SettingsRead<T>,
         onCachedFailure: () -> Unit = {},
         beforeFetch: (suspend () -> Boolean)? = null,
+        onConfirmed: (T) -> Unit = {},
         publish: (SettingsRead<T>) -> Unit,
     ) {
         val token = Any()
@@ -565,6 +591,7 @@ internal constructor(
                 currentCoroutineContext().ensureActive()
                 if (authorized()) {
                     val readAt = nowMillis()
+                    onConfirmed(data)
                     publish(SettingsRead(data, readAt = readAt))
                     cache?.save(
                         identity,

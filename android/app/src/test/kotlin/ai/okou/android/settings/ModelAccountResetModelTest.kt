@@ -269,6 +269,44 @@ class ModelAccountResetModelTest {
                 assertTrue(recovered.actionFailures.isEmpty())
                 assertEquals(2, fixture.resetRequests.size)
                 assertEquals(fixture.resetRequests[0].second, fixture.resetRequests[1].second)
+
+                // If another uncertain failure actually consumes a credit and a subsequent refresh
+                // observes the lower credit count, the next explicit reset gets a fresh key.
+                fixture.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L
+                model.visible(null)
+                model.visible(SettingsDestination.ModelAccounts)
+                model.uiState.first { state ->
+                    state.accounts.value
+                        .orEmpty()
+                        .single { it.id == SettingsApiFixture.primaryAccount }
+                        .subscriptionResetCredits == 2L
+                }
+                fixture.resetStatus = 500
+                fixture.resetBeforeError = true
+                model.reset(SettingsApiFixture.primaryAccount)
+                val secondFailure = model.uiState.first { it.actionFailures.isNotEmpty() }
+                model.dismissActionFailure(secondFailure.actionFailures.single())
+
+                fixture.resetStatus = 200
+                model.visible(null)
+                model.visible(SettingsDestination.ModelAccounts)
+                model.uiState.first { state ->
+                    state.accounts.value
+                        .orEmpty()
+                        .single { it.id == SettingsApiFixture.primaryAccount }
+                        .subscriptionResetCredits == 1L
+                }
+
+                model.reset(SettingsApiFixture.primaryAccount)
+                model.uiState.first { state ->
+                    state.resetting.isEmpty() &&
+                        state.accounts.value
+                            .orEmpty()
+                            .single { it.id == SettingsApiFixture.primaryAccount }
+                            .subscriptionResetCredits == 0L
+                }
+                assertEquals(4, fixture.resetRequests.size)
+                assertNotEquals(fixture.resetRequests[2].second, fixture.resetRequests[3].second)
             }
         } finally {
             closeOwners(store)

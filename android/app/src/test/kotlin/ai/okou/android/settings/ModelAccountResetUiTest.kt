@@ -322,7 +322,7 @@ class ModelAccountResetUiTest {
                 email = "active@example.test",
                 active = true,
                 resetSupported = true,
-                resetCredits = 1L,
+                resetCredits = 2L,
             )
         val state = mutableStateOf(WorkspaceSettingsState(accounts = SettingsRead(listOf(codex))))
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -362,8 +362,22 @@ class ModelAccountResetUiTest {
             compose.onNodeWithText("Cancel").performClick()
             compose.onNodeWithText("Reset usage").assertIsFocused()
 
-            // Open confirmation and confirm -> reset completes with 0 credits -> focus moves to
-            // row.
+            // Open confirmation and confirm (2 -> 1) -> focus returns to Reset usage.
+            compose.onNodeWithText("Reset usage").performKeyInput { pressKey(Key.Enter) }
+            compose
+                .onNode(hasText("Reset usage") and hasClickAction() and hasAnyAncestor(isDialog()))
+                .performClick()
+            compose.onNodeWithText("Resetting…").assertExists()
+
+            compose.runOnIdle {
+                state.value =
+                    WorkspaceSettingsState(
+                        accounts = SettingsRead(listOf(codex.copy(subscriptionResetCredits = 1L))),
+                    )
+            }
+            compose.onNodeWithText("Reset usage").assertIsEnabled().assertIsFocused()
+
+            // Open confirmation and confirm (1 -> 0) -> focus transfers to the account row.
             compose.onNodeWithText("Reset usage").performKeyInput { pressKey(Key.Enter) }
             compose
                 .onNode(hasText("Reset usage") and hasClickAction() and hasAnyAncestor(isDialog()))
@@ -450,6 +464,7 @@ class ModelAccountResetUiTest {
                 }
 
                 fixture.resetOutcome = "noCredit"
+                fixture.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 0L
                 compose.runOnIdle { model.reset(SettingsApiFixture.primaryAccount) }
                 waitUntilMainIdle("No credit snackbar", 10_000) {
                     compose
@@ -461,7 +476,11 @@ class ModelAccountResetUiTest {
                 compose.mainClock.advanceTimeBy(5_500)
                 waitUntilMainIdle("No credit settled", 10_000) {
                     model.uiState.value.actionFailures.isEmpty() &&
-                        model.uiState.value.resetting.isEmpty()
+                        model.uiState.value.resetting.isEmpty() &&
+                        model.uiState.value.accounts.value
+                            .orEmpty()
+                            .single { it.id == SettingsApiFixture.primaryAccount }
+                            .subscriptionResetCredits == 0L
                 }
 
                 fixture.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L

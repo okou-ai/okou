@@ -494,9 +494,8 @@ internal fun ModelAccounts(
                                             activateAccount,
                                             { restoreFocus ->
                                                 confirmResetAccountId = account.id
-                                                if (restoreFocus) {
-                                                    pendingResetFocusAccountId = account.id
-                                                }
+                                                pendingResetFocusAccountId =
+                                                    account.id.takeIf { restoreFocus }
                                             },
                                             {
                                                 if (pendingResetFocusAccountId == account.id) {
