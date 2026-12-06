@@ -83,6 +83,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -351,12 +352,15 @@ class FormAndChoiceControlsTest {
                 compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("工作日历"), 10_000)
                 compose.onNodeWithText("工作日历").performClick()
-                compose.onNodeWithText("Rename").performClick()
+                val rename = hasText("Rename") and isEnabled()
+                compose.waitUntilAtLeastOneExists(rename, 10_000)
+                compose.onNode(rename).performClick()
                 val input = compose.onNodeWithTag("connector-input")
                 val save = compose.onNodeWithText("Save")
+                save.assertIsNotEnabled()
                 input.performTextReplacement("Submitted calendar")
                 try {
-                    save.performClick()
+                    save.assertIsEnabled().performClick()
                     compose.waitUntil(10_000) { fixture.renameRequests.get() == 1 }
                     compose.onNodeWithText("Saving…").assertIsNotEnabled()
                     input.performTextReplacement("工作日历")
