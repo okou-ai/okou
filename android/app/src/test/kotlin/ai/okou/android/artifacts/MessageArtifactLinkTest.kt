@@ -108,6 +108,13 @@ class MessageArtifactLinkTest {
         assertEquals("File", onApi?.defaultTitle)
 
         assertNull(parseMessageArtifact("https://evil.example/api/web/file-url?file_id=file-123"))
+        assertNull(
+            parseMessageArtifact(
+                "https://www.okou.ai/api/web/file-url?file_id=file-123",
+                webOrigin = "https://app.okou.ai",
+                apiOrigin = "https://api.okou.ai",
+            ),
+        )
         assertNull(parseMessageArtifact("/api/web/file-url?filename=only.png"))
     }
 

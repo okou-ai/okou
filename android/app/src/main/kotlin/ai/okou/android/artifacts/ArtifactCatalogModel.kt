@@ -756,9 +756,15 @@ internal constructor(
 
     private fun revokeChatImage(id: String, problem: ArtifactProblem) {
         mutable.value.preview(id)?.let(::forgetImage)
-        inlineImages.revoke(id)
+        inlineImages.revoke(inlineImageRevokeSource(id) ?: id)
         if (previewVisit?.entries?.any { it.source == id } == true) revokedPreviews[id] = problem
     }
+
+    private fun isUploadedVisual(id: String): Boolean =
+        isChatAttachmentVisual(id) ||
+            (service.parseArtifact(id) as? MessageArtifact.AuthenticatedFile)?.kind.let {
+                it == ArtifactKind.Image || it == ArtifactKind.Video
+            }
 
     private fun refreshRelatedChats() {
         val threadId = mutable.value.query.chatThreadId ?: return
@@ -1229,7 +1235,7 @@ internal constructor(
                         revokedPreviews[id] = errorType
                     }
                     when {
-                        isChatAttachmentVisual(id) -> revokeChatImage(id, errorType)
+                        isUploadedVisual(id) -> revokeChatImage(id, errorType)
                         chatAttachment(id) != null -> {
                             previews.remove(id)
                             inlineImages.revoke(id)
@@ -1461,21 +1467,17 @@ internal constructor(
                 }
                 val revoked =
                     errorType == ArtifactProblem.Denied || errorType == ArtifactProblem.Missing
-                if (
-                    revoked &&
-                        failedPreview?.isFullScreenMedia == true &&
-                        !isChatAttachmentVisual(id)
-                )
+                if (revoked && failedPreview?.isFullScreenMedia == true && !isUploadedVisual(id))
                     forgetImage(failedPreview)
                 val discardContent = revoked || errorType == ArtifactProblem.Unsupported
                 updatePreview(id) {
                     if (
                         revoked &&
-                            !isChatAttachmentVisual(id) &&
+                            !isUploadedVisual(id) &&
                             previewVisit?.entries?.any { it.source == id } == true
                     )
                         revokedPreviews[id] = errorType
-                    if (revoked && isChatAttachmentVisual(id)) {
+                    if (revoked && isUploadedVisual(id)) {
                         revokeChatImage(id, errorType)
                     } else {
                         if (discardContent) previews.remove(id)

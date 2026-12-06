@@ -9,6 +9,7 @@ import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ExternalImagePreviewPrefix
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.artifactHttpsUrl
 import ai.okou.android.artifacts.icon
 import ai.okou.android.artifacts.inlineImageSource
@@ -495,10 +496,14 @@ private fun HistoryMarkdownContent(
         var start = 0
         var previous: MarkdownInsert? = null
         for (insert in inserts) {
+            val beforeEnd =
+                if (!omitStandaloneWrappers && insert is MarkdownAction && insert.retainsLabel) {
+                    insert.end
+                } else insert.start
             val before =
                 if (omitStandaloneWrappers) AnnotatedString("")
                 else
-                    text.subSequence(start, insert.start).let {
+                    text.subSequence(start, beforeEnd).let {
                         if (trimImageBreaks) it.withoutOuterLineBreaks() else it
                     }
             if (before.isNotBlank()) {
@@ -785,6 +790,7 @@ private data class MarkdownAction(
     override val start: Int,
     override val end: Int,
     val block: ConversationActionBlock,
+    val retainsLabel: Boolean = false,
 ) : MarkdownInsert
 
 private data class MarkdownImage(
@@ -809,6 +815,35 @@ private data class HistoryMarkdownContent(
     fun startsWithImage() = images.firstOrNull()?.start?.let { text.take(it).isBlank() } == true
 
     fun endsWithImage() = images.lastOrNull()?.end?.let { text.drop(it).isBlank() } == true
+
+    fun visibleFindSlice(sliceStart: Int = 0, sliceEnd: Int = text.length): String {
+        if (actions.isEmpty()) return text.text.substring(sliceStart, sliceEnd)
+        if (
+            sliceStart == 0 &&
+                sliceEnd == text.length &&
+                actions.size == 1 &&
+                images.isEmpty() &&
+                cards.isEmpty() &&
+                isStandaloneCardWrapper(
+                    text.text.substring(0, actions[0].start),
+                    text.text.substring(actions[0].end),
+                )
+        ) {
+            return ""
+        }
+        return buildString(sliceEnd - sliceStart) {
+            var cursor = sliceStart
+            for (action in actions) {
+                if (action.retainsLabel) continue
+                if (action.end <= cursor) continue
+                if (action.start >= sliceEnd) break
+                val cutStart = action.start.coerceIn(cursor, sliceEnd)
+                if (cursor < cutStart) append(text.text, cursor, cutStart)
+                cursor = action.end.coerceAtMost(sliceEnd)
+            }
+            if (cursor < sliceEnd) append(text.text, cursor, sliceEnd)
+        }
+    }
 }
 
 private data class HistoryMarkdownCell(
@@ -929,7 +964,7 @@ private fun HistoryMarkdownBlock.indexedContents(
 
 private fun HistoryMarkdownBlock.findText(): String =
     when (this) {
-        is HistoryMarkdownBlock.Paragraph -> text.text
+        is HistoryMarkdownBlock.Paragraph -> content.visibleFindSlice()
         is HistoryMarkdownBlock.Code -> source.text
         is HistoryMarkdownBlock.Quote -> blocks.joinToString(" ") { it.findText() }
         is HistoryMarkdownBlock.Table ->
@@ -948,12 +983,14 @@ internal fun conversationMarkdownFindPassages(
     source: String,
     artifactCards: Boolean,
     imageNames: Map<String, String>,
+    actionContext: ConversationActionContext? = null,
 ): List<MarkdownFindPassage> =
     historyMarkdownBlocks(
             source,
             artifactCards,
             interactiveLinks = true,
             inlineImages = artifactCards,
+            actionContext = actionContext,
         )
         .flatMapIndexed { index, block ->
             if (block.indexedImages("$index").none())
@@ -975,7 +1012,7 @@ private fun HistoryMarkdownContent.findPassages(
     var start = 0
     for (image in images) {
         if (start < image.start)
-            yield(MarkdownFindPassage(index, text.text.substring(start, image.start)))
+            yield(MarkdownFindPassage(index, visibleFindSlice(start, image.start)))
         val name = image.source?.let(imageNames::get)
         val description =
             listOfNotNull(image.description.takeIf { it.isNotBlank() }, name)
@@ -984,7 +1021,7 @@ private fun HistoryMarkdownContent.findPassages(
         yield(MarkdownFindPassage(index, description, "$path/${image.ordinal}"))
         start = image.end
     }
-    if (start < text.length) yield(MarkdownFindPassage(index, text.text.substring(start)))
+    if (start < text.length) yield(MarkdownFindPassage(index, visibleFindSlice(start, text.length)))
 }
 
 private val historyMarkdownExtensions = listOf(TablesExtension.create())
@@ -1493,8 +1530,15 @@ private class ReplyCopy(val imageLabel: String, val authorizedNames: Map<String,
 
     fun target(source: String, outer: String?): String? {
         if (outer != null) {
-            val artifact = messageArtifactLink(outer)?.takeIf { it.startsWith("/artifacts/") }
-            if (artifact != null) return artifact.takeIf { it in authorizedNames }?.let(::webLink)
+            when (val artifact = parseMessageArtifact(outer)) {
+                is MessageArtifact.Reference ->
+                    return artifact.canonicalLink.takeIf { it in authorizedNames }?.let(::webLink)
+                is MessageArtifact.AuthenticatedFile -> return null
+                is MessageArtifact.PublishedFile -> return artifact.url.stableTarget()
+                is MessageArtifact.PublishedSite -> return artifact.url.stableTarget()
+                is MessageArtifact.HostedSite -> return artifact.url.toString()
+                null -> Unit
+            }
             return when (val link = conversationLink(outer)) {
                 is ConversationLink.Chat -> webLink(outer)
                 is ConversationLink.Web -> link.url.stableTarget()
@@ -1895,12 +1939,7 @@ private fun renderHistoryMarkdownNode(
                     node.firstChild != null &&
                         node.firstChild === node.lastChild &&
                         (node.firstChild as? MarkdownText)?.literal == node.destination
-                if (
-                    literalOnlyDestination &&
-                        replyCopy == null &&
-                        seenArtifacts != null &&
-                        (!inTable || imageArtifactCardsOnly)
-                ) {
+                if (literalOnlyDestination && replyCopy == null && seenArtifacts != null) {
                     val artifact =
                         parseMessageArtifact(node.destination)?.takeIf {
                             !imageArtifactCardsOnly || it.kind == ArtifactKind.Image
@@ -1951,8 +1990,11 @@ private fun renderHistoryMarkdownNode(
                 if (!inTable && actions != null && actionContext != null) {
                     val action = classifyConversationActionUrl(node.destination, actionContext)
                     if (action != null) {
+                        val hasCustomLabel = !literalOnlyDestination && length > start
                         if (length == start) append(node.destination)
-                        actions.add(MarkdownAction(start, length, action))
+                        actions.add(
+                            MarkdownAction(start, length, action, retainsLabel = hasCustomLabel),
+                        )
                         return
                     }
                 }

@@ -377,14 +377,31 @@ internal constructor(
                     }
                 }
                 is MessageArtifact.AuthenticatedFile -> {
-                    val displayName = artifact.filename?.takeIf { it.isNotBlank() } ?: "File"
-                    val contentType =
-                        artifactFileType("application/octet-stream", displayName.fileExtension())
+                    val requestedName = artifact.filename?.takeIf { it.isNotBlank() }
+                    val requestedType =
+                        artifactFileType(
+                                "application/octet-stream",
+                                requestedName?.fileExtension().orEmpty(),
+                            )
                             .ifEmpty { "application/octet-stream" }
                     val grant =
                         resolveChatUpload(
-                            ChatAttachmentReference(artifact.fileId, displayName, contentType),
+                            ChatAttachmentReference(
+                                artifact.fileId,
+                                requestedName ?: "File",
+                                requestedType,
+                            ),
                         )
+                    val inferredName =
+                        requestedName
+                            ?: artifactHttpsUrl(grant.publicUrl ?: grant.url)
+                                ?.pathSegments
+                                ?.lastOrNull()
+                                ?.takeIf { it.isNotBlank() && '.' in it }
+                    val displayName = inferredName ?: "File"
+                    val contentType =
+                        artifactFileType("application/octet-stream", displayName.fileExtension())
+                            .ifEmpty { "application/octet-stream" }
                     val kind = fileArtifactKind(contentType, displayName)
                     val access =
                         ArtifactAccess(

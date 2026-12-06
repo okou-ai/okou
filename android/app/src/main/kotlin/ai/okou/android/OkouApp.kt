@@ -1536,7 +1536,14 @@ internal fun OkouApp(
             ?.collectAsStateWithLifecycle()
     val findHistoryTranscript =
         historyState?.value?.takeIf { it.thread?.id == findVisit?.threadId }?.transcript
-    LaunchedEffect(findVisit, findHistoryTranscript, listOwner, chatArtifacts) {
+    LaunchedEffect(
+        findVisit,
+        findHistoryTranscript,
+        listOwner,
+        chatArtifacts,
+        actionOrgId,
+        actionUserId,
+    ) {
         val active = findVisit
         if (
             active != null &&
@@ -1549,6 +1556,8 @@ internal fun OkouApp(
                 listOwner.history.checkpoint(active.threadId)?.rows.orEmpty(),
                 chatArtifacts != null,
                 chatArtifacts?.inlineImages?.names(active.threadId),
+                actionOrgId = actionOrgId,
+                actionUserId = actionUserId,
             )
         }
     }
@@ -2115,6 +2124,8 @@ internal fun OkouApp(
                                         restoreFocus,
                                         chatArtifacts?.inlineImages?.names(selected.id),
                                         threadId = selected.id,
+                                        actionOrgId = actionOrgId,
+                                        actionUserId = actionUserId,
                                     )
                             }
                         }
