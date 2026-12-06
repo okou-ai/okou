@@ -1121,9 +1121,9 @@
         "advancedTools": "Decine di strumenti avanzati integrati",
         "appPermissions": "Accessi alle app mirati e temporanei",
         "browserAndComputer": "Uso del browser e del computer",
-        "concurrentAgents": "{{slots}} attività contemporaneamente",
+        "cloudComputers": "{{slots}} computer cloud per te",
         "connectedAutomations": "Automazioni delle app e programmate",
-        "create": "Presentazioni, documenti, immagini, siti e grafici",
+        "create": "Presentazioni, documenti, immagini, siti e grafici · Download ed esportazione",
         "everythingInBuiltForTeams": "Tutto ciò che include {{plan}}, pensato per il lavoro di squadra",
         "exports": "PDF, Excel, Google Docs e Sheets",
         "memberManagement": "Ruoli e pacchetti di utilizzo",
@@ -1132,6 +1132,7 @@
         "research": "Ricerca di persone e informazioni",
         "sharedWorkflows": "Workflow di team riutilizzabili",
         "supportPriority": "Assistenza prioritaria",
+        "teamCloudComputers": "{{slots}} computer cloud",
         "teamCompliance": "SOC 2 Type II in corso · Conforme a GDPR e CCPA/CPRA",
         "templates": "Modelli pronti o personalizzati",
         "voiceInput": "Voce: {{requests}} richieste, {{minutes}} min/giorno",
@@ -1187,6 +1188,7 @@
           "today": "Oggi"
         },
         "memberExclusive": "I pacchetti dei membri sono facoltativi. Il consumo aggiuntivo utilizza crediti a consumo.",
+        "memberPackageRange": "Pacchetti per membro da {{lowest}} a {{highest}}",
         "memberPackages": "Pacchetti dei membri",
         "memberUsage": "Utilizzo del membro",
         "migration": {
@@ -1214,13 +1216,14 @@
         "packOption": "{{price}} · {{credits}} crediti · {{discount}}% di sconto",
         "paidPackageRequired": "Seleziona un pacchetto a pagamento per almeno un membro per continuare.",
         "planChangeError": "Impossibile preparare la modifica dell’abbonamento.",
-        "planPlusPackages": "Piano {{plan}} · pacchetti per membro da {{lowest}} a {{highest}}",
         "planStep": "Piano",
         "priceFrom": "da",
         "purchasedCredits": "Crediti acquistati",
         "selectPlan": "Inizia con {{plan}}",
         "selectUsage": "Utilizzo per {{name}}",
         "stepOfTotal": "Passaggio {{current}} di {{total}}",
+        "taskEstimate": "≈ {{everyday}} attività quotidiane o ≈ {{research}} attività di ricerca",
+        "teamCapacitySummary": "Tutto {{plan}}, con più computer cloud per attività in parallelo.",
         "totalCreditsWithBonus": "{{credits}} crediti · {{bonus}} bonus"
       }
     },

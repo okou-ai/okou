@@ -1097,9 +1097,9 @@
         "advancedTools": "दर्जनों उन्नत टूल, पहले से शामिल",
         "appPermissions": "सीमित दायरे और अवधि वाली ऐप पहुँच",
         "browserAndComputer": "ब्राउज़र और कंप्यूटर का उपयोग",
-        "concurrentAgents": "एक साथ {{slots}} काम",
+        "cloudComputers": "आपके लिए {{slots}} क्लाउड कंप्यूटर",
         "connectedAutomations": "ऐप और शेड्यूल की गई ऑटोमेशन",
-        "create": "प्रस्तुतियाँ, दस्तावेज़, चित्र, वेबसाइट और चार्ट",
+        "create": "स्लाइड, दस्तावेज़, चित्र, साइट और चार्ट · डाउनलोड और एक्सपोर्ट",
         "everythingInBuiltForTeams": "{{plan}} की सभी सुविधाएं, टीमवर्क के लिए",
         "exports": "PDF, Excel, Google Docs और Sheets",
         "memberManagement": "सदस्यों की भूमिकाएँ और उपयोग पैकेज",
@@ -1108,6 +1108,7 @@
         "research": "लोगों की खोज और रिसर्च",
         "sharedWorkflows": "टीम के लिए दोबारा उपयोग योग्य वर्कफ़्लो",
         "supportPriority": "प्राथमिकता सहायता",
+        "teamCloudComputers": "{{slots}} क्लाउड कंप्यूटर",
         "teamCompliance": "SOC 2 Type II प्रगति में · GDPR और CCPA/CPRA का अनुपालन",
         "templates": "तैयार और अपने टेम्पलेट",
         "voiceInput": "वॉइस: {{requests}} अनुरोध, {{minutes}} मिनट/दिन",
@@ -1163,6 +1164,7 @@
           "today": "आज"
         },
         "memberExclusive": "सदस्य पैकेज वैकल्पिक हैं। अतिरिक्त उपयोग के लिए उपयोग के अनुसार क्रेडिट लगते हैं।",
+        "memberPackageRange": "प्रति सदस्य पैकेज {{lowest}}–{{highest}}",
         "memberPackages": "सदस्य पैकेज",
         "memberUsage": "सदस्य उपयोग",
         "migration": {
@@ -1190,13 +1192,14 @@
         "packOption": "{{price}} · {{credits}} क्रेडिट · {{discount}}% की छूट",
         "paidPackageRequired": "जारी रखने के लिए कम से कम एक सदस्य के लिए सशुल्क पैकेज चुनें।",
         "planChangeError": "सदस्यता परिवर्तन तैयार नहीं किया जा सका।",
-        "planPlusPackages": "प्लान {{plan}} · प्रति सदस्य पैकेज {{lowest}}–{{highest}}",
         "planStep": "प्लान",
         "priceFrom": "से",
         "purchasedCredits": "खरीदे गए क्रेडिट",
         "selectPlan": "{{plan}} के साथ शुरू करें",
         "selectUsage": "{{name}} के लिए उपयोग",
         "stepOfTotal": "चरण {{current}} / {{total}}",
+        "taskEstimate": "लगभग {{everyday}} रोज़मर्रा के कार्य या {{research}} रिसर्च कार्य",
+        "teamCapacitySummary": "{{plan}} की सभी सुविधाएँ, समानांतर काम के लिए अधिक क्लाउड कंप्यूटर।",
         "totalCreditsWithBonus": "{{credits}} क्रेडिट · {{bonus}} बोनस"
       }
     },

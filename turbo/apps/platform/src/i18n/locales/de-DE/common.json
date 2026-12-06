@@ -1097,9 +1097,9 @@
         "advancedTools": "Dutzende integrierte Profi-Tools",
         "appPermissions": "Gezielte, zeitlich begrenzte App-Zugriffe",
         "browserAndComputer": "Browser- und Computernutzung",
-        "concurrentAgents": "{{slots}} Aufgaben gleichzeitig",
+        "cloudComputers": "{{slots}} Cloud-Computer für dich",
         "connectedAutomations": "App- und geplante Automatisierungen",
-        "create": "Folien, Dokumente, Bilder, Websites & Diagramme",
+        "create": "Folien, Dokumente, Bilder, Websites & Diagramme · Download & Export",
         "everythingInBuiltForTeams": "Alles aus {{plan}}, für die Zusammenarbeit im Team",
         "exports": "PDF, Excel, Google Docs & Sheets",
         "memberManagement": "Mitgliederrollen & Nutzungspakete",
@@ -1108,6 +1108,7 @@
         "research": "Personensuche & Recherche",
         "sharedWorkflows": "Wiederverwendbare Team-Workflows",
         "supportPriority": "Priorisierter Support",
+        "teamCloudComputers": "{{slots}} Cloud-Computer",
         "teamCompliance": "SOC 2 Type II in Bearbeitung · GDPR- und CCPA/CPRA-konform",
         "templates": "Fertige & eigene Vorlagen",
         "voiceInput": "Sprache: {{requests}} Anfragen, {{minutes}} Min./Tag",
@@ -1163,6 +1164,7 @@
           "today": "Heute"
         },
         "memberExclusive": "Mitgliederpakete sind optional. Mehrverbrauch wird mit nutzungsbasierten Guthaben abgerechnet.",
+        "memberPackageRange": "Mitgliedspakete je {{lowest}}–{{highest}}",
         "memberPackages": "Mitgliederpakete",
         "memberUsage": "Nutzung des Mitglieds",
         "migration": {
@@ -1190,13 +1192,14 @@
         "packOption": "{{price}} · {{credits}} Credits · {{discount}} % Rabatt",
         "paidPackageRequired": "Wähle für mindestens ein Mitglied ein kostenpflichtiges Paket aus, um fortzufahren.",
         "planChangeError": "Die Abonnementänderung konnte nicht vorbereitet werden.",
-        "planPlusPackages": "Tarif {{plan}} · Mitgliedspakete je {{lowest}}–{{highest}}",
         "planStep": "Plan",
         "priceFrom": "ab",
         "purchasedCredits": "Gekaufte Credits",
         "selectPlan": "Mit {{plan}} starten",
         "selectUsage": "Nutzung für {{name}}",
         "stepOfTotal": "Schritt {{current}} von {{total}}",
+        "taskEstimate": "≈ {{everyday}} Alltagsaufgaben oder ≈ {{research}} Rechercheaufgaben",
+        "teamCapacitySummary": "Alles aus {{plan}}, mehr Cloud-Computer für parallele Aufgaben.",
         "totalCreditsWithBonus": "{{credits}} Credits · {{bonus}} Bonus"
       }
     },

@@ -1093,9 +1093,9 @@
         "advancedTools": "Puluhan alat canggih bawaan",
         "appPermissions": "Akses aplikasi spesifik dan berbatas waktu",
         "browserAndComputer": "Penggunaan browser dan komputer",
-        "concurrentAgents": "{{slots}} tugas berjalan sekaligus",
+        "cloudComputers": "{{slots}} komputer cloud untuk Anda",
         "connectedAutomations": "Otomatisasi aplikasi dan terjadwal",
-        "create": "Presentasi, dokumen, gambar, situs dan grafik",
+        "create": "Slide, dokumen, gambar, situs & grafik · Unduh & ekspor",
         "everythingInBuiltForTeams": "Semua fitur {{plan}}, dirancang untuk kerja tim",
         "exports": "PDF, Excel, Google Docs dan Sheets",
         "memberManagement": "Peran anggota dan paket penggunaan",
@@ -1104,6 +1104,7 @@
         "research": "Pencarian orang dan riset",
         "sharedWorkflows": "Workflow tim yang dapat digunakan ulang",
         "supportPriority": "Dukungan prioritas",
+        "teamCloudComputers": "{{slots}} komputer cloud",
         "teamCompliance": "SOC 2 Type II sedang berlangsung · Mematuhi GDPR dan CCPA/CPRA",
         "templates": "Template siap pakai dan milik sendiri",
         "voiceInput": "Suara: {{requests}} permintaan, {{minutes}} menit/hari",
@@ -1159,6 +1160,7 @@
           "today": "Hari ini"
         },
         "memberExclusive": "Paket anggota bersifat opsional. Pemakaian tambahan menggunakan kredit bayar sesuai pemakaian.",
+        "memberPackageRange": "Paket anggota {{lowest}}–{{highest}} per orang",
         "memberPackages": "Paket anggota",
         "memberUsage": "Penggunaan anggota",
         "migration": {
@@ -1186,13 +1188,14 @@
         "packOption": "{{price}} · {{credits}} kredit · Diskon {{discount}}%",
         "paidPackageRequired": "Pilih paket berbayar untuk setidaknya satu anggota agar dapat melanjutkan.",
         "planChangeError": "Perubahan langganan tidak dapat disiapkan.",
-        "planPlusPackages": "Paket {{plan}} · paket anggota {{lowest}}–{{highest}} per orang",
         "planStep": "Paket",
         "priceFrom": "mulai",
         "purchasedCredits": "Kredit yang dibeli",
         "selectPlan": "Mulai dengan {{plan}}",
         "selectUsage": "Penggunaan untuk {{name}}",
         "stepOfTotal": "Langkah {{current}} dari {{total}}",
+        "taskEstimate": "≈ {{everyday}} tugas harian atau ≈ {{research}} tugas riset",
+        "teamCapacitySummary": "Semua fitur {{plan}}, dengan lebih banyak komputer cloud untuk tugas paralel.",
         "totalCreditsWithBonus": "{{credits}} kredit · bonus {{bonus}}"
       }
     },

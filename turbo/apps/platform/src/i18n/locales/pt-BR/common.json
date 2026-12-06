@@ -1121,9 +1121,9 @@
         "advancedTools": "Dezenas de ferramentas avançadas integradas",
         "appPermissions": "Acesso a apps específico e temporário",
         "browserAndComputer": "Uso do navegador e computador",
-        "concurrentAgents": "{{slots}} tarefas ao mesmo tempo",
+        "cloudComputers": "{{slots}} computadores na nuvem para você",
         "connectedAutomations": "Automações de apps e agendadas",
-        "create": "Apresentações, documentos, imagens, sites e gráficos",
+        "create": "Slides, documentos, imagens, sites e gráficos · Download e exportação",
         "everythingInBuiltForTeams": "Tudo do {{plan}}, pensado para o trabalho em equipe",
         "exports": "PDF, Excel, Google Docs e Sheets",
         "memberManagement": "Funções e pacotes de uso",
@@ -1132,6 +1132,7 @@
         "research": "Busca de pessoas e pesquisa",
         "sharedWorkflows": "Workflows de equipe reutilizáveis",
         "supportPriority": "Suporte prioritário",
+        "teamCloudComputers": "{{slots}} computadores na nuvem",
         "teamCompliance": "SOC 2 Type II em andamento · Em conformidade com GDPR e CCPA/CPRA",
         "templates": "Modelos prontos ou próprios",
         "voiceInput": "Voz: {{requests}} solicitações, {{minutes}} min/dia",
@@ -1187,6 +1188,7 @@
           "today": "Hoje"
         },
         "memberExclusive": "Os pacotes dos membros são opcionais. O uso excedente utiliza créditos pré-pagos.",
+        "memberPackageRange": "Pacotes por membro de {{lowest}} a {{highest}}",
         "memberPackages": "Pacotes dos membros",
         "memberUsage": "Uso do membro",
         "migration": {
@@ -1214,13 +1216,14 @@
         "packOption": "{{price}} · {{credits}} créditos · {{discount}}% de desconto",
         "paidPackageRequired": "Selecione um pacote pago para pelo menos um membro para continuar.",
         "planChangeError": "Não foi possível preparar a alteração da assinatura.",
-        "planPlusPackages": "Plano {{plan}} · pacotes por membro de {{lowest}} a {{highest}}",
         "planStep": "Plano",
         "priceFrom": "a partir de",
         "purchasedCredits": "Créditos comprados",
         "selectPlan": "Começar com {{plan}}",
         "selectUsage": "Uso de {{name}}",
         "stepOfTotal": "Etapa {{current}} de {{total}}",
+        "taskEstimate": "≈ {{everyday}} tarefas diárias ou ≈ {{research}} tarefas de pesquisa",
+        "teamCapacitySummary": "Tudo do {{plan}}, com mais computadores na nuvem para tarefas em paralelo.",
         "totalCreditsWithBonus": "{{credits}} créditos · {{bonus}} de bônus"
       }
     },
