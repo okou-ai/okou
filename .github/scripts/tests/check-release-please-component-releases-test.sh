@@ -192,6 +192,37 @@ expect_missing_app_release() {
     "turbo/apps/app has intervening source changes in ${source} but no new release"
 }
 
+resolve_internal_jobs() {
+  local jobs="${WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS:-}"
+  if [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "$jobs"
+    return
+  fi
+  local cpus=1
+  if command -v nproc >/dev/null 2>&1; then
+    cpus="$(nproc)"
+  fi
+  if (( cpus > 4 )); then
+    cpus=4
+  elif (( cpus < 1 )); then
+    cpus=1
+  fi
+  printf '%s\n' "$cpus"
+}
+
+MAX_JOBS="$(resolve_internal_jobs)"
+
+drain_oldest_batch() {
+  local pid="${BG_PIDS[0]}"
+  local log="${BG_LOGS[0]}"
+  if ! wait "$pid"; then
+    cat "$log" >&2
+    exit 1
+  fi
+  BG_PIDS=("${BG_PIDS[@]:1}")
+  BG_LOGS=("${BG_LOGS[@]:1}")
+}
+
 run_batch() {
   local name=$1
   shift
@@ -199,18 +230,15 @@ run_batch() {
   ("$@") >"$log" 2>&1 &
   BG_PIDS+=("$!")
   BG_LOGS+=("$log")
+  if (( ${#BG_PIDS[@]} >= MAX_JOBS )); then
+    drain_oldest_batch
+  fi
 }
 
 wait_batches() {
-  local idx
-  for idx in "${!BG_PIDS[@]}"; do
-    if ! wait "${BG_PIDS[$idx]}"; then
-      cat "${BG_LOGS[$idx]}" >&2
-      exit 1
-    fi
+  while (( ${#BG_PIDS[@]} > 0 )); do
+    drain_oldest_batch
   done
-  BG_PIDS=()
-  BG_LOGS=()
 }
 
 batch_core_dependencies() {

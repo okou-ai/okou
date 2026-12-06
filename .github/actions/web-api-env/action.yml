@@ -105,7 +105,7 @@ runs:
               doppler) DOPPLER_SECRETS_MAP["$entry_key"]="$entry_val" ;;
             esac
           done < <(
-            jq -j 'to_entries[] | .key, "\u0000", ((.value // "") | tostring), "\u0000"' <<< "$json"
+            jq -j 'if . == null then empty else to_entries[] | .key, "\u0000", ((.value // "") | tostring), "\u0000" end' <<< "$json"
           )
           wait "$!"
         }

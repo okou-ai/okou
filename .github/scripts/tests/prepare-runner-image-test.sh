@@ -41,12 +41,12 @@ JOB_SLOT=0
 drain_oldest_job() {
   local pid="${BG_PIDS[0]}"
   local log="${BG_LOGS[0]}"
-  BG_PIDS=("${BG_PIDS[@]:1}")
-  BG_LOGS=("${BG_LOGS[@]:1}")
   if ! wait "$pid"; then
     cat "$log" >&2
     exit 1
   fi
+  BG_PIDS=("${BG_PIDS[@]:1}")
+  BG_LOGS=("${BG_LOGS[@]:1}")
 }
 
 wait_all_jobs() {

@@ -166,12 +166,12 @@ case_slot=0
 drain_oldest() {
   local pid="${bg_pids[0]}"
   local log="${bg_logs[0]}"
-  bg_pids=("${bg_pids[@]:1}")
-  bg_logs=("${bg_logs[@]:1}")
   if ! wait "$pid"; then
     cat "$log" >&2
     exit 1
   fi
+  bg_pids=("${bg_pids[@]:1}")
+  bg_logs=("${bg_logs[@]:1}")
 }
 
 wait_all_cases() {
