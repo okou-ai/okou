@@ -219,13 +219,9 @@ class _GoogleGenerateContentSseUsageHandler:
         )
         terminal = _is_terminal_event(result, prefix)
         snapshot, error = _extract_usage_snapshot(result, prefix)
-        if error is not None:
-            if self._on_parse_error is not None:
+        if error is not None or snapshot is None:
+            if error is not None and self._on_parse_error is not None:
                 self._on_parse_error(event_name or "eventless", error)
-            if terminal and not conflicting_response_id and self._on_done is not None:
-                self._on_done()
-            return
-        if snapshot is None:
             if terminal and not conflicting_response_id and self._on_done is not None:
                 self._on_done()
             return
