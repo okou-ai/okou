@@ -438,4 +438,38 @@ class BareUrlMarkdownLayoutTest {
         compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).assertIsDisplayed()
         compose.onAllNodes(hasText("bbbbbbbbbb.png") and hasClickAction()).assertCountEquals(0)
     }
+
+    @Test
+    fun standaloneBlockquoteCardOmitsOrphanQuoteRailWhileProseQuoteKeepsIt() {
+        val a1 = "https://a.okou.io/j0cekeay38.png"
+        val a2 = "https://a.okou.io/bbbbbbbbbb.png"
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = "> $a1\n\n> Quoted prose $a2",
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts =
+                        ChatArtifactActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    messageId = "quote-cards",
+                    artifactTurnKey = "quote-cards",
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    actionContext = actionContext,
+                )
+            }
+        }
+        compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).assertIsDisplayed()
+        compose.onNode(hasText("bbbbbbbbbb.png") and hasClickAction()).assertIsDisplayed()
+        // Only the second quote (which has prose) renders the quote marker
+        compose.onNode(hasText("│ Quoted prose", substring = true)).assertIsDisplayed()
+        compose.onAllNodes(hasText("│", substring = true)).assertCountEquals(1)
+    }
 }

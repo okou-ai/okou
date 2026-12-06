@@ -568,7 +568,7 @@ internal constructor(
 
     internal fun retainedExternalImageId(): String? =
         (previewVisit?.initialLink ?: mutable.value.preview?.id)?.takeIf {
-            it.startsWith(ExternalImagePreviewPrefix)
+            it.isInMemoryOnlyArtifactLink()
         }
 
     internal fun cachedThumbnail(url: String, item: ArtifactItem?): Bitmap? =
