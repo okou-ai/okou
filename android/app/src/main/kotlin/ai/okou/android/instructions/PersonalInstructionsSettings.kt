@@ -130,8 +130,7 @@ internal fun PersonalInstructionsSettings(
     if (model != null)
         DisposableEffect(model, lifecycle) {
             val read = model.uiState.value.read
-            val restoring =
-                opened && (read == InstructionsRead.Ready || read == InstructionsRead.RefreshFailed)
+            val restoring = opened && read != InstructionsRead.Idle
             model.open(restoring)
             opened = true
             var firstResume = true
@@ -151,10 +150,14 @@ internal fun PersonalInstructionsSettings(
     var discardRevision by remember(model) { mutableStateOf<Long?>(null) }
     var editorFocused by rememberSettingsFlag()
     var editorKeyboardVisible by rememberSettingsFlag()
+    fun closeSheet() {
+        model?.closePanel(clearFeedback = true)
+        dismiss()
+    }
     LaunchedEffect(closeAfterSave, state.phase, state.saveConfirmed) {
         if (closeAfterSave && state.phase == InstructionsPhase.Ready && state.saveConfirmed) {
             closeAfterSave = false
-            dismiss()
+            closeSheet()
         }
     }
     val title = stringResource(R.string.instructions_title)
@@ -219,7 +222,7 @@ internal fun PersonalInstructionsSettings(
         return true
     }
     fun requestDismiss() {
-        if (confirmDismiss()) dismiss()
+        if (confirmDismiss()) closeSheet()
     }
     BackHandler {
         if (discardRevision != null) discardRevision = null else requestDismiss()
@@ -361,7 +364,7 @@ internal fun PersonalInstructionsSettings(
                 discardRevision = null
                 if (model?.discardEdits(revision) == true) {
                     closeAfterSave = false
-                    dismiss()
+                    closeSheet()
                 }
             },
         ) {

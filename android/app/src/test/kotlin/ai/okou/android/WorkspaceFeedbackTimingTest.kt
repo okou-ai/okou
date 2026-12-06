@@ -4,9 +4,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -129,7 +127,7 @@ class WorkspaceFeedbackTimingTest {
     @Test
     fun focusedDismissibleSnackbarRestoresPaneFocusOnTimeout() = withKeyboard {
         val snackbar = SnackbarHostState()
-        val restores = AtomicInteger()
+        val restored = mutableListOf<String?>()
         compose.setContent {
             val paneFocus = remember { FocusRequester() }
             OkouTheme {
@@ -143,15 +141,14 @@ class WorkspaceFeedbackTimingTest {
                     WorkspaceFeedbackHost(
                         snackbar,
                         Modifier,
-                        showDismissAction = true,
-                        restorePaneFocus = {
-                            restores.incrementAndGet()
+                        restorePaneFocus = { threadId ->
+                            restored += threadId
                             paneFocus.requestFocus()
                         },
                     )
                 }
             }
-            LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Chat archived") }
+            LaunchedEffect(snackbar) { snackbar.showSnackbar(undoSnackbar("thread-1")) }
         }
 
         val dismiss = compose.onNodeWithContentDescription("Dismiss")
@@ -160,13 +157,13 @@ class WorkspaceFeedbackTimingTest {
         compose.mainClock.advanceTimeBy(5_500)
         dismiss.assertDoesNotExist()
         compose.onNodeWithTag("pane_target").assertIsFocused()
-        assertEquals(1, restores.get())
+        assertEquals(listOf("thread-1"), restored)
     }
 
     @Test
     fun focusedDismissibleSnackbarRestoresPaneFocusOnDismissActivation() = withKeyboard {
         val snackbar = SnackbarHostState()
-        val restores = AtomicInteger()
+        val restored = mutableListOf<String?>()
         compose.setContent {
             val paneFocus = remember { FocusRequester() }
             OkouTheme {
@@ -180,23 +177,14 @@ class WorkspaceFeedbackTimingTest {
                     WorkspaceFeedbackHost(
                         snackbar,
                         Modifier,
-                        restorePaneFocus = {
-                            restores.incrementAndGet()
+                        restorePaneFocus = { threadId ->
+                            restored += threadId
                             paneFocus.requestFocus()
                         },
                     )
                 }
             }
-            LaunchedEffect(snackbar) {
-                snackbar.showSnackbar(
-                    object : SnackbarVisuals {
-                        override val actionLabel = "Undo"
-                        override val duration = SnackbarDuration.Indefinite
-                        override val message = "Chat archived"
-                        override val withDismissAction = true
-                    },
-                )
-            }
+            LaunchedEffect(snackbar) { snackbar.showSnackbar(undoSnackbar("thread-1")) }
         }
 
         val dismiss = compose.onNodeWithContentDescription("Dismiss")
@@ -205,7 +193,7 @@ class WorkspaceFeedbackTimingTest {
 
         dismiss.assertDoesNotExist()
         compose.onNodeWithTag("pane_target").assertIsFocused()
-        assertEquals(1, restores.get())
+        assertEquals(listOf("thread-1"), restored)
     }
 
     @Test
@@ -228,7 +216,6 @@ class WorkspaceFeedbackTimingTest {
                     WorkspaceFeedbackHost(
                         snackbar,
                         Modifier,
-                        showDismissAction = true,
                         restorePaneFocus = {
                             restores.incrementAndGet()
                             paneFocus.requestFocus()
@@ -236,7 +223,7 @@ class WorkspaceFeedbackTimingTest {
                     )
                 }
             }
-            LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Chat archived") }
+            LaunchedEffect(snackbar) { snackbar.showSnackbar(undoSnackbar("thread-1")) }
         }
 
         val dismiss = compose.onNodeWithContentDescription("Dismiss")
@@ -249,6 +236,20 @@ class WorkspaceFeedbackTimingTest {
         other.assertIsFocused()
         assertEquals(0, restores.get())
     }
+
+    private fun undoSnackbar(threadId: String): ChatFeedbackSnackbar =
+        ChatFeedbackSnackbar(
+            mutableStateOf(
+                ChatFeedbackContent(
+                    message = "Chat archived",
+                    actionLabel = "Undo",
+                    enabled = true,
+                    showDismiss = true,
+                ),
+            ),
+            UndoSnackbarTime(),
+            undoThreadId = threadId,
+        )
 
     private fun withKeyboard(test: () -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

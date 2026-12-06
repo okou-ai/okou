@@ -160,6 +160,7 @@ internal class ComposerWorkflowCatalog(
                 val snapshot = mutable.value.snapshot ?: return@withLock
                 val ids = snapshot.workflows.filter { it.name in commands }.map { it.id }
                 if (!authorized() || ids.isEmpty()) return@withLock
+                recentGeneration.incrementAndGet()
                 val recent =
                     try {
                         service.recordComposerWorkflowUse(ids)
@@ -167,11 +168,9 @@ internal class ComposerWorkflowCatalog(
                         throw cancelled
                     } catch (error: Exception) {
                         reportSessionFailure(error)
-                        recentGeneration.incrementAndGet()
                         updateRecent((ids + snapshot.recent).distinct(), confirmed = false)
                         return@withLock
                     }
-                recentGeneration.incrementAndGet()
                 updateRecent(recent, confirmed = true)
             }
         }

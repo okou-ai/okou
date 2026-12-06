@@ -21,7 +21,8 @@ class PersonalInstructionsModel(
 
     fun open(restoring: Boolean = false) = editor.open(connection, restoring)
 
-    internal fun closePanel() = editor.closePanel(connection)
+    internal fun closePanel(clearFeedback: Boolean = false) =
+        editor.closePanel(connection, clearFeedback)
 
     fun refreshFromForeground() = editor.refreshFromForeground(connection)
 

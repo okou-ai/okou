@@ -157,15 +157,39 @@ class BuiltInToolsSettingsTest {
 
         attempts.clear()
         succeedAfter = 2
-        failure = { throw IOException("Catalog read timed out") }
+        failure = { throw HttpRejection(429, "1", null) }
         settings.refresh()
+        runCurrent()
+        assertEquals(1, attempts.size)
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertEquals(2, attempts.size)
+        assertEquals(1_000L, attempts[1] - attempts[0])
+        assertEquals(fixture.families, settings.state.value.catalog.value)
+        assertTrue(sessionFailures.isEmpty())
+
+        settings.leaveSettings()
+        val staleSettings =
+            BuiltInToolsSettings(
+                backgroundScope,
+                service,
+                WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a"),
+                cache = null,
+                authorized = { true },
+                onSessionFailure = { sessionFailures += it },
+                notice = {},
+            )
+        attempts.clear()
+        succeedAfter = 2
+        failure = { throw IOException("Catalog read timed out") }
+        staleSettings.show()
         runCurrent()
         assertEquals(1, attempts.size)
         advanceTimeBy(3_000L)
         runCurrent()
         assertEquals(2, attempts.size)
         assertEquals(3_000L, attempts[1] - attempts[0])
-        assertEquals(fixture.families, settings.state.value.catalog.value)
+        assertEquals(fixture.families, staleSettings.state.value.catalog.value)
         assertTrue(sessionFailures.isEmpty())
     }
 

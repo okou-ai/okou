@@ -471,6 +471,10 @@ class PersonalInstructionsSettingsTest {
         assertEquals(initialCancel, cancel.getUnclippedBoundsInRoot())
         assertEquals(3, app.fixture.requests.count { it.method == "GET" })
 
+        compose.activityRule.scenario.recreate()
+        failureNode.assertIsDisplayed()
+        assertEquals(3, app.fixture.requests.count { it.method == "GET" })
+
         app.fixture.rejectRead = false
         compose.runOnIdle { model.refresh() }
         awaitRead(InstructionsRead.Ready)
@@ -566,6 +570,28 @@ class PersonalInstructionsSettingsTest {
                     }
             }
             feedback.assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(5_500L)
+            feedback.assertDoesNotExist()
+
+            val backgroundGate = CountDownLatch(1)
+            val reopenGate = CountDownLatch(1)
+            try {
+                app.fixture.beforeRead = { backgroundGate.await() }
+                compose.runOnIdle { model.refresh() }
+                compose.onNodeWithText("Cancel").performClick()
+                compose.onNodeWithTag("instructions_editor").assertDoesNotExist()
+                backgroundGate.countDown()
+                awaitRead(InstructionsRead.RefreshFailed)
+
+                app.fixture.beforeRead = { reopenGate.await() }
+                compose.onNodeWithText("Personal Instructions").performScrollTo().performClick()
+                compose.onNodeWithTag("instructions_editor").assertIsDisplayed()
+                feedback.assertDoesNotExist()
+            } finally {
+                backgroundGate.countDown()
+                reopenGate.countDown()
+                app.fixture.beforeRead = {}
+            }
         } finally {
             RuntimeEnvironment.setQualifiers(originalQualifiers)
         }

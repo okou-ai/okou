@@ -60,7 +60,7 @@ internal class PersonalInstructionsOwner(
     }
 
     fun detach(connection: Connection): Boolean {
-        closePanel(connection)
+        closePanel(connection, clearFeedback = true)
         operation
             ?.takeIf { it.connection === connection }
             ?.let {
@@ -168,8 +168,15 @@ internal class PersonalInstructionsOwner(
         refresh(connection)
     }
 
-    fun closePanel(connection: Connection) {
+    fun closePanel(connection: Connection, clearFeedback: Boolean = false) {
         openPanels -= connection
+        if (
+            clearFeedback &&
+                openPanels.none { it.current() } &&
+                mutable.value.refreshFailure != null
+        ) {
+            mutable.value = mutable.value.copy(refreshFailure = null)
+        }
     }
 
     fun refresh(connection: Connection) {
@@ -373,10 +380,12 @@ internal class PersonalInstructionsOwner(
                         store.freshConfirmed(identity) != null) -> InstructionsRead.RefreshFailed
                 else -> InstructionsRead.Failed
             }
+        val hasOpenPanel = openPanels.any { it.current() }
         mutable.value =
             state.copy(
                 read = read,
-                refreshFailure = if (read == InstructionsRead.RefreshFailed) Any() else null,
+                refreshFailure =
+                    if (read == InstructionsRead.RefreshFailed && hasOpenPanel) Any() else null,
             )
     }
 
