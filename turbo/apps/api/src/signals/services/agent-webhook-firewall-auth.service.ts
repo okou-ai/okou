@@ -1,6 +1,8 @@
 import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import {
+  ANTIGRAVITY_TOKEN_REFRESH_BUFFER_SECS,
   AntigravityAccountUnavailable,
+  AntigravityTokenRefreshError,
   refreshAntigravityAccessToken$,
 } from "./antigravity-run-credential.service";
 import { rootSignal$ } from "../context/root";
@@ -15,6 +17,7 @@ import { performance } from "node:perf_hooks";
 import { isDeepStrictEqual } from "node:util";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import {
+  SubscriptionCredentialDecryptionError,
   isPersonalSubscriptionProviderType,
   matchingPersonalSubscriptionAccountCiphertexts,
   personalSubscriptionAccountAccessCondition,
@@ -234,15 +237,6 @@ interface FirewallAuthResolutionContext {
 
 type PersonalSubscriptionCredentialReadArgs =
   PersonalSubscriptionCredentialScope;
-
-class SubscriptionCredentialDecryptionError extends Error {
-  constructor(
-    readonly providerType: PersonalSubscriptionCredentialReadArgs["type"],
-    cause: unknown,
-  ) {
-    super("Failed to decrypt personal subscription credentials", { cause });
-  }
-}
 
 async function decryptSubscriptionCredentialValues(
   secrets: Parameters<typeof personalSubscriptionCredentialValues>[0],
@@ -5802,6 +5796,7 @@ const resolveAntigravityFirewallAuthMaterial$ = command(
   async (
     { set },
     auth: FirewallAuth,
+    body: FirewallAuthBody,
     prepared: PreparedAntigravityFirewallAuth,
     signal: AbortSignal,
   ): Promise<FirewallAuthMaterialResolution> => {
@@ -5812,22 +5807,32 @@ const resolveAntigravityFirewallAuthMaterial$ = command(
           orgId: auth.orgId,
           userId: auth.userId,
           accountId: prepared.accountId,
+          runId: auth.runId,
+          forceRefresh: body.forceRefresh === true,
           featureSwitchContext: prepared.featureSwitchContext,
         },
         signal,
       ),
+      signal,
     );
     signal.throwIfAborted();
     if (!grant.ok) {
-      return {
-        ok: false,
-        response:
-          grant.error instanceof AntigravityAccountUnavailable
-            ? grant.error.reason === "reconnect_required"
+      if (grant.error instanceof AntigravityAccountUnavailable) {
+        return {
+          ok: false,
+          response:
+            grant.error.reason === "reconnect_required"
               ? connectorReconnectRequired(["antigravity"])
-              : connectorNotConfigured()
-            : tokenRefreshFailed(["antigravity"], "upstream_provider"),
-      };
+              : connectorNotConfigured(),
+        };
+      }
+      if (grant.error instanceof AntigravityTokenRefreshError) {
+        return {
+          ok: false,
+          response: tokenRefreshFailed(["antigravity"], "upstream_provider"),
+        };
+      }
+      throw grant.error;
     }
     return {
       ok: true,
@@ -5835,9 +5840,12 @@ const resolveAntigravityFirewallAuthMaterial$ = command(
         secrets: { [ANTIGRAVITY_FIREWALL_SECRET]: grant.value.accessToken },
         vars: {},
         expiresAt:
-          Math.floor(grant.value.expiry.getTime() / 1000) - REFRESH_BUFFER_SECS,
-        refreshedConnectors: [],
-        refreshedSecrets: [],
+          Math.floor(grant.value.expiry.getTime() / 1000) -
+          ANTIGRAVITY_TOKEN_REFRESH_BUFFER_SECS,
+        refreshedConnectors: grant.value.refreshed ? ["antigravity"] : [],
+        refreshedSecrets: grant.value.refreshed
+          ? [ANTIGRAVITY_FIREWALL_SECRET]
+          : [],
         missingSecretFailure: { kind: "connector-not-configured" },
       },
     };
@@ -5942,6 +5950,7 @@ const resolveFirewallAuthMaterial$ = command(
       return await set(
         resolveAntigravityFirewallAuthMaterial$,
         args.auth,
+        args.body,
         args.prepared,
         signal,
       );

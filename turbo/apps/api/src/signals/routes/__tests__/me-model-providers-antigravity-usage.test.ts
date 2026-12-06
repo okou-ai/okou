@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../lib/env";
-import { now } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
@@ -56,10 +56,12 @@ interface GoogleQuota {
 /** Google signs in once, then serves the plan and quota per Settings read. */
 function mockGoogle(quota: GoogleQuota) {
   const quotaRequests: unknown[] = [];
+  const refreshRequests: URLSearchParams[] = [];
   server.use(
     http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
       const form = new URLSearchParams(await request.text());
       if (form.get("grant_type") === "refresh_token") {
+        refreshRequests.push(form);
         return HttpResponse.json({
           access_token: "test-google-usage-access",
           expires_in: 3599,
@@ -95,7 +97,7 @@ function mockGoogle(quota: GoogleQuota) {
       return HttpResponse.json({ groups: quota.groups });
     }),
   );
-  return quotaRequests;
+  return { quotaRequests, refreshRequests };
 }
 
 function authHeaders() {
@@ -160,7 +162,7 @@ describe("Google AI subscription usage", () => {
 
   it("shows the Google AI plan and the tightest Gemini 5-hour quota from the summary", async () => {
     const carbonReset = inHours(3);
-    const quotaRequests = mockGoogle({
+    const { quotaRequests } = mockGoogle({
       tier: { id: "g1-pro-tier", name: "Google AI Pro" },
       groups: [
         {
@@ -265,5 +267,42 @@ describe("Google AI subscription usage", () => {
         },
       },
     });
+  });
+
+  it("reuses the cached Google AI access token across usage cache expirations", async () => {
+    const baseTimeMs = Date.parse("2026-12-06T12:00:00.000Z");
+    mockNow(baseTimeMs);
+    const resetAt = inHours(4);
+    const { quotaRequests, refreshRequests } = mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.8,
+              resetTime: resetAt,
+            },
+          ],
+        },
+      ],
+    });
+    await connectGoogleAccount();
+
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+    });
+    expect(quotaRequests).toHaveLength(1);
+    expect(refreshRequests).toHaveLength(1);
+
+    // Advance past the 5-minute usage cache TTL while the access token stays valid.
+    mockNow(baseTimeMs + 6 * 60 * 1000);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+    });
+    expect(quotaRequests).toHaveLength(2);
+    expect(refreshRequests).toHaveLength(1);
   });
 });
