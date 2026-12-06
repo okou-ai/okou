@@ -1,5 +1,5 @@
 use crate::frame::encode_into;
-use crate::payloads::exec_operation::encode_exec_result_frame_into_with_type;
+use crate::payloads::exec_operation::encode_exec_result_frame_into_with_prefix;
 use crate::wire::{MSG_HOME_DRIVE_MOUNT, MSG_HOME_DRIVE_MOUNT_RESULT};
 use crate::{DecodedExecResult, ExecCapturedOutput, ExecTermination, ProtocolError};
 
@@ -115,14 +115,17 @@ pub fn encode_home_drive_mount_result_frame_into(
 ) -> Result<(), ProtocolError> {
     validate_result_output(stdout, "stdout")?;
     validate_result_output(stderr, "stderr")?;
-    encode_exec_result_frame_into_with_type::<MSG_HOME_DRIVE_MOUNT_RESULT>(
+    encode_exec_result_frame_into_with_prefix::<MSG_HOME_DRIVE_MOUNT_RESULT>(
         frame,
         seq,
-        termination,
-        duration_ms,
-        stdout,
-        stderr,
-        diagnostic,
+        DecodedExecResult {
+            termination,
+            duration_ms,
+            stdout,
+            stderr,
+            diagnostic,
+        },
+        &[],
     )
 }
 

@@ -2,7 +2,9 @@ use std::path::Path;
 
 use crate::ProtocolError;
 use crate::frame::{encode_into, encode_with_borrowed_payload_into};
-use crate::payloads::exec_operation::encode_exec_result_frame_into_with_prefix;
+use crate::payloads::exec_operation::{
+    encode_exec_result_frame_into_with_prefix, encode_exec_result_payload,
+};
 use crate::read::{
     checked_payload_len_add, ensure_payload_fits_message, ensure_u16_len, ensure_u32_len,
     expect_consumed, read_slice, read_str, read_u16, read_u32,
@@ -215,13 +217,7 @@ pub fn encode_guest_storage_manifest_result(
     validate_result_output(result.stdout, "stdout")?;
     validate_result_output(result.stderr, "stderr")?;
     let mut payload = resource_prefix(resource_summary)?;
-    let output = crate::encode_exec_result(
-        result.termination,
-        result.duration_ms,
-        result.stdout,
-        result.stderr,
-        result.diagnostic,
-    )?;
+    let output = encode_exec_result_payload(result)?;
     ensure_payload_fits_message(checked_payload_len_add(payload.len(), output.len())?)?;
     payload.extend_from_slice(&output);
     Ok(payload)
