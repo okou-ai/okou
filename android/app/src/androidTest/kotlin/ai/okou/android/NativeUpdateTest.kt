@@ -11,6 +11,7 @@ import ai.okou.android.updates.UpdateRecord
 import ai.okou.android.updates.UpdateService
 import ai.okou.android.updates.UpdateStore
 import ai.okou.android.updates.UpdateTransfer
+import ai.okou.android.updates.canonicalInstalledAndroidVersion
 import android.app.UiModeManager
 import android.content.res.Configuration
 import android.graphics.Rect
@@ -178,7 +179,13 @@ class NativeUpdateTest {
         val download = AtomicReference(CompletableDeferred<File>())
         val release = nativeUpdateRelease()
         val failNextCheck = AtomicBoolean(true)
-        val candidate = AtomicReference(release.copy(version = BuildConfig.VERSION_NAME))
+        val candidate =
+            AtomicReference(
+                release.copy(
+                    version =
+                        checkNotNull(canonicalInstalledAndroidVersion(BuildConfig.VERSION_NAME)),
+                ),
+            )
         val file = File(app.filesDir, "updates/native-update-fixture.apk")
         val owner =
             AppUpdates(

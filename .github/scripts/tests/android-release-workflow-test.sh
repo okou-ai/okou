@@ -718,6 +718,14 @@ if '-c' not in sys.argv:
                                   text=True, capture_output=True)
         assert bad_meta.returncode != 0
 
+        (mcheckout / 'android/version.txt').write_text('1' * 56 + '.0.0\n')
+        overlong_meta = subprocess.run(['bash', '-ec', manual_meta['run']], cwd=mcheckout,
+                                       env=dict(os.environ, GITHUB_SHA=target_sha,
+                                                GITHUB_ENV=str(gh_env_file), GITHUB_OUTPUT=str(gh_out_file)),
+                                       text=True, capture_output=True)
+        assert overlong_meta.returncode != 0
+        assert 'exceeds 64 characters' in overlong_meta.stderr
+
         missing_dsn = subprocess.run(['bash', '-ec', manual_build['run']], cwd=mcheckout,
                                      env=dict(os.environ, GITHUB_SHA=target_sha, ANDROID_VERSION=expected_version,
                                               SENTRY_DSN_ANDROID='', RUNNER_TEMP=str(work)),

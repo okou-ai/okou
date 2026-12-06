@@ -73,8 +73,10 @@ class ReleaseSigningTest(unittest.TestCase):
         return result, output
 
     def test_same_key_signs_different_versions_and_preserves_existing_output(self):
+        head_sha = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "--short=8", "HEAD"], text=True).strip()
         certificates = []
-        for version in ["1.2.3", "1.2.3+9fd9119f", "1.2.4"]:
+        for version in ["1.2.3", f"1.2.3+{head_sha}", "1.2.4"]:
             unsigned = self.unsigned if version == "1.2.3" else self.apk(version)
             result, output = self.sign(version, unsigned)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -107,6 +109,14 @@ class ReleaseSigningTest(unittest.TestCase):
                 self.assertFalse(output.exists())
         result, output = self.sign("1.2.4")
         self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(output.exists())
+        head_sha = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "--short=8", "HEAD"], text=True).strip()
+        wrong_sha = "0" * 8 if head_sha != "0" * 8 else "f" * 8
+        mismatched_version = f"1.2.3+{wrong_sha}"
+        result, output = self.sign(mismatched_version, self.apk(mismatched_version))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("HEAD commit", result.stderr)
         self.assertFalse(output.exists())
         for invalid_version in [
             "1.2.3-9fd9119f",

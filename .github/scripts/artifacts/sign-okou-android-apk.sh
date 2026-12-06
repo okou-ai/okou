@@ -6,11 +6,12 @@ set +x
 set -euo pipefail
 umask 077
 
-if [ "$#" -ne 3 ] || [ "${#1}" -gt 64 ] || [[ ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\+[0-9a-f]{7,40})?$ ]]; then
+if [ "$#" -ne 3 ] || [ "${#1}" -gt 64 ] || [[ ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\+([0-9a-f]{7,40}))?$ ]]; then
   echo 'Usage: sign-okou-android-apk.sh <version> <unsigned-apk> <output-apk>' >&2
   exit 2
 fi
 version=$1
+build_metadata=${BASH_REMATCH[2]:-}
 unsigned=$(realpath "$2")
 output=$(realpath -m "$3")
 [ ! -e "$output" ] || { echo 'Refusing to overwrite an existing APK' >&2; exit 1; }
@@ -20,6 +21,10 @@ output=$(realpath -m "$3")
 : "${ANDROID_RELEASE_KEY_ALIAS:?Release key alias is required}"
 tools="$ANDROID_HOME/build-tools/37.0.0"
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+if [ -n "$build_metadata" ] && [[ "$(git -C "$root" rev-parse HEAD)" != "$build_metadata"* ]]; then
+  echo 'Unsigned APK build metadata does not match HEAD commit' >&2
+  exit 1
+fi
 version_code=$(bash "$root/android/scripts/version-code.sh")
 badging=$("$tools/aapt" dump badging "$unsigned")
 if [[ "$badging" != "package: name='ai.okou.android' versionCode='$version_code' versionName='$version' "* ]]; then
