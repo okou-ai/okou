@@ -97,9 +97,11 @@ assert_debug_absent() {
 assert_google_llm_config() {
   local env_file="$1"
   local account="$2"
+  local fcm_account="$3"
   assert_env_value "$env_file" GCP_LLM_PROJECT_ID "vm0-ai-488909"
   assert_env_value "$env_file" GCP_LLM_WORKLOAD_IDENTITY_PROVIDER "projects/662642595011/locations/global/workloadIdentityPools/vercel-vm0-api/providers/vercel"
   assert_env_value "$env_file" GCP_LLM_SERVICE_ACCOUNT_EMAIL "$account"
+  assert_env_value "$env_file" GCP_FCM_SERVICE_ACCOUNT_EMAIL "$fcm_account"
 }
 
 assert_api_backend_url_canonical() {
@@ -268,7 +270,7 @@ run_action() {
   }' <<< "$repo_secrets_json")"
   # Repository defaults; the caller supplies GitHub Environment overrides in
   # the same resolved vars object used by the deployment workflow.
-  repo_vars_json="$(jq -c '. + {GCP_LLM_PROJECT_ID: "vm0-ai-488909", GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: "projects/662642595011/locations/global/workloadIdentityPools/vercel-vm0-api/providers/vercel", GCP_LLM_SERVICE_ACCOUNT_EMAIL: "llm-dev@vm0-ai-488909.iam.gserviceaccount.com"}' <<< "$repo_vars_json")"
+  repo_vars_json="$(jq -c '. + {GCP_LLM_PROJECT_ID: "vm0-ai-488909", GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: "projects/662642595011/locations/global/workloadIdentityPools/vercel-vm0-api/providers/vercel", GCP_LLM_SERVICE_ACCOUNT_EMAIL: "llm-dev@vm0-ai-488909.iam.gserviceaccount.com", GCP_FCM_SERVICE_ACCOUNT_EMAIL: "fcm-dev@vm0-ai-488909.iam.gserviceaccount.com"}' <<< "$repo_vars_json")"
   repo_vars_json="$(jq -c --argjson overrides "$var_overrides" '. + $overrides' <<< "$repo_vars_json")"
   repo_secrets_json="$(jq -c --argjson overrides "$secret_overrides" '. + $overrides' <<< "$repo_secrets_json")"
 
@@ -521,7 +523,7 @@ assert_env_value "$success_env_file" OKOU_PREVIEW_JOB_REF "pr-123"
 assert_api_backend_url_canonical "$success_env_file" "https://pr-123-api-backend.okou.test"
 assert_env_value "$success_env_file" MCP_RESOURCE_URL "https://pr-123-api-backend.okou.test/mcp"
 assert_env_value "$success_env_file" MCP_OAUTH_ISSUER ""
-assert_google_llm_config "$success_env_file" "llm-dev@vm0-ai-488909.iam.gserviceaccount.com"
+assert_google_llm_config "$success_env_file" "llm-dev@vm0-ai-488909.iam.gserviceaccount.com" "fcm-dev@vm0-ai-488909.iam.gserviceaccount.com"
 assert_env_value "$success_env_file" FEISHU_CALLBACK_BASE_URL "https://pr-123-api-backend.okou.test"
 assert_env_value "$success_env_file" FINICITY_WEBHOOK_BASE_URL "https://pr-123-api-backend.okou.test"
 assert_env_value "$success_env_file" GIT_COMMIT_SHA "$EXPECTED_BUILD_COMMIT_SHA"
@@ -562,6 +564,7 @@ assert_env_key_absent "$preview_web_env_file" OKOU_MACHINE_SECRET_KEY
 assert_env_key_absent "$preview_web_env_file" GCP_LLM_PROJECT_ID
 assert_env_key_absent "$preview_web_env_file" GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
 assert_env_key_absent "$preview_web_env_file" GCP_LLM_SERVICE_ACCOUNT_EMAIL
+assert_env_key_absent "$preview_web_env_file" GCP_FCM_SERVICE_ACCOUNT_EMAIL
 assert_env_key_absent "$preview_web_env_file" POSTHOG_KEY
 assert_env_key_absent "$preview_web_env_file" POSTHOG_HOST
 
@@ -579,6 +582,7 @@ assert_env_key_absent "$production_web_env_file" MCP_OAUTH_ISSUER
 assert_env_key_absent "$production_web_env_file" GCP_LLM_PROJECT_ID
 assert_env_key_absent "$production_web_env_file" GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
 assert_env_key_absent "$production_web_env_file" GCP_LLM_SERVICE_ACCOUNT_EMAIL
+assert_env_key_absent "$production_web_env_file" GCP_FCM_SERVICE_ACCOUNT_EMAIL
 assert_env_value "$production_web_env_file" POSTHOG_KEY "github-posthog-key"
 assert_env_value "$production_web_env_file" POSTHOG_HOST "https://posthog.github.test"
 assert_env_value "$production_web_env_file" GIT_COMMIT_SHA "$EXPECTED_BUILD_COMMIT_SHA"
@@ -592,7 +596,7 @@ assert_env_absent_value "$production_web_env_file" "github-artifact-preview-waf-
 production_api_dir="$(mktemp -d)"
 TEMP_DIRS+=("$production_api_dir")
 production_api_doppler_json="$(build_doppler_secrets_json | jq -c '. + {BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret"}')"
-production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production '{"GCP_LLM_SERVICE_ACCOUNT_EMAIL":"llm-prod@vm0-ai-488909.iam.gserviceaccount.com"}' '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
+production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production '{"GCP_LLM_SERVICE_ACCOUNT_EMAIL":"llm-prod@vm0-ai-488909.iam.gserviceaccount.com","GCP_FCM_SERVICE_ACCOUNT_EMAIL":"fcm-prod@vm0-ai-488909.iam.gserviceaccount.com"}' '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
 production_api_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_api_dir}/github-output")"
 for web_file in "$preview_web_env_file" "$production_web_env_file"; do
   assert_env_key_absent "$web_file" R2_PREFILL_BUCKET_NAME
@@ -657,7 +661,7 @@ assert_env_value "$production_api_env_file" AWS_SECRET_ACCESS_KEY "github-produc
 assert_env_absent_value "$production_api_env_file" "github-preview-kms"
 assert_env_value "$production_api_env_file" OKOU_HOST_SCHEME "https"
 assert_debug_absent "$production_api_env_file"
-assert_google_llm_config "$production_api_env_file" "llm-prod@vm0-ai-488909.iam.gserviceaccount.com"
+assert_google_llm_config "$production_api_env_file" "llm-prod@vm0-ai-488909.iam.gserviceaccount.com" "fcm-prod@vm0-ai-488909.iam.gserviceaccount.com"
 assert_env_value "$production_api_env_file" R2_MARKETING_HANDOFF_BUCKET_NAME "marketing-handoff-prod"
 assert_env_value "$production_api_env_file" R2_MARKETING_HANDOFF_ACCESS_KEY_ID "handoff-prod-key"
 assert_env_value "$production_api_env_file" R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY "handoff-prod-secret"

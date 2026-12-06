@@ -1,0 +1,145 @@
+import { array, object, string } from "zod";
+import { gcpAccessToken, gcpFcmConfiguration } from "./gcp-llm-auth";
+import {
+  readBoundedResponseText,
+  safeJsonParse,
+  startUntrackedBestEffortCleanup,
+} from "../utils";
+
+const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
+const FCM_TIMEOUT_MS = 5000;
+const MAX_ERROR_RESPONSE_BYTES = 16 * 1024;
+
+const fcmErrorDetailSchema = object({
+  errorCode: string().optional(),
+  fieldViolations: array(
+    object({
+      field: string().optional(),
+      description: string().optional(),
+    }),
+  ).optional(),
+});
+
+const fcmErrorResponseSchema = object({
+  error: object({
+    status: string().optional(),
+    message: string().optional(),
+    details: array(fcmErrorDetailSchema).optional(),
+  }).optional(),
+});
+
+export type FcmSendResult =
+  | { readonly kind: "accepted" }
+  | {
+      readonly kind: "invalid_token";
+      readonly status: number;
+      readonly errorCode?: string;
+    }
+  | {
+      readonly kind: "rejected";
+      readonly status: number;
+      readonly errorCode?: string;
+    };
+
+export function hasFcmConfiguration(): boolean {
+  return gcpFcmConfiguration() !== undefined;
+}
+
+function classifyFcmError(status: number, bodyText: string): FcmSendResult {
+  const parsed = fcmErrorResponseSchema.safeParse(safeJsonParse(bodyText));
+  const error = parsed.success ? parsed.data.error : undefined;
+  const details = error?.details ?? [];
+  const fcmErrorCode = details.find((detail) => {
+    return detail.errorCode !== undefined;
+  })?.errorCode;
+  const apiStatus = error?.status;
+  const errorCode = fcmErrorCode ?? apiStatus;
+
+  if (fcmErrorCode === "UNREGISTERED") {
+    return { kind: "invalid_token", status, errorCode };
+  }
+
+  if (status === 400 && apiStatus === "INVALID_ARGUMENT") {
+    const targetsTokenField = details.some((detail) => {
+      return (detail.fieldViolations ?? []).some((violation) => {
+        return violation.field === "message.token";
+      });
+    });
+    const mentionsRegistrationToken =
+      error?.message !== undefined &&
+      /registration token/iu.test(error.message);
+    if (targetsTokenField || mentionsRegistrationToken) {
+      return { kind: "invalid_token", status, errorCode };
+    }
+  }
+
+  return {
+    kind: "rejected",
+    status,
+    ...(errorCode === undefined ? {} : { errorCode }),
+  };
+}
+
+/**
+ * Send one high-priority data-only FCM HTTP v1 message.
+ * Uses only Web-standard fetch and AbortSignal APIs so both Node/Vercel and
+ * Cloudflare Workers runtimes share the exact same transport.
+ */
+export async function sendFcmNotification(
+  args: {
+    readonly fcmToken: string;
+    readonly payload: string;
+  },
+  signal: AbortSignal,
+): Promise<FcmSendResult> {
+  const configuration = gcpFcmConfiguration();
+  if (!configuration) {
+    throw new Error("Missing FCM configuration");
+  }
+  const accessToken = await gcpAccessToken(configuration, FCM_SCOPE, signal);
+  signal.throwIfAborted();
+
+  const deadline = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(FCM_TIMEOUT_MS),
+  ]);
+  const response = await fetch(
+    `https://fcm.googleapis.com/v1/projects/${configuration.project}/messages:send`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        message: {
+          token: args.fcmToken,
+          data: { okou: args.payload },
+          android: {
+            priority: "HIGH",
+            ttl: "3600s",
+          },
+        },
+      }),
+      signal: deadline,
+    },
+  );
+  signal.throwIfAborted();
+
+  if (response.status === 200) {
+    if (response.body) {
+      startUntrackedBestEffortCleanup(response.body.cancel());
+    }
+    return { kind: "accepted" };
+  }
+
+  const body = await readBoundedResponseText(
+    response,
+    MAX_ERROR_RESPONSE_BYTES,
+  );
+  signal.throwIfAborted();
+  return classifyFcmError(
+    response.status,
+    body.kind === "text" ? body.text : "",
+  );
+}
