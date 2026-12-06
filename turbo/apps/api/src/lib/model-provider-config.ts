@@ -165,10 +165,12 @@ export const MODEL_PROVIDER_TYPES = {
       OPENAI_MODEL: "$model",
     } satisfies ModelProviderEnvBindings,
   },
-  // Internal staff pilot: stores the member's Google refresh token. It has no
-  // launch framework until runs can be admitted for this provider.
+  // Internal staff pilot: stores the member's Google refresh token and optional
+  // cached access token. It has no launch framework until runs can be admitted
+  // for this provider.
   antigravity: {
     secretName: "ANTIGRAVITY_REFRESH_TOKEN",
+    optionalSecretNames: ["ANTIGRAVITY_ACCESS_TOKEN"] as const,
     label: MODEL_PROVIDER_LABELS.antigravity,
   },
   "built-in": BUILT_IN_MODEL_PROVIDER_CONFIG,
@@ -204,6 +206,22 @@ export function getSecretNameForType(
     return undefined;
   }
   return "secretName" in config ? config.secretName : undefined;
+}
+
+/**
+ * Get all allowed stored secret names for a single-secret model provider type,
+ * including optional server-managed cached access tokens.
+ */
+export function getAllowedSecretNamesForType(
+  type: ModelProviderType,
+): readonly string[] {
+  const config = MODEL_PROVIDER_TYPES[type];
+  if (!config || !("secretName" in config)) {
+    return [];
+  }
+  const optional =
+    "optionalSecretNames" in config ? config.optionalSecretNames : [];
+  return [config.secretName, ...optional];
 }
 
 /**

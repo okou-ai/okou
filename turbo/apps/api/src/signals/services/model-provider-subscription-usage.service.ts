@@ -233,22 +233,62 @@ function accountNeedsCiphertextPrefetch(
   );
 }
 
+function unavailableCodexProviderResult(
+  provider: ModelProviderResponse,
+  reconnectState: {
+    readonly needsReconnect: boolean;
+    readonly lastRefreshErrorCode: string | null;
+  } | null,
+): RefreshedProviderResult {
+  return {
+    provider: reconnectState
+      ? {
+          ...provider,
+          needsReconnect: reconnectState.needsReconnect,
+          lastRefreshErrorCode: reconnectState.lastRefreshErrorCode,
+        }
+      : provider,
+    cacheSnapshot: null,
+  };
+}
+
+function codexRefreshedProviderResult(
+  provider: ModelProviderResponse,
+  metadata: Awaited<ReturnType<typeof fetchCodexUsageMetadata>>,
+): RefreshedProviderResult {
+  return {
+    provider: {
+      ...withSubscriptionMetadata(provider, metadata),
+      needsReconnect: false,
+      lastRefreshErrorCode: null,
+      subscriptionCredits: metadata.subscriptionCredits,
+    },
+    cacheSnapshot: buildUsageCacheSnapshot(
+      metadata,
+      metadata.subscriptionCredits,
+    ),
+  };
+}
+
 const refreshCodexProvider$ = command(
   async (
     { set },
     args: RefreshProviderArgs,
     signal: AbortSignal,
   ): Promise<RefreshedProviderResult> => {
-    const readResetCreditExpiry = prepareCodexResetCreditExpiryRead(
-      { orgId: args.orgId, userId: args.userId },
-      args.provider.modelProviderId ? args.provider.id : null,
-    );
+    const expiryBinding = args.provider.modelProviderId
+      ? args.provider.id
+      : null;
     const accountMetadata = {
       sourceType: "model-provider" as const,
       sourceUserId: args.userId,
       ...(args.provider.modelProviderId ? { sourceId: args.provider.id } : {}),
       metadataKey: args.provider.type,
     };
+    const readResetCreditExpiry = prepareCodexResetCreditExpiryRead(
+      { orgId: args.orgId, userId: args.userId },
+      expiryBinding,
+    );
     const accessTokenResult = await set(
       resolveCurrentPersonalSubscriptionBundleForApi$,
       {
@@ -264,17 +304,10 @@ const refreshCodexProvider$ = command(
     );
     signal.throwIfAborted();
     if (accessTokenResult.status === "unavailable") {
-      return {
-        provider: accessTokenResult.reconnectState
-          ? {
-              ...args.provider,
-              needsReconnect: accessTokenResult.reconnectState.needsReconnect,
-              lastRefreshErrorCode:
-                accessTokenResult.reconnectState.lastRefreshErrorCode,
-            }
-          : args.provider,
-        cacheSnapshot: null,
-      };
+      return unavailableCodexProviderResult(
+        args.provider,
+        accessTokenResult.reconnectState,
+      );
     }
 
     const accountId = accessTokenResult.values.get("CHATGPT_ACCOUNT_ID");
@@ -284,26 +317,82 @@ const refreshCodexProvider$ = command(
       return { provider: args.provider, cacheSnapshot: null };
     }
 
-    const metadata = await fetchCodexUsageMetadata(
+    const firstMetadata = await settle(
+      fetchCodexUsageMetadata(
+        {
+          accessToken,
+          accountId,
+          idToken,
+          readResetCreditExpiry,
+        },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (firstMetadata.ok) {
+      return codexRefreshedProviderResult(args.provider, firstMetadata.value);
+    }
+    if (
+      accessTokenResult.refreshed ||
+      !isCodexUsageRequestError(firstMetadata.error) ||
+      firstMetadata.error.status !== 401
+    ) {
+      throw firstMetadata.error;
+    }
+
+    // Cached access token was rejected upstream: force one refresh against the
+    // current stored grant (reusing a concurrently refreshed stored token if
+    // already rotated) so an early revocation recovers or surfaces
+    // needsReconnect immediately instead of waiting out tokenExpiresAt.
+    const retriedResetCreditExpiry = prepareCodexResetCreditExpiryRead(
+      { orgId: args.orgId, userId: args.userId },
+      expiryBinding,
+    );
+    const retriedAccessTokenResult = await set(
+      resolveCurrentPersonalSubscriptionBundleForApi$,
       {
-        accessToken,
-        accountId,
-        idToken,
-        readResetCreditExpiry,
+        orgId: args.orgId,
+        userId: args.userId,
+        key: "CHATGPT_ACCESS_TOKEN",
+        providerKey: args.provider.type,
+        metadata: accountMetadata,
+        featureSwitchContext: args.featureSwitchContext,
+        forceRefresh: true,
+        rejectedAccessToken: accessToken,
       },
       signal,
     );
+    signal.throwIfAborted();
+    if (retriedAccessTokenResult.status === "unavailable") {
+      return unavailableCodexProviderResult(
+        args.provider,
+        retriedAccessTokenResult.reconnectState,
+      );
+    }
 
-    return {
-      provider: {
-        ...withSubscriptionMetadata(args.provider, metadata),
-        subscriptionCredits: metadata.subscriptionCredits,
+    const retriedAccountId =
+      retriedAccessTokenResult.values.get("CHATGPT_ACCOUNT_ID");
+    const retriedIdToken =
+      retriedAccessTokenResult.values.get("CHATGPT_ID_TOKEN");
+    const retriedAccessToken = retriedAccessTokenResult.values.get(
+      "CHATGPT_ACCESS_TOKEN",
+    );
+    if (!retriedAccountId || !retriedAccessToken) {
+      return { provider: args.provider, cacheSnapshot: null };
+    }
+
+    const retriedMetadata = await fetchCodexUsageMetadata(
+      {
+        accessToken: retriedAccessToken,
+        accountId: retriedAccountId,
+        idToken: retriedIdToken,
+        readResetCreditExpiry: retriedResetCreditExpiry,
       },
-      cacheSnapshot: buildUsageCacheSnapshot(
-        metadata,
-        metadata.subscriptionCredits,
-      ),
-    };
+      signal,
+    );
+    signal.throwIfAborted();
+    return codexRefreshedProviderResult(args.provider, retriedMetadata);
   },
 );
 

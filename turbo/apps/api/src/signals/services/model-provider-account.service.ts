@@ -4,7 +4,7 @@ import {
   type ModelProviderResponse,
 } from "@okouai/api-contracts/contracts/model-providers";
 import {
-  getSecretNameForType,
+  getAllowedSecretNamesForType,
   getSecretNamesForAuthMethod,
 } from "../../lib/model-provider-config";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
@@ -979,7 +979,7 @@ export const upsertPersonalModelProviderAccount$ = command(
   ): Promise<UpsertPersonalAccountResult> => {
     const allowedNames = args.authMethod
       ? (getSecretNamesForAuthMethod(args.type, args.authMethod) ?? [])
-      : [getSecretNameForType(args.type)];
+      : getAllowedSecretNamesForType(args.type);
     if (
       Object.keys(args.secretValues).some((name) => {
         return !allowedNames.includes(name);

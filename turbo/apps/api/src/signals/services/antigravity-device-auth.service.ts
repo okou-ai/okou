@@ -16,6 +16,7 @@ import {
   type infer as zInfer,
 } from "zod";
 
+import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { safeJsonParse, safeSync, settle, tapError } from "../utils";
@@ -81,7 +82,7 @@ const providerStateSchema = object({
 });
 
 const tokenResponseSchema = object({
-  access_token: string().min(1),
+  access_token: string().trim().min(1),
   refresh_token: string().min(1).optional(),
   expires_in: number().optional(),
   scope: string(),
@@ -385,6 +386,7 @@ async function exchangeAuthorizationCode(
   return {
     accessToken: tokens.data.access_token,
     refreshToken: tokens.data.refresh_token,
+    expiresIn: tokens.data.expires_in,
   };
 }
 
@@ -449,6 +451,7 @@ const importClaimedSession$ = command(
     if (!client) {
       return await fail(new Error("Google AI sign-in is not configured"));
     }
+    const exchangeStartedAt = nowDate().getTime();
     const tokens = await settle(
       exchangeAuthorizationCode(
         {
@@ -476,6 +479,12 @@ const importClaimedSession$ = command(
       userFeatureSwitchContext(args.orgId, args.userId),
     );
     signal.throwIfAborted();
+    const initialTokenExpiresAt =
+      typeof tokens.value.expiresIn === "number" &&
+      Number.isFinite(tokens.value.expiresIn) &&
+      tokens.value.expiresIn > 0
+        ? new Date(exchangeStartedAt + tokens.value.expiresIn * 1000)
+        : null;
     const imported = await settle(
       set(
         upsertPersonalModelProviderAccount$,
@@ -491,10 +500,16 @@ const importClaimedSession$ = command(
           authMethod: null,
           secretValues: {
             ANTIGRAVITY_REFRESH_TOKEN: tokens.value.refreshToken,
+            ...(initialTokenExpiresAt
+              ? { [ANTIGRAVITY_FIREWALL_SECRET]: tokens.value.accessToken }
+              : {}),
           },
           metadata: {
             externalAccountId: identity.value.id,
             accountEmail: identity.value.email,
+            ...(initialTokenExpiresAt
+              ? { tokenExpiresAt: initialTokenExpiresAt }
+              : {}),
           },
           mode: accountMutation(args.providerState),
           featureSwitchContext,
