@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.36.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.0...guest-contracts-v0.36.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **guest-tool-exec:** isolate antigravity run_command processes into per-tool cgroups ([#54510](https://github.com/okou-ai/okou/issues/54510)) ([189ec49](https://github.com/okou-ai/okou/commit/189ec496d08611104e14052874948906cbe11369))
+
+
+### Performance Improvements
+
+* **runner:** inline warm storage archives across home, sandbox, and multi-batch starts ([#54430](https://github.com/okou-ai/okou/issues/54430)) ([0f35bc4](https://github.com/okou-ai/okou/commit/0f35bc4932c3230ced2e39e95b22445e8a16bb93))
+
 ## [0.36.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.12...guest-contracts-v0.36.0) (2026-12-05)
 
 

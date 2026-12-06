@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.56](https://github.com/okou-ai/okou/compare/runner-host-v0.12.55...runner-host-v0.12.56) (2026-12-06)
+
+
+### Refactoring
+
+* **runner-host:** share blocking directory entry reads ([#54442](https://github.com/okou-ai/okou/issues/54442)) ([0ce7b7a](https://github.com/okou-ai/okou/commit/0ce7b7a3c7c30d75da3f1fa4286ae3849d6a4186))
+
 ## [0.12.55](https://github.com/okou-ai/okou/compare/runner-host-v0.12.54...runner-host-v0.12.55) (2026-12-05)
 
 ## [0.12.54](https://github.com/okou-ai/okou/compare/runner-host-v0.12.53...runner-host-v0.12.54) (2026-12-04)

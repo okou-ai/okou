@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.28.27](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.26...runner-executor-v0.28.27) (2026-12-06)
+
+
+### Bug Fixes
+
+* **antigravity:** surface reconnect_required and post-reconnect recovery ([#54469](https://github.com/okou-ai/okou/issues/54469)) ([8e5c328](https://github.com/okou-ai/okou/commit/8e5c328177abdbed107ec7b8bde163cba3038cb0))
+
+
+### Performance Improvements
+
+* **runner:** inline warm storage archives across home, sandbox, and multi-batch starts ([#54430](https://github.com/okou-ai/okou/issues/54430)) ([0f35bc4](https://github.com/okou-ai/okou/commit/0f35bc4932c3230ced2e39e95b22445e8a16bb93))
+
 ## [0.28.26](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.25...runner-executor-v0.28.26) (2026-12-05)
 
 ## [0.28.25](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.24...runner-executor-v0.28.25) (2026-12-05)

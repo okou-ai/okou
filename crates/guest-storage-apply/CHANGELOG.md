@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.23](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.22...guest-storage-apply-v0.33.23) (2026-12-06)
+
+
+### Performance Improvements
+
+* **runner:** inline warm storage archives across home, sandbox, and multi-batch starts ([#54430](https://github.com/okou-ai/okou/issues/54430)) ([0f35bc4](https://github.com/okou-ai/okou/commit/0f35bc4932c3230ced2e39e95b22445e8a16bb93))
+
 ## [0.33.22](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.21...guest-storage-apply-v0.33.22) (2026-12-05)
 
 ## [0.33.21](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.20...guest-storage-apply-v0.33.21) (2026-12-04)
