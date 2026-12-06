@@ -1,6 +1,10 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.RenameDraft
+import ai.okou.android.normalizedRenameName
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 
 internal class ConnectorRenameEditor(
@@ -11,6 +15,10 @@ internal class ConnectorRenameEditor(
     val target = ConnectorAccountTarget(slug, accountId)
     val draft = RenameDraft(initialName)
     var focusedSelection: TextRange = draft.input.selection
+    var submitted by mutableStateOf<String?>(null)
+
+    val matchesSubmitted: Boolean
+        get() = submitted == null || normalizedRenameName(draft.input.text) == submitted
 
     fun receive(name: String, readOnly: Boolean) {
         if (draft.receive(name, readOnly)) {

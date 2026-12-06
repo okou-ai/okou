@@ -229,7 +229,7 @@ internal fun PersonalInstructionsSettings(
     }
     fun cancelDiscard() {
         discardRevision = null
-        restoreFocusAfterDiscard = true
+        restoreFocusAfterDiscard = editing != null
     }
     BackHandler {
         if (discardRevision != null) cancelDiscard() else requestDismiss()
@@ -345,6 +345,9 @@ internal fun PersonalInstructionsSettings(
             val loading =
                 editing == null &&
                     state.phase in setOf(InstructionsPhase.Idle, InstructionsPhase.Loading)
+            if (editing == null && restoreFocusAfterDiscard) {
+                SideEffect { restoreFocusAfterDiscard = false }
+            }
             if (loading && !startupReadFailed) {
                 val showSkeleton =
                     rememberContentPresentationSkeleton(

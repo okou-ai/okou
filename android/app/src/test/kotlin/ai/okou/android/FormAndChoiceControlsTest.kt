@@ -35,6 +35,7 @@ import ai.okou.android.connectors.ConnectorRenameEditor
 import ai.okou.android.connectors.ConnectorRenameSheet
 import ai.okou.android.connectors.ConnectorServiceDetail
 import ai.okou.android.connectors.ConnectorSkeleton
+import ai.okou.android.connectors.ConnectorsPage
 import ai.okou.android.settings.ModelAccounts
 import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.SettingsRead
@@ -62,11 +63,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
@@ -88,10 +91,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -230,14 +240,13 @@ class FormAndChoiceControlsTest {
         try {
             compose.activityRule.scenario.recreate()
             val editor = ConnectorRenameEditor("google-calendar", "acc-1", "Work calendar")
-            val canModify = mutableStateOf(true)
             val action = mutableStateOf<ConnectorAction?>(null)
             compose.setContent {
                 OkouTheme(dark = false) {
                     ConnectorRenameSheet(
                         editor = editor,
                         confirmedLabel = "Work calendar",
-                        canModify = canModify.value,
+                        canModify = true,
                         action = action.value,
                         save = {},
                         cancel = {},
@@ -258,7 +267,6 @@ class FormAndChoiceControlsTest {
             input.performTextReplacement("Team calendar")
 
             compose.runOnIdle {
-                canModify.value = false
                 action.value =
                     ConnectorAction(
                         target = ConnectorAccountTarget("google-calendar", "acc-1"),
@@ -274,6 +282,105 @@ class FormAndChoiceControlsTest {
                 .assertIsFocused()
         } finally {
             instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun connectorRenameKeepsNewerInFlightEditsOpenAndRadioChoiceRowsUseStateForegrounds() {
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        ConnectorApiFixture().use { fixture ->
+            val store = ViewModelStore()
+            val releaseRename = CountDownLatch(1)
+            fixture.renameReplyGate = releaseRename
+            try {
+                val model = compose.runOnIdle {
+                    ViewModelProvider.create(
+                            store,
+                            viewModelFactory {
+                                initializer {
+                                    ConnectorModel(fixture.service, { true }) { error ->
+                                        throw AssertionError("Unexpected session failure", error)
+                                    }
+                                }
+                            },
+                        )[ConnectorModel::class]
+                }
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        Column {
+                            SettingsRadioRow(
+                                title = "Selected radio",
+                                selected = true,
+                                enabled = true,
+                                supportingText = "Selected supporting",
+                                onClick = {},
+                            )
+                            SettingsRadioRow(
+                                title = "Disabled radio",
+                                selected = false,
+                                enabled = false,
+                                supportingText = "Disabled supporting",
+                                onClick = {},
+                            )
+                            SettingsChoiceRow(
+                                label = "Disabled choice",
+                                selected = false,
+                                enabled = false,
+                                onClick = {},
+                            )
+                            ConnectorsPage(model, listWidth = null) {}
+                        }
+                    }
+                }
+
+                assertEquals(
+                    colors.onSecondaryContainer,
+                    textColor("Selected supporting"),
+                )
+                assertEquals(
+                    colors.onSurface.copy(alpha = 0.38f),
+                    textColor("Disabled supporting"),
+                )
+                assertEquals(
+                    colors.onSurface.copy(alpha = 0.38f),
+                    textColor("Disabled choice"),
+                )
+
+                compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
+                compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("工作日历"), 10_000)
+                compose.onNodeWithText("工作日历").performClick()
+                compose.onNodeWithText("Rename").performClick()
+                val input = compose.onNodeWithTag("connector-input")
+                val save = compose.onNodeWithText("Save")
+                input.performTextReplacement("Submitted calendar")
+                try {
+                    save.performClick()
+                    compose.waitUntil(10_000) { fixture.renameRequests.get() == 1 }
+                    compose.onNodeWithText("Saving…").assertIsNotEnabled()
+                    input.performTextReplacement("工作日历")
+                    input.performTextInputSelection(TextRange(0, 2))
+                } finally {
+                    releaseRename.countDown()
+                }
+                compose.waitUntilAtLeastOneExists(hasText("Save"), 10_000)
+                input
+                    .assertTextContains("工作日历")
+                    .assertIsFocused()
+                    .assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.TextSelectionRange,
+                            TextRange(0, 2),
+                        ),
+                    )
+                save.assertIsEnabled()
+                input.performTextReplacement("Submitted calendar")
+                save.assertIsNotEnabled()
+            } finally {
+                releaseRename.countDown()
+                compose.runOnIdle { store.clear() }
+            }
         }
     }
 
@@ -633,5 +740,15 @@ class FormAndChoiceControlsTest {
 
     private fun assertContainsColor(pixels: PixelMap, target: Color, label: String = "node") {
         assertTrue("Expected $target in $label", containsColor(pixels, target))
+    }
+
+    private fun textColor(text: String): Color {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult,
+        ) {
+            assertTrue(it(layouts))
+        }
+        return layouts.single().layoutInput.style.color
     }
 }

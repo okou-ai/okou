@@ -228,7 +228,9 @@ internal fun ConnectorDetails(
         }
     }
 
-    LaunchedEffect(action?.result, action?.busy) {
+    val confirmedAccount = account?.takeIf { state.accounts.data != null }
+    val confirmedAccountLabel = confirmedAccount?.label()
+    LaunchedEffect(action?.result, action?.busy, confirmedAccountLabel) {
         if (action == null || action.busy) return@LaunchedEffect
         when (action.result) {
             ConnectorResult.Disconnected -> {
@@ -241,9 +243,18 @@ internal fun ConnectorDetails(
                 model.dismissAction()
             }
             ConnectorResult.Renamed -> {
-                if (renameEditor != null && renameEditor.target == action.target)
-                    returnFromRename(renameEditor)
-                else model.dismissAction()
+                if (renameEditor != null && renameEditor.target == action.target) {
+                    if (renameEditor.matchesSubmitted) {
+                        returnFromRename(renameEditor)
+                    } else {
+                        // A newer edit typed during the write can match the prior baseline.
+                        confirmedAccountLabel?.let { renameEditor.receive(it, readOnly = true) }
+                        renameEditor.submitted = null
+                        model.dismissAction()
+                    }
+                } else {
+                    model.dismissAction()
+                }
             }
             ConnectorResult.Authorized -> {
                 if (panel == ConnectorPanel.Authorize) {
@@ -406,10 +417,9 @@ internal fun ConnectorDetails(
     }
 
     if (renameEditor != null) {
-        val confirmedAccount = account?.takeIf { state.accounts.data != null }
         ConnectorRenameSheet(
             renameEditor,
-            confirmedLabel = confirmedAccount?.label(),
+            confirmedLabel = confirmedAccountLabel,
             canModify = canModify && confirmedAccount != null,
             action = action?.takeIf { it.target == renameEditor.target },
             save = { model.submitRename(renameEditor, it) },

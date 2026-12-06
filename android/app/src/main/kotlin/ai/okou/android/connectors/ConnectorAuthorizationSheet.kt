@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItem
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType
 import ai.okou.android.chat.ContentReadFeedback
+import ai.okou.android.normalizedRenameName
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormLabelHeight
 import ai.okou.android.okouFormSupportingLineHeight
@@ -82,10 +83,15 @@ internal fun ConnectorRenameSheet(
     readFeedback: SnackbarHostState,
 ) {
     val draft = editor.draft
-    LaunchedEffect(editor, confirmedLabel, action?.busy) {
-        if (confirmedLabel != null) editor.receive(confirmedLabel, readOnly = action?.busy == true)
+    val saving = action?.busy == true
+    val acknowledged = !saving && action?.result == ConnectorResult.Renamed
+    LaunchedEffect(editor, confirmedLabel, saving, acknowledged) {
+        if (confirmedLabel != null && !acknowledged) {
+            editor.receive(confirmedLabel, readOnly = saving)
+        }
     }
-    val form = draft.form(confirmedLabel, canModify, CONNECTOR_ACCOUNT_NAME_LIMIT)
+    if (acknowledged && editor.matchesSubmitted) return
+    val form = draft.form(confirmedLabel, canModify && !saving, CONNECTOR_ACCOUNT_NAME_LIMIT)
     val errorMessage =
         when (form.error) {
             RenameFieldError.Required -> stringResource(R.string.connector_rename_required)
@@ -93,8 +99,12 @@ internal fun ConnectorRenameSheet(
                 stringResource(R.string.connector_rename_too_long, CONNECTOR_ACCOUNT_NAME_LIMIT)
             null -> null
         }
-    val saving = action?.busy == true
-    val problem = action?.problem
+    val problem =
+        action?.problem?.takeUnless {
+            editor.submitted != null &&
+                confirmedLabel != null &&
+                editor.submitted == normalizedRenameName(confirmedLabel)
+        }
     val saveFailureMessage = stringResource(R.string.chat_rename_save_failed)
     val supportingLineHeight = okouFormSupportingLineHeight(saveFailureMessage)
     val feedback =

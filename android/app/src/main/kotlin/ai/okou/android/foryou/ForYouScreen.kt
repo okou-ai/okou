@@ -106,6 +106,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -741,12 +742,17 @@ private fun ForYouPager(
                     stringResource(R.string.for_you_previous),
                 )
             }
-            Box(Modifier.clearAndSetSemantics { contentDescription = positionDescription }) {
+            Box(
+                Modifier.weight(1f, fill = false).clearAndSetSemantics {
+                    contentDescription = positionDescription
+                },
+            ) {
                 Text(
                     stringResource(R.string.for_you_position, position, count),
                     Modifier.testTag("for_you_pager_position"),
                     color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center,
                 )
             }
             IconButton(

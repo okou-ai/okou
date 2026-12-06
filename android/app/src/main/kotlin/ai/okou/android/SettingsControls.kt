@@ -1488,6 +1488,12 @@ internal fun SettingsRadioRow(
     val radioColor = MaterialTheme.colorScheme.primary
     val disabledColor = colors.onSurface.copy(alpha = 0.38f)
     val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
+    val supportingColor =
+        when {
+            !enabled -> foreground.copy(alpha = 0.38f)
+            selected -> colors.onSecondaryContainer
+            else -> colors.onSurfaceVariant
+        }
     CompositionLocalProvider(LocalContentColor provides foreground) {
         Row(
             modifier
@@ -1519,7 +1525,7 @@ internal fun SettingsRadioRow(
                     Text(
                         it,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
+                        color = supportingColor,
                     )
                 }
             }
@@ -1568,8 +1574,10 @@ internal fun SettingsChoiceRow(
     selectable: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
-    val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
-    val leadingColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val baseForeground = if (selected) colors.onSecondaryContainer else colors.onSurface
+    val foreground = if (enabled) baseForeground else baseForeground.copy(alpha = 0.38f)
+    val baseLeadingColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val leadingColor = if (enabled) baseLeadingColor else colors.onSurface.copy(alpha = 0.38f)
     val shape = RoundedCornerShape(12.dp)
     val interaction =
         if (selectable) {
@@ -1590,13 +1598,13 @@ internal fun SettingsChoiceRow(
                 onClick = onClick,
             )
         }
-    CompositionLocalProvider(LocalContentColor provides foreground) {
+    CompositionLocalProvider(LocalContentColor provides baseForeground) {
         Row(
             modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .clip(shape)
-                .updateFocusOutline(shape, foreground, keyboardOnly = true)
+                .updateFocusOutline(shape, baseForeground, keyboardOnly = true)
                 .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
                 .then(interaction)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1619,7 +1627,7 @@ internal fun SettingsChoiceRow(
             trailing(foreground)
             if (selectable || selectionIndicator != null) {
                 Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                    if (selectionIndicator != null) selectionIndicator(foreground)
+                    if (selectionIndicator != null) selectionIndicator(baseForeground)
                     else if (selected)
                         Icon(
                             painterResource(R.drawable.ic_check),
