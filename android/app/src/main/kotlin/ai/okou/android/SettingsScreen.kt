@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,7 +26,6 @@ internal fun SettingsPage(
     val window = currentWindowSizeDp()
     val wide = supportsWorkspacePanes(window.width, window.height)
     Column(Modifier.fillMaxSize().imePadding()) {
-        if (wide) HorizontalDivider()
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             val topPadding = if (wide) 24.dp else 12.dp
             val bottomPadding = 32.dp

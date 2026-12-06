@@ -93,12 +93,12 @@ internal fun ConnectorDetails(
             startupRecovery == null &&
             rememberContentPresentationSkeleton(state.detail.startedAt, preparing = model == null)
     if (model == null || entry == null && (detailFailure != null || startupRecovery != null)) {
-        val pane = Modifier.widthIn(max = 666.dp)
+        val pane = Modifier.widthIn(max = 730.dp)
         Box(
             Modifier.fillMaxSize().testTag("connector-detail"),
             contentAlignment = Alignment.TopCenter,
         ) {
-            val body = Modifier.padding(horizontal = inset).then(pane)
+            val body = pane.fillMaxWidth().padding(horizontal = inset)
             when {
                 detailFailure != null ->
                     ConnectorReadFailureContent(
@@ -107,7 +107,7 @@ internal fun ConnectorDetails(
                         if (detailUnavailable) pane
                         else pane.fillMaxHeight().padding(horizontal = inset),
                     )
-                startupRecovery != null && !wide -> Box(body.fillMaxWidth()) { startupRecovery() }
+                startupRecovery != null && !wide -> Box(body) { startupRecovery() }
                 showSkeleton ->
                     ConnectorDetailSkeleton(body.padding(top = if (wide) 28.dp else 20.dp))
             }
@@ -273,13 +273,14 @@ internal fun ConnectorDetails(
     }
 
     Box(
-        Modifier.fillMaxSize().padding(horizontal = inset),
+        Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            Modifier.widthIn(max = 666.dp)
+            Modifier.widthIn(max = 730.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .padding(horizontal = inset)
                 .padding(top = if (wide) 28.dp else 20.dp, bottom = 24.dp)
                 .testTag("connector-detail"),
         ) {
@@ -555,12 +556,15 @@ internal fun ConnectorDetails(
 @Composable
 private fun ConnectorDetailSkeleton(modifier: Modifier = Modifier) {
     val label = stringResource(R.string.connector_loading)
-    Column(
+    Row(
         modifier.fillMaxWidth().semantics { contentDescription = label },
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ChatSkeletonBlock(Modifier.widthIn(max = 220.dp).fillMaxWidth().height(24.dp))
-        ChatSkeletonBlock(Modifier.widthIn(max = 300.dp).fillMaxWidth().height(14.dp))
+        ChatSkeletonBlock(Modifier.size(48.dp), cornerRadius = 12.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ChatSkeletonBlock(Modifier.widthIn(max = 220.dp).fillMaxWidth().height(24.dp))
+            ChatSkeletonBlock(Modifier.widthIn(max = 300.dp).fillMaxWidth().height(14.dp))
+        }
     }
 }
 

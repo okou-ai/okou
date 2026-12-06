@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.PaneFeedbackError
@@ -11,11 +12,13 @@ import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.WorkspaceToolDirectoryControls
 import ai.okou.android.WorkspaceToolDirectoryRow
+import ai.okou.android.WorkspaceTwoPaneLayout
 import ai.okou.android.api.generated.WorkflowAutomation
 import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
@@ -51,7 +54,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,7 +61,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
@@ -74,7 +75,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
@@ -82,7 +82,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -101,7 +100,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -124,8 +122,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 
 private const val SECTION_EDITOR_FOCUS = "section"
@@ -283,24 +279,22 @@ internal fun WorkflowScreen(
         }
     }
 
-    Row(
-        Modifier.fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .imePadding(),
-    ) {
-        if (wide || route.id == null) {
+    WorkspaceTwoPaneLayout(
+        listWidth = listWidth,
+        showList = wide || route.id == null,
+        showDetail = wide || route.id != null,
+        modifier =
+            Modifier.background(MaterialTheme.colorScheme.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .imePadding(),
+        list = { listModifier ->
             directoryState.SaveableStateProvider("directory") {
                 WorkflowDirectory(
                     state = state,
                     route = route,
                     query = query,
                     announced = readAnnouncements.directory,
-                    modifier =
-                        if (listWidth != null)
-                            Modifier.widthIn(min = (listWidth - 1).dp, max = (listWidth - 1).dp)
-                                .fillMaxHeight()
-                        else Modifier.weight(1f).fillMaxHeight(),
+                    modifier = listModifier,
                     onBack = onClose,
                     onCreate = onCreate,
                     restoreCreateFocus =
@@ -322,6 +316,7 @@ internal fun WorkflowScreen(
                         }
                     },
                     onSelect = { workflowId ->
+                        query.cancelComposition()
                         returnFocus.cancel()
                         val row =
                             query.position.layoutInfo.visibleItemsInfo.firstOrNull {
@@ -343,15 +338,15 @@ internal fun WorkflowScreen(
                     returnFocus = returnFocus,
                 )
             }
-        }
-        if (wide) VerticalDivider()
-        if (wide || route.id != null) {
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+        },
+        detail = { detailModifier ->
+            Column(detailModifier) {
                 if (!wide || editing != null)
-                    WorkflowToolbar(
-                        if (editing != null) stringResource(R.string.workflow_edit)
-                        else stringResource(R.string.workspace_workflows),
-                        ::back,
+                    WorkspaceDetailTopBar(
+                        title =
+                            if (editing != null) stringResource(R.string.workflow_edit)
+                            else stringResource(R.string.workspace_workflows),
+                        onBack = ::back,
                         backEnabled = !state.writing,
                     )
                 when {
@@ -422,8 +417,8 @@ internal fun WorkflowScreen(
                         )
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 private val WorkflowEdit.focusKey: String
@@ -435,85 +430,6 @@ private fun String.ruleIdFromEditorFocusKey(): String? = takeIf {
     it.startsWith(RULE_EDITOR_FOCUS_PREFIX)
 }
     ?.removePrefix(RULE_EDITOR_FOCUS_PREFIX)
-
-@Composable
-private fun WorkflowToolbar(
-    title: String,
-    onBack: () -> Unit,
-    backEnabled: Boolean,
-    backFocus: FocusRequester? = null,
-    showDivider: Boolean = true,
-    action: (@Composable () -> Unit)? = null,
-) {
-    val backModifier = if (backFocus == null) Modifier else Modifier.focusRequester(backFocus)
-    Column {
-        Layout(
-            modifier = Modifier.fillMaxWidth(),
-            content = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = backModifier.workspaceSearchFocusOutline(CircleShape),
-                    enabled = backEnabled,
-                ) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
-                }
-                Text(
-                    title,
-                    Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                action?.invoke()
-            },
-        ) { measurables, constraints ->
-            val width = constraints.maxWidth
-            val startInset = 12.dp.roundToPx()
-            // Back follows the pane edge. New follows the centered catalog's trailing edge.
-            val contentEnd =
-                if (action == null) width - startInset
-                else {
-                    val catalogWidth = minOf(width, WorkflowPaneMaxContentWidth.roundToPx())
-                    val left =
-                        Alignment.CenterHorizontally.align(catalogWidth, width, layoutDirection)
-                    if (layoutDirection == LayoutDirection.Ltr) left + catalogWidth
-                    else width - left
-                }
-            val gap = 4.dp.roundToPx()
-            val childConstraints =
-                constraints.copy(
-                    minWidth = 0,
-                    maxWidth = (contentEnd - startInset).coerceAtLeast(0),
-                    minHeight = 0,
-                )
-            val back = measurables[0].measure(childConstraints)
-            val titleMeasurable = measurables[1]
-            val actionButton = measurables.getOrNull(2)?.measure(childConstraints)
-            val titleStart = startInset + back.width + gap
-            val titleWidth = (contentEnd - titleStart).coerceAtLeast(0)
-            val inlineWidth =
-                if (actionButton == null) titleWidth else titleWidth - actionButton.width - gap
-            val inline =
-                actionButton == null ||
-                    titleMeasurable.maxIntrinsicWidth(childConstraints.maxHeight) <= inlineWidth
-            val heading =
-                titleMeasurable.measure(
-                    childConstraints.copy(maxWidth = if (inline) inlineWidth else titleWidth),
-                )
-            val rowHeight =
-                maxOf(64.dp.roundToPx(), back.height, heading.height + 16.dp.roundToPx())
-            val topHeight = if (inline) maxOf(rowHeight, actionButton?.height ?: 0) else rowHeight
-            val height = topHeight + if (inline) 0 else actionButton.height
-            layout(width, constraints.constrainHeight(height)) {
-                back.placeRelative(startInset, (topHeight - back.height) / 2)
-                heading.placeRelative(titleStart, (topHeight - heading.height) / 2)
-                actionButton?.placeRelative(
-                    contentEnd - actionButton.width,
-                    if (inline) (topHeight - actionButton.height) / 2 else topHeight,
-                )
-            }
-        }
-        if (showDivider) HorizontalDivider()
-    }
-}
 
 @Composable
 private fun WorkflowDirectory(
@@ -537,6 +453,7 @@ private fun WorkflowDirectory(
     rowStillPresent: (String) -> Boolean,
     returnFocus: DirectoryReturnFocus,
 ) {
+    ObserveCommittedSearchInput(query.input, query::onComposingChange, query::commitQuery)
     val text = query.keyword
     val inputEnabled = state.editing == null
     val restoreRow = returnFocus.pending?.rowKey
@@ -634,41 +551,43 @@ private fun WorkflowDirectory(
             .testTag("workflow_directory"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        WorkflowToolbar(
-            stringResource(R.string.workspace_workflows),
-            onBack,
+        WorkspaceDetailTopBar(
+            title = stringResource(R.string.workspace_workflows),
+            onBack = onBack,
             backEnabled = inputEnabled && !state.writing,
-            backFocus = backFocus,
+            backModifier = Modifier.focusRequester(backFocus),
             showDivider = false,
-        ) {
-            val enabled =
-                canCreate &&
-                    (canNavigate || keepCreateFocus) &&
-                    state.catalogFailure != WorkflowReadFailure.Unavailable
-            val actionFocus =
-                rememberWorkflowReturnFocus(restoreCreateFocus, enabled, onCreateFocusRestored)
-            TextButton(
-                onClick = { if (!keepCreateFocus) onCreate(actionFocus.keyboardFocused) },
-                enabled = enabled,
-                modifier =
-                    actionFocus.modifier
-                        .semantics { if (keepCreateFocus) disabled() }
-                        .updateFocusOutline(
-                            ButtonDefaults.textShape,
-                            MaterialTheme.colorScheme.onBackground,
-                        )
-                        .testTag("workflow_create"),
-                contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_add),
-                    null,
-                    Modifier.size(ButtonDefaults.IconSize),
-                )
-                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.workflow_new))
-            }
-        }
+            trailingActionMaxWidth = WorkflowPaneMaxContentWidth,
+            actions = {
+                val enabled =
+                    canCreate &&
+                        (canNavigate || keepCreateFocus) &&
+                        state.catalogFailure != WorkflowReadFailure.Unavailable
+                val actionFocus =
+                    rememberWorkflowReturnFocus(restoreCreateFocus, enabled, onCreateFocusRestored)
+                TextButton(
+                    onClick = { if (!keepCreateFocus) onCreate(actionFocus.keyboardFocused) },
+                    enabled = enabled,
+                    modifier =
+                        actionFocus.modifier
+                            .semantics { if (keepCreateFocus) disabled() }
+                            .updateFocusOutline(
+                                ButtonDefaults.textShape,
+                                MaterialTheme.colorScheme.onBackground,
+                            )
+                            .testTag("workflow_create"),
+                    contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_add),
+                        null,
+                        Modifier.size(ButtonDefaults.IconSize),
+                    )
+                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.workflow_new))
+                }
+            },
+        )
         if (state.catalogFailure == WorkflowReadFailure.Unavailable) {
             Box(Modifier.widthIn(max = WorkflowPaneMaxContentWidth).fillMaxWidth()) {
                 WorkflowInitialReadError(R.string.workflow_unavailable)
@@ -782,14 +701,12 @@ private fun WorkflowDirectory(
                 search = {
                     if (createError != null) WorkflowNotice(createError)
                     WorkspaceSearchInput(
-                        value = query.query,
-                        onValueChange = query::edit,
+                        state = query.input,
                         label = stringResource(R.string.workflow_search),
                         onClear = clearQuery,
                         modifier =
                             Modifier.fillMaxWidth()
                                 .focusRequester(searchFocus)
-                                .onFocusChanged { if (!it.isFocused) query.cancelComposition() }
                                 .testTag("workflow_query"),
                         clearLabel = stringResource(R.string.workflow_clear_search),
                         enabled = inputEnabled,

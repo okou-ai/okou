@@ -1,8 +1,10 @@
 package ai.okou.android.state
 
+import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.chat.ArtifactSearchPaging
 import ai.okou.android.chat.ChatListReadFailure
@@ -20,6 +22,8 @@ import ai.okou.android.chat.WorkspaceSearchResults
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
 import android.os.Bundle
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
@@ -27,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -37,6 +42,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -47,6 +54,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -58,14 +66,16 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -103,19 +113,38 @@ class SavedUiStateTest {
 
     @Test
     fun searchWaitsForTheImeToCommitTheNewKeyword() {
-        val search = ChatSearchState(TextFieldValue("发"))
-        val composing = TextFieldValue("发bu", composition = TextRange(1, 3))
-        search.edit(composing)
-        assertEquals("发bu", search.query.text)
-        assertEquals("发", search.keyword)
-        assertEquals("发", search.savedQuery().text)
-        search.edit(TextFieldValue("发布"))
-        assertEquals("发布", search.keyword)
+        val search = ChatSearchState("发")
+        val ime = TestImeController()
+        compose.setContent {
+            OkouTheme(false) {
+                InterceptPlatformTextInput(ime.interceptor) {
+                    WorkspaceSearchScreen(
+                        state = ChatListUiState(confirmedAt = 1),
+                        search = search,
+                        focusOnEntry = false,
+                        onFocused = {},
+                        onClose = {},
+                        onOpen = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("chat_search_query").performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
+        compose.runOnIdle {
+            assertEquals("发bu", search.input.text.toString())
+            assertEquals("发", search.keyword)
+            assertEquals("发", search.savedQuery().text)
+        }
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("布", 1)) }
+        compose.waitUntil(5_000) { search.keyword == "发布" }
+        compose.runOnIdle { assertEquals("发布", search.savedQuery().text) }
     }
 
     @Test
     fun searchKeepsPresentedResultsAndSelectionUntilCompositionEnds() {
-        val search = ChatSearchState(TextFieldValue("Release"))
+        val search = ChatSearchState("Release")
         val date = "2026-11-13T00:00:00Z"
         val chat =
             ConfirmedChat(
@@ -129,35 +158,38 @@ class SavedUiStateTest {
                 renamedAt = null,
             )
         var row by mutableStateOf(chat)
+        val ime = TestImeController()
         compose.setContent {
             OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(row)),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                )
+                InterceptPlatformTextInput(ime.interceptor) {
+                    WorkspaceSearchScreen(
+                        state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(row)),
+                        search = search,
+                        focusOnEntry = false,
+                        onFocused = {},
+                        onClose = {},
+                        onOpen = {},
+                    )
+                }
             }
         }
         compose.onNodeWithText(chat.title!!).assertIsDisplayed()
-        val composing =
-            TextFieldValue("Releasebu", selection = TextRange(8), composition = TextRange(7, 9))
-        compose.runOnIdle { search.edit(composing) }
+        compose.onNodeWithTag("chat_search_query").performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
         compose.runOnIdle { row = chat.copy(title = "Release after refresh") }
         compose.onNodeWithText("Release before refresh").assertIsDisplayed()
         compose.onNodeWithText("Release after refresh").assertDoesNotExist()
         compose.runOnIdle {
-            assertEquals(composing, search.query)
-            search.edit(TextFieldValue("Release", selection = TextRange(7)))
+            assertEquals("Releasebu", search.input.text.toString())
+            assertTrue(checkNotNull(ime.connection).commitText("", 1))
         }
         compose.onNodeWithText("Release after refresh").assertIsDisplayed()
     }
 
     @Test
     fun searchDistinguishesWorkspacePreparationFromEmptyMessageResults() {
-        val search = ChatSearchState(TextFieldValue("Release"), type = WorkspaceSearchType.Messages)
+        val search = ChatSearchState("Release", type = WorkspaceSearchType.Messages)
         var preparation by mutableStateOf<SearchRead<Nothing>?>(SearchRead.Loading)
         var remote by mutableStateOf<WorkspaceSearchResults?>(null)
         compose.setContent {
@@ -196,7 +228,7 @@ class SavedUiStateTest {
 
     @Test
     fun searchReportsReadFailuresAndShowsConfirmedEmptyResults() {
-        val search = ChatSearchState(TextFieldValue("Release"), uptimeMillis = { 0L })
+        val search = ChatSearchState("Release", uptimeMillis = { 0L })
         val savedChat = searchResult("release", "Release notes")
         var chats by
             mutableStateOf(
@@ -244,7 +276,8 @@ class SavedUiStateTest {
         retry.assertDoesNotExist()
 
         compose.runOnIdle {
-            search.edit(TextFieldValue("Deployment"))
+            search.input.setTextAndPlaceCursorAtEnd("Deployment")
+            search.commitQuery("Deployment")
             remote = WorkspaceSearchResults(keyword = "Deployment", messages = SearchRead.Retrying)
         }
         compose.waitForIdle()
@@ -301,7 +334,8 @@ class SavedUiStateTest {
         retry.assertDoesNotExist()
 
         compose.runOnIdle {
-            search.edit(TextFieldValue("Release"))
+            search.input.setTextAndPlaceCursorAtEnd("Release")
+            search.commitQuery("Release")
             chats =
                 chats.copy(
                     confirmedAt = 1L,
@@ -319,7 +353,7 @@ class SavedUiStateTest {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h400dp")
     fun searchOverlaysPartialFailureAndKeepsTheScrolledRowInPlace() {
-        val search = ChatSearchState(TextFieldValue("Release"))
+        val search = ChatSearchState("Release")
         var chats by
             mutableStateOf(List(3) { index -> searchResult("chat-$index", "Release chat $index") })
         val workflows =
@@ -391,7 +425,7 @@ class SavedUiStateTest {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h300dp")
     fun searchKeepsItsScrollOffsetWhenTheResultBelowAMovingHeadingDisappears() {
-        val search = ChatSearchState(TextFieldValue("Release"))
+        val search = ChatSearchState("Release")
         val artifacts =
             List(4) { index ->
                 SearchArtifactHit("file-$index", "Release file $index", ArtifactKind.File)
@@ -435,8 +469,7 @@ class SavedUiStateTest {
 
     @Test
     fun artifactSearchUsesFixedDelayedProgressWhileKeepingLoadedRows() {
-        val search =
-            ChatSearchState(TextFieldValue("Release"), type = WorkspaceSearchType.Artifacts)
+        val search = ChatSearchState("Release", type = WorkspaceSearchType.Artifacts)
         val first = SearchArtifactHit("first", "Release brief", ArtifactKind.File)
         var remote by
             mutableStateOf(
@@ -510,7 +543,7 @@ class SavedUiStateTest {
 
     @Test
     fun searchShowsProgressWhileResolvingTheChatForAMessageResult() {
-        val search = ChatSearchState(TextFieldValue("Release"))
+        val search = ChatSearchState("Release")
         val knownChat = searchResult("known", "Release brief")
         val missingChat = searchResult("missing", "Design review")
         val otherChat = searchResult("other", "Delivery plan")
@@ -583,7 +616,7 @@ class SavedUiStateTest {
 
     @Test
     fun searchRechecksMissingChatAfterCompositionHidesAnIntermediateSnapshot() {
-        val search = ChatSearchState(TextFieldValue("Release"))
+        val search = ChatSearchState("Release")
         val known = searchResult("known", "Release brief")
         val indexed = searchResult("indexed", "Design review")
         val hit = SearchMessageHit(indexed.id, 1L, "Check the release brief", listOf(10..16))
@@ -596,29 +629,35 @@ class SavedUiStateTest {
                     threadsByRecency = listOf(known),
                 ),
             )
+        val ime = TestImeController()
         compose.setContent {
             OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = list,
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    resolveMessageChats = { ids ->
-                        if (firstRead.isCompleted) ids else firstRead.await()
-                    },
-                    remote =
-                        WorkspaceSearchResults("Release", messages = SearchRead.Ready(listOf(hit))),
-                )
+                InterceptPlatformTextInput(ime.interceptor) {
+                    WorkspaceSearchScreen(
+                        state = list,
+                        search = search,
+                        focusOnEntry = false,
+                        onFocused = {},
+                        onClose = {},
+                        onOpen = {},
+                        resolveMessageChats = { ids ->
+                            if (firstRead.isCompleted) ids else firstRead.await()
+                        },
+                        remote =
+                            WorkspaceSearchResults(
+                                "Release",
+                                messages = SearchRead.Ready(listOf(hit)),
+                            ),
+                    )
+                }
             }
         }
         val progress = compose.onNode(searchProgress)
         compose.mainClock.advanceTimeBy(280)
         progress.assertIsDisplayed()
-        compose.runOnIdle {
-            search.edit(TextFieldValue("Releasebu", composition = TextRange(7, 9)))
-        }
+        compose.onNodeWithTag("chat_search_query").performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
         compose.runOnIdle {
             list = list.copy(confirmedAt = 2, threadsByRecency = listOf(known, indexed))
         }
@@ -628,7 +667,7 @@ class SavedUiStateTest {
             list = list.copy(confirmedAt = 3, threadsByRecency = listOf(known))
         }
         progress.assertIsDisplayed()
-        compose.runOnIdle { search.edit(TextFieldValue("Release")) }
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("", 1)) }
 
         progress.assertDoesNotExist()
         compose
@@ -639,25 +678,53 @@ class SavedUiStateTest {
 
     @Test
     fun connectorSearchOnlyAppliesCommittedInput() {
-        val committed = TextFieldValue("Calendar", TextRange(8))
-        val composing = TextFieldValue("Calendar ri", TextRange(11), TextRange(9, 11))
-        val completed = TextFieldValue("Calendar 日", TextRange(10))
-        val route = ConnectorDirectoryState(query = committed)
+        val route = ConnectorDirectoryState(initialQuery = "Calendar")
+        val ime = TestImeController()
+        compose.setContent {
+            OkouTheme(false) {
+                InterceptPlatformTextInput(ime.interceptor) {
+                    ObserveCommittedSearchInput(
+                        route.input,
+                        route::onComposingChange,
+                        route::commitQuery,
+                    )
+                    WorkspaceSearchInput(
+                        state = route.input,
+                        label = "Search connectors",
+                        onClear = route::clearQuery,
+                        modifier = Modifier.testTag("connector_search_input"),
+                    )
+                }
+            }
+        }
+        compose
+            .onNodeWithTag("connector_search_input")
+            .performTouchInput { click() }
+            .assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        val connection = checkNotNull(ime.connection)
 
-        route.editQuery(composing)
-        assertEquals(composing, route.query)
-        assertEquals(committed, route.committedQuery)
+        compose.runOnIdle { assertTrue(connection.setComposingText(" ri", 1)) }
+        compose.runOnIdle {
+            assertEquals("Calendar ri", route.input.text.toString())
+            assertEquals("Calendar", route.committedQuery)
+            assertTrue(route.hasPendingInput)
+        }
 
-        val submitted = composing.copy(composition = null)
-        route.editQuery(submitted)
-        assertEquals(submitted, route.query)
-        route.editQuery(composing)
-        assertEquals(composing, route.query)
-        assertEquals(submitted, route.committedQuery)
+        compose.runOnIdle { assertTrue(connection.finishComposingText()) }
+        compose.waitUntil(5_000) { route.committedQuery == "Calendar ri" }
+        compose.runOnIdle {
+            assertFalse(route.hasPendingInput)
+            assertTrue(connection.setComposingRegion(9, 11))
+        }
+        compose.runOnIdle {
+            assertEquals("Calendar ri", route.committedQuery)
+            assertFalse(route.hasPendingInput)
+        }
 
-        route.editQuery(completed)
-        assertEquals(completed, route.query)
-        assertEquals(completed, route.committedQuery)
+        compose.runOnIdle { assertTrue(connection.commitText("日", 1)) }
+        compose.waitUntil(5_000) { route.committedQuery == "Calendar 日" }
+        compose.runOnIdle { assertEquals("Calendar 日", route.input.text.toString()) }
     }
 
     @Test
@@ -700,6 +767,7 @@ class SavedUiStateTest {
         val messages = compose.onNodeWithTag("search_type_Messages")
         val feedback = compose.onNodeWithContentDescription("Searching…")
         query.performTextInput("Release")
+        compose.waitForIdle()
         compose.mainClock.advanceTimeBy(320)
         feedback.assertIsDisplayed()
         compose.runOnIdle { readClock += 320.milliseconds }
@@ -1031,6 +1099,21 @@ class SavedUiStateTest {
             InstrumentationRegistry.getInstrumentation()
                 .callActivityOnSaveInstanceState(compose.activity, saved)
             SavedStatePolicy.verify(saved)
+        }
+    }
+}
+
+private class TestImeController {
+    @Volatile
+    var connection: InputConnection? = null
+        private set
+
+    val interceptor = PlatformTextInputInterceptor { request, _ ->
+        connection = request.createInputConnection(EditorInfo())
+        try {
+            awaitCancellation()
+        } finally {
+            connection = null
         }
     }
 }

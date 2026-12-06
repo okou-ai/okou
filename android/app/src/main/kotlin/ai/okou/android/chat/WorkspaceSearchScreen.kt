@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceFeedbackHost
@@ -122,7 +123,7 @@ internal fun WorkspaceSearchScreen(
     onInputFocusGained: () -> Unit = {},
     workflowReadStartedAt: TimeMark? = null,
 ) {
-    val query = search.query
+    ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
     val incomingResults =
         SearchSources(
             state,
@@ -180,8 +181,7 @@ internal fun WorkspaceSearchScreen(
     ) {
         Box(contentWidth.padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 4.dp)) {
             WorkspaceSearchInput(
-                value = query,
-                onValueChange = search::edit,
+                state = search.input,
                 label = searchLabel,
                 onClear = searchClearAction(inputFocus, search::clearQuery),
                 leadingAction = { WorkspaceSearchBackButton(onClose) },
@@ -190,7 +190,7 @@ internal fun WorkspaceSearchScreen(
                     Modifier.focusRequester(inputFocus)
                         .onFocusChanged {
                             inputFocused = it.isFocused
-                            if (it.isFocused) onInputFocusGained() else search.cancelComposition()
+                            if (it.isFocused) onInputFocusGained()
                         }
                         .testTag("chat_search_query"),
             )

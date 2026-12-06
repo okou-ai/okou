@@ -135,10 +135,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -152,17 +150,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -195,9 +186,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -2220,79 +2209,36 @@ internal fun OkouApp(
         }
     val detailBar =
         @Composable {
-            val titleStartPadding =
-                if (settings != null) 8.dp
-                else
-                    when (listWidth) {
-                        344 -> 24.dp
-                        320 -> 16.dp
-                        else -> 16.dp
-                    }
-            Box {
-                TopAppBar(
-                    title = {
-                        Text(
-                            title,
-                            modifier = Modifier.padding(start = titleStartPadding),
-                            style =
-                                if (useConversationTitleStyle) conversationTitleStyle
-                                else LocalTextStyle.current,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    subtitle = {
-                        if (settings == null && projectSubtitle != null) {
-                            Text(
-                                projectSubtitle,
-                                modifier = Modifier.padding(start = titleStartPadding),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+            WorkspaceDetailTopBar(
+                title = title,
+                subtitle = projectSubtitle.takeIf { settings == null },
+                titleStyle =
+                    if (useConversationTitleStyle) conversationTitleStyle
+                    else MaterialTheme.typography.titleLarge,
+                onBack =
+                    if (settings != null || showWorkspaceBack || findVisit?.target != null) {
+                        {
+                            focus.clearFocus()
+                            keyboard?.hide()
+                            back()
                         }
-                    },
-                    expandedHeight = appBarHeight,
-                    windowInsets =
-                        if (settings == null && listWidth != null) WindowInsets(0, 0, 0, 0)
-                        else TopAppBarDefaults.windowInsets,
-                    colors =
-                        TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                        ),
-                    navigationIcon = {
-                        if (settings != null || showWorkspaceBack || findVisit?.target != null)
-                            IconButton(
-                                modifier =
-                                    Modifier.padding(start = if (settings != null) 8.dp else 0.dp),
-                                onClick = {
-                                    focus.clearFocus()
-                                    keyboard?.hide()
-                                    back()
-                                },
-                            ) {
-                                Icon(
-                                    painterResource(R.drawable.ic_arrow_back),
-                                    stringResource(
-                                        if (
-                                            (artifactSource != null ||
-                                                linkedFrom?.fromPreview == true) &&
-                                                settings == null &&
-                                                findVisit?.target == null
-                                        )
-                                            R.string.artifact_return_preview
-                                        else R.string.back,
-                                    ),
-                                )
-                            }
-                    },
-                    actions = { if (settings == null) detailActions() },
-                )
-                if (settings == null)
-                    HorizontalDivider(
-                        Modifier.align(Alignment.BottomCenter),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-            }
+                    } else null,
+                backLabel =
+                    stringResource(
+                        if (
+                            (artifactSource != null || linkedFrom?.fromPreview == true) &&
+                                settings == null &&
+                                findVisit?.target == null
+                        )
+                            R.string.artifact_return_preview
+                        else R.string.back,
+                    ),
+                noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
+                windowInsets =
+                    if (settings == null && listWidth != null) WindowInsets(0, 0, 0, 0)
+                    else TopAppBarDefaults.windowInsets,
+                actions = if (settings == null) ({ detailActions() }) else null,
+            )
         }
 
     Scaffold(
@@ -2363,11 +2309,17 @@ internal fun OkouApp(
                 if (!showChatList && startupRecovery != null) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { startupRecovery() }
                 }
-                Row(Modifier.fillMaxSize()) {
-                    if (showList) {
+                WorkspaceTwoPaneLayout(
+                    listWidth = listWidth,
+                    showList = showList,
+                    showDetail =
+                        wideWelcome ||
+                            codeVisit != null ||
+                            (!searchActive && target != WorkspaceTarget.List) ||
+                            (chats != null && listWidth != null),
+                    list = { listModifier ->
                         Column(
-                            if (listWidth == null) Modifier.weight(1f).fillMaxHeight()
-                            else Modifier.width((listWidth - 1).dp).fillMaxHeight(),
+                            listModifier,
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             if (searchActive) {
@@ -2469,16 +2421,10 @@ internal fun OkouApp(
                                 )
                             }
                         }
-                    }
-                    if (listWidth != null && showList) VerticalDivider()
-                    if (
-                        wideWelcome ||
-                            codeVisit != null ||
-                            (!searchActive && target != WorkspaceTarget.List) ||
-                            (chats != null && listWidth != null)
-                    ) {
+                    },
+                    detail = { detailModifier ->
                         Column(
-                            Modifier.weight(1f).fillMaxHeight(),
+                            detailModifier,
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) detailPane@{
                             if (codeVisit != null) {
@@ -2902,8 +2848,8 @@ internal fun OkouApp(
                                 }
                             }
                         }
-                    }
-                }
+                    },
+                )
             }
         }
     }
