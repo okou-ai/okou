@@ -43,8 +43,10 @@ The Account footer links to the web security page where users can confirm accoun
 
 Conversation history renders durable user messages and assistant results using
 Textual 0.5.0 from the `okou-ai/textual` fork, which adds `PlainInlineText` for
-lightweight table cells and copies a selection inside one paragraph, list item,
-quote or table cell without the surrounding list marker, indentation or table. The renderer supports Markdown headings, lists,
+lightweight table cells, copies a selection inside one paragraph, list item,
+quote or table cell without the surrounding list marker, indentation or table, and
+lets controls in custom styles, such as the code block copy button, receive taps
+while text selection is enabled. The renderer supports Markdown headings, lists,
 quotes, tables, links, images, and code blocks, with text selection, code copying, and
 horizontal overflow for wide tables and code. Ably notifications trigger fresh API reads.
 While a visible chat runs, its `run-output` channel streams text (Pi runs emit it) until
