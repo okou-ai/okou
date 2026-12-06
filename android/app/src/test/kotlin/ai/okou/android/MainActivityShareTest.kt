@@ -406,6 +406,7 @@ class MainActivityShareTest {
                 }
                 text == largeText
             }
+            compose.waitForIdle()
             // MainActivity.onSaveInstanceState runs SavedStatePolicy.verify(outState) in Debug.
             scenario.recreate()
             waitUntilIdle {
@@ -422,6 +423,7 @@ class MainActivityShareTest {
                 }
                 restoredText == largeText
             }
+            compose.waitForIdle()
             assertEquals(
                 TextRange(largeText.length),
                 compose

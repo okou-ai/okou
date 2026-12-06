@@ -1489,17 +1489,23 @@ internal fun rememberJournalEditor(
                 listSaver<TextFieldValue, Int>(
                     save = {
                         val selection = if (it.text == text) it.selection else replacementSelection
-                        listOf(selection.start, selection.end)
+                        listOf(selection.start, selection.end, text.length, text.hashCode())
                     },
                     restore = {
                         openingInput.takeIf { input -> input.text == text && text.isNotEmpty() }
-                            ?: TextFieldValue(
-                                text,
-                                TextRange(
-                                    it[0].coerceIn(0, text.length),
-                                    it[1].coerceIn(0, text.length),
-                                ),
-                            )
+                            ?: if (
+                                it.size == 4 && it[2] == text.length && it[3] == text.hashCode()
+                            ) {
+                                TextFieldValue(
+                                    text,
+                                    TextRange(
+                                        it[0].coerceIn(0, text.length),
+                                        it[1].coerceIn(0, text.length),
+                                    ),
+                                )
+                            } else {
+                                TextFieldValue(text, replacementSelection)
+                            }
                     },
                 ),
         ) {
