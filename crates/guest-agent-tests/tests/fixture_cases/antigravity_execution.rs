@@ -289,6 +289,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         result.jsonl_result.unwrap().status,
                         JsonlResultStatus::Success
                     );
+                    assert!(result.control_error.is_none());
                     let events = debug_payloads
                         .into_iter()
                         .map(|payload| serde_json::from_slice::<Value>(&payload))
@@ -300,6 +301,9 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                             .collect::<Vec<_>>(),
                         ["system", "assistant", "user", "assistant", "result"]
                     );
+                    for (i, e) in events.iter().enumerate() {
+                        assert_eq!(e["sequenceNumber"], i as u64);
+                    }
                     assert_eq!(
                         events[1]["message"]["content"][0],
                         serde_json::json!({
@@ -319,6 +323,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         })
                     );
                     assert_eq!(events[3]["message"]["content"][0]["text"], "Stopped task.");
+                    assert_eq!(events[4]["result"], "Stopped task.");
                 }
                 "auth" => {
                     assert_eq!(result.exit_code, 1);

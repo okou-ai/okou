@@ -205,19 +205,20 @@ async def prompt_session(
 def read_summary_state(home, session_id):
     db = home / ".gemini/antigravity-cli/conversation_summaries.db"
     if not db.exists():
-        return None
+        return None, None
     try:
         conn = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=0.05)
         try:
-            return conn.execute(
+            row = conn.execute(
                 "SELECT status, step_count, not_fully_idle "
                 "FROM conversation_summaries WHERE conversation_id = ?",
                 (session_id,),
             ).fetchone()
+            return row, None
         finally:
             conn.close()
-    except sqlite3.OperationalError:
-        return None
+    except sqlite3.OperationalError as error:
+        return None, error
 
 
 async def wait_for_settled_summary(home, session_id, prior_step_count):
@@ -229,10 +230,11 @@ async def wait_for_settled_summary(home, session_id, prior_step_count):
     # conversation_summaries.db, so waiting read-only for IDLE with
     # not_fully_idle=0 and a higher step_count confirms both stores are clean.
     last_state = None
+    last_error = None
     try:
         async with asyncio.timeout(10):
             while True:
-                last_state = read_summary_state(home, session_id)
+                last_state, last_error = read_summary_state(home, session_id)
                 if (
                     last_state is not None
                     and last_state[0] == "CASCADE_RUN_STATUS_IDLE"
@@ -244,7 +246,8 @@ async def wait_for_settled_summary(home, session_id, prior_step_count):
     except TimeoutError as error:
         raise AssertionError(
             f"agy summary did not settle for {session_id}: "
-            f"last={last_state!r}, prior_steps={prior_step_count}"
+            f"last={last_state!r}, last_error={last_error!r}, "
+            f"prior_steps={prior_step_count}"
         ) from error
 
 
@@ -264,8 +267,8 @@ async def run_turn(
     wait_for_summary=False,
 ):
     prior_step_count = 0
-    if wait_for_summary and resume is not None:
-        prior = read_summary_state(home, resume)
+    if wait_for_summary and not reject_effort and resume is not None:
+        prior, _ = read_summary_state(home, resume)
         if prior is not None:
             prior_step_count = prior[1]
     config = home / ".gemini/antigravity-cli/settings.json"
@@ -310,7 +313,7 @@ async def run_turn(
                         prompt,
                         reject_effort,
                     )
-                    if wait_for_summary:
+                    if wait_for_summary and not reject_effort:
                         await wait_for_settled_summary(
                             home, outcome[0], prior_step_count
                         )
