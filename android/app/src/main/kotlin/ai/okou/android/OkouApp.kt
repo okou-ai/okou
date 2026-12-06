@@ -674,10 +674,14 @@ internal fun OkouApp(
     ) {
         composer?.showDraftImages(null)
         if (navigation.chatArtifactLink != null) {
+            val savedFocus = navigation.chatArtifactFocusKey.takeIf { returnToCard }
+            val inlineLinkFocus =
+                savedFocus?.takeIf { it.startsWith("link/") }?.removePrefix("link/")
+            if (inlineLinkFocus != null) linkFocusKey = inlineLinkFocus
             navigation =
                 navigation.copy(
                     chatArtifactLink = null,
-                    chatArtifactFocusKey = navigation.chatArtifactFocusKey.takeIf { returnToCard },
+                    chatArtifactFocusKey = if (inlineLinkFocus != null) null else savedFocus,
                 )
             if (!preservePage) {
                 chatArtifacts?.select(null)
@@ -1017,7 +1021,13 @@ internal fun OkouApp(
                 openWorkflows(link.workflowId, WorkflowTab.Automations, triggerSource = source)
             }
             is ConversationLink.Web -> {
-                if (!openConversationWebLink(context, link)) {
+                val artifactLink =
+                    if (!fromArtifact && navigation.chatResourcesId == null) {
+                        chatArtifacts?.parseArtifactLink(link.url.toString())
+                    } else null
+                if (artifactLink != null) {
+                    openChatArtifact(artifactLink, "link/${source.key}")
+                } else if (!openConversationWebLink(context, link)) {
                     (target as? WorkspaceTarget.Chat)?.let {
                         showConversationNavigationError(it.id, browserUnavailable)
                     }

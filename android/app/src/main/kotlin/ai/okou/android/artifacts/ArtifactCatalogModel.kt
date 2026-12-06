@@ -570,6 +570,9 @@ internal constructor(
             it.isInMemoryOnlyArtifactLink()
         }
 
+    internal fun parseArtifactLink(value: String): String? =
+        service.parseArtifact(value)?.canonicalLink
+
     internal fun cachedThumbnail(url: String, item: ArtifactItem?): Bitmap? =
         thumbnails.get(ThumbnailKey(url, item?.id, item?.catalogImageIdentity))?.let {
             service.images.cachedBitmap(it.key)
@@ -1299,7 +1302,8 @@ internal constructor(
                             val authorized = service.sitePreview(site)
                             details.copy(
                                 item = details.item.copy(thumbnail = authorized.coverUrl),
-                                browserUrl = site.url,
+                                browserUrl =
+                                    if (authorized.expiresAt != null) authorized.url else site.url,
                             )
                         } else details
                     detailAuthorized = !unverifiedFileUrl

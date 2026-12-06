@@ -214,13 +214,14 @@ internal fun parseMessageArtifact(
             exact in OfficialArtifactPreviews.websiteUrls ||
                 exactWithoutRootSlash in OfficialArtifactPreviews.websiteUrls
         ) {
-            val coverUrl = OfficialArtifactPreviews.welcomeSiteCoverUrls[exact]
+            val identity = url.withoutFragmentString()
+            val coverUrl = OfficialArtifactPreviews.welcomeSiteCoverUrls[identity]
             val title = url.pathSegments.lastOrNull()?.takeIf { it.isNotBlank() } ?: url.host
             return MessageArtifact.PublishedSite(
                 url = url,
                 coverUrl = coverUrl,
                 canonicalLink = exact,
-                identityKey = url.withoutFragmentString(),
+                identityKey = identity,
                 defaultTitle = title,
             )
         }
@@ -257,17 +258,12 @@ internal fun parseMessageArtifact(
         val slug = host.removeSuffix(".$domain")
         if (!hostedSiteSlugPattern.matches(slug)) return null
         if (domain == "sites.vm0.io" || publishedSiteSlugPrefixes.any { slug.startsWith(it) }) {
-            val siteUrl =
-                if (path == "/" && url.query == null) {
-                    url.newBuilder().fragment(null).build()
-                } else {
-                    url
-                }
+            val identity = url.withoutFragmentString()
             return MessageArtifact.PublishedSite(
-                url = siteUrl,
-                coverUrl = OfficialArtifactPreviews.welcomeSiteCoverUrls[siteUrl.toString()],
-                canonicalLink = siteUrl.toString(),
-                identityKey = siteUrl.withoutFragmentString(),
+                url = url,
+                coverUrl = OfficialArtifactPreviews.welcomeSiteCoverUrls[identity],
+                canonicalLink = url.toString(),
+                identityKey = identity,
                 defaultTitle = url.host,
             )
         }

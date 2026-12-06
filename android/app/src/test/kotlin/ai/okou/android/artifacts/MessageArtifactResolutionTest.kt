@@ -128,6 +128,59 @@ class MessageArtifactResolutionTest {
     }
 
     @Test
+    fun privateHostedSiteUsesSignedPreviewUrlForBrowserActionWhilePublicKeepsSiteUrl() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val signedPreview = "https://pv-signed-grant.okou.app/"
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/host/sites/private-deck/preview" ->
+                            MockResponse()
+                                .setHeader("Content-Type", "application/json")
+                                .setBody(
+                                    """{"url":"$signedPreview","expiresAt":"2099-01-01T00:00:00.000Z","previewImageUrl":null}""",
+                                )
+                        "/api/host/sites/public-deck/preview" ->
+                            MockResponse()
+                                .setHeader("Content-Type", "application/json")
+                                .setBody(
+                                    """{"url":"https://public-deck.okou.app/","expiresAt":null,"previewImageUrl":null}""",
+                                )
+                        else -> null
+                    }
+                }
+                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                owners.put("catalog", model)
+                model.setActive(true, showCatalog = false)
+
+                model.select("https://private-deck.okou.app/")
+                val resolvedPrivate =
+                    model.state.first {
+                        it.preview?.id == "https://private-deck.okou.app/" &&
+                            it.preview.info?.browserUrl != null
+                    }
+                assertEquals(signedPreview, resolvedPrivate.preview?.info?.browserUrl?.toString())
+
+                model.select("https://public-deck.okou.app/")
+                val resolvedPublic =
+                    model.state.first {
+                        it.preview?.id == "https://public-deck.okou.app/" &&
+                            it.preview.info?.browserUrl != null
+                    }
+                assertEquals(
+                    "https://public-deck.okou.app/",
+                    resolvedPublic.preview?.info?.browserUrl?.toString(),
+                )
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun missingPublishedFilePreviewClearsUnverifiedMetadataAndRevokesInlineImage() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val owners = ViewModelStore()

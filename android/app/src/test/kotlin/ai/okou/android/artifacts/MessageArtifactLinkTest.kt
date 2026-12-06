@@ -218,5 +218,22 @@ class MessageArtifactLinkTest {
             pageOne?.identityKey,
         )
         assertEquals(pageOne?.identityKey, pageTwo?.identityKey)
+
+        val previewSlide =
+            parseMessageArtifact("https://pv-demo.okou.app/#slide-2")
+                as? MessageArtifact.PublishedSite
+        assertEquals("https://pv-demo.okou.app/#slide-2", previewSlide?.canonicalLink)
+        assertEquals("https://pv-demo.okou.app/", previewSlide?.identityKey)
+
+        val rootWelcome =
+            parseMessageArtifact("https://sproutpop-launch-deck-p9jk.okou.app")
+                as? MessageArtifact.PublishedSite
+        val rootWelcomeSlash =
+            parseMessageArtifact("https://sproutpop-launch-deck-p9jk.okou.app/")
+                as? MessageArtifact.PublishedSite
+        val expectedCover =
+            "https://static.vm0.io/vm0/welcome-thread/2026-10-26-previews/sproutpop-a826bd3d2831.png"
+        assertEquals(expectedCover, rootWelcome?.coverUrl)
+        assertEquals(expectedCover, rootWelcomeSlash?.coverUrl)
     }
 }

@@ -22,6 +22,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -482,10 +483,12 @@ class BareUrlMarkdownLayoutTest {
         val uploadedBare = "/api/web/file-url?file_id=file-9"
         val pageOne = "/f/reader/id/spec.pdf#page=1"
         val pageTwo = "/f/reader/id/spec.pdf#page=2"
+        val inlineOpened = mutableListOf<ConversationLink>()
         compose.setContent {
             OkouTheme(dark = false) {
                 HistoryMarkdown(
-                    source = "$uploadedNamed\n\n$uploadedBare\n\n$pageOne\n\n$pageTwo",
+                    source =
+                        "$uploadedNamed\n\n$uploadedBare\n\n$pageOne\n\n$pageTwo\n\n[Open spec again]($pageOne)",
                     style = MaterialTheme.typography.bodyLarge,
                     artifacts =
                         ChatArtifactActions(
@@ -497,7 +500,7 @@ class BareUrlMarkdownLayoutTest {
                     artifactTurnKey = "dedupe-identity",
                     links =
                         ConversationLinkActions(
-                            open = { _, _ -> },
+                            open = { link, _ -> inlineOpened += link },
                             restoreKey = null,
                             restored = {},
                         ),
@@ -510,6 +513,11 @@ class BareUrlMarkdownLayoutTest {
         compose.onAllNodes(hasText("spec.pdf") and isButtonCard).assertCountEquals(1)
         // Duplicate artifact identities stay inline links instead of promoting extra block cards
         compose.onAllNodes(isButtonCard).assertCountEquals(2)
+        compose.onNodeWithText(uploadedBare).performFirstLinkClick()
+        compose.onNodeWithText(pageTwo).performFirstLinkClick()
+        compose.onNodeWithText("Open spec again").performFirstLinkClick()
+        assertEquals(3, inlineOpened.size)
+        assertTrue(inlineOpened.all { it is ConversationLink.Web })
 
         val copied =
             conversationMarkdownForCopy(

@@ -591,9 +591,11 @@ adjacent cards, and keep collapsed earlier replies compact.
 
 Artifacts, hosted pages and templates use their name, type and available
 thumbnail. Keep cards in message order and open the
-[appropriate preview](artifacts-and-sharing.md#artifact-previews). Use a type
-icon with missing art. Play media on user action. Recovery cards use their own
-controls and 8dp spacing. Keep cached details available within access scope.
+[appropriate preview](artifacts-and-sharing.md#artifact-previews), including
+when a previewable artifact link stays inline inside a table or after an
+earlier occurrence in the same reply. Use a type icon with missing art. Play
+media on user action. Recovery cards use their own controls and 8dp spacing.
+Keep cached details available within access scope.
 
 ## Inline images and video
 

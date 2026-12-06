@@ -9,7 +9,6 @@ import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ExternalImagePreviewPrefix
 import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.artifactHttpsUrl
 import ai.okou.android.artifacts.icon
 import ai.okou.android.artifacts.inlineImageSource
@@ -126,6 +125,14 @@ private val MarkdownTableCellPadding = PaddingValues(horizontal = 12.dp, vertica
 internal fun imageFocusReply(focusKey: String?): String? =
     focusKey?.takeIf { it.startsWith("image/") }?.substringAfter('/')?.substringBefore('/')
 
+internal fun markdownLinkFocusReply(focusKey: String?): String? =
+    focusKey
+        ?.takeUnless {
+            it.startsWith("image/") || it.startsWith("attachment/") || it.startsWith("trigger/")
+        }
+        ?.takeIf { '/' in it }
+        ?.substringBefore('/')
+
 private fun imageFocusKey(messageBlock: String, path: String, source: String?) =
     "image/$messageBlock/$path/${source.hashCode()}"
 
@@ -151,11 +158,7 @@ internal fun HistoryMessage.replyPreviewPages(
                 }
                 is MarkdownImage -> {
                     val source = insert.source ?: return@mapNotNull null
-                    val outerArtifact =
-                        insert.outerLink?.let(::parseMessageArtifact).let { artifact ->
-                            artifact is MessageArtifact.Reference ||
-                                artifact is MessageArtifact.AuthenticatedFile
-                        }
+                    val outerArtifact = insert.outerLink?.let(::messageArtifactLink) != null
                     if (
                         (interactiveLinks && insert.outerLink?.let(::conversationLink) != null) ||
                             outerArtifact
@@ -1961,8 +1964,16 @@ private fun renderHistoryMarkdownNode(
                     else null
                 if (artifact != null) {
                     if (length == start) append(artifact.defaultTitle)
-                    if (seenArtifacts?.add(artifact.identityKey) == true)
+                    if (seenArtifacts?.add(artifact.identityKey) == true) {
                         addStringAnnotation("artifact", artifact.canonicalLink, start, length)
+                    } else if (interactiveLinks && conversationLink(node.destination) != null) {
+                        addStringAnnotation(
+                            ConversationLinkAnnotation,
+                            node.destination,
+                            start,
+                            length,
+                        )
+                    }
                     return
                 }
                 if (interactiveLinks && conversationLink(node.destination) != null) {

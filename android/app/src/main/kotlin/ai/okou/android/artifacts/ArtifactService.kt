@@ -86,7 +86,11 @@ internal class ArtifactThumbnailRead(
 private val ApiFailure.Http.forbiddenOrMissing: Boolean
     get() = status == 403 || status == 404
 
-internal data class HostedArtifactPreviewDetails(val url: HttpUrl, val coverUrl: String?)
+internal data class HostedArtifactPreviewDetails(
+    val url: HttpUrl,
+    val coverUrl: String?,
+    val expiresAt: String? = null,
+)
 
 internal data class ArtifactSave(
     val reference: String,
@@ -528,7 +532,7 @@ internal constructor(
         val url = site.url
         val preview = api.artifactSitePreview(url.host.substringBefore('.'), url.host)
         val previewUrl = artifactHttpsUrl(preview.url) ?: throw ApiFailure.IncompatibleResponse()
-        return HostedArtifactPreviewDetails(previewUrl, preview.previewImageUrl)
+        return HostedArtifactPreviewDetails(previewUrl, preview.previewImageUrl, preview.expiresAt)
     }
 
     internal suspend fun thumbnail(
