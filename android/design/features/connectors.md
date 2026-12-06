@@ -97,7 +97,7 @@ the shared read feedback.
 Connect, Add, Reauthorize, and Update permissions open one adaptive
 panel headed by action and service, including the account name when
 known. One method opens directly. Multiple methods use whole-row
-Material 3 `RadioButton` choices, at least 48dp high. Repair uses
+Material 3 `RadioButton` choices, at least 56dp high. Repair uses
 the account's original method. Use shared fields, headings and buttons.
 Account and operation copy is 14/20sp with 16dp side insets. Use an
 8dp gap between bottom secondary and primary actions and allow wrap.
