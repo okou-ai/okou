@@ -83,6 +83,7 @@ enum PendingState {
 enum DeliveryState {
     Queued,
     Writing,
+    AwaitingConfirmation,
     Accepted,
     Failed,
 }
@@ -506,9 +507,10 @@ impl ActiveInputController {
                 };
             }
             return match existing.state {
-                DeliveryState::Queued | DeliveryState::Writing | DeliveryState::Accepted => {
-                    ActiveInputControlOutcome::Accepted
-                }
+                DeliveryState::Queued
+                | DeliveryState::Writing
+                | DeliveryState::AwaitingConfirmation
+                | DeliveryState::Accepted => ActiveInputControlOutcome::Accepted,
                 DeliveryState::Failed => ActiveInputControlOutcome::Rejected {
                     diagnostic: "active input delivery previously failed",
                 },
@@ -662,6 +664,29 @@ impl ActiveInputController {
         if delivery_writing {
             self.inner.sink_in_flight_tx.send_replace(true);
         }
+    }
+
+    /// Completes the local sink write for a backend that defers acceptance
+    /// until later execution progress or a prompt response arrives.
+    ///
+    /// Transitions `DeliveryState::Writing` to `AwaitingConfirmation` and
+    /// clears `sink_in_flight` when no other write is active, while retaining
+    /// retry deduplication and queue-capacity accounting until the caller
+    /// settles the frame with backend acceptance or failure.
+    pub(crate) fn mark_written_pending_confirmation(&self, uuid: &str) {
+        let mut state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(delivery) = state.deliveries_by_id.get_mut(uuid)
+            && delivery.state == DeliveryState::Writing
+        {
+            delivery.state = DeliveryState::AwaitingConfirmation;
+        }
+        let still_writing = state.has_writing_delivery();
+        drop(state);
+        self.inner.sink_in_flight_tx.send_replace(still_writing);
     }
 
     /// Return whether any active input participated in this run.
@@ -905,9 +930,16 @@ impl ActiveInputWriter {
     ///
     /// This delegates to [`ActiveInputController::mark_writing`]. After the sink
     /// settles, pair it with the matching backend-acceptance method or
-    /// [`Self::mark_backend_failed`].
+    /// [`Self::mark_backend_failed`] (internal backends with deferred
+    /// confirmation release the active write first before final settlement).
     pub fn mark_writing(&self, uuid: &str) {
         self.controller.mark_writing(uuid);
+    }
+
+    /// Completes the local sink write for a frame whose backend acceptance will
+    /// be confirmed asynchronously by later progress or response events.
+    pub(crate) fn mark_written_pending_confirmation(&self, uuid: &str) {
+        self.controller.mark_written_pending_confirmation(uuid);
     }
 
     /// Closes active input terminally through the paired controller.

@@ -127,8 +127,9 @@ impl UsageTotals {
 pub(super) struct ProjectedNotification {
     pub(super) events: Vec<Value>,
     /// True when the notification carries active non-error turn progress
-    /// (visible assistant text appended outside candidate error notices, or
-    /// non-duplicate tool activity). Async session metadata updates stay false.
+    /// (reasoning/thought chunks, visible assistant text appended outside
+    /// candidate error notices, or non-duplicate tool activity). Async session
+    /// metadata updates stay false.
     pub(super) turn_progress: bool,
 }
 
@@ -237,7 +238,7 @@ impl<'a> EventProjector<'a> {
             });
         };
 
-        match kind {
+        let projected = match kind {
             "agent_message_chunk" => {
                 let before_len = self.active_text.as_ref().map_or(0, |a| a.text.len());
                 if let Some(delta) = extract_text_chunk(update) {
@@ -246,33 +247,45 @@ impl<'a> EventProjector<'a> {
                 let turn_progress = self.active_text.as_ref().is_some_and(|active| {
                     active.text.len() > before_len && !is_standalone_notice_candidate(&active.text)
                 });
-                if turn_progress {
-                    self.ends_with_standalone_notice = None;
-                }
-                Ok(ProjectedNotification {
+                ProjectedNotification {
                     events: Vec::new(),
                     turn_progress,
-                })
+                }
+            }
+            "agent_thought_chunk" => {
+                let turn_progress =
+                    extract_text_chunk(update).is_some_and(|text| !text.trim().is_empty());
+                if turn_progress {
+                    self.release_pending_notice();
+                }
+                ProjectedNotification {
+                    events: Vec::new(),
+                    turn_progress,
+                }
             }
             "tool_call" => {
                 let (events, turn_progress) = self.handle_tool_call(update)?;
-                Ok(ProjectedNotification {
+                ProjectedNotification {
                     events,
                     turn_progress,
-                })
+                }
             }
             "tool_call_update" => {
                 let (events, turn_progress) = self.handle_tool_call_update(update)?;
-                Ok(ProjectedNotification {
+                ProjectedNotification {
                     events,
                     turn_progress,
-                })
+                }
             }
-            _ => Ok(ProjectedNotification {
+            _ => ProjectedNotification {
                 events: Vec::new(),
                 turn_progress: false,
-            }),
+            },
+        };
+        if projected.turn_progress {
+            self.clear_terminal_prompt_failure();
         }
+        Ok(projected)
     }
 
     pub(super) fn record_prompt_response(&mut self, result: &Value) -> Vec<Value> {
@@ -304,6 +317,11 @@ impl<'a> EventProjector<'a> {
 
     pub(super) fn has_terminal_prompt_failure(&self) -> bool {
         self.settled_executor_failure.is_some() || self.ends_with_standalone_notice.is_some()
+    }
+
+    fn clear_terminal_prompt_failure(&mut self) {
+        self.settled_executor_failure = None;
+        self.ends_with_standalone_notice = None;
     }
 
     /// Finish after every prompt settled, accounting for failures that ACP
@@ -493,7 +511,6 @@ impl<'a> EventProjector<'a> {
         } else {
             self.active_tools.insert(tool_call_id.to_owned());
         }
-        self.ends_with_standalone_notice = None;
         Ok((events, true))
     }
 
@@ -523,7 +540,6 @@ impl<'a> EventProjector<'a> {
             events.push(self.project_new_tool_use(tool_call_id, update)?);
         }
         self.completed_tools.insert(tool_call_id.to_owned());
-        self.ends_with_standalone_notice = None;
         events.push(project_tool_result(tool_call_id, status, update));
         Ok((events, true))
     }

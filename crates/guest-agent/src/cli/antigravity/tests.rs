@@ -584,6 +584,13 @@ fn agent_text(text: &str) -> AcpNotification {
     }))
 }
 
+fn agent_thought(text: &str) -> AcpNotification {
+    session_update(json!({
+        "sessionUpdate": "agent_thought_chunk",
+        "content": {"type": "text", "text": text},
+    }))
+}
+
 #[test]
 fn terminal_executor_notices_use_existing_failure_reasons_and_safe_messages() {
     let cases = [
@@ -1624,6 +1631,157 @@ fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
     );
     quoted_quota.record_prompt_response(&json!({"stopReason": "end_turn"}));
     assert!(!quoted_quota.has_terminal_prompt_failure());
+}
+
+#[test]
+fn agent_thought_chunk_counts_as_turn_progress_and_releases_pending_notice() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+    let mut projector = EventProjector::new(MODEL, None, &masker);
+    projector.begin_session(SESSION_ID.into());
+
+    for non_progress in [
+        agent_thought(""),
+        agent_thought("   \n\t  "),
+        session_update(json!({
+            "sessionUpdate": "agent_thought_chunk",
+            "content": {"type": "image", "data": "..."},
+        })),
+        session_update(json!({"sessionUpdate": "agent_thought_chunk"})),
+    ] {
+        let projected = projector
+            .project_notification_with_progress(&non_progress)
+            .unwrap();
+        assert!(!projected.turn_progress, "{non_progress:?}");
+        assert!(projected.events.is_empty(), "{non_progress:?}");
+    }
+
+    let thought = projector
+        .project_notification_with_progress(&agent_thought("Analyzing the workspace"))
+        .unwrap();
+    assert!(thought.turn_progress);
+    assert!(thought.events.is_empty());
+
+    // A quoted candidate notice followed by further reasoning must be released as
+    // normal prose rather than failing the turn on end_turn.
+    let quoted = "For example:\n⚠ agent executor error: demo\n";
+    projector
+        .project_notification_with_progress(&agent_text(quoted))
+        .unwrap();
+    let resumed_thought = projector
+        .project_notification_with_progress(&agent_thought("Continuing after quoted example"))
+        .unwrap();
+    assert!(resumed_thought.turn_progress);
+    assert!(resumed_thought.events.is_empty());
+
+    let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(flushed[0]["message"]["content"][0]["text"], quoted);
+    assert!(!projector.has_terminal_prompt_failure());
+    let (terminal, diagnostic) = projector.finish_settled();
+    assert!(diagnostic.is_none());
+    assert_eq!(terminal[0]["subtype"], "success");
+}
+
+#[test]
+fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+
+    for (label, prior_notice, recovery_notifications) in [
+        (
+            "executor-cleared-by-thought",
+            "\n⚠ agent executor error: generating and executing: Error 500, Message: boom, Status: INTERNAL, Details: []\n",
+            vec![agent_thought("Retrying with steered context")],
+        ),
+        (
+            "executor-cleared-by-text",
+            "\n⚠ agent executor error: generating and executing: Error 503, Message: unavailable, Status: UNAVAILABLE, Details: []\n",
+            vec![agent_text("Recovered reply")],
+        ),
+        (
+            "executor-cleared-by-tool-call",
+            "\n⚠ agent executor error: generating and executing: Error 500, Message: boom, Status: INTERNAL, Details: []\n",
+            vec![session_update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-recover-1",
+                "name": "run_command",
+                "rawInput": {"CommandLine": "true"},
+                "status": "in_progress",
+            }))],
+        ),
+        (
+            "standalone-cleared-by-in-progress-tool-update",
+            "⚠ You have exhausted your quota on this model.",
+            vec![session_update(json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-recover-2",
+                "name": "run_command",
+                "status": "in_progress",
+            }))],
+        ),
+    ] {
+        let mut projector = EventProjector::new(MODEL, None, &masker);
+        projector.begin_session(SESSION_ID.into());
+        projector
+            .project_notification_with_progress(&agent_text(prior_notice))
+            .unwrap();
+        projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        assert!(projector.has_terminal_prompt_failure(), "{label}");
+
+        // Non-progress metadata must NOT clear the prior failure.
+        let metadata = projector
+            .project_notification_with_progress(&session_update(json!({
+                "sessionUpdate": "usage_update",
+                "used": 10,
+                "size": 1024,
+            })))
+            .unwrap();
+        assert!(!metadata.turn_progress, "{label}");
+        assert!(projector.has_terminal_prompt_failure(), "{label}");
+
+        for notification in &recovery_notifications {
+            let projected = projector
+                .project_notification_with_progress(notification)
+                .unwrap();
+            assert!(projected.turn_progress, "{label}");
+        }
+        assert!(!projector.has_terminal_prompt_failure(), "{label}");
+
+        projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        let (terminal, diagnostic) = projector.finish_settled();
+        assert!(diagnostic.is_none(), "{label}: {diagnostic:?}");
+        assert_eq!(terminal.last().unwrap()["subtype"], "success", "{label}");
+    }
+
+    // If a follow-up prompt clears Prompt 1's failure via progress and then
+    // encounters its own failure, finish_settled reports the new failure.
+    let mut projector = EventProjector::new(MODEL, None, &masker);
+    projector.begin_session(SESSION_ID.into());
+    projector
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: Error 500, Message: first, Status: INTERNAL, Details: []\n",
+        ))
+        .unwrap();
+    projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+    assert!(projector.has_terminal_prompt_failure());
+
+    let thought = projector
+        .project_notification_with_progress(&agent_thought("Starting steered prompt"))
+        .unwrap();
+    assert!(thought.turn_progress);
+    assert!(!projector.has_terminal_prompt_failure());
+
+    projector
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: Error 429, Message: rate limited, Status: RESOURCE_EXHAUSTED, Details: []\n",
+        ))
+        .unwrap();
+    projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+    assert!(projector.has_terminal_prompt_failure());
+    let (_events, diagnostic) = projector.finish_settled();
+    assert_eq!(
+        diagnostic.unwrap().failure_reason,
+        Some(FailureReason::ProviderRateLimited)
+    );
 }
 
 #[test]
