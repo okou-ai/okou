@@ -1557,7 +1557,7 @@ private class ReplyCopy(val imageLabel: String, val authorizedNames: Map<String,
                 is MessageArtifact.AuthenticatedFile -> return null
                 is MessageArtifact.PublishedFile -> return artifact.url.stableTarget()
                 is MessageArtifact.PublishedSite -> return artifact.url.stableTarget()
-                is MessageArtifact.HostedSite -> return artifact.url.toString()
+                is MessageArtifact.HostedSite -> return artifact.url.stableTarget()
                 null -> Unit
             }
             return when (val link = conversationLink(outer)) {

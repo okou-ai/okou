@@ -61,6 +61,20 @@ class ConversationLinksTest {
             ),
             conversationLink("/?settings=billing&billingView=plans"),
         )
+        assertEquals(
+            ConversationLink.Web(
+                "${BuildConfig.WEB_ORIGIN}/ssh/authorize/75000000-0000-4000-8000-000000000001"
+                    .toHttpUrl(),
+            ),
+            conversationLink("/ssh/authorize/75000000-0000-4000-8000-000000000001"),
+        )
+        assertEquals(
+            ConversationLink.Web(
+                "${BuildConfig.WEB_ORIGIN}/vnc/authorize/75000000-0000-4000-8000-000000000002"
+                    .toHttpUrl(),
+            ),
+            conversationLink("/vnc/authorize/75000000-0000-4000-8000-000000000002"),
+        )
         assertNull(conversationLink("/etc/passwd"))
         assertNull(conversationLink("/connectors/../etc/passwd"))
     }
