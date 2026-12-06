@@ -1,9 +1,10 @@
 import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import { MODEL_FIRST_SELECTION_PROVIDER_ID } from "@okouai/api-contracts/validators/chat-threads";
 import type { ModelProviderCredentialScope } from "@okouai/api-contracts/contracts/model-providers";
-import type {
-  BuiltInModelProviderType,
-  PersonalSubscriptionProviderType,
+import {
+  isPersonalSubscriptionProviderType,
+  type BuiltInModelProviderType,
+  type PersonalSubscriptionProviderType,
 } from "@okouai/api-contracts/contracts/model-provider-types";
 import { formatReplacementSubscriptionRequiredMessage } from "@okouai/api-contracts/contracts/errors";
 import {
@@ -94,8 +95,7 @@ function unavailablePersonalPin(
       route.model === canonicalModel &&
       route.providerType === route.subscriptionType &&
       route.concreteProviderType === route.subscriptionType &&
-      (route.subscriptionType === "codex-oauth-token" ||
-        route.subscriptionType === "claude-code-oauth-token")
+      isPersonalSubscriptionProviderType(route.subscriptionType)
     ) {
       return {
         modelProviderId: null,
@@ -256,6 +256,7 @@ export const resolveModelSelectionPin$ = command(
       return entry.model === selectedModel;
     });
     if (
+      params.purpose === "configure" &&
       !personal &&
       isAntigravityModel(requestedModel) &&
       facts.catalog.byModel.has(requestedModel)
@@ -294,9 +295,12 @@ export const resolveModelSelectionPin$ = command(
     );
   },
 );
-const SUBSCRIPTION_LABELS: Readonly<Record<string, "Codex" | "Claude">> = {
+const SUBSCRIPTION_LABELS: Readonly<
+  Record<PersonalSubscriptionProviderType, "Codex" | "Claude" | "Google AI">
+> = {
   "codex-oauth-token": "Codex",
   "claude-code-oauth-token": "Claude",
+  antigravity: "Google AI",
 };
 /**
  * A replaced selection whose runnable successor is offered only by a personal
@@ -312,7 +316,9 @@ export function replacementSubscriptionRequired(
   readonly response: ReturnType<typeof badRequestMessage>;
 } | null {
   const subscriptionType = pin.modelProviderType;
-  const label = SUBSCRIPTION_LABELS[subscriptionType];
+  const label = isPersonalSubscriptionProviderType(subscriptionType)
+    ? SUBSCRIPTION_LABELS[subscriptionType]
+    : undefined;
   if (
     label === undefined ||
     pin.modelProviderCredentialScope !== "member" ||

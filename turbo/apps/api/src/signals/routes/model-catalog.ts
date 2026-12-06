@@ -1,3 +1,4 @@
+import { isPersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 import { getModelRunOptions } from "@okouai/api-contracts/contracts/model-run-options";
 import {
   isPiRouteRuntimeCapable,
@@ -17,7 +18,6 @@ import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 import {
-  isAntigravityModel,
   modelCatalog$,
   resolveCatalogModel,
 } from "../services/model-catalog.service";
@@ -27,16 +27,9 @@ const getModelCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   const catalog = await get(modelCatalog$);
   signal.throwIfAborted();
   const routes = catalog.routes.filter((route) => {
-    if (isAntigravityModel(route.model)) {
-      return (
-        route.subscriptionType === "antigravity" &&
-        catalog.byModel.get(route.model)?.replacedBy === null
-      );
-    }
     return (
       route.enabled &&
-      (route.subscriptionType === "codex-oauth-token" ||
-        route.subscriptionType === "claude-code-oauth-token") &&
+      isPersonalSubscriptionProviderType(route.subscriptionType) &&
       catalog.byModel.get(route.model)?.replacedBy === null
     );
   });

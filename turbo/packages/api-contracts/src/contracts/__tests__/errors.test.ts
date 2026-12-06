@@ -222,7 +222,7 @@ describe("formatRunErrorForExternalSurface", () => {
     expect(isGenericRunErrorForDisplay(error)).toBe(false);
   });
 
-  it.each(["Codex", "Claude"] as const)(
+  it.each(["Codex", "Claude", "Google AI"] as const)(
     "keeps the %s replacement subscription message actionable",
     (subscriptionLabel) => {
       const message = formatReplacementSubscriptionRequiredMessage({
