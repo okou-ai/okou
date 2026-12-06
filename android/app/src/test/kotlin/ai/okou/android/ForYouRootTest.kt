@@ -998,8 +998,10 @@ class ForYouRootTest : ForYouRootFixture() {
         val positionPixels = position.captureToImage().toPixelMap()
         val edge = positionPixels[0, 0]
         assertTrue(
-            "Position label should not sit inside a Primary badge (got $edge vs ${colors.primary})",
-            edge != colors.primary,
+            "Expected surface ${colors.surface} behind pager position text, got $edge",
+            kotlin.math.abs(edge.red - colors.surface.red) <= 1.5f / 255 &&
+                kotlin.math.abs(edge.green - colors.surface.green) <= 1.5f / 255 &&
+                kotlin.math.abs(edge.blue - colors.surface.blue) <= 1.5f / 255,
         )
 
         val previous = compose.onNodeWithContentDescription(label(R.string.for_you_previous))

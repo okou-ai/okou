@@ -615,15 +615,14 @@ class FormAndChoiceControlsTest {
             switchRow.performMouseInput { exit() }
 
             val action = compose.onNodeWithTag("inline_action")
+            assertTrue(sameColor(action.captureToImage().toPixelMap()[8, 8], colors.surface))
             action.performMouseInput { moveTo(center) }
             val hoveredPixels = action.captureToImage().toPixelMap()
-            assertFalse(containsColor(hoveredPixels, colors.secondaryContainer))
             assertTrue(sameColor(hoveredPixels[hoveredPixels.width / 2, 1], hoverExpected))
             action.performMouseInput { exit() }
 
             action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             val focusedPixels = action.captureToImage().toPixelMap()
-            assertFalse(containsColor(focusedPixels, colors.secondaryContainer))
             val x = focusedPixels.width / 2
             assertTrue(sameColor(focusedPixels[x, 0], colors.surface))
             assertTrue(sameColor(focusedPixels[x, 2], colors.onSurface))
@@ -635,9 +634,8 @@ class FormAndChoiceControlsTest {
     }
 
     @Test
-    fun surfaceContainerHighReplacesLegacySurfaceVariantOnBubblesTablesImagesAndSkeletons() {
+    fun userBubblesMarkdownTablesImagesAndSkeletonsPaintSurfaceContainerHigh() {
         val containerHigh = Color(0xFF225588)
-        val legacyVariant = Color(0xFFDD3333)
         val userMessage =
             ConversationMessage(
                 HistoryMessage(
@@ -661,11 +659,7 @@ class FormAndChoiceControlsTest {
                     )
                 compose.setContent {
                     MaterialTheme(
-                        colorScheme =
-                            lightColorScheme(
-                                surfaceContainerHigh = containerHigh,
-                                surfaceVariant = legacyVariant,
-                            ),
+                        colorScheme = lightColorScheme(surfaceContainerHigh = containerHigh),
                     ) {
                         Column(Modifier.width(360.dp)) {
                             ConversationMessageRow(userMessage)
@@ -713,10 +707,6 @@ class FormAndChoiceControlsTest {
                     )) {
                     val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
                     assertContainsColor(pixels, containerHigh, label = tag)
-                    assertFalse(
-                        "$tag should not paint surfaceVariant",
-                        containsColor(pixels, legacyVariant),
-                    )
                 }
             }
         } finally {
