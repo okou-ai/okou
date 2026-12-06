@@ -27,7 +27,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
-import { now, nowDate } from "../../../lib/time";
+import { mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -647,7 +647,7 @@ describe("Antigravity execution", () => {
   );
 
   it(
-    "returns reconnect_required on invalid_grant and persisted needsReconnect, upstream_provider on 503, and 424 after disconnect",
+    "returns reconnect_required on invalid_grant and persisted needsReconnect, upstream_provider on 503, and retains reconnect_required until completion",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, orgId, owner, provision } = prepareAntigravityMember();
@@ -759,14 +759,531 @@ describe("Antigravity execution", () => {
           [204],
         );
 
-        const missing = await firewall.requestFirewallAuth(
+        const retainedReconnect = await firewall.requestFirewallAuth(
           firewallHeaders,
           firewallBody,
-          [424],
+          [502],
         );
-        expect(missing.body).toMatchObject({
-          error: { code: "CONNECTOR_NOT_CONFIGURED" },
+        expect(retainedReconnect.body).toMatchObject({
+          error: {
+            code: "TOKEN_REFRESH_FAILED",
+            connectors: ["antigravity"],
+            failureReason: "reconnect_required",
+          },
         });
+        expect(refreshCalls).toBe(2);
+
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: run.runId,
+            exitCode: 1,
+            failureReason: "reconnect_required",
+          },
+          { authorization: `Bearer ${execution.sandboxToken}` },
+          [200],
+        );
+        const afterComplete = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          firewallBody,
+          [403],
+        );
+        expect(afterComplete.body).toMatchObject({
+          error: { code: "FORBIDDEN" },
+        });
+      });
+    },
+  );
+
+  it(
+    "retains in-flight Antigravity credentials across account replacement and disconnect, and classifies retained invalid_grant as reconnect_required",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, orgId, owner, provision, accountId } =
+        prepareAntigravityMember();
+      await owner.run(async () => {
+        await provision();
+
+        let refreshCountA = 0;
+        let refreshCountB = 0;
+        let revokeAccountA = false;
+        server.use(
+          http.post(TOKEN_URL, async ({ request }) => {
+            const form = new URLSearchParams(await request.text());
+            if (form.get("grant_type") === "authorization_code") {
+              return HttpResponse.json({
+                access_token: "test-google-sign-in-b",
+                refresh_token: "test-google-refresh-b",
+                expires_in: 3599,
+                scope:
+                  "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs https://www.googleapis.com/auth/aicode",
+              });
+            }
+            const refreshToken = form.get("refresh_token");
+            if (refreshToken === "test-google-refresh") {
+              refreshCountA += 1;
+              if (revokeAccountA) {
+                return HttpResponse.json(
+                  { error: "invalid_grant" },
+                  { status: 400 },
+                );
+              }
+              return HttpResponse.json({
+                access_token: `access-a-${refreshCountA}`,
+                expires_in: 3599,
+                token_type: "Bearer",
+              });
+            }
+            if (refreshToken === "test-google-refresh-b") {
+              refreshCountB += 1;
+              return HttpResponse.json({
+                access_token: `access-b-${refreshCountB}`,
+                expires_in: 3599,
+                token_type: "Bearer",
+              });
+            }
+            return new HttpResponse(null, { status: 400 });
+          }),
+          http.get("https://www.googleapis.com/oauth2/v1/userinfo", () => {
+            return HttpResponse.json({
+              id: "9999",
+              email: "replacement@gmail.com",
+            });
+          }),
+        );
+
+        const firewallBody = {
+          authHeaders: {
+            Authorization: `Bearer ${secretTemplate("ANTIGRAVITY_ACCESS_TOKEN")}`,
+          },
+        };
+        const firstRun = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "first run bound to account A",
+        });
+        const { execution: firstExec } = await fixture.runExecution(
+          firstRun.runId,
+        );
+        owner.rememberExecution(firstRun.runId, firstExec.sandboxToken);
+        const firstHeaders = {
+          authorization: `Bearer ${firstExec.firewallToken}`,
+        };
+
+        const initialA = await firewall.requestFirewallAuth(
+          firstHeaders,
+          firewallBody,
+          [200],
+        );
+        expect(initialA.body).toMatchObject({
+          headers: { Authorization: "Bearer access-a-1" },
+          refreshedConnectors: ["antigravity"],
+        });
+        expect(refreshCountA).toBe(1);
+
+        // Replace active account with account B while Run 1 is still active.
+        const replacementAccountId = await connectGoogleAccount(
+          orgId,
+          actor.userId,
+        );
+        const sessionHeaders = { authorization: "Bearer clerk-session" };
+        // Retired account A is hidden from Settings while replacement account B is active.
+        createRouteMocks(context).clerk.session(actor.userId, orgId);
+        await accept(
+          setupApp({ context, routes: meModelProviderAccountRoutes })(
+            personalModelProviderAccountsByIdContract,
+          ).delete({ params: { id: accountId() }, headers: sessionHeaders }),
+          [404],
+        );
+        createRouteMocks(context).clerk.session(actor.userId, orgId);
+        const activeReplacement = await accept(
+          setupApp({ context, routes: meModelProviderAccountRoutes })(
+            personalModelProviderAccountsByIdContract,
+          ).activate({
+            params: { id: replacementAccountId },
+            headers: sessionHeaders,
+          }),
+          [200],
+        );
+        expect(activeReplacement.body).toMatchObject({
+          id: replacementAccountId,
+          isActive: true,
+        });
+
+        // Run 1 keeps resolving its retained account A (cached and forced refresh).
+        const retainedCachedA = await firewall.requestFirewallAuth(
+          firstHeaders,
+          firewallBody,
+          [200],
+        );
+        expect(retainedCachedA.body).toMatchObject({
+          headers: { Authorization: "Bearer access-a-1" },
+          refreshedConnectors: [],
+        });
+        expect(refreshCountA).toBe(1);
+
+        const retainedForcedA = await firewall.requestFirewallAuth(
+          firstHeaders,
+          { ...firewallBody, forceRefresh: true },
+          [200],
+        );
+        expect(retainedForcedA.body).toMatchObject({
+          headers: { Authorization: "Bearer access-a-2" },
+          refreshedConnectors: ["antigravity"],
+        });
+        expect(refreshCountA).toBe(2);
+
+        // Run 2 binds to replacement account B.
+        const secondRun = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "second run bound to account B",
+        });
+        const { execution: secondExec } = await fixture.runExecution(
+          secondRun.runId,
+        );
+        owner.rememberExecution(secondRun.runId, secondExec.sandboxToken);
+        const secondHeaders = {
+          authorization: `Bearer ${secondExec.firewallToken}`,
+        };
+        const initialB = await firewall.requestFirewallAuth(
+          secondHeaders,
+          firewallBody,
+          [200],
+        );
+        expect(initialB.body).toMatchObject({
+          headers: { Authorization: "Bearer access-b-1" },
+          refreshedConnectors: ["antigravity"],
+        });
+        expect(refreshCountB).toBe(1);
+
+        // Revoking retained account A surfaces reconnect_required (not upstream_provider).
+        revokeAccountA = true;
+        const retainedInvalidGrant = await firewall.requestFirewallAuth(
+          firstHeaders,
+          { ...firewallBody, forceRefresh: true },
+          [502],
+        );
+        expect(retainedInvalidGrant.body).toMatchObject({
+          error: {
+            code: "TOKEN_REFRESH_FAILED",
+            connectors: ["antigravity"],
+            failureReason: "reconnect_required",
+          },
+        });
+        expect(refreshCountA).toBe(3);
+
+        const retainedPersistedReconnect = await firewall.requestFirewallAuth(
+          firstHeaders,
+          firewallBody,
+          [502],
+        );
+        expect(retainedPersistedReconnect.body).toMatchObject({
+          error: {
+            code: "TOKEN_REFRESH_FAILED",
+            connectors: ["antigravity"],
+            failureReason: "reconnect_required",
+          },
+        });
+        expect(refreshCountA).toBe(3);
+
+        // Disconnect account B while Run 2 is active: Run 2 still resolves its credential.
+        createRouteMocks(context).clerk.session(actor.userId, orgId);
+        await accept(
+          setupApp({ context, routes: meModelProviderAccountRoutes })(
+            personalModelProviderAccountsByIdContract,
+          ).delete({
+            params: { id: replacementAccountId },
+            headers: sessionHeaders,
+          }),
+          [204],
+        );
+        const retainedB = await firewall.requestFirewallAuth(
+          secondHeaders,
+          firewallBody,
+          [200],
+        );
+        expect(retainedB.body).toMatchObject({
+          headers: { Authorization: "Bearer access-b-1" },
+          refreshedConnectors: [],
+        });
+
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: firstRun.runId,
+            exitCode: 1,
+            failureReason: "reconnect_required",
+          },
+          { authorization: `Bearer ${firstExec.sandboxToken}` },
+          [200],
+        );
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: secondRun.runId,
+            exitCode: 0,
+            completion: {
+              cliAgentType: "antigravity",
+              cliAgentSessionId: `antigravity-retained-${secondRun.runId}`,
+              cliAgentSessionHistoryDisposition: "native_only",
+            },
+          },
+          { authorization: `Bearer ${secondExec.sandboxToken}` },
+          [200],
+        );
+        await firewall.requestFirewallAuth(firstHeaders, firewallBody, [403]);
+        await firewall.requestFirewallAuth(secondHeaders, firewallBody, [403]);
+      });
+    },
+  );
+
+  it(
+    "caches Antigravity access tokens across requests, honors forceRefresh and expiry buffer, and invalidates cache on reconnect",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const baseTimeMs = Math.floor(now() / 1000) * 1000;
+      mockNow(baseTimeMs);
+      const { actor, orgId, owner, provision, accountId } =
+        prepareAntigravityMember();
+      await owner.run(async () => {
+        await provision();
+
+        const refreshTokensSeen: string[] = [];
+        let refreshCount = 0;
+        server.use(
+          http.post(TOKEN_URL, async ({ request }) => {
+            const form = new URLSearchParams(await request.text());
+            if (form.get("grant_type") === "authorization_code") {
+              return HttpResponse.json({
+                access_token: "test-google-sign-in-reconnected",
+                refresh_token: "test-google-refresh-reconnected",
+                expires_in: 600,
+                scope:
+                  "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs https://www.googleapis.com/auth/aicode",
+              });
+            }
+            refreshCount += 1;
+            refreshTokensSeen.push(form.get("refresh_token") ?? "");
+            return HttpResponse.json({
+              access_token: `cached-google-access-${refreshCount}`,
+              expires_in: 600,
+              token_type: "Bearer",
+            });
+          }),
+        );
+
+        const run = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "verify token caching and cooldown",
+        });
+        const { execution } = await fixture.runExecution(run.runId);
+        owner.rememberExecution(run.runId, execution.sandboxToken);
+
+        const firewallHeaders = {
+          authorization: `Bearer ${execution.firewallToken}`,
+        };
+        const firewallBody = {
+          authHeaders: {
+            Authorization: `Bearer ${secretTemplate("ANTIGRAVITY_ACCESS_TOKEN")}`,
+          },
+        };
+
+        // First call refreshes against Google and caches encrypted access token.
+        const first = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          firewallBody,
+          [200],
+        );
+        expect(first.body).toMatchObject({
+          headers: { Authorization: "Bearer cached-google-access-1" },
+          expiresAt: Math.floor(baseTimeMs / 1000) + 540,
+          refreshedConnectors: ["antigravity"],
+          refreshedSecrets: ["ANTIGRAVITY_ACCESS_TOKEN"],
+        });
+        expect(refreshCount).toBe(1);
+
+        // Cross-host calls and 401 cooldown retries (forceRefresh: false) hit cache.
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const cached = await firewall.requestFirewallAuth(
+            firewallHeaders,
+            { ...firewallBody, forceRefresh: false },
+            [200],
+          );
+          expect(cached.body).toMatchObject({
+            headers: { Authorization: "Bearer cached-google-access-1" },
+            expiresAt: Math.floor(baseTimeMs / 1000) + 540,
+            refreshedConnectors: [],
+            refreshedSecrets: [],
+          });
+        }
+        expect(refreshCount).toBe(1);
+
+        // Explicit forceRefresh bypasses cache and updates the cached token.
+        const forced = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          { ...firewallBody, forceRefresh: true },
+          [200],
+        );
+        expect(forced.body).toMatchObject({
+          headers: { Authorization: "Bearer cached-google-access-2" },
+          refreshedConnectors: ["antigravity"],
+          refreshedSecrets: ["ANTIGRAVITY_ACCESS_TOKEN"],
+        });
+        expect(refreshCount).toBe(2);
+
+        // Subsequent forceRefresh: false during 120s cooldown reuses the newly cached token.
+        const afterForced = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          { ...firewallBody, forceRefresh: false },
+          [200],
+        );
+        expect(afterForced.body).toMatchObject({
+          headers: { Authorization: "Bearer cached-google-access-2" },
+          refreshedConnectors: [],
+          refreshedSecrets: [],
+        });
+        expect(refreshCount).toBe(2);
+
+        // One second before the 60s expiry buffer still hits cache.
+        mockNow(baseTimeMs + 539 * 1000);
+        const beforeBuffer = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          { ...firewallBody, forceRefresh: false },
+          [200],
+        );
+        expect(beforeBuffer.body).toMatchObject({
+          headers: { Authorization: "Bearer cached-google-access-2" },
+          refreshedConnectors: [],
+          refreshedSecrets: [],
+        });
+        expect(refreshCount).toBe(2);
+
+        // Advancing into the 60s expiry buffer triggers one fresh refresh.
+        mockNow(baseTimeMs + 540 * 1000);
+        const expired = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          { ...firewallBody, forceRefresh: false },
+          [200],
+        );
+        expect(expired.body).toMatchObject({
+          headers: { Authorization: "Bearer cached-google-access-3" },
+          refreshedConnectors: ["antigravity"],
+          refreshedSecrets: ["ANTIGRAVITY_ACCESS_TOKEN"],
+        });
+        expect(refreshCount).toBe(3);
+
+        // Reconnecting clears the cached access token so the new grant is used immediately.
+        await connectGoogleAccount(orgId, actor.userId, {
+          mode: "reconnect",
+          modelProviderId: accountId(),
+        });
+        const afterReconnect = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          { ...firewallBody, forceRefresh: false },
+          [200],
+        );
+        expect(afterReconnect.body).toMatchObject({
+          headers: { Authorization: "Bearer cached-google-access-4" },
+          refreshedConnectors: ["antigravity"],
+        });
+        expect(refreshCount).toBe(4);
+        expect(refreshTokensSeen).toStrictEqual([
+          "test-google-refresh",
+          "test-google-refresh",
+          "test-google-refresh",
+          "test-google-refresh-reconnected",
+        ]);
+      });
+    },
+  );
+
+  it(
+    "classifies KMS decryption failures as TOKEN_ACCESS_RESOLUTION_FAILED and OAuth client misconfiguration as 500",
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, owner, provision, refreshes } = prepareAntigravityMember();
+      await owner.run(async () => {
+        await provision();
+        const run = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "verify decryption and client misconfiguration errors",
+        });
+        const { execution } = await fixture.runExecution(run.runId);
+        owner.rememberExecution(run.runId, execution.sandboxToken);
+
+        let failDecrypt = true;
+        server.use(
+          http.post("https://kms.us-west-2.amazonaws.com/", ({ request }) => {
+            if (
+              failDecrypt &&
+              request.headers.get("x-amz-target") === "TrentService.Decrypt"
+            ) {
+              return HttpResponse.json(
+                { __type: "InvalidCiphertextException" },
+                {
+                  status: 400,
+                  headers: { "content-type": "application/x-amz-json-1.1" },
+                },
+              );
+            }
+            return undefined;
+          }),
+        );
+
+        const firewallHeaders = {
+          authorization: `Bearer ${execution.firewallToken}`,
+        };
+        const firewallBody = {
+          authHeaders: {
+            Authorization: `Bearer ${secretTemplate("ANTIGRAVITY_ACCESS_TOKEN")}`,
+          },
+        };
+
+        // Decryption failure on stored refresh token -> TOKEN_ACCESS_RESOLUTION_FAILED.
+        const refreshDecryptFailure = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          firewallBody,
+          [502],
+        );
+        expect(refreshDecryptFailure.body).toMatchObject({
+          error: {
+            code: "TOKEN_ACCESS_RESOLUTION_FAILED",
+            connectors: ["antigravity"],
+          },
+        });
+        expect(refreshes).toHaveLength(0);
+
+        // Allow one refresh so ANTIGRAVITY_ACCESS_TOKEN is cached, then fail Decrypt on cache read.
+        failDecrypt = false;
+        await firewall.requestFirewallAuth(
+          firewallHeaders,
+          firewallBody,
+          [200],
+        );
+        expect(refreshes).toHaveLength(1);
+
+        failDecrypt = true;
+        const cachedDecryptFailure = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          firewallBody,
+          [502],
+        );
+        expect(cachedDecryptFailure.body).toMatchObject({
+          error: {
+            code: "TOKEN_ACCESS_RESOLUTION_FAILED",
+            connectors: ["antigravity"],
+          },
+        });
+        expect(refreshes).toHaveLength(1);
+
+        // Missing server OAuth client configuration returns 500, not upstream_provider 502.
+        failDecrypt = false;
+        mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", undefined);
+        const misconfigured = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          { ...firewallBody, forceRefresh: true },
+          [500],
+        );
+        expect(misconfigured.body).toStrictEqual({
+          error: "Internal server error",
+        });
+        expect(refreshes).toHaveLength(1);
       });
     },
   );

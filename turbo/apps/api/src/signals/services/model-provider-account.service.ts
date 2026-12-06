@@ -1735,6 +1735,15 @@ export function personalSubscriptionAccountCiphertextsFromRows(
     : null;
 }
 
+export class SubscriptionCredentialDecryptionError extends Error {
+  constructor(
+    readonly providerType: PersonalSubscriptionProviderType,
+    cause: unknown,
+  ) {
+    super("Failed to decrypt personal subscription credentials", { cause });
+  }
+}
+
 export async function personalSubscriptionCredentialValues(
   rows: readonly { readonly name: string; readonly encryptedValue: string }[],
   featureSwitchContext: FeatureSwitchContext,
