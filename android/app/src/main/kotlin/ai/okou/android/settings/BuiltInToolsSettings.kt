@@ -70,6 +70,7 @@ internal class BuiltInToolsSettings(
     private var visible = false
     private var foreground = true
     private var read: Job? = null
+    private var catalogRefreshToken: Any? = null
     private var catalogSnapshot: TimedMemorySnapshot<List<DataToolFamily>>? = null
     private var toolRevision = 0L
     private var imageRevision = 0L
@@ -132,6 +133,8 @@ internal class BuiltInToolsSettings(
     }
 
     private suspend fun refreshCatalog() {
+        val token = Any()
+        catalogRefreshToken = token
         val current = state.value.catalog
         val hasVisibleCatalog = current.value != null
         val expiredWhileOpen = hasVisibleCatalog && catalogSnapshot?.isFresh() != true
@@ -160,6 +163,9 @@ internal class BuiltInToolsSettings(
             if (families == null) {
                 val denied = terminalError.isCatalogAccessDenied()
                 if (denied) catalogSnapshot = null
+                val failure =
+                    if (!denied && state.value.catalog.value != null) SettingsRefreshFailure()
+                    else null
                 mutable.update {
                     val retainedValue = if (denied) null else it.catalog.value
                     it.copy(
@@ -169,7 +175,7 @@ internal class BuiltInToolsSettings(
                                 unavailable = true,
                                 refreshing = false,
                                 initialReadStartedAt = null,
-                                refreshFailure = retainedValue?.let { SettingsRefreshFailure() },
+                                refreshFailure = failure.takeIf { retainedValue != null },
                             ),
                     )
                 }
@@ -178,10 +184,14 @@ internal class BuiltInToolsSettings(
                 mutable.update { it.copy(catalog = SettingsRead(value = families)) }
             }
         } finally {
-            if (startedAt != null) {
+            if (catalogRefreshToken === token) {
+                catalogRefreshToken = null
                 mutable.update {
-                    if (it.catalog.initialReadStartedAt === startedAt)
-                        it.copy(catalog = it.catalog.copy(initialReadStartedAt = null))
+                    val catalog = it.catalog
+                    if (catalog.refreshing || catalog.initialReadStartedAt != null)
+                        it.copy(
+                            catalog = catalog.copy(refreshing = false, initialReadStartedAt = null),
+                        )
                     else it
                 }
             }
@@ -189,6 +199,7 @@ internal class BuiltInToolsSettings(
     }
 
     private fun clearCatalogFeedback() {
+        catalogRefreshToken = null
         mutable.update {
             val catalog = it.catalog
             if (

@@ -84,6 +84,7 @@ class BuiltInToolsCatalogCacheTest {
         runTest {
             val clock = TestTimeSource()
             val families = listOf(DataToolFamily("finance", emptyMap()))
+            var isAuthorized = true
             var nextCatalog = CompletableDeferred(families)
             val service =
                 object : FixtureService() {
@@ -95,7 +96,7 @@ class BuiltInToolsCatalogCacheTest {
                     service,
                     identity,
                     cache = null,
-                    authorized = { true },
+                    authorized = { isAuthorized },
                     onSessionFailure = {},
                     catalogClock = clock,
                     notice = {},
@@ -114,6 +115,13 @@ class BuiltInToolsCatalogCacheTest {
             assertEquals(families, settings.state.value.catalog.value)
             assertTrue(settings.state.value.catalog.refreshing)
             assertNull(settings.state.value.catalog.initialReadStartedAt)
+
+            // Losing authorization during an expired-while-open refresh clears refreshing cleanly.
+            isAuthorized = false
+            nextCatalog.completeExceptionally(ApiFailure.Http(503, null, null, null))
+            runCurrent()
+            assertFalse(settings.state.value.catalog.refreshing)
+            isAuthorized = true
 
             // Leaving and re-entering after expiry discards the snapshot for cold first-read.
             settings.hidePage()

@@ -305,7 +305,7 @@ internal constructor(
         viewModelScope.launch {
             if (id in checkedSources || id in sourceReads) return@launch
             try {
-                source(id)
+                source(id, ::canReadDeck)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -574,15 +574,15 @@ internal constructor(
         }
     }
 
-    private suspend fun source(id: String): ChatThreadMetadata? {
+    private suspend fun source(
+        id: String,
+        canRead: () -> Boolean = authorized,
+    ): ChatThreadMetadata? {
         val job = currentCoroutineContext().job
         // An action replaces the background lookup before publishing fresh metadata.
         sourceReads.put(id, job)?.cancel()
         try {
-            val result =
-                readWithBoundedRetry({ foreground && visible && authorized() }) {
-                    service.source(id)
-                }
+            val result = readWithBoundedRetry(canRead) { service.source(id) }
             requireCurrent()
             checkedSources += id
             mutable.update {

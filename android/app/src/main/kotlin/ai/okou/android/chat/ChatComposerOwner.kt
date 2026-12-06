@@ -405,9 +405,7 @@ internal class ChatComposerOwner(
                 connection.scope.launch {
                     try {
                         val ready =
-                            readWithBoundedRetry({
-                                connection.current() && connection.canUseRemote()
-                            }) {
+                            readWithBoundedRetry(connection::canUseRemote) {
                                 connection.service.newChatReady()
                             }
                         currentCoroutineContext().ensureActive()

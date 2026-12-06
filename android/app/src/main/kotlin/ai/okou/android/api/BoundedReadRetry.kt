@@ -1,6 +1,7 @@
 package ai.okou.android.api
 
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -31,18 +32,18 @@ internal fun continuousRetryDelayMillis(retries: Int, retryAfterSeconds: Long? =
 
 /** Await a scheduled retry delay that a manual user action can advance immediately. */
 internal class InterruptibleRetryWait {
-    private var pending: CompletableDeferred<Unit>? = null
+    private val pending = AtomicReference<CompletableDeferred<Unit>?>(null)
 
-    fun advance(): Boolean = pending?.complete(Unit) == true
+    fun advance(): Boolean = pending.get()?.complete(Unit) == true
 
     suspend fun await(waitMillis: Long, onWaiting: () -> Unit = {}) {
         val signal = CompletableDeferred<Unit>()
-        pending = signal
+        pending.set(signal)
         try {
             onWaiting()
             withTimeoutOrNull(waitMillis) { signal.await() }
         } finally {
-            if (pending === signal) pending = null
+            pending.compareAndSet(signal, null)
         }
     }
 }
