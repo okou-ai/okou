@@ -51,10 +51,11 @@ function coreEnvSchema() {
     OFFICIAL_RUNNER_SECRET: string().length(64),
     OPENAI_API_KEY: string().min(1),
     FAL_KEY: string().min(1).optional(),
-    // Validated together at the Google LLM operation boundary.
+    // Validated together at Google workload identity operation boundaries.
     GCP_LLM_PROJECT_ID: string().optional(),
     GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: string().optional(),
     GCP_LLM_SERVICE_ACCOUNT_EMAIL: string().optional(),
+    GCP_FCM_SERVICE_ACCOUNT_EMAIL: string().optional(),
     GCP_MTLS_CERTIFICATE_CHAIN: string().optional(),
     OKOU_DATA_ROUTER_URL: url().optional(),
     OKOU_DATA_TOKEN: string().min(1).optional(),

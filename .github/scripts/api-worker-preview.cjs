@@ -6,8 +6,8 @@
 // Google operations require GCP_MTLS_CERTIFICATE_ID, GCP_MTLS_CERTIFICATE_CHAIN
 // (JSON, base64 DER leaf first), and GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER from the
 // target's own certificate federation configuration. The shared Vercel env file
-// supplies GCP_LLM_PROJECT_ID and GCP_LLM_SERVICE_ACCOUNT_EMAIL, never its OIDC
-// provider for a Worker. Certificate provisioning and rotation are operator-owned.
+// supplies GCP_LLM_PROJECT_ID and GCP_LLM_SERVICE_ACCOUNT_EMAIL and/or
+// GCP_FCM_SERVICE_ACCOUNT_EMAIL, never its OIDC provider for a Worker. Certificate provisioning and rotation are operator-owned.
 // CF_API_NATIVE_TELEMETRY=true requires preconfigured Axiom dev OTLP destination
 // slugs in CF_API_{LOGS,TRACES}_DESTINATION; otherwise those exports are optional.
 // Account destination provisioning and credentials belong to their operator.
@@ -106,6 +106,7 @@ function googleCertificateBinding(runtime) {
     provider,
     runtime.GCP_LLM_PROJECT_ID,
     runtime.GCP_LLM_SERVICE_ACCOUNT_EMAIL,
+    runtime.GCP_FCM_SERVICE_ACCOUNT_EMAIL,
     runtime.GCP_LLM_WORKLOAD_IDENTITY_PROVIDER,
   ].some(Boolean);
   if (!configured) return [];
@@ -120,7 +121,8 @@ function googleCertificateBinding(runtime) {
       provider,
     ) ||
     !runtime.GCP_LLM_PROJECT_ID ||
-    !runtime.GCP_LLM_SERVICE_ACCOUNT_EMAIL
+    (!runtime.GCP_LLM_SERVICE_ACCOUNT_EMAIL &&
+      !runtime.GCP_FCM_SERVICE_ACCOUNT_EMAIL)
   )
     throw new Error(
       "Google operations require complete GCP mTLS configuration for this Worker target",
