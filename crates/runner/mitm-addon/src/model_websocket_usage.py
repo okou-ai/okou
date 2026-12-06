@@ -52,6 +52,11 @@ def activate(flow: http.HTTPFlow) -> None:
     flow.metadata[_MODEL_WEBSOCKET_PREWARM_STATE] = _OpenAIResponsesPrewarmState()
 
 
+def _usage_state(flow: http.HTTPFlow) -> _OpenAIResponsesPrewarmState | None:
+    state = flow.metadata.get(_MODEL_WEBSOCKET_PREWARM_STATE)
+    return state if isinstance(state, _OpenAIResponsesPrewarmState) else None
+
+
 def is_enabled(flow: http.HTTPFlow) -> bool:
     """Return whether model-provider WebSocket usage extraction is active.
 
@@ -60,9 +65,7 @@ def is_enabled(flow: http.HTTPFlow) -> bool:
     ``websocket_message()``. The terminal hook (``websocket_end()`` or
     ``error()``) settles remaining flow-level usage and releases tracking.
     """
-    return isinstance(
-        flow.metadata.get(_MODEL_WEBSOCKET_PREWARM_STATE), _OpenAIResponsesPrewarmState
-    )
+    return _usage_state(flow) is not None
 
 
 def release_state(flow: http.HTTPFlow) -> None:
@@ -72,12 +75,11 @@ def release_state(flow: http.HTTPFlow) -> None:
 
 def interrupt_inspection(flow: http.HTTPFlow) -> None:
     """Discard incomplete evidence without claiming observed zero usage."""
-    if not is_enabled(flow):
+    state = _usage_state(flow)
+    if state is None:
         return
     run_usage.mark_inspection_interrupted(flow)
-    state = flow.metadata.get(_MODEL_WEBSOCKET_PREWARM_STATE)
-    if isinstance(state, _OpenAIResponsesPrewarmState):
-        _mark_correlation_ambiguous(flow, state, "inspection_interrupted")
+    _mark_correlation_ambiguous(flow, state, "inspection_interrupted")
 
 
 def _clear_correlation_candidate(state: _OpenAIResponsesPrewarmState) -> None:
@@ -138,12 +140,8 @@ def _retain_ignored_response_id(
 
 def should_observe_client_event(flow: http.HTTPFlow) -> bool:
     """Return whether prewarm correlation still needs client evidence."""
-    state = flow.metadata.get(_MODEL_WEBSOCKET_PREWARM_STATE)
-    return (
-        is_enabled(flow)
-        and isinstance(state, _OpenAIResponsesPrewarmState)
-        and (not state.ambiguous or run_usage.is_tracking(flow))
-    )
+    state = _usage_state(flow)
+    return state is not None and (not state.ambiguous or run_usage.is_tracking(flow))
 
 
 def observe_client_event(
@@ -151,10 +149,10 @@ def observe_client_event(
     event: usage.OpenAIResponsesClientEvent,
 ) -> None:
     """Track bounded request intent on one WebSocket flow."""
-    state = flow.metadata.get(_MODEL_WEBSOCKET_PREWARM_STATE)
+    state = _usage_state(flow)
     if event.request_kind != "unknown" and not event.is_prewarm:
         run_usage.mark_websocket_pending(flow)
-    if not isinstance(state, _OpenAIResponsesPrewarmState):
+    if state is None:
         return
 
     if event.request_kind == "unknown":
@@ -240,24 +238,20 @@ def should_inspect_server_lifecycle(
     event: usage.OpenAIResponsesEvent,
 ) -> bool:
     """Return whether usage correlation needs lifecycle evidence for this frame."""
-    if not is_enabled(flow):
+    prewarm_state = _usage_state(flow)
+    if prewarm_state is None:
         return False
     if run_usage.is_tracking(flow) and (
         event.event_type is None
         or event.event_type in openai_responses_events.SERVER_LIFECYCLE_EVENTS
     ):
         return True
-    prewarm_state = flow.metadata.get(_MODEL_WEBSOCKET_PREWARM_STATE)
-    return (
-        isinstance(prewarm_state, _OpenAIResponsesPrewarmState)
-        and not prewarm_state.ambiguous
-        and (
-            prewarm_state.pending_intent is not None
-            or prewarm_state.active_response is not None
-            or bool(prewarm_state.ignored_response_diagnostics)
-            or event.event_type is None
-            or event.event_type in openai_responses_events.SERVER_LIFECYCLE_EVENTS
-        )
+    return not prewarm_state.ambiguous and (
+        prewarm_state.pending_intent is not None
+        or prewarm_state.active_response is not None
+        or bool(prewarm_state.ignored_response_diagnostics)
+        or event.event_type is None
+        or event.event_type in openai_responses_events.SERVER_LIFECYCLE_EVENTS
     )
 
 
@@ -273,11 +267,11 @@ def feed_usage(
     metadata. Frames without a response ID fall back to the per-flow usage
     accumulator. Callers must feed each server frame exactly once.
     """
-    if not is_enabled(flow):
+    prewarm_state = _usage_state(flow)
+    if prewarm_state is None:
         return
-    prewarm_state = flow.metadata.get(_MODEL_WEBSOCKET_PREWARM_STATE)
     lifecycle = inspection.lifecycle
-    if lifecycle is not None and isinstance(prewarm_state, _OpenAIResponsesPrewarmState):
+    if lifecycle is not None:
         _observe_server_lifecycle(flow, prewarm_state, lifecycle)
         if (
             lifecycle.is_created
@@ -293,14 +287,9 @@ def feed_usage(
     inspection_error = inspection.usage_error
     if inspection_error is not None:
         run_usage.mark(flow, "parse_error")
-        if inspection_error == usage.OPENAI_RESPONSES_WEBSOCKET_WORK_LIMIT_ERROR and isinstance(
-            prewarm_state, _OpenAIResponsesPrewarmState
-        ):
+        if inspection_error == usage.OPENAI_RESPONSES_WEBSOCKET_WORK_LIMIT_ERROR:
             _mark_correlation_ambiguous(flow, prewarm_state, "correlation_cap")
-        if (
-            isinstance(prewarm_state, _OpenAIResponsesPrewarmState)
-            and prewarm_state.parse_error_warnings.take()
-        ):
+        if prewarm_state.parse_error_warnings.take():
             log_proxy_entry(
                 flow_metadata.proxy_log_path(flow.metadata),
                 "warn",
@@ -316,63 +305,59 @@ def feed_usage(
     )
     has_message_id = message_id is not None
     suppressed = False
-    if isinstance(prewarm_state, _OpenAIResponsesPrewarmState):
+    if (
+        lifecycle is not None
+        and lifecycle.is_terminal
+        and lifecycle.is_valid
+        and lifecycle.response_id is not None
+    ):
+        terminal_id = lifecycle.response_id
         if (
-            lifecycle is not None
-            and lifecycle.is_terminal
-            and lifecycle.is_valid
-            and lifecycle.response_id is not None
+            not prewarm_state.ambiguous
+            and prewarm_state.active_response is not None
+            and prewarm_state.active_response.intent == "prewarm"
+            and prewarm_state.active_response.response_id == terminal_id
         ):
-            terminal_id = lifecycle.response_id
-            if (
-                not prewarm_state.ambiguous
-                and prewarm_state.active_response is not None
-                and prewarm_state.active_response.intent == "prewarm"
-                and prewarm_state.active_response.response_id == terminal_id
-            ):
-                suppressed = _retain_ignored_response_id(flow, prewarm_state, terminal_id)
-            elif (
-                not prewarm_state.ambiguous
-                and terminal_id in prewarm_state.ignored_response_diagnostics
-            ):
-                suppressed = True
-            if (
-                suppressed
-                and message_id == terminal_id
-                and usage_result is not None
-                and not prewarm_state.ignored_response_diagnostics[terminal_id]
-                and usage.has_positive_model_provider_usage(usage_result)
-            ):
-                usage.log_ignored_model_provider_usage_source(
-                    flow,
-                    flow_metadata.run_id(flow.metadata),
-                    terminal_id,
-                    usage_result,
-                    reason="responses_generate_false",
-                )
-                prewarm_state.ignored_response_diagnostics[terminal_id] = True
+            suppressed = _retain_ignored_response_id(flow, prewarm_state, terminal_id)
+        elif (
+            not prewarm_state.ambiguous
+            and terminal_id in prewarm_state.ignored_response_diagnostics
+        ):
+            suppressed = True
         if (
-            not suppressed
+            suppressed
+            and message_id == terminal_id
             and usage_result is not None
-            and (
-                prewarm_state.pending_intent is not None
-                or prewarm_state.active_response is not None
-            )
-            and (
-                (
-                    has_message_id
-                    and prewarm_state.active_response is not None
-                    and prewarm_state.active_response.response_id != message_id
-                )
-                or lifecycle is None
-                or not lifecycle.is_terminal
-            )
+            and not prewarm_state.ignored_response_diagnostics[terminal_id]
+            and usage.has_positive_model_provider_usage(usage_result)
         ):
-            _mark_correlation_ambiguous(
+            usage.log_ignored_model_provider_usage_source(
                 flow,
-                prewarm_state,
-                "invalid_lifecycle",
+                flow_metadata.run_id(flow.metadata),
+                terminal_id,
+                usage_result,
+                reason="responses_generate_false",
             )
+            prewarm_state.ignored_response_diagnostics[terminal_id] = True
+    if (
+        not suppressed
+        and usage_result is not None
+        and (prewarm_state.pending_intent is not None or prewarm_state.active_response is not None)
+        and (
+            (
+                has_message_id
+                and prewarm_state.active_response is not None
+                and prewarm_state.active_response.response_id != message_id
+            )
+            or lifecycle is None
+            or not lifecycle.is_terminal
+        )
+    ):
+        _mark_correlation_ambiguous(
+            flow,
+            prewarm_state,
+            "invalid_lifecycle",
+        )
 
     if not suppressed and usage_result:
         if lifecycle is None or not lifecycle.is_terminal:
@@ -413,8 +398,6 @@ def feed_usage(
         run_usage.mark(flow, "interrupted")
         run_usage.terminal_response(flow)
 
-    if not isinstance(prewarm_state, _OpenAIResponsesPrewarmState):
-        return
     active_response = prewarm_state.active_response
     active_response_id = active_response.response_id if active_response is not None else None
     if (
