@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryShadowedBy
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.api.retryBoundedRead
+import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.state.WorkflowTab
@@ -597,11 +598,22 @@ internal constructor(
 
     internal fun toggle(rule: WorkflowAutomation) {
         val state = mutable.value
-        val confirmed = state.detail?.automations?.firstOrNull { it.id == rule.id } ?: return
+        val detail = state.detail ?: return
+        val confirmed = detail.automations.firstOrNull { it.id == rule.id } ?: return
         if (confirmed.enabled != rule.enabled) return
         if (!confirmed.enabled && !confirmed.canEnable(state.connections)) return
         val enabled = !confirmed.enabled
-        changeRule(rule.id, toggleTo = enabled) { service.setAutomationEnabled(rule.id, enabled) }
+        changeRule(rule.id, toggleTo = enabled) {
+            retryUnexecutedWrite(
+                canWrite = {
+                    authorized() &&
+                        selected == detail.id &&
+                        mutable.value.toggles[rule.id]?.phase == WorkflowTogglePhase.Submitting
+                },
+            ) {
+                service.setAutomationEnabled(rule.id, enabled)
+            }
+        }
     }
 
     internal fun save(editor: WorkflowEdit) {

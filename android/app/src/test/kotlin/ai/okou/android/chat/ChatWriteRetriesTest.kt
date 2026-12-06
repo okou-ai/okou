@@ -390,4 +390,80 @@ internal class ChatWriteRetriesTest : ChatListModelTestFixture() {
             second.close()
         }
     }
+
+    @Test
+    fun deleteRetries429WithRetryAfterAndShortCircuitsWhenFeedConfirmsDeletion() = runTest {
+        val events = mutableListOf(chatEventWire())
+        val deleteWrites = mutableListOf<Pair<Long, String>>()
+        val source =
+            object : Service() {
+                override suspend fun chatEvents(since: Long?) = page(events)
+
+                override suspend fun deleteThread(threadId: String, eventId: String) {
+                    deleteWrites += testScheduler.currentTime to eventId
+                    when (deleteWrites.size) {
+                        1 -> throw ApiFailure.Http(429, null, null, 2L)
+                        2 -> throw ApiFailure.Network(ConnectException("Offline"))
+                        else -> events.add(chatEventWire(id = eventId, seq = 18, kind = "deleted"))
+                    }
+                }
+            }
+        withCatchUpModel(source) { model ->
+            model.refresh()
+            runCurrent()
+            val started = testScheduler.currentTime
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
+            runCurrent()
+            assertEquals(1, deleteWrites.size)
+            advanceTimeBy(1_999)
+            runCurrent()
+            assertEquals(1, deleteWrites.size)
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(2, deleteWrites.size)
+            advanceTimeBy(3_000)
+            runCurrent()
+
+            assertEquals(listOf(0L, 2_000L, 5_000L), deleteWrites.map { it.first - started })
+            assertEquals(1, deleteWrites.map { it.second }.distinct().size)
+            assertTrue(model.uiState.value.threads.isEmpty())
+            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
+        }
+
+        // Concurrent canonical deletion during backoff settles without retrying the delete write.
+        val concurrentEvents = mutableListOf(chatEventWire())
+        val concurrentDeletes = mutableListOf<String>()
+        val concurrentSource =
+            object : Service() {
+                override suspend fun chatEvents(since: Long?) = page(concurrentEvents)
+
+                override suspend fun deleteThread(threadId: String, eventId: String) {
+                    concurrentDeletes += eventId
+                    throw ApiFailure.Http(429, null, null, 3L)
+                }
+            }
+        withCatchUpModel(concurrentSource) { model ->
+            model.refresh()
+            runCurrent()
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
+            runCurrent()
+            assertEquals(1, concurrentDeletes.size)
+
+            concurrentEvents.add(
+                chatEventWire(
+                    id = "77777777-7777-4777-8777-777777777777",
+                    seq = 18,
+                    kind = "deleted",
+                ),
+            )
+            model.refreshList()
+            runCurrent()
+            advanceTimeBy(3_000)
+            runCurrent()
+
+            assertEquals(1, concurrentDeletes.size)
+            assertTrue(model.uiState.value.threads.isEmpty())
+            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
+        }
+    }
 }

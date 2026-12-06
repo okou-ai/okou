@@ -159,9 +159,7 @@ internal fun WorkspaceSettingsFeedback(
             else -> null
         }
     val proactiveFailure =
-        if (destination == SettingsDestination.ProactiveServices && proactive != null)
-            proactive.saveFailures.collectAsStateWithLifecycle().value.firstOrNull()
-        else null
+        proactive?.saveFailures?.collectAsStateWithLifecycle()?.value?.firstOrNull()
     PaneFeedback(
         errors =
             listOf(
@@ -195,7 +193,7 @@ internal fun WorkspaceSettingsFeedback(
                             receipt,
                             stringResource(receipt.value.message),
                         ) {
-                            proactive?.dismissSaveFailure(receipt)
+                            proactive.dismissSaveFailure(receipt)
                         }
                     }
                 },

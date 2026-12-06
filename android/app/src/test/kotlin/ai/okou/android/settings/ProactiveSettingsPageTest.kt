@@ -451,6 +451,41 @@ class ProactiveSettingsPageTest {
     }
 
     @Test
+    fun returningToSettingsOverviewDisplaysInFlightToggleFailureSnackbar() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val previous = app.transport.commandResponse
+        app.proactive.morningWriteStatus = 400
+        app.transport.commandResponse = { request ->
+            if (
+                request.method == "PUT" &&
+                    request.requestUrl?.encodedPath == "/api/preferences/morning-brief"
+            ) {
+                started.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+            }
+            previous(request)
+        }
+        try {
+            openOverview()
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            val morningSwitch = hasText("Morning Brief") and nativeSwitch and isEnabled()
+            compose.waitUntilExactlyOneExists(morningSwitch, 10_000)
+            compose.onNode(morningSwitch).performClick().assertIsOn()
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilExactlyOneExists(hasText("Default model") and hasClickAction(), 10_000)
+
+            release.countDown()
+            val failure = hasText(app.getString(R.string.settings_morning_brief_save_failed))
+            compose.waitUntilExactlyOneExists(failure, 10_000)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun partialSuggestionsUseTheLinkedChoice() {
         val fixture = app.proactive
         fixture.cardsEnabled = true

@@ -2,8 +2,9 @@ package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedUnexecutedWriteRetryDelayMillis
-import ai.okou.android.api.canRetryUnexecutedWrite
+import ai.okou.android.api.CoalescedWriteAttempt
+import ai.okou.android.api.attemptCoalescedWrite
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
@@ -17,7 +18,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class ProactiveChoice(val enabled: Boolean, val visit: Long)
 
@@ -68,9 +68,21 @@ internal class ProactiveSettingsModel(
     val morningBrief = settings.getValue(ProactiveSetting.MorningBrief)
     val suggestions = settings.getValue(ProactiveSetting.Suggestions)
 
+    fun show() {
+        settings.values.forEach { it.show() }
+    }
+
+    fun hidePage() {
+        settings.values.forEach { it.hidePage() }
+    }
+
+    fun leaveSettings() {
+        settings.values.forEach { it.leaveSettings() }
+        mutableSaveFailures.value = emptyList()
+    }
+
     fun visible(visible: Boolean) {
-        settings.values.forEach { it.visible(visible) }
-        if (!visible) mutableSaveFailures.value = emptyList()
+        if (visible) show() else leaveSettings()
     }
 
     fun dismissSaveFailure(receipt: FeedbackReceipt<ProactiveSetting>) {
@@ -101,21 +113,36 @@ internal class ProactiveSettingOwner(
     val state = mutable.asStateFlow()
     private var visit = 0L
     private var visible = false
+    private var inSettings = false
     private var restored = false
     private var readRequested = false
     private var reading: Job? = null
     private var writing: Job? = null
 
-    fun visible(value: Boolean) {
-        if (visible == value) return
-        visible = value
-        if (value) {
+    fun show() {
+        inSettings = true
+        if (visible) return
+        visible = true
+        refresh()
+    }
+
+    fun hidePage() {
+        if (!visible) return
+        visible = false
+        readRequested = false
+        cancelRead()
+    }
+
+    fun leaveSettings() {
+        hidePage()
+        if (inSettings) {
+            inSettings = false
             visit++
-            refresh()
-        } else {
-            readRequested = false
-            cancelRead()
         }
+    }
+
+    fun visible(value: Boolean) {
+        if (value) show() else leaveSettings()
     }
 
     fun refresh() {
@@ -226,51 +253,47 @@ internal class ProactiveSettingOwner(
     }
 
     private suspend fun write(sent: ProactiveChoice): WriteOutcome {
-        val value =
-            try {
-                send(sent) ?: return WriteOutcome.NotApplied
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                requireCurrent()
-                onSessionFailure(error)
-                requireCurrent()
-                val http = error as? ApiFailure.Http
-                // This conflict is emitted when the server's timezone guard skips the upsert.
-                val morningConflict =
-                    setting == ProactiveSetting.MorningBrief &&
-                        http?.status == 409 &&
-                        http.code == "MORNING_BRIEF_STATE_CONFLICT"
-                val rejected =
-                    error.canRetryUnexecutedWrite() ||
-                        error.definitivelyRejectedWrite() ||
-                        morningConflict
-                if (rejected && http?.status == 403) discardConfirmation()
+        val attempt =
+            attemptCoalescedWrite(
+                canWrite = authorized,
+                isSuperseded = { mutable.value.choice != sent },
+                awaitSuperseded = { state.first { it.choice != sent } },
+                onError = onSessionFailure,
+                isDefinitivelyRejected = {
+                    it.definitivelyRejectedWrite() || isMorningConflict(it)
+                },
+            ) {
+                service.update(setting, sent.enabled)
+            } ?: throw CancellationException("Proactive preferences owner retired")
+        return when (attempt) {
+            is CoalescedWriteAttempt.Confirmed -> {
+                publish(attempt.value)
+                resolve(sent, attempt.value)
+                WriteOutcome.Observed
+            }
+            CoalescedWriteAttempt.Superseded -> WriteOutcome.NotApplied
+            is CoalescedWriteAttempt.Rejected -> {
+                val http = attempt.error as? ApiFailure.Http
+                if (http?.status == 403) discardConfirmation()
                 resolve(sent, mutable.value.confirmed, rejected = true)
-                if (rejected && http?.code == "MORNING_BRIEF_MISSING_TIMEZONE") {
+                if (http?.code == "MORNING_BRIEF_MISSING_TIMEZONE") {
                     readRequested = true
                 }
-                return if (rejected) WriteOutcome.NotApplied else WriteOutcome.Unresolved
+                WriteOutcome.NotApplied
             }
-        publish(value)
-        resolve(sent, value)
-        return WriteOutcome.Observed
-    }
-
-    private suspend fun send(sent: ProactiveChoice): ProactivePreference? {
-        var retries = 0
-        while (true) {
-            try {
-                return service.update(setting, sent.enabled).also { requireCurrent() }
-            } catch (error: ApiFailure) {
-                requireCurrent()
-                val wait = error.boundedUnexecutedWriteRetryDelayMillis(retries++) ?: throw error
-                val superseded = withTimeoutOrNull(wait) { state.first { it.choice != sent } }
-                requireCurrent()
-                if (superseded != null || mutable.value.choice != sent) return null
+            is CoalescedWriteAttempt.Unresolved -> {
+                resolve(sent, mutable.value.confirmed, rejected = true)
+                WriteOutcome.Unresolved
             }
         }
     }
+
+    // This conflict is emitted when the server's timezone guard skips the upsert.
+    private fun isMorningConflict(error: Exception): Boolean =
+        setting == ProactiveSetting.MorningBrief &&
+            error is ApiFailure.Http &&
+            error.status == 409 &&
+            error.code == "MORNING_BRIEF_STATE_CONFLICT"
 
     private fun publish(value: ProactivePreference?) {
         if (value == null) {
@@ -316,7 +339,7 @@ internal class ProactiveSettingOwner(
         if (
             remaining == null &&
                 (rejected || current && value?.matches(sent.enabled) != true) &&
-                visible &&
+                inSettings &&
                 sent.visit == visit
         ) {
             reportSaveFailure()

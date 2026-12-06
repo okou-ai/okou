@@ -208,10 +208,13 @@ internal class ProjectListOwner(
         scope.launch {
             var failed = false
             try {
-                var acknowledged = false
-                try {
-                    ChatDependencyRetry().read(isCurrent = current) {
-                        if (organization !== pending) return@read
+                val failure =
+                    retryProjectOperation(
+                        pending.eventId,
+                        isConfirmedByFeed = {
+                            organization !== pending || hasProjectReceipt(pending.eventId)
+                        },
+                    ) {
                         when (action) {
                             is Organization.Archive ->
                                 service.setProjectArchived(
@@ -230,15 +233,13 @@ internal class ProjectListOwner(
                                 )
                         }
                     }
-                    acknowledged = true
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
+                val acknowledged = failure == null
+                if (failure != null) {
                     requireCurrent()
-                    if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
+                    if (failure !is ApiFailure.Http || failure.status != 404) onFailure(failure)
                     requireCurrent()
                     if (organization !== pending) return@launch
-                    if (error.rejectsProjectMutation()) {
+                    if (failure.rejectsProjectMutation()) {
                         failed = true
                         return@launch
                     }
@@ -246,12 +247,13 @@ internal class ProjectListOwner(
                 // Finish any older read before verifying the write against the canonical feed.
                 projectsJob?.join()
                 requireCurrent()
-                if (organization === pending) {
+                if (organization === pending && !hasProjectReceipt(pending.eventId)) {
                     refresh(reportFailure = false)
                     projectsJob?.join()
                     requireCurrent()
                     failed =
                         organization === pending &&
+                            !hasProjectReceipt(pending.eventId) &&
                             (state.phase != ChatReadPhase.Ready || !acknowledged)
                 }
             } finally {
@@ -501,6 +503,45 @@ internal class ProjectListOwner(
         }
     }
 
+    private suspend fun retryProjectOperation(
+        eventId: String,
+        isConfirmedByFeed: () -> Boolean,
+        write: suspend () -> Unit,
+    ): Exception? {
+        var retries = 0
+        var failure: Exception? = null
+        while (true) {
+            requireCurrent()
+            if (isConfirmedByFeed()) return null
+            if (retries > 0 && !isFreshProjectOperationId(eventId, wallMillis())) return failure
+            try {
+                write()
+                return null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                requireCurrent()
+                if (isConfirmedByFeed()) return null
+                val now = wallMillis()
+                val wait =
+                    if (isFreshProjectOperationId(eventId, now))
+                        error.boundedApiRetryDelayMillis(retries)
+                    else null
+                if (
+                    wait != null &&
+                        wait <= Long.MAX_VALUE - now &&
+                        isFreshProjectOperationId(eventId, now + wait)
+                ) {
+                    failure = error
+                    retries++
+                    delay(wait)
+                    continue
+                }
+                return error
+            }
+        }
+    }
+
     private fun isDeletionConfirmedByFeed(id: String, eventId: String): Boolean =
         hasProjectReceipt(eventId) ||
             (state.source == ChatListSource.Network && confirmedRows().none { it.id == id })
@@ -523,46 +564,13 @@ internal class ProjectListOwner(
         )
         scope.launch {
             try {
-                var retries = 0
-                var failure: Exception? = null
-                while (true) {
-                    requireCurrent()
-                    if (isDeletionConfirmedByFeed(id, eventId)) {
-                        failure = null
-                        break
-                    }
-                    if (retries > 0 && !isFreshProjectOperationId(eventId, wallMillis())) break
-                    try {
+                val failure =
+                    retryProjectOperation(
+                        eventId,
+                        isConfirmedByFeed = { isDeletionConfirmedByFeed(id, eventId) },
+                    ) {
                         service.deleteProject(id, eventId)
-                        failure = null
-                        break
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        requireCurrent()
-                        if (isDeletionConfirmedByFeed(id, eventId)) {
-                            failure = null
-                            break
-                        }
-                        val now = wallMillis()
-                        val wait =
-                            if (isFreshProjectOperationId(eventId, now))
-                                error.boundedApiRetryDelayMillis(retries)
-                            else null
-                        if (
-                            wait != null &&
-                                wait <= Long.MAX_VALUE - now &&
-                                isFreshProjectOperationId(eventId, now + wait)
-                        ) {
-                            failure = error
-                            retries++
-                            delay(wait)
-                            continue
-                        }
-                        failure = error
-                        break
                     }
-                }
                 requireCurrent()
                 if (failure != null && (failure !is ApiFailure.Http || failure.status != 404)) {
                     onFailure(failure)

@@ -456,6 +456,69 @@ class ProactiveSettingsModelTest {
         }
     }
 
+    @Test
+    fun hidingSubpageRetainsFailureReportingUntilLeavingSettings() = runTest {
+        ChatListApiFixture().use { api ->
+            val fixture = ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 400 }
+            val writeStarted = CountDownLatch(1)
+            val releaseWrite = CountDownLatch(1)
+            fixture.beforeMorningWrite = {
+                writeStarted.countDown()
+                check(releaseWrite.await(10, TimeUnit.SECONDS))
+            }
+            val model = model(api)
+            try {
+                model.show()
+                model.morningBrief.state.first { it.confirmed != null }
+                model.morningBrief.choose(true)
+                withContext(Dispatchers.IO) { assertTrue(writeStarted.await(10, TimeUnit.SECONDS)) }
+
+                // Navigating back to Settings overview pauses the subpage without retiring
+                // Settings.
+                model.hidePage()
+                releaseWrite.countDown()
+                val failure = model.saveFailures.first { it.isNotEmpty() }.single()
+                assertEquals(ProactiveSetting.MorningBrief, failure.value)
+                assertEquals(false, model.morningBrief.state.value.enabled)
+
+                // Leaving Settings clears notices and silences late failures from the exited visit.
+                model.leaveSettings()
+                assertTrue(model.saveFailures.value.isEmpty())
+            } finally {
+                releaseWrite.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun leavingSettingsSuppressesLateRollbackNoticeFromExitedVisit() = runTest {
+        ChatListApiFixture().use { api ->
+            val fixture = ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 400 }
+            val writeStarted = CountDownLatch(1)
+            val releaseWrite = CountDownLatch(1)
+            fixture.beforeMorningWrite = {
+                writeStarted.countDown()
+                check(releaseWrite.await(10, TimeUnit.SECONDS))
+            }
+            val model = model(api)
+            try {
+                model.show()
+                model.morningBrief.state.first { it.confirmed != null }
+                model.morningBrief.choose(true)
+                withContext(Dispatchers.IO) { assertTrue(writeStarted.await(10, TimeUnit.SECONDS)) }
+
+                model.leaveSettings()
+                model.show()
+                releaseWrite.countDown()
+                model.morningBrief.state.first { it.choice == null }
+                runCurrent()
+                assertTrue(model.saveFailures.value.isEmpty())
+            } finally {
+                releaseWrite.countDown()
+            }
+        }
+    }
+
     private fun TestScope.model(
         api: ChatListApiFixture,
         cache: WorkspaceSettingsCache? = null,

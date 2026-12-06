@@ -35,6 +35,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1328,5 +1330,73 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             assertEquals(listOf(active.id to false, active.id to false), service.toggleRequests)
             assertEquals(listOf(paused), model.state.value.detail?.automations)
             assertTrue(model.state.value.toggles.isEmpty())
+        }
+
+    @Test
+    fun toggleRetriesUnexecuted429AndConnectionFailureAndStopsWhenLeavingWorkflow() =
+        check { service, model ->
+            val active = openRule(service, model)
+            val paused = active.copy(enabled = false, nextRunAt = null)
+            val attemptTimes = mutableListOf<Long>()
+            val started = testScheduler.currentTime
+            service.toggle = { _, _ ->
+                attemptTimes += testScheduler.currentTime - started
+                when (attemptTimes.size) {
+                    1 -> throw ApiFailure.Http(429, null, null, 2L)
+                    2 -> throw ApiFailure.Network(ConnectException("Offline"))
+                    else -> paused
+                }
+            }
+
+            model.toggle(active)
+            runCurrent()
+            assertEquals(listOf(0L), attemptTimes)
+            assertEquals(
+                WorkflowTogglePhase.Submitting,
+                model.state.value.toggles[active.id]?.phase,
+            )
+            advanceTimeBy(1_999)
+            runCurrent()
+            assertEquals(listOf(0L), attemptTimes)
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(listOf(0L, 2_000L), attemptTimes)
+            advanceTimeBy(3_000)
+            runCurrent()
+
+            assertEquals(listOf(0L, 2_000L, 5_000L), attemptTimes)
+            assertEquals(listOf(paused), model.state.value.detail?.automations)
+            assertTrue(model.state.value.toggles.isEmpty())
+            assertNull(model.state.value.issue)
+
+            // Leaving the workflow (even when reentering before backoff expires) stops retrying.
+            var secondAttempts = 0
+            service.detailRead = { service.detail.copy(automations = listOf(paused)) }
+            service.toggle = { _, _ ->
+                secondAttempts++
+                throw ApiFailure.Http(429, null, null, 5L)
+            }
+            model.toggle(paused)
+            runCurrent()
+            assertEquals(1, secondAttempts)
+            model.select(null)
+            advanceTimeBy(2_000)
+            runCurrent()
+            model.select(service.summary.id, WorkflowTab.Automations)
+            advanceTimeBy(3_000)
+            runCurrent()
+            assertEquals(1, secondAttempts)
+            assertFalse(model.state.value.writing)
+            assertTrue(model.state.value.toggles.isEmpty())
+
+            // Ambiguous timeout does not retry under retryUnexecutedWrite.
+            var timeoutAttempts = 0
+            service.toggle = { _, _ ->
+                timeoutAttempts++
+                throw ApiFailure.Network(SocketTimeoutException("Lost"))
+            }
+            model.toggle(paused)
+            runCurrent()
+            assertEquals(1, timeoutAttempts)
         }
 }
