@@ -638,3 +638,56 @@ fn removed_storage_and_artifact_schedule_stale_cleanup() {
         HashSet::from(["/stale-storage", "/stale-artifact"])
     );
 }
+
+#[test]
+fn planned_mount_inventory_reports_actions_and_only_removed_cleanup_paths() {
+    use super::PlannedMountAction;
+
+    let mut reused = storage("/home/user/.gemini/skills/github", "workflow", "v1");
+    reused.name = "github".into();
+    let mut updated = storage("/home/user/.gemini/skills/slack", "workflow", "v2");
+    updated.name = "slack".into();
+    let mut stale = storage("/home/user/.gemini/skills/old-skill", "workflow", "v0");
+    stale.name = "old-skill".into();
+
+    let before = manifest(
+        vec![
+            reused.clone(),
+            storage("/home/user/.gemini/skills/slack", "workflow", "v1"),
+            stale,
+        ],
+        vec![],
+    );
+    let previous = StorageFingerprints::from_manifest(&before);
+    let desired = manifest(
+        vec![reused, updated],
+        vec![artifact(
+            "/home/user/.gemini/memory",
+            "memory",
+            "mem-1",
+            true,
+        )],
+    );
+
+    let plan = build_storage_plan(&desired, Some(&previous)).unwrap();
+    let inventory = plan.planned_mount_inventory();
+
+    assert_eq!(
+        inventory.cleanup_paths,
+        vec!["/home/user/.gemini/skills/old-skill"]
+    );
+    assert_eq!(inventory.entries.len(), 3);
+    assert_eq!(inventory.entries[0].name, "memory");
+    assert!(inventory.entries[0].writeback);
+    assert_eq!(
+        inventory.entries[0].action,
+        PlannedMountAction::PrepareEmpty { cached: false }
+    );
+    assert_eq!(inventory.entries[1].name, "github");
+    assert_eq!(
+        inventory.entries[1].action,
+        PlannedMountAction::ReuseExisting
+    );
+    assert_eq!(inventory.entries[2].name, "slack");
+    assert_eq!(inventory.entries[2].action, PlannedMountAction::Download);
+}

@@ -481,7 +481,16 @@ function storageMountsFromUnknown(value: unknown): RunContextStorageMount[] {
     return [];
   }
   return value.flatMap((item) => {
-    const parsed = runContextStorageMountSchema.safeParse(item);
+    // Axiom can pad omitted optional properties inside object arrays as null.
+    const candidate =
+      isRecord(item) && item.archiveBytes === null
+        ? Object.fromEntries(
+            Object.entries(item).filter(([key]) => {
+              return key !== "archiveBytes";
+            }),
+          )
+        : item;
+    const parsed = runContextStorageMountSchema.safeParse(candidate);
     return parsed.success ? [parsed.data] : [];
   });
 }

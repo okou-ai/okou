@@ -358,6 +358,7 @@ test(
           version: "a".repeat(64),
           writeback: false,
           outcome: "applied",
+          archiveBytes: null,
         },
         {
           kind: "skill",

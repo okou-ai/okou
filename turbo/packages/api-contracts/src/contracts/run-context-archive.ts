@@ -11,7 +11,19 @@ function parseArchiveStorageMounts(value: unknown): RunContextStorageMount[] {
     return [];
   }
   return value.flatMap((entry) => {
-    const parsed = runContextStorageMountSchema.safeParse(entry);
+    const candidate =
+      typeof entry === "object" &&
+      entry !== null &&
+      !Array.isArray(entry) &&
+      "archiveBytes" in entry &&
+      entry.archiveBytes === null
+        ? Object.fromEntries(
+            Object.entries(entry).filter(([key]) => {
+              return key !== "archiveBytes";
+            }),
+          )
+        : entry;
+    const parsed = runContextStorageMountSchema.safeParse(candidate);
     return parsed.success ? [parsed.data] : [];
   });
 }
