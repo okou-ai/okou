@@ -1,7 +1,6 @@
 package ai.okou.android.push
 
 import ai.okou.android.api.ApiClient
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
@@ -80,12 +79,9 @@ internal class CanonicalAndroidPushService(
         val snapshot = authentication.state.value
         val session = snapshot.session ?: return null
         if (!snapshot.initialized || snapshot.failed || !snapshot.complete || !session.active) {
-            throw ApiFailure.Unauthenticated()
+            return null
         }
-        if (session.userId != userId || session.sessionId != sessionId) {
-            throw ApiFailure.Unauthenticated()
-        }
-        return session
+        return session.takeIf { it.userId == userId && it.sessionId == sessionId }
     }
 
     override fun close() {
