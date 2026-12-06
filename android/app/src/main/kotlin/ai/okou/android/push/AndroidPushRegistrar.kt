@@ -303,8 +303,11 @@ internal constructor(
                 mutableState.value = PushRegistrationState.Registered(installationId, revision)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: ApiFailure.Unauthenticated) {
-                mutableState.value = PushRegistrationState.Idle
+            } catch (_: ApiFailure.Unauthenticated) {
+                mutableState.value =
+                    if (authentication.state.value.pushKey() == snapshotKey)
+                        PushRegistrationState.TransientFailure
+                    else PushRegistrationState.Idle
             } catch (error: ApiFailure.Http) {
                 when (error.status) {
                     400 -> {

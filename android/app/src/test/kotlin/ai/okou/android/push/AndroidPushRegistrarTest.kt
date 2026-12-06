@@ -346,6 +346,32 @@ class AndroidPushRegistrarTest {
             assertEquals("DELETE", third.method)
             assertEquals("/api/android-push-registrations", third.path)
             assertTrue(third.body.readUtf8().contains(""""revision":2"""))
+
+            // Concurrent workspace switch during Clerk token fetch retries against the rebound
+            // workspace for the same (userId, sessionId) without dropping the registration.
+            server.enqueue(MockResponse().setResponseCode(204))
+            var tokenCalls = 0
+            auth.tokenAction = { expected ->
+                tokenCalls++
+                if (expected.workspaceId == "org-a") {
+                    auth.state.value = testAuthenticationState("user-a", "sess-a", "org-b")
+                    throw ApiFailure.Unauthenticated()
+                }
+                "rebound-jwt"
+            }
+            service.register(
+                session,
+                RegisterAndroidPushRequest(
+                    installationId = "11111111-1111-4111-8111-111111111111",
+                    revision = 3L,
+                    fcmToken = "fcm-tok-2",
+                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                ),
+            )
+            assertEquals(2, tokenCalls)
+            val fourth = server.takeRequest()
+            assertEquals("POST", fourth.method)
+            assertEquals("Bearer rebound-jwt", fourth.getHeader("Authorization"))
         } finally {
             service.close()
             server.shutdown()
