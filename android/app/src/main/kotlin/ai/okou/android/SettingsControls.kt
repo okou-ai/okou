@@ -815,9 +815,17 @@ internal fun SettingsSheet(
                 else -> 0.dp
             }
         val frame = if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
-        if (keyboardReadingBody && pinActions && actions != null && sheetScroll != null) {
+        if (
+            keyboardReadingBody &&
+                pinActions &&
+                actions != null &&
+                sheetScroll != null &&
+                panelSnackbar == null &&
+                snackbarBodyBottom == null
+        ) {
             val measurer = rememberTextMeasurer(cacheSize = 1)
-            val bodyLineHeight = MaterialTheme.typography.bodyMedium.lineHeight
+            val bodyStyle = MaterialTheme.typography.bodyMedium
+            val bodyLineHeight = bodyStyle.lineHeight
             val pageKeys = if (centered) Modifier else Modifier.settingsSheetPageKeys(sheetScroll)
             SubcomposeLayout(
                 modifier
@@ -847,7 +855,9 @@ internal fun SettingsSheet(
                         )
                         .size
                         .height + 8.dp.roundToPx()
-                val bodyLineHeightPx = bodyLineHeight.roundToPx()
+                val bodyLineHeightPx =
+                    if (bodyLineHeight.isSp) bodyLineHeight.roundToPx()
+                    else measurer.measure("Ag", bodyStyle).size.height
                 val scrollHeading =
                     constraints.hasBoundedHeight &&
                         constraints.maxHeight <

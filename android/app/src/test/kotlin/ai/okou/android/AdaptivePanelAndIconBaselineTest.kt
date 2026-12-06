@@ -10,6 +10,7 @@ import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatProjectDestination
 import ai.okou.android.chat.ConfirmedProject
+import ai.okou.android.chat.ConnectorOptionRow
 import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.MessageArtifactCard
@@ -24,20 +25,25 @@ import ai.okou.android.updates.UpdateSheet
 import ai.okou.android.updates.UpdateTransfer
 import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.updates.updateRelease
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -62,6 +68,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,6 +88,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -167,8 +175,14 @@ class AdaptivePanelAndIconBaselineTest {
 
     @Test
     fun settingsChoiceAndRadioRowsUseUnifiedMaterial3ListGeometry() {
+        var expectedOnSurface = Color.Unspecified
+        var expectedOnSurfaceVariant = Color.Unspecified
+        var expectedDisabled = Color.Unspecified
         compose.setContent {
             OkouTheme(false) {
+                expectedOnSurface = MaterialTheme.colorScheme.onSurface
+                expectedOnSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+                expectedDisabled = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                 Column(Modifier.width(360.dp)) {
                     SettingsChoiceRow(
                         label = "Selectable choice",
@@ -212,6 +226,20 @@ class AdaptivePanelAndIconBaselineTest {
                         supportingText = "Balances quality and speed",
                         modifier = Modifier.testTag("radio-two-line"),
                         onClick = {},
+                    )
+                    ConnectorOptionRow(
+                        title = "Enabled option with a long wrapping headline to span full width",
+                        onClick = {},
+                        modifier = Modifier.testTag("option-enabled"),
+                        enabled = true,
+                        supportingText = "Ready",
+                    )
+                    ConnectorOptionRow(
+                        title = "Disabled option",
+                        onClick = {},
+                        modifier = Modifier.testTag("option-disabled"),
+                        enabled = false,
+                        supportingText = "Preparing",
                     )
                 }
             }
@@ -268,6 +296,30 @@ class AdaptivePanelAndIconBaselineTest {
         assertTrue((radioTwoLine.bottom - radioTwoLine.top) >= 72.dp)
         assertEquals(14.sp, supportingStyle.fontSize)
         assertEquals(20.sp, supportingStyle.lineHeight)
+
+        val enabledOption = compose.onNodeWithTag("option-enabled").getUnclippedBoundsInRoot()
+        val enabledOptionTitle =
+            compose.onNodeWithText(
+                "Enabled option with a long wrapping headline to span full width",
+                useUnmergedTree = true,
+            )
+        val enabledOptionSupport = compose.onNodeWithText("Ready", useUnmergedTree = true)
+        assertTrue((enabledOption.bottom - enabledOption.top) >= 72.dp)
+        assertDpEquals(
+            52f,
+            (enabledOptionTitle.getUnclippedBoundsInRoot().left - enabledOption.left).value,
+        )
+        assertDpEquals(
+            52f,
+            (enabledOption.right - enabledOptionTitle.getUnclippedBoundsInRoot().right).value,
+        )
+        assertEquals(expectedOnSurface, textStyleOf(enabledOptionTitle).color)
+        assertEquals(expectedOnSurfaceVariant, textStyleOf(enabledOptionSupport).color)
+
+        val disabledOptionTitle = compose.onNodeWithText("Disabled option", useUnmergedTree = true)
+        val disabledOptionSupport = compose.onNodeWithText("Preparing", useUnmergedTree = true)
+        assertEquals(expectedDisabled, textStyleOf(disabledOptionTitle).color)
+        assertEquals(expectedDisabled, textStyleOf(disabledOptionSupport).color)
     }
 
     @Test
@@ -434,12 +486,14 @@ class AdaptivePanelAndIconBaselineTest {
         )
         try {
             MockWebServer().use { server ->
-                repeat(4) { server.enqueue(MockResponse().setResponseCode(404)) }
+                repeat(6) { server.enqueue(MockResponse().setResponseCode(404)) }
                 server.start()
                 val namedListUrl = server.url("/named-list.png").toString()
                 val blankListUrl = server.url("/blank-list.png").toString()
                 val namedToolbarUrl = server.url("/named-toolbar.png").toString()
                 val blankToolbarUrl = server.url("/blank-toolbar.png").toString()
+                val scaledNamedUrl = server.url("/scaled-named.png").toString()
+                val scaledBlankUrl = server.url("/scaled-blank.png").toString()
 
                 compose.setContent {
                     OkouTheme(false) {
@@ -456,11 +510,28 @@ class AdaptivePanelAndIconBaselineTest {
                             Box(Modifier.testTag("logo-toolbar-blank")) {
                                 WorkspaceLogo("org-4", "workspace-1234abcd", blankToolbarUrl, 48.dp)
                             }
+                            val largeFont = Density(LocalDensity.current.density, fontScale = 2f)
+                            CompositionLocalProvider(LocalDensity provides largeFont) {
+                                Box(Modifier.testTag("logo-scaled-named")) {
+                                    WorkspaceLogo("org-5", "Élan", scaledNamedUrl, 40.dp)
+                                }
+                                Box(Modifier.testTag("logo-scaled-blank")) {
+                                    WorkspaceLogo(
+                                        "org-6",
+                                        "workspace-1234abcd",
+                                        scaledBlankUrl,
+                                        40.dp,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
-                compose.waitUntil(5_000) { errors.get() >= 4 }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    errors.get() >= 6
+                }
                 compose.waitForIdle()
 
                 assertTrue(
@@ -474,6 +545,21 @@ class AdaptivePanelAndIconBaselineTest {
                         compose.onNodeWithTag("logo-toolbar-named").captureToImage().toPixelMap(),
                         compose.onNodeWithTag("logo-toolbar-blank").captureToImage().toPixelMap(),
                     ) > 10,
+                )
+                val scaledNamed =
+                    compose.onNodeWithTag("logo-scaled-named").captureToImage().toPixelMap()
+                val scaledBlank =
+                    compose.onNodeWithTag("logo-scaled-blank").captureToImage().toPixelMap()
+                assertTrue(pixelDiffCount(scaledNamed, scaledBlank) > 10)
+                // Capped fallback glyph stays clear of the top and bottom 2px border of the 40dp
+                // circle.
+                assertEquals(
+                    scaledBlank[scaledBlank.width / 2, 1].toArgb(),
+                    scaledNamed[scaledNamed.width / 2, 1].toArgb(),
+                )
+                assertEquals(
+                    scaledBlank[scaledBlank.width / 2, scaledBlank.height - 2].toArgb(),
+                    scaledNamed[scaledNamed.width / 2, scaledNamed.height - 2].toArgb(),
                 )
             }
         } finally {
@@ -510,6 +596,16 @@ class AdaptivePanelAndIconBaselineTest {
                         modifier = Modifier.testTag("directory-row"),
                         leading = { Box(Modifier.size(20.dp)) },
                     )
+                    WorkspaceToolDirectoryRowSkeleton(
+                        modifier = Modifier.testTag("directory-skeleton"),
+                        supportingContent = {},
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .height(14.dp)
+                                .testTag("directory-skeleton-line"),
+                        )
+                    }
                     OkouOutlinedSelectionField(
                         label = "Provider",
                         value = "GitHub",
@@ -570,6 +666,13 @@ class AdaptivePanelAndIconBaselineTest {
                 )
                 .getUnclippedBoundsInRoot()
         assertDpEquals(52f, (directoryRow.right - directoryTitle.right).value)
+        val directorySkeleton =
+            compose.onNodeWithTag("directory-skeleton").getUnclippedBoundsInRoot()
+        val directorySkeletonLine =
+            compose
+                .onNodeWithTag("directory-skeleton-line", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+        assertDpEquals(52f, (directorySkeleton.right - directorySkeletonLine.right).value)
 
         val outlinedField = compose.onNodeWithTag("outlined-selection").getUnclippedBoundsInRoot()
         val outlinedValue =

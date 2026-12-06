@@ -91,8 +91,8 @@ light and dark. Overlay the first letter, number, or written character,
 skipping leading emoji and symbols. A generated name or no usable
 character uses the texture alone. On artwork load failure, use the themed
 neutral surface with the initial at weight 600 (`SemiBold`), 16sp in the
-toolbar and across workspace list rows. Announce the switch action and the
-full current workspace name.
+toolbar and across workspace list rows (capped to fit the circle at large
+font scales). Announce the switch action and the full current workspace name.
 
 The toolbar Logo is circular and has the same visible and touch diameter as
 the [search bar](../shared/components.md#search-bars-and-filters). Use a 2dp

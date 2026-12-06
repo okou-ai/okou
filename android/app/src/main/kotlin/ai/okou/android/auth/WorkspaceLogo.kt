@@ -39,9 +39,11 @@ internal fun WorkspaceLogo(
 ) {
     val modifier = Modifier.size(size).clip(CircleShape)
     val initial = remember(name) { name?.let(::workspaceInitial) }
+    val ratio = if (initial != null && wideScript.containsMatchIn(initial)) 0.44f else 0.5f
     if (uploadedImageUrl != null) {
         val colors = MaterialTheme.colorScheme
         var loadFailed by remember(uploadedImageUrl) { mutableStateOf(false) }
+        val maxFontSize = with(LocalDensity.current) { (size * ratio).toSp() }
         // The containing row or button supplies the complete workspace name.
         Box(
             modifier.background(colors.surfaceContainerHighest).clearAndSetSemantics {},
@@ -60,7 +62,7 @@ internal fun WorkspaceLogo(
                 Text(
                     initial,
                     color = colors.onSurface,
-                    fontSize = 16.sp,
+                    fontSize = minOf(16f, maxFontSize.value).sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.sp,
                     style =
@@ -85,7 +87,6 @@ internal fun WorkspaceLogo(
             contentScale = workspaceTextureCrop,
         )
         if (initial != null) {
-            val ratio = if (wideScript.containsMatchIn(initial)) 0.44f else 0.5f
             Text(
                 initial,
                 color = colorway.letter,

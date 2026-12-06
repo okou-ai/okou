@@ -59,11 +59,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -824,7 +826,7 @@ private fun ChatConnectorRow(
 }
 
 @Composable
-private fun ConnectorOptionRow(
+internal fun ConnectorOptionRow(
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -833,6 +835,10 @@ private fun ConnectorOptionRow(
     supportingText: String? = null,
     chevron: Boolean = true,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val disabledColor = colors.onSurface.copy(alpha = 0.38f)
+    val primaryColor = if (enabled) colors.onSurface else disabledColor
+    val secondaryColor = if (enabled) colors.onSurfaceVariant else disabledColor
     Row(
         modifier
             .fillMaxWidth()
@@ -845,21 +851,24 @@ private fun ConnectorOptionRow(
     ) {
         Icon(
             painterResource(icon),
-            null,
-            Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            contentDescription = null,
+            tint = secondaryColor,
         )
         Column(Modifier.weight(1f)) {
-            Text(title, style = connectorBodyType())
+            Text(title, color = primaryColor, style = connectorBodyType())
             supportingText?.let {
                 Text(
                     it,
                     style = connectorFeedbackType(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = secondaryColor,
                 )
             }
         }
-        if (chevron) ConnectorChevron()
+        if (chevron) {
+            CompositionLocalProvider(LocalContentColor provides secondaryColor) {
+                ConnectorChevron()
+            }
+        }
     }
 }
 

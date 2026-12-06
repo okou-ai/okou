@@ -12,6 +12,7 @@ import ai.okou.android.entrySpacing
 import ai.okou.android.entryTitleStyle
 import ai.okou.android.entryTopPadding
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.settingsRowRipple
 import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
@@ -295,7 +296,13 @@ private fun SessionWorkspaceRow(
             .clip(shape)
             .onFocusChanged { focused = it.isFocused }
             .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface)
-            .clickable(role = Role.Button) { onClick(focused) }
+            .clickable(
+                interactionSource = null,
+                indication = settingsRowRipple,
+                role = Role.Button,
+            ) {
+                onClick(focused)
+            }
             .heightIn(min = 56.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
