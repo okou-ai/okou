@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.15](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.14...guest-control-proto-v0.23.15) (2026-12-06)
+
+
+### Refactoring
+
+* **guest-control-proto:** carry typed exec results through encoding ([#54623](https://github.com/okou-ai/okou/issues/54623)) ([59af4ff](https://github.com/okou-ai/okou/commit/59af4ffc0454d335db91dde548ea24f14bc58e32)) [#54621](https://github.com/okou-ai/okou/issues/54621)
+
 ## [0.23.14](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.13...guest-control-proto-v0.23.14) (2026-12-06)
 
 ## [0.23.13](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.12...guest-control-proto-v0.23.13) (2026-12-05)

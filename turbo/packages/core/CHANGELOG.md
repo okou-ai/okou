@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.916.2](https://github.com/okou-ai/okou/compare/core-v8.916.1...core-v8.916.2) (2026-12-06)
+
+
+### Refactoring
+
+* retire api-side memory mount path persistence ([#54628](https://github.com/okou-ai/okou/issues/54628)) ([4017094](https://github.com/okou-ai/okou/commit/40170946bcd7855fda5795eebf95236e07de8ded))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.169.0
+
 ## [8.916.1](https://github.com/okou-ai/okou/compare/core-v8.916.0...core-v8.916.1) (2026-12-06)
 
 

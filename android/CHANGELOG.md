@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.91.0](https://github.com/okou-ai/okou/compare/android-v0.90.1...android-v0.91.0) (2026-12-06)
+
+
+### Features
+
+* **api:** add android push registration store and notification reconciliation routes ([#54640](https://github.com/okou-ai/okou/issues/54640)) ([1f196e9](https://github.com/okou-ai/okou/commit/1f196e91e9c69639b6cac512c66c8487f87ad5db))
+
+
+### Bug Fixes
+
+* **android:** defer proactive settings fallback focus while loading ([#54618](https://github.com/okou-ai/okou/issues/54618)) ([190460f](https://github.com/okou-ai/okou/commit/190460f38156ec218f307ab4f68f23c93f04d257))
+* **android:** preserve system cjk fallback weights in geist typography ([#54639](https://github.com/okou-ai/okou/issues/54639)) ([1da8b27](https://github.com/okou-ai/okou/commit/1da8b27094575c6d2fef1dc3f837855b8f8581fd))
+* **android:** unify form edit baselines, action button defaults, and choice row styling ([#54617](https://github.com/okou-ai/okou/issues/54617)) ([7679987](https://github.com/okou-ai/okou/commit/76799875da43292cdc57e13d2d1dba394097383b))
+
+
+### Refactoring
+
+* **android:** adopt m3 expressive segmented list layout for search and directory screens ([#54562](https://github.com/okou-ai/okou/issues/54562)) ([6d74b12](https://github.com/okou-ai/okou/commit/6d74b120736a778feefb4152298a8b6f400ab204))
+* **android:** unify adaptive panels, workspace chooser rows, and trailing icon sizes ([#54637](https://github.com/okou-ai/okou/issues/54637)) ([7576fd9](https://github.com/okou-ai/okou/commit/7576fd9994c3677a594700f30d743d0f6463f071))
+
 ## [0.90.1](https://github.com/okou-ai/okou/compare/android-v0.90.0...android-v0.90.1) (2026-12-06)
 
 
