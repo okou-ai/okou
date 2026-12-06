@@ -19,6 +19,10 @@ import android.os.Build
 import android.os.LocaleList
 import androidx.test.core.app.ApplicationProvider
 import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -301,44 +305,53 @@ class OkouFirebaseMessagingServiceTest {
     }
 
     @Test
-    fun onNewTokenForwardsRotatedTokenToPushRegistrar() = runTest {
+    fun onNewTokenForwardsRotatedTokenToPushRegistrar() {
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         (app.authentication as TestAuthentication).state.value =
             testAuthenticationState(user = "user-a", session = "sess-a", workspace = "org-a")
         val uploaded = mutableListOf<RegisterAndroidPushRequest>()
         val storeFile = temporary.newFolder().resolve("push-on-new-token.preferences_pb")
-        app.pushRegistrarOverride =
-            AndroidPushRegistrar(
-                authentication = app.authentication,
-                store = AndroidPushStore.create(backgroundScope, { "install-rot" }) { storeFile },
-                service =
-                    object : AndroidPushService {
-                        override suspend fun register(
-                            session: NativeSession,
-                            request: RegisterAndroidPushRequest,
-                        ) {
-                            uploaded += request
-                        }
+        // Synchronous test: OkouFirebaseMessagingService.onNewToken uses
+        // runBlocking(Dispatchers.IO),
+        // so DataStore must run on a real IO scope rather than a single-threaded TestScope.
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            app.pushRegistrarOverride =
+                AndroidPushRegistrar(
+                    authentication = app.authentication,
+                    store = AndroidPushStore.create(ioScope, { "install-rot" }) { storeFile },
+                    service =
+                        object : AndroidPushService {
+                            override suspend fun register(
+                                session: NativeSession,
+                                request: RegisterAndroidPushRequest,
+                            ) {
+                                uploaded += request
+                            }
 
-                        override suspend fun unregister(
-                            session: NativeSession,
-                            request: UnregisterAndroidPushRequest,
-                        ) = Unit
-                    },
-                tokenProvider = { PushTokenResult.Available("initial") },
-                apiOrigin = "https://api.okou.ai",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
-                notificationsEnabled = { true },
-                ensureChannel = {},
-                scope = backgroundScope,
-            )
+                            override suspend fun unregister(
+                                session: NativeSession,
+                                request: UnregisterAndroidPushRequest,
+                            ) = Unit
+                        },
+                    tokenProvider = { PushTokenResult.Available("initial") },
+                    apiOrigin = "https://api.okou.ai",
+                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                    notificationsEnabled = { true },
+                    ensureChannel = {},
+                    scope = ioScope,
+                )
 
-        val service =
-            Robolectric.buildService(OkouFirebaseMessagingService::class.java).create().get()
-        service.onNewToken("rotated-fcm-token")
-        assertEquals(1, uploaded.size)
-        assertEquals("rotated-fcm-token", uploaded[0].fcmToken)
-        assertEquals("install-rot", uploaded[0].installationId)
+            val service =
+                Robolectric.buildService(OkouFirebaseMessagingService::class.java).create().get()
+            service.onNewToken("rotated-fcm-token")
+            assertEquals(1, uploaded.size)
+            assertEquals("rotated-fcm-token", uploaded[0].fcmToken)
+            assertEquals("install-rot", uploaded[0].installationId)
+        } finally {
+            app.pushRegistrarOverride = null
+            ioScope.cancel()
+        }
     }
 }
 
