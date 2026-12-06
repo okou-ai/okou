@@ -101,7 +101,8 @@ configuration changes. Switching account/workspace or signing out retires that o
 Authentication and canonical preferences/member-memory bootstrap use production
 by default; see [native authentication](AUTHENTICATION.md)
 for public staging overrides, provider setup and verification boundaries.
-Push registration and store publication remain later delivery. Debug uses
+Session-bound FCM push registrations live in a separate DataStore under
+`noBackupFilesDir`. Store publication remains later delivery. Debug uses
 `ai.okou.android.debug`; the application namespace is `ai.okou.android`.
 
 Confirmed chat and Project navigation follows Web's snapshot/event-log model using an
@@ -932,12 +933,15 @@ A failed canonical token request closes that observation. The foreground owner
 reopens it after backoff for a retryable failure. Authentication and required
 updates follow the session flow. A connected SDK requests canonical catch-up.
 
-The pinned `io.ably.pubsub:device:2.0.0` supports the API24/JDK17 baseline. Its
-unused Firebase Messaging dependency is excluded: this slice registers no push
-receiver/provider and does not activate push. Manifest auditing still applies to
-the packaged dependency graph. Build/controlled-SDK emulator evidence is separate
-from actual provider delivery. Transient active-run output and run controls are
-subsequent work, and continuous background delivery is not promised.
+The pinned `io.ably.pubsub:device` artifact supports the API24/JDK17 baseline and
+keeps its transitive `firebase-messaging` dependency excluded so Ably owns
+foreground realtime only. Background run completion/failure notifications use
+the app's direct `com.google.firebase:firebase-messaging` dependency with
+`FirebaseInitProvider` removed, lazy off-Main `FirebaseApp` initialization on
+Play Services devices, session-bound `/api/android-push-registrations`
+synchronization, and a private `OkouFirebaseMessagingService`. Manifest auditing
+still applies to the packaged dependency graph. Build/controlled-SDK emulator
+evidence is separate from actual provider delivery.
 
 ## Canonical API Bindings And Transport
 

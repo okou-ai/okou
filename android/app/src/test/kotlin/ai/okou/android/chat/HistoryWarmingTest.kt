@@ -734,6 +734,44 @@ class HistoryWarmingTest {
     }
 
     @Test
+    fun warmThreadCatchesUpBackgroundThreadSkipsSelectedAndEvictsMissingSnapshot() = runTest {
+        withModel { ready ->
+            val (api, model) = ready
+            model.updates.foreground(false)
+            runCurrent()
+
+            var catchUpCalls = 0
+            api.historyCatchUp = { request ->
+                catchUpCalls++
+                assertEquals(mapOf(CHAT_IN_PROJECT to 37L), cursors(request))
+                batch(48, "Push warmed")
+            }
+
+            // Selected thread (CHAT_PERSONAL) must be skipped without hitting historyCatchUp.
+            model.warming.warmThread(CHAT_PERSONAL)
+            assertEquals(0, catchUpCalls)
+
+            // Non-selected thread catches up into Room cache even while foreground == false.
+            model.warming.warmThread(CHAT_IN_PROJECT)
+            assertEquals(1, catchUpCalls)
+            val lease = ready.cache.open(api.identity) { true }
+            assertEquals(48L, lease.loadHistory(CHAT_IN_PROJECT)!!.checkpoint.cursor.seqId)
+
+            // If catch-up reports notFoundThreads and snapshot sync returns 404, stale warmed
+            // history is cleared cleanly.
+            recoverSnapshots(
+                api,
+                seq = 55,
+                threads = listOf(CHAT_IN_PROJECT),
+                beforeSnapshot = { MockResponse().setResponseCode(404).setBody("{}") },
+            )
+            model.warming.warmThread(CHAT_IN_PROJECT)
+            runCurrent()
+            assertNull(lease.loadHistory(CHAT_IN_PROJECT))
+        }
+    }
+
+    @Test
     fun canonicalTupleCodecRetainsArrayPositionsAndRejectsTruncatedOrExtendedArrays() {
         val wire = """[["$CHAT_IN_PROJECT",37]]"""
         assertEquals(

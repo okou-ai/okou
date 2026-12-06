@@ -50,14 +50,17 @@ If process death interrupts authentication, retain only SDK-restored session sta
 and restart login when needed; an incoming URL alone never authorizes a workspace.
 There are no general application links or durable pending feature destinations yet.
 
-The existing source-manifest and JSON/SARIF guard still exempts only the exact
-MAIN/LAUNCHER entry. `check<Variant>AuthenticationManifest` also checks the actual
-merged dependency manifest during debug/release assembly: exact package-specific
-Clerk callback filters, permission-protected Google revocation/profile installer
-entries, debug-only Compose test activity, no unknown public components, a private
-disabled shared-session provider and no app backup. Clerk initialization addresses
-that provider by component name, so it must remain registered even when sharing
-is disabled. No Semgrep baseline is widened.
+The existing source-manifest and JSON/SARIF guard exempts only the reviewed
+`MainActivity` (`MAIN`/`LAUNCHER`) and `ShareEntryActivity` (`SEND`/`SEND_MULTIPLE`)
+entries. `check<Variant>AuthenticationManifest` also checks the actual merged
+dependency manifest during debug/release assembly: exact package-specific Clerk
+callback filters, permission-protected Google revocation, profile installer and
+FCM (`com.google.android.c2dm.permission.SEND`) entries, debug-only Compose test
+activity, no unknown public components, removed `FirebaseInitProvider` and
+`SentryInitProvider` auto-initializers, a private `OkouFirebaseMessagingService`,
+a private disabled shared-session provider and no app backup. Clerk initialization
+addresses that provider by component name, so it must remain registered even when
+sharing is disabled. No Semgrep baseline is widened.
 
 ## Ownership and canonical bootstrap
 
