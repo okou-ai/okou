@@ -134,4 +134,6 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">继续发送会从本次草稿移除以下 %1$d 个附件：</item>
     </plurals>
+    <string name="conversation_action_unavailable_title">操作不可用</string>
+    <string name="conversation_action_unavailable_description">这个操作不属于当前对话，或者已经失效。</string>
 </resources>

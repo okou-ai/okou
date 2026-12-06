@@ -1233,9 +1233,12 @@ internal constructor(
                         }
                         else -> {
                             if (isFullScreenMedia) forgetImage(this) else previews.remove(id)
-                            messageArtifactLink(id)
-                                ?.takeIf { it.startsWith("/artifacts/") }
-                                ?.let(inlineImages::revoke)
+                            when (val artifact = parseMessageArtifact(id)) {
+                                is MessageArtifact.Reference,
+                                is MessageArtifact.AuthenticatedFile ->
+                                    inlineImages.revoke(artifact.canonicalLink)
+                                else -> Unit
+                            }
                         }
                     }
                     copy(content = null, access = null, problem = errorType)
@@ -1480,8 +1483,11 @@ internal constructor(
                                 when {
                                     externalImage || chatAttachment(id) != null -> id
                                     else ->
-                                        messageArtifactLink(id)?.takeIf {
-                                            it.startsWith("/artifacts/")
+                                        when (val artifact = parseMessageArtifact(id)) {
+                                            is MessageArtifact.Reference,
+                                            is MessageArtifact.AuthenticatedFile ->
+                                                artifact.canonicalLink
+                                            else -> null
                                         }
                                 }
                             source?.let(inlineImages::revoke)

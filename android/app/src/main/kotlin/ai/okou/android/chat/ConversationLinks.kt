@@ -71,11 +71,18 @@ internal class ConversationLinkPosition(
 private val chatLinkPath =
     Regex("/chats/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?")
 private val appWebOrigin = BuildConfig.WEB_ORIGIN.toHttpUrl()
-private val productionWebOrigin = "https://app.okou.ai".toHttpUrl()
 
-internal fun conversationLink(value: String): ConversationLink? {
-    if (value.any { it.isWhitespace() || it == '\\' }) return null
-    val relative = value.startsWith("/chats/")
+internal fun conversationLink(value: String): ConversationLink? =
+    conversationLink(value, BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
+
+internal fun conversationLink(
+    value: String,
+    webOrigin: String,
+    apiOrigin: String = BuildConfig.API_ORIGIN,
+): ConversationLink? {
+    if (value.isBlank() || value.any { it.isWhitespace() || it == '\\' } || value.startsWith("//"))
+        return null
+    val relative = TrustedPlatformUrls.isTrustedPlatformRelativePath(value)
     if (
         !relative &&
             (!value.startsWith("https://", ignoreCase = true) &&
@@ -83,18 +90,16 @@ internal fun conversationLink(value: String): ConversationLink? {
                 value.substringAfter("://").takeWhile { it !in "/?#" }.contains('@'))
     )
         return null
-    val url = if (relative) appWebOrigin.resolve(value) else value.toHttpUrlOrNull()
+    val webBase = webOrigin.toHttpUrlOrNull() ?: appWebOrigin
+    val url = if (relative) webBase.resolve(value) else value.toHttpUrlOrNull()
     if (url == null || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
-    val trusted =
-        listOf(appWebOrigin, productionWebOrigin).any {
-            it.scheme == url.scheme && it.host == url.host && it.port == url.port
-        }
+    val trusted = relative || TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin)
     val beforeQuery = value.substringBefore('#').substringBefore('?')
     val path =
         if (relative) beforeQuery
         else beforeQuery.substringAfter("://").substringAfter('/', "").let { "/$it" }
     val threadId = chatLinkPath.matchEntire(path)?.groupValues?.get(1)
-    if (trusted && threadId != null) {
+    if (trusted && threadId != null && !isRemoteDeviceApprovalUrl(url)) {
         val fragment = url.fragment.orEmpty()
         val isRun = fragment.startsWith("run-")
         val anchor =
@@ -105,7 +110,7 @@ internal fun conversationLink(value: String): ConversationLink? {
                 ?.let { MessageLinkAnchor(it, isRun) }
         return ConversationLink.Chat(threadId, anchor)
     }
-    return ConversationLink.Web(url).takeUnless { relative }
+    return ConversationLink.Web(url)
 }
 
 internal fun openConversationWebLink(context: Context, link: ConversationLink.Web): Boolean =

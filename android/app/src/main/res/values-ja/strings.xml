@@ -134,4 +134,6 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">送信前に下書きから次の添付ファイル %1$d 件を削除します：</item>
     </plurals>
+    <string name="conversation_action_unavailable_title">アクションを利用できません</string>
+    <string name="conversation_action_unavailable_description">このアクションはこのチャットのものではないか、無効になっています。</string>
 </resources>

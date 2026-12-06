@@ -136,4 +136,6 @@
         <item quantity="one">Prima dell’invio verrà rimosso %1$d allegato dalla bozza:</item>
         <item quantity="other">Prima dell’invio verranno rimossi %1$d allegati dalla bozza:</item>
     </plurals>
+    <string name="conversation_action_unavailable_title">Azione non disponibile</string>
+    <string name="conversation_action_unavailable_description">Questa azione non appartiene a questa chat o non è più valida.</string>
 </resources>

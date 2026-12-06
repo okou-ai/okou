@@ -1,0 +1,298 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.BuildConfig
+import ai.okou.android.chat.TrustedPlatformUrls
+import java.net.URLEncoder
+import java.util.Locale
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+internal sealed interface MessageArtifact {
+    val canonicalLink: String
+    val kind: ArtifactKind
+    val defaultTitle: String
+
+    data class Reference(
+        val reference: String,
+        override val canonicalLink: String,
+        override val kind: ArtifactKind,
+        override val defaultTitle: String,
+    ) : MessageArtifact
+
+    data class AuthenticatedFile(
+        val fileId: String,
+        val filename: String?,
+        override val canonicalLink: String,
+        override val kind: ArtifactKind,
+        override val defaultTitle: String,
+    ) : MessageArtifact
+
+    data class PublishedFile(
+        val url: HttpUrl,
+        val filename: String,
+        val contentType: String?,
+        override val canonicalLink: String,
+        override val kind: ArtifactKind,
+        override val defaultTitle: String,
+    ) : MessageArtifact
+
+    data class PublishedSite(
+        val url: HttpUrl,
+        val coverUrl: String?,
+        override val canonicalLink: String,
+        override val defaultTitle: String,
+    ) : MessageArtifact {
+        override val kind: ArtifactKind = ArtifactKind.Website
+    }
+
+    data class HostedSite(
+        val url: HttpUrl,
+        override val canonicalLink: String,
+        override val defaultTitle: String,
+    ) : MessageArtifact {
+        override val kind: ArtifactKind = ArtifactKind.Website
+    }
+}
+
+private val explicitSchemePattern = Regex("^[a-zA-Z][a-zA-Z0-9+\\-.]*://")
+private val canonicalArtifactReferencePath =
+    Regex("^/artifacts/([a-f0-9]{32}|[a-z0-9]{10})(\\.[a-z0-9]{1,12})?$")
+private val legacyPlatformFilePath = Regex("^/(?:f|artifacts)/[^/]+/[^/]+/[^/]+$")
+private val shortArtifactFilePath = Regex("^/artifacts/[0-9a-z]{10}\\.[^/]+$")
+private val shortPublicationFilePath =
+    Regex("^/(?:[0-9a-z]{10}\\.[^/]+|[a-f0-9]{24}\\.[a-z0-9]{1,12})$")
+private val hostedSiteSlugPattern = Regex("^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
+private val shortArtifactHosts = setOf("a.okou.io", "files.sites.vm7.io")
+private val platformFileCdnHosts = setOf("cdn.vm0.io", "cdn.okou.io", "cdn.vm7.io")
+private val publishedSiteSlugPrefixes = listOf("pv-", "ps-", "sh-")
+private val allZeroHash = "0".repeat(32)
+private val allFHash = "f".repeat(32)
+
+internal fun messageArtifactLink(value: String): String? =
+    parseMessageArtifact(value, BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)?.canonicalLink
+
+internal fun messageArtifactLink(
+    value: String,
+    webOrigin: String,
+    apiOrigin: String = BuildConfig.API_ORIGIN,
+): String? = parseMessageArtifact(value, webOrigin, apiOrigin)?.canonicalLink
+
+internal fun parseMessageArtifact(
+    value: String,
+    webOrigin: String = BuildConfig.WEB_ORIGIN,
+    apiOrigin: String = BuildConfig.API_ORIGIN,
+): MessageArtifact? {
+    if (
+        value.isBlank() || value.any { it.isWhitespace() || it == '\\' } || value.startsWith("//")
+    ) {
+        return null
+    }
+    val explicitOrigin = explicitSchemePattern.containsMatchIn(value)
+    val webBase = webOrigin.toHttpUrlOrNull()
+    val apiBase = apiOrigin.toHttpUrlOrNull()
+    val url =
+        if (explicitOrigin) {
+            if (
+                (!value.startsWith("https://", ignoreCase = true) &&
+                    !value.startsWith("http://", ignoreCase = true)) ||
+                    value.substringAfter("://").takeWhile { it !in "/?#" }.contains('@')
+            ) {
+                return null
+            }
+            value.toHttpUrlOrNull()
+        } else {
+            if (!value.startsWith("/")) return null
+            val rawPath = value.substringBefore('#').substringBefore('?')
+            if (rawPath.split('/').any { it == ".." }) return null
+            webBase?.resolve(value)
+        } ?: return null
+
+    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+    val path = url.encodedPath
+    val sameAppOrApi =
+        !explicitOrigin ||
+            (webBase != null &&
+                TrustedPlatformUrls.originKey(url) == TrustedPlatformUrls.originKey(webBase)) ||
+            (apiBase != null &&
+                TrustedPlatformUrls.originKey(url) == TrustedPlatformUrls.originKey(apiBase))
+
+    // 1. Canonical artifact reference: /artifacts/<32-hex|10-alnum>[.<ext>]
+    if (sameAppOrApi && url.query == null) {
+        canonicalArtifactReferencePath.matchEntire(path)?.let { match ->
+            val hash = match.groupValues[1]
+            if (isValidCanonicalArtifactHash(hash)) {
+                val reference = hash + match.groupValues[2]
+                return MessageArtifact.Reference(
+                    reference = reference,
+                    canonicalLink = "/artifacts/$reference",
+                    kind = fileArtifactKind("", reference),
+                    defaultTitle = reference,
+                )
+            }
+            return null
+        }
+    }
+
+    // 2. Authenticated Web file upload: /api/web/file-url?file_id=<id>[&filename=<name>]
+    if (
+        path == "/api/web/file-url" &&
+            (!explicitOrigin ||
+                TrustedPlatformUrls.originKey(url) in
+                    TrustedPlatformUrls.platformOriginKeys(webOrigin, apiOrigin))
+    ) {
+        val fileId = url.queryParameter("file_id")?.takeIf { it.isNotBlank() } ?: return null
+        val filename = url.queryParameter("filename")?.takeIf { it.isNotBlank() }
+        val displayName = filename ?: "File"
+        val canonical = buildString {
+            append("/api/web/file-url?file_id=")
+            append(urlEncode(fileId))
+            if (filename != null) {
+                append("&filename=")
+                append(urlEncode(filename))
+            }
+        }
+        return MessageArtifact.AuthenticatedFile(
+            fileId = fileId,
+            filename = filename,
+            canonicalLink = canonical,
+            kind = fileArtifactKind("application/octet-stream", displayName),
+            defaultTitle = displayName,
+        )
+    }
+
+    // 3. Published direct files (short origins, CDN hosts, legacy /f/ and /artifacts/ paths)
+    val host = url.host.lowercase(Locale.ROOT)
+    val isLegacyPath = legacyPlatformFilePath.matches(path)
+    val isShortArtifactPath = shortArtifactFilePath.matches(path)
+    val isShortOrigin = url.isHttps && url.port == 443 && host in shortArtifactHosts
+    val isShortPublication = shortPublicationFilePath.matches(path)
+    val isTrustedFileHost =
+        TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin) ||
+            (url.isHttps && url.port == 443 && host in platformFileCdnHosts)
+    if (
+        (isLegacyPath && (!explicitOrigin || (url.isHttps && isTrustedFileHost))) ||
+            (isShortArtifactPath &&
+                explicitOrigin &&
+                url.isHttps &&
+                url.query == null &&
+                isTrustedFileHost) ||
+            (isShortOrigin && isShortPublication)
+    ) {
+        val publishedUrl =
+            if (isLegacyPath) normalizedLegacyArtifactUrl(url, webOrigin) ?: return null else url
+        val filename = publishedUrl.pathSegments.lastOrNull()?.takeIf { it.isNotBlank() } ?: "file"
+        val contentType =
+            OfficialArtifactPreviews.explicitContentTypes[value]
+                ?: OfficialArtifactPreviews.explicitContentTypes[publishedUrl.toString()]
+        return MessageArtifact.PublishedFile(
+            url = publishedUrl,
+            filename = filename,
+            contentType = contentType,
+            canonicalLink = publishedUrl.toString(),
+            kind = fileArtifactKind(contentType.orEmpty(), filename),
+            defaultTitle = filename,
+        )
+    }
+
+    // 4. Exact official template & welcome-thread preview allowlists (never prefix-matched)
+    if (explicitOrigin && url.isHttps) {
+        val exact = url.toString()
+        val exactWithoutRootSlash =
+            if (path == "/" && url.query == null && url.fragment == null) exact.removeSuffix("/")
+            else exact
+        if (
+            exact in OfficialArtifactPreviews.websiteUrls ||
+                exactWithoutRootSlash in OfficialArtifactPreviews.websiteUrls
+        ) {
+            val coverUrl = OfficialArtifactPreviews.welcomeSiteCoverUrls[exact]
+            val title = url.pathSegments.lastOrNull()?.takeIf { it.isNotBlank() } ?: url.host
+            return MessageArtifact.PublishedSite(
+                url = url,
+                coverUrl = coverUrl,
+                canonicalLink = exact,
+                defaultTitle = title,
+            )
+        }
+        if (
+            exact in OfficialArtifactPreviews.mediaUrls ||
+                exactWithoutRootSlash in OfficialArtifactPreviews.mediaUrls
+        ) {
+            val filename = url.pathSegments.lastOrNull()?.takeIf { it.isNotBlank() } ?: "file"
+            val contentType =
+                OfficialArtifactPreviews.explicitContentTypes[exact]
+                    ?: OfficialArtifactPreviews.explicitContentTypes[exactWithoutRootSlash]
+            return MessageArtifact.PublishedFile(
+                url = url,
+                filename = filename,
+                contentType = contentType,
+                canonicalLink = exact,
+                kind = fileArtifactKind(contentType.orEmpty(), filename),
+                defaultTitle = filename,
+            )
+        }
+    }
+
+    // 5. Hosted & published artifact sites (*.okou.app, *.sites.vm0.io on prod; *.sites.vm7.io on
+    // preview)
+    if (explicitOrigin && url.isHttps && url.port == 443 && host != "files.sites.vm7.io") {
+        val domains =
+            if (TrustedPlatformUrls.isProductionOrigin(webOrigin)) {
+                listOf("okou.app", "sites.vm0.io")
+            } else {
+                listOf("sites.vm7.io")
+            }
+        val domain = domains.firstOrNull { host.endsWith(".$it") } ?: return null
+        val slug = host.removeSuffix(".$domain")
+        if (!hostedSiteSlugPattern.matches(slug)) return null
+        if (domain == "sites.vm0.io" || publishedSiteSlugPrefixes.any { slug.startsWith(it) }) {
+            val siteUrl =
+                if (path == "/" && url.query == null) {
+                    url.newBuilder().fragment(null).build()
+                } else {
+                    url
+                }
+            return MessageArtifact.PublishedSite(
+                url = siteUrl,
+                coverUrl = OfficialArtifactPreviews.welcomeSiteCoverUrls[siteUrl.toString()],
+                canonicalLink = siteUrl.toString(),
+                defaultTitle = url.host,
+            )
+        }
+        val rootUrl = url.newBuilder().encodedPath("/").query(null).fragment(null).build()
+        return MessageArtifact.HostedSite(
+            url = rootUrl,
+            canonicalLink = rootUrl.toString(),
+            defaultTitle = rootUrl.host,
+        )
+    }
+
+    return null
+}
+
+private fun isValidCanonicalArtifactHash(hash: String): Boolean {
+    if (hash.length == 10) return true
+    if (hash.length != 32 || hash == allZeroHash || hash == allFHash) return false
+    return hash[12] in '1'..'8' && hash[16] in "89ab"
+}
+
+private fun normalizedLegacyArtifactUrl(url: HttpUrl, webOrigin: String): HttpUrl? {
+    val segments = url.encodedPath.trimStart('/').split('/')
+    if (segments.size != 4) return null
+    val prefix = segments[0]
+    val user = segments[1]
+    val storageUser =
+        if (user == "user" || user.startsWith("user_") || user.startsWith("user-")) user
+        else "user_$user"
+    val pathUser = if (prefix == "f") storageUser else user
+    val cdnHost =
+        if (TrustedPlatformUrls.isProductionOrigin(webOrigin)) "cdn.vm0.io" else "cdn.vm7.io"
+    val encodedPath = "/artifacts/$pathUser/${segments[2]}/${segments[3]}"
+    return HttpUrl.Builder()
+        .scheme("https")
+        .host(cdnHost)
+        .encodedPath(encodedPath)
+        .apply { url.fragment?.let(::fragment) }
+        .build()
+}
+
+private fun urlEncode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")

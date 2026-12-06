@@ -9,8 +9,11 @@ internal const val ExternalImagePreviewPrefix = "external-image:"
 private const val MaxRecentImages = 256
 
 internal fun inlineImageSource(destination: String): String? =
-    messageArtifactLink(destination)?.takeIf { it.startsWith("/artifacts/") }
-        ?: artifactHttpsUrl(destination)?.let { "$ExternalImagePreviewPrefix$it" }
+    when (val artifact = parseMessageArtifact(destination)) {
+        is MessageArtifact.Reference -> artifact.canonicalLink
+        is MessageArtifact.AuthenticatedFile -> artifact.canonicalLink
+        else -> artifactHttpsUrl(destination)?.let { "$ExternalImagePreviewPrefix$it" }
+    }
 
 internal data class InlineImageRequest(val threadId: String, val source: String, val width: Int)
 

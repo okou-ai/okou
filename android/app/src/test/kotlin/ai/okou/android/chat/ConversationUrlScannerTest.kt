@@ -1,0 +1,202 @@
+package ai.okou.android.chat
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ConversationUrlScannerTest {
+    private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+    private val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
+    private val deviceId = "11111111-1111-4111-8111-111111111111"
+    private val actionId = "22222222-2222-4222-8222-222222222222"
+    private val accountId = "33333333-3333-4333-8333-333333333333"
+    private val requestId = "44444444-4444-4444-8444-444444444444"
+    private val context = ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
+
+    @Test
+    fun trustedPlatformOriginsMatchConfiguredVariantsAndPreviewHosts() {
+        val web = "https://staging-app.example.test"
+        val api = "https://staging-api.example.test"
+        for (url in
+            listOf(
+                "https://staging-app.example.test/connectors/github/connect",
+                "https://staging-api.example.test/connectors/github/connect",
+                "https://staging-platform.example.test/connectors/github/connect",
+                "https://staging-www.example.test/connectors/github/connect",
+                "https://app.okou.ai/connectors/github/connect",
+                "https://pr-42-app.vm7.ai/connectors/github/connect",
+                "https://pr-42-platform.vm6.ai/connectors/github/connect",
+                "/connectors/github/connect",
+            )) {
+            assertNotNull(url, TrustedPlatformUrls.parseTrustedPlatformUrl(url, web, api))
+        }
+        for (url in
+            listOf(
+                "https://app.okou.ai.evil.com/connectors/github/connect",
+                "https://evil.vm7.ai/connectors/github/connect",
+                "https://user@app.okou.ai/connectors/github/connect",
+                "//app.okou.ai/connectors/github/connect",
+                "javascript:alert(1)",
+            )) {
+            assertNull(url, TrustedPlatformUrls.parseTrustedPlatformUrl(url, web, api))
+        }
+    }
+
+    @Test
+    fun bareUrlBoundariesAcceptUnicodeDelimitersAndRejectEmbeddedPrefixes() {
+        val cjk = "链接：https://a.okou.io/abc1234567.png。"
+        assertTrue(hasUrlTokenBoundary(cjk, cjk.indexOf("https://")))
+
+        val keycap = "1\uFE0F\u20E3https://a.okou.io/abc1234567.png"
+        assertTrue(hasUrlTokenBoundary(keycap, keycap.indexOf("https://")))
+
+        val flag =
+            "\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62\uDB40\uDC7Fhttps://a.okou.io/abc1234567.png"
+        assertTrue(hasUrlTokenBoundary(flag, flag.indexOf("https://")))
+
+        val quote = "「/artifacts/abc1234567.png」"
+        assertTrue(hasUrlTokenBoundary(quote, quote.indexOf("/artifacts/")))
+
+        for (embedded in
+            listOf(
+                "prefixhttps://a.okou.io/abc1234567.png",
+                "foo/artifacts/abc1234567.png",
+                "url=https://a.okou.io/abc1234567.png",
+                "foo_https://a.okou.io/abc1234567.png",
+            )) {
+            val idx =
+                embedded.indexOf("https://").takeIf { it >= 0 } ?: embedded.indexOf("/artifacts/")
+            assertFalse(embedded, hasUrlTokenBoundary(embedded, idx))
+        }
+    }
+
+    @Test
+    fun trimCandidateUrlStripsProsePunctuationWhilePreservingWalletSignatures() {
+        assertEquals(
+            "https://a.okou.io/abc1234567.png",
+            trimCandidateUrl("https://a.okou.io/abc1234567.png。**"),
+        )
+        assertEquals(
+            "https://app.okou.ai/connectors/github/connect?threadId=$threadId",
+            trimCandidateUrl("https://app.okou.ai/connectors/github/connect?threadId=$threadId),"),
+        )
+        val wallet = "https://login.link.com/auth?scope=payment_methods.agentic&state=sig_abc_123_"
+        assertEquals(wallet, trimCandidateUrl("$wallet."))
+        assertEquals(wallet, trimCandidateUrl("$wallet）"))
+    }
+
+    @Test
+    fun streamingUrlBoundaryHoldsUnterminatedTailUntilWhitespaceOrClosingWrapper() {
+        val raw = "Open https://a.okou.io/abc1234567.png"
+        assertFalse(hasStreamingUrlBoundary(raw, raw.length))
+        assertFalse(hasStreamingUrlBoundary("$raw.", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw ", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw\n", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw)", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw）", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw. Next", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw。 ", raw.length))
+    }
+
+    @Test
+    fun validFutureSliceActionUrlsRemainPortableLinksInSliceOne() {
+        val validBatchItems = """[{"connectorSlug":"github","permission":"repo:read"}]"""
+        val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
+        val validUrls =
+            listOf(
+                "/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue",
+                "/connectors/_my-conn/connect?threadId=$threadId",
+                "/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId",
+                "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue",
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue",
+                "/connectors/permissions/batch?items=${java.net.URLEncoder.encode(validBatchItems, "UTF-8")}&action=allow&expiresIn=24h&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue",
+                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=SSH+access",
+                "/subscriptions/$accountId/reset?idempotencyKey=$requestId",
+                "/banking/access?reason=Check+balances&threadId=$threadId&callbackPrompt=Continue",
+                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue",
+            )
+        for (url in validUrls) {
+            assertNull(
+                "Expected valid action URL to stay clickable: $url",
+                classifyConversationActionUrl(url, context),
+            )
+        }
+    }
+
+    @Test
+    fun retiredCrossChatCrossMemberAndMalformedActionUrlsBecomeUnavailable() {
+        val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
+        val invalidUrls =
+            listOf(
+                // Retired connector account select
+                "/connectors/accounts/$accountId/select?kind=builtin&connectorSlug=github",
+                // Cross-chat member-approval
+                "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$otherThreadId&callbackPrompt=Continue",
+                // Missing required threadId on connector connect
+                "/connectors/github/connect",
+                // Cross-member single permission
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_other&userId=user_1",
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_other",
+                // Malformed single permission action
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&action=grant",
+                // Cross-chat remote device approval
+                "/chats/$otherThreadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=SSH",
+                // Missing idempotencyKey on subscription reset
+                "/subscriptions/$accountId/reset",
+                // Blank reason on banking access
+                "/banking/access?reason=%20%20&threadId=$threadId&callbackPrompt=Continue",
+                // Extra query param or bad token on browser user action
+                "/browser/actions/bad-token?threadId=$threadId&callbackPrompt=Continue",
+                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue&extra=1",
+                "/browser/actions/$validToken/nested?threadId=$threadId&callbackPrompt=Continue",
+            )
+        for (url in invalidUrls) {
+            assertEquals(
+                "Expected unavailable action card for: $url",
+                ConversationActionBlock.Unavailable(url),
+                classifyConversationActionUrl(url, context),
+            )
+        }
+    }
+
+    @Test
+    fun permissionBatchRejectsOversizedBadUtf8ExtraFieldsAndMalformedItems() {
+        val base =
+            "/connectors/permissions/batch?action=allow&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Go"
+        val invalidBatchUrls =
+            listOf(
+                // Malformed UTF-8 percent-encoding
+                "$base&items=%FF",
+                // Unknown query key
+                "$base&items=%5B%7B%22connectorSlug%22%3A%22github%22%2C%22permission%22%3A%22read%22%7D%5D&foo=bar",
+                // Extra property inside batch item
+                "$base&items=${java.net.URLEncoder.encode("""[{"connectorSlug":"github","permission":"read","extra":1}]""", "UTF-8")}",
+                // Invalid expiresIn
+                "$base&expiresIn=30d&items=${java.net.URLEncoder.encode("""[{"connectorSlug":"github","permission":"read"}]""", "UTF-8")}",
+                // Hash present
+                "$base&items=${java.net.URLEncoder.encode("""[{"connectorSlug":"github","permission":"read"}]""", "UTF-8")}#frag",
+                // Over 8192 bytes
+                "$base&items=${"a".repeat(8200)}",
+            )
+        for (url in invalidBatchUrls) {
+            assertEquals(
+                "Expected invalid batch URL: ${url.take(80)}",
+                ConversationActionBlock.Unavailable(url),
+                classifyConversationActionUrl(url, context),
+            )
+        }
+    }
+
+    @Test
+    fun nullActionContextDisablesActionCardClassification() {
+        assertNull(
+            classifyConversationActionUrl(
+                "/connectors/accounts/$accountId/select?kind=builtin&connectorSlug=github",
+                context = null,
+            ),
+        )
+    }
+}

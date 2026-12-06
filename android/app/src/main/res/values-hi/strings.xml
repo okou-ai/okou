@@ -135,4 +135,6 @@
         <item quantity="one">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाया जाएगा:</item>
         <item quantity="other">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाए जाएँगे:</item>
     </plurals>
+    <string name="conversation_action_unavailable_title">कार्रवाई उपलब्ध नहीं है</string>
+    <string name="conversation_action_unavailable_description">यह कार्रवाई इस चैट से संबंधित नहीं है या अब मान्य नहीं है।</string>
 </resources>

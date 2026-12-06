@@ -123,6 +123,7 @@ internal fun ConversationMessageRow(
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
     code: ConversationCodeActions? = null,
+    actionContext: ConversationActionContext? = null,
     animateAvatarIn: LayoutBoundsHolder? = null,
     beforeEarlierRepliesResize: () -> Unit = {},
     beforeDiagramResize: () -> Unit = {},
@@ -201,6 +202,7 @@ internal fun ConversationMessageRow(
                                             links = links,
                                             beforeParsedLayout = beforeEarlierRepliesResize,
                                             code = codeActions,
+                                            actionContext = actionContext,
                                         )
                                     }
                                 }
@@ -217,6 +219,7 @@ internal fun ConversationMessageRow(
                     findHighlight = findHighlight?.takeIf { it.messageId == message.id },
                     links = links,
                     code = codeActions,
+                    actionContext = actionContext,
                 )
                 if (entry.earlier.isNotEmpty() && artifactActions != null) {
                     EarlierReplyArtifacts(entry, artifactActions, interactiveLinks = links != null)
@@ -581,6 +584,7 @@ private fun MessageBody(
     beforeParsedLayout: (() -> Unit)? = null,
     code: ConversationCodeActions? = null,
     fillBubbleWidth: Boolean = false,
+    actionContext: ConversationActionContext? = null,
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
@@ -763,6 +767,8 @@ private fun MessageBody(
                                                 restoreCodeReply,
                                             )
                                         },
+                                    requireUrlTerminator = message.streaming,
+                                    actionContext = actionContext,
                                 )
                             else Text(block.text, style = style, color = foreground)
                     }
@@ -1037,7 +1043,10 @@ private fun MessageStatus(message: HistoryMessage, alignTail: Boolean = false) {
 private fun LegacyFailureCard(message: HistoryMessage) {
     val copy = message.failureReason?.let(::assistantRunFailureCopy)
     val description = copy?.description?.takeIf { message.blocks.isEmpty() }
-    FailureFeedbackCard(copy?.title ?: R.string.history_run_failed, description) {
+    FailureFeedbackCard(
+        title = copy?.title ?: R.string.history_run_failed,
+        description = description,
+    ) {
         if (message.blocks.isNotEmpty()) {
             Column(Modifier.padding(top = 4.dp)) { MessageBody(message, compact = true) }
         }

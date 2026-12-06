@@ -136,4 +136,6 @@
         <item quantity="many">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
         <item quantity="other">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
     </plurals>
+    <string name="conversation_action_unavailable_title">Acción no disponible</string>
+    <string name="conversation_action_unavailable_description">Esta acción no pertenece a este chat o ya no es válida.</string>
 </resources>

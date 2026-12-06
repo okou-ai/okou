@@ -142,6 +142,8 @@ internal fun ConversationRoute(
     onSearchMessageResolved: (SearchMessageAnchor, Boolean) -> Unit = { _, _ -> },
     onFollowup: ((String) -> Unit)? = null,
     modelOptions: DefaultModelOptions? = null,
+    actionOrgId: String? = null,
+    actionUserId: String? = null,
     recovery: @Composable (HistoryMessage) -> Unit = { AssistantFailureCard(it.failureReason) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
@@ -907,6 +909,14 @@ internal fun ConversationRoute(
                                             Modifier.padding(bottom = 12.dp),
                                         )
                                     }
+                                    val rowActionContext =
+                                        remember(threadId, actionOrgId, actionUserId) {
+                                            ConversationActionContext(
+                                                threadId = threadId,
+                                                orgId = actionOrgId,
+                                                userId = actionUserId,
+                                            )
+                                        }
                                     ConversationMessageRow(
                                         entry,
                                         artifactActions = visibleArtifacts,
@@ -924,6 +934,7 @@ internal fun ConversationRoute(
                                         findHighlight = highlight,
                                         links = links,
                                         code = code,
+                                        actionContext = rowActionContext,
                                         animateAvatarIn =
                                             avatarViewport.takeIf {
                                                 entry.message.id == animatedReplyId

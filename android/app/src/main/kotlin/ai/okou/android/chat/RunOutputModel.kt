@@ -134,6 +134,7 @@ class RunOutputModel(
                                 value.runId,
                                 HistoryRole.Assistant,
                                 listOf(HistoryBlock(HistoryBlockKind.Text, value.text)),
+                                streaming = true,
                             )
                         },
             )
