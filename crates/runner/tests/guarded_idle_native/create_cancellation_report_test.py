@@ -93,6 +93,15 @@ class CreateCancellationTests(unittest.TestCase):
         value["available_bytes"]=float(value["available_bytes"])
         with self.assertRaises(ValueError): self.validate()
 
+    def test_incompatible_read_source_epochs_cannot_establish_recovery(self):
+        accepted = report_test.witness_for_phase(self.witnesses, "create_accepted")
+        sample = accepted["evidence"]["samples"][1]
+        sample["read_start_offset_ns"] += sample["finished_ns"] - sample["started_ns"] + 1
+        with self.assertRaisesRegex(
+            ValueError, "actual read offsets contradict their monotonic windows"
+        ):
+            self.validate()
+
     def test_every_ownership_data_clock_and_completion_field_is_required(self):
         original=copy.deepcopy(self.witnesses)
         self.witnesses=original

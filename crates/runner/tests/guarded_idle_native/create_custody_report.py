@@ -52,8 +52,7 @@ def validate_closed_accounting(value, growth, message):
 
 def validate_accepted_pressure(accepted, begin, end, policy, message):
     samples = accepted.get("samples")
-    reads.samples(samples, begin, end, policy)
-    fresh = pressure.sustained_ready_samples(samples, end, policy)
+    fresh = reads.sustained_ready_samples(samples, begin, end, policy)
     available = accepted.get("available_bytes")
     if not pressure.integer(available, policy["recovery_available_bytes"]) or not any(
         sample["available_bytes"] == available for sample in fresh
