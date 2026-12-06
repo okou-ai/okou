@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
@@ -70,7 +71,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -401,15 +401,13 @@ private fun HistoryMarkdownBlocks(
                             block.heading == 0 -> contentStyle
                             compactReply -> contentStyle.copy(fontWeight = FontWeight.Bold)
                             block.heading == 1 ->
-                                contentStyle.copy(
-                                    fontSize = 20.sp,
-                                    lineHeight = 28.sp,
+                                MaterialTheme.typography.titleLarge.copy(
+                                    color = contentStyle.color,
                                     fontWeight = FontWeight.Bold,
                                 )
                             block.heading in 2..6 ->
-                                contentStyle.copy(
-                                    fontSize = 16.sp,
-                                    lineHeight = 24.sp,
+                                MaterialTheme.typography.titleMedium.copy(
+                                    color = contentStyle.color,
                                     fontWeight = FontWeight.Bold,
                                 )
                             else -> contentStyle
@@ -604,18 +602,12 @@ internal fun MessageArtifactCard(
                     title,
                     style =
                         MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
                             fontWeight = FontWeight.SemiBold,
                         ),
                 )
                 Text(
                     stringResource(kind.label()),
-                    style =
-                        MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                        ),
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
             }
@@ -1500,10 +1492,19 @@ private fun renderHistoryMarkdownNode(
             }
 
             override fun visit(node: Heading) {
-                if (styleHeadings)
+                if (styleHeadings) {
                     pushStyle(
-                        SpanStyle(fontWeight = FontWeight.Bold, fontSize = (26 - node.level).sp),
+                        if (node.level == 1) {
+                            SpanStyle(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = OkouTypography.titleLarge.fontSize,
+                                letterSpacing = OkouTypography.titleLarge.letterSpacing,
+                            )
+                        } else {
+                            SpanStyle(fontWeight = FontWeight.Bold)
+                        },
                     )
+                }
                 visitChildren(node)
                 if (styleHeadings) pop()
                 append("\n\n")

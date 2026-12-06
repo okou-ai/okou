@@ -2196,7 +2196,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single().layoutInput
         assertEquals(16.sp, layout.style.fontSize)
-        assertEquals(28.sp, layout.style.lineHeight)
+        assertEquals(24.sp, layout.style.lineHeight)
         val linkStyle =
             checkNotNull(
                 layout.text.getLinkAnnotations(0, layout.text.length).single().item.styles?.style,

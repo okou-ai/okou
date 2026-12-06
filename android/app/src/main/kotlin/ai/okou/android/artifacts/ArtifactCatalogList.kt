@@ -93,11 +93,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import java.text.SimpleDateFormat
@@ -391,7 +389,8 @@ internal fun ArtifactToolbar(
     showDivider: Boolean = true,
 ) {
     val backModifier = backFocus?.let { Modifier.focusRequester(it) } ?: Modifier
-    val minimum = with(LocalDensity.current) { maxOf(64.dp, 28.sp.toDp() + 16.dp) }
+    val titleLineHeight = MaterialTheme.typography.titleLarge.lineHeight
+    val minimum = with(LocalDensity.current) { maxOf(64.dp, titleLineHeight.toDp() + 16.dp) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = minimum).padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
@@ -406,9 +405,7 @@ internal fun ArtifactToolbar(
         Text(
             stringResource(title),
             Modifier.weight(1f).semantics { heading() },
-            fontSize = 20.sp,
-            lineHeight = 28.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -472,8 +469,12 @@ internal fun ArtifactRowPlaceholder(
     pageFailed: Boolean = false,
 ) {
     val minimumHeight = if (hasSubtitle) 72.dp else 56.dp
+    val titleLineHeight = MaterialTheme.typography.bodyLarge.lineHeight
+    val subtitleLineHeight = MaterialTheme.typography.bodyMedium.lineHeight
     val (titleSlot, subtitleSlot) =
-        with(LocalDensity.current) { maxOf(14.dp, 24.sp.toDp()) to maxOf(14.dp, 20.sp.toDp()) }
+        with(LocalDensity.current) {
+            maxOf(14.dp, titleLineHeight.toDp()) to maxOf(14.dp, subtitleLineHeight.toDp())
+        }
     val verticalPadding =
         ListItemDefaults.ContentPadding.run { calculateTopPadding() + calculateBottomPadding() }
     val textHeight = titleSlot + if (hasSubtitle) subtitleSlot else 0.dp
@@ -596,7 +597,7 @@ internal fun ArtifactReadNotice(@StringRes label: Int, modifier: Modifier = Modi
     Text(
         stringResource(label),
         modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

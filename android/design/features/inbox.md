@@ -23,7 +23,7 @@ insets and icon targets](../shared/layout-and-navigation.md#app-bars).
 - Below the bar place Workflows, Connectors, and Artifacts side by side
   in that order, equal width with 16dp outer margins and 3dp column gaps.
   Each target is at least 48 × 48dp, with an 8dp radius, 18dp icon and
-  13/20sp single-line text. Use a 5dp gap between icon and label. At a
+  `labelMedium` (12/16sp, weight 500) single-line text. Use a 5dp gap between icon and label. At a
   list width up to 19 base-font units, switch all three to icon above
   label with a 4dp gap. Keep focus, grow height at large text sizes, and
   announce full labels when ellipsized. These entries follow
@@ -135,8 +135,8 @@ the remaining distance to the 112dp reveal limit. A 72dp drag reveals about
 when dragging out or back.
 
 Use the selected theme pair before the threshold. From either outer edge
-use a 12dp inset, an 18dp action icon, a 6dp gap and 13/20sp text, all
-clipped to their visible portions. A swipe is ready when the finger's
+use a 12dp inset, an 18dp action icon, a 6dp gap and `labelMedium` (12/16sp,
+weight 500) text, all clipped to their visible portions. A swipe is ready when the finger's
 horizontal displacement is at least 72dp and at least 1.5 times its vertical
 displacement, on an enabled side. Change to the accent pair and scale the
 icon to 112% over 150ms standard easing. Threshold entry can use

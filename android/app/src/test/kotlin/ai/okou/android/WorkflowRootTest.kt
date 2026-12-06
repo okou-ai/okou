@@ -1000,6 +1000,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun detailLoadingSharesTheContentInsetAndKeepsTheUseButtonInPlace() {
         val detail = CountDownLatch(1)
+        app.fixture.releasePurpose = "Check launch copy and assets."
         app.fixture.beforeReleaseDetailRead = { detail.await() }
         val use = compose.onNodeWithTag("workflow_use")
         val (loadingBounds, pendingBounds, pendingTabs) =

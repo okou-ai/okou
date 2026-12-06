@@ -2,9 +2,10 @@
 
 ## Transcript and app bar
 
-Use a shared small app bar with Back, title, Project subtitle when
-applicable, and the end actions. Chat title is 18/24sp at weight 550,
-Project subtitle 12/16sp. Keep each to one visible line with full accessible
+Use a shared small Material 3 `TopAppBar` with Back, title, optional Project
+subtitle via the native `subtitle` slot, and the end actions. Chat title uses
+default `titleLarge` (22/28sp, weight 400) and Project subtitle uses default
+`labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`). Keep each to one visible line with full accessible
 names. In an existing chat, More lists Find messages and Conversation resources
 before the divider and management actions.
 The [queue and stop layout](composer.md#send-and-queue) owns the other end slots.
@@ -16,16 +17,18 @@ Use 20dp between ordinary messages. Keep a short transcript top-aligned.
 Render user content in end-aligned `SurfaceContainerHigh` bubbles with 16dp
 corners, up to 85% of the column width, with 16dp horizontal / 8dp vertical
 padding. Use the full available text
-width for replies. Body is 16/28sp, heading 20/28sp, subheading 16/24sp,
-paragraph gap 12dp. Wide tables scroll in their own frame with 14/20sp
+width for replies. Body uses Material 3 default `bodyLarge` (16/24sp), H1 uses
+`titleLarge` (22/28sp, weight 700), H2–H6 use `titleMedium` (16/24sp, weight
+700), and paragraph gap is 12dp. Wide tables scroll in their own frame with 14/20sp
 text, 8 × 12dp cell padding, 12dp corners and `SurfaceContainerHigh` header.
 Render visible user and Okou content, including JSON explicitly sent or
 received, and show quota or model state in its own UI.
 
 New chat uses a 68dp welcome avatar with a 22dp gap before the welcome
-title. Title is 28/36sp on phones or 30/38sp on wide windows, with
-14/24sp supporting text 12dp below. In compact height use start-aligned
-20/28sp welcome title without an avatar, 4dp to the body, and 12dp top
+title. Title matches full-screen entry titles: `headlineMedium` (28/36sp,
+weight 600) in regular height, with `bodyMedium` (14/20sp) supporting text
+12dp below. In compact height use start-aligned `titleLarge` (22/28sp,
+weight 600) welcome title without an avatar, 4dp to the body, and 12dp top
 and bottom spacing. Show [input](composer.md#input-layout) independently of
 the transcript's read state.
 
@@ -190,7 +193,7 @@ controls entirely visible at the end.
 
 Use a 48dp circle and centered 20dp `arrow_downward` for the icon-only
 state. Label the control `Back to latest`. The labelled variant has at least
-48dp height, 24dp corners, 13/20sp text, a 16dp icon, 12dp horizontal
+48dp height, 24dp corners, `labelMedium` (12/16sp, weight 500) text, a 16dp icon, 12dp horizontal
 and 8dp vertical padding, and a 6dp icon gap. Use `SurfaceContainerLow`,
 `OnSurface`, 1dp `Outline` and low elevation. Put it 8dp above any
 Snackbar. Keep its axis and update the state in place. A tap directly
@@ -261,8 +264,8 @@ new user message.
 
 The activity row uses page background, a 16dp status slot, 8dp gaps
 to content and a 48dp Stop slot. Use at least 48dp height when queued
-or running, and 24dp when stopped. Text is one 13/20sp line at weight
-400 in `OnSurfaceVariant`, ellipsized with the full accessible string.
+or running, and 24dp when stopped. Text is one `bodySmall` (12/16sp, weight
+400) line in `OnSurfaceVariant`, ellipsized with the full accessible string.
 Center icon, status and action vertically. Use a supporting-color clock
 for queue and the [running pulse](inbox.md#running-pulse) at base phase
 for active work. Pause animation outside the foreground and viewport.
@@ -332,7 +335,7 @@ Keep the reply header and its overflow menu.
 
 Center the finish row after the final reply and results. At default text
 size, target 24dp from the last line's visible text or the last frame's
-outer edge to the visible finish group. Use a 14dp layout gap after text
+outer edge to the visible finish group. Use a 16dp layout gap after text
 and 20dp after an outlined code, table, image, or artifact frame. Text
 leading can change the apparent gap at larger sizes. From start to end,
 show a short line, the official 16dp
@@ -512,7 +515,7 @@ Earlier releases use `Reply copied` once in a Snackbar.
 
 ## Links and cards
 
-Use underlined main-color 16/28sp inline link text, a 2dp focus
+Use underlined main-color `bodyLarge` (16/24sp) inline link text, a 2dp focus
 outline, and native text link interaction. Chat and message links are
 transparent with `OnSurface` and a 16dp icon 4dp from the label.
 Allow natural wrap. Open the chat or message target and restore
@@ -668,7 +671,7 @@ ordering, and line breaks. Inline code stays with body text.
 | Source and footer | Monospace 14/20sp weight 400, tabs four columns, 12dp sides and bottom. Footer has 1dp divider, header insets and 48dp minimum. Use supporting `bodySmall` count, default `TextButton` at end, and wrap to separate lines if needed. Diagram error uses 12dp sides and 8dp below.                                                                                                |
 | Code tokens       | `OnSurface` plain, `Primary` keyword, `Tertiary` string, `Secondary` number, `OnSurfaceVariant` comment. Use `OnSurface` fallback to meet 4.5:1 in both themes. Native selection and 2dp inset `OnSurface` focus.                                                                                                                                                                |
 | Diagram           | Centered, aspect fit, 480dp max wide by 240dp max high. Insets 12dp at sides and bottom. At least 48dp touch height, ripple clipped at 8dp. Nodes use `Surface` / `OnSurface`, emphasis `SecondaryContainer` / `OnSecondaryContainer`, edges and labels `OnSurfaceVariant`. Check lines 3:1 and text 4.5:1. Opening source uses 8dp above it and animates affected content size. |
-| Full code         | `Surface` through safe area, 16dp content inset, small app bar with 20/28sp weight 600 title, Back then end-side expand/collapse and Copy. Native icon targets, 1dp `OutlineVariant` pane divider and source-pane feedback.                                                                                                                                                      |
+| Full code         | `Surface` through safe area, 16dp content inset, small app bar with default `titleLarge` (22/28sp) title, Back then end-side expand/collapse and Copy. Native icon targets, 1dp `OutlineVariant` pane divider and source-pane feedback.                                                                                                                                      |
 
 ## Find messages
 
@@ -686,8 +689,9 @@ and reopen Find. Cross-chat messages use workspace search.
 Use the [shared search](../shared/components.md#search-bars-and-filters)
 and Back area, with 720dp content cap. Results fill the pane and use native
 Material 3 `ListItem` rows with 16dp side insets, scrolling under the fixed
-field and accommodating IME. Use 13/20sp weight 600 supporting group heading
-aligned at 16dp, default row typography and max two lines for result excerpt
+field and accommodating IME. Use `titleSmall` (14/20sp, weight 500) supporting
+group heading aligned at 16dp with `bodyMedium` scope caption, default row
+typography and max two lines for result excerpt
 or turn title. Bold matched text. Expose full content. Use full page on phone
 and detail pane on wide.
 
@@ -722,7 +726,7 @@ Dismiss the displayed notice when the list leaves. Announce a still-current
 failure that arrives while covered when the list returns. Keep first-read
 failures and access-loss feedback in their own sections.
 
-Use up to 768dp width, 13/20sp headings with 12dp top spacing on initial and
+Use up to 768dp width, `titleSmall` (14/20sp, weight 500) headings with 12dp top spacing on initial and
 subsequent groups, and shared Material 3 `ListItem` rows that own their 16dp
 side insets, with a 40dp leading area and 24dp end icon. Use 16/24sp title and 14/20sp supporting text.
 Open the resource with its own permitted action. Back restores item

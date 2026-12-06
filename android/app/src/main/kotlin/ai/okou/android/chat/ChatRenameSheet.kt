@@ -49,7 +49,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.filterNotNull
 
@@ -251,10 +250,8 @@ private fun WorkspaceNameFormBody(
             RenameFieldError.TooLong -> lengthMessage
             null -> null
         }
-    val lineHeightStyle =
-        LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
     val supportingStyle = okouFormSupportingTextStyle()
-    val inputStyle = okouFormInputStyle().copy(lineHeightStyle = lineHeightStyle)
+    val inputStyle = okouFormInputStyle()
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     // A fallback font can need more vertical space than the configured line height.

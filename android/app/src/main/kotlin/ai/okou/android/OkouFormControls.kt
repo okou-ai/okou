@@ -43,12 +43,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /** Content spacing shared by Okou's compact editing forms. */
 internal object OkouFormLayout {
@@ -59,8 +57,7 @@ internal object OkouFormLayout {
     val ActionGap = 8.dp
 }
 
-@Composable
-internal fun okouFormInputStyle() = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp)
+@Composable internal fun okouFormInputStyle() = MaterialTheme.typography.bodyLarge
 
 // Compose Material 3 adds 4 dp below and on either side of an above-field label.
 internal val NativeAboveLabelPadding = 4.dp
@@ -146,16 +143,10 @@ internal fun okouFormLabelHeight(
 }
 
 @Composable
-internal fun okouFormSupportingTextHeight() = with(LocalDensity.current) { 16.sp.toDp() }
+internal fun okouFormSupportingTextHeight() =
+    with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
 
-@Composable
-internal fun okouFormSupportingTextStyle() =
-    MaterialTheme.typography.bodySmall.copy(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        lineHeightStyle =
-            LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-    )
+@Composable internal fun okouFormSupportingTextStyle() = MaterialTheme.typography.bodySmall
 
 @Composable
 internal fun okouFormSupportingLineHeight(reference: String): Dp {

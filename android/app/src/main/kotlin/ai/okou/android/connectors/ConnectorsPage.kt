@@ -104,13 +104,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -353,17 +351,10 @@ internal fun ConnectorsPage(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ConnectorTopBar(title: String, back: () -> Unit, showDivider: Boolean = true) {
-    val typography =
-        MaterialTheme.typography.titleLarge.copy(
-            fontSize = 20.sp,
-            lineHeight = 28.sp,
-            letterSpacing = 0.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-    val height =
-        with(LocalDensity.current) { (typography.lineHeight.toDp() + 16.dp).coerceAtLeast(64.dp) }
+    val lineHeight = MaterialTheme.typography.titleLarge.lineHeight
+    val height = with(LocalDensity.current) { (lineHeight.toDp() + 16.dp).coerceAtLeast(64.dp) }
     TopAppBar(
-        title = { Text(title, style = typography, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
             IconButton(onClick = back, modifier = Modifier.padding(start = 8.dp)) {
                 Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
@@ -1039,29 +1030,9 @@ internal fun ConnectorStatusBanner(message: Int, error: Boolean = false) {
     )
 }
 
-@Composable
-internal fun connectorBodyType() =
-    MaterialTheme.typography.bodyLarge.copy(
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.sp,
-    )
+@Composable internal fun connectorBodyType() = MaterialTheme.typography.bodyLarge
 
-@Composable
-internal fun connectorSmallType() =
-    MaterialTheme.typography.bodySmall.copy(
-        fontSize = 13.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.sp,
-    )
-
-@Composable
-internal fun connectorFeedbackType() =
-    MaterialTheme.typography.bodyMedium.copy(
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.sp,
-    )
+@Composable internal fun connectorFeedbackType() = MaterialTheme.typography.bodyMedium
 
 @Composable
 internal fun connectorAccountStatus(account: ConnectorSavedAccount): String =

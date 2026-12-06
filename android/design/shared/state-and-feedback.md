@@ -174,7 +174,7 @@ above and below 2:3. In a panel align an empty group to the body start.
 | Element | Empty                                                                                              | Terminal load failure                                                                                             |
 | ------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Art     | Static seated WebP, max 160 × 130dp or 112 × 91dp in compact height, panels, or constrained space  | Transparent kneeling-with-sign PNG at 978:793 aspect ratio, max width 160dp or 112dp in compact height and panels |
-| Text    | 16/24sp, weight 500, `OnSurface`. Add 14/20sp supporting text 6dp below and action 8dp below text. | `Temporarily unable to load` at 16/24sp, weight 500, `OnSurface`                                                  |
+| Text    | `titleMedium` (16/24sp, weight 500), `OnSurface`. Add `bodyMedium` (14/20sp) supporting text 6dp below and action 8dp below text. | `Temporarily unable to load` in `titleMedium` (16/24sp, weight 500), `OnSurface`                                  |
 | Gap     | 16dp between art and text, 12dp in compact height and panels                                       | Same 16/12dp gap                                                                                                  |
 
 Use the same transparent art and frame in both themes. Dark theme draws a

@@ -5,11 +5,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,6 +56,15 @@ class ContentEmptyStateTest {
         assertTrue(art.right - art.left <= 160.dp)
         val text = label.getUnclippedBoundsInRoot()
         assertEquals(16.dp, text.top - art.bottom)
+        val illustratedLayouts = mutableListOf<TextLayoutResult>()
+        label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(illustratedLayouts))
+        }
+        val illustratedStyle = illustratedLayouts.single().layoutInput.style
+        assertEquals(OkouTypography.titleMedium.fontSize, illustratedStyle.fontSize)
+        assertEquals(OkouTypography.titleMedium.lineHeight, illustratedStyle.lineHeight)
+        assertEquals(OkouTypography.titleMedium.letterSpacing, illustratedStyle.letterSpacing)
+        assertEquals(FontWeight.Medium, illustratedStyle.fontWeight)
         val spareTop = art.top - frame.top - 16.dp
         val spareBottom = frame.bottom - text.bottom - 16.dp
         assertEquals((spareTop * 1.5f).value, spareBottom.value, 1.dp.value)
@@ -71,5 +84,10 @@ class ContentEmptyStateTest {
         val shortFrame = viewport.getUnclippedBoundsInRoot()
         assertEquals(16.dp, fallback.left - shortFrame.left)
         assertEquals(24.dp, fallback.top - shortFrame.top)
+        val fallbackLayouts = mutableListOf<TextLayoutResult>()
+        label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(fallbackLayouts))
+        }
+        assertEquals(FontWeight.SemiBold, fallbackLayouts.single().layoutInput.style.fontWeight)
     }
 }

@@ -74,7 +74,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import kotlinx.coroutines.flow.filterNotNull
 import okhttp3.HttpUrl
@@ -408,11 +407,7 @@ internal fun ConnectorAuthorizationSheet(
                 Text(
                     deviceCode,
                     style =
-                        MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 22.sp,
-                            lineHeight = 28.sp,
-                        ),
+                        MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
                 )
             }
         }

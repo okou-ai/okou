@@ -55,7 +55,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -63,7 +62,6 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -186,7 +184,7 @@ private fun ReplySummaryLabel(
             label,
             Modifier.weight(1f, fill = false),
             color = foreground,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+            style = MaterialTheme.typography.bodySmall,
         )
         if (expanded != null) {
             Icon(
@@ -234,7 +232,7 @@ internal fun Modifier.conversationFrame() = layout { measurable, constraints ->
 /** An outlined frame ends at its layout bounds. Text already has lower leading. */
 internal fun Modifier.spaceAfterFinalFrame() = layout { measurable, constraints ->
     val message = measurable.measure(constraints)
-    val extra = if (message[ConversationFrameBottom] == message.height) 6.dp.roundToPx() else 0
+    val extra = if (message[ConversationFrameBottom] == message.height) 4.dp.roundToPx() else 0
     layout(message.width, constraints.constrainHeight(message.height + extra)) {
         message.placeRelative(0, 0)
     }
@@ -315,13 +313,7 @@ private fun ConversationFinishMark(completedAtMillis: Long?) {
                 Modifier.weight(1f, fill = false).testTag("conversation_finish_time"),
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                style =
-                    MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Normal,
-                        fontFeatureSettings = null,
-                    ),
+                style = MaterialTheme.typography.bodySmall,
             )
         }
         HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)

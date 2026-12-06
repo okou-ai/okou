@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun SearchWorkflowIntro(
@@ -55,11 +54,7 @@ internal fun SearchWorkflowIntro(
                 Text(
                     it,
                     color = colors.onSurfaceVariant,
-                    style =
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                        ),
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
         // Measure the localized failure in the idle state so readback cannot move the actions.
