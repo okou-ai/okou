@@ -1486,6 +1486,23 @@ if ! git merge-base --is-ancestor "$catalog_get_floor" "$TARGET_COMMIT"; then
   fail "Rollback API target predates Runner firewall catalog GET: ${catalog_get_floor}."
 fi
 
+# #54573 stopped persisting mountPath in agent_runs.storage_mounts and
+# agent_runs.result.storageOutputs. #54587 updated completion readers to accept
+# mountPath-free rows, while earlier APIs reject /complete without mountPath.
+optional_storage_mount_path_floor_path=.github/rollback-floors/optional-storage-mount-path-completion-reader
+if ! optional_storage_mount_path_floor=$(git show "origin/main:${optional_storage_mount_path_floor_path}"); then
+  fail "Cannot read the optional storage mountPath completion reader rollback floor from main."
+fi
+if [[ ! "$optional_storage_mount_path_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid optional storage mountPath completion reader rollback floor."
+fi
+if ! git merge-base --is-ancestor "$optional_storage_mount_path_floor" origin/main; then
+  fail "Optional storage mountPath completion reader rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$optional_storage_mount_path_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates optional storage mountPath completion reads: ${optional_storage_mount_path_floor}."
+fi
+
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
   -H "Authorization: Bearer ${VERCEL_TOKEN}" \
   --data-urlencode "teamId=${VERCEL_ORG_ID}" \

@@ -70,21 +70,10 @@ export function buildExecutionContext(args: {
     ? activeNetworkPolicyRefreshesAt(args.networkPolicyInputs, nowDate())
     : [];
   const {
-    storageMounts: _storageMounts,
+    memory,
     featureFlags: _featureFlags,
     ...runnerContext
   } = args.preparedContext;
-  const [mount] = args.preparedContext.storageMounts;
-  const memory = mount
-    ? {
-        storageId: mount.storageId,
-        versionId: mount.versionId,
-        archiveUrl: mount.archiveUrl,
-        archiveSize: mount.archiveSize,
-        empty: mount.empty,
-        missingRootPolicy: mount.missingRootPolicy,
-      }
-    : null;
   return {
     ...runnerContext,
     startupInputs: {

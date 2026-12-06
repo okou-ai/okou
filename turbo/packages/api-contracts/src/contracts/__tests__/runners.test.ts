@@ -20,7 +20,7 @@ import {
   RUNNER_CANCELLATION_RECOVERY_GRACE_MS,
   runnersConnectorRuntimeSyncContract,
   sandboxReuseResultSchema as runnersSandboxReuseResultSchema,
-  storageMountEntrySchema,
+  startupMemoryInputSchema,
   preparedExecutionContextSchema,
   homeReuseResultSchema as runnersHomeReuseResultSchema,
   runnerPreferenceSchema,
@@ -153,7 +153,7 @@ function preparedExecutionContextFixture() {
   return {
     cliAgentType: "claude-code",
     debugRun: false,
-    storageMounts: [],
+    memory: null,
     connectorRuntimeTargets: [],
     environment: null,
     platformEnvironment: {},
@@ -946,60 +946,54 @@ describe("connector runtime synchronization contract", () => {
   });
 });
 
-describe("runner storage manifest contract", () => {
-  it("accepts canonical read-only and writeback mounts", () => {
+describe("startup memory input contract", () => {
+  it("accepts archive-backed, empty, and null memory inputs", () => {
+    expect(startupMemoryInputSchema.parse(null)).toBeNull();
     expect(
-      storageMountEntrySchema.parse({
-        name: "workspace",
+      startupMemoryInputSchema.parse({
         storageId: "storage-id-1",
         versionId: "version-1",
-        mountPath: "/workspace",
-        archiveUrl: "https://storage.example/workspace.tar.gz",
+        archiveUrl: "https://storage.example/memory.tar.gz",
+        archiveSize: 128,
+        missingRootPolicy: "preserveParentVersion",
       }),
-    ).toMatchObject({
-      name: "workspace",
+    ).toStrictEqual({
       storageId: "storage-id-1",
       versionId: "version-1",
-      mountPath: "/workspace",
+      archiveUrl: "https://storage.example/memory.tar.gz",
+      archiveSize: 128,
+      missingRootPolicy: "preserveParentVersion",
     });
-
     expect(
-      storageMountEntrySchema.parse({
-        name: "memory",
-        storageId: "storage-id-2",
-        versionId: "version-2",
-        mountPath: "/memory",
-        empty: true,
-        writeback: true,
-      }),
-    ).toMatchObject({
-      name: "memory",
-      empty: true,
-      writeback: true,
-    });
+      preparedExecutionContextSchema.safeParse({
+        ...preparedExecutionContextFixture(),
+        memory: {
+          storageId: "storage-id-2",
+          versionId: "version-2",
+          empty: true,
+          missingRootPolicy: "preserveParentVersion",
+        },
+      }).success,
+    ).toBe(true);
   });
 
-  it("rejects canonical mounts that cannot preserve current behavior", () => {
+  it("rejects non-empty memory inputs missing archiveUrl or archiveSize", () => {
     const base = {
-      name: "workspace",
       storageId: "storage-id-1",
       versionId: "version-1",
-      mountPath: "/workspace",
     };
 
-    expect(storageMountEntrySchema.safeParse(base).success).toBe(false);
+    expect(startupMemoryInputSchema.safeParse(base).success).toBe(false);
     expect(
-      storageMountEntrySchema.safeParse({
+      startupMemoryInputSchema.safeParse({
         ...base,
-        archiveUrl: "https://storage.example/workspace.tar.gz",
-        empty: true,
+        archiveUrl: "https://storage.example/memory.tar.gz",
       }).success,
     ).toBe(false);
     expect(
-      storageMountEntrySchema.safeParse({
+      startupMemoryInputSchema.safeParse({
         ...base,
-        archiveUrl: "https://storage.example/workspace.tar.gz",
-        missingRootPolicy: "fail",
+        archiveSize: 128,
       }).success,
     ).toBe(false);
   });

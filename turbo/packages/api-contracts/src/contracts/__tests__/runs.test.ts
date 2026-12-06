@@ -193,20 +193,8 @@ describe("network log model catalog cache telemetry", () => {
 });
 
 describe("Run completion results", () => {
-  it("reads native identity and storage output versions with or without mountPath", () => {
-    const withPath = {
-      framework: "pi",
-      frameworkSessionId: "native-session",
-      storageOutputs: [
-        {
-          name: "memory",
-          version: "version",
-          mountPath: "/memory",
-          missingRootPolicy: "preserveParentVersion",
-        },
-      ],
-    };
-    const withoutPath = {
+  it("reads native identity and storage output versions", () => {
+    const result = {
       framework: "antigravity",
       frameworkSessionId: "native-session",
       storageOutputs: [
@@ -217,7 +205,6 @@ describe("Run completion results", () => {
         },
       ],
     };
-    expect(runResultSchema.parse(withPath)).toStrictEqual(withPath);
-    expect(runResultSchema.parse(withoutPath)).toStrictEqual(withoutPath);
+    expect(runResultSchema.parse(result)).toStrictEqual(result);
   });
 });

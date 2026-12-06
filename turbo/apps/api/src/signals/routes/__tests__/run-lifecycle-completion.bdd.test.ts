@@ -18,7 +18,6 @@ import {
   runsCancelContract,
 } from "@okouai/api-contracts/contracts/run-routes";
 import {
-  CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   runnersHeartbeatContract,
   type ExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
@@ -1285,19 +1284,15 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(committed.body.versionId).toBe(prepared.body.versionId);
       expect(committed.body.versionId).not.toBe(memory.versionId);
 
-      const expectedStorageOutputs = [
+      const reportedStorageOutputs = [
         {
           name: "memory",
-          mountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
           version: committed.body.versionId,
           ...(memory.missingRootPolicy === undefined
             ? {}
             : { missingRootPolicy: memory.missingRootPolicy }),
         },
       ];
-      const reportedStorageOutputs = expectedStorageOutputs.map((output) => {
-        return { ...output, mountPath: "/home/user/runner-memory" };
-      });
       const completionBody = {
         runId: launched.runId,
         exitCode: 0,
@@ -1313,7 +1308,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         reportedStorageOutputs.map((output) => {
           return { ...output, name: "unmounted" };
         }),
-        [...reportedStorageOutputs, ...expectedStorageOutputs],
+        [...reportedStorageOutputs, ...reportedStorageOutputs],
       ]) {
         const rejected = await accept(
           webhooksAgentCompleteApi.complete({
@@ -1358,22 +1353,26 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         success: true,
         status: "completed",
       });
-      const changedReplay = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers,
-          body: {
-            ...completionBody,
-            completion: {
-              ...completionBody.completion,
-              storageOutputs: reportedStorageOutputs.map((output) => {
-                return { ...output, version: memory.versionId };
-              }),
-            },
-          },
+      for (const storageOutputs of [
+        reportedStorageOutputs.map((output) => {
+          return { ...output, version: memory.versionId };
         }),
-        [400],
-      );
-      expect(changedReplay.body.error.code).toBe("BAD_REQUEST");
+        reportedStorageOutputs.map((output) => {
+          return { ...output, missingRootPolicy: "fail" as const };
+        }),
+      ]) {
+        const changedReplay = await accept(
+          webhooksAgentCompleteApi.complete({
+            headers,
+            body: {
+              ...completionBody,
+              completion: { ...completionBody.completion, storageOutputs },
+            },
+          }),
+          [400],
+        );
+        expect(changedReplay.body.error.code).toBe("BAD_REQUEST");
+      }
       await expect(setup.readRun(launched.runId)).resolves.toStrictEqual(
         runAfterComplete,
       );

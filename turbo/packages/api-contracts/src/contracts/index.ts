@@ -117,7 +117,6 @@ export {
   type RunFailureReasonToken,
 } from "./run-failure-reasons";
 export { CAPABILITIES, type Capability } from "./capabilities";
-export { MOUNT_PATH_TEMPLATE, expandMountPath } from "./runner-primitives";
 export {
   ALL_RUN_STATUSES,
   runStatusSchema,
@@ -526,8 +525,6 @@ export {
   PI_AGENT_DIR,
   PI_SKILLS_ROOT,
   CONNECTOR_RUNTIME_SYNC_TARGETS_MAX,
-  storageMountEntrySchema,
-  storedStorageMountEntrySchema,
   integrationHeartbeatTypeSchema,
   integrationHeartbeatConfigSchema,
   type RunnersConnectorRuntimeSyncContract,
@@ -542,8 +539,6 @@ export {
   type ConnectorRuntimeCustomAbsentReason,
   type ConnectorRuntimeSyncResult,
   type SecretConnectorMetadata,
-  type StorageMountEntry,
-  type StoredStorageMountEntry,
   type RunnerBuiltinFirewallCatalogResponse,
   type IntegrationHeartbeatType,
   type IntegrationHeartbeatConfig,

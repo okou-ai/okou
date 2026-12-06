@@ -264,7 +264,6 @@ fn generated_completion_metadata_round_trips_preserve_parent_output() {
         storage_outputs: Some(vec![complete::RequestCompletionStorageOutput {
             name: "memory".to_string(),
             version: "version-1".to_string(),
-            mount_path: "/memory".to_string(),
             missing_root_policy: Some(
                 complete::RequestCompletionStorageOutputMissingRootPolicy::PreserveParentVersion,
             ),
@@ -281,7 +280,6 @@ fn generated_completion_metadata_round_trips_preserve_parent_output() {
             "storageOutputs": [{
                 "name": "memory",
                 "version": "version-1",
-                "mountPath": "/memory",
                 "missingRootPolicy": "preserveParentVersion",
             }],
         })

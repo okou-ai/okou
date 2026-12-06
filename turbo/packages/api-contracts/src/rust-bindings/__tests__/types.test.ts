@@ -25,9 +25,9 @@ import {
 } from "../types";
 import { modelProviderCodexRuntimeConfigSchema } from "../../contracts/model-providers";
 import {
+  artifactMissingRootPolicySchema,
   piLaunchConfigSchema,
   piModelConfigV2Schema,
-  storageMountEntrySchema,
 } from "../../contracts/runners";
 import { fileEntryWithHashSchema } from "../../contracts/storages";
 import {
@@ -547,20 +547,6 @@ describe("Rust type bindings", () => {
     });
   });
 
-  it("keeps canonical Storage mount override aligned with its schema", () => {
-    const mountSchema = toJSONSchema(storageMountEntrySchema);
-
-    expect(mountSchema).toMatchObject({
-      required: ["name", "storageId", "versionId", "mountPath"],
-      properties: {
-        missingRootPolicy: {
-          enum: ["fail", "preserveParentVersion"],
-        },
-        writeback: { type: "boolean" },
-      },
-    });
-  });
-
   it("keeps webhook storage file overrides aligned with shared file schema", () => {
     const requestFileSchema = { ...toJSONSchema(fileEntryWithHashSchema) };
     const prepareFileSchema = {
@@ -584,7 +570,7 @@ describe("Rust type bindings", () => {
 
   it("keeps completion output policy aligned with the runner policy schema", () => {
     const runnerPolicySchema = toJSONSchema(
-      storageMountEntrySchema.shape.missingRootPolicy,
+      artifactMissingRootPolicySchema.optional(),
     );
     const completionPolicySchema = toJSONSchema(
       runCompletionMetadataSchema.shape.storageOutputs.unwrap().element.shape

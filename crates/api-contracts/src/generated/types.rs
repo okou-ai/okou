@@ -3483,8 +3483,6 @@ pub mod webhooks {
                 pub name: String,
                 /// Storage version selected for the Run output.
                 pub version: String,
-                /// Guest filesystem path where the Storage is mounted.
-                pub mount_path: String,
                 /// Optional policy retained when the Storage mount root is missing.
                 #[serde(default, skip_serializing_if = "Option::is_none")]
                 pub missing_root_policy: Option<RequestCompletionStorageOutputMissingRootPolicy>,

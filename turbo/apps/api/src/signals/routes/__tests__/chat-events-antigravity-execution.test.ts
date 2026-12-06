@@ -7,7 +7,6 @@ import {
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
   CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
-  CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   runnersSteerContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-events";
@@ -321,10 +320,7 @@ describe("Antigravity execution", () => {
         if (!memory) {
           throw new Error("Expected member Memory for Antigravity Run");
         }
-        for (const mountPath of [
-          CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-          CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
-        ]) {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
           const completed = await fixture.webhooks.requestAgentComplete(
             {
               runId: run.runId,
@@ -336,7 +332,6 @@ describe("Antigravity execution", () => {
                 storageOutputs: [
                   {
                     name: "memory",
-                    mountPath,
                     version: memory.versionId,
                     ...(memory.missingRootPolicy === undefined
                       ? {}

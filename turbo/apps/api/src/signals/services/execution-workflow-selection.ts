@@ -1,10 +1,4 @@
 import {
-  CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
-  CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-  CANONICAL_CODEX_MEMORY_MOUNT_PATH,
-  CANONICAL_PI_MEMORY_MOUNT_PATH,
-} from "@okouai/api-contracts/contracts/runners";
-import {
   contentBundleSchema,
   type ContentBundle,
 } from "@okouai/api-contracts/contracts/content-bundle";
@@ -96,27 +90,12 @@ export function selectExecutionPackages(
   };
 }
 
-// Transitional API-side memory mountPath persisted on agent_runs.storage_mounts
-// until #54573 retires API-side mountPath persistence after the completion reader
-// rolls out. Runner owns actual guest mount placement.
-const frameworkMemoryMountPaths = {
-  "claude-code": CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-  codex: CANONICAL_CODEX_MEMORY_MOUNT_PATH,
-  pi: CANONICAL_PI_MEMORY_MOUNT_PATH,
-  antigravity: CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
-} as const;
-
-export function prepareRunPackageMounts(args: {
-  readonly framework: keyof typeof frameworkMemoryMountPaths;
-  readonly sources: {
-    readonly customConnectorSkills: readonly NamedSkillBundle[];
-    readonly systemSkills: readonly NamedSkillBundle[];
-    readonly builtinConnectorSkills: readonly NamedSkillBundle[];
-    readonly templateGuidanceBundles: ExecutionPackageMounts["templateGuidanceBundles"];
-  };
-}) {
-  const memoryMountPath = frameworkMemoryMountPaths[args.framework];
-  const { sources } = args;
+export function prepareRunPackageMounts(sources: {
+  readonly customConnectorSkills: readonly NamedSkillBundle[];
+  readonly systemSkills: readonly NamedSkillBundle[];
+  readonly builtinConnectorSkills: readonly NamedSkillBundle[];
+  readonly templateGuidanceBundles: ExecutionPackageMounts["templateGuidanceBundles"];
+}): ExecutionPackageMounts {
   const seedSkills = new Map<string, NamedSkillBundle>();
   // Built-in connector Skills win over system Skills, then custom connector
   // Skills. Reinsert a winner to keep its position in the source order.
@@ -131,10 +110,7 @@ export function prepareRunPackageMounts(args: {
     }
   }
   return {
-    memoryMountPath,
-    mounts: {
-      seedSkillBundles: [...seedSkills.values()],
-      templateGuidanceBundles: sources.templateGuidanceBundles,
-    } satisfies ExecutionPackageMounts,
+    seedSkillBundles: [...seedSkills.values()],
+    templateGuidanceBundles: sources.templateGuidanceBundles,
   };
 }

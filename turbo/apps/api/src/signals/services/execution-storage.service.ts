@@ -1,4 +1,4 @@
-import type { StoredStorageMountEntry } from "@okouai/api-contracts/contracts/runners";
+import type { StartupMemoryInput } from "@okouai/api-contracts/contracts/runners";
 import {
   MEMORY_ARTIFACT_NAME,
   SYSTEM_ORG_ID,
@@ -29,14 +29,12 @@ export interface AcceptedMemoryMount {
 export function buildMemberMemoryMount(
   owner: MemberMemoryOwner,
   head: MemberMemoryHead,
-  mountPath: string,
 ): AcceptedMemoryMount {
   const mount = {
     ...owner,
     name: MEMORY_ARTIFACT_NAME,
     storageId: head.storageId,
     version: head.versionId,
-    mountPath,
     writeback: true as const,
     missingRootPolicy: "preserveParentVersion" as const,
   };
@@ -46,8 +44,8 @@ export function buildMemberMemoryMount(
   return { mount, head };
 }
 
-export interface ExecutionMemoryMount {
-  readonly mount: StoredStorageMountEntry;
+export interface ExecutionMemoryInput {
+  readonly memory: NonNullable<StartupMemoryInput>;
   readonly cacheWrites: readonly StoragePresignedUrlCacheWrite[];
 }
 
@@ -58,18 +56,22 @@ interface ExecutionMemoryArchive {
   readonly cacheWrites: readonly StoragePresignedUrlCacheWrite[];
 }
 
-export function executionMemoryMount(
+export function executionMemoryInput(
   mount: AcceptedMemoryMount["mount"],
   archive: ExecutionMemoryArchive,
-): ExecutionMemoryMount {
-  const { version, ...identity } = mount;
+): ExecutionMemoryInput {
   return {
-    mount: { ...identity, versionId: version, ...archive.entry },
+    memory: {
+      storageId: mount.storageId,
+      versionId: mount.version,
+      missingRootPolicy: mount.missingRootPolicy,
+      ...archive.entry,
+    },
     cacheWrites: archive.cacheWrites,
   };
 }
 
-/** Prepare the selected archive before the runner mount path is known. */
+/** Prepare the selected Memory archive for direct dispatch. */
 export const prepareExecutionMemoryArchive$ = command(
   async (
     { get },

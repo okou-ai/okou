@@ -25,7 +25,6 @@ import {
   runsQueueContract,
 } from "@okouai/api-contracts/contracts/run-routes";
 import {
-  CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   runnersHeartbeatContract,
   type ExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
@@ -1433,7 +1432,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
               storageOutputs: [
                 {
                   name: "memory",
-                  mountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
                   version: prepared.body.versionId,
                   missingRootPolicy: "preserveParentVersion",
                 },

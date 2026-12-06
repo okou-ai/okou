@@ -9,10 +9,7 @@ import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { DISABLED_PAID_TOOLS_ENV_VAR } from "@okouai/api-contracts/contracts/paid-tools";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
-import {
-  CANONICAL_PI_MEMORY_MOUNT_PATH,
-  type ExecutionContext,
-} from "@okouai/api-contracts/contracts/runners";
+import type { ExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import {
   materializePiAgentModelConfig,
@@ -681,7 +678,6 @@ describe("chat-events-pi-lifecycle", () => {
             storageOutputs: [
               {
                 name: "memory",
-                mountPath: CANONICAL_PI_MEMORY_MOUNT_PATH,
                 version: versionId,
                 ...(memory.missingRootPolicy === undefined
                   ? {}
