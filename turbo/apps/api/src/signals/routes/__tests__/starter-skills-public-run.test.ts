@@ -4,7 +4,7 @@ import { testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { type RunnerExecutionInput } from "./helpers/chat-events-fixture";
+import type { RunnerExecutionInput } from "./helpers/chat-events-fixture";
 import { readExecutionContentBundle } from "./helpers/execution-content-bundle";
 import { setPaidToolDisabled } from "./helpers/paid-tools";
 import { publicChatActor } from "./helpers/public-chat-actor";

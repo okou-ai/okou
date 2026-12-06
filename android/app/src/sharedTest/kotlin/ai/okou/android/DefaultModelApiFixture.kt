@@ -100,8 +100,7 @@ internal class DefaultModelApiFixture(
                     else -> ""
                 }
             val gptEfforts =
-                if (gptUltraAvailable) """["medium","high","ultra"]"""
-                else """["medium","high"]"""
+                if (gptUltraAvailable) """["medium","high","ultra"]""" else """["medium","high"]"""
             val tiers = buildList {
                 if (gptFastAvailable) add(JsonPrimitive("priority"))
                 if (gptUltrafastAvailable) add(JsonPrimitive("ultrafast"))
