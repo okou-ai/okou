@@ -136,10 +136,10 @@ jobs:
           sha256=$(sha256sum "$apk")
           sha256=${sha256%% *}
           {
-            printf '### Android Release APK (manual `main` build)\n\n'
-            printf -- '- Commit: `%s`\n' "$GITHUB_SHA"
-            printf -- '- Version: `%s` (`versionCode` `%s`)\n' "$ANDROID_VERSION" "$VERSION_CODE"
-            printf -- '- Signed APK SHA-256: `%s`\n' "$sha256"
-            printf -- '- Sentry: enabled (`SENTRY_DSN_ANDROID` configured; R8 mapping uploaded by ProGuard UUID)\n'
-            printf -- '- Artifact: [Download signed APK & R8 mapping](%s) (retained 1 day)\n' "$ARTIFACT_URL"
+            printf "### Android Release APK (manual \`main\` build)\n\n"
+            printf -- "- Commit: \`%s\`\n" "$GITHUB_SHA"
+            printf -- "- Version: \`%s\` (\`versionCode\` \`%s\`)\n" "$ANDROID_VERSION" "$VERSION_CODE"
+            printf -- "- Signed APK SHA-256: \`%s\`\n" "$sha256"
+            printf -- "- Sentry: enabled (\`SENTRY_DSN_ANDROID\` configured; R8 mapping uploaded by ProGuard UUID)\n"
+            printf -- "- Artifact: [Download signed APK & R8 mapping](%s) (retained 1 day)\n" "$ARTIFACT_URL"
           } >> "$GITHUB_STEP_SUMMARY"
