@@ -1543,8 +1543,6 @@ private fun ChatRow(
     }
 }
 
-@Composable internal fun chatListTitleStyle() = MaterialTheme.typography.bodyLarge
-
 internal fun ChatRowAction.label(short: Boolean = false): Int =
     when (this) {
         ChatRowAction.MarkRead -> if (short) R.string.chat_swipe_read else R.string.chat_mark_read
