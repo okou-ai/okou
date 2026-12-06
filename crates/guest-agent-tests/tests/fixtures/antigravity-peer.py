@@ -808,6 +808,456 @@ if mode == "steer-concurrent-two":
     finish(session)
     sys.exit(0)
 
+if mode == "steer-cancel-pending":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-cancel-pending",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 60"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "peer-pid").write_text(str(os.getpid()))
+    (directory / "ready").write_text("ready\n")
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    (directory / "steer-received").write_text("steer-received\n")
+    cancel_msg = read_msg()
+    assert cancel_msg["method"] == "session/cancel"
+    assert cancel_msg["params"] == {"sessionId": session}
+    (directory / "cancel-received").write_text("cancel-received\n")
+    # Even if prompt #1 finishes and emits late output during cancel drain,
+    # the unconfirmed steer must never be declared steered after cancel fired.
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Late text during cancel drain."},
+        },
+    )
+    send_result(steer_req["id"], {"stopReason": "cancelled"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-cancel-multi-handoff":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-cancel-handoff",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 60"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "peer-pid").write_text(str(os.getpid()))
+    (directory / "ready").write_text("ready\n")
+    steer_1 = read_msg()
+    steer_2 = read_msg()
+    assert steer_1["method"] == "session/prompt"
+    assert steer_2["method"] == "session/prompt"
+    # Match real `agy 1.5.25` multi-steer handoff: both P1 and S1 settle early
+    # with `end_turn` while P1's tool finishes and S2 holds the bundled turn.
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_result(steer_1["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-cancel-handoff",
+            "name": "run_command",
+            "status": "completed",
+            "rawOutput": {"output": "done", "exit_code": 0},
+        },
+    )
+    (directory / "steer-received").write_text("steer-received\n")
+    cancel_msg = read_msg()
+    assert cancel_msg["method"] == "session/cancel"
+    assert cancel_msg["params"] == {"sessionId": session}
+    (directory / "cancel-received").write_text("cancel-received\n")
+    send_result(steer_2["id"], {"stopReason": "cancelled"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-timeout-pending":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-timeout-pending",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 60"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "peer-pid").write_text(str(os.getpid()))
+    (directory / "ready").write_text("ready\n")
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    (directory / "steer-received").write_text("steer-received\n")
+    cancel_msg = read_msg()
+    assert cancel_msg["method"] == "session/cancel"
+    assert cancel_msg["params"] == {"sessionId": session}
+    (directory / "cancel-received").write_text("cancel-received\n")
+    send_result(prompt_req["id"], {"stopReason": "cancelled"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Late text during timeout drain."},
+        },
+    )
+    send_result(steer_req["id"], {"stopReason": "cancelled"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-multi-thought-then-cancel":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-multi-cancel",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "peer-pid").write_text(str(os.getpid()))
+    (directory / "ready").write_text("ready\n")
+    steer_1 = read_msg()
+    steer_2 = read_msg()
+    assert steer_1["method"] == "session/prompt"
+    assert steer_2["method"] == "session/prompt"
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_thought_chunk",
+            "content": {"type": "text", "text": "Prompt 1 reasoning before settling"},
+        },
+    )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    # Steer 1 begins extended reasoning while Steer 2 stays queued behind it.
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_thought_chunk",
+            "content": {"type": "text", "text": "Deep reasoning for steer 1"},
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_thought_chunk",
+            "content": {"type": "text", "text": "More reasoning for steer 1"},
+        },
+    )
+    cancel_msg = read_msg()
+    assert cancel_msg["method"] == "session/cancel"
+    assert cancel_msg["params"] == {"sessionId": session}
+    send_result(steer_1["id"], {"stopReason": "cancelled"})
+    send_result(steer_2["id"], {"stopReason": "cancelled"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-multi-thought-then-rpc-error":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-multi-rpc",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_1 = read_msg()
+    steer_2 = read_msg()
+    assert steer_1["method"] == "session/prompt"
+    assert steer_2["method"] == "session/prompt"
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_thought_chunk",
+            "content": {"type": "text", "text": "Reasoning on steer 1"},
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-steer1-side-effect",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "touch side-effect"},
+            "status": "in_progress",
+        },
+    )
+    send_error(steer_1["id"], -32603, "Steer 1 failed mid-turn")
+    assert read_msg() is None
+    sys.exit(0)
+
+if mode == "steer-initial-thought-then-rpc-error":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-init-thought",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_1 = read_msg()
+    steer_2 = read_msg()
+    assert steer_1["method"] == "session/prompt"
+    assert steer_2["method"] == "session/prompt"
+    # Reasoning emitted while Prompt 1 is still in flight must not confirm steer 1.
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_thought_chunk",
+            "content": {"type": "text", "text": "Still reasoning for prompt 1"},
+        },
+    )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_error(steer_1["id"], -32602, "Rejected steer 1 before execution")
+    assert read_msg() is None
+    sys.exit(0)
+
+if mode == "steer-after-executor-error-recovers":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-err-recover-1",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": (
+                    "Partial before error.\n"
+                    "⚠ agent executor error: generating and executing: Error 500, "
+                    "Message: provider-private-marker, Status: INTERNAL, Details: []\n"
+                ),
+            },
+        },
+    )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_thought_chunk",
+            "content": {"type": "text", "text": "Recovering on steer 1"},
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-err-recover-2",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "echo ok"},
+            "status": "completed",
+            "rawOutput": {"output": "ok", "exit_code": 0},
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Recovered answer"},
+        },
+    )
+    send_result(steer_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-after-executor-error-empty":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-err-empty",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": (
+                    "\n⚠ agent executor error: generating and executing: Error 500, "
+                    "Message: provider-private-marker, Status: INTERNAL, Details: []\n"
+                ),
+            },
+        },
+    )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_result(steer_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-inherited-tool-then-error":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-inherited-pre",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    # `agy` resolves P1 immediately with `end_turn` on steer arrival while P1's
+    # in-flight tool finishes, then fails the LLM call carrying S1.
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-inherited-pre",
+            "name": "run_command",
+            "status": "completed",
+            "rawOutput": {"output": "pre-steer-tool-done", "exit_code": 0},
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": (
+                    "\n⚠ agent executor error: generating and executing: Error 401, "
+                    "Message: provider-private-marker, Status: UNAUTHENTICATED, Details: []\n"
+                ),
+            },
+        },
+    )
+    send_result(steer_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-multi-handoff-then-error":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-multi-handoff",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_1 = read_msg()
+    steer_2 = read_msg()
+    assert steer_1["method"] == "session/prompt"
+    assert steer_2["method"] == "session/prompt"
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_result(steer_1["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-multi-handoff",
+            "name": "run_command",
+            "status": "completed",
+            "rawOutput": {"output": "pre-steer-tool-done", "exit_code": 0},
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": "⚠ You have exhausted your quota on this model.",
+            },
+        },
+    )
+    send_result(steer_2["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-multi-handoff-response-only":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-multi-resp-only",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_1 = read_msg()
+    steer_2 = read_msg()
+    assert steer_1["method"] == "session/prompt"
+    assert steer_2["method"] == "session/prompt"
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_result(steer_1["id"], {"stopReason": "end_turn"})
+    send_result(steer_2["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-out-of-order-handoff":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-ooo-handoff",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_1 = read_msg()
+    steer_2 = read_msg()
+    assert steer_1["method"] == "session/prompt"
+    assert steer_2["method"] == "session/prompt"
+    # Match real `agy 1.5.25` concurrent steer race: P1 and the newer steer_2
+    # resolve early with `end_turn` while steer_1 retains the active turn.
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_result(steer_2["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Merged answer"},
+        },
+    )
+    send_result(steer_1["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
 if mode == "steer-session-change-error":
     send_update(
         session,
