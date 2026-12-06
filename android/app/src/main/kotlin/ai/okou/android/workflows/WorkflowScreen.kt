@@ -496,7 +496,8 @@ private fun WorkflowToolbar(
                 titleMeasurable.measure(
                     childConstraints.copy(maxWidth = if (inline) inlineWidth else titleWidth),
                 )
-            val rowHeight = maxOf(64.dp.roundToPx(), back.height, heading.height)
+            val rowHeight =
+                maxOf(64.dp.roundToPx(), back.height, heading.height + 16.dp.roundToPx())
             val topHeight = if (inline) maxOf(rowHeight, actionButton?.height ?: 0) else rowHeight
             val height = topHeight + if (inline) 0 else actionButton.height
             layout(width, constraints.constrainHeight(height)) {

@@ -60,23 +60,31 @@ class OkouThemeTest {
     fun markdownHeadingsUseMaterial3StandardHeadingSizes() {
         val source = "# Main\n\n## Sub\n\n### Third"
         val instructions = styleInstructionsMarkdown(source)
-        val instructionHeadingSizes =
+        val instructionHeadings =
             instructions.spanStyles
                 .filter { it.item.fontWeight == FontWeight.Bold }
-                .map { it.item.fontSize }
+                .map { it.item.fontSize to it.item.letterSpacing }
         assertEquals(
-            listOf(OkouTypography.titleLarge.fontSize, TextUnit.Unspecified, TextUnit.Unspecified),
-            instructionHeadingSizes,
+            listOf(
+                OkouTypography.titleLarge.fontSize to OkouTypography.titleLarge.letterSpacing,
+                TextUnit.Unspecified to TextUnit.Unspecified,
+                TextUnit.Unspecified to TextUnit.Unspecified,
+            ),
+            instructionHeadings,
         )
 
         val history = renderHistoryMarkdown(source, compactLists = true)
-        val historyHeadingSizes =
+        val historyHeadings =
             history.spanStyles
                 .filter { it.item.fontWeight == FontWeight.Bold }
-                .map { it.item.fontSize }
+                .map { it.item.fontSize to it.item.letterSpacing }
         assertEquals(
-            listOf(OkouTypography.titleLarge.fontSize, TextUnit.Unspecified, TextUnit.Unspecified),
-            historyHeadingSizes,
+            listOf(
+                OkouTypography.titleLarge.fontSize to OkouTypography.titleLarge.letterSpacing,
+                TextUnit.Unspecified to TextUnit.Unspecified,
+                TextUnit.Unspecified to TextUnit.Unspecified,
+            ),
+            historyHeadings,
         )
     }
 }

@@ -1498,6 +1498,7 @@ private fun renderHistoryMarkdownNode(
                             SpanStyle(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = OkouTypography.titleLarge.fontSize,
+                                letterSpacing = OkouTypography.titleLarge.letterSpacing,
                             )
                         } else {
                             SpanStyle(fontWeight = FontWeight.Bold)

@@ -491,9 +491,12 @@ private fun FullCodePage(
     }
     Surface(Modifier.fillMaxSize().testTag("conversation_full_code"), color = colors.surface) {
         Column {
+            val titleLineHeight = MaterialTheme.typography.titleLarge.lineHeight
+            val minimumHeight =
+                with(LocalDensity.current) { maxOf(64.dp, titleLineHeight.toDp() + 16.dp) }
             Row(
                 Modifier.fillMaxWidth()
-                    .heightIn(min = 64.dp)
+                    .heightIn(min = minimumHeight)
                     .padding(horizontal = 12.dp)
                     .testTag("conversation_code_toolbar"),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),

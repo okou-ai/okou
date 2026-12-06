@@ -354,7 +354,7 @@ private fun ConnectorTopBar(title: String, back: () -> Unit, showDivider: Boolea
     val lineHeight = MaterialTheme.typography.titleLarge.lineHeight
     val height = with(LocalDensity.current) { (lineHeight.toDp() + 16.dp).coerceAtLeast(64.dp) }
     TopAppBar(
-        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
             IconButton(onClick = back, modifier = Modifier.padding(start = 8.dp)) {
                 Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))

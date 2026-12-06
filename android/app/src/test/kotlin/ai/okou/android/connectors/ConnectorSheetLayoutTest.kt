@@ -126,6 +126,15 @@ class ConnectorSheetLayoutTest {
                         )
                     }
 
+                    val heading = compose.onNodeWithText("Conectores", useUnmergedTree = true)
+                    val headingLayouts = mutableListOf<TextLayoutResult>()
+                    heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                        it(headingLayouts)
+                    }
+                    val headingLayout = headingLayouts.single()
+                    assertEquals(1, headingLayout.lineCount)
+                    assertFalse(headingLayout.didOverflowHeight)
+
                     val discover = compose.onNodeWithText("Descubrir").assertIsSelected()
                     val connected = compose.onNodeWithText("Conectados")
                     discover.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()

@@ -60,7 +60,10 @@ internal fun styleInstructionsMarkdown(source: String): AnnotatedString = buildA
                     style(
                         node,
                         if (node.level == 1)
-                            bold.copy(fontSize = OkouTypography.titleLarge.fontSize)
+                            bold.copy(
+                                fontSize = OkouTypography.titleLarge.fontSize,
+                                letterSpacing = OkouTypography.titleLarge.letterSpacing,
+                            )
                         else bold,
                     )
 
