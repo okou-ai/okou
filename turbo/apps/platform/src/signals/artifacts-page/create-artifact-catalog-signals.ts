@@ -37,6 +37,7 @@ import {
   type ImageLoadSignals,
 } from "../image-load.ts";
 import { artifactDetailPreview } from "./artifact-catalog-preview.ts";
+import { createArtifactLibraryViewport } from "./artifact-library-viewport.ts";
 import { artifactCatalogRevision$ } from "../artifact-deletion.ts";
 import { canonicalProjectChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
@@ -45,13 +46,20 @@ import {
   artifactFavoritesEnabled$,
   artifactFavoritesRevision$,
 } from "../artifact-favorites.ts";
-import { debounceCommand, onRef, resetSignal } from "../utils.ts";
+import {
+  debounceCommand,
+  detach,
+  onRef,
+  Reason,
+  resetSignal,
+} from "../utils.ts";
 
 // Every page uses the same query and page size for its cursor session.
 const ARTIFACT_CATALOG_PAGE_SIZE = 60;
 const ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS = 300;
 const MAX_CACHED_ARTIFACT_PROJECTS = 4;
 const ARTIFACT_CARD_THUMBNAIL_WIDTH_PX = 640;
+const FAVORITES_PREFETCH_MAX_AGE_MS = 15_000;
 
 export type ArtifactLibraryCollection = "all" | "favorites";
 export type CatalogArtifactDetail = ArtifactDetail & {
@@ -88,6 +96,7 @@ export interface CatalogArtifactSignal {
   /** Whether the entry carries a favorite status, fixed for its page. */
   readonly hasFavoriteStatus: boolean;
   readonly favorited$: Computed<Promise<boolean | undefined>>;
+  readonly renderDetails$: Computed<boolean>;
 }
 
 /**
@@ -131,6 +140,7 @@ type CatalogPageRequest = (
     readonly favoritesEnabled: boolean;
     readonly collection: ArtifactLibraryCollection;
     readonly activation$?: Computed<CatalogTabActivation | null>;
+    readonly prefetch?: boolean;
   },
   signal?: AbortSignal,
 ) => Promise<CatalogPageResponse>;
@@ -243,6 +253,7 @@ function catalogArtifact(
 /** One page's entries, each created once with its own favorite status. */
 function createCatalogArtifacts(
   page: CatalogPageResponse,
+  mountedDetails$?: Computed<ReadonlySet<string> | null>,
 ): CatalogArtifactSignal[] {
   const favoriteStatuses$ = page.requestFavoriteStatuses$;
   const hasFavoriteStatus = Boolean(page.favoriteStatuses ?? favoriteStatuses$);
@@ -261,6 +272,9 @@ function createCatalogArtifacts(
         return favoriteStatuses$
           ? (await get(favoriteStatuses$))[id]
           : page.favoriteStatuses?.[id];
+      }),
+      renderDetails$: computed((get) => {
+        return mountedDetails$ ? (get(mountedDetails$)?.has(id) ?? true) : true;
       }),
     };
   };
@@ -309,6 +323,9 @@ export interface ArtifactCatalogSignals extends ArtifactCatalogViewSignals {
     Promise<{
       readonly artifacts: readonly CatalogArtifactSignal[];
       readonly contentRef$: ReturnType<typeof createCatalogContentRef>;
+      readonly contentCommitted$: ReturnType<
+        typeof createArtifactLibraryViewport
+      >["contentCommitted$"];
     }>
   >;
   readonly collection$: Computed<ArtifactLibraryCollection>;
@@ -403,7 +420,7 @@ function createScopedFavoritesRead(
   createClient: ApiClientFactory,
   query: ArtifactCatalogListClientQuery,
 ) {
-  return async (signal: AbortSignal) => {
+  return async (signal: AbortSignal, showErrorToast = true) => {
     const response = await accept(
       createClient(artifactFavoritesContract).list({
         query: {
@@ -417,6 +434,7 @@ function createScopedFavoritesRead(
       }),
       [200],
       signal,
+      { showErrorToast },
     );
     if (query.projectId && response.body.projectId !== query.projectId) {
       throw new Error("The API did not apply the artifact project filter");
@@ -443,7 +461,8 @@ function artifactLibraryPageRequest(
     if (favoritesEnabled && collection === "favorites") {
       const readFavorites = createScopedFavoritesRead(createClient, query);
       const requestedAt = monotonicNow();
-      const result = await readFavorites(requestSignal);
+      const result = await readFavorites(requestSignal, !options.prefetch);
+      requestSignal.throwIfAborted();
       return {
         artifacts: result.favorites.flatMap((favorite) => {
           return favorite.artifact ? [favorite.artifact] : [];
@@ -671,8 +690,12 @@ function catalogFirstPageReader(
   identity: CatalogIdentity,
   createClient: ApiClientFactory,
   inLibrary: boolean,
+  mountedDetails$?: Computed<ReadonlySet<string> | null>,
 ) {
-  return async (signal?: AbortSignal): Promise<CatalogList> => {
+  return async (
+    signal?: AbortSignal,
+    prefetch = false,
+  ): Promise<CatalogList> => {
     const { query, request, ...options } = await identity.query;
     signal?.throwIfAborted();
     // Route setup installs the request owner before mounting this catalog.
@@ -688,11 +711,11 @@ function catalogFirstPageReader(
           )
         ).body
       : request
-        ? await request(createClient, query, options, signal)
+        ? await request(createClient, query, { ...options, prefetch }, signal)
         : { artifacts: [], nextCursor: null };
     return {
       identity,
-      artifacts: createCatalogArtifacts(page),
+      artifacts: createCatalogArtifacts(page, mountedDetails$),
       nextCursor: page.nextCursor,
     };
   };
@@ -704,14 +727,16 @@ function createCatalogSource(
   library?: ReturnType<typeof createArtifactLibraryQuerySignals>,
   tab?: CatalogTabFilter & {
     readonly activation$: Computed<CatalogTabActivation | null>;
+    readonly mountedDetails$: Computed<ReadonlySet<string> | null>;
     readonly readFirstPage: (
-      read: (signal?: AbortSignal) => Promise<CatalogList>,
+      read: ReturnType<typeof catalogFirstPageReader>,
     ) => Promise<CatalogList>;
   },
 ) {
   const {
     readFirstPage,
     activation$,
+    mountedDetails$,
     ...filter
   }: Partial<NonNullable<typeof tab>> = tab ?? {};
   const kind$ = state<ArtifactCatalogKind | null>(null);
@@ -782,6 +807,7 @@ function createCatalogSource(
       get(identity$),
       get(apiClient$),
       Boolean(library),
+      mountedDetails$,
     );
     return readFirstPage ? readFirstPage(read) : read();
   });
@@ -794,6 +820,7 @@ function createCatalogSource(
     reloadVersion$,
     identity$,
     firstPage$,
+    mountedDetails$,
   };
 }
 
@@ -855,7 +882,11 @@ function createCatalogListSignals(
   };
 }
 
-function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
+function createCatalogPagingSignals({
+  identity$,
+  firstPage$,
+  mountedDetails$,
+}: CatalogSource) {
   const internalLoaded$ = state<CatalogList | null>(null);
   const operation$ = state<CatalogPagingOperation | null>(null);
   const pagingState$ = computed((get): "idle" | "loading" | "error" => {
@@ -921,7 +952,10 @@ function createCatalogPagingSignals({ identity$, firstPage$ }: CatalogSource) {
       }
       set(internalLoaded$, {
         identity,
-        artifacts: [...list.artifacts, ...createCatalogArtifacts(page)],
+        artifacts: [
+          ...list.artifacts,
+          ...createCatalogArtifacts(page, mountedDetails$),
+        ],
         nextCursor: page.nextCursor,
       });
     },
@@ -1151,7 +1185,9 @@ function createCatalogReload$(
   });
 }
 
-function createCatalogContentRef() {
+function createCatalogContentRef(
+  layout: ReturnType<typeof createArtifactLibraryViewport>,
+) {
   const scrollTop$ = state<number | null>(null);
   return onRef(
     command(({ get, set }, content: HTMLDivElement, signal: AbortSignal) => {
@@ -1175,6 +1211,7 @@ function createCatalogContentRef() {
       };
       rememberScroll();
       viewport.addEventListener("scroll", rememberScroll, { signal });
+      set(layout.observe$, content, viewport, signal);
     }),
   );
 }
@@ -1184,52 +1221,91 @@ function createCatalogTab(
   filter: CatalogTabFilter,
 ) {
   const resetActive$ = resetSignal();
+  const layout = createArtifactLibraryViewport();
   const activation$ = state<CatalogTabActivation | null>(null);
   let activeSignal: AbortSignal | undefined;
+  let prefetchSignal: AbortSignal | undefined;
+  let prefetchedAt: number | undefined;
   let firstPageRequest: object | undefined;
   let retryFirstPage = false;
   const source = createCatalogSource(undefined, undefined, library, {
     ...filter,
+    mountedDetails$: layout.mountedDetails$,
     activation$: computed((get) => {
       return get(activation$);
     }),
     readFirstPage: (read) => {
       const request = {};
       firstPageRequest = request;
-      return read(activeSignal).finally(() => {
-        if (firstPageRequest === request) {
-          firstPageRequest = undefined;
-        }
-      });
+      const prefetch = !activeSignal && prefetchSignal;
+      if (prefetch) {
+        prefetchedAt = monotonicNow();
+      }
+      return read(activeSignal ?? prefetchSignal, Boolean(prefetch)).finally(
+        () => {
+          if (firstPageRequest === request) {
+            firstPageRequest = undefined;
+          }
+        },
+      );
     },
   });
   const view = createCatalogPagingView(source);
   return {
     filter,
     view,
-    contentRef$: createCatalogContentRef(),
+    contentRef$: createCatalogContentRef(layout),
+    contentCommitted$: layout.contentCommitted$,
     invalidate$: command(({ set }) => {
       set(source.reloadVersion$, (version) => {
         return version + 1;
       });
     }),
     activation$,
+    prefetch$: command(async ({ get }, signal: AbortSignal) => {
+      if (activeSignal || prefetchSignal || retryFirstPage) {
+        return;
+      }
+      prefetchSignal = signal;
+      const [result] = await Promise.allSettled([
+        get(source.firstPage$),
+      ]).finally(() => {
+        prefetchSignal = undefined;
+      });
+      if (signal.aborted) {
+        retryFirstPage ||= result.status === "rejected" && !activeSignal;
+        return;
+      }
+      retryFirstPage ||= result.status === "rejected" && !activeSignal;
+    }),
     activate$: command(({ set }, signal: AbortSignal) => {
       const active = set(resetActive$, signal);
+      set(layout.reset$);
       activeSignal = active;
-      if (retryFirstPage) {
-        // Retry an aborted page only when its tab is visited again.
+      const now = monotonicNow();
+      const freshPrefetch =
+        prefetchedAt !== undefined &&
+        (firstPageRequest !== undefined ||
+          now - prefetchedAt <= FAVORITES_PREFETCH_MAX_AGE_MS);
+      if (
+        retryFirstPage ||
+        prefetchSignal?.aborted ||
+        (prefetchedAt !== undefined && !freshPrefetch)
+      ) {
+        // Retry an aborted page or an unused, expired prefetch on entry.
         retryFirstPage = false;
         set(source.reloadVersion$, (version) => {
           return version + 1;
         });
       }
       set(activation$, {
-        startedAt: monotonicNow(),
+        // A fresh prefetched first page already has viewer-authorized covers.
+        startedAt: freshPrefetch ? (prefetchedAt ?? now) : now,
         run: (request, owner) => {
           return request(AbortSignal.any([active, owner]));
         },
       });
+      prefetchedAt = undefined;
     }),
     deactivate$: command(({ set }) => {
       if (activeSignal && firstPageRequest) {
@@ -1243,12 +1319,11 @@ function createCatalogTab(
   };
 }
 
-function createCatalogTabs(
-  source: CatalogSource,
+function createCatalogTabCache(
   library: ReturnType<typeof createArtifactLibraryQuerySignals>,
 ) {
   // The finite set of tabs belongs to one page, search, sort, and account.
-  const tabs$ = computed((get) => {
+  return computed((get) => {
     get(authenticatedSessionKey$);
     const request = get(library.request$);
     const keyword = get(library.keyword$);
@@ -1328,6 +1403,21 @@ function createCatalogTabs(
     };
     return { tabSet, projects };
   });
+}
+
+function createCatalogTabs(
+  source: CatalogSource,
+  library: ReturnType<typeof createArtifactLibraryQuerySignals>,
+) {
+  const tabs$ = createCatalogTabCache(library);
+  const resetPrefetch$ = resetSignal();
+  const prefetchTarget$ = state<ReturnType<typeof createCatalogTab> | null>(
+    null,
+  );
+  const cancelPrefetch$ = command(({ set }) => {
+    set(resetPrefetch$);
+    set(prefetchTarget$, null);
+  });
   const selectedTab$ = computed((get) => {
     const kind = get(source.kind$);
     const category = get(source.category$);
@@ -1345,6 +1435,37 @@ function createCatalogTabs(
     }
     return tab;
   });
+  const prefetchFavorites$ = command(
+    async (
+      { get, set },
+      tab: ReturnType<typeof createCatalogTab>,
+      active: AbortSignal,
+      page: AbortSignal,
+    ) => {
+      if (!(await get(artifactFavoritesEnabled$)) || active.aborted) {
+        return;
+      }
+      // Let the current catalog request finish before adding background work.
+      const [loaded] = await Promise.allSettled([get(tab.view.artifacts$)]);
+      if (loaded.status !== "fulfilled" || active.aborted) {
+        return;
+      }
+      const favorites = get(tabs$)
+        .tabSet(tab.filter.projectId)
+        .find(({ filter }) => {
+          return (
+            filter.collection === "favorites" &&
+            filter.kind === null &&
+            filter.category === tab.filter.category
+          );
+        });
+      if (!favorites) {
+        return;
+      }
+      set(prefetchTarget$, favorites);
+      await set(favorites.prefetch$, set(resetPrefetch$, page));
+    },
+  );
   return {
     selectedTab$,
     invalidateProject$: command(({ get, set }, projectId?: string) => {
@@ -1363,8 +1484,24 @@ function createCatalogTabs(
     deactivateTab$: command(({ get, set }) => {
       set(get(selectedTab$).deactivate$);
     }),
+    cancelPrefetch$,
     activateTab$: command(({ get, set }, signal: AbortSignal) => {
-      set(get(selectedTab$).activate$, signal);
+      const tab = get(selectedTab$);
+      const target = get(prefetchTarget$);
+      if (target && target !== tab) {
+        set(cancelPrefetch$);
+      }
+      set(tab.activate$, signal);
+      const active = get(tab.activation$);
+      if (tab.filter.collection === "all" && active) {
+        detach(
+          active.run((owned) => {
+            return set(prefetchFavorites$, tab, owned, signal);
+          }, signal),
+          Reason.Deferred,
+          "prefetch the current artifact scope's favorites",
+        );
+      }
     }),
   };
 }
@@ -1396,6 +1533,7 @@ function createActiveCatalogView(
       return {
         artifacts: await get(tab.view.artifacts$),
         contentRef$: tab.contentRef$,
+        contentCommitted$: tab.contentCommitted$,
       };
     }),
     pagingState$: computed((get) => {
@@ -1430,8 +1568,13 @@ export function createArtifactCatalogSignals(
   const library = createArtifactLibraryQuerySignals(libraryEnabled$);
   const source = createCatalogSource(undefined, undefined, library);
   const selection = createCatalogSelectionSignals(source);
-  const { selectedTab$, activateTab$, deactivateTab$, invalidateProject$ } =
-    createCatalogTabs(source, library);
+  const {
+    selectedTab$,
+    activateTab$,
+    deactivateTab$,
+    cancelPrefetch$,
+    invalidateProject$,
+  } = createCatalogTabs(source, library);
   const reloadCatalog$ = createCatalogReload$(
     source,
     selection.refreshArtifactPreviews$,
@@ -1532,6 +1675,7 @@ export function createArtifactCatalogSignals(
     ),
     cancelQuery$: command(({ set }) => {
       set(deactivateTab$);
+      set(cancelPrefetch$);
       set(library.cancel$);
     }),
     reload$: command(({ get, set }) => {

@@ -1484,6 +1484,64 @@ test("Load more preserves earlier rows and retries a failed next page with the c
   expect(queryButtonByName("Load more", getCatalogViewport())).toBeUndefined();
 });
 
+test.each(["grid", "list"] as const)(
+  "The %s mounts newly visible actions on scroll and keeps each artifact reachable",
+  async (view) => {
+    const artifacts = Array.from({ length: 8 }, (_, i) => {
+      return artifact({
+        id: `a0000000-0000-4000-a000-00000000010${i}`,
+        title: `Artifact ${i}.txt`,
+      });
+    });
+    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+      return respond(200, { artifacts, nextCursor: null });
+    });
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        if (this.dataset.slot === "scroll-area-viewport") {
+          return new DOMRect(0, 0, 400, 200);
+        }
+        if (this.dataset.artifactId) {
+          const index = artifacts.findIndex(({ id }) => {
+            return id === this.dataset.artifactId;
+          });
+          return new DOMRect(
+            0,
+            index * 200 - getCatalogViewport().scrollTop,
+            400,
+            200,
+          );
+        }
+        return measure.call(this);
+      },
+    );
+    await setupLibraryPage();
+    if (view === "list") {
+      await showList();
+    }
+    const first = await findArtifactAction("Artifact 0.txt");
+    const last = await findArtifactAction("Artifact 7.txt");
+    const actions = (control: HTMLElement) => {
+      return queryButtonByName(
+        "More artifact actions",
+        control.closest("[data-artifact-id]")!,
+      );
+    };
+    await waitFor(() => {
+      expect(actions(first)).toBeInTheDocument();
+    });
+    expect(actions(last)).toBeUndefined();
+    const viewport = getCatalogViewport();
+    viewport.scrollTop = 1400;
+    fireEvent.scroll(viewport);
+    await waitFor(() => {
+      expect(actions(last)).toBeInTheDocument();
+    });
+    expect(actions(first)).toBeInTheDocument();
+  },
+);
+
 test("Arrow keys follow the grid's rows and columns, stay vertical in the list, and leave modifier arrows to the browser", async () => {
   const titles = ["North.txt", "East.txt", "South.txt", "West.txt"];
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {

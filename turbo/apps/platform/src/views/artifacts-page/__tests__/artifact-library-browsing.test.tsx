@@ -146,7 +146,13 @@ test("Project switching restores loaded pages and keeps Favorites scoped", async
     },
   );
   context.mocks.api(artifactFavoritesContract.list, ({ query, respond }) => {
-    expect(query.projectId).toBe(alpha.id);
+    if (query.projectId !== alpha.id) {
+      return respond(200, {
+        projectId: query.projectId,
+        nextCursor: null,
+        favorites: [],
+      });
+    }
     return respond(200, {
       projectId: alpha.id,
       nextCursor: null,
