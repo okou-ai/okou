@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.117.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.4...guest-agent-v0.117.5) (2026-12-06)
+
+
+### Refactoring
+
+* **guest-contracts:** share required cgroup controller validation ([#54683](https://github.com/okou-ai/okou/issues/54683)) ([5753f4e](https://github.com/okou-ai/okou/commit/5753f4e4a499b9006f82d0660cb010889ce7c61e)) [#54682](https://github.com/okou-ai/okou/issues/54682)
+
 ## [0.117.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.3...guest-agent-v0.117.4) (2026-12-06)
 
 

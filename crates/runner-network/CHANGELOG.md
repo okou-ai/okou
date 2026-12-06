@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.29](https://github.com/okou-ai/okou/compare/runner-network-v0.7.28...runner-network-v0.7.29) (2026-12-06)
+
+
+### Refactoring
+
+* **runner-network:** share bounded axiom diagnostic ingestion ([#54659](https://github.com/okou-ai/okou/issues/54659)) ([1a35d76](https://github.com/okou-ai/okou/commit/1a35d76bd503bdd418c60a2cc7788cd8d65d1154)) [#54654](https://github.com/okou-ai/okou/issues/54654)
+
 ## [0.7.28](https://github.com/okou-ai/okou/compare/runner-network-v0.7.27...runner-network-v0.7.28) (2026-12-06)
 
 ## [0.7.27](https://github.com/okou-ai/okou/compare/runner-network-v0.7.26...runner-network-v0.7.27) (2026-12-06)

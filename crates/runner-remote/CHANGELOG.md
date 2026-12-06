@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.54](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.53...runner-remote-v0.33.54) (2026-12-06)
+
+
+### Refactoring
+
+* **runner-network:** share bounded axiom diagnostic ingestion ([#54659](https://github.com/okou-ai/okou/issues/54659)) ([1a35d76](https://github.com/okou-ai/okou/commit/1a35d76bd503bdd418c60a2cc7788cd8d65d1154)) [#54654](https://github.com/okou-ai/okou/issues/54654)
+
 ## [0.33.53](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.52...runner-remote-v0.33.53) (2026-12-06)
 
 ## [0.33.52](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.51...runner-remote-v0.33.52) (2026-12-06)

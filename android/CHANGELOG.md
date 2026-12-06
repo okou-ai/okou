@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.92.0](https://github.com/okou-ai/okou/compare/android-v0.91.0...android-v0.92.0) (2026-12-06)
+
+
+### Features
+
+* **android:** support creating a new chat from system share ([#54610](https://github.com/okou-ai/okou/issues/54610)) ([96340c8](https://github.com/okou-ai/okou/commit/96340c86245dc2b886dc8811784b9b2bb8b4fe57))
+
+
+### Bug Fixes
+
+* **android:** restore compact 18sp conversation top app bar title exception ([#54672](https://github.com/okou-ai/okou/issues/54672)) ([80ef881](https://github.com/okou-ai/okou/commit/80ef881a4455bab297669a9a5799d3c3d4ece7da))
+
+
+### CI
+
+* **android:** add manual workflow to build signed release apk from main ([#54635](https://github.com/okou-ai/okou/issues/54635)) ([40f42f5](https://github.com/okou-ai/okou/commit/40f42f51cc1c7b15b4bbb529bfd2e2a21fd85098))
+* **android:** upload signed apk and r8 mapping as separate artifacts ([#54668](https://github.com/okou-ai/okou/issues/54668)) ([c5c9e78](https://github.com/okou-ai/okou/commit/c5c9e7899ca640cce83f8008b221ccbed24f0a2b))
+
+
+### Refactoring
+
+* **android:** unify optimistic write coalescing, visit-scoped notices, and safe write retries ([#54655](https://github.com/okou-ai/okou/issues/54655)) ([24da344](https://github.com/okou-ai/okou/commit/24da3446a394033b55ea55f56c52035e86224483))
+* **android:** unify user-facing english error copy under md3 ux writing rules ([#54650](https://github.com/okou-ai/okou/issues/54650)) ([768c2b7](https://github.com/okou-ai/okou/commit/768c2b7c70e04efcbdd7fe90dfb66b8b3b4fd8b9))
+
 ## [0.91.0](https://github.com/okou-ai/okou/compare/android-v0.90.1...android-v0.91.0) (2026-12-06)
 
 
