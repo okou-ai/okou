@@ -3,11 +3,16 @@ package ai.okou.android
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.ModelPickerSheet
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.IntState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -19,6 +24,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
@@ -33,6 +39,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -157,6 +164,73 @@ class SettingsChoiceListTest {
         compose.runOnIdle { assertEquals(listOf<String?>(null), submissions) }
     }
 
+    @Test
+    fun pickerRowDefersFallbackFocusUntilTargetArrivesInSameInputMode() = keyboard {
+        val visible = mutableStateOf(true)
+        val fallbackReady = mutableStateOf(false)
+        val awaitingFallback = mutableStateOf(true)
+        val currentMode = mutableStateOf(InputMode.Keyboard)
+        setAdaptiveContent(currentMode) {
+            val fallback = remember { FocusRequester() }
+            Column {
+                if (fallbackReady.value) {
+                    SettingsRow(
+                        "Related setting",
+                        leading = {},
+                        modifier = Modifier.focusRequester(fallback),
+                        onClick = {},
+                    )
+                }
+                SettingsPickerRow(
+                    "Settings entry",
+                    value = null,
+                    leading = {},
+                    visible = visible.value,
+                    fallbackFocus = fallback.takeIf { fallbackReady.value },
+                    awaitFallbackFocus = awaitingFallback.value,
+                ) {}
+            }
+        }
+
+        compose.onNodeWithText("Settings entry").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        ) {
+            assertTrue(it())
+        }
+        compose.onNodeWithText("Settings entry").assertIsFocused()
+
+        compose.runOnIdle { visible.value = false }
+        compose.onNodeWithText("Settings entry").assertDoesNotExist()
+        compose.onNodeWithText("Related setting").assertDoesNotExist()
+
+        compose.runOnIdle {
+            fallbackReady.value = true
+            awaitingFallback.value = false
+        }
+        compose.onNodeWithText("Related setting").assertIsFocused()
+
+        compose.runOnIdle {
+            fallbackReady.value = false
+            awaitingFallback.value = true
+            visible.value = true
+        }
+        compose.onNodeWithText("Settings entry").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        ) {
+            assertTrue(it())
+        }
+        compose.onNodeWithText("Settings entry").assertIsFocused()
+
+        compose.runOnIdle { visible.value = false }
+        compose.runOnIdle { currentMode.value = InputMode.Touch }
+        compose.runOnIdle {
+            currentMode.value = InputMode.Keyboard
+            fallbackReady.value = true
+            awaitingFallback.value = false
+        }
+        compose.onNodeWithText("Related setting").assertIsDisplayed().assertIsNotFocused()
+    }
+
     private fun model(id: String) =
         DefaultModelChoice(id, "Model $id", canSelect = true, emptyList(), null, null)
 
@@ -183,10 +257,14 @@ class SettingsChoiceListTest {
         }
     }
 
-    private fun setAdaptiveContent(content: @Composable () -> Unit) {
+    private fun setAdaptiveContent(
+        mode: androidx.compose.runtime.State<InputMode> = mutableStateOf(InputMode.Keyboard),
+        content: @Composable () -> Unit,
+    ) {
         val keyboard =
             object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
+                override val inputMode: InputMode
+                    get() = mode.value
 
                 override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
             }

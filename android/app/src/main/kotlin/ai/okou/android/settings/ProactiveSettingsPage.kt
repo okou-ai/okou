@@ -152,7 +152,8 @@ internal fun ProactiveSettingsPage(
                 select.takeIf { canSelect },
                 visible = needsTimezone,
                 fallbackFocus = relatedFocus.takeIf { focusTarget != null },
-                awaitFallbackFocus = morning.loading || (showSuggestions && suggestions.loading),
+                awaitFallbackFocus =
+                    actionsEnabled && (morning.loading || (showSuggestions && suggestions.loading)),
             )
             if (current != null && (needsTimezone || current.timezoneScheduleUpdatePending)) {
                 TimezoneScheduleFeedback(

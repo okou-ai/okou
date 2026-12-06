@@ -381,6 +381,8 @@ internal fun SettingsPickerRow(
     }
 }
 
+private class PendingFallbackFocus(var inputMode: InputMode? = null)
+
 @Composable
 internal fun SettingsTrigger(
     enabled: Boolean = true,
@@ -394,7 +396,7 @@ internal fun SettingsTrigger(
     var open by rememberSettingsFlag()
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by rememberSettingsFlag()
-    var pendingFallbackInputMode by remember { mutableStateOf<InputMode?>(null) }
+    val pendingFallback = remember { PendingFallbackFocus() }
     val focus = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current.inputMode
     val showContent = open && enabled && (visible || keepOpenWhenHidden)
@@ -402,13 +404,14 @@ internal fun SettingsTrigger(
     val triggerHadFocus = !visible && (focused || restoreFocus)
     SideEffect {
         if (
-            !visible &&
-                !showContent &&
-                triggerHadFocus &&
-                (fallbackFocus != null || awaitFallbackFocus) &&
-                pendingFallbackInputMode == null
+            (pendingFallback.inputMode != null && pendingFallback.inputMode != inputMode) ||
+                (!visible && !showContent && fallbackFocus == null && !awaitFallbackFocus)
         ) {
-            pendingFallbackInputMode = inputMode
+            pendingFallback.inputMode = null
+        } else if (
+            !visible && !showContent && triggerHadFocus && pendingFallback.inputMode == null
+        ) {
+            pendingFallback.inputMode = inputMode
         }
     }
     if (visible) {
@@ -428,25 +431,23 @@ internal fun SettingsTrigger(
         fallbackFocus,
         awaitFallbackFocus,
         inputMode,
-        pendingFallbackInputMode,
     ) {
         if (!visible && !showContent) {
             open = false
             restoreFocus = false
-            val waitingMode = pendingFallbackInputMode ?: inputMode.takeIf { triggerHadFocus }
+            val waitingMode = pendingFallback.inputMode ?: inputMode.takeIf { triggerHadFocus }
             if (waitingMode == null) return@LaunchedEffect
-            if (pendingFallbackInputMode != null && waitingMode != inputMode) {
-                pendingFallbackInputMode = null
+            if (waitingMode != inputMode) {
+                pendingFallback.inputMode = null
             } else if (fallbackFocus != null) {
-                pendingFallbackInputMode = null
+                pendingFallback.inputMode = null
                 fallbackFocus.requestFocus()
             } else {
-                pendingFallbackInputMode = if (awaitFallbackFocus) waitingMode else null
+                pendingFallback.inputMode = if (awaitFallbackFocus) waitingMode else null
             }
         } else if (visible) {
-            val resumeOrigin =
-                pendingFallbackInputMode != null && pendingFallbackInputMode == inputMode
-            pendingFallbackInputMode = null
+            val resumeOrigin = pendingFallback.inputMode == inputMode
+            pendingFallback.inputMode = null
             val shouldRestore = restoreFocus || resumeOrigin
             if (!open && enabled && shouldRestore) {
                 restoreFocus = false
