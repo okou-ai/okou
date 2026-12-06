@@ -33,6 +33,9 @@ describe("agentRuns ownership", () => {
     expect(schema.agentRuns).toBe(runtimeAgentRuns);
     expect(schema).not.toHaveProperty("conversations");
     expect(runtimeAgentRuns).not.toHaveProperty("sessionId");
+    // Write-free columns stay physical for rollback INSERTs until a later drop.
+    expect(runtimeAgentRuns).not.toHaveProperty("workflowAutomationId");
+    expect(runtimeAgentRuns).not.toHaveProperty("modelProviderAccountIdentity");
     const runtimeThread = foreignKeyReference(
       runtimeAgentRuns,
       "chat_thread_id",
@@ -81,10 +84,6 @@ describe("agentRuns ownership", () => {
     expect(agentRuns.runnerHostname.getSQLType()).toBe("varchar(255)");
     expect(agentRuns.runnerHostname.notNull).toBe(false);
     expect(agentRuns.runnerHostname.hasDefault).toBe(false);
-    expect(agentRuns.runnerVersion.name).toBe("runner_version");
-    expect(agentRuns.runnerVersion.getSQLType()).toBe("varchar(128)");
-    expect(agentRuns.runnerVersion.notNull).toBe(false);
-    expect(agentRuns.runnerVersion.hasDefault).toBe(false);
     for (const column of [
       agentRuns.selectedImageModel,
       orgMembersMetadata.selectedImageModel,
@@ -121,12 +120,11 @@ describe("agentRuns ownership", () => {
       "api_started_at",
       "first_assistant_event_acknowledged_at",
       "summary",
-      "trigger_brief",
     ] as const;
     for (const column of metadataColumns) {
       expect(metadataPresenceSql).toContain(`"agent_runs"."${column}" IS NULL`);
     }
-    expect(metadataPresenceSql.match(/ IS NULL/gu)).toHaveLength(17);
+    expect(metadataPresenceSql.match(/ IS NULL/gu)).toHaveLength(16);
     expect(metadataPresenceSql.match(/ IS NOT NULL/gu)).toHaveLength(2);
     expect(metadataPresenceSql).toContain(
       '"agent_runs"."trigger_source" IS NOT NULL',

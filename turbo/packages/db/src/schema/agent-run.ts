@@ -1,12 +1,13 @@
 import { agentRunColumns } from "../columns/agent-run";
+import { workflowAutomations } from "./workflow";
 
 import {
   pgTable,
   index,
   check,
-  boolean,
-  text,
+  uuid,
   varchar,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -14,11 +15,15 @@ const migrationColumns = {
   ...agentRunColumns(),
   // Unused application columns retained for API versions that still name them
   // in INSERT projections. Drop them physically in a later release.
-  sandboxReuseResult: varchar("sandbox_reuse_result", { length: 50 }),
-  homeReuseResult: varchar("workspace_reuse_result", { length: 50 }),
-  activeInputEnabled: boolean("active_input_enabled").default(false).notNull(),
-  triggerBrief: text("trigger_brief"),
-  runnerVersion: varchar("runner_version", { length: 128 }),
+  workflowAutomationId: uuid("workflow_automation_id").references(
+    (): AnyPgColumn => {
+      return workflowAutomations.id;
+    },
+    { onDelete: "set null" },
+  ),
+  modelProviderAccountIdentity: varchar("model_provider_account_identity", {
+    length: 64,
+  }),
 };
 
 /**
@@ -181,8 +186,7 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
             ${table.chatThreadId} IS NULL AND
             ${table.apiStartedAt} IS NULL AND
             ${table.firstAssistantEventAcknowledgedAt} IS NULL AND
-            ${table.summary} IS NULL AND
-            ${table.triggerBrief} IS NULL
+            ${table.summary} IS NULL
           ) OR (
             ${table.triggerSource} IS NOT NULL AND
             ${table.autonomyBudget} IS NOT NULL

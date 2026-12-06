@@ -2,59 +2,8 @@ import { getTableConfig, PgDialect, PgTable } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
 import { schema } from "../index";
-import { chatAgentRunContext } from "../schema/chat-agent-run-context";
 import { chatEvents } from "../schema/chat-event";
 import { chatEventSnapshots } from "../schema/chat-event-snapshot";
-
-describe("chatAgentRunContext schema", () => {
-  it("exports durable source-run provenance without live-entity references", () => {
-    const config = getTableConfig(chatAgentRunContext);
-    const columns = new Map(
-      config.columns.map((column) => {
-        return [column.name, column.notNull] as const;
-      }),
-    );
-
-    expect(schema.chatAgentRunContext).toBe(chatAgentRunContext);
-    expect(columns).toEqual(
-      new Map([
-        ["id", true],
-        ["source_chat_thread_id", true],
-        ["source_user_id", true],
-        ["source_org_id", true],
-        ["created_at", true],
-      ]),
-    );
-    expect(config.foreignKeys).toHaveLength(0);
-  });
-
-  it("indexes copied ownership for cleanup", () => {
-    const config = getTableConfig(chatAgentRunContext);
-
-    expect(chatAgentRunContext.sourceUserId.hasDefault).toBe(false);
-    expect(chatAgentRunContext.sourceOrgId.hasDefault).toBe(false);
-    expect(
-      config.indexes.map((index) => {
-        return {
-          name: index.config.name,
-          unique: index.config.unique,
-          columns: index.config.columns,
-        };
-      }),
-    ).toEqual([
-      {
-        name: "chat_agent_run_context_source_user_idx",
-        unique: false,
-        columns: [expect.objectContaining({ name: "source_user_id" })],
-      },
-      {
-        name: "chat_agent_run_context_source_org_idx",
-        unique: false,
-        columns: [expect.objectContaining({ name: "source_org_id" })],
-      },
-    ]);
-  });
-});
 
 describe("chatEvents schema", () => {
   it("exposes only canonical physical storage", () => {

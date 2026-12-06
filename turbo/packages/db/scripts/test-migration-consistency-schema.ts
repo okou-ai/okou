@@ -1622,7 +1622,6 @@ async function validatePermanentAgentRunMetadataState(
       "api_started_at",
       "first_assistant_event_acknowledged_at",
       "summary",
-      "trigger_brief",
     ] as const;
     for (const column of metadataColumns) {
       assert.ok(metadataPresence.definition.includes(`${column} IS NULL`));
@@ -1634,7 +1633,7 @@ async function validatePermanentAgentRunMetadataState(
       metadataPresence.definition.includes("autonomy_budget IS NOT NULL"),
     );
 
-    assert.equal(metadataPresence.definition.match(/ IS NULL/gu)?.length, 17);
+    assert.equal(metadataPresence.definition.match(/ IS NULL/gu)?.length, 16);
     assert.equal(
       metadataPresence.definition.match(/ IS NOT NULL/gu)?.length,
       2,
@@ -1807,7 +1806,6 @@ async function validatePermanentAgentRunMetadataState(
       api_started_at: "now()",
       first_assistant_event_acknowledged_at: "now()",
       summary: "'fixture'",
-      trigger_brief: "'fixture'",
     } as const;
     for (const column of metadataColumns) {
       await expectDatabaseError(client, {

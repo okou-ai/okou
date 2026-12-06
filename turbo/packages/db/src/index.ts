@@ -40,7 +40,6 @@ import * as systemStoragePresignedUrlCacheSchema from "./runtime/system-storage-
 import * as blobSchema from "./schema/blob";
 
 import * as runnerStateSchema from "./runtime/runner-state";
-import * as chatAgentRunContextSchema from "./schema/chat-agent-run-context";
 import * as chatRelationSchema from "./schema/chat-relation";
 import * as chatNetworkBodyCaptureSchema from "./schema/chat-network-body-capture";
 import * as chatAgentphoneContextSchema from "./schema/chat-agentphone-context";
@@ -221,7 +220,6 @@ export const schema = {
   ...blobSchema,
 
   ...runnerStateSchema,
-  ...chatAgentRunContextSchema,
   ...chatRelationSchema,
   ...chatNetworkBodyCaptureSchema,
   ...chatAgentphoneContextSchema,

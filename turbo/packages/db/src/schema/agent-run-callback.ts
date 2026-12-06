@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, pgTable, uuid } from "drizzle-orm/pg-core";
 import { agentRunCallbackColumns } from "../columns/agent-run-callback";
 import { agentRuns } from "./agent-run";
 
@@ -20,10 +20,6 @@ export const agentRunCallbacks = pgTable(
         },
         { onDelete: "no action" },
       ),
-    // Retired HTTP callback storage. Retained for API versions that still name
-    // these columns in INSERT projections; drop them in a later release.
-    url: text("url"),
-    encryptedSecret: text("encrypted_secret"),
   },
   (table) => {
     return [
