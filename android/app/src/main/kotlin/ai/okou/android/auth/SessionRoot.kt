@@ -32,6 +32,7 @@ import ai.okou.android.settings.WorkspaceSettingsDataPage
 import ai.okou.android.settings.WorkspaceSettingsFeedback
 import ai.okou.android.settings.WorkspaceSettingsProgress
 import ai.okou.android.settings.settingsWebClick
+import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.rememberSettingsFlag
 import ai.okou.android.state.rememberSettingsReturnFocus
@@ -101,6 +102,8 @@ internal fun SessionRoot(
     account: NativeAccount? = null,
     appUpdates: @Composable (() -> Unit)? = null,
     updateToolbarAction: UpdateToolbarAction? = null,
+    incomingShare: IncomingShare? = null,
+    consumeIncomingShare: (String) -> IncomingShare? = { null },
 ) {
     var switchTarget by rememberWorkspaceSwitchTarget()
     val workspaceSwitch = state.workspaceSwitch
@@ -218,6 +221,11 @@ internal fun SessionRoot(
                         memberPreferences = ready?.preferences,
                         snackbar = snackbar,
                         feedbackInOverlay = feedbackInOverlay,
+                        incomingShare =
+                            incomingShare.takeUnless {
+                                startupRecovery != null || workspaceSwitch?.failed == false
+                            },
+                        consumeIncomingShare = consumeIncomingShare,
                     )
                 }
                 if (!state.signingOut) {

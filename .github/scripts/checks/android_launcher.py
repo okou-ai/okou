@@ -1,4 +1,4 @@
-"""Audit source manifests before exempting the intentionally public Android launcher."""
+"""Audit source manifests before exempting the intentionally public Android entries."""
 
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -9,15 +9,18 @@ from xml.parsers import expat
 ANDROID = "http://schemas.android.com/apk/res/android"
 NAME = f"{{{ANDROID}}}name"
 EXPORTED = f"{{{ANDROID}}}exported"
+MIME_TYPE = f"{{{ANDROID}}}mimeType"
 MANIFEST = "android/app/src/main/AndroidManifest.xml"
 RULE = "java.android.security.exported_activity.exported_activity"
 COMPONENTS = {"activity", "activity-alias", "service", "receiver", "provider"}
+LAUNCHER_ACTIVITY = ".MainActivity"
+SHARE_ACTIVITY = ".ShareEntryActivity"
+SHARE_ACTIONS = {"android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"}
 
 
 @dataclass(frozen=True)
 class ReviewedLauncher:
-    start_line: int
-    end_line: int
+    ranges: tuple[tuple[int, int], ...]
 
     def covers(self, rule, path, start_line, end_line):
         return (
@@ -26,40 +29,91 @@ class ReviewedLauncher:
             and str(PurePosixPath(path)) == MANIFEST
             and type(start_line) is int
             and type(end_line) is int
-            and self.start_line <= start_line <= end_line <= self.end_line
+            and any(
+                entry_start <= start_line <= end_line <= entry_end
+                for entry_start, entry_end in self.ranges
+            )
         )
 
 
-def launcher_lines(content):
+def reviewed_activity_lines(content, expected_names):
     """Use XML locations, not a regex that could match an activity in a comment."""
     parser = expat.ParserCreate(namespace_separator="}")
     stack = []
-    start_line = None
-    end_line = None
-    active = False
+    active_name = None
+    active_start = None
+    found = {}
 
     def start(tag, attributes):
-        nonlocal start_line, active
+        nonlocal active_name, active_start
         stack.append(tag)
-        if stack == ["manifest", "application", "activity"] and attributes.get(
-            f"{ANDROID}}}name"
-        ) == ".MainActivity":
-            start_line = parser.CurrentLineNumber
-            active = True
+        if stack == ["manifest", "application", "activity"]:
+            name = attributes.get(f"{ANDROID}}}name")
+            if name in expected_names:
+                active_name = name
+                active_start = parser.CurrentLineNumber
 
     def end(tag):
-        nonlocal end_line, active
-        if stack == ["manifest", "application", "activity"] and active:
-            end_line = parser.CurrentLineNumber
-            active = False
+        nonlocal active_name, active_start
+        if stack == ["manifest", "application", "activity"] and active_name is not None:
+            found[active_name] = (active_start, parser.CurrentLineNumber)
+            active_name = None
+            active_start = None
         stack.pop()
 
     parser.StartElementHandler = start
     parser.EndElementHandler = end
     parser.Parse(content, True)
-    if start_line is None or end_line is None:
-        raise ValueError("Cannot locate the reviewed Android launcher")
-    return ReviewedLauncher(start_line, end_line)
+    if set(found) != set(expected_names):
+        raise ValueError("Cannot locate all reviewed Android public entries")
+    return ReviewedLauncher(tuple(found[name] for name in expected_names))
+
+
+def _audit_launcher(activity, relative):
+    if activity.get(EXPORTED) != "true" or len(activity) != 1:
+        raise ValueError(f"{relative}: launcher must be exported with one intent filter")
+    intent = activity[0]
+    entries = [(child.tag, child.attrib) for child in intent]
+    expected = [
+        ("action", {NAME: "android.intent.action.MAIN"}),
+        ("category", {NAME: "android.intent.category.LAUNCHER"}),
+    ]
+    if (
+        intent.tag != "intent-filter"
+        or intent.attrib
+        or len(entries) != 2
+        or entries not in (expected, list(reversed(expected)))
+        or any(len(child) for child in intent)
+    ):
+        raise ValueError(f"{relative}: only MAIN/LAUNCHER is reviewed; no data or extra routes")
+
+
+def _audit_share_entry(activity, relative):
+    if activity.get(EXPORTED) != "true" or len(activity) != 2:
+        raise ValueError(
+            f"{relative}: share entry must be exported with exactly two SEND intent filters"
+        )
+    actions = set()
+    for intent in activity:
+        if intent.tag != "intent-filter" or intent.attrib or len(intent) != 3:
+            raise ValueError(f"{relative}: unexpected share entry intent-filter shape")
+        if any(len(child) for child in intent):
+            raise ValueError(f"{relative}: unexpected nested elements in share intent filter")
+        intent_actions = [child.attrib for child in intent.findall("action")]
+        intent_categories = [child.attrib for child in intent.findall("category")]
+        intent_data = [child.attrib for child in intent.findall("data")]
+        if (
+            len(intent_actions) != 1
+            or set(intent_actions[0]) != {NAME}
+            or intent_categories != [{NAME: "android.intent.category.DEFAULT"}]
+            or intent_data != [{MIME_TYPE: "*/*"}]
+        ):
+            raise ValueError(
+                f"{relative}: share entry only permits ACTION_SEND/SEND_MULTIPLE with DEFAULT and mimeType=*/*"
+            )
+        actions.add(intent_actions[0][NAME])
+    if actions != SHARE_ACTIONS:
+        raise ValueError(f"{relative}: share entry must declare SEND and SEND_MULTIPLE once each")
 
 
 def reviewed_launcher(root):
@@ -77,15 +131,22 @@ def reviewed_launcher(root):
             raise ValueError(f"{relative}: manifest DTDs are not supported")
         manifest = ET.fromstring(content)
         launchers = []
+        share_entries = []
         for component in manifest.iter():
             if component.tag not in COMPONENTS:
                 continue
             if (
                 relative == MANIFEST
                 and component.tag == "activity"
-                and component.get(NAME) == ".MainActivity"
+                and component.get(NAME) == LAUNCHER_ACTIVITY
             ):
                 launchers.append(component)
+            elif (
+                relative == MANIFEST
+                and component.tag == "activity"
+                and component.get(NAME) == SHARE_ACTIVITY
+            ):
+                share_entries.append(component)
             elif component.get(EXPORTED) != "false":
                 raise ValueError(
                     f"{relative}: {component.tag} {component.get(NAME)} must explicitly "
@@ -96,26 +157,13 @@ def reviewed_launcher(root):
         application = manifest.find("application")
         if len(launchers) != 1 or application is None or launchers[0] not in application:
             raise ValueError(f"{relative}: expected one direct MainActivity launcher")
-        activity = launchers[0]
-        if activity.get(EXPORTED) != "true" or len(activity) != 1:
-            raise ValueError(f"{relative}: launcher must be exported with one intent filter")
-        intent = activity[0]
-        entries = [(child.tag, child.attrib) for child in intent]
-        expected = [
-            ("action", {NAME: "android.intent.action.MAIN"}),
-            ("category", {NAME: "android.intent.category.LAUNCHER"}),
-        ]
-        if (
-            intent.tag != "intent-filter"
-            or intent.attrib
-            or len(entries) != 2
-            or entries not in (expected, list(reversed(expected)))
-            or any(len(child) for child in intent)
-        ):
-            raise ValueError(f"{relative}: only MAIN/LAUNCHER is reviewed; no data or extra routes")
-        reviewed = launcher_lines(content)
+        _audit_launcher(launchers[0], relative)
+        if len(share_entries) != 1 or share_entries[0] not in application:
+            raise ValueError(f"{relative}: expected one direct ShareEntryActivity entry")
+        _audit_share_entry(share_entries[0], relative)
+        reviewed = reviewed_activity_lines(content, (LAUNCHER_ACTIVITY, SHARE_ACTIVITY))
     if (root / MANIFEST).exists() and reviewed is None:
-        raise ValueError("Android launcher was not audited")
+        raise ValueError("Android public entries were not audited")
     return reviewed
 
 
@@ -124,4 +172,6 @@ if __name__ == "__main__":
         reviewed_launcher(sys.argv[1] if len(sys.argv) > 1 else ".")
     except (ValueError, OSError, ET.ParseError, expat.ExpatError) as failure:
         sys.exit(f"Android launcher audit failed: {failure}")
-    print("Android source manifests audited; only the reviewed MAIN/LAUNCHER may be public")
+    print(
+        "Android source manifests audited; only reviewed MainActivity and ShareEntryActivity may be public"
+    )

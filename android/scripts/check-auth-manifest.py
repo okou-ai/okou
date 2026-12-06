@@ -5,6 +5,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 A = "{http://schemas.android.com/apk/res/android}"
+SHARE = "ai.okou.android.ShareEntryActivity"
 SSO = "com.clerk.api.sso.SSOReceiverActivity"
 SHARED = "com.clerk.api.sharedsession.SharedSessionSyncProvider"
 PROFILE = "androidx.profileinstaller.ProfileInstallReceiver"
@@ -29,6 +30,7 @@ def audit(path, package):
     require(app.get(A + "allowBackup") == "false", "Credentials must not enter app backup")
     expected = {
         ("activity", "ai.okou.android.MainActivity"),
+        ("activity", SHARE),
         ("activity", SSO),
         ("receiver", PROFILE),
         ("service", REVOCATION),
@@ -91,6 +93,19 @@ def audit(path, package):
         elif name == REVOCATION:
             require(component.get(A + "permission") == "com.google.android.gms.auth.api.signin.permission.REVOCATION_NOTIFICATION", "Revocation service permission changed")
             require(not component.findall("intent-filter"), "Unexpected revocation intent filters")
+        elif name == SHARE:
+            filters = component.findall("intent-filter")
+            require(len(filters) == 2, "Unexpected share entry filters")
+            actions = set()
+            for intent in filters:
+                require(not intent.attrib and len(intent) == 3, "Unexpected share filter shape")
+                require(not any(len(child) for child in intent), "Unexpected nested share filter elements")
+                intent_actions = [e.attrib for e in intent.findall("action")]
+                require(len(intent_actions) == 1 and set(intent_actions[0]) == {A + "name"}, "Unexpected share action")
+                require([e.attrib for e in intent.findall("category")] == [{A + "name": "android.intent.category.DEFAULT"}], "Unexpected share categories")
+                require([e.attrib for e in intent.findall("data")] == [{A + "mimeType": "*/*"}], "Unexpected share data filter")
+                actions.add(intent_actions[0][A + "name"])
+            require(actions == {"android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"}, "Share entry must declare SEND and SEND_MULTIPLE")
         elif name == "androidx.activity.ComponentActivity":
             require(not component.findall("intent-filter"), "Unexpected debug activity intent filters")
         else:

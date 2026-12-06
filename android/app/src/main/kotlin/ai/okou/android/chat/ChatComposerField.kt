@@ -153,6 +153,7 @@ internal fun ChatComposerField(
     sendProjects: List<ConfirmedProject>? = null,
     sendDestination: ComposerDestination? = null,
     compactForIme: Boolean = false,
+    dismissOverlaysToken: Int = 0,
     editorKey: Any = target.key,
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
@@ -191,6 +192,13 @@ internal fun ChatComposerField(
     var namingDestination by remember(target.key) { mutableStateOf(false) }
     var destinationReturn by
         remember(target.key) { mutableStateOf<Pair<TextFieldValue, Boolean>?>(null) }
+    LaunchedEffect(dismissOverlaysToken) {
+        if (dismissOverlaysToken > 0) {
+            choosingDestination = false
+            namingDestination = false
+            destinationReturn = null
+        }
+    }
     val captureDestinationReturn = rememberUpdatedState {
         destinationReturn = if (inputFocused) input.value to imeVisible else null
         choosingDestination = true
@@ -567,6 +575,9 @@ internal fun ChatComposerField(
                 // Opening the sheet can dismiss the IME and switch to the inline layout.
                 val attachmentsOpen =
                     if (attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
+                LaunchedEffect(dismissOverlaysToken) {
+                    if (dismissOverlaysToken > 0) attachmentsOpen?.value = false
+                }
                 if (attachmentsOpen?.value == true)
                     ChatDraftAttachmentsSheet(
                         dismiss = { attachmentsOpen.value = false },
@@ -595,6 +606,7 @@ internal fun ChatComposerField(
                         buttonFocus = attachmentOptionsFocus,
                         workspacePreparing = workspacePreparing,
                         editAvailable = editingEnabled,
+                        dismissOptionsToken = dismissOverlaysToken,
                         onOpen = {
                             inputBeforeOptions = latestInput.value.takeIf { inputFocused }
                         },

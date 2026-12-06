@@ -124,6 +124,9 @@ class ChatComposerModel(
 
     fun edit(target: ComposerTarget, text: String) = owner.edit(connection, target, text)
 
+    internal fun receiveShare(text: String, uris: List<Uri>) =
+        owner.receiveShare(connection, text, uris)
+
     internal fun addAttachments(
         draftKey: String,
         source: String,

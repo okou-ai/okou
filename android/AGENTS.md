@@ -37,9 +37,10 @@ For persisted state, also read [Android local storage](../docs/android/android-l
 - Use the generated Material 3 color scheme, Geist and official brand assets.
   Regenerate colors with the Android theme generator. Android owns geometry and accessibility.
   Use string resources and preserve user content verbatim.
-- Keep components private except the reviewed MAIN/LAUNCHER entry. Preserve
-  source-manifest auditing and Semgrep's rejection of unreviewed findings.
-  New public routes and Intent handling need security review.
+- Keep components private except the reviewed MAIN/LAUNCHER and system share
+  entries. Preserve source-manifest auditing and Semgrep's rejection of
+  unreviewed findings. New public routes and Intent handling need security
+  review.
 - Run applicable README checks. Use Spotless/ktfmt and Android lint without
   broad suppressions/baselines. Test current public state/actions and lifecycle
   outcomes; do not retain tests solely to mimic a replaced TS mechanism.

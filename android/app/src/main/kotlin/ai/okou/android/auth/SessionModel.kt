@@ -33,6 +33,7 @@ import ai.okou.android.preferences.PreferenceChange
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
+import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.workflows.WorkflowModel
 import ai.okou.android.workflows.WorkflowReadAnnouncements
 import androidx.lifecycle.ViewModel
@@ -224,6 +225,7 @@ class SessionModel(
     updatesRequired: Flow<Boolean> = emptyFlow(),
     private val settingsCache: WorkspaceSettingsCache? = null,
     private val searchRecents: SearchRecentChatsStore? = null,
+    private val incomingShares: IncomingShareInbox? = null,
 ) : ViewModel() {
     @Volatile private var generation = 0L
     private val mutable = MutableStateFlow(SessionUiState(generation))
@@ -347,7 +349,11 @@ class SessionModel(
             mutable.value.takeIf {
                 it.checkingWorkspace && observed?.session == snapshot.session
             }
-        if (signOutJob != null && !session.sameSignIn(observed?.session)) cancelSignOut()
+        val previousSession = observed?.session
+        if (signOutJob != null && !session.sameSignIn(previousSession)) cancelSignOut()
+        if (previousSession != null && !session.sameSignIn(previousSession)) {
+            incomingShares?.clear()
+        }
         observed = snapshot
         retire()
         when {
@@ -1107,6 +1113,7 @@ class SessionModel(
                 else -> return false
             }
         snapshot.session?.workspaceIdentity()?.let(composerJournal::discardFirstInputs)
+        if (stage == SessionStage.AccessRemoved) incomingShares?.clear()
         retire()
         publishSessionState(SessionUiState(generation, stage))
         return true
@@ -1270,6 +1277,7 @@ class SessionModel(
                     currentCoroutineContext().ensureActive()
                     // A signed-in request stays pending until Clerk publishes a session change.
                     if (session == null) {
+                        incomingShares?.clear()
                         signOutJob = null
                         reconcile(authentication.state.value, force = true)
                     }

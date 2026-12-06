@@ -88,6 +88,7 @@ import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.foryou.ForYouState
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.settings.DefaultModelSettings
+import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.ArtifactsDestination
 import ai.okou.android.state.ChatConnectorVisit
 import ai.okou.android.state.ChatSearchState
@@ -169,6 +170,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -246,6 +248,8 @@ internal fun OkouApp(
     settingsProgress: @Composable (SettingsDestination) -> Unit = {},
     cachedStartupChats: ChatListModel? = null,
     forYou: ForYouModel? = null,
+    incomingShare: IncomingShare? = null,
+    consumeIncomingShare: (String) -> IncomingShare? = { null },
 ) {
     val startupPhase = if (startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
     val listOwner = chats ?: cachedStartupChats
@@ -1115,6 +1119,69 @@ internal fun OkouApp(
             )
     }
 
+    var moveTarget by remember(chats) { mutableStateOf<ChatMoveTarget?>(null) }
+    var shareActivation by remember { mutableIntStateOf(0) }
+    val shareReady by
+        remember(composerInput) {
+            derivedStateOf {
+                val journal = composerInput?.value?.journal ?: return@derivedStateOf false
+                journal.entries[ComposerTarget().key]?.pending == null
+            }
+        }
+    LaunchedEffect(incomingShare?.id, composer, shareReady) {
+        val share = incomingShare ?: return@LaunchedEffect
+        val activeComposer = composer ?: return@LaunchedEffect
+        if (!shareReady) return@LaunchedEffect
+        val consumed = consumeIncomingShare(share.id) ?: return@LaunchedEffect
+        if (workflowRoute.mode != WorkflowsMode.Closed) {
+            restoreWorkflowFocus = false
+            closeWorkflows(restoreSource = false)
+        }
+        dismissWorkflowIntro()
+        connectorsOpen = false
+        chatConnectorVisit = null
+        workflowConnectorVisit = null
+        workflowConnectionReturn = null
+        connectors?.select(null)
+        clearConversationLinks()
+        closeResources()
+        closeFind()
+        codeReading.close()
+        if (artifactsOpen) closeArtifacts(restoreFocus = false)
+        confirmingProjectDelete = null
+        moveTarget = null
+        renameEditor?.let { namePresentation.dismiss(it) }
+        projectCreationEditor?.let { editor ->
+            val phase = chats?.uiState?.value?.projectList?.creation?.phase
+            if (phase?.inProgress != true && phase != ProjectCreatePhase.Confirmed) {
+                val retain = phase == ProjectCreatePhase.Unconfirmed
+                namePresentation.closeProjectCreation(editor, retain)
+                if (!retain) chats?.dismissProjectCreation()
+            }
+        }
+        searchWorkflowId = null
+        focusSearch = false
+        searchState.reset()
+        restoreModelAccountsFailureId = null
+        focus.clearFocus()
+        activeComposer.receiveShare(consumed.text, consumed.uris)
+        conversations.open(ComposerTarget().key)
+        shareActivation++
+        navigation =
+            navigation.copy(
+                target = WorkspaceTarget.NewChat(null),
+                settings = null,
+                settingsReturnDirectly = false,
+                search = SearchRoute.Closed,
+                artifacts = null,
+                chatResourcesId = null,
+                chatArtifactLink = null,
+                chatArtifactFocusKey = null,
+                searchMessageAnchor = null,
+                forYouReturnThread = null,
+            )
+    }
+
     fun workflowDraft(
         prefix: String,
         workflowId: String? = null,
@@ -1904,7 +1971,6 @@ internal fun OkouApp(
         }
     }
     val inputMode = LocalInputModeManager.current
-    var moveTarget by remember(chats) { mutableStateOf<ChatMoveTarget?>(null) }
     var moveFocus by remember(chats) { mutableStateOf<ProjectMoveFocus?>(null) }
     LaunchedEffect(showChatList) { if (!showChatList) moveFocus = null }
     fun moveChat(from: ChatMoveTarget, destination: String?) {
@@ -2781,6 +2847,8 @@ internal fun OkouApp(
                                             appBarHeight = appBarHeight,
                                             sendProjects =
                                                 list.projects.takeIf { newTarget != null },
+                                            dismissOverlaysToken =
+                                                if (newTarget != null) shareActivation else 0,
                                             editorKey = Unit,
                                         )
                                     }

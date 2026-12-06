@@ -17,6 +17,7 @@ import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
+import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.updates.AndroidUpdateClient
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
@@ -146,6 +147,7 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
         }
     }
     open val composerJournal by lazy { ComposerJournalStore(this) }
+    val incomingShares = IncomingShareInbox()
     val runControlOwners by lazy { RunControlOwners() }
     val authentication by lazy { createAuthentication() }
 
