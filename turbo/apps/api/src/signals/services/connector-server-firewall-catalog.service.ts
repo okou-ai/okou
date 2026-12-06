@@ -6,7 +6,6 @@ import {
   type ConnectorRuntimeBindingEntry,
 } from "@okouai/connectors/connector-auth-method";
 import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connector-config";
-import type { FirewallPermissionPolicyDefaultMetadata } from "@okouai/connectors/firewall-metadata/policy";
 import { projectRuntimeFirewall } from "@okouai/connectors/firewall-metadata/runner-runtime-catalog";
 import {
   extractSecretNamesFromApis,
@@ -32,7 +31,6 @@ import {
 import { singleton } from "../../lib/singleton";
 import type { ExternalCatalogIdentity } from "./connector-catalog-view";
 
-const POLICY_VALUES = ["allow", "deny", "ask"] as const;
 export const DEFAULT_FIREWALL_SECRET_PLACEHOLDER =
   "c0ffee5afe10ca1c0ffee5afe10ca1c0ffee5afe";
 
@@ -61,7 +59,7 @@ export interface ConnectorServerFirewallPermissionIndex {
   readonly defaultPermissionPolicies: Readonly<
     Record<string, FirewallPolicyValue>
   >;
-  readonly defaultPolicy: FirewallPermissionPolicyDefaultMetadata;
+  readonly defaultUnknownPolicy: FirewallPolicyValue;
   hasPermission(name: string): boolean;
   permissionDescription(name: string): string | null;
 }
@@ -206,88 +204,27 @@ function sortedStringRecord(
   );
 }
 
-function choosePermissionDefault(
-  policies: Readonly<Record<string, FirewallPolicyValue>>,
-): FirewallPolicyValue {
-  const counts = new Map<FirewallPolicyValue, number>(
-    POLICY_VALUES.map((value) => {
-      return [value, 0];
-    }),
-  );
-  for (const value of Object.values(policies)) {
-    counts.set(value, (counts.get(value) ?? 0) + 1);
-  }
-  return POLICY_VALUES.reduce<FirewallPolicyValue>((best, candidate) => {
-    return (counts.get(candidate) ?? 0) > (counts.get(best) ?? 0)
-      ? candidate
-      : best;
-  }, "allow");
-}
-
-function compactDefaultPolicy(args: {
-  readonly policies: Readonly<Record<string, FirewallPolicyValue>>;
-  readonly defaultUnknownPolicy: FirewallPolicyValue;
-}): FirewallPermissionPolicyDefaultMetadata {
-  const permissionDefault = choosePermissionDefault(args.policies);
-  const permissionOverrides: Partial<
-    Record<FirewallPolicyValue, readonly string[]>
-  > = {};
-  for (const value of POLICY_VALUES) {
-    if (value === permissionDefault) {
-      continue;
-    }
-    const permissions = Object.entries(args.policies)
-      .filter(([, policy]) => {
-        return policy === value;
-      })
-      .map(([permission]) => {
-        return permission;
-      })
-      .sort(compareStrings);
-    if (permissions.length > 0) {
-      permissionOverrides[value] = permissions;
-    }
-  }
-  return {
-    permissionDefault,
-    ...(Object.keys(permissionOverrides).length > 0
-      ? { permissionOverrides }
-      : {}),
-    unknownPolicy: args.defaultUnknownPolicy,
-  };
-}
-
 function acceptedPermissionIndex(
   firewall: AcceptedServerFirewall,
 ): ConnectorServerFirewallPermissionIndex {
-  const permissions = new Map(
-    deriveConnectorCatalogFirewallPermissions(firewall.firewall.apis).map(
-      (permission) => {
-        return [permission.name, permission.description] as const;
-      },
-    ),
+  const derivedPermissions = deriveConnectorCatalogFirewallPermissions(
+    firewall.firewall.apis,
   );
-  permissions.delete(UNKNOWN_PERMISSION_GRANT);
-  const permissionNames = [...permissions.keys()].sort(compareStrings);
   const allowed = firewall.defaultAllowed
     ? new Set<string>(firewall.defaultAllowed)
     : null;
-  const defaultPermissionPolicies = Object.fromEntries(
-    permissionNames.map((permission): [string, FirewallPolicyValue] => {
-      return [
-        permission,
-        allowed === null || allowed.has(permission) ? "allow" : "deny",
-      ];
-    }),
-  );
-  const defaultPolicy = compactDefaultPolicy({
-    policies: defaultPermissionPolicies,
-    defaultUnknownPolicy: firewall.defaultUnknownPolicy,
-  });
+  const permissionNames: string[] = [];
+  const defaultPermissionPolicies: Record<string, FirewallPolicyValue> = {};
   const permissionDescriptions = new Map<string, string>();
-  for (const [name, description] of permissions) {
-    if (description !== undefined) {
-      permissionDescriptions.set(name, description);
+  for (const permission of derivedPermissions) {
+    if (permission.name === UNKNOWN_PERMISSION_GRANT) {
+      continue;
+    }
+    permissionNames.push(permission.name);
+    defaultPermissionPolicies[permission.name] =
+      allowed === null || allowed.has(permission.name) ? "allow" : "deny";
+    if (permission.description !== undefined) {
+      permissionDescriptions.set(permission.name, permission.description);
     }
   }
   const permissionNameSet = new Set(permissionNames);
@@ -297,7 +234,7 @@ function acceptedPermissionIndex(
     permissionNames: permissionNameSet,
     permissionDescriptions,
     defaultPermissionPolicies,
-    defaultPolicy,
+    defaultUnknownPolicy: firewall.defaultUnknownPolicy,
     hasPermission: (name) => {
       return permissionNameSet.has(name);
     },

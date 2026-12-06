@@ -10,7 +10,7 @@ export function defaultFirewallPolicyForPermissionIndex(
 ): FirewallPolicy {
   return {
     policies: { ...index.defaultPermissionPolicies },
-    unknownPolicy: index.defaultPolicy.unknownPolicy,
+    unknownPolicy: index.defaultUnknownPolicy,
   };
 }
 

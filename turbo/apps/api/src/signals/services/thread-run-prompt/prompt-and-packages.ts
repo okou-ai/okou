@@ -202,6 +202,14 @@ function createSharedPromptSources(
         prompt_connector_joined_offset_ms: joinedAt - startedAt,
       },
     );
+    const catalogQueryMode =
+      catalogQuery === null
+        ? "none"
+        : catalogQuery.cacheOutcome === "hit"
+          ? "cache_hit"
+          : catalogQuery.cacheOutcome === "partial"
+            ? "partial_read"
+            : "read";
     timing.recordDuration(
       "api_dispatch_prepare_prompt_connector_catalog_query",
       "nested",
@@ -209,11 +217,16 @@ function createSharedPromptSources(
       catalogQuery?.finishedAt ?? finishedAt,
       catalogQuery
         ? {
-            prompt_connector_catalog_query: "read",
+            prompt_connector_catalog_query: catalogQueryMode,
             prompt_connector_catalog_requested_slugs:
               catalogQuery.requestedSlugCount,
             prompt_connector_catalog_returned_entries:
               catalogQuery.returnedEntryCount,
+            prompt_connector_catalog_cache_hit_slugs:
+              catalogQuery.cacheHitSlugCount,
+            prompt_connector_catalog_cache_miss_slugs:
+              catalogQuery.cacheMissSlugCount,
+            prompt_connector_catalog_materialize_ms: catalogQuery.materializeMs,
             ...catalogQuery.databaseTiming,
           }
         : { prompt_connector_catalog_query: "none" },

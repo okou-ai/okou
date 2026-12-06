@@ -613,6 +613,20 @@ function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
   };
 }
 
+export function materializeConnectorRuntimeConnector<
+  Detail extends ConnectorRuntimeCatalogDetail,
+>(args: {
+  readonly connector: ConnectorCatalogExecutionConnector;
+  readonly filteredMethodKeys: ReadonlySet<string>;
+  readonly catalogDetail: Detail;
+}): ConnectorRuntimeConnector<Detail> {
+  return runtimeConnector(
+    args.connector,
+    args.filteredMethodKeys,
+    args.catalogDetail,
+  );
+}
+
 export function connectorRuntimeCatalogDetail(
   connector: Pick<
     ConnectorCatalogArtifactConnector,
@@ -811,18 +825,36 @@ function selectedArtifacts<
   });
 }
 
+type RuntimeConnectorLookupSource<
+  Connector extends ConnectorCatalogExecutionConnector,
+  Detail extends ConnectorRuntimeCatalogDetail,
+> =
+  | {
+      readonly filteredMethodKeys: ReadonlySet<string>;
+      readonly catalogDetailForConnector: (connector: Connector) => Detail;
+      readonly prematerializedRuntimeConnectors?: undefined;
+    }
+  | {
+      readonly prematerializedRuntimeConnectors: ReadonlyMap<
+        ConnectorSlug,
+        ConnectorRuntimeConnector<Detail>
+      >;
+      readonly filteredMethodKeys?: undefined;
+      readonly catalogDetailForConnector?: undefined;
+    };
+
 /** Plain captured entries only; metadata dependencies never grant execution. */
 export function materializeConnectorRuntimeLookup<
   Connector extends ConnectorCatalogExecutionConnector,
-  Detail extends ConnectorRuntimeCatalogDetail,
->(args: {
-  readonly catalogIdentity: ExternalCatalogIdentity;
-  readonly filteredMethodKeys: ReadonlySet<string>;
-  readonly connectors: readonly Connector[];
-  readonly catalogDetailForConnector: (connector: Connector) => Detail;
-  readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
-  readonly metadataConnectorSlugs: readonly ConnectorSlug[];
-}): ConnectorRuntimeLookup<Detail> {
+  Detail extends ConnectorRuntimeCatalogDetail = ConnectorRuntimeCatalogDetail,
+>(
+  args: {
+    readonly catalogIdentity: ExternalCatalogIdentity;
+    readonly connectors: readonly Connector[];
+    readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
+    readonly metadataConnectorSlugs: readonly ConnectorSlug[];
+  } & RuntimeConnectorLookupSource<Connector, Detail>,
+): ConnectorRuntimeLookup<Detail> {
   const builtinConnectorBySlug = new Map(
     args.connectors.map((connector) => {
       return [connector.slug, connector] as const;
@@ -834,6 +866,17 @@ export function materializeConnectorRuntimeLookup<
   });
   const runtimeConnectors = new Map(
     runtimeArtifacts.map((connector) => {
+      if (args.prematerializedRuntimeConnectors !== undefined) {
+        const prematerialized = args.prematerializedRuntimeConnectors.get(
+          connector.slug,
+        );
+        if (prematerialized === undefined) {
+          throw new Error(
+            `Missing prematerialized runtime connector: ${connector.slug}`,
+          );
+        }
+        return [connector.slug, prematerialized] as const;
+      }
       return [
         connector.slug,
         runtimeConnector(

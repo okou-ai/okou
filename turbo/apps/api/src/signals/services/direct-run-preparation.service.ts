@@ -82,6 +82,12 @@ export interface DirectRunCachePublication {
     readonly consumerWaitMs: number;
     readonly singleLocalMiss: boolean;
   };
+  readonly networkPolicyPreparation: {
+    readonly startedAt: string;
+    readonly durationMs: number;
+    readonly consumerWaitMs: number;
+    readonly builtinConnectorCount: number;
+  };
 }
 
 const bundleCacheRowSchema = object({
@@ -202,6 +208,10 @@ export function completeDirectRunPreparation(
     0,
     publication.timing.readyAt - prepared.readyAt,
   );
+  const networkPolicyWaitMs = Math.max(
+    0,
+    prepared.networkPolicyTiming.readyAt - prepared.readyAt,
+  );
   const { run } = input;
   const context = prepared.context;
   const executionContext = buildExecutionContext({
@@ -225,6 +235,15 @@ export function completeDirectRunPreparation(
         durationMs: publication.timing.readyAt - publication.timing.startedAt,
         consumerWaitMs: bundleCacheWaitMs,
         singleLocalMiss: publication.timing.singleLocalMiss,
+      },
+      networkPolicyPreparation: {
+        startedAt: prepared.networkPolicyTiming.timestamp,
+        durationMs:
+          prepared.networkPolicyTiming.readyAt -
+          prepared.networkPolicyTiming.startedAt,
+        consumerWaitMs: networkPolicyWaitMs,
+        builtinConnectorCount:
+          prepared.networkPolicyTiming.builtinConnectorCount,
       },
     } satisfies DirectRunCachePublication,
     executionContext,
@@ -273,6 +292,22 @@ export const publishDirectRunCache$ = command(
           ...(args.bundleCacheRead.singleLocalMiss
             ? { outcome: "single_miss_local_sign" }
             : {}),
+        },
+      },
+      {
+        sandboxType: "runner",
+        actionType: "api_dispatch_prepare_execution_network_policy",
+        runId: args.runId,
+        durationMs: args.networkPolicyPreparation.durationMs,
+        success: true,
+        timestamp: args.networkPolicyPreparation.startedAt,
+        dimensions: {
+          ...dimensions,
+          span_kind: "nested",
+          network_policy_consumer_wait_ms:
+            args.networkPolicyPreparation.consumerWaitMs,
+          network_policy_builtin_connector_count:
+            args.networkPolicyPreparation.builtinConnectorCount,
         },
       },
       {
