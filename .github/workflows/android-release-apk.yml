@@ -46,12 +46,10 @@ jobs:
             exit 1
           fi
           version_code=$(bash android/scripts/version-code.sh)
-          short_sha=$(git rev-parse --short=12 HEAD)
           echo "ANDROID_VERSION=$version" >> "$GITHUB_ENV"
           {
             echo "version=$version"
             echo "version_code=$version_code"
-            echo "short_sha=$short_sha"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -116,19 +114,30 @@ jobs:
             "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION.apk" \
             "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION-mapping.txt.gz" \
             --cli "$RUNNER_TEMP/sentry-cli"
-      - name: Upload signed Android Release APK and R8 mapping
-        id: artifact
+      - name: Upload signed Android Release APK
+        id: apk-artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: okou-android-release-signed-${{ steps.build-meta.outputs.version }}-${{ steps.build-meta.outputs.short_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/android-release/okou-android-${{ steps.build-meta.outputs.version }}.apk
-            ${{ runner.temp }}/android-release/okou-android-${{ steps.build-meta.outputs.version }}-mapping.txt.gz
+          name: okou-android-${{ steps.build-meta.outputs.version }}.apk
+          path: ${{ runner.temp }}/android-release/okou-android-${{ steps.build-meta.outputs.version }}.apk
+          archive: false
           if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+      - name: Upload Android R8 mapping
+        id: mapping-artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: okou-android-${{ steps.build-meta.outputs.version }}-mapping.txt.gz
+          path: ${{ runner.temp }}/android-release/okou-android-${{ steps.build-meta.outputs.version }}-mapping.txt.gz
+          archive: false
+          if-no-files-found: error
+          overwrite: true
           retention-days: 1
       - name: Summarize Android Release APK build
         env:
-          ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
+          APK_ARTIFACT_URL: ${{ steps.apk-artifact.outputs.artifact-url }}
+          MAPPING_ARTIFACT_URL: ${{ steps.mapping-artifact.outputs.artifact-url }}
           VERSION_CODE: ${{ steps.build-meta.outputs.version_code }}
         run: |
           set -euo pipefail
@@ -141,5 +150,6 @@ jobs:
             printf -- "- Version: \`%s\` (\`versionCode\` \`%s\`)\n" "$ANDROID_VERSION" "$VERSION_CODE"
             printf -- "- Signed APK SHA-256: \`%s\`\n" "$sha256"
             printf -- "- Sentry: enabled (\`SENTRY_DSN_ANDROID\` configured; R8 mapping uploaded by ProGuard UUID)\n"
-            printf -- "- Artifact: [Download signed APK & R8 mapping](%s) (retained 1 day)\n" "$ARTIFACT_URL"
+            printf -- "- Signed APK: [Download \`okou-android-%s.apk\`](%s) (retained 1 day)\n" "$ANDROID_VERSION" "$APK_ARTIFACT_URL"
+            printf -- "- R8 mapping: [Download \`okou-android-%s-mapping.txt.gz\`](%s) (retained 1 day)\n" "$ANDROID_VERSION" "$MAPPING_ARTIFACT_URL"
           } >> "$GITHUB_STEP_SUMMARY"

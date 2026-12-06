@@ -628,12 +628,12 @@ manual `.github/workflows/android-release-apk.yml` workflow (`workflow_dispatch`
 on `main`). It runs in a single `production`-approved job with read-only
 repository permissions, reuses the same build, durable signing, shared Gradle
 cache, and Sentry ProGuard mapping upload steps (indexed by the build's unique
-mapping UUID), and uploads only the verified signed APK and `.txt.gz` R8
-mapping as a 1-day Actions artifact. It does not create tags or GitHub Releases,
-update R2, or post release notifications to Slack. Because `versionCode` counts
-commits along `main` and the updater compares `versionName`, a manual `main`
-APK upgrades cleanly over an older official install and seamlessly upgrades to
-the next official release.
+mapping UUID), and uploads only the verified signed APK and `.txt.gz` R8 mapping
+as separate unarchived 1-day Actions artifacts. It does not create tags or
+GitHub Releases, update R2, or post release notifications to Slack. Because
+`versionCode` counts commits along `main` and the updater compares
+`versionName`, a manual `main` APK upgrades cleanly over an older official
+install and seamlessly upgrades to the next official release.
 
 ### Crash reporting
 
