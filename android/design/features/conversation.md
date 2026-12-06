@@ -551,7 +551,8 @@ outline, and native text link interaction. Recognize both Markdown links
 relative paths (`/chats/`, `/artifacts/`, `/f/`, `/api/web/file-url?`,
 `/connectors/`, `/mail/drafts/`, `/subscriptions/`, `/browser/actions/`,
 `/browser/authorize/`, `/browsers/`, `/banking/access`, `/computer-use/`,
-`/agents/`, `/?settings=billing&billingView=`) outside fenced code blocks,
+`/ssh/authorize/`, `/vnc/authorize/`, `/agents/`,
+`/?settings=billing&billingView=`) outside fenced code blocks,
 indented code blocks, and inline code spans, and keep bare URLs inside Markdown
 tables out of artifact and action block-card promotion. Match trusted
 platform origins across the configured web and API origins (including `app`,

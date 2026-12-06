@@ -126,6 +126,11 @@ class ConversationUrlScannerTest {
                 "/subscriptions/$accountId/reset?idempotencyKey=$requestId",
                 "/banking/access?reason=Check+balances&threadId=$threadId&callbackPrompt=Continue",
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue",
+                "/ssh/authorize/$requestId",
+                "/vnc/authorize/$requestId",
+                // Non-app service origins stay ordinary links on /connectors/:slug/connect
+                "https://api.okou.ai/connectors/github/connect",
+                "https://www.okou.ai/connectors/github/connect",
             )
         for (url in validUrls) {
             assertNull(
@@ -133,6 +138,13 @@ class ConversationUrlScannerTest {
                 classifyConversationActionUrl(url, context),
             )
         }
+        assertEquals(
+            listOf("/ssh/authorize/$requestId", "/vnc/authorize/$requestId"),
+            findBareUrlTokens("Approve /ssh/authorize/$requestId and /vnc/authorize/$requestId")
+                .map { it.value }
+                .toList(),
+        )
+        assertTrue(findBareUrlTokens("Path /banking/access-denied").toList().isEmpty())
     }
 
     @Test
@@ -144,8 +156,10 @@ class ConversationUrlScannerTest {
                 "/connectors/accounts/$accountId/select?kind=builtin&connectorSlug=github",
                 // Cross-chat member-approval
                 "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$otherThreadId&callbackPrompt=Continue",
-                // Missing required threadId on connector connect
+                // Missing required threadId or duplicate query keys on connector connect
                 "/connectors/github/connect",
+                "/connectors/github/connect?threadId=$threadId&threadId=$threadId",
+                "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&connectorSlug=slack&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue",
                 // Cross-member single permission
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_other&userId=user_1",
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_other",

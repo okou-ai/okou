@@ -27,6 +27,7 @@ internal sealed interface ConversationActionBlock {
 
 internal object TrustedPlatformUrls {
     private val serviceHostPattern = Regex("(^|-)(platform|app|www|api)\\.")
+    private val appHostPattern = Regex("(^|-)app\\.")
     private val serviceTargets = listOf("api", "www", "app", "platform")
     private val previewDomains = listOf("vm6.ai", "vm7.ai")
 
@@ -40,6 +41,8 @@ internal object TrustedPlatformUrls {
             "/browser/authorize/",
             "/browsers/",
             "/computer-use/",
+            "/ssh/authorize/",
+            "/vnc/authorize/",
             "/agents/",
             "/?settings=billing&billingView=",
             "/artifacts/",
@@ -106,6 +109,42 @@ internal object TrustedPlatformUrls {
             (url.isHttps && url.port == 443 && isTrustedPlatformHostname(url.host))
     }
 
+    fun isTrustedAppOrigin(
+        value: String,
+        url: HttpUrl,
+        webOrigin: String = defaultWebOrigin,
+    ): Boolean {
+        if (value.startsWith("/") && !value.startsWith("//")) return true
+        if (
+            (url.scheme != "https" && url.scheme != "http") ||
+                url.username.isNotEmpty() ||
+                url.password.isNotEmpty()
+        ) {
+            return false
+        }
+        val urlKey = originKey(url)
+        val parsedWeb = webOrigin.toHttpUrlOrNull()
+        if (parsedWeb != null) {
+            if (urlKey == originKey(parsedWeb)) return true
+            val rewrittenApp =
+                serviceHostPattern.replaceFirst(parsedWeb.host.lowercase(Locale.ROOT), "$1app.")
+            if (
+                urlKey ==
+                    "${parsedWeb.scheme.lowercase(Locale.ROOT)}://$rewrittenApp:${parsedWeb.port}"
+            ) {
+                return true
+            }
+        }
+        val normalizedHost = url.host.lowercase(Locale.ROOT)
+        return url.isHttps &&
+            url.port == 443 &&
+            (normalizedHost == "app.okou.ai" ||
+                previewDomains.any { domain ->
+                    (normalizedHost == domain || normalizedHost.endsWith(".$domain")) &&
+                        appHostPattern.containsMatchIn(normalizedHost)
+                })
+    }
+
     fun isProductionOrigin(webOrigin: String = defaultWebOrigin): Boolean {
         val host = webOrigin.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT) ?: return false
         return host == "okou.ai" || host.endsWith(".okou.ai")
@@ -155,12 +194,12 @@ private val escapedChatUploadedFilePath = Regex.escape(ApiHeaders.CHAT_UPLOADED_
 
 private val bareUrlTokenRegex =
     Regex(
-        "(?:[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use)/|$escapedChatUploadedFilePath\\?|/browser/(?:actions|authorize)/|/subscriptions/|/mail/drafts/|/\\?settings=billing&billingView=)[^\\s<>\"'()（）【】《》「」『』“”‘’，。；：！？、]+|/banking/access(?:\\?[^\\s<>\"'()（）【】《》「」『』“”‘’，。；：！？、]*)?",
+        "(?:[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use)/|$escapedChatUploadedFilePath\\?|/(?:browser/(?:actions|authorize)|ssh/authorize|vnc/authorize)/|/subscriptions/|/mail/drafts/|/\\?settings=billing&billingView=)[^\\s<>\"'()（）【】《》「」『』“”‘’，。；：！？、]+|/banking/access(?:\\?[^\\s<>\"'()（）【】《》「」『』“”‘’，。；：！？、]*|(?![A-Za-z0-9_/-]))",
     )
 
 private val urlHintRegex =
     Regex(
-        "[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use|subscriptions|mail/drafts|browser/(?:actions|authorize)|banking/access)|$escapedChatUploadedFilePath\\?|/\\?settings=billing&billingView=",
+        "[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use|subscriptions|mail/drafts|browser/(?:actions|authorize)|(?:ssh|vnc)/authorize|banking/access)|$escapedChatUploadedFilePath\\?|/\\?settings=billing&billingView=",
     )
 
 private val artifactHintRegex =
@@ -465,7 +504,8 @@ internal fun classifyConversationActionUrl(
             }
         val requestId = url.queryParameter("requestId")
         val valid =
-            isStrictUuid(connectionId) &&
+            url.querySize == url.queryParameterNames.size &&
+                isStrictUuid(connectionId) &&
                 validTarget &&
                 isStrictUuid(requestId) &&
                 isValidRequiredCallback(url, context)
@@ -473,12 +513,14 @@ internal fun classifyConversationActionUrl(
     }
 
     connectorActionPath.matchEntire(path)?.let { match ->
+        if (!TrustedPlatformUrls.isTrustedAppOrigin(value, url, webOrigin)) return null
         val slug = match.groupValues[1].lowercase(Locale.ROOT)
         val action = match.groupValues[2]
         val connectionId = match.groupValues[3].takeIf { it.isNotEmpty() }
         val threadId = url.queryParameter("threadId")
         val validCallback =
-            threadId != null &&
+            url.querySize == url.queryParameterNames.size &&
+                threadId != null &&
                 chatActionIdMatches(threadId, context.threadId) &&
                 (!url.queryParameterNames.contains("callbackPrompt") ||
                     isValidRequiredCallback(url, context))

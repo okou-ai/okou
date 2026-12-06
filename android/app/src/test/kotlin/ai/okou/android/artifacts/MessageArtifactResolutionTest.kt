@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
+import android.graphics.Bitmap
 import androidx.lifecycle.ViewModelStore
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
+import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -34,6 +36,13 @@ class MessageArtifactResolutionTest {
             val fileEndpoint = api.server.url("/downloads/report.txt").toString()
             val seenPaths = mutableListOf<String>()
             val imageEndpoint = api.server.url("/downloads/architecture-diagram.png").toString()
+            val pngBuffer =
+                ByteArrayOutputStream()
+                    .also {
+                        Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+                            .compress(Bitmap.CompressFormat.PNG, 100, it)
+                    }
+                    .toByteArray()
             api.commandResponse = { request ->
                 val path = request.path.orEmpty()
                 seenPaths += path
@@ -50,6 +59,10 @@ class MessageArtifactResolutionTest {
                             .setBody(
                                 """{"url":"$imageEndpoint?sig=1","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$imageEndpoint","publicUrl":null,"previewImageUrl":null}""",
                             )
+                    path == "/downloads/architecture-diagram.png?sig=1" ->
+                        MockResponse()
+                            .setHeader("Content-Type", "image/png")
+                            .setBody(Buffer().write(pngBuffer))
                     path == "/downloads/report.txt" ->
                         MockResponse().setBody(payload.decodeToString())
                     else -> null
@@ -72,6 +85,18 @@ class MessageArtifactResolutionTest {
             assertEquals("architecture-diagram.png", bareImageInfo.item.title)
             assertEquals(ArtifactKind.Image, bareImageInfo.item.kind)
             assertEquals("image/png", bareImageInfo.resolvedAccess?.type)
+
+            // Verify inline image authorization also succeeds for extensionless file-url links
+            var grantedFilename: String? = null
+            val bitmap =
+                api.service.artifacts.readInlineImage(
+                    "/api/web/file-url?file_id=file-bare-img",
+                    width = 120,
+                    onAuthorized = { grantedFilename = it.filename },
+                    onCached = {},
+                )
+            assertNotNull(bitmap)
+            assertEquals("architecture-diagram.png", grantedFilename)
 
             assertTrue(seenPaths.any { it == "/api/web/file-url?file_id=file-42" })
             assertTrue(seenPaths.none { it.startsWith("/api/artifact-references") })
@@ -169,13 +194,23 @@ class MessageArtifactResolutionTest {
                 owners.put("catalog", model)
                 model.setActive(true, showCatalog = false)
 
-                model.select("https://private-deck.okou.app/")
+                model.select("https://private-deck.okou.app/reports/q4?tab=summary#revenue")
                 val resolvedPrivate =
                     model.state.first {
-                        it.preview?.id == "https://private-deck.okou.app/" &&
+                        it.preview?.id ==
+                            "https://private-deck.okou.app/reports/q4?tab=summary#revenue" &&
                             it.preview.info?.browserUrl != null
                     }
-                assertEquals(signedPreview, resolvedPrivate.preview?.info?.browserUrl?.toString())
+                assertEquals(
+                    "https://pv-signed-grant.okou.app/reports/q4?tab=summary#revenue",
+                    resolvedPrivate.preview?.info?.browserUrl?.toString(),
+                )
+                assertEquals(
+                    "https://private-deck.okou.app/",
+                    (resolvedPrivate.preview?.linkSource as? ArtifactLinkSource.Website)
+                        ?.address
+                        ?.toString(),
+                )
 
                 model.select("https://public-deck.okou.app/")
                 val resolvedPublic =

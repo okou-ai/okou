@@ -53,6 +53,7 @@ internal sealed interface MessageArtifact {
 
     data class HostedSite(
         val url: HttpUrl,
+        val rootUrl: HttpUrl,
         override val canonicalLink: String,
         override val defaultTitle: String,
     ) : MessageArtifact {
@@ -264,7 +265,8 @@ internal fun parseMessageArtifact(
         }
         val rootUrl = url.newBuilder().encodedPath("/").query(null).fragment(null).build()
         return MessageArtifact.HostedSite(
-            url = rootUrl,
+            url = url,
+            rootUrl = rootUrl,
             canonicalLink = rootUrl.toString(),
             defaultTitle = rootUrl.host,
         )

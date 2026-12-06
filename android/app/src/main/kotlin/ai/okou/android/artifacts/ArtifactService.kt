@@ -457,7 +457,7 @@ internal constructor(
                     )
                 }
                 is MessageArtifact.PublishedSite -> publishedSiteInfo(id, artifact)
-                is MessageArtifact.HostedSite -> messageSiteInfo(id, artifact.url)
+                is MessageArtifact.HostedSite -> messageSiteInfo(id, artifact)
             }
         }
         return api.artifactDetail(id).toInfo().also {
@@ -691,9 +691,11 @@ internal constructor(
                     source
                 }
                 authenticatedFile != null -> {
-                    val kind = authenticatedFile.kind
-                    if (kind != ArtifactKind.Image && kind != ArtifactKind.Video)
-                        throw ApiFailure.IncompatibleResponse()
+                    if (authenticatedFile.filename != null) {
+                        val kind = authenticatedFile.kind
+                        if (kind != ArtifactKind.Image && kind != ArtifactKind.Video)
+                            throw ApiFailure.IncompatibleResponse()
+                    }
                     authenticatedFile.canonicalLink
                 }
                 else -> {
@@ -889,17 +891,17 @@ private val artifactReferencePath =
 
 internal fun knownMessageSiteInfo(id: String): ArtifactInfo? =
     when (val artifact = parseMessageArtifact(id)) {
-        is MessageArtifact.HostedSite -> messageSiteInfo(id, artifact.url)
+        is MessageArtifact.HostedSite -> messageSiteInfo(id, artifact)
         is MessageArtifact.PublishedSite -> publishedSiteInfo(id, artifact)
         else -> null
     }
 
-private fun messageSiteInfo(id: String, site: HttpUrl): ArtifactInfo =
+private fun messageSiteInfo(id: String, site: MessageArtifact.HostedSite): ArtifactInfo =
     ArtifactInfo(
-        ArtifactItem(id, site.host, ArtifactKind.Website, null),
+        ArtifactItem(id, site.defaultTitle, ArtifactKind.Website, null),
         null,
-        ArtifactResource.Site(site),
-        linkSource = ArtifactLinkSource.Website(site),
+        ArtifactResource.Site(site.url),
+        linkSource = ArtifactLinkSource.Website(site.rootUrl),
     )
 
 private fun publishedSiteInfo(id: String, site: MessageArtifact.PublishedSite): ArtifactInfo =

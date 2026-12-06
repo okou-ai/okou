@@ -571,7 +571,11 @@ internal constructor(
         }
 
     internal fun parseArtifactLink(value: String): String? =
-        service.parseArtifact(value)?.canonicalLink
+        when (val artifact = service.parseArtifact(value)) {
+            is MessageArtifact.HostedSite -> artifact.url.toString()
+            null -> null
+            else -> artifact.canonicalLink
+        }
 
     internal fun cachedThumbnail(url: String, item: ArtifactItem?): Bitmap? =
         thumbnails.get(ThumbnailKey(url, item?.id, item?.catalogImageIdentity))?.let {
@@ -762,9 +766,10 @@ internal constructor(
 
     private fun isUploadedVisual(id: String): Boolean =
         isChatAttachmentVisual(id) ||
-            (service.parseArtifact(id) as? MessageArtifact.AuthenticatedFile)?.kind.let {
-                it == ArtifactKind.Image || it == ArtifactKind.Video
-            }
+            (service.parseArtifact(id) as? MessageArtifact.AuthenticatedFile)?.let { file ->
+                val kind = mutable.value.preview(id)?.info?.item?.kind ?: file.kind
+                kind == ArtifactKind.Image || kind == ArtifactKind.Video
+            } == true
 
     private fun refreshRelatedChats() {
         val threadId = mutable.value.query.chatThreadId ?: return
@@ -1306,10 +1311,26 @@ internal constructor(
                         ) {
                             // Check the message link before replacing an authorized preview.
                             val authorized = service.sitePreview(site)
+                            val signedBrowserUrl =
+                                if (authorized.expiresAt != null) {
+                                    authorized.url
+                                        .newBuilder()
+                                        .encodedPath(site.url.encodedPath)
+                                        .apply {
+                                            if (site.url.encodedQuery != null) {
+                                                encodedQuery(site.url.encodedQuery)
+                                            }
+                                            if (site.url.encodedFragment != null) {
+                                                encodedFragment(site.url.encodedFragment)
+                                            }
+                                        }
+                                        .build()
+                                } else {
+                                    site.url
+                                }
                             details.copy(
                                 item = details.item.copy(thumbnail = authorized.coverUrl),
-                                browserUrl =
-                                    if (authorized.expiresAt != null) authorized.url else site.url,
+                                browserUrl = signedBrowserUrl,
                             )
                         } else details
                     detailAuthorized = !unverifiedFileUrl
