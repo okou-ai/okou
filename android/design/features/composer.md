@@ -103,6 +103,32 @@ scroll and keyboard across resize, Back and returns from other surfaces.
   legacy material only into a draft with no text or attachments.
   Send and retry use the frozen draft snapshot originally submitted.
 
+### System share into a new chat
+
+Android registers as a system share target for single and multiple text, link,
+media, and file shares. Sharing opens the active workspace's New Chat composer
+in draft state without submitting automatically, leaving the user free to add
+instructions, change the `Send to` Project destination, adjust Chat Options,
+or tap Send directly.
+
+- Combine a shared subject (or a text-only share's title) above the shared text
+  on its own line when it is not already present in the text. Keep combined
+  text and attachments together in selection order.
+- Follow the standard attachment rules for shared files: accept external
+  content payloads only, enforce the 512 MiB per-file limit, surface unreadable
+  or oversized items inline, and gate Send until uploads settle. Ignore empty
+  or wholly unsupported shares without altering the existing draft.
+- When the workspace new-chat draft is empty, populate it with the shared
+  content and reset the destination to `Outside Projects`. When it already has
+  unsent text or attachments, preserve that draft by appending the shared text
+  after a blank line and appending the shared attachments, placing the cursor
+  at the end without confirmation dialogs.
+- If an outside-Project new-chat first send is already in flight, do not attach
+  the incoming share to that creating chat. Wait until the first send settles,
+  then open a fresh New Chat draft with the shared content.
+- Dismiss open routes, sheets, or composer overlays when a warm share arrives
+  so the updated New Chat composer is immediately visible.
+
 ## Project target
 
 Show the floating `Send to` destination in a selected Material 3
@@ -556,3 +582,10 @@ position throughout.
   receipt and history. Verify one bubble and scoped count. Withdraw
   or skip and fail it with the panel open and closed. Confirm no
   duplicate delivery and stable anchors.
+- Share plain text, a link with a subject, a single photo/file, combined text
+  and media, and multiple files from Android's share flow into both an empty
+  and a non-empty workspace new-chat draft, on cold start and warm start.
+  Verify display during workspace preparation with locally staged attachments
+  that upload once workspace verification completes, deferred application when
+  an outside-Project first send is in flight, inline failure for oversized or
+  unreadable external files, and safe no-op for empty or rejected shares.

@@ -1,0 +1,72 @@
+package ai.okou.android
+
+import ai.okou.android.share.IncomingShare
+import ai.okou.android.share.extractIncomingShare
+import android.app.Activity
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Process
+
+/**
+ * Trampoline entry for external ACTION_SEND / ACTION_SEND_MULTIPLE intents. Keeps MainActivity
+ * singleTop in its own task while delegating validated content:// read grants to MainActivity.
+ */
+class ShareEntryActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        try {
+            if (savedInstanceState == null) {
+                val share = extractIncomingShare(this, intent)
+                if (share != null) {
+                    forwardToMainActivity(share)
+                    (application as OkouApplication).incomingShares.submit(share)
+                }
+            }
+        } finally {
+            finish()
+        }
+    }
+
+    private fun forwardToMainActivity(share: IncomingShare) {
+        try {
+            startActivity(buildMainShareForwardIntent(this, share))
+            return
+        } catch (_: SecurityException) {
+            // A caller may supply content:// URIs without granting read permission to this entry.
+        }
+        val grantable =
+            share.uris.filter { uri ->
+                checkUriPermission(
+                    uri,
+                    Process.myPid(),
+                    Process.myUid(),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                ) == PackageManager.PERMISSION_GRANTED
+            }
+        try {
+            startActivity(buildMainShareForwardIntent(this, share.copy(uris = grantable)))
+        } catch (_: SecurityException) {
+            startActivity(buildMainShareForwardIntent(this, share.copy(uris = emptyList())))
+        }
+    }
+}
+
+internal fun buildMainShareForwardIntent(context: Context, share: IncomingShare): Intent =
+    Intent(context, MainActivity::class.java).apply {
+        addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP,
+        )
+        if (share.uris.isNotEmpty()) {
+            val clip = ClipData.newRawUri("shared", share.uris.first())
+            for (index in 1 until share.uris.size) {
+                clip.addItem(ClipData.Item(share.uris[index]))
+            }
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }

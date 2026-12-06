@@ -25,6 +25,12 @@ def fixture(package):
     route = ET.SubElement(launcher, "intent-filter")
     ET.SubElement(route, "action", {A + "name": "android.intent.action.MAIN"})
     ET.SubElement(route, "category", {A + "name": "android.intent.category.LAUNCHER"})
+    share = ET.SubElement(app, "activity", {A + "name": policy["SHARE"], A + "exported": "true"})
+    for action in ["SEND", "SEND_MULTIPLE"]:
+        route = ET.SubElement(share, "intent-filter")
+        ET.SubElement(route, "action", {A + "name": "android.intent.action." + action})
+        ET.SubElement(route, "category", {A + "name": "android.intent.category.DEFAULT"})
+        ET.SubElement(route, "data", {A + "mimeType": "*/*"})
     receiver = ET.SubElement(app, "activity", {A + "name": policy["SSO"], A + "exported": "true"})
     for suffix in ["callback", "oauth"]:
         route = ET.SubElement(receiver, "intent-filter")
@@ -68,7 +74,8 @@ class AuthenticationManifestTest(unittest.TestCase):
         mutations.append(changed)
         for field, value in [("scheme", "https"), ("host", "other-app.oauth"), ("pathPrefix", "/")]:
             changed = copy.deepcopy(base)
-            changed.find(".//data").set(A + field, value)
+            sso_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == policy["SSO"])
+            sso_activity.find(".//data").set(A + field, value)
             mutations.append(changed)
         changed = copy.deepcopy(base)
         changed.find("application/receiver").attrib.pop(A + "permission")
@@ -78,6 +85,18 @@ class AuthenticationManifestTest(unittest.TestCase):
         mutations.append(changed)
         changed = copy.deepcopy(base)
         ET.SubElement(changed.find("application"), "activity", {A + "name": "androidx.activity.ComponentActivity", A + "exported": "true"})
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        share_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == policy["SHARE"])
+        share_activity.find("intent-filter/data").set(A + "scheme", "https")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        share_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == policy["SHARE"])
+        share_activity.find("intent-filter/action").set(A + "name", "android.intent.action.VIEW")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        share_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == policy["SHARE"])
+        changed.find("application").remove(share_activity)
         mutations.append(changed)
         for changed in mutations:
             with self.subTest(manifest=ET.tostring(changed)):

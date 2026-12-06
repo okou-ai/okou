@@ -77,8 +77,11 @@ leaves the app. Keep screen edge gestures available to Android.
 On reopening, restore the conversation, new-chat draft, or Settings page the
 user left. If the previous chat is unavailable, explain the reason and return
 to the list. A notification or chat link opens the target workspace and chat
-and applies its message target. Back on a phone returns to that workspace's
-list. An unavailable target explains the failure and retains Back.
+and applies its message target. A system share opens the active workspace's New
+Chat draft, dismissing transient overlays while keeping one main task instance.
+Back on a phone returns to that workspace's list, and Back from workspace root
+returns to the originating app. An unavailable target explains the failure and
+retains Back.
 
 [Predictive back](https://developer.android.com/design/ui/mobile/guides/patterns/predictive-back)
 

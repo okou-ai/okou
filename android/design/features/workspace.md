@@ -65,7 +65,7 @@ empty result before showing empty. On confirmed revocation apply access recovery
 | Workflows, Connectors, Artifacts        | All three are actionable from the first workspace frame. Open the catalog with cache or a skeleton and allow browseable cached detail. Create, enable, connect, authorize and artifact operations remain in their slots and are disabled until ready. |
 | Search, Settings, and Settings subpages | Open immediately. Allow query entry and use local matches and scoped loaders. Apply the account, balance and Instructions read rules. Save and remote account switching wait for prerequisites.                                                       |
 | Switch workspace and New Project        | Open their panel or form, show available information and allow name entry. Submission waits for readiness.                                                                                                                                            |
-| New chat                                | Open a normal new chat on tap. The composer is visible, focusable and editable on its first frame.                                                                                                                                                    |
+| New chat                                | Open a normal new chat on tap. The composer is visible, focusable and editable on its first frame. A system share during cold start opens New Chat on the first workspace frame, populates shared text and locally staged attachment cards during workspace preparation, and begins remote uploads once workspace access is verified. |
 | Existing chat                           | A matching cached row can be opened as soon as it appears. Show matching local history immediately or the normal history loader. Show the editable composer on the first frame in both cases.                                                         |
 | For You                                 | Appears with the [confirmed Inbox result](for-you.md#inbox-entry), including a usable empty result. Once available, the row opens immediately and its content uses its own read state.                                                                |
 
@@ -79,7 +79,10 @@ locally. When startup settles, enable each action under its normal condition
 in the same slot. Retain route, scroll, draft, focus, cursor or selection,
 keyboard, and layout. Send only on the user's action. Opening a new chat in
 a ready workspace follows the usual rules, with `+` available on an
-empty draft and Send disabled.
+empty draft and Send disabled. A system share received while signed out or
+choosing a workspace stays pending in memory until the user enters an active
+workspace in the same session, and is discarded on sign-out, access loss, or
+process exit.
 
 ## Workspace identity and switching
 

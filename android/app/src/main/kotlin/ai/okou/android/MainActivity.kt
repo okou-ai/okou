@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity() {
                     settingsCache = app.workspaceSettingsCache,
                     searchRecents = app.searchRecents,
                     updatesRequired = app.updates.required,
+                    incomingShares = app.incomingShares,
                 )
             }
         }
@@ -102,11 +103,13 @@ class MainActivity : AppCompatActivity() {
         }
         enableEdgeToEdge()
         val authentication = session
+        val incomingShares = (application as OkouApplication).incomingShares
         if (savedInstanceState == null) keepColdStartWindow(authentication)
         setContent {
             val sessionState by authentication.uiState.collectAsStateWithLifecycle()
             val account by authentication.account.collectAsStateWithLifecycle(initialValue = null)
             val updateState by updates.state.collectAsStateWithLifecycle()
+            val pendingShare by incomingShares.pending.collectAsStateWithLifecycle()
             val lifecycleState by lifecycle.currentStateAsState()
             val updateRequired =
                 updateState.required || sessionState.stage == SessionStage.UpdateRequired
@@ -225,6 +228,16 @@ class MainActivity : AppCompatActivity() {
                                     openUpdates,
                                 )
                                 ?.copy(detailsOpen = updateDetails.value),
+                        incomingShare =
+                            pendingShare.takeUnless { updateRequired || sessionState.signingOut },
+                        consumeIncomingShare = { id ->
+                            incomingShares.consume(id)?.also {
+                                updateDetails.value = false
+                                if (attempt is UpdateInstallAttempt.Explain) {
+                                    updateInstall.dismissExplanation(attempt)
+                                }
+                            }
+                        },
                     )
                 }
                 if (

@@ -119,6 +119,7 @@ internal fun ChatConnectorOptionsButton(
     buttonFocus: FocusRequester = remember { FocusRequester() },
     workspacePreparing: Boolean = false,
     editAvailable: Boolean = true,
+    dismissOptionsToken: Int = 0,
     onOpen: () -> Unit,
     onRestoreEditor: () -> Unit,
 ) {
@@ -150,6 +151,14 @@ internal fun ChatConnectorOptionsButton(
             presentation = ComposerOptionsPresentation()
             restoreTrigger = false
             restoreEntry = null
+        }
+    }
+    LaunchedEffect(dismissOptionsToken) {
+        if (dismissOptionsToken > 0) {
+            presentation = ComposerOptionsPresentation()
+            restoreTrigger = false
+            restoreEntry = null
+            restoredAccount = null
         }
     }
     LaunchedEffect(page, restoreTrigger, attachmentPickerActive, editAvailable) {

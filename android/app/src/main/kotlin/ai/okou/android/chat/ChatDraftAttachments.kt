@@ -104,8 +104,12 @@ internal fun ChatDraftAttachments(
     onImageFocusRestored: () -> Unit,
     editAvailable: Boolean = true,
     horizontalContentPadding: Dp = 0.dp,
+    dismissToken: Int = 0,
 ) {
     var previewKey by rememberDraftAttachmentPreview()
+    LaunchedEffect(dismissToken) {
+        if (dismissToken > 0) previewKey = null
+    }
     val preview = attachments.firstOrNull { it.key == previewKey }
     val panelFocus = remember { FocusRequester() }
     val fallbackFocus =

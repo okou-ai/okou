@@ -88,6 +88,7 @@ import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.foryou.ForYouState
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.settings.DefaultModelSettings
+import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.ArtifactsDestination
 import ai.okou.android.state.ChatConnectorVisit
 import ai.okou.android.state.ChatSearchState
@@ -169,6 +170,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -176,6 +178,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -246,6 +249,8 @@ internal fun OkouApp(
     settingsProgress: @Composable (SettingsDestination) -> Unit = {},
     cachedStartupChats: ChatListModel? = null,
     forYou: ForYouModel? = null,
+    incomingShare: IncomingShare? = null,
+    consumeIncomingShare: (String) -> IncomingShare? = { null },
 ) {
     val startupPhase = if (startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
     val listOwner = chats ?: cachedStartupChats
@@ -255,7 +260,11 @@ internal fun OkouApp(
                 remember(startupPhase) { ChatListUiState(listPhase = startupPhase) },
             )
     val list by rememberWorkspaceChatNavigation(listState)
-    var navigation by rememberWorkspaceNavigation()
+    var navigation by
+        rememberWorkspaceNavigation(
+            initialTarget =
+                if (incomingShare != null) WorkspaceTarget.NewChat(null) else WorkspaceTarget.List,
+        )
     val forYouState = forYou?.state?.collectAsStateWithLifecycle()
     val selectedForYouCard by
         remember(forYouState) {
@@ -1115,6 +1124,85 @@ internal fun OkouApp(
             )
     }
 
+    var moveTarget by remember(chats) { mutableStateOf<ChatMoveTarget?>(null) }
+    var shareEpoch by remember { mutableIntStateOf(0) }
+    var shareOverlayDismiss by remember { mutableIntStateOf(0) }
+    LaunchedEffect(shareOverlayDismiss) {
+        if (shareOverlayDismiss > 0) {
+            withFrameNanos {}
+            shareOverlayDismiss = 0
+        }
+    }
+    val shareReady by
+        remember(composerInput) {
+            derivedStateOf {
+                val journal = composerInput?.value?.journal ?: return@derivedStateOf false
+                journal.entries[ComposerTarget().key]?.pending == null
+            }
+        }
+    LaunchedEffect(incomingShare?.id, composer, shareReady) {
+        val share = incomingShare ?: return@LaunchedEffect
+        val activeComposer = composer ?: return@LaunchedEffect
+        if (!shareReady) return@LaunchedEffect
+        val consumed = consumeIncomingShare(share.id) ?: return@LaunchedEffect
+        if (workflowRoute.mode != WorkflowsMode.Closed) {
+            restoreWorkflowFocus = false
+            closeWorkflows(restoreSource = false)
+        }
+        dismissWorkflowIntro()
+        connectorsOpen = false
+        chatConnectorVisit = null
+        workflowConnectorVisit = null
+        workflowConnectionReturn = null
+        connectors?.select(null)
+        clearConversationLinks()
+        closeResources()
+        closeFind()
+        codeReading.close()
+        if (artifactsOpen) closeArtifacts(restoreFocus = false)
+        confirmingProjectDelete = null
+        moveTarget = null
+        renameEditor?.let { namePresentation.dismiss(it) }
+        projectCreationEditor?.let { editor ->
+            val phase = chats?.uiState?.value?.projectList?.creation?.phase
+            if (phase?.inProgress != true && phase != ProjectCreatePhase.Confirmed) {
+                val retain = phase == ProjectCreatePhase.Unconfirmed
+                namePresentation.closeProjectCreation(editor, retain)
+                if (!retain) chats?.dismissProjectCreation()
+            }
+        }
+        searchWorkflowId = null
+        focusSearch = false
+        searchState.reset()
+        restoreModelAccountsFailureId = null
+        restoreForYouEntry = false
+        restoreConversationActionsFocus = false
+        restoreArtifactEntryFocus = false
+        restoreSearchFocus = false
+        restoreSettingsFocus = false
+        restoreConnectorFocus = false
+        focus.clearFocus()
+        keyboard?.hide()
+        activeComposer.showDraftImages(null)
+        activeComposer.receiveShare(consumed.text, consumed.uris)
+        conversations.open(ComposerTarget().key)
+        shareEpoch++
+        shareOverlayDismiss++
+        navigation =
+            navigation.copy(
+                target = WorkspaceTarget.NewChat(null),
+                settings = null,
+                settingsReturnDirectly = false,
+                search = SearchRoute.Closed,
+                artifacts = null,
+                chatResourcesId = null,
+                chatArtifactLink = null,
+                chatArtifactFocusKey = null,
+                searchMessageAnchor = null,
+                forYouReturnThread = null,
+            )
+    }
+
     fun workflowDraft(
         prefix: String,
         workflowId: String? = null,
@@ -1301,16 +1389,22 @@ internal fun OkouApp(
     }
     LaunchedEffect(newChat, provisionalId, provisionalChat, createdId, composerConnectorOptions) {
         if (newChat != null && navigation.target == newChat && provisionalId != null) {
+            if (incomingShare != null && shareReady) return@LaunchedEffect
+            val draftTarget = ComposerTarget(projectId = newChat.projectId)
+            val live = composer?.uiState?.value?.entry(draftTarget) ?: return@LaunchedEffect
+            if ((live.pending?.threadId ?: live.createdThreadId) != provisionalId) {
+                return@LaunchedEffect
+            }
             conversations.open(provisionalId)
-            val draftKey = ComposerTarget(projectId = newChat.projectId).key
-            if (createdId != null) {
+            val draftKey = draftTarget.key
+            if (createdId != null && live.createdThreadId == createdId) {
                 composerConnectorOptions?.handOffPolicyOrigin(
                     draftKey,
                     ComposerTarget(threadId = createdId).key,
                 )
             }
             if (provisionalChat != null) {
-                if (createdId != null) {
+                if (createdId != null && live.createdThreadId == createdId) {
                     conversations.handOffComposer(draftKey, createdId)
                     openChat(
                         provisionalChat,
@@ -1904,7 +1998,6 @@ internal fun OkouApp(
         }
     }
     val inputMode = LocalInputModeManager.current
-    var moveTarget by remember(chats) { mutableStateOf<ChatMoveTarget?>(null) }
     var moveFocus by remember(chats) { mutableStateOf<ProjectMoveFocus?>(null) }
     LaunchedEffect(showChatList) { if (!showChatList) moveFocus = null }
     fun moveChat(from: ChatMoveTarget, destination: String?) {
@@ -2026,26 +2119,28 @@ internal fun OkouApp(
     val toolbarActions =
         @Composable {
             if (settings == null && !searchActive) {
-                WorkspaceToolbarActions(
-                    showFilter = showList,
-                    list = listState.value,
-                    selectFilter = listOwner?.let { it::selectFilter },
-                    markAllRead = chats?.let { it::markAllRead },
-                    update = updateToolbarAction.takeIf { showList },
-                    settingsFocus = settingsFocus,
-                    openSettings = { restore ->
-                        restoreSettingsFocus = restore
-                        restoreModelAccountsFailureId = null
-                        focus.clearFocus()
-                        keyboard?.hide()
-                        navigation =
-                            navigation.copy(
-                                settings = SettingsDestination.Overview,
-                                settingsReturnDirectly = false,
-                            )
-                    },
-                    openProjectCreation = namePresentation?.let { it::openProjectCreation },
-                )
+                key(shareEpoch) {
+                    WorkspaceToolbarActions(
+                        showFilter = showList,
+                        list = listState.value,
+                        selectFilter = listOwner?.let { it::selectFilter },
+                        markAllRead = chats?.let { it::markAllRead },
+                        update = updateToolbarAction.takeIf { showList },
+                        settingsFocus = settingsFocus,
+                        openSettings = { restore ->
+                            restoreSettingsFocus = restore
+                            restoreModelAccountsFailureId = null
+                            focus.clearFocus()
+                            keyboard?.hide()
+                            navigation =
+                                navigation.copy(
+                                    settings = SettingsDestination.Overview,
+                                    settingsReturnDirectly = false,
+                                )
+                        },
+                        openProjectCreation = namePresentation?.let { it::openProjectCreation },
+                    )
+                }
                 if (namePresentation?.restoreCreationFocus == true) {
                     LaunchedEffect(namePresentation) {
                         settingsFocus.requestFocus()
@@ -2323,6 +2418,7 @@ internal fun OkouApp(
                                         else null,
                                     wide = listWidth != null,
                                     forYouVisible = forYouVisible,
+                                    shareEpoch = shareEpoch,
                                     startupRecovery = startupRecovery,
                                     snackbar = snackbar,
                                     listToolbar = listToolbar,
@@ -2781,6 +2877,8 @@ internal fun OkouApp(
                                             appBarHeight = appBarHeight,
                                             sendProjects =
                                                 list.projects.takeIf { newTarget != null },
+                                            dismissOverlaysToken =
+                                                if (newTarget != null) shareOverlayDismiss else 0,
                                             editorKey = Unit,
                                         )
                                     }
@@ -2908,6 +3006,7 @@ private fun WorkspaceChatListPane(
     selectedChatId: String?,
     wide: Boolean,
     forYouVisible: Boolean,
+    shareEpoch: Int,
     startupRecovery: (@Composable () -> Unit)?,
     snackbar: SnackbarHostState,
     listToolbar: @Composable () -> Unit,
@@ -2984,66 +3083,68 @@ private fun WorkspaceChatListPane(
         remember(forYouState) {
             derivedStateOf(structuralEqualityPolicy()) { forYouState?.value?.unreadCount }
         }
-    ChatListScreen(
-        list,
-        composerInput,
-        onOpenChat,
-        provisionalChats,
-        onOpenProvisionalChat,
-        onRowAction,
-        onRequestMove,
-        moveFocus = moveFocus,
-        onMoveFocusFinished = onMoveFocusFinished,
-        renameThread = { id, restore ->
-            namePresentation?.openChat(
-                id,
-                fromConversation = false,
-                restoreFocus = restore,
-                list = listState.value,
-            )
-        },
-        renameProject = { id, restore ->
-            namePresentation?.openProject(id, restore, listState.value)
-        },
-        setProjectArchived = { id, archived ->
-            chats?.setProjectArchived(id, archived) == true
-        },
-        stepProject = { id, up -> chats?.stepProject(id, up) == true },
-        renamingProjectId =
-            (namePresentation?.editor?.target as? WorkspaceRenameTarget.Project)?.id,
-        renameFocus = namePresentation?.focusReturn,
-        onRenameFocusFinished = onRenameFocusFinished,
-        requestDeleteProject = onConfirmProjectDelete,
-        confirmingProjectDelete = confirmingProjectDelete,
-        projectExpansion = projectExpansion,
-        listState = listPositions[list.filter.ordinal],
-        expandProjects = expandProjects,
-        undoReturnFocus = listUndoFocus,
-        newChat = onNewChat,
-        showInbox = { listOwner?.selectFilter(ChatListFilter.Inbox) },
-        selectedChatId = selectedChatId,
-        wide = wide,
-        newChatEnabled = composer != null,
-        chatActionsEnabled = chats != null,
-        cachedRowsOpen = cachedStartupChats != null,
-        startupSyncPending = cachedStartupChats != null && startupRecovery == null,
-        startupPending = chats == null && startupRecovery == null,
-        startupRecovery = startupRecovery,
-        dismissProjectRenameRejection = { chats?.dismissProjectRenameRejection(it) },
-        forYou =
-            forYouUnreadCount?.let { unreadCount ->
-                ForYouEntry(unreadCount, wide && forYouVisible, onOpenForYou)
+    key(shareEpoch) {
+        ChatListScreen(
+            list,
+            composerInput,
+            onOpenChat,
+            provisionalChats,
+            onOpenProvisionalChat,
+            onRowAction,
+            onRequestMove,
+            moveFocus = moveFocus,
+            onMoveFocusFinished = onMoveFocusFinished,
+            renameThread = { id, restore ->
+                namePresentation?.openChat(
+                    id,
+                    fromConversation = false,
+                    restoreFocus = restore,
+                    list = listState.value,
+                )
             },
-        feedback = {
-            WorkspaceFeedbackHost(
-                snackbar,
-                Modifier.testTag("chat_list_feedback"),
-                restorePaneFocus = { threadId ->
-                    listUndoFocus.returningFrom(threadId.orEmpty(), InputMode.Keyboard)
+            renameProject = { id, restore ->
+                namePresentation?.openProject(id, restore, listState.value)
+            },
+            setProjectArchived = { id, archived ->
+                chats?.setProjectArchived(id, archived) == true
+            },
+            stepProject = { id, up -> chats?.stepProject(id, up) == true },
+            renamingProjectId =
+                (namePresentation?.editor?.target as? WorkspaceRenameTarget.Project)?.id,
+            renameFocus = namePresentation?.focusReturn,
+            onRenameFocusFinished = onRenameFocusFinished,
+            requestDeleteProject = onConfirmProjectDelete,
+            confirmingProjectDelete = confirmingProjectDelete,
+            projectExpansion = projectExpansion,
+            listState = listPositions[list.filter.ordinal],
+            expandProjects = expandProjects,
+            undoReturnFocus = listUndoFocus,
+            newChat = onNewChat,
+            showInbox = { listOwner?.selectFilter(ChatListFilter.Inbox) },
+            selectedChatId = selectedChatId,
+            wide = wide,
+            newChatEnabled = composer != null,
+            chatActionsEnabled = chats != null,
+            cachedRowsOpen = cachedStartupChats != null,
+            startupSyncPending = cachedStartupChats != null && startupRecovery == null,
+            startupPending = chats == null && startupRecovery == null,
+            startupRecovery = startupRecovery,
+            dismissProjectRenameRejection = { chats?.dismissProjectRenameRejection(it) },
+            forYou =
+                forYouUnreadCount?.let { unreadCount ->
+                    ForYouEntry(unreadCount, wide && forYouVisible, onOpenForYou)
                 },
-            )
-        },
-    )
+            feedback = {
+                WorkspaceFeedbackHost(
+                    snackbar,
+                    Modifier.testTag("chat_list_feedback"),
+                    restorePaneFocus = { threadId ->
+                        listUndoFocus.returningFrom(threadId.orEmpty(), InputMode.Keyboard)
+                    },
+                )
+            },
+        )
+    }
 }
 
 internal data class WorkspaceChatNavigation(

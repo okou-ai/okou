@@ -143,8 +143,29 @@ internal class ChatComposerOwner(
     private val draftWork = mutableMapOf<String, DraftWork>()
     private val openingThreadDrafts = mutableSetOf<String>()
     private val readableDrafts = mutableSetOf<String>()
-    private val attachmentJobs = mutableMapOf<String, Pair<Connection, Job>>()
+    private val attachmentJobs = mutableMapOf<String, Pair<Connection?, Job>>()
+    private val localWork = mutableSetOf<Job>()
     private val attachmentSlots = Semaphore(2)
+
+    private fun hasRetainedLocalWork(): Boolean =
+        mutable.value.openingActions.isNotEmpty() || localWork.isNotEmpty()
+
+    private fun releaseWhenIdle() {
+        if (connections.isEmpty() && !hasRetainedLocalWork()) {
+            localScope.cancel()
+            store.releaseEditor(identity, this)
+        }
+    }
+
+    private fun retainLocalWork(job: Job) {
+        localWork += job
+        store.retainOpeningWrite(job)
+        job.invokeOnCompletion {
+            localScope.launch {
+                if (localWork.remove(job)) releaseWhenIdle()
+            }
+        }
+    }
 
     fun attachmentFile(key: String): File =
         store.attachmentDirectory(identity).resolve(UUID.fromString(key).toString())
@@ -203,13 +224,11 @@ internal class ChatComposerOwner(
                     }
             }
         if (connections.isNotEmpty()) return false
-        if (mutable.value.openingActions.isNotEmpty()) {
-            // Finish accepted edits and navigation even if the last presentation goes away.
-            checkNotNull(restoring).invokeOnCompletion {
-                if (connections.isEmpty()) {
-                    localScope.cancel()
-                    store.releaseEditor(identity, this)
-                }
+        if (hasRetainedLocalWork()) {
+            // Finish accepted edits, shares, and navigation even if the last presentation goes
+            // away.
+            restoring?.invokeOnCompletion {
+                localScope.launch { releaseWhenIdle() }
             }
             return false
         }
@@ -311,7 +330,8 @@ internal class ChatComposerOwner(
                     null
                 }
             val opening = mutable.value.openingActions
-            if (connections.none { it.current() } && opening.isEmpty()) return@launch
+            if (connections.none { it.current() } && opening.isEmpty() && localWork.isEmpty())
+                return@launch
             val restored =
                 (saved?.journal ?: ComposerJournal()).withServerDrafts().withoutProcessPending()
             val firstInputs = store.takeFirstInputs(identity)
@@ -722,6 +742,90 @@ internal class ChatComposerOwner(
         return copy(drafts = drafts + (key to draft.editedText(text, source)))
     }
 
+    fun receiveShare(connection: Connection, text: String, uris: List<Uri>) {
+        if (!connection.current()) return
+        val sharedText = text.takeUnless(String::isBlankWebDraft).orEmpty()
+        val contentUris = uris.filter { it.scheme.equals("content", ignoreCase = true) }
+        if (sharedText.isEmpty() && contentUris.isEmpty()) return
+        val draftKey = ServerDraftTarget().key
+        if (mutable.value.journal != null) beginNew(connection, null)
+        val selection =
+            if (contentUris.isEmpty()) null else PendingAttachmentSelection(draftKey, draftKey)
+        if (selection != null) {
+            val initial = mutable.value
+            mutable.value =
+                initial.copy(
+                    readingAttachmentSelections = initial.readingAttachmentSelections + selection,
+                )
+        }
+        val work =
+            localScope.launch(start = CoroutineStart.LAZY) {
+                val self = checkNotNull(currentCoroutineContext()[Job])
+                try {
+                    restoreJournal()
+                    restoring?.join()
+                    val selected =
+                        if (contentUris.isEmpty()) emptyList()
+                        else store.readAttachmentMetadata(contentUris)
+                    if (selection != null) {
+                        uiState.first { state ->
+                            val key = selection.destination(state.journal)
+                            state.readingAttachmentSelections.firstOrNull {
+                                it.destination(state.journal) == key
+                            } === selection
+                        }
+                    }
+                    val initialJournal = mutable.value.journal ?: return@launch
+                    val journal = initialJournal.beginNew(draftKey)
+                    if (journal.entries[draftKey]?.pending != null) return@launch
+                    val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
+                    val mergedText =
+                        when {
+                            sharedText.isEmpty() -> draft.text
+                            draft.text.isBlankWebDraft() -> sharedText
+                            else -> "${draft.text}\n\n$sharedText"
+                        }
+                    val freshAttachments = selected.map { it.second }
+                    val mergedAttachments = draft.attachments + freshAttachments
+                    val updatedDraft =
+                        draft.copy(
+                            text = mergedText,
+                            dirty = true,
+                            revision = draft.revision + 1,
+                            source = draftKey,
+                            attachments = mergedAttachments,
+                            structuredParts = draft.structuredParts?.replaceDraftText(mergedText),
+                        )
+                    replace(journal.copy(drafts = journal.drafts + (draftKey to updatedDraft)))
+                    val remote = connections.firstOrNull {
+                        it.canUseRemote() && it.service.attachmentService != null
+                    }
+                    if (mergedAttachments.all { it.reference != null }) {
+                        connections
+                            .firstOrNull { it.canUseRemote() }
+                            ?.let { synchronize(it, ServerDraftTarget()) }
+                    }
+                    selected.forEach { (uri, attachment) ->
+                        if (remote != null) startAttachment(remote, attachment, uri)
+                        else stageLocalAttachment(attachment, uri)
+                    }
+                } finally {
+                    if (selection != null) {
+                        val state = mutable.value
+                        mutable.value =
+                            state.copy(
+                                readingAttachmentSelections =
+                                    state.readingAttachmentSelections - selection,
+                            )
+                    }
+                    if (localWork.remove(self)) releaseWhenIdle()
+                }
+            }
+        retainLocalWork(work)
+        restoreJournal()
+        work.start()
+    }
+
     fun addAttachments(
         connection: Connection,
         draftKey: String,
@@ -868,6 +972,87 @@ internal class ChatComposerOwner(
                     if (percent == null) state.attachmentProgress - key
                     else state.attachmentProgress + (key to percent),
             )
+    }
+
+    private fun updateAttachmentLocal(
+        key: String,
+        transform: (DraftChatAttachment) -> DraftChatAttachment,
+    ): DraftChatAttachment? {
+        val (draftKey, draft) = attachmentDraft(key) ?: return null
+        val updated = transform(draft.attachments.first { it.key == key })
+        val attachments = draft.attachments.map { if (it.key == key) updated else it }
+        val journal = mutable.value.journal ?: return null
+        replace(
+            journal.copy(
+                drafts =
+                    journal.drafts +
+                        (draftKey to
+                            draft.copy(
+                                attachments = attachments,
+                                dirty = true,
+                                revision = draft.revision + 1,
+                            )),
+            ),
+        )
+        if (attachments.all { it.reference != null }) {
+            val remote = connections.firstOrNull { it.canUseRemote() }
+            if (remote != null) serverTarget(draftKey)?.let { synchronize(remote, it) }
+        }
+        return updated
+    }
+
+    private fun stageLocalAttachment(attachment: DraftChatAttachment, source: Uri) {
+        val key = attachment.key
+        if (attachment.reference != null || attachment.failure != null || key in attachmentJobs)
+            return
+        val job =
+            localScope.launch(start = CoroutineStart.LAZY) {
+                val self = checkNotNull(currentCoroutineContext()[Job])
+                fun active() = attachmentJobs[key]?.second === self
+                try {
+                    var stagedForUpload: DraftChatAttachment? = null
+                    try {
+                        val file = attachmentFile(key)
+                        val size = attachmentSlots.withPermit {
+                            if (!active()) return@launch
+                            store.contentResolver.stageChatAttachment(source, file)
+                        }
+                        if (size > MaxChatAttachmentBytes) throw AttachmentTooLarge()
+                        if (!active()) return@launch
+                        stagedForUpload =
+                            updateAttachmentLocal(key) { it.copy(staged = true, size = size) }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (active()) {
+                            updateAttachmentLocal(key) {
+                                it.copy(
+                                    failure =
+                                        when (error) {
+                                            is AttachmentTooLarge -> AttachmentFailure.TooLarge
+                                            is AttachmentSourceUnavailable ->
+                                                AttachmentFailure.SourceUnavailable
+                                            else -> AttachmentFailure.UploadFailed
+                                        },
+                                )
+                            }
+                        }
+                    } finally {
+                        if (attachmentJobs[key]?.second === self) {
+                            attachmentJobs.remove(key)
+                        }
+                    }
+                    val ready = stagedForUpload ?: return@launch
+                    connections
+                        .firstOrNull { it.canUseRemote() && it.service.attachmentService != null }
+                        ?.let { startAttachment(it, ready) }
+                } finally {
+                    if (localWork.remove(self)) releaseWhenIdle()
+                }
+            }
+        attachmentJobs[key] = null to job
+        retainLocalWork(job)
+        job.start()
     }
 
     private fun startAttachment(
