@@ -1,13 +1,24 @@
-//! E2E timing helpers — measure durations from API start time.
+//! Timing helpers for scheduled ticks and durations from API start time.
 
 use guest_contracts::epoch_milliseconds::is_plausible_epoch_milliseconds;
 use guest_telemetry::telemetry::record_sandbox_op;
 use guest_telemetry::{log_info, log_warn};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
+use tokio::time::Instant;
 
 const LOG_TAG: &str = "sandbox:guest-agent";
 static INVALID_API_START_TIME_WARNED: AtomicBool = AtomicBool::new(false);
+
+/// Observe whole milliseconds of lag from a Tokio interval's scheduled tick.
+pub(crate) fn scheduled_tick_lag_ms(scheduled_at: Instant) -> u64 {
+    u64::try_from(
+        Instant::now()
+            .saturating_duration_since(scheduled_at)
+            .as_millis(),
+    )
+    .unwrap_or(u64::MAX)
+}
 
 /// Record an E2E duration from an already captured API start timestamp.
 pub fn record_e2e_from_api_start(op_name: &str, api_start: &str) {
