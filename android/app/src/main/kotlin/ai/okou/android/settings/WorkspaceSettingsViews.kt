@@ -392,22 +392,23 @@ internal fun ModelAccounts(
     val accounts = state.accounts.value
     var confirmResetAccountId by remember { mutableStateOf<String?>(null) }
     var pendingResetFocusAccountId by remember { mutableStateOf<String?>(null) }
-    val confirmResetAccount = accounts?.find {
-        it.id == confirmResetAccountId && it.canResetUsage()
+    val confirmResetAccount = accounts?.find { it.id == confirmResetAccountId }
+    val confirmResetCredits = confirmResetAccount?.availableResetCredits()
+    LaunchedEffect(confirmResetAccountId, confirmResetCredits != null) {
+        if (confirmResetAccountId != null && confirmResetCredits == null) {
+            confirmResetAccountId = null
+        }
     }
-    LaunchedEffect(confirmResetAccount?.id) {
-        if (confirmResetAccount == null) confirmResetAccountId = null
-    }
-    if (confirmResetAccount != null) {
+    if (confirmResetAccount != null && confirmResetCredits != null) {
         val provider = confirmResetAccount.provider
         val accountIndex =
             accounts
                 .filter { it.provider == provider }
                 .indexOfFirst { it.id == confirmResetAccount.id } + 1
-        val accountName = accountDisplayName(confirmResetAccount, accountIndex.coerceAtLeast(1))
+        val accountName = accountDisplayName(confirmResetAccount, accountIndex)
         val remaining =
             NumberFormat.getIntegerInstance(LocalLocale.current.platformLocale)
-                .format(confirmResetAccount.subscriptionResetCredits ?: 0L)
+                .format(confirmResetCredits)
         val resetBusy =
             !actionsEnabled ||
                 confirmResetAccount.id in state.resetting ||
@@ -415,10 +416,7 @@ internal fun ModelAccounts(
         OkouConfirmationDialog(
             title = stringResource(R.string.settings_account_reset_title),
             confirm = stringResource(R.string.settings_account_reset_action),
-            onDismiss = {
-                confirmResetAccountId = null
-                pendingResetFocusAccountId = null
-            },
+            onDismiss = { confirmResetAccountId = null },
             onConfirm = {
                 val id = confirmResetAccount.id
                 confirmResetAccountId = null
@@ -489,6 +487,8 @@ internal fun ModelAccounts(
                                             switch == account.id,
                                             switch != null,
                                             account.id in state.resetting,
+                                            confirmResetAccountId == account.id &&
+                                                confirmResetCredits != null,
                                             pendingResetFocusAccountId == account.id,
                                             actionsEnabled,
                                             activateAccount,
@@ -533,6 +533,7 @@ private fun ModelAccountRow(
     switching: Boolean,
     groupSwitching: Boolean,
     resetting: Boolean,
+    resetDialogOpen: Boolean,
     restoreFocusAfterReset: Boolean,
     actionsEnabled: Boolean,
     activateAccount: (String) -> Unit,
@@ -555,29 +556,20 @@ private fun ModelAccountRow(
     val showStacked = settingsDetailsStacked()
     val selectionStyle = MaterialTheme.typography.bodyMedium
     val selectionWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
-    val showReset = account.canResetUsage()
+    val resetCredits = account.availableResetCredits()
+    val showReset = resetCredits != null
     val rowFocus = remember { FocusRequester() }
     val resetButtonFocus = remember { FocusRequester() }
     var resetFocused by remember { mutableStateOf(false) }
-    var hadResetInFlight by remember { mutableStateOf(false) }
-    LaunchedEffect(resetting, showReset, restoreFocusAfterReset) {
-        if (resetting) {
-            hadResetInFlight = true
-            return@LaunchedEffect
-        }
-        if (hadResetInFlight) {
-            hadResetInFlight = false
-            if (restoreFocusAfterReset) {
-                onResetFocusRestored()
-                if (!showReset || !resetButtonFocus.requestFocus()) {
-                    rowFocus.requestFocus()
-                }
+    LaunchedEffect(resetDialogOpen, resetting, showReset, restoreFocusAfterReset) {
+        if (restoreFocusAfterReset) {
+            if (resetDialogOpen || resetting) return@LaunchedEffect
+            onResetFocusRestored()
+            if (!showReset || !resetButtonFocus.requestFocus()) {
+                rowFocus.requestFocus()
             }
-            return@LaunchedEffect
-        }
-        if (!showReset && (resetFocused || restoreFocusAfterReset)) {
+        } else if (!showReset && resetFocused) {
             resetFocused = false
-            if (restoreFocusAfterReset) onResetFocusRestored()
             rowFocus.requestFocus()
         }
     }
@@ -670,9 +662,9 @@ private fun ModelAccountRow(
                     stringResource(R.string.settings_provider_credit_balance, providerName, value),
                 )
             }
-            if (showReset) {
+            if (resetCredits != null) {
                 ModelAccountResetSection(
-                    credits = account.subscriptionResetCredits ?: 0L,
+                    credits = resetCredits,
                     expiresAt = account.resetCreditExpiresAt(currentTime),
                     nowMillis = currentTime,
                     resetting = resetting,

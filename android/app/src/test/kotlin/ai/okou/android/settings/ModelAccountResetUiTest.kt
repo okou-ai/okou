@@ -230,6 +230,26 @@ class ModelAccountResetUiTest {
         compose.onNodeWithText("This cannot be undone.", substring = true).assertDoesNotExist()
         assertTrue(resets.isEmpty())
 
+        // Losing eligibility while the dialog is open closes it and clears the armed target so a
+        // later refresh restoring positive credits does not reopen the dialog unexpectedly.
+        compose.onNodeWithText("Reset usage").performClick()
+        compose.onNodeWithText("This cannot be undone.", substring = true).assertIsDisplayed()
+        compose.runOnIdle {
+            state.value =
+                WorkspaceSettingsState(
+                    accounts =
+                        SettingsRead(
+                            listOf(activeCodex, standbyCodex.copy(subscriptionResetCredits = 0L)),
+                        ),
+                )
+        }
+        compose.onNodeWithText("This cannot be undone.", substring = true).assertDoesNotExist()
+        compose.runOnIdle {
+            state.value =
+                WorkspaceSettingsState(accounts = SettingsRead(listOf(activeCodex, standbyCodex)))
+        }
+        compose.onNodeWithText("This cannot be undone.", substring = true).assertDoesNotExist()
+
         compose.onNodeWithText("Reset usage").performClick()
         compose
             .onNode(hasText("Reset usage") and hasClickAction() and hasAnyAncestor(isDialog()))

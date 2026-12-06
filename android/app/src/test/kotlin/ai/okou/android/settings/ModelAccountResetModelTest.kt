@@ -229,7 +229,16 @@ class ModelAccountResetModelTest {
                 fixture.resetStatus = 500
                 fixture.resetBeforeError = true
 
-                val model = settings(store, api)
+                var failRefresh = false
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun recoverySubscriptions(): RecoverySubscriptions {
+                            if (failRefresh) throw ApiFailure.Http(400, null, null, null)
+                            return api.service.recoverySubscriptions()
+                        }
+                    }
+
+                val model = settings(store, api, service = service)
                 model.visible(SettingsDestination.ModelAccounts)
                 model.uiState.first { it.accounts.value != null }
 
@@ -249,26 +258,25 @@ class ModelAccountResetModelTest {
                 assertEquals(1, fixture.accountReads.get())
                 model.dismissActionFailure(failed.actionFailures.single())
 
-                // Retrying reuses the exact same idempotencyKey and converges on alreadyRedeemed.
+                // Retrying reuses the exact same idempotencyKey and immediately reconciles the
+                // spent credit on alreadyRedeemed even if the follow-up refresh fails.
                 fixture.resetStatus = 200
+                failRefresh = true
                 model.reset(SettingsApiFixture.primaryAccount)
-                val recovered =
+                val reconciled =
                     model.uiState.first { state ->
-                        state.resetting.isEmpty() &&
-                            state.accounts.value
-                                .orEmpty()
-                                .single { it.id == SettingsApiFixture.primaryAccount }
-                                .subscriptionResetCredits == 1L &&
-                            state.accounts.value
-                                .orEmpty()
-                                .single { it.id == SettingsApiFixture.primaryAccount }
-                                .subscriptionUsage
-                                ?.fiveHour
-                                ?.remainingPercent == 100.0
+                        state.resetting.isEmpty() && state.accounts.refreshFailure != null
                     }
-                assertTrue(recovered.actionFailures.isEmpty())
+                assertTrue(reconciled.actionFailures.isEmpty())
+                assertEquals(
+                    1L,
+                    reconciled.accounts.value!!
+                        .single { it.id == SettingsApiFixture.primaryAccount }
+                        .subscriptionResetCredits,
+                )
                 assertEquals(2, fixture.resetRequests.size)
                 assertEquals(fixture.resetRequests[0].second, fixture.resetRequests[1].second)
+                failRefresh = false
 
                 // If another uncertain failure actually consumes a credit and a subsequent refresh
                 // observes the lower credit count, the next explicit reset gets a fresh key.

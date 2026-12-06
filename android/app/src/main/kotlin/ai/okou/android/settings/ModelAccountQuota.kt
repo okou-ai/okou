@@ -23,8 +23,13 @@ private fun parseReset(value: String?): Instant? = value?.let {
     runCatching { Instant.parse(it) }.getOrNull()
 }
 
+internal fun RecoverySubscriptionsSubscriptionsItem.availableResetCredits(): Long? =
+    subscriptionResetCredits?.takeIf {
+        subscriptionResetSupported == true && !needsReconnect && it > 0L
+    }
+
 internal fun RecoverySubscriptionsSubscriptionsItem.canResetUsage(): Boolean =
-    subscriptionResetSupported == true && !needsReconnect && (subscriptionResetCredits ?: 0L) > 0L
+    availableResetCredits() != null
 
 internal fun RecoverySubscriptionsSubscriptionsItem.resetCreditExpiresAt(
     nowMillis: Long,

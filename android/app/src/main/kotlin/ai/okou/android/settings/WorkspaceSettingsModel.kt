@@ -430,12 +430,8 @@ internal constructor(
         val state = mutable.value
         val account = state.accounts.value?.find { it.id == accountId } ?: return
         val provider = account.provider ?: return
-        if (
-            !authorized() ||
-                !account.canResetUsage() ||
-                accountId in state.resetting ||
-                state.switching[provider] == accountId
-        )
+        val baselineCredits = account.availableResetCredits() ?: return
+        if (!authorized() || accountId in state.resetting || state.switching[provider] == accountId)
             return
 
         val refresh = accountsRead
@@ -443,33 +439,31 @@ internal constructor(
             accountsRefreshRequested = true
             refresh.cancel()
         }
-        val baselineCredits = account.subscriptionResetCredits ?: 0L
-        val key =
-            pendingResetKeys
-                .getOrPut(accountId) {
-                    PendingResetKey(UUID.randomUUID().toString(), baselineCredits)
-                }
-                .key
+        val pending =
+            pendingResetKeys.getOrPut(accountId) {
+                PendingResetKey(UUID.randomUUID().toString(), baselineCredits)
+            }
         mutable.update { latest -> latest.copy(resetting = latest.resetting + accountId) }
         viewModelScope.launch {
             var shouldRefresh = false
             try {
                 val result =
                     retryUnexecutedWrite(canWrite = authorized) {
-                        service.resetSubscription(accountId, key)
+                        service.resetSubscription(accountId, pending.key)
                     }
                 currentCoroutineContext().ensureActive()
                 if (!authorized()) return@launch
                 pendingResetKeys.remove(accountId)
                 shouldRefresh = true
                 when (result.outcome) {
-                    ResetSubscriptionResultOutcome.RESET -> {
+                    ResetSubscriptionResultOutcome.RESET,
+                    ResetSubscriptionResultOutcome.ALREADYREDEEMED -> {
                         updateAccountResetCredits(accountId) { current ->
-                            ((current ?: 1L) - 1L).coerceAtLeast(0L)
+                            val decremented = (pending.baselineCredits - 1L).coerceAtLeast(0L)
+                            if (current != null) minOf(current, decremented) else decremented
                         }
                         saveCachedAccounts()
                     }
-                    ResetSubscriptionResultOutcome.ALREADYREDEEMED -> Unit
                     ResetSubscriptionResultOutcome.NOTHINGTORESET -> {
                         reportActionFailure(SettingsNotice.ModelAccountResetNothingToReset)
                     }
@@ -537,10 +531,8 @@ internal constructor(
         val inFlight = mutable.value.resetting
         pendingResetKeys.entries.removeAll { (id, pending) ->
             if (id in inFlight) return@removeAll false
-            val fresh = byId[id]
-            fresh == null ||
-                !fresh.canResetUsage() ||
-                (fresh.subscriptionResetCredits ?: 0L) < pending.baselineCredits
+            val freshCredits = byId[id]?.availableResetCredits()
+            freshCredits == null || freshCredits < pending.baselineCredits
         }
     }
 

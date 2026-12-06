@@ -203,10 +203,10 @@ without layout shift. Retain one per-account idempotency key across unsettled
 retries in the workspace session until a definite outcome, a confirmed server
 refresh showing the credit was spent or reset eligibility changed, or a terminal
 not-found response settles so retries consume at most one credit. Keep the reset
-write separate from the follow-up account refresh: a confirmed reset decrements
-the cached count immediately and refreshes quota windows without a redundant
-success Snackbar (any readback failure uses the account-refresh Snackbar rather
-than a reset error), an already-redeemed response refreshes silently, and
+write separate from the follow-up account refresh: a confirmed reset or
+already-redeemed retry reconciles the cached count immediately and refreshes
+quota windows without a redundant success Snackbar (any readback failure uses
+the account-refresh Snackbar rather than a reset error), and
 nothing-to-reset, no-credit (updating cached count to zero), or failed/uncertain
 writes report Settings Snackbars. When consuming the last reset credit collapses
 the reset block, animate the height transition and transfer keyboard focus to
@@ -337,15 +337,15 @@ account email.
   and supports plan, quota, reconnect and account switching regardless of
   `_geminiAntigravity`. Verify `Reconnect required` supporting text on a
   selectable reconnect-required model in the model panel.
-- On Model accounts, verify eligible active and standby Codex accounts with
+- On Model accounts, verify eligible active and standby ChatGPT accounts with
   positive reset credits show remaining resets, future expiration time (omitted
   when absent or past), and `Reset usage` while Claude, Google AI,
   reconnect-required, missing, and zero-credit accounts omit the reset block.
   Verify confirmation cancellation restores focus, confirmation dismisses the
   dialog and shows `Resetting…` in place without switching the active account
   or shifting layout, retries after an uncertain failure reuse the same
-  idempotency key (`alreadyRedeemed`), failed post-reset refresh reports a
-  refresh error rather than a reset error, `nothingToReset` and `noCredit` show
-  their Snackbars, `1 -> 0` exhaustion transfers keyboard focus back to the
-  account row, and narrow/200% font layouts stack cleanly in light and dark
-  themes.
+  idempotency key and reconcile on an already-redeemed response, failed
+  post-reset refresh reports a refresh error rather than a reset error,
+  nothing-to-reset and no-credit outcomes show their Snackbars, `1 -> 0`
+  exhaustion transfers keyboard focus back to the account row, and narrow/200%
+  font layouts stack cleanly in light and dark themes.
