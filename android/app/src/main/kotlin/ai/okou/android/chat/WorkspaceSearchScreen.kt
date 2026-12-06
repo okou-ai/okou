@@ -105,8 +105,6 @@ private data class SearchSources(
 internal fun WorkspaceSearchScreen(
     state: ChatListUiState,
     search: ChatSearchState,
-    widthDp: Int,
-    listWidth: Int?,
     focusOnEntry: Boolean,
     onFocused: () -> Unit,
     onClose: () -> Unit,

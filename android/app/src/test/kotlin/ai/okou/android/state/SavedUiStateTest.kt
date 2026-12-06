@@ -134,8 +134,6 @@ class SavedUiStateTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(row)),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -167,8 +165,6 @@ class SavedUiStateTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -222,8 +218,6 @@ class SavedUiStateTest {
                 WorkspaceSearchScreen(
                     state = chats,
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -347,8 +341,6 @@ class SavedUiStateTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -411,8 +403,6 @@ class SavedUiStateTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -461,8 +451,6 @@ class SavedUiStateTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -543,8 +531,6 @@ class SavedUiStateTest {
                 WorkspaceSearchScreen(
                     state = list,
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -615,8 +601,6 @@ class SavedUiStateTest {
                 WorkspaceSearchScreen(
                     state = list,
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -703,8 +687,6 @@ class SavedUiStateTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -767,8 +749,6 @@ class SavedUiStateTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
                         search = search,
-                        widthDp = 400,
-                        listWidth = null,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -840,8 +820,6 @@ class SavedUiStateTest {
                             threadsByRecency = rows,
                         ),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},

@@ -2296,8 +2296,6 @@ internal fun OkouApp(
                                 WorkspaceSearchScreen(
                                     state = listState.value,
                                     search = searchState,
-                                    widthDp = window.width,
-                                    listWidth = listWidth,
                                     focusOnEntry = focusSearch,
                                     onFocused = { focusSearch = false },
                                     onInputFocusGained = {

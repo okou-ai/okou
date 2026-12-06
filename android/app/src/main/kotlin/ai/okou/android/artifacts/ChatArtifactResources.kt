@@ -42,7 +42,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -737,15 +736,9 @@ internal fun resourceReturnRow(
 
 @Composable
 private fun ResourceHeading(@androidx.annotation.StringRes label: Int) {
-    val layoutDirection = LocalLayoutDirection.current
     Text(
         stringResource(label),
-        Modifier.padding(
-                start = ListItemDefaults.ContentPadding.calculateStartPadding(layoutDirection),
-                end = ListItemDefaults.ContentPadding.calculateEndPadding(layoutDirection),
-                bottom = 8.dp,
-            )
-            .semantics { heading() },
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

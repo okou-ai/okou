@@ -38,8 +38,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -88,7 +86,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -161,9 +158,6 @@ internal fun ArtifactCatalogList(
     val clearQuery = searchClearAction(searchFocus) { input.clearText() }
     val allFilterFocus = remember { FocusRequester() }
     val rowFocus = remember { FocusRequester() }
-    val layoutDirection = LocalLayoutDirection.current
-    val rowStartPadding = ListItemDefaults.ContentPadding.calculateStartPadding(layoutDirection)
-    val rowEndPadding = ListItemDefaults.ContentPadding.calculateEndPadding(layoutDirection)
     val returnRow = returnRequest?.let { request ->
         request.refreshRow?.let { groups.returnRow(it.key, null) }
             ?: groups.returnRow(
@@ -292,7 +286,7 @@ internal fun ArtifactCatalogList(
                         item(key = day.name) {
                             WorkspaceSearchGroupHeading(
                                 stringResource(day.label),
-                                Modifier.padding(start = rowStartPadding, end = rowEndPadding),
+                                Modifier.padding(horizontal = 16.dp),
                                 topPadding = if (index == 0) 8.dp else 12.dp,
                             )
                         }

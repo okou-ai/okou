@@ -88,8 +88,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = { closed = true },
@@ -122,6 +120,10 @@ class WorkspaceSearchScreenTest {
         val back = compose.onNodeWithContentDescription("Back").assertIsDisplayed()
         val backBounds = back.getUnclippedBoundsInRoot()
         assertTrue(backBounds.left >= barBounds.left && backBounds.right <= bounds.left)
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        val emptyBounds = field.assertIsFocused().getUnclippedBoundsInRoot()
+        assertEquals(barBounds.left + 52.dp, emptyBounds.left)
+        assertEquals(barBounds.right - 4.dp, emptyBounds.right)
         back.performClick()
         assertTrue(closed)
     }
@@ -155,8 +157,6 @@ class WorkspaceSearchScreenTest {
                             state =
                                 ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
                             search = search,
-                            widthDp = 288,
-                            listWidth = null,
                             focusOnEntry = false,
                             onFocused = {},
                             onClose = {},
@@ -202,8 +202,6 @@ class WorkspaceSearchScreenTest {
                         WorkspaceSearchScreen(
                             state = ChatListUiState(confirmedAt = 1),
                             search = search,
-                            widthDp = 288,
-                            listWidth = null,
                             focusOnEntry = false,
                             onFocused = {},
                             onClose = {},
@@ -272,8 +270,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -310,8 +306,6 @@ class WorkspaceSearchScreenTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1),
                         search = search,
-                        widthDp = 400,
-                        listWidth = null,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -352,8 +346,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -399,8 +391,6 @@ class WorkspaceSearchScreenTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1),
                         search = search,
-                        widthDp = 400,
-                        listWidth = null,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -481,8 +471,6 @@ class WorkspaceSearchScreenTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1),
                         search = search,
-                        widthDp = 400,
-                        listWidth = null,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -529,8 +517,6 @@ class WorkspaceSearchScreenTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1),
                         search = search,
-                        widthDp = 1000,
-                        listWidth = 320,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -615,8 +601,6 @@ class WorkspaceSearchScreenTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1),
                         search = search,
-                        widthDp = 1000,
-                        listWidth = 320,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -666,8 +650,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -748,8 +730,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = chats,
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -897,8 +877,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -983,8 +961,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -1077,8 +1053,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = list,
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -1123,8 +1097,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = chats,
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -1190,8 +1162,6 @@ class WorkspaceSearchScreenTest {
                         WorkspaceSearchScreen(
                             state = ChatListUiState(confirmedAt = 1),
                             search = search,
-                            widthDp = 320,
-                            listWidth = null,
                             focusOnEntry = false,
                             onFocused = {},
                             onClose = {},
@@ -1244,8 +1214,6 @@ class WorkspaceSearchScreenTest {
                         WorkspaceSearchScreen(
                             state = ChatListUiState(),
                             search = search,
-                            widthDp = 320,
-                            listWidth = null,
                             focusOnEntry = false,
                             onFocused = {},
                             onClose = {},
@@ -1294,8 +1262,6 @@ class WorkspaceSearchScreenTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
                         search = search,
-                        widthDp = 400,
-                        listWidth = null,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -1384,8 +1350,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},

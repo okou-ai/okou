@@ -119,13 +119,13 @@ internal fun workspaceSearchControlHeight(): Dp {
 }
 
 @Composable
-internal fun workspaceIntegratedSearchControlHeight(): Dp {
+private fun workspaceIntegratedSearchControlHeight(): Dp {
     val lineHeight = workspaceSearchTextStyle().lineHeight
     return with(LocalDensity.current) { maxOf(56.dp, lineHeight.toDp() + 16.dp) }
 }
 
 @Composable
-internal fun WorkspaceSearchToolbar(
+private fun WorkspaceSearchToolbar(
     widthDp: Int,
     listWidth: Int?,
     leading: @Composable () -> Unit,
@@ -183,12 +183,11 @@ internal fun WorkspaceSearchField(
     val endPadding =
         when {
             iconOnly -> 0.dp
-            integrated && hasTrailingAction -> 4.dp
-            integrated -> 16.dp
+            integrated -> 4.dp
             hasTrailingAction -> 0.dp
             else -> searchFieldEdge
         }
-    val gap = if (integrated) 4.dp else searchIconGap
+    val gap = if (integrated) 0.dp else searchIconGap
     Row(
         modifier
             .height(height)

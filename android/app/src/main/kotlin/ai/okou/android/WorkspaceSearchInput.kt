@@ -72,7 +72,14 @@ internal fun WorkspaceSearchInput(
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 decorationBox = { input ->
-                    SearchInputPlaceholderBox(hasText, label, style, Modifier.fillMaxSize(), input)
+                    SearchInputPlaceholderBox(
+                        hasText,
+                        label,
+                        style,
+                        Modifier.fillMaxSize()
+                            .padding(start = 4.dp, end = if (hasText) 4.dp else 12.dp),
+                        input,
+                    )
                 },
             )
             if (hasText) {
@@ -138,7 +145,14 @@ internal fun WorkspaceSearchInput(
                 onKeyboardAction = { keyboard?.hide() },
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 decorator = { input ->
-                    SearchInputPlaceholderBox(hasText, label, style, Modifier.fillMaxSize(), input)
+                    SearchInputPlaceholderBox(
+                        hasText,
+                        label,
+                        style,
+                        Modifier.fillMaxSize()
+                            .padding(start = 4.dp, end = if (hasText) 4.dp else 12.dp),
+                        input,
+                    )
                 },
             )
             if (hasText) {
