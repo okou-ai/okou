@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.R
+import ai.okou.android.artifacts.messageArtifactLink
 import android.content.ActivityNotFoundException
 import android.content.Context
 import androidx.browser.customtabs.CustomTabsIntent
@@ -195,6 +196,7 @@ internal fun ConversationLinkText(
                 for ((range, link) in links) {
                     append(text.subSequence(start, range.start))
                     val chat = link is ConversationLink.Chat
+                    val opensInApp = chat || messageArtifactLink(range.item) != null
                     withLink(
                         LinkAnnotation.Clickable(
                             if (chat) "chat" else "web",
@@ -208,7 +210,7 @@ internal fun ConversationLinkText(
                                 focusedStyle = SpanStyle(background = focusFill),
                             ),
                         ) {
-                            if (chat) focus.saveFocusedChild()
+                            if (opensInApp) focus.saveFocusedChild()
                             latestActions.value.open(link, key)
                         },
                     ) {

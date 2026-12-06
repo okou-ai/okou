@@ -175,6 +175,7 @@ internal fun ConversationMessageRow(
                     }
                     val returningReply =
                         imageFocusReply(artifactActions?.restoreKey ?: links?.restoreKey)
+                            ?: markdownLinkFocusReply(links?.restoreKey)
                             ?: code?.returning?.target?.messageId
                     if (returningReply != null) {
                         LaunchedEffect(returningReply, entry.earlier) {

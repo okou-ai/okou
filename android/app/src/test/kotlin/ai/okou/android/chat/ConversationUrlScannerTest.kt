@@ -64,12 +64,17 @@ class ConversationUrlScannerTest {
         val quote = "「/artifacts/abc1234567.png」"
         assertTrue(hasUrlTokenBoundary(quote, quote.indexOf("/artifacts/")))
 
+        val angleAutolink = "<https://a.okou.io/abc1234567.png>"
+        assertTrue(hasUrlTokenBoundary(angleAutolink, angleAutolink.indexOf("https://")))
+
         for (embedded in
             listOf(
                 "prefixhttps://a.okou.io/abc1234567.png",
                 "foo/artifacts/abc1234567.png",
                 "url=https://a.okou.io/abc1234567.png",
                 "foo_https://a.okou.io/abc1234567.png",
+                "<a href=\"https://a.okou.io/abc1234567.png\"",
+                "<iframe title=\"a>b\" src='/artifacts/abc1234567.png'",
             )) {
             val idx =
                 embedded.indexOf("https://").takeIf { it >= 0 } ?: embedded.indexOf("/artifacts/")
@@ -144,8 +149,13 @@ class ConversationUrlScannerTest {
                 // Cross-member single permission
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_other&userId=user_1",
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_other",
-                // Malformed single permission action
+                // Malformed single permission action, slug, expiry, or duplicate query keys
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&action=grant",
+                "/connectors/permissions?connectorSlug=Bad_Slug&permission=read&orgId=org_1&userId=user_1",
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&action=deny&expiresIn=1h",
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&expiresIn=30d",
+                "/connectors/permissions?connectorSlug=github&connectorSlug=slack&permission=read&orgId=org_1&userId=user_1",
+                "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1",
                 // Cross-chat remote device approval
                 "/chats/$otherThreadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=SSH",
                 // Missing idempotencyKey on subscription reset

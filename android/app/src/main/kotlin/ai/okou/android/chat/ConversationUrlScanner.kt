@@ -182,6 +182,7 @@ internal fun findBareUrlTokens(text: String): Sequence<MatchResult> =
 
 internal fun hasUrlTokenBoundary(source: String, index: Int): Boolean {
     if (index <= 0) return true
+    if (isInsideUnclosedHtmlTag(source, index)) return false
     if (endsWithEmojiKeycapOrFlag(source, index)) return true
     var cursor = index
     var baseCodePoint = -1
@@ -246,6 +247,34 @@ private fun endsWithEmojiKeycapOrFlag(source: String, end: Int): Boolean {
         }
     }
     return false
+}
+
+private fun isInsideUnclosedHtmlTag(source: String, end: Int): Boolean {
+    var inTag = false
+    var quote = '\u0000'
+    var index = 0
+    while (index < end) {
+        val ch = source[index]
+        if (inTag) {
+            if (quote != '\u0000') {
+                if (ch == quote) quote = '\u0000'
+            } else if (ch == '"' || ch == '\'') {
+                quote = ch
+            } else if (ch == '>') {
+                inTag = false
+            }
+        } else if (ch == '<' && index + 1 < end) {
+            val initial = source[index + 1]
+            val isSchemeAutolink =
+                source.startsWith("http://", index + 1, ignoreCase = true) ||
+                    source.startsWith("https://", index + 1, ignoreCase = true)
+            if (!isSchemeAutolink && (initial.isLetter() || initial == '!' || initial == '/')) {
+                inTag = true
+            }
+        }
+        index++
+    }
+    return inTag
 }
 
 internal fun hasStreamingUrlBoundary(source: String, end: Int): Boolean {
@@ -484,14 +513,23 @@ internal fun classifyConversationActionUrl(
     }
 
     if (path == PermissionSinglePath) {
-        val connectorSlug = url.queryParameter("connectorSlug") ?: url.queryParameter("ref")
+        val connectorSlug = url.queryParameter("connectorSlug")
         val permission = url.queryParameter("permission")
         val action = url.queryParameter("action") ?: "allow"
+        val expiresIn = url.queryParameter("expiresIn")
+        val validExpiresIn =
+            when (action) {
+                "allow" -> expiresIn == null || expiresIn in permissionExpiresInValues
+                "deny" -> expiresIn == null
+                else -> false
+            }
         val valid =
-            isValidMemberOwner(url, context) &&
-                !connectorSlug.isNullOrEmpty() &&
-                !permission.isNullOrEmpty() &&
-                (action == "allow" || action == "deny") &&
+            url.querySize == url.queryParameterNames.size &&
+                isValidMemberOwner(url, context) &&
+                isValidConnectorSlug(connectorSlug) &&
+                permission != null &&
+                permission.length in 1..MaxPermissionLength &&
+                validExpiresIn &&
                 isValidOptionalCallback(url, context)
         return if (valid) null else invalid
     }

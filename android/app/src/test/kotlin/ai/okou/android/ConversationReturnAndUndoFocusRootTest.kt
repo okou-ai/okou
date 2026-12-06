@@ -7,6 +7,8 @@ import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConversationHistorySync
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
@@ -35,10 +38,12 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSystemClock
 
@@ -292,6 +297,67 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
             convDismiss.performKeyInput { pressKey(Key.Enter) }
             convDismiss.assertDoesNotExist()
             compose.onNodeWithContentDescription("Chat actions").assertIsFocused()
+        }
+
+    @Test
+    fun inlineArtifactLinksInTableAndDuplicateOccurrencesOpenInAppPreviewAndReturnFocus() =
+        withHardwareKeyboard {
+            val fixture = ArtifactApiFixture(app.fixture)
+            fixture.install()
+            val body =
+                """
+                /artifacts/artifacts2.md
+
+                [Open summary again](/artifacts/artifacts2.md)
+
+                | Artifact |
+                | --- |
+                | /artifacts/artifacts2.md |
+                """
+                    .trimIndent()
+            val rows =
+                listOf(
+                    historyEventWire(
+                        id = UUID(0, 1L).toString(),
+                        seq = 1L,
+                        type = "output.message",
+                        payload = """{"content":${body.replace("\n", "\\n").let { "\"$it\"" }}}""",
+                    ),
+                    historyEventWire(
+                        id = HISTORY_LAST_EVENT,
+                        seq = 2L,
+                        type = "run.completed",
+                        payload = "null",
+                    ),
+                )
+            app.fixture.setHistoryEvents(CHAT_PERSONAL, rows)
+            app.responseGate.countDown()
+            awaitText(fixture.sourceTitle)
+            compose.onNodeWithText(fixture.sourceTitle).performClick()
+            awaitText("Open summary again")
+
+            val duplicateLink =
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
+                    hasAnyAncestor(hasText("Open summary again"))
+            compose.onNodeWithText("Open summary again").performFirstLinkClick()
+            val summaryFirstLine = fixture.summaryBody.lineSequence().first().substringAfter(". ")
+            awaitText(summaryFirstLine, partial = true)
+            assertNull(shadowOf(compose.activity).nextStartedActivity)
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            awaitText("Open summary again")
+            compose.onNode(duplicateLink, useUnmergedTree = true).assertIsFocused()
+
+            val tableLink =
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
+                    hasAnyAncestor(hasText("/artifacts/artifacts2.md"))
+            compose.onNodeWithText("/artifacts/artifacts2.md").performFirstLinkClick()
+            awaitText(summaryFirstLine, partial = true)
+            assertNull(shadowOf(compose.activity).nextStartedActivity)
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            awaitText("/artifacts/artifacts2.md")
+            compose.onNode(tableLink, useUnmergedTree = true).assertIsFocused()
         }
 
     private fun installArchiveUndoHandler() {

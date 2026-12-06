@@ -713,7 +713,11 @@ internal fun ConversationRoute(
         val sourceFocus = artifactActions?.restoreKey ?: linkFocusKey
         val imageReply = imageFocusReply(sourceFocus)
         val attachmentMessage = attachmentFocusMessage(sourceFocus)
-        val returnMessage = imageReply ?: attachmentMessage ?: triggerFocusMessage(linkFocusKey)
+        val returnMessage =
+            imageReply
+                ?: attachmentMessage
+                ?: triggerFocusMessage(linkFocusKey)
+                ?: markdownLinkFocusReply(linkFocusKey)
         if (returnMessage != null && readingReady) {
             LaunchedEffect(sourceFocus, visibleTimeline) {
                 val index = visibleTimeline.indexOfFirst {
