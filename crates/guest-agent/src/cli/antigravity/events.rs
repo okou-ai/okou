@@ -1341,16 +1341,8 @@ fn classify_executor_error(detail: &str) -> (Option<FailureReason>, &'static str
         .map_or(cause, |(_, rest)| rest);
 
     if let Some(inner) = parse_high_traffic_error(cause) {
-        if let Some((429, message)) = inner.and_then(extract_http_error)
-            && !is_overload_message(message)
-        {
-            if let Some(classified) = classify_quota_or_credit_detail(message) {
-                return classified;
-            }
-            return (
-                Some(FailureReason::ProviderRateLimited),
-                RATE_LIMITED_MESSAGE,
-            );
+        if let Some((429, message)) = inner.and_then(extract_http_error) {
+            return classify_http_error(429, message);
         }
         return (
             Some(FailureReason::ProviderOverloaded),
@@ -1403,19 +1395,14 @@ fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static 
         .message
         .strip_prefix("RESOURCE_EXHAUSTED")
         .or_else(|| error.message.strip_prefix("429 Too Many Requests"))
+        .filter(|rest| rest.is_empty() || rest.starts_with(':') || rest.starts_with(' '))
     {
         let tail = rest
             .trim_start()
             .strip_prefix("(code 429)")
             .unwrap_or(rest)
             .trim_start_matches(|c: char| c == ':' || c.is_ascii_whitespace());
-        if let Some(classified) = classify_quota_or_credit_detail(tail) {
-            return classified;
-        }
-        (
-            Some(FailureReason::ProviderRateLimited),
-            RATE_LIMITED_MESSAGE,
-        )
+        classify_http_error(429, tail)
     } else {
         (None, EXECUTION_ERROR_MESSAGE)
     }

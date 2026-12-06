@@ -545,6 +545,20 @@ fn rpc_error_classification_maps_auth_and_rate_limit() {
         credits_rpc_diag.message,
         "Google reported insufficient Antigravity credits"
     );
+
+    let (_events, overloaded_rpc_diag) = projector.finish_rpc_error(&JsonRpcError {
+        code: -32000,
+        message: "RESOURCE_EXHAUSTED (code 429): No capacity available for model".into(),
+        data: None,
+    });
+    assert_eq!(
+        overloaded_rpc_diag.failure_reason,
+        Some(FailureReason::ProviderOverloaded)
+    );
+    assert_eq!(
+        overloaded_rpc_diag.message,
+        "Antigravity's model provider is overloaded"
+    );
 }
 
 const QUOTA_NOTICE: &str = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 68h12m36s.\n";
@@ -1924,6 +1938,14 @@ fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
         Case {
             chunks: &[
                 "\n⚠ Error 429, Message: You have exhausted your quota on this model., Status: RESOURCE_EXHAUSTED, Details: []\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::UsageLimit),
+            expected_message: "Google reported an Antigravity usage limit",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ Our servers are experiencing high traffic right now, please try again in a minute. (Error 429, Message: You have exhausted your quota on this model., Status: RESOURCE_EXHAUSTED, Details: [])\n",
             ],
             expected_partial: None,
             expected_reason: Some(FailureReason::UsageLimit),
