@@ -1,0 +1,377 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+class BareUrlMarkdownLayoutTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+    private val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
+    private val actionContext =
+        ConversationActionContext(threadId = threadId, orgId = "org_1", userId = "user_1")
+
+    @Test
+    fun barePreviewableArtifactUrlsRenderArtifactCardsWithAccurateKindsAndOpenHandler() {
+        val opened = mutableListOf<String>()
+        val source =
+            """
+            Generated outputs:
+            链接：https://a.okou.io/j0cekeay38.png。
+
+            /api/web/file-url?file_id=file-1&filename=demo.mp4
+
+            https://launch.okou.app/
+            """
+                .trimIndent()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = source,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts =
+                        ChatArtifactActions(
+                            open = { link, _ -> opened += link },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    messageId = "reply-1",
+                    artifactTurnKey = "reply-1",
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    actionContext = actionContext,
+                )
+            }
+        }
+        compose.onNodeWithText("j0cekeay38.png").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Image").assertIsDisplayed()
+        compose.onNodeWithText("demo.mp4").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Video").assertIsDisplayed()
+        compose.onNodeWithText("launch.okou.app").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Website").assertIsDisplayed()
+        assertEquals(
+            listOf(
+                "https://a.okou.io/j0cekeay38.png",
+                "/api/web/file-url?file_id=file-1&filename=demo.mp4",
+                "https://launch.okou.app/",
+            ),
+            opened,
+        )
+    }
+
+    @Test
+    fun urlsInsideCodeFencesIndentedCodeInlineCodeAndTablesDoNotPromoteToCards() {
+        val badAction =
+            "https://app.okou.ai/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
+        val artifact = "https://a.okou.io/j0cekeay38.png"
+        val source =
+            """
+            Inline code `$artifact` and `$badAction`.
+
+            ```
+            $artifact
+            $badAction
+            ```
+
+                $artifact
+
+            | Item | Link |
+            | --- | --- |
+            | Image | $artifact |
+            | Action | $badAction |
+            """
+                .trimIndent()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = source,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts =
+                        ChatArtifactActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    messageId = "reply-code",
+                    artifactTurnKey = "reply-code",
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    actionContext = actionContext,
+                )
+            }
+        }
+        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(0)
+        // Artifact card shows "Image" subtitle only when promoted; table cell has text "Image" so
+        // check click action absent for j0cekeay38.png card
+        compose.onAllNodes(hasText("j0cekeay38.png") and hasClickAction()).assertCountEquals(0)
+    }
+
+    @Test
+    fun streamingBareUrlStaysPlainUntilTerminatedAndReevaluatesOnDurablePersistence() {
+        val url = "https://a.okou.io/j0cekeay38.png"
+        var text by mutableStateOf("Result: https://a.okou.io/j0cekeay")
+        var streaming by mutableStateOf(true)
+        val opened = mutableListOf<String>()
+
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts =
+                        ChatArtifactActions(
+                            open = { link, _ -> opened += link },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    messageId = "stream-reply",
+                    artifactTurnKey = "stream-reply",
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    requireUrlTerminator = streaming,
+                    actionContext = actionContext,
+                )
+            }
+        }
+        compose.onAllNodes(hasText("j0cekeay38.png") and hasClickAction()).assertCountEquals(0)
+
+        // Complete URL still at tail while streaming -> must stay plain text
+        text = "Result: $url"
+        compose.waitForIdle()
+        compose.onAllNodes(hasText("j0cekeay38.png") and hasClickAction()).assertCountEquals(0)
+
+        // Durable persistence replaces streaming message with IDENTICAL text -> must promote
+        // immediately
+        streaming = false
+        compose.waitUntilExactlyOneExists(hasText("j0cekeay38.png") and hasClickAction(), 5_000)
+        compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).performClick()
+        assertEquals(listOf(url), opened)
+    }
+
+    @Test
+    fun streamingTerminatorPromotesBareUrlOnceWhitespaceOrClosingWrapperArrives() {
+        val url = "https://a.okou.io/j0cekeay38.png"
+        var text by mutableStateOf("($url")
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts =
+                        ChatArtifactActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    messageId = "stream-wrap",
+                    artifactTurnKey = "stream-wrap",
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    requireUrlTerminator = true,
+                    actionContext = actionContext,
+                )
+            }
+        }
+        compose.onAllNodes(hasText("j0cekeay38.png") and hasClickAction()).assertCountEquals(0)
+
+        text = "($url)"
+        compose.waitUntilExactlyOneExists(hasText("j0cekeay38.png") and hasClickAction(), 5_000)
+        // Standalone outer parentheses around the single card are omitted
+        compose.onAllNodes(hasText("(")).assertCountEquals(0)
+        compose.onAllNodes(hasText(")")).assertCountEquals(0)
+    }
+
+    @Test
+    fun unavailableActionCardRendersAtNarrowWidthHighFontScaleAndDarkTheme() {
+        val retired =
+            "https://app.okou.ai/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
+        val crossChat = "/connectors/github/connect?threadId=$otherThreadId&callbackPrompt=Continue"
+        val validAction = "/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue"
+        val source = "Before\n\n$retired\n\n$crossChat\n\n$validAction"
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = 1f, fontScale = 2.0f),
+            ) {
+                OkouTheme(dark = true) {
+                    Box(Modifier.width(320.dp)) {
+                        HistoryMarkdown(
+                            source = source,
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts =
+                                ChatArtifactActions(
+                                    open = { _, _ -> },
+                                    restoreKey = null,
+                                    restored = {},
+                                ),
+                            messageId = "action-narrow",
+                            artifactTurnKey = "action-narrow",
+                            links =
+                                ConversationLinkActions(
+                                    open = { _, _ -> },
+                                    restoreKey = null,
+                                    restored = {},
+                                ),
+                            actionContext = actionContext,
+                        )
+                    }
+                }
+            }
+        }
+        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
+        compose.onAllNodes(hasText("Action unavailable")).assertCountEquals(2)
+        // Valid Slice 2 action URL remains visible as a clickable link rather than unavailable
+        compose.onNodeWithText(validAction).assertIsDisplayed()
+    }
+
+    @Test
+    fun bareUrlContainingEmphasisMarkersInQueryStaysUnbroken() {
+        val crossMemberWithStars =
+            "https://app.okou.ai/connectors/permissions?connectorSlug=github&permission=read&orgId=other_org&userId=user_1&callbackPrompt=*hi*_now"
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = "Check $crossMemberWithStars please.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts = null,
+                    messageId = "emphasis-url",
+                    artifactTurnKey = "emphasis-url",
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    actionContext = actionContext,
+                )
+            }
+        }
+        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(1)
+        compose.onNodeWithText("Check", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("please.", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun earlierReplyBareArtifactsDeduplicateAndKeepCopyReplyAndSearchAligned() {
+        val a1 = "https://a.okou.io/aaaaaaaaaa.png"
+        val a2 = "https://a.okou.io/bbbbbbbbbb.pdf"
+        val first =
+            HistoryMessage(
+                "earlier-1",
+                "run-1",
+                HistoryRole.Assistant,
+                listOf(HistoryBlock(HistoryBlockKind.Text, "Created $a1 and $a2")),
+            )
+        val latest =
+            HistoryMessage(
+                "latest-1",
+                "run-1",
+                HistoryRole.Assistant,
+                listOf(HistoryBlock(HistoryBlockKind.Text, "Updated $a1")),
+            )
+        val group =
+            earlierReplyArtifacts(listOf(first))
+                .afterLatestReply(latest.blocks, interactiveLinks = true)
+        assertEquals(listOf(ReplyArtifact(a2, "bbbbbbbbbb.pdf")), group.cards)
+        assertTrue(group.followsCard)
+
+        val pages = first.replyPreviewPages(interactiveLinks = true, showCode = false)
+        assertEquals(listOf(a1, a2), pages.map { it.second.source })
+
+        // Copy reply preserves raw URL text without injecting card UI chrome
+        val copied = conversationMarkdownForCopy("Check $a1", "Image")
+        assertEquals("Check $a1", copied)
+
+        // Workspace search block indices remain aligned when bare URLs are present
+        val multi = "Intro $a1\n\nTarget paragraph here."
+        val targetStart = multi.indexOf("Target")
+        val target =
+            HistoryMessage(
+                    "search-1",
+                    null,
+                    HistoryRole.Assistant,
+                    listOf(HistoryBlock(HistoryBlockKind.Text, multi)),
+                )
+                .workspaceSearchTarget(
+                    targetStart until targetStart + "Target".length,
+                    inlineImages = true,
+                )
+        assertEquals("1", target.markdownBlockPath)
+        assertNull(target.markdownImage)
+    }
+
+    @Test
+    fun boldWrappedStandaloneBareUrlPromotesCleanlyWithoutOrphanEmphasis() {
+        val url = "https://a.okou.io/j0cekeay38.png"
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = "**$url**",
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts =
+                        ChatArtifactActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    messageId = "bold-url",
+                    artifactTurnKey = "bold-url",
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    requireUrlTerminator = true,
+                    actionContext = actionContext,
+                )
+            }
+        }
+        compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).assertIsDisplayed()
+        compose.onAllNodes(hasText("**")).assertCountEquals(0)
+    }
+}

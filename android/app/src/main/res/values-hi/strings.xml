@@ -137,4 +137,6 @@
     </plurals>
     <string name="push_channel_chat_runs_name">चैट अपडेट</string>
     <string name="push_channel_chat_runs_description">पूर्ण और विफल उत्तर</string>
+    <string name="conversation_action_unavailable_title">कार्रवाई उपलब्ध नहीं है</string>
+    <string name="conversation_action_unavailable_description">यह कार्रवाई इस चैट से संबंधित नहीं है या अब मान्य नहीं है।</string>
 </resources>

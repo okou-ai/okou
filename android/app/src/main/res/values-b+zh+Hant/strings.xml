@@ -136,4 +136,6 @@
     </plurals>
     <string name="push_channel_chat_runs_name">對話更新</string>
     <string name="push_channel_chat_runs_description">已完成與失敗的智能體回覆</string>
+    <string name="conversation_action_unavailable_title">操作不可用</string>
+    <string name="conversation_action_unavailable_description">這個操作不屬於當前對話，或者已經失效。</string>
 </resources>

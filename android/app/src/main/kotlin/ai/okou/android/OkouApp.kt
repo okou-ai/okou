@@ -242,6 +242,8 @@ internal fun OkouApp(
     forYou: ForYouModel? = null,
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
+    actionOrgId: String? = null,
+    actionUserId: String? = null,
 ) {
     val startupPhase = if (startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
     val listOwner = chats ?: cachedStartupChats
@@ -2622,6 +2624,8 @@ internal fun OkouApp(
                                                         ?.collectAsStateWithLifecycle()
                                                         ?.value
                                                         ?.options,
+                                                actionOrgId = actionOrgId,
+                                                actionUserId = actionUserId,
                                                 onFollowup =
                                                     if (hasComposer && confirmedTarget != null) {
                                                         { prompt -> followup = prompt }
@@ -2731,6 +2735,8 @@ internal fun OkouApp(
                                                                 ?.collectAsStateWithLifecycle()
                                                                 ?.value
                                                                 ?.options,
+                                                        actionOrgId = actionOrgId,
+                                                        actionUserId = actionUserId,
                                                         stopPlacement = stopPlacement,
                                                         feedback =
                                                             conversationSnackbar.takeIf {

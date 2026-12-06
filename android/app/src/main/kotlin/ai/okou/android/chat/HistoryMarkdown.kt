@@ -14,6 +14,7 @@ import ai.okou.android.artifacts.icon
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.label
 import ai.okou.android.artifacts.messageArtifactLink
+import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image as ComposeImage
@@ -72,7 +73,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -158,10 +158,17 @@ internal fun HistoryMessage.replyPreviewPages(
                     insert.viewerFocusKey("$id/$index", path) to
                         ArtifactPreviewEntry(source, insert.description)
                 }
+                is MarkdownAction -> null
             }
         }
         .toList()
 }
+
+private data class HistoryMarkdownLayoutInput(
+    val source: String,
+    val requireUrlTerminator: Boolean,
+    val actionContext: ConversationActionContext?,
+)
 
 /** Lay out the first visible reply with formatting and keep it while the next chunk is parsed. */
 @Composable
@@ -176,17 +183,24 @@ internal fun HistoryMarkdown(
     compactReply: Boolean = false,
     beforeParsedLayout: (() -> Unit)? = null,
     code: ConversationCodeBody? = null,
+    requireUrlTerminator: Boolean = false,
+    actionContext: ConversationActionContext? = null,
 ) =
     key(messageId, artifacts != null, artifacts?.images != null, links != null, code != null) {
         val inlineImages = artifacts?.images != null
         val blocks =
-            rememberMarkdownLayout(source, beforeParsedLayout) {
+            rememberMarkdownLayout(
+                HistoryMarkdownLayoutInput(source, requireUrlTerminator, actionContext),
+                beforeParsedLayout,
+            ) { input ->
                 historyMarkdownBlocks(
-                    it,
+                    input.source,
                     artifactCards = artifacts != null,
                     interactiveLinks = links != null,
                     inlineImages = inlineImages,
                     showCode = code != null,
+                    requireUrlTerminator = input.requireUrlTerminator,
+                    actionContext = input.actionContext,
                 )
             }
         val hit = highlight?.target?.markdownBlockPath?.let(blocks::availableBlockPath)
@@ -287,9 +301,10 @@ private fun HistoryMarkdownBlocks(
     Column(modifier) {
         for ((index, block) in blocks.withIndex()) {
             val previousEndsWithCard =
-                showCards && blocks.getOrNull(index - 1)?.endsWithCard == true
+                blocks.getOrNull(index - 1)?.endsWithVisibleCard(showCards) == true
+            val currentStartsWithCard = block.startsWithVisibleCard(showCards)
             val spacing =
-                if (previousEndsWithCard && block.startsWithCard) MessageArtifactCardSpacing
+                if (previousEndsWithCard && currentStartsWithCard) MessageArtifactCardSpacing
                 else HistoryMarkdownBlockSpacing
             val blockPath = "$path$index"
             val selected = highlight.takeIf { blockPath == hit }
@@ -349,9 +364,10 @@ private fun HistoryMarkdownBlocks(
                     Column(blockModifier) {
                         for ((itemIndex, item) in block.items.withIndex()) {
                             val afterCard =
-                                showCards &&
-                                    block.items.getOrNull(itemIndex - 1)?.endsWithCard == true
-                            val beforeCard = showCards && item.startsWithCard
+                                block.items
+                                    .getOrNull(itemIndex - 1)
+                                    ?.endsWithVisibleCard(showCards) == true
+                            val beforeCard = item.startsWithVisibleCard(showCards)
                             val adjacentImage =
                                 item.blocks.firstOrNull()?.startsWithImage() == true ||
                                     block.items
@@ -452,22 +468,30 @@ private fun HistoryMarkdownContent(
     val inserts =
         remember(content, artifactTurnKey, artifacts?.images != null) {
             val images = content.images.takeIf { artifacts?.images != null }.orEmpty()
-            (images + content.cards.takeIf { artifactTurnKey != null }.orEmpty()).sortedBy {
-                it.start
-            }
+            val cards = content.cards.takeIf { artifactTurnKey != null }.orEmpty()
+            (images + cards + content.actions).sortedBy { it.start }
         }
     if (inserts.isEmpty()) {
         ConversationLinkText(text, style, "$focusPrefix/0", links, modifier, alignment)
         return
     }
+    val omitStandaloneWrappers =
+        inserts.size == 1 &&
+            (inserts[0] is MarkdownCard || inserts[0] is MarkdownAction) &&
+            isStandaloneCardWrapper(
+                text.text.substring(0, inserts[0].start),
+                text.text.substring(inserts[0].end),
+            )
     Column(modifier) {
         var start = 0
         var previous: MarkdownInsert? = null
         for (insert in inserts) {
             val before =
-                text.subSequence(start, insert.start).let {
-                    if (trimImageBreaks) it.withoutOuterLineBreaks() else it
-                }
+                if (omitStandaloneWrappers) AnnotatedString("")
+                else
+                    text.subSequence(start, insert.start).let {
+                        if (trimImageBreaks) it.withoutOuterLineBreaks() else it
+                    }
             if (before.isNotBlank()) {
                 if (previous != null) Spacer(Modifier.height(HistoryMarkdownBlockSpacing))
                 ConversationLinkText(
@@ -481,8 +505,7 @@ private fun HistoryMarkdownContent(
             } else if (previous != null) {
                 Spacer(
                     Modifier.height(
-                        if (previous is MarkdownCard && insert is MarkdownCard)
-                            MessageArtifactCardSpacing
+                        if (previous.isCardInsert && insert.isCardInsert) MessageArtifactCardSpacing
                         else HistoryMarkdownBlockSpacing,
                     ),
                 )
@@ -496,6 +519,11 @@ private fun HistoryMarkdownContent(
                         checkNotNull(artifacts),
                         imageKey = insert.viewerFocusKey(imageScope.messageBlock, imageScope.path),
                     )
+                is MarkdownAction ->
+                    when (insert.block) {
+                        is ConversationActionBlock.Unavailable ->
+                            ConversationUnavailableActionCard(Modifier.conversationFrame())
+                    }
                 is MarkdownImage -> {
                     val imagePath = "${imageScope.path}/${insert.ordinal}"
                     key(insert.ordinal, insert.source) {
@@ -515,14 +543,41 @@ private fun HistoryMarkdownContent(
             previous = insert
         }
         val after =
-            text.subSequence(start, text.length).let {
-                if (trimImageBreaks) it.withoutOuterLineBreaks() else it
-            }
+            if (omitStandaloneWrappers) AnnotatedString("")
+            else
+                text.subSequence(start, text.length).let {
+                    if (trimImageBreaks) it.withoutOuterLineBreaks() else it
+                }
         if (after.isNotBlank()) {
             Spacer(Modifier.height(HistoryMarkdownBlockSpacing))
             ConversationLinkText(after, style, "$focusPrefix/$start", links, alignment = alignment)
         }
     }
+}
+
+private val standaloneWrapperPairs =
+    listOf("(" to ")", "（" to "）", "<" to ">", "[" to "]", "【" to "】")
+
+private fun isStandaloneCardWrapper(before: String, after: String): Boolean {
+    var left = before.trim()
+    while (left.startsWith("│")) {
+        left = left.removePrefix("│").trimStart()
+    }
+    var right = after.trim()
+    if (left.isEmpty() && right.isEmpty()) return true
+    var changed = true
+    while (changed && (left.isNotEmpty() || right.isNotEmpty())) {
+        changed = false
+        for ((open, close) in standaloneWrapperPairs) {
+            if (left.startsWith(open) && right.endsWith(close)) {
+                left = left.removePrefix(open).trimStart()
+                right = right.removeSuffix(close).trimEnd()
+                changed = true
+                break
+            }
+        }
+    }
+    return left.isEmpty() && right.isEmpty()
 }
 
 private fun AnnotatedString.withoutOuterLineBreaks(): AnnotatedString {
@@ -626,6 +681,11 @@ private sealed interface HistoryMarkdownBlock {
     val endsWithCard: Boolean
         get() = false
 
+    fun startsWithVisibleCard(showArtifactCards: Boolean): Boolean =
+        showArtifactCards && startsWithCard
+
+    fun endsWithVisibleCard(showArtifactCards: Boolean): Boolean = showArtifactCards && endsWithCard
+
     data class Paragraph(val content: HistoryMarkdownContent, val heading: Int) :
         HistoryMarkdownBlock {
         val text
@@ -634,15 +694,39 @@ private sealed interface HistoryMarkdownBlock {
         val cards
             get() = content.cards
 
-        override val startsWithCard =
-            cards.firstOrNull()?.let { card ->
-                val firstContent = text.text.indexOfFirst { !it.isWhitespace() }
-                firstContent < 0 || firstContent >= card.start
-            } == true
-        override val endsWithCard =
-            cards.lastOrNull()?.let { card ->
-                text.text.indexOfLast { !it.isWhitespace() } < card.end
-            } == true
+        override val startsWithCard = startsWithInsert(content.cards)
+        override val endsWithCard = endsWithInsert(content.cards)
+
+        private val startsWithAction = startsWithInsert(content.actions)
+        private val endsWithAction = endsWithInsert(content.actions)
+
+        override fun startsWithVisibleCard(showArtifactCards: Boolean): Boolean =
+            startsWithAction || (showArtifactCards && startsWithCard)
+
+        override fun endsWithVisibleCard(showArtifactCards: Boolean): Boolean =
+            endsWithAction || (showArtifactCards && endsWithCard)
+
+        private fun startsWithInsert(inserts: List<MarkdownInsert>): Boolean {
+            val first = inserts.firstOrNull() ?: return false
+            val firstContent = text.text.indexOfFirst { !it.isWhitespace() }
+            return firstContent < 0 ||
+                firstContent >= first.start ||
+                (inserts.size == 1 &&
+                    isStandaloneCardWrapper(
+                        text.text.substring(0, first.start),
+                        text.text.substring(first.end),
+                    ))
+        }
+
+        private fun endsWithInsert(inserts: List<MarkdownInsert>): Boolean {
+            val last = inserts.lastOrNull() ?: return false
+            return text.text.indexOfLast { !it.isWhitespace() } < last.end ||
+                (inserts.size == 1 &&
+                    isStandaloneCardWrapper(
+                        text.text.substring(0, last.start),
+                        text.text.substring(last.end),
+                    ))
+        }
     }
 
     data class Table(val rows: List<List<HistoryMarkdownCell>>) : HistoryMarkdownBlock
@@ -654,12 +738,20 @@ private sealed interface HistoryMarkdownBlock {
     data class ListItems(val items: List<HistoryMarkdownListItem>) : HistoryMarkdownBlock {
         override val startsWithCard = items.firstOrNull()?.startsWithCard == true
         override val endsWithCard = items.lastOrNull()?.endsWithCard == true
+
+        override fun startsWithVisibleCard(showArtifactCards: Boolean): Boolean =
+            items.firstOrNull()?.startsWithVisibleCard(showArtifactCards) == true
+
+        override fun endsWithVisibleCard(showArtifactCards: Boolean): Boolean =
+            items.lastOrNull()?.endsWithVisibleCard(showArtifactCards) == true
     }
 }
 
 private sealed interface MarkdownInsert {
     val start: Int
     val end: Int
+    val isCardInsert: Boolean
+        get() = this is MarkdownCard || this is MarkdownAction
 }
 
 private data class MarkdownCard(
@@ -667,6 +759,12 @@ private data class MarkdownCard(
     override val end: Int,
     val link: String,
     val title: String,
+) : MarkdownInsert
+
+private data class MarkdownAction(
+    override val start: Int,
+    override val end: Int,
+    val block: ConversationActionBlock,
 ) : MarkdownInsert
 
 private data class MarkdownImage(
@@ -681,6 +779,7 @@ private data class MarkdownImage(
 private data class HistoryMarkdownContent(
     val text: AnnotatedString,
     val images: List<MarkdownImage> = emptyList(),
+    val actions: List<MarkdownAction> = emptyList(),
 ) {
     val cards =
         text.getStringAnnotations("artifact", 0, text.length).map {
@@ -703,6 +802,12 @@ private data class HistoryMarkdownListItem(
 ) {
     val startsWithCard = blocks.firstOrNull()?.startsWithCard == true
     val endsWithCard = blocks.lastOrNull()?.endsWithCard == true
+
+    fun startsWithVisibleCard(showArtifactCards: Boolean): Boolean =
+        blocks.firstOrNull()?.startsWithVisibleCard(showArtifactCards) == true
+
+    fun endsWithVisibleCard(showArtifactCards: Boolean): Boolean =
+        blocks.lastOrNull()?.endsWithVisibleCard(showArtifactCards) == true
 }
 
 private fun HistoryMarkdownBlock.startsWithImage(): Boolean =
@@ -732,6 +837,7 @@ private fun MarkdownInsert.viewerFocusKey(messageBlock: String, path: String): S
     when (this) {
         is MarkdownCard -> imageFocusKey(messageBlock, "$path/card/$start", link)
         is MarkdownImage -> imageFocusKey(messageBlock, "$path/$ordinal", source)
+        is MarkdownAction -> imageFocusKey(messageBlock, "$path/action/$start", block.originalUrl)
     }
 
 private fun List<HistoryMarkdownBlock>.galleryInserts(): Sequence<Pair<String, MarkdownInsert>> =
@@ -741,18 +847,8 @@ private fun List<HistoryMarkdownBlock>.galleryInserts(): Sequence<Pair<String, M
         }
     }
 
-private fun messageArtifactKind(link: String): ArtifactKind {
-    val ext = link.substringAfterLast('.', "").lowercase(Locale.ROOT)
-    return when {
-        link.startsWith("https://") -> ArtifactKind.Website
-        ext == "pptx" -> ArtifactKind.Presentation
-        ext in setOf("png", "jpg", "jpeg", "webp", "gif", "avif", "bmp", "heic", "heif") ->
-            ArtifactKind.Image
-        ext in setOf("mp4", "m4v", "webm", "mov", "mkv", "3gp") -> ArtifactKind.Video
-        ext in setOf("mp3", "m4a", "wav", "ogg", "aac", "flac", "opus") -> ArtifactKind.Audio
-        else -> ArtifactKind.File
-    }
-}
+private fun messageArtifactKind(link: String): ArtifactKind =
+    parseMessageArtifact(link)?.kind ?: ArtifactKind.File
 
 private fun List<HistoryMarkdownBlock>.availableBlockPath(path: String): String? {
     val root = path.substringBefore('/')
@@ -1008,17 +1104,38 @@ private fun historyMarkdownBlocks(
     interactiveLinks: Boolean,
     inlineImages: Boolean = false,
     showCode: Boolean = false,
+    requireUrlTerminator: Boolean = false,
+    actionContext: ConversationActionContext? = null,
 ): List<HistoryMarkdownBlock> {
     val fenced = showCode && ("~~~" in source || "```" in source)
-    val document = (if (fenced) codeMarkdownParser else historyMarkdownParser).parse(source)
+    val needsInlineSpans =
+        (artifactCards || interactiveLinks || actionContext != null) &&
+            mayContainUrlCandidate(source)
+    val document =
+        when {
+            needsInlineSpans -> workspaceSearchMarkdownParser
+            fenced -> codeMarkdownParser
+            else -> historyMarkdownParser
+        }.parse(source)
     val endings = if (fenced) lazy { source.markdownLineEndings() } else null
     val hasImageSyntax = inlineImages && "![" in source
     val seenArtifacts =
         if (!artifactCards) null
         else if (hasImageSyntax) document.inlineImageArtifacts().toMutableSet() else mutableSetOf()
+    val inlineSource = source.takeIf { needsInlineSpans }
     return document
         .children()
-        .map { it.historyMarkdownBlock(seenArtifacts, interactiveLinks, hasImageSyntax, endings) }
+        .map {
+            it.historyMarkdownBlock(
+                seenArtifacts,
+                interactiveLinks,
+                hasImageSyntax,
+                endings,
+                inlineSource,
+                requireUrlTerminator,
+                actionContext,
+            )
+        }
         .toList()
 }
 
@@ -1030,6 +1147,9 @@ private fun Node.historyMarkdownBlock(
     interactiveLinks: Boolean,
     inlineImages: Boolean,
     lineEndings: Lazy<List<String>>?,
+    source: String?,
+    requireUrlTerminator: Boolean,
+    actionContext: ConversationActionContext?,
 ): HistoryMarkdownBlock {
     if (lineEndings != null) {
         if (this is FencedCodeBlock) {
@@ -1046,6 +1166,9 @@ private fun Node.historyMarkdownBlock(
                             interactiveLinks,
                             inlineImages,
                             lineEndings,
+                            source,
+                            requireUrlTerminator,
+                            actionContext,
                         )
                     }
                     .toList(),
@@ -1060,6 +1183,8 @@ private fun Node.historyMarkdownBlock(
                     interactiveLinks,
                     inlineImages,
                     seenArtifacts = seenArtifacts,
+                    source = source,
+                    requireUrlTerminator = requireUrlTerminator,
                 ),
             )
         is ListBlock -> {
@@ -1078,6 +1203,9 @@ private fun Node.historyMarkdownBlock(
                                         interactiveLinks,
                                         inlineImages,
                                         lineEndings,
+                                        source,
+                                        requireUrlTerminator,
+                                        actionContext,
                                     )
                                 }
                                 .toList(),
@@ -1088,17 +1216,23 @@ private fun Node.historyMarkdownBlock(
         }
         else -> {
             val images = if (inlineImages) mutableListOf<MarkdownImage>() else null
+            val actions = if (actionContext != null) mutableListOf<MarkdownAction>() else null
             val rendered =
                 renderHistoryMarkdownNode(
                     this,
                     seenArtifacts = seenArtifacts,
                     interactiveLinks = interactiveLinks,
                     images = images,
+                    source = source,
+                    requireUrlTerminator = requireUrlTerminator,
+                    actionContext = actionContext,
+                    actions = actions,
                 )
             HistoryMarkdownBlock.Paragraph(
                 HistoryMarkdownContent(
                     rendered.subSequence(0, rendered.text.trimEnd('\n').length),
                     images.orEmpty(),
+                    actions.orEmpty(),
                 ),
                 (this as? Heading)?.level ?: 0,
             )
@@ -1112,9 +1246,7 @@ private fun Node.markdownImages(): Sequence<Image> =
     if (this is Image) sequenceOf(this) else children().flatMap { it.markdownImages() }
 
 private fun Node.inlineImageArtifacts(): Sequence<String> =
-    markdownImages().mapNotNull { image ->
-        inlineImageSource(image.destination)?.takeIf { it.startsWith("/artifacts/") }
-    }
+    markdownImages().mapNotNull { image -> messageArtifactLink(image.destination) }
 
 internal data class ReplyArtifact(val link: String, val title: String)
 
@@ -1142,7 +1274,13 @@ internal fun List<ReplyArtifact>.afterLatestReply(
     for (block in blocks) {
         val markdown = block.artifactMarkdownBlocks(interactiveLinks)
         markdown.asSequence().flatMap { it.artifacts() }.mapTo(latestLinks) { it.link }
-        markdown.indexedImages().mapNotNullTo(latestLinks) { it.second.source }
+        markdown.indexedImages().forEach { (_, image) ->
+            image.source?.let { source ->
+                latestLinks.add(source)
+                messageArtifactLink(source.removePrefix(ExternalImagePreviewPrefix))
+                    ?.let(latestLinks::add)
+            }
+        }
         endsWithCard = markdown.lastOrNull()?.endsWithCard == true
     }
     return ReplyArtifactGroup(filterNot { it.link in latestLinks }, endsWithCard)
@@ -1152,7 +1290,7 @@ private fun HistoryBlock.artifactMarkdownBlocks(
     interactiveLinks: Boolean = false,
     showCode: Boolean = false,
 ): List<HistoryMarkdownBlock> =
-    if (kind == HistoryBlockKind.Text && ('[' in text || '<' in text))
+    if (kind == HistoryBlockKind.Text && mayContainArtifactCandidate(text))
         historyMarkdownBlocks(
             text,
             artifactCards = true,
@@ -1183,6 +1321,8 @@ private fun historyMarkdownRows(
     inlineImages: Boolean = false,
     replyCopy: ReplyCopy? = null,
     seenArtifacts: MutableSet<String>? = null,
+    source: String? = null,
+    requireUrlTerminator: Boolean = false,
 ): List<List<HistoryMarkdownCell>> =
     table
         .markdownRows()
@@ -1199,6 +1339,9 @@ private fun historyMarkdownRows(
                                 interactiveLinks = interactiveLinks,
                                 images = images,
                                 replyCopy = replyCopy,
+                                source = source,
+                                requireUrlTerminator = requireUrlTerminator,
+                                inTable = true,
                             ),
                             images.orEmpty(),
                         ),
@@ -1416,13 +1559,199 @@ private fun renderHistoryMarkdownNode(
     directImagesOnly: Boolean = false,
     replyCopy: ReplyCopy? = null,
     imageArtifactCardsOnly: Boolean = false,
+    source: String? = null,
+    requireUrlTerminator: Boolean = false,
+    actionContext: ConversationActionContext? = null,
+    actions: MutableList<MarkdownAction>? = null,
+    inTable: Boolean = false,
     paragraphBreak: (Paragraph) -> String = { if (it.parent is ListItem) "\n" else "\n\n" },
 ): AnnotatedString = buildAnnotatedString {
     val builder = this
+    val bareUrlsEnabled =
+        replyCopy == null &&
+            source != null &&
+            (seenArtifacts != null ||
+                interactiveLinks ||
+                (actions != null && actionContext != null))
     node.accept(
         object : AbstractVisitor() {
             private val listNumbers = mutableMapOf<OrderedList, Int>()
             private var copiedImages = 0
+            private var linkDepth = 0
+
+            private fun Node.spanRange(): IntRange? {
+                val spans = sourceSpans
+                if (spans.isEmpty()) return null
+                val first = spans.first().inputIndex
+                val last = spans.last().let { it.inputIndex + it.length }
+                if (first < 0 || last < first || source == null || last > source.length) return null
+                return first until last
+            }
+
+            private fun Node.isPlainInlineRun(): Boolean =
+                this is MarkdownText ||
+                    ((this is Emphasis || this is StrongEmphasis) &&
+                        children().all { it.isPlainInlineRun() })
+
+            private fun emitBareCandidate(candidate: String): Boolean {
+                if (!inTable && actions != null && actionContext != null) {
+                    val action = classifyConversationActionUrl(candidate, actionContext)
+                    if (action != null) {
+                        val start = builder.length
+                        builder.append(candidate)
+                        actions.add(MarkdownAction(start, builder.length, action))
+                        return true
+                    }
+                }
+                if (!inTable && seenArtifacts != null) {
+                    val artifact = parseMessageArtifact(candidate)
+                    if (artifact != null) {
+                        val start = builder.length
+                        if (seenArtifacts.add(artifact.canonicalLink)) {
+                            builder.append(artifact.defaultTitle)
+                            builder.addStringAnnotation(
+                                "artifact",
+                                artifact.canonicalLink,
+                                start,
+                                builder.length,
+                            )
+                            return true
+                        }
+                        if (interactiveLinks && conversationLink(candidate) != null) {
+                            builder.append(candidate)
+                            builder.addStringAnnotation(
+                                ConversationLinkAnnotation,
+                                candidate,
+                                start,
+                                builder.length,
+                            )
+                            return true
+                        }
+                        return false
+                    }
+                }
+                if (interactiveLinks && conversationLink(candidate) != null) {
+                    val start = builder.length
+                    builder.append(candidate)
+                    builder.addStringAnnotation(
+                        ConversationLinkAnnotation,
+                        candidate,
+                        start,
+                        builder.length,
+                    )
+                    return true
+                }
+                return false
+            }
+
+            private fun visitInlineContainer(parent: Node, closedEmphasis: Boolean) {
+                val rawSource = source
+                if (rawSource == null || !bareUrlsEnabled || linkDepth > 0) {
+                    visitChildren(parent)
+                    return
+                }
+                val parentStart = parent.spanRange()?.first
+                var child = parent.firstChild
+                while (child != null) {
+                    if (child !is MarkdownText) {
+                        child.accept(this)
+                        child = child.next
+                        continue
+                    }
+                    val firstRange = child.spanRange()
+                    if (firstRange == null) {
+                        builder.append(child.literal)
+                        child = child.next
+                        continue
+                    }
+                    // Look ahead across contiguous plain/emphasis siblings on the same line so a
+                    // bare URL containing `*` or `_` in query parameters stays unbroken.
+                    var runEnd = firstRange.last + 1
+                    val siblings = mutableListOf<Pair<Node, IntRange>>(child to firstRange)
+                    var probe = child.next
+                    while (probe != null && probe.isPlainInlineRun()) {
+                        val probeRange = probe.spanRange() ?: break
+                        if (probeRange.first != runEnd) break
+                        if ('\n' in rawSource.substring(probeRange.first, probeRange.last + 1))
+                            break
+                        siblings.add(probe to probeRange)
+                        runEnd = probeRange.last + 1
+                        probe = probe.next
+                    }
+                    val runText = rawSource.substring(firstRange.first, runEnd)
+                    val firstEndExclusive = firstRange.last + 1
+                    var textCursor = firstRange.first
+                    var consumedIndex = 0
+                    var emittedAny = false
+                    for (match in findBareUrlTokens(runText)) {
+                        val absStart = firstRange.first + match.range.first
+                        if (absStart < textCursor) continue
+                        // Stop once we pass the current sibling so following Emphasis nodes keep
+                        // their own styling when no URL crossed into them.
+                        if (absStart >= siblings[consumedIndex].second.last + 1) break
+                        val boundaryIndex =
+                            if (
+                                closedEmphasis &&
+                                    absStart == firstRange.first &&
+                                    child.previous == null &&
+                                    parentStart != null
+                            ) {
+                                parentStart
+                            } else {
+                                absStart
+                            }
+                        if (!hasUrlTokenBoundary(rawSource, boundaryIndex)) continue
+                        val rawMatch = match.value
+                        val absRawEnd = absStart + rawMatch.length
+                        if (
+                            requireUrlTerminator &&
+                                !closedEmphasis &&
+                                !hasStreamingUrlBoundary(rawSource, absRawEnd)
+                        ) {
+                            continue
+                        }
+                        val candidate = trimCandidateUrl(rawMatch)
+                        if (candidate.isEmpty()) continue
+                        val absTrimmedEnd = absStart + candidate.length
+                        // Verify candidate actually classifies before consuming sibling nodes.
+                        val wouldEmit =
+                            (!inTable &&
+                                actions != null &&
+                                actionContext != null &&
+                                classifyConversationActionUrl(candidate, actionContext) != null) ||
+                                (!inTable &&
+                                    seenArtifacts != null &&
+                                    parseMessageArtifact(candidate) != null) ||
+                                (interactiveLinks && conversationLink(candidate) != null)
+                        if (!wouldEmit) continue
+                        if (textCursor < absStart) {
+                            builder.append(rawSource.substring(textCursor, absStart))
+                        }
+                        if (!emitBareCandidate(candidate)) {
+                            builder.append(rawSource.substring(absStart, absTrimmedEnd))
+                        }
+                        emittedAny = true
+                        textCursor = absTrimmedEnd
+                        while (
+                            consumedIndex + 1 < siblings.size &&
+                                siblings[consumedIndex].second.last + 1 < absTrimmedEnd
+                        ) {
+                            consumedIndex++
+                        }
+                    }
+                    if (!emittedAny) {
+                        builder.append(child.literal)
+                        child = child.next
+                    } else {
+                        val lastRange = siblings[consumedIndex].second
+                        val lastEndExclusive = lastRange.last + 1
+                        if (textCursor < lastEndExclusive) {
+                            builder.append(rawSource.substring(textCursor, lastEndExclusive))
+                        }
+                        child = siblings[consumedIndex].first.next
+                    }
+                }
+            }
 
             override fun visit(node: org.commonmark.node.CustomBlock) {
                 if (node is TableBlock) {
@@ -1441,12 +1770,17 @@ private fun renderHistoryMarkdownNode(
                 } else visitChildren(node)
             }
 
+            override fun visit(node: org.commonmark.node.CustomNode) {
+                if (node is TableCell) visitInlineContainer(node, closedEmphasis = false)
+                else visitChildren(node)
+            }
+
             override fun visit(node: MarkdownText) {
                 append(node.literal)
             }
 
             override fun visit(node: Paragraph) {
-                visitChildren(node)
+                visitInlineContainer(node, closedEmphasis = false)
                 append(paragraphBreak(node))
             }
 
@@ -1460,13 +1794,13 @@ private fun renderHistoryMarkdownNode(
 
             override fun visit(node: StrongEmphasis) {
                 pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-                visitChildren(node)
+                visitInlineContainer(node, closedEmphasis = true)
                 pop()
             }
 
             override fun visit(node: Emphasis) {
                 pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                visitChildren(node)
+                visitInlineContainer(node, closedEmphasis = true)
                 pop()
             }
 
@@ -1505,7 +1839,7 @@ private fun renderHistoryMarkdownNode(
                         },
                     )
                 }
-                visitChildren(node)
+                visitInlineContainer(node, closedEmphasis = false)
                 if (styleHeadings) pop()
                 append("\n\n")
             }
@@ -1514,7 +1848,39 @@ private fun renderHistoryMarkdownNode(
                 val start = length
                 val imageCount = images?.size ?: 0
                 val copyCount = copiedImages
-                visitChildren(node)
+                val literalOnlyDestination =
+                    node.firstChild != null &&
+                        node.firstChild === node.lastChild &&
+                        (node.firstChild as? MarkdownText)?.literal == node.destination
+                if (
+                    literalOnlyDestination &&
+                        replyCopy == null &&
+                        seenArtifacts != null &&
+                        (!inTable || imageArtifactCardsOnly)
+                ) {
+                    val artifact =
+                        parseMessageArtifact(node.destination)?.takeIf {
+                            !imageArtifactCardsOnly || it.kind == ArtifactKind.Image
+                        }
+                    if (artifact != null) {
+                        if (seenArtifacts.add(artifact.canonicalLink)) {
+                            append(artifact.defaultTitle)
+                            addStringAnnotation(
+                                "artifact",
+                                artifact.canonicalLink,
+                                start,
+                                length,
+                            )
+                            return
+                        }
+                    }
+                }
+                linkDepth++
+                try {
+                    visitChildren(node)
+                } finally {
+                    linkDepth--
+                }
                 if (copiedImages > copyCount) return
                 if (images != null && images.size > imageCount) {
                     if (interactiveLinks && conversationLink(node.destination) != null) {
@@ -1539,16 +1905,24 @@ private fun renderHistoryMarkdownNode(
                     }
                     return
                 }
+                if (!inTable && actions != null && actionContext != null) {
+                    val action = classifyConversationActionUrl(node.destination, actionContext)
+                    if (action != null) {
+                        if (length == start) append(node.destination)
+                        actions.add(MarkdownAction(start, length, action))
+                        return
+                    }
+                }
                 val artifact =
                     if (seenArtifacts != null)
-                        messageArtifactLink(node.destination)?.takeIf {
-                            !imageArtifactCardsOnly || messageArtifactKind(it) == ArtifactKind.Image
+                        parseMessageArtifact(node.destination)?.takeIf {
+                            !imageArtifactCardsOnly || it.kind == ArtifactKind.Image
                         }
                     else null
                 if (artifact != null) {
-                    if (length == start) append(node.destination)
-                    if (seenArtifacts?.add(artifact) == true)
-                        addStringAnnotation("artifact", artifact, start, length)
+                    if (length == start) append(artifact.defaultTitle)
+                    if (seenArtifacts?.add(artifact.canonicalLink) == true)
+                        addStringAnnotation("artifact", artifact.canonicalLink, start, length)
                     return
                 }
                 if (interactiveLinks && conversationLink(node.destination) != null) {
