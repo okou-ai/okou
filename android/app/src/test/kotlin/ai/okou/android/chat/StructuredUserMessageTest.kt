@@ -3,8 +3,12 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
+import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.SendRequestVariant1UserMessage
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
 import ai.okou.android.foryou.ForYouCard
 import ai.okou.android.foryou.ForYouDirectionTarget
 import ai.okou.android.foryou.SuggestionContent
@@ -91,6 +95,33 @@ class StructuredUserMessageTest {
         assertEquals("$title\n$rationale", feedback.displayQuote)
         assertNull(feedback.forwardedChatTitle)
         assertEquals(listOf(HistoryBlock(HistoryBlockKind.Text, note)), feedback.note)
+    }
+
+    @Test
+    fun plainTextPendingPreviewSkipsStructuredSerializationOverhead() {
+        val send =
+            SendRequestVariant1(
+                prompt = "Plain hello",
+                threadId = CHAT_PERSONAL,
+                clientEventId = "plain-1",
+                chatThreadSortEventId = "sort-plain",
+                hasTextContent = true,
+                userMessage =
+                    SendRequestVariant1UserMessage(
+                        CanonicalInteger1,
+                        listOf(
+                            SendRequestVariant1UserMessagePartsItemVariant1(
+                                SendRequestVariant1UserMessagePartsItemVariant1Type.TEXT,
+                                "Plain hello",
+                            ),
+                        ),
+                    ),
+            )
+        val preview =
+            PendingText("plain-1", CHAT_PERSONAL, null, send, TextStage.Sending)
+                .preview(sending = true)
+        assertNull(preview.blocks)
+        assertEquals("Plain hello", preview.text)
     }
 
     @Test

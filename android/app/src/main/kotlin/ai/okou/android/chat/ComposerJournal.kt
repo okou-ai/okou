@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant12
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
@@ -379,8 +381,14 @@ internal fun PendingText.preview(
                 .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
                 .map { ChatAttachmentReference(it.fileId, it.filenameSnapshot, it.contentType) }
     }
+    val hasStructuredParts =
+        send.userMessage.parts.any {
+            it !is SendRequestVariant1UserMessagePartsItemVariant1 &&
+                it !is SendRequestVariant1UserMessagePartsItemVariant9 &&
+                it !is SendRequestVariant1UserMessagePartsItemVariant12
+        }
     val blocks =
-        if (send.userMessage.parts.isEmpty()) null
+        if (!hasStructuredParts) null
         else
             projectUserMessageBlocks(
                 Json.encodeToJsonElement(
