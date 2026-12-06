@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.AndroidUpdates
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.SessionEntryScreen
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.SessionUiState
@@ -20,6 +21,7 @@ import ai.okou.android.connectors.ConnectorAccountStatus
 import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorMemberPolicy
 import ai.okou.android.connectors.ConnectorSavedAccount
+import ai.okou.android.preferences.PaletteSelectionSheet
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateSheet
 import ai.okou.android.updates.UpdateTransfer
@@ -729,6 +731,56 @@ class AdaptivePanelAndIconBaselineTest {
                 )
                 .getUnclippedBoundsInRoot()
         assertDpEquals(44f, (artifactHost.right - artifactTitle.right).value)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp")
+    fun paletteSelectionSheetUsesSingleColumnWhenChoiceRowChromeConstrainsWords() {
+        compose.setContent {
+            OkouTheme(false) {
+                PaletteSelectionSheet(
+                    title = "Color theme",
+                    dismiss = {},
+                    selected = UserPreferencesColorTheme.DEFAULT,
+                    dark = false,
+                    onSelect = {},
+                )
+            }
+        }
+
+        val defaultBounds =
+            compose.onNodeWithText("Default").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val goldenBounds =
+            compose.onNodeWithText("Golden hour").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertDpEquals(defaultBounds.left.value, goldenBounds.left.value)
+        assertTrue(goldenBounds.top >= defaultBounds.bottom)
+        val daydreamNode = compose.onNodeWithText("Daydream", useUnmergedTree = true)
+        assertEquals(1, textLayoutOf(daydreamNode).lineCount)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w420dp-h800dp")
+    fun paletteSelectionSheetKeepsTwoColumnsWithoutMidWordWrappingWhenUnconstrained() {
+        compose.setContent {
+            OkouTheme(false) {
+                PaletteSelectionSheet(
+                    title = "Color theme",
+                    dismiss = {},
+                    selected = UserPreferencesColorTheme.DEFAULT,
+                    dark = false,
+                    onSelect = {},
+                )
+            }
+        }
+
+        val defaultBounds =
+            compose.onNodeWithText("Default").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val goldenBounds =
+            compose.onNodeWithText("Golden hour").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertDpEquals(defaultBounds.top.value, goldenBounds.top.value)
+        assertTrue(goldenBounds.left > defaultBounds.right)
+        val daydreamNode = compose.onNodeWithText("Daydream", useUnmergedTree = true)
+        assertEquals(1, textLayoutOf(daydreamNode).lineCount)
     }
 
     private fun textLayoutOf(node: SemanticsNodeInteraction): TextLayoutResult {
