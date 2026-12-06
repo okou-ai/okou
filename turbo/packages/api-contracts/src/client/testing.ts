@@ -5,6 +5,10 @@
 
 import type { AppRouter } from "../contracts/trpc-contract";
 import type { ClientRouter } from "./types";
+import { androidNotificationsContract as OriginalAndroidNotificationsContract } from "../contracts/android-notifications";
+import { androidNotificationsContract } from "./android-notifications";
+import { androidPushRegistrationsContract as OriginalAndroidPushRegistrationsContract } from "../contracts/android-push-registrations";
+import { androidPushRegistrationsContract } from "./android-push-registrations";
 import { androidUpdatesContract as OriginalAndroidUpdatesContract } from "../contracts/android-updates";
 import { androidUpdatesContract } from "./android-updates";
 import { antigravityDeviceAuthContract as OriginalAntigravityDeviceAuthContract } from "../contracts/antigravity-device-auth";
@@ -819,6 +823,8 @@ export const clientDescriptorContracts: readonly (readonly [
   ClientRouter,
   AppRouter,
 ])[] = [
+  [androidNotificationsContract, OriginalAndroidNotificationsContract],
+  [androidPushRegistrationsContract, OriginalAndroidPushRegistrationsContract],
   [androidUpdatesContract, OriginalAndroidUpdatesContract],
   [antigravityDeviceAuthContract, OriginalAntigravityDeviceAuthContract],
   [

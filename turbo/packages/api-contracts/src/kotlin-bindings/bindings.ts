@@ -6,6 +6,8 @@ import { emailSubscriptionContract } from "../contracts/email-subscription";
 import { apiErrorSchema } from "../contracts/api-error";
 import { androidUpgradeRequiredSchema } from "../contracts/android-client-compatibility";
 import { androidUpdatesContract } from "../contracts/android-updates";
+import { androidPushRegistrationsContract } from "../contracts/android-push-registrations";
+import { androidNotificationsContract } from "../contracts/android-notifications";
 import { uploadsContract } from "../contracts/uploads";
 import { webFilesContract } from "../contracts/web-files";
 import {
@@ -579,6 +581,24 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     response: "AndroidUpdates",
     authenticated: false,
     route: androidUpdatesContract.get,
+  },
+  {
+    name: "registerAndroidPush",
+    request: "RegisterAndroidPushRequest",
+    response: "Unit",
+    route: androidPushRegistrationsContract.register,
+  },
+  {
+    name: "unregisterAndroidPush",
+    request: "UnregisterAndroidPushRequest",
+    response: "Unit",
+    route: androidPushRegistrationsContract.unregister,
+  },
+  {
+    name: "reconcileAndroidNotifications",
+    request: "ReconcileAndroidNotificationsRequest",
+    response: "ReconcileAndroidNotificationsResponse",
+    route: androidNotificationsContract.reconcile,
   },
   {
     name: "createThread",
@@ -1348,6 +1368,26 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "AndroidUpdates",
     schema: androidUpdatesContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "RegisterAndroidPushRequest",
+    schema: androidPushRegistrationsContract.register.body,
+    direction: "input",
+  },
+  {
+    name: "UnregisterAndroidPushRequest",
+    schema: androidPushRegistrationsContract.unregister.body,
+    direction: "input",
+  },
+  {
+    name: "ReconcileAndroidNotificationsRequest",
+    schema: androidNotificationsContract.reconcile.body,
+    direction: "input",
+  },
+  {
+    name: "ReconcileAndroidNotificationsResponse",
+    schema: androidNotificationsContract.reconcile.responses[200],
     direction: "output",
   },
   {

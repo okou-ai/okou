@@ -475,6 +475,24 @@ internal interface CanonicalApi {
 
     @GET("/api/android/updates") suspend fun `androidUpdates`(): Response<AndroidUpdates>
 
+    @POST("/api/android-push-registrations")
+    suspend fun `registerAndroidPush`(
+        @Header("Authorization") token: String,
+        @Body body: RegisterAndroidPushRequest,
+    ): Response<Unit>
+
+    @HTTP(method = "DELETE", path = "/api/android-push-registrations", hasBody = true)
+    suspend fun `unregisterAndroidPush`(
+        @Header("Authorization") token: String,
+        @Body body: UnregisterAndroidPushRequest,
+    ): Response<Unit>
+
+    @POST("/api/android-notifications/reconcile")
+    suspend fun `reconcileAndroidNotifications`(
+        @Header("Authorization") token: String,
+        @Body body: ReconcileAndroidNotificationsRequest,
+    ): Response<ReconcileAndroidNotificationsResponse>
+
     @POST("/api/chat-threads")
     suspend fun `createThread`(
         @Header("Authorization") token: String,

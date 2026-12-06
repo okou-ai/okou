@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { recordIosNotificationFact } from "./ios-notification-telemetry";
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
 import { hasApnsConfiguration, sendApnsNotification } from "../external/apns";
-import { isActiveIosPushSession$ } from "./ios-push-registrations.service";
+import { isActiveNativePushSession$ } from "./native-push-session.service";
 import { pushIosLiveActivities$ } from "./ios-live-activities.service";
 import webpush, { WebPushError } from "web-push";
 import { and, eq } from "drizzle-orm";
@@ -313,7 +313,7 @@ const sendNativeRegistration$ = command(
     }
     if (
       !(await set(
-        isActiveIosPushSession$,
+        isActiveNativePushSession$,
         { ...subscription, orgId: args.orgId },
         signal,
       ))

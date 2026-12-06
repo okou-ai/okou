@@ -11,7 +11,7 @@ import {
   registerIosLiveActivity$,
   scheduleIosLiveActivityUpdate$,
 } from "../services/ios-live-activities.service";
-import { isActiveIosPushSession$ } from "../services/ios-push-registrations.service";
+import { isActiveNativePushSession$ } from "../services/native-push-session.service";
 import type { RouteEntry } from "../route-entry";
 
 function forbidden(message: string) {
@@ -43,7 +43,7 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (
     !(await set(
-      isActiveIosPushSession$,
+      isActiveNativePushSession$,
       { userId: auth.userId, sessionId: auth.sessionId, orgId: auth.orgId },
       signal,
     ))

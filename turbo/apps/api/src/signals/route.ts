@@ -196,6 +196,8 @@ import { orgReadRoutes } from "./routes/org-read";
 import { orgOpenrouterPresetRoutes } from "./routes/org-openrouter-preset";
 import { paidToolsRoutes } from "./routes/paid-tools";
 import { presentationTemplatesRoutes } from "./routes/presentation-templates";
+import { androidPushRegistrationsRoutes } from "./routes/android-push-registrations";
+import { androidNotificationsRoutes } from "./routes/android-notifications";
 import { iosLiveActivitiesRoutes } from "./routes/ios-live-activities";
 import { iosPushRegistrationsRoutes } from "./routes/ios-push-registrations";
 import { iosNotificationsRoutes } from "./routes/ios-notifications";
@@ -458,6 +460,8 @@ export const ROUTES: readonly RouteEntry[] = [
   ...orgOpenrouterPresetRoutes,
   ...googleDrivePickerRoutes,
   ...pushSubscriptionsRoutes,
+  ...androidPushRegistrationsRoutes,
+  ...androidNotificationsRoutes,
   ...iosLiveActivitiesRoutes,
   ...iosPushRegistrationsRoutes,
   ...iosNotificationsRoutes,

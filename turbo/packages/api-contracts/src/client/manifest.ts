@@ -3,6 +3,14 @@
 
 export const clientDescriptorManifest = [
   {
+    module: "android-notifications",
+    contracts: ["androidNotificationsContract"],
+  },
+  {
+    module: "android-push-registrations",
+    contracts: ["androidPushRegistrationsContract"],
+  },
+  {
     module: "android-updates",
     contracts: ["androidUpdatesContract"],
   },
