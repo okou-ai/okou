@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.24.19](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.18...guest-control-client-v0.24.19) (2026-12-06)
+
+
+### Refactoring
+
+* **guest-control-client:** share guest error conversion for control responses ([#54497](https://github.com/okou-ai/okou/issues/54497)) ([8ea5bda](https://github.com/okou-ai/okou/commit/8ea5bdaf6f61c0ab83d8d40448ec5428e4547a7e))
+* **guest-control-client:** share the request write and response lifecycle ([#54552](https://github.com/okou-ai/okou/issues/54552)) ([eb994a1](https://github.com/okou-ai/okou/commit/eb994a14e417ed6805fd1a5a62a77ccfc0169c58))
+
 ## [0.24.18](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.17...guest-control-client-v0.24.18) (2026-12-05)
 
 ## [0.24.17](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.16...guest-control-client-v0.24.17) (2026-12-04)

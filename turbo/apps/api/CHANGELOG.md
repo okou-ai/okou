@@ -11,6 +11,39 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.178.5](https://github.com/okou-ai/okou/compare/api-v2.178.4...api-v2.178.5) (2026-12-06)
+
+
+### Bug Fixes
+
+* **antigravity:** surface reconnect_required and post-reconnect recovery ([#54469](https://github.com/okou-ai/okou/issues/54469)) ([8e5c328](https://github.com/okou-ai/okou/commit/8e5c328177abdbed107ec7b8bde163cba3038cb0))
+* **api:** align antigravity cloud code firewall rules with agy and mitm-addon ([#54464](https://github.com/okou-ai/okou/issues/54464)) ([fba3758](https://github.com/okou-ai/okou/commit/fba375860b33add56190eefb6a9160fde954547d))
+* **app:** use the composer image model for the current run ([#54219](https://github.com/okou-ai/okou/issues/54219)) ([5ff097c](https://github.com/okou-ai/okou/commit/5ff097c1b0393856cd0f1dca86debd15cdf9efe5))
+* **platform:** reset ended google ai sign-in sessions and align account menu rows ([#54521](https://github.com/okou-ai/okou/issues/54521)) ([39666f6](https://github.com/okou-ai/okou/commit/39666f6e6450379d0c3f164d281eaf3540f5069a))
+
+
+### Refactoring
+
+* **api:** deliver stored failure copy to integration channels ([#54480](https://github.com/okou-ai/okou/issues/54480)) ([d2e03b2](https://github.com/okou-ai/okou/commit/d2e03b29ad0f7c5eaef88515ba0af8a3ba0526d5))
+* **api:** drop run reads from model recovery and failed-run account routes ([#54479](https://github.com/okou-ai/okou/issues/54479)) ([d8c05b7](https://github.com/okou-ai/okou/commit/d8c05b7640b90e64b55bd0722e994d121232c8a1))
+* retire workflow run history reads ([#54478](https://github.com/okou-ai/okou/issues/54478)) ([546d610](https://github.com/okou-ai/okou/commit/546d61023728f49398bfe42626aa4d56f09f3bb7))
+
+
+### Performance Improvements
+
+* **api:** instrument and avoid db pool contention on chat enqueue publication ([#54502](https://github.com/okou-ai/okou/issues/54502)) ([f7c36be](https://github.com/okou-ai/okou/commit/f7c36be558e0ef14fb4cc4a92b4b2803fbef6daf))
+* **api:** narrow project artifact catalog before loading summaries ([#54484](https://github.com/okou-ai/okou/issues/54484)) ([13cb4b0](https://github.com/okou-ai/okou/commit/13cb4b0f0ab32b086373d7a9d49efd5cbf7e2477))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.3
+    * @okouai/core bumped to 8.916.0
+    * @okouai/db bumped to 2.83.4
+    * @okouai/pi-agent-runtime bumped to 1.52.170
+
 ## [2.178.4](https://github.com/okou-ai/okou/compare/api-v2.178.3...api-v2.178.4) (2026-12-05)
 
 

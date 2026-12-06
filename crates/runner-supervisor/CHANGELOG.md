@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.31.27](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.26...runner-supervisor-v0.31.27) (2026-12-06)
+
+
+### Refactoring
+
+* **runner-supervisor:** share the ingress heartbeat generation check ([#54482](https://github.com/okou-ai/okou/issues/54482)) ([2019ae3](https://github.com/okou-ai/okou/commit/2019ae31b079b1e049db3ded14ab8054a234be9a))
+
+
+### Performance Improvements
+
+* **runner:** inline warm storage archives across home, sandbox, and multi-batch starts ([#54430](https://github.com/okou-ai/okou/issues/54430)) ([0f35bc4](https://github.com/okou-ai/okou/commit/0f35bc4932c3230ced2e39e95b22445e8a16bb93))
+
 ## [0.31.26](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.25...runner-supervisor-v0.31.26) (2026-12-05)
 
 ## [0.31.25](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.24...runner-supervisor-v0.31.25) (2026-12-05)

@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.87.9](https://github.com/okou-ai/okou/compare/ios-v0.87.8...ios-v0.87.9) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ios:** copy a selection inside one list item without its marker ([#54488](https://github.com/okou-ai/okou/issues/54488)) ([6b67411](https://github.com/okou-ai/okou/commit/6b674110347145b7c762da57ceb49c0163304892))
+* **ios:** let the code block copy button receive taps ([#54554](https://github.com/okou-ai/okou/issues/54554)) ([8a4b93c](https://github.com/okou-ai/okou/commit/8a4b93cbd3723044cc70cf07da42fca19fc0c090))
+* **ios:** stop squeezing inline code chips in chat tables ([#54485](https://github.com/okou-ai/okou/issues/54485)) ([a62a2a4](https://github.com/okou-ai/okou/commit/a62a2a42d4d46184f21c84b30e2a63b30c7a8dbe))
+
+
+### CI
+
+* **ios:** run installer regression tests when the swiftlint builder changes ([#54542](https://github.com/okou-ai/okou/issues/54542)) ([2fba715](https://github.com/okou-ai/okou/commit/2fba71569d42b51a2eb6484cc8ea606907492923))
+
+
+### Performance Improvements
+
+* **ios:** keep drawn answers when collapsed work adds no deliverable ([#54500](https://github.com/okou-ai/okou/issues/54500)) ([3c5d10d](https://github.com/okou-ai/okou/commit/3c5d10d60fecdef1a369155a042b3d36c3698bdc))
+
 ## [0.87.8](https://github.com/okou-ai/okou/compare/ios-v0.87.7...ios-v0.87.8) (2026-12-05)
 
 

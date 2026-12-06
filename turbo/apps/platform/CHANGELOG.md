@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1229.5](https://github.com/okou-ai/okou/compare/app-v0.1229.4...app-v0.1229.5) (2026-12-06)
+
+
+### Bug Fixes
+
+* **app:** use the composer image model for the current run ([#54219](https://github.com/okou-ai/okou/issues/54219)) ([5ff097c](https://github.com/okou-ai/okou/commit/5ff097c1b0393856cd0f1dca86debd15cdf9efe5))
+* **platform:** reset ended google ai sign-in sessions and align account menu rows ([#54521](https://github.com/okou-ai/okou/issues/54521)) ([39666f6](https://github.com/okou-ai/okou/commit/39666f6e6450379d0c3f164d281eaf3540f5069a))
+
+
+### Refactoring
+
+* **api:** drop run reads from model recovery and failed-run account routes ([#54479](https://github.com/okou-ai/okou/issues/54479)) ([d8c05b7](https://github.com/okou-ai/okou/commit/d8c05b7640b90e64b55bd0722e994d121232c8a1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.3
+    * @okouai/core bumped to 8.916.0
+    * @okouai/ui bumped to 1.25.15
+
 ## [0.1229.4](https://github.com/okou-ai/okou/compare/app-v0.1229.3...app-v0.1229.4) (2026-12-05)
 
 

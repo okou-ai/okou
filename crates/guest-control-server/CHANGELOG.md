@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.15](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.14...guest-control-server-v0.25.15) (2026-12-06)
+
+
+### Refactoring
+
+* **guest-control-server:** share result duration conversion ([#54525](https://github.com/okou-ai/okou/issues/54525)) ([d1aa776](https://github.com/okou-ai/okou/commit/d1aa7763757f8bd203b35d923ca94ab9ec271a76))
+
 ## [0.25.14](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.13...guest-control-server-v0.25.14) (2026-12-05)
 
 ## [0.25.13](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.12...guest-control-server-v0.25.13) (2026-12-04)

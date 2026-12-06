@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.117.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.1...guest-agent-v0.117.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **antigravity:** surface reconnect_required and post-reconnect recovery ([#54469](https://github.com/okou-ai/okou/issues/54469)) ([8e5c328](https://github.com/okou-ai/okou/commit/8e5c328177abdbed107ec7b8bde163cba3038cb0))
+* **guest-agent:** enable antigravity background-task idle wakeup ([#54516](https://github.com/okou-ai/okou/issues/54516)) ([e6f1da9](https://github.com/okou-ai/okou/commit/e6f1da96fd09331cc5f05808e68765c6e96301c1))
+* **guest-agent:** guard antigravity steered input acceptance and sqlite wal session history ([#54499](https://github.com/okou-ai/okou/issues/54499)) ([03aeb35](https://github.com/okou-ai/okou/commit/03aeb353fe1f1d76f03feab7e6e1d7d895de0ccb))
+* **guest-agent:** harden antigravity terminal error detection and tool policy ([#54466](https://github.com/okou-ai/okou/issues/54466)) ([e56b880](https://github.com/okou-ai/okou/commit/e56b88039ecb3ebe89e8dbca8a802f29d92fa36b))
+* **guest-agent:** widen antigravity session cancel grace window ([#54520](https://github.com/okou-ai/okou/issues/54520)) ([5636877](https://github.com/okou-ai/okou/commit/563687749cc40c060b3cee31230106d60d00fcaa))
+* **guest-tool-exec:** isolate antigravity run_command processes into per-tool cgroups ([#54510](https://github.com/okou-ai/okou/issues/54510)) ([189ec49](https://github.com/okou-ai/okou/commit/189ec496d08611104e14052874948906cbe11369))
+
 ## [0.117.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.0...guest-agent-v0.117.1) (2026-12-05)
 
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.916.0](https://github.com/okou-ai/okou/compare/core-v8.915.6...core-v8.916.0) (2026-12-06)
+
+
+### Features
+
+* **core:** enable composer quick actions for staff workspaces ([#54492](https://github.com/okou-ai/okou/issues/54492)) ([5014c51](https://github.com/okou-ai/okou/commit/5014c51c33c9618084ebc86cc043c7ea05b94ce1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.3
+
 ## [8.915.6](https://github.com/okou-ai/okou/compare/core-v8.915.5...core-v8.915.6) (2026-12-05)
 
 

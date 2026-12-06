@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.256.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.10...runner-rs-v0.256.11) (2026-12-06)
+
+
+### Bug Fixes
+
+* **antigravity:** surface reconnect_required and post-reconnect recovery ([#54469](https://github.com/okou-ai/okou/issues/54469)) ([8e5c328](https://github.com/okou-ai/okou/commit/8e5c328177abdbed107ec7b8bde163cba3038cb0))
+* **api:** align antigravity cloud code firewall rules with agy and mitm-addon ([#54464](https://github.com/okou-ai/okou/issues/54464)) ([fba3758](https://github.com/okou-ai/okou/commit/fba375860b33add56190eefb6a9160fde954547d))
+* **guest-agent:** enable antigravity background-task idle wakeup ([#54516](https://github.com/okou-ai/okou/issues/54516)) ([e6f1da9](https://github.com/okou-ai/okou/commit/e6f1da96fd09331cc5f05808e68765c6e96301c1))
+* **guest-agent:** harden antigravity terminal error detection and tool policy ([#54466](https://github.com/okou-ai/okou/issues/54466)) ([e56b880](https://github.com/okou-ai/okou/commit/e56b88039ecb3ebe89e8dbca8a802f29d92fa36b))
+* **guest-tool-exec:** isolate antigravity run_command processes into per-tool cgroups ([#54510](https://github.com/okou-ai/okou/issues/54510)) ([189ec49](https://github.com/okou-ai/okou/commit/189ec496d08611104e14052874948906cbe11369))
+
+
+### Refactoring
+
+* **python:** centralize codex catalog request bypass ([#54541](https://github.com/okou-ai/okou/issues/54541)) ([78ce81d](https://github.com/okou-ai/okou/commit/78ce81dcde79e6becc80d1cfb00b00fcd2b45817))
+* **python:** centralize sse control line buffer consumption ([#54550](https://github.com/okou-ai/okou/issues/54550)) ([1399d81](https://github.com/okou-ai/okou/commit/1399d813552a0787cac7d98adc432afaacedd220))
+* **python:** share completed platform read probe handling ([#54515](https://github.com/okou-ai/okou/issues/54515)) ([6355ce9](https://github.com/okou-ai/okou/commit/6355ce9015621124324fc279ee683884ab31e18a))
+* **python:** share oversized firewall request body diagnostics ([#54483](https://github.com/okou-ai/okou/issues/54483)) ([d817d02](https://github.com/okou-ai/okou/commit/d817d02f729aafbd0aebb7abea8d45ae62eb2ae9))
+* **python:** share request probe cleanup across hook exits ([#54498](https://github.com/okou-ai/okou/issues/54498)) ([162b923](https://github.com/okou-ai/okou/commit/162b92301e69a7e339572578bf1cc93532679a51))
+* **python:** share websocket message inspection cleanup ([#54527](https://github.com/okou-ai/okou/issues/54527)) ([6d27e73](https://github.com/okou-ai/okou/commit/6d27e73b7ef46137727a9c8d25e12724d9be035e))
+* **python:** unify generatecontent completion without usage ([#54560](https://github.com/okou-ai/okou/issues/54560)) ([31dfad0](https://github.com/okou-ai/okou/commit/31dfad0bccb11a44bb2d12639a7c12208a8eccdf))
+* **python:** use one release decision for pending report leases ([#54459](https://github.com/okou-ai/okou/issues/54459)) ([f5dc5cc](https://github.com/okou-ai/okou/commit/f5dc5cc93a7ad46f05b60ea2e21e7f30df8e1e73))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.256.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.9...runner-rs-v0.256.10) (2026-12-05)
 
 
