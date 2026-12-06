@@ -12,11 +12,16 @@ import {
   CONNECTOR_CATALOG_ACTIVE_KEY,
   SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import { connectorSkillBundleReceiptKey } from "@okouai/connectors/connector-catalog/artifacts/skill-bundles";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
+import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
 import { connectorCatalogRoutes } from "../connector-catalog";
 import { builtinConnectorsRoutes } from "../connectors";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
@@ -303,6 +308,308 @@ describe("connector catalog v4 preparation", () => {
       );
       const afterCatalog = await accept(catalog.list({ headers }), [200]);
       expect(afterCatalog.body).toStrictEqual(beforeCatalog.body);
+    },
+  );
+
+  it(
+    "cron-connector-catalog-v4-011 preserves connector policies and skills across warm reuse, partial expansion, and catalog rotation",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const fixture = createChatEventsFixture(context);
+      const bdd = createBddApi(context);
+      const actor = bdd.user();
+      const owner = publicRunOwner(context, actor);
+      fixture.chatCallbacks.acceptChatObjectStorage();
+      fixture.api.acceptStorageDownloads();
+      fixture.api.acceptTelemetryIngest();
+      mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+      fixture.chatCallbacks.disableVapid();
+
+      const manualGrant = setupApp({
+        context,
+        routes: builtinConnectorsRoutes,
+      })(builtinConnectorManualGrantContract);
+      const cron = setupApp({ context, routes: cronConnectorCatalogRoutes })(
+        cronConnectorCatalogContract,
+      );
+      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+
+      createRouteMocks(context).clerk.session(
+        actor.userId,
+        actor.orgId,
+        actor.orgRole,
+      );
+      await Promise.all([
+        accept(
+          manualGrant.connect({
+            headers,
+            params: { connectorSlug: "figma" },
+            body: {
+              authMethod: "api-token",
+              values: { accessToken: "catalog-reuse-figma-token" },
+              account: { intent: "add" },
+            },
+          }),
+          [200],
+        ),
+        fixture.api.configureRunnerGroup(),
+        owner.run(() => {
+          return bdd.bootstrapLimitedFreeOnboarding(actor);
+        }),
+      ]);
+
+      async function launchAndComplete(prompt: string) {
+        const launched = await owner.run(() => {
+          return fixture.sendChatRun(actor, { prompt, model: null });
+        });
+        const execution = await owner.executionInput(launched.runId);
+        await createWebhookCallbackApi(context).requestAgentComplete(
+          {
+            runId: launched.runId,
+            exitCode: 0,
+            completion: {
+              cliAgentType:
+                execution.cliAgentType === "pi"
+                  ? "pi"
+                  : execution.cliAgentType === "codex"
+                    ? "codex"
+                    : "claude-code",
+              cliAgentSessionId: execution.piSessionId ?? launched.threadId,
+              cliAgentSessionHistoryDisposition: "native_only",
+              storageOutputs: [],
+            },
+          },
+          { authorization: `Bearer ${execution.sandboxToken}` },
+          [200],
+        );
+        return execution;
+      }
+
+      const firstExecution = await launchAndComplete(
+        "Run 1 with Figma on initial generation",
+      );
+      expect(firstExecution.connectorRuntimeTargets).toStrictEqual([
+        expect.objectContaining({ kind: "builtin", connectorSlug: "figma" }),
+      ]);
+      expect(firstExecution.networkPolicies?.figma).toStrictEqual({
+        allow: ["file_content:read"],
+        deny: [],
+        ask: [],
+        unknownPolicy: "allow",
+      });
+
+      createRouteMocks(context).clerk.session(
+        actor.userId,
+        actor.orgId,
+        actor.orgRole,
+      );
+      await accept(
+        manualGrant.connect({
+          headers,
+          params: { connectorSlug: "reap" },
+          body: {
+            authMethod: "api-token",
+            values: {
+              apiKey: "catalog-reuse-reap-token",
+              apiBaseUrl: "https://reap-cache-test.example.org",
+            },
+            account: { intent: "add" },
+          },
+        }),
+        [200],
+      );
+
+      const secondExecution = await launchAndComplete(
+        "Run 2 adding Reap on the same generation",
+      );
+      expect(secondExecution.connectorRuntimeTargets).toStrictEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "builtin", connectorSlug: "figma" }),
+          expect.objectContaining({ kind: "builtin", connectorSlug: "reap" }),
+        ]),
+      );
+      expect(secondExecution.networkPolicies?.figma).toStrictEqual({
+        allow: ["file_content:read"],
+        deny: [],
+        ask: [],
+        unknownPolicy: "allow",
+      });
+      expect(secondExecution.networkPolicies?.reap).toStrictEqual({
+        allow: ["read", "write"],
+        deny: [],
+        ask: [],
+        unknownPolicy: "allow",
+      });
+
+      const thirdExecution = await launchAndComplete(
+        "Run 3 warm reuse on the same generation",
+      );
+      expect(thirdExecution.networkPolicies?.figma).toStrictEqual(
+        secondExecution.networkPolicies?.figma,
+      );
+      expect(thirdExecution.networkPolicies?.reap).toStrictEqual(
+        secondExecution.networkPolicies?.reap,
+      );
+
+      const rotatedVersion = `20261206-${randomUUID().slice(0, 8)}`;
+      const rotatedFigmaSkillVersionId = createHash("sha256")
+        .update(`figma-skill-${rotatedVersion}`)
+        .digest("hex");
+      const rotatedFigmaBundleSha = createHash("sha256")
+        .update(`figma-bundle-${rotatedVersion}`)
+        .digest("hex");
+      const rotatedArtifact = {
+        ...API_TEST_CONNECTOR_CATALOG,
+        catalogVersion: rotatedVersion,
+        connectors: API_TEST_CONNECTOR_CATALOG.connectors.map((connector) => {
+          if (connector.slug !== "figma") {
+            return connector;
+          }
+          if (connector.firewall.kind !== "generated") {
+            throw new Error("Expected generated Figma firewall in fixture");
+          }
+          const [primaryApi, ...otherApis] = connector.firewall.config.apis;
+          if (!primaryApi) {
+            throw new Error("Expected primary Figma API in fixture");
+          }
+          return {
+            ...connector,
+            skill: {
+              kind: "bundled" as const,
+              storageName: "connector-skill@figma",
+              versionId: rotatedFigmaSkillVersionId,
+              storageVersionPrefix: `__system__/volume/connector-skill@figma/${rotatedFigmaSkillVersionId}`,
+              size: 128,
+              archiveSize: 256,
+              fileCount: 1,
+            },
+            firewall: {
+              ...connector.firewall,
+              defaultAllowed: ["file_content:read"],
+              defaultUnknownPolicy: "deny" as const,
+              config: {
+                ...connector.firewall.config,
+                apis: [
+                  {
+                    ...primaryApi,
+                    permissions: [
+                      ...(primaryApi.permissions ?? []),
+                      {
+                        name: "file_content:write",
+                        rules: ["POST /v1/files/{file_key}/comments"],
+                      },
+                    ],
+                  },
+                  ...otherApis,
+                ],
+              },
+            },
+          };
+        }),
+      };
+      const rotatedCatalogBytes = Buffer.from(
+        JSON.stringify(rotatedArtifact),
+        "utf8",
+      );
+      const rotatedDigest = `sha256:${createHash("sha256").update(rotatedCatalogBytes).digest("hex")}`;
+      const rotatedCatalogKey = `connectors/v${SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION}/releases/${rotatedVersion}/catalog.json`;
+      const rotatedPointerBytes = Buffer.from(
+        JSON.stringify({
+          catalogVersion: rotatedVersion,
+          catalogKey: rotatedCatalogKey,
+          catalogDigest: rotatedDigest,
+        }),
+        "utf8",
+      );
+      const rotatedReceiptKey = connectorSkillBundleReceiptKey(rotatedDigest);
+      const rotatedReceiptBytes = Buffer.from(
+        JSON.stringify({
+          version: 1,
+          catalogDigest: rotatedDigest,
+          skills: rotatedArtifact.connectors.flatMap((connector) => {
+            if (connector.skill.kind !== "bundled") {
+              return [];
+            }
+            return [
+              {
+                slug: connector.slug,
+                sourceVersionId: connector.skill.versionId,
+                bundle: {
+                  sha256:
+                    connector.slug === "figma"
+                      ? rotatedFigmaBundleSha
+                      : createHash("sha256")
+                          .update(`bundle-${connector.slug}-${rotatedVersion}`)
+                          .digest("hex"),
+                  archiveBytes: connector.skill.archiveSize,
+                },
+              },
+            ];
+          }),
+        }),
+        "utf8",
+      );
+
+      const previousS3 = context.mocks.s3.send.getMockImplementation();
+      context.mocks.s3.send.mockImplementation((command: unknown) => {
+        if (command instanceof GetObjectCommand) {
+          if (command.input.Key === CONNECTOR_CATALOG_ACTIVE_KEY) {
+            return Promise.resolve({
+              Body: Readable.from([rotatedPointerBytes]),
+              ContentLength: rotatedPointerBytes.byteLength,
+            });
+          }
+          if (command.input.Key === rotatedCatalogKey) {
+            return Promise.resolve({
+              Body: Readable.from([rotatedCatalogBytes]),
+              ContentLength: rotatedCatalogBytes.byteLength,
+            });
+          }
+          if (command.input.Key === rotatedReceiptKey) {
+            return Promise.resolve({
+              Body: Readable.from([rotatedReceiptBytes]),
+              ContentLength: rotatedReceiptBytes.byteLength,
+            });
+          }
+        }
+        return previousS3 ? previousS3(command) : Promise.resolve({});
+      });
+
+      const rotatedSync = await accept(
+        cron.sync({ headers: cronHeaders }),
+        [200],
+      );
+      expect(rotatedSync.body).toStrictEqual({
+        outcome: "accepted",
+        failureCode: null,
+      });
+
+      const fourthExecution = await launchAndComplete(
+        "Run 4 immediately after catalog generation rotation",
+      );
+      expect(fourthExecution.networkPolicies?.figma).toStrictEqual({
+        allow: ["file_content:read"],
+        deny: ["file_content:write"],
+        ask: [],
+        unknownPolicy: "deny",
+      });
+      expect(fourthExecution.networkPolicies?.reap).toStrictEqual({
+        allow: ["read", "write"],
+        deny: [],
+        ask: [],
+        unknownPolicy: "allow",
+      });
+      expect(fourthExecution.startupInputs.contentBundles.skills).toStrictEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: "figma",
+            bundle: expect.objectContaining({
+              sha256: rotatedFigmaBundleSha,
+              archiveBytes: 256,
+            }),
+          }),
+        ]),
+      );
     },
   );
 });

@@ -49,7 +49,10 @@ import { and, eq, isNull, isNotNull, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { db$ } from "../external/db";
 
-import { createRunConnectorCatalogCapture } from "./connector-catalog-entries.service";
+import {
+  createRunConnectorCatalogCapture,
+  currentConnectorCatalogIdentityColumn,
+} from "./connector-catalog-entries.service";
 import { buildAgentRunVariables } from "./agent-run-variables";
 import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
 import { createAuthorizedConnectors } from "./authorized-connectors.service";
@@ -771,6 +774,7 @@ function createAgentEnvironment(
         ),
         ...memberConnectorContextColumns(member, nowDate()),
         threadSources: threadConnectorSourcesColumn(member, newThread),
+        catalogIdentity: currentConnectorCatalogIdentityColumn(),
       })
       .from(variableSnapshot);
     const acquisitionCapture: PgPoolAcquisitionCapture = { acquisitions: [] };
@@ -819,6 +823,7 @@ function createAgentEnvironment(
       custom: first.custom,
       permissions: first.permissions,
       threadSources: first.threadSources,
+      catalogIdentity: first.catalogIdentity,
       observation: bootstrapEnvironmentObservation({
         query,
         materialize,
@@ -949,7 +954,10 @@ function createConnectorContext(
     return bootstrapConnectorSnapshot(userId, orgId, snapshot, definitions);
   });
   const requested$ = computed(async (get) => {
-    const selection = await get(connectorSelection$);
+    const [snapshot, selection] = await Promise.all([
+      get(environmentSnapshot$),
+      get(connectorSelection$),
+    ]);
     const { scope } = selection;
     if (
       scope.allowedConnectorSlugs.length === 0 &&
@@ -960,6 +968,7 @@ function createConnectorContext(
     return {
       runtimeConnectorSlugs: scope.allowedConnectorSlugs,
       metadataConnectorSlugs: catalogMetadataSlugs(selection),
+      capturedCatalog: snapshot.catalogIdentity,
     };
   });
   const catalogCapture$ = createRunConnectorCatalogCapture(requested$);

@@ -613,6 +613,20 @@ function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
   };
 }
 
+export function materializeConnectorRuntimeConnector<
+  Detail extends ConnectorRuntimeCatalogDetail,
+>(args: {
+  readonly connector: ConnectorCatalogExecutionConnector;
+  readonly filteredMethodKeys: ReadonlySet<string>;
+  readonly catalogDetail: Detail;
+}): ConnectorRuntimeConnector<Detail> {
+  return runtimeConnector(
+    args.connector,
+    args.filteredMethodKeys,
+    args.catalogDetail,
+  );
+}
+
 export function connectorRuntimeCatalogDetail(
   connector: Pick<
     ConnectorCatalogArtifactConnector,
@@ -820,6 +834,10 @@ export function materializeConnectorRuntimeLookup<
   readonly filteredMethodKeys: ReadonlySet<string>;
   readonly connectors: readonly Connector[];
   readonly catalogDetailForConnector: (connector: Connector) => Detail;
+  readonly prematerializedRuntimeConnectors?: ReadonlyMap<
+    ConnectorSlug,
+    ConnectorRuntimeConnector<Detail>
+  >;
   readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
   readonly metadataConnectorSlugs: readonly ConnectorSlug[];
 }): ConnectorRuntimeLookup<Detail> {
@@ -836,11 +854,12 @@ export function materializeConnectorRuntimeLookup<
     runtimeArtifacts.map((connector) => {
       return [
         connector.slug,
-        runtimeConnector(
-          connector,
-          args.filteredMethodKeys,
-          args.catalogDetailForConnector(connector),
-        ),
+        args.prematerializedRuntimeConnectors?.get(connector.slug) ??
+          runtimeConnector(
+            connector,
+            args.filteredMethodKeys,
+            args.catalogDetailForConnector(connector),
+          ),
       ] as const;
     }),
   );

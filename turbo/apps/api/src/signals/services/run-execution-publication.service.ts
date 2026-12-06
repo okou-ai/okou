@@ -3,7 +3,7 @@ import type {
   PreparedExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
 import { command } from "ccstate";
-import { nowDate } from "../../lib/time";
+import { monotonicNow, nowDate } from "../../lib/time";
 import { generateFirewallToken, generateSandboxToken } from "../auth/tokens";
 import type { ExecutionContextRun } from "./execution-runtime-context";
 import type { ExecutionNetworkPolicyInputs } from "./admitted-execution-facts";
@@ -31,31 +31,60 @@ function secretValuesForRunner(
   return [token];
 }
 
+export interface PreparedExecutionNetworkPolicy {
+  readonly inputs: PreparedNetworkPolicyRefreshInputs | null;
+  readonly timing: {
+    readonly timestamp: string;
+    readonly startedAt: number;
+    readonly readyAt: number;
+    readonly builtinConnectorCount: number;
+  };
+}
+
 export const prepareExecutionNetworkPolicy$ = command(
   async (
     _context,
     args: {
-      readonly connectorRuntimeTargets: PreparedExecutionContext["connectorRuntimeTargets"];
+      readonly connectorRuntimeTargets: readonly PreparedExecutionContext["connectorRuntimeTargets"][number][];
       readonly networkPolicyInputs: ExecutionNetworkPolicyInputs | null;
     },
-  ): Promise<PreparedNetworkPolicyRefreshInputs | null> => {
+  ): Promise<PreparedExecutionNetworkPolicy> => {
+    const timestamp = nowDate().toISOString();
+    const startedAt = monotonicNow();
     const builtinConnectorSlugs = args.connectorRuntimeTargets.flatMap(
       (target) => {
         return target.kind === "builtin" ? [target.connectorSlug] : [];
       },
     );
     if (builtinConnectorSlugs.length === 0) {
-      return null;
+      return {
+        inputs: null,
+        timing: {
+          timestamp,
+          startedAt,
+          readyAt: startedAt,
+          builtinConnectorCount: 0,
+        },
+      };
     }
     if (args.networkPolicyInputs === null) {
       throw new Error(
         "Connector network policy refresh requires execution inputs",
       );
     }
-    return await prepareNetworkPolicyRefreshInputs({
+    const inputs = await prepareNetworkPolicyRefreshInputs({
       ...args.networkPolicyInputs,
       connectorSlugs: builtinConnectorSlugs,
     });
+    return {
+      inputs,
+      timing: {
+        timestamp,
+        startedAt,
+        readyAt: monotonicNow(),
+        builtinConnectorCount: builtinConnectorSlugs.length,
+      },
+    };
   },
 );
 

@@ -634,7 +634,6 @@ function createPickObjects() {
         // The pick owns preparation even if admission loses.
         waitUntil(settle(bundleUrls));
         waitUntil(settle(preparation.resources.memoryArchive));
-        waitUntil(settle(preparation.resources.networkPolicyInputs));
         waitUntil(settle(preparation.resources.candidateSnapshot));
         const prepared = await preparation.context;
         signal.throwIfAborted();
@@ -647,6 +646,9 @@ function createPickObjects() {
               signal,
             )
           : null;
+        if (admitted) {
+          waitUntil(settle(admitted.resources.networkPolicyInputs));
+        }
         const pending = await awaitPendingAdmission(admitted);
         signal.throwIfAborted();
         if (pending?.kind === "org-full") {

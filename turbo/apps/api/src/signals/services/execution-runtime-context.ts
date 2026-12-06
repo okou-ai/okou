@@ -184,7 +184,7 @@ export const prepareExecutionRuntimeContext$ = command(
     };
     const { environment, untrustedEnvironment } = executionEnvironment(input);
     const connectorRuntimeTargets = [...environment.runtimeTargets];
-    const [prepared, networkPolicyInputs] = await joinAllInOrder(
+    const [prepared, networkPolicy] = await joinAllInOrder(
       [
         (async () => {
           const memory = await resources.memory;
@@ -239,7 +239,11 @@ export const prepareExecutionRuntimeContext$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return { ...prepared, networkPolicyInputs };
+    return {
+      ...prepared,
+      networkPolicyInputs: networkPolicy.inputs,
+      networkPolicyTiming: networkPolicy.timing,
+    };
   },
 );
 

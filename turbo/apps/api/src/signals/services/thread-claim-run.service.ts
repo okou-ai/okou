@@ -21,6 +21,7 @@ import { settleRejectedAutomationInput$ } from "./workflow-schedule-failure.serv
 import type { AgentRunCallbackPayload } from "@okouai/db/jsonb-contracts/agent-run-callback";
 import { emailDeliveryTargetSchema } from "./email-chat-callback-payload";
 import { performance } from "node:perf_hooks";
+import { setImmediate } from "node:timers/promises";
 import {
   agentRunConnectorDiagnosticRegistrationPayloadSchema,
   DEFAULT_PROFILE,
@@ -34,7 +35,10 @@ import {
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { createThreadContext } from "./thread-context.signals";
-import type { AdmittedExecutionFacts } from "./admitted-execution-facts";
+import type {
+  AdmittedExecutionFacts,
+  ExecutionNetworkPolicyInputs,
+} from "./admitted-execution-facts";
 import {
   createOkouTokenInputSignals,
   prepareOkouToken$,
@@ -564,6 +568,8 @@ interface RunPlan {
   readonly integrationContext?: string;
   readonly runner: ThreadRunnerFacts;
   readonly persisted: ThreadRunPersistenceContext;
+  readonly networkPolicyInputs: ExecutionNetworkPolicyInputs | null;
+  readonly timingDimensions: Readonly<Record<string, number>>;
 }
 
 function unreadyQueueHeadRejection(
@@ -609,6 +615,7 @@ interface ThreadRunContext {
   readonly identity: ThreadLaunchCommitInput["identity"];
   readonly callbacks: ThreadLaunchCommitInput["callbacks"];
   readonly launch: ThreadLaunchCommitInput["launch"];
+  readonly networkPolicyInputs: ExecutionNetworkPolicyInputs | null;
   readonly persistence: ReturnType<typeof prepareAtomicLaunchPersistence>;
   readonly head: ChatQueueHeadContext;
   readonly launchRecord: ClaimLaunchRecord;
@@ -618,7 +625,6 @@ interface RunResourcePreparation {
   readonly memoryArchive: Promise<Awaited<
     ReturnType<(typeof prepareExecutionMemoryArchive$)["write"]>
   > | null>;
-  readonly networkPolicyInputs: ExecutionRuntimeResources["networkPolicyInputs"];
   readonly candidateSnapshot: Promise<Awaited<DirectRunCandidateSnapshotRead> | null>;
 }
 
@@ -1814,11 +1820,15 @@ export function createThreadClaimRunObjects(
   });
   const runPlan$ = computed(
     async (get): Promise<RunPlan | CreateRunErrorResult | null> => {
+      const startedAt = performance.now();
       const input = await get(preparedRunInput$);
       if (!input || isRouteError(input)) {
         return input;
       }
+      const preparedInputReadyAt = performance.now();
       const { args, runPrompt } = input;
+      let connectorAdmissionWaitMs = 0;
+      let usageWaitMs = 0;
       const usage = (async () => {
         const runtime = await get(runModelInputs$);
         if (
@@ -1848,9 +1858,14 @@ export function createThreadClaimRunObjects(
       })();
       const [route, connector, runtimeResult] = await Promise.all([
         get(authorizedRunRoute$),
-        get(connectorAdmission$),
-        settle(usage),
+        get(connectorAdmission$).finally(() => {
+          connectorAdmissionWaitMs = performance.now() - preparedInputReadyAt;
+        }),
+        settle(usage).finally(() => {
+          usageWaitMs = performance.now() - preparedInputReadyAt;
+        }),
       ]);
+      const dependenciesReadyAt = performance.now();
       // Preserve the existing rejection order when both branches reject admission.
       if (isRouteError(route)) {
         return route;
@@ -1889,9 +1904,18 @@ export function createThreadClaimRunObjects(
         throw new Error("Run preparation requires its selected input");
       }
       const integration = await get(runIntegration$);
+      const apiStartTime = await get(runnerApiStartTime$);
+      const finalizedAt = performance.now();
       return {
         args,
         integrationContext: runPrompt.systemPromptVariables.integrationContext,
+        networkPolicyInputs: connector.networkPolicyInputs,
+        timingDimensions: {
+          run_plan_prepared_input_wait_ms: preparedInputReadyAt - startedAt,
+          run_plan_connector_admission_wait_ms: connectorAdmissionWaitMs,
+          run_plan_usage_wait_ms: usageWaitMs,
+          run_plan_finalize_ms: finalizedAt - dependenciesReadyAt,
+        },
         persisted: {
           inputEvent: event,
           content,
@@ -1914,7 +1938,7 @@ export function createThreadClaimRunObjects(
             connectorEnvironment: connector.environment,
             userTimezone: runPrompt.userTimezone,
           },
-          apiStartTime: await get(runnerApiStartTime$),
+          apiStartTime,
           chatThreadId: args.chatThreadId,
         },
       };
@@ -2333,11 +2357,19 @@ export function createThreadClaimRunObjects(
   const prepareRunnerResources$ = command(
     async ({ get, set }, signal: AbortSignal) => {
       const timing = get(threadContext.dispatchTiming$);
+      let runPlanDimensions: Readonly<Record<string, number>> | undefined;
       const plan = await timing.measure(
         "api_dispatch_prepare_launch_run_plan",
         "nested",
+        async () => {
+          const resolved = await get(runPlan$);
+          if (resolved && !isRouteError(resolved)) {
+            runPlanDimensions = resolved.timingDimensions;
+          }
+          return resolved;
+        },
         () => {
-          return get(runPlan$);
+          return runPlanDimensions;
         },
       );
       signal.throwIfAborted();
@@ -2518,6 +2550,7 @@ export function createThreadClaimRunObjects(
                 identity: { runId },
                 callbacks,
                 launch: runnerLaunch,
+                networkPolicyInputs: input.networkPolicyInputs,
                 head,
                 launchRecord: claimLaunchRecord(
                   assembly.launchRecord,
@@ -2874,26 +2907,6 @@ export function createThreadClaimRunObjects(
         ? await set(prepareExecutionMemoryArchive$, memoryOwner, head, signal)
         : null;
     })();
-    const networkPolicyInputs = (async () => {
-      const picked = await event;
-      signal.throwIfAborted();
-      if (
-        !picked ||
-        (picked.contextType === "automation" &&
-          (await get(automationSource$)).kind === "rejected")
-      ) {
-        return null;
-      }
-      signal.throwIfAborted();
-      const connector = await get(connectorAdmission$);
-      signal.throwIfAborted();
-      return isRouteError(connector)
-        ? null
-        : await set(prepareExecutionNetworkPolicy$, {
-            connectorRuntimeTargets: connector.environment.runtimeTargets,
-            networkPolicyInputs: connector.networkPolicyInputs,
-          });
-    })();
     const candidateSnapshot = (async () => {
       const picked = await event;
       signal.throwIfAborted();
@@ -2932,18 +2945,14 @@ export function createThreadClaimRunObjects(
     })();
     return {
       context,
-      resources: { memoryArchive, networkPolicyInputs, candidateSnapshot },
+      resources: { memoryArchive, candidateSnapshot },
     };
   });
   const admitRun$ = command(
     (
       { get, set },
       context: ThreadRunContext,
-      {
-        memoryArchive,
-        networkPolicyInputs,
-        candidateSnapshot,
-      }: RunResourcePreparation,
+      { memoryArchive, candidateSnapshot }: RunResourcePreparation,
       bundleUrls: ExecutionBundleUrlsRead,
       signal: AbortSignal,
     ) => {
@@ -2974,6 +2983,17 @@ export function createThreadClaimRunObjects(
         return committed.ok
           ? committed.value
           : await set(failRunAdmission$, committed.error, signal);
+      })();
+      const networkPolicyInputs = (async () => {
+        // Yield once so commitThreadLaunch$ sends the atomic launch SQL before
+        // cold builtin firewall permission indexes derive on the event loop.
+        await setImmediate();
+        signal.throwIfAborted();
+        return await set(prepareExecutionNetworkPolicy$, {
+          connectorRuntimeTargets:
+            context.launch.facts.connectorEnvironment.runtimeTargets,
+          networkPolicyInputs: context.networkPolicyInputs,
+        });
       })();
       const resources = { memory, networkPolicyInputs };
       const early =

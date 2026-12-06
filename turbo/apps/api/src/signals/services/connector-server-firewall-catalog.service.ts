@@ -61,6 +61,7 @@ export interface ConnectorServerFirewallPermissionIndex {
   readonly defaultPermissionPolicies: Readonly<
     Record<string, FirewallPolicyValue>
   >;
+  readonly defaultUnknownPolicy: FirewallPolicyValue;
   readonly defaultPolicy: FirewallPermissionPolicyDefaultMetadata;
   hasPermission(name: string): boolean;
   permissionDescription(name: string): string | null;
@@ -260,44 +261,43 @@ function compactDefaultPolicy(args: {
 function acceptedPermissionIndex(
   firewall: AcceptedServerFirewall,
 ): ConnectorServerFirewallPermissionIndex {
-  const permissions = new Map(
-    deriveConnectorCatalogFirewallPermissions(firewall.firewall.apis).map(
-      (permission) => {
-        return [permission.name, permission.description] as const;
-      },
-    ),
+  const derivedPermissions = deriveConnectorCatalogFirewallPermissions(
+    firewall.firewall.apis,
   );
-  permissions.delete(UNKNOWN_PERMISSION_GRANT);
-  const permissionNames = [...permissions.keys()].sort(compareStrings);
   const allowed = firewall.defaultAllowed
     ? new Set<string>(firewall.defaultAllowed)
     : null;
-  const defaultPermissionPolicies = Object.fromEntries(
-    permissionNames.map((permission): [string, FirewallPolicyValue] => {
-      return [
-        permission,
-        allowed === null || allowed.has(permission) ? "allow" : "deny",
-      ];
-    }),
-  );
-  const defaultPolicy = compactDefaultPolicy({
-    policies: defaultPermissionPolicies,
-    defaultUnknownPolicy: firewall.defaultUnknownPolicy,
-  });
+  const permissionNames: string[] = [];
+  const defaultPermissionPolicies: Record<string, FirewallPolicyValue> = {};
   const permissionDescriptions = new Map<string, string>();
-  for (const [name, description] of permissions) {
-    if (description !== undefined) {
-      permissionDescriptions.set(name, description);
+  for (const permission of derivedPermissions) {
+    if (permission.name === UNKNOWN_PERMISSION_GRANT) {
+      continue;
+    }
+    permissionNames.push(permission.name);
+    defaultPermissionPolicies[permission.name] =
+      allowed === null || allowed.has(permission.name) ? "allow" : "deny";
+    if (permission.description !== undefined) {
+      permissionDescriptions.set(permission.name, permission.description);
     }
   }
   const permissionNameSet = new Set(permissionNames);
+  const defaultUnknownPolicy = firewall.defaultUnknownPolicy;
+  let cachedDefaultPolicy: FirewallPermissionPolicyDefaultMetadata | undefined;
   return {
     connectorSlug: firewall.connectorSlug,
     label: firewall.label,
     permissionNames: permissionNameSet,
     permissionDescriptions,
     defaultPermissionPolicies,
-    defaultPolicy,
+    defaultUnknownPolicy,
+    get defaultPolicy(): FirewallPermissionPolicyDefaultMetadata {
+      cachedDefaultPolicy ??= compactDefaultPolicy({
+        policies: defaultPermissionPolicies,
+        defaultUnknownPolicy,
+      });
+      return cachedDefaultPolicy;
+    },
     hasPermission: (name) => {
       return permissionNameSet.has(name);
     },
