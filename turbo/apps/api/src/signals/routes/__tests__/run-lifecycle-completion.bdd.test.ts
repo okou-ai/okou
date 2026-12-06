@@ -1285,18 +1285,18 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(committed.body.versionId).toBe(prepared.body.versionId);
       expect(committed.body.versionId).not.toBe(memory.versionId);
 
-      const expectedStorageOutputs = [
+      const reportedStorageOutputs = [
         {
           name: "memory",
-          mountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
+          mountPath: "/home/user/runner-memory",
           version: committed.body.versionId,
           ...(memory.missingRootPolicy === undefined
             ? {}
             : { missingRootPolicy: memory.missingRootPolicy }),
         },
       ];
-      const reportedStorageOutputs = expectedStorageOutputs.map((output) => {
-        return { ...output, mountPath: "/home/user/runner-memory" };
+      const alternateMountPathOutputs = reportedStorageOutputs.map((output) => {
+        return { ...output, mountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH };
       });
       const completionBody = {
         runId: launched.runId,
@@ -1313,7 +1313,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         reportedStorageOutputs.map((output) => {
           return { ...output, name: "unmounted" };
         }),
-        [...reportedStorageOutputs, ...expectedStorageOutputs],
+        [...reportedStorageOutputs, ...alternateMountPathOutputs],
       ]) {
         const rejected = await accept(
           webhooksAgentCompleteApi.complete({
@@ -1349,7 +1349,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
       for (const storageOutputs of [
         reportedStorageOutputs,
-        expectedStorageOutputs,
+        alternateMountPathOutputs,
       ]) {
         const replayed = await accept(
           webhooksAgentCompleteApi.complete({

@@ -103,7 +103,7 @@ export const runStorageOutputSchema = object({
 });
 
 // Persisted Run results retain Guest-reported mountPath when present and omit
-// it when absent (API no longer persists mountPath on agent_runs.storage_mounts).
+// it when absent.
 const persistedRunStorageOutputSchema = runStorageOutputSchema.extend({
   mountPath: string().optional(),
 });
