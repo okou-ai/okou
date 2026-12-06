@@ -1227,6 +1227,37 @@ if mode == "steer-multi-handoff-response-only":
     finish(session)
     sys.exit(0)
 
+if mode == "steer-out-of-order-handoff":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-ooo-handoff",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        },
+    )
+    (directory / "ready").write_text(str(os.getpid()))
+    steer_1 = read_msg()
+    steer_2 = read_msg()
+    assert steer_1["method"] == "session/prompt"
+    assert steer_2["method"] == "session/prompt"
+    # Match real `agy 1.5.25` concurrent steer race: P1 and the newer steer_2
+    # resolve early with `end_turn` while steer_1 retains the active turn.
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_result(steer_2["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Merged answer"},
+        },
+    )
+    send_result(steer_1["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
 if mode == "steer-session-change-error":
     send_update(
         session,

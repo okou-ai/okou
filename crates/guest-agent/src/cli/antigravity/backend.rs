@@ -1,6 +1,6 @@
 //! Antigravity ACP execution backend with mid-turn steer support.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -199,8 +199,9 @@ async fn run_antigravity_acp(
     let mut pending_steered: HashMap<i64, ActiveInputFrame> = HashMap::new();
     // Steers whose own `session/prompt` request ID settled early with `end_turn`
     // while another prompt ID remained in flight (`agy` bundles concurrent steers
-    // into the active turn and hands off completion ownership to a single ID).
-    let mut handed_off_steered: Vec<ActiveInputFrame> = Vec::new();
+    // into the active turn and hands off completion ownership to a single ID,
+    // which can also resolve a newer concurrent steer ID ahead of an older one).
+    let mut handed_off_steered: BTreeMap<i64, ActiveInputFrame> = BTreeMap::new();
 
     let run = async {
         // 1. Initialize and configure the session before accepting prompts.
@@ -336,6 +337,7 @@ async fn run_antigravity_acp(
                     let projected = projector.project_notification_with_progress(&notification)?;
                     if projected.turn_progress && !projector.has_terminal_prompt_failure() {
                         confirm_active_pending_steer(
+                            initial_id,
                             &in_flight_prompts,
                             &mut pending_steered,
                             &mut handed_off_steered,
@@ -357,7 +359,7 @@ async fn run_antigravity_acp(
                                 if failed_or_cancelled {
                                     active_input.mark_backend_failed(&frame);
                                 } else {
-                                    handed_off_steered.push(frame);
+                                    handed_off_steered.insert(id, frame);
                                 }
                             }
                             if in_flight_prompts.is_empty() {
@@ -368,7 +370,7 @@ async fn run_antigravity_acp(
                                         &active_input,
                                     );
                                 } else {
-                                    for frame in handed_off_steered.drain(..) {
+                                    for (_, frame) in std::mem::take(&mut handed_off_steered) {
                                         active_input
                                             .mark_backend_accepted_without_replay(&frame)?;
                                     }
@@ -537,7 +539,7 @@ async fn send_steered_prompt(
     session_id: &str,
     in_flight_prompts: &mut VecDeque<i64>,
     pending_steered: &mut HashMap<i64, ActiveInputFrame>,
-    handed_off_steered: &mut Vec<ActiveInputFrame>,
+    handed_off_steered: &mut BTreeMap<i64, ActiveInputFrame>,
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
@@ -589,30 +591,33 @@ fn remove_in_flight_prompt(in_flight_prompts: &mut VecDeque<i64>, id: i64) {
 }
 
 fn confirm_active_pending_steer(
+    initial_id: i64,
     in_flight_prompts: &VecDeque<i64>,
     pending_steered: &mut HashMap<i64, ActiveInputFrame>,
-    handed_off_steered: &mut Vec<ActiveInputFrame>,
+    handed_off_steered: &mut BTreeMap<i64, ActiveInputFrame>,
     active_input: &ActiveInputWriter,
 ) -> Result<(), AgentError> {
     let Some(&active_id) = in_flight_prompts.front() else {
         return Ok(());
     };
-    let Some(active_frame) = pending_steered.remove(&active_id) else {
+    if active_id == initial_id {
         return Ok(());
-    };
-    for frame in handed_off_steered.drain(..) {
+    }
+    if let Some(active_frame) = pending_steered.remove(&active_id) {
+        handed_off_steered.insert(active_id, active_frame);
+    }
+    for (_, frame) in std::mem::take(handed_off_steered) {
         active_input.mark_backend_accepted_without_replay(&frame)?;
     }
-    active_input.mark_backend_accepted_without_replay(&active_frame)?;
     Ok(())
 }
 
 fn fail_all_pending_steered(
     pending_steered: &mut HashMap<i64, ActiveInputFrame>,
-    handed_off_steered: &mut Vec<ActiveInputFrame>,
+    handed_off_steered: &mut BTreeMap<i64, ActiveInputFrame>,
     active_input: &ActiveInputWriter,
 ) {
-    for frame in handed_off_steered.drain(..) {
+    for (_, frame) in std::mem::take(handed_off_steered) {
         active_input.mark_backend_failed(&frame);
     }
     for (_, frame) in pending_steered.drain() {

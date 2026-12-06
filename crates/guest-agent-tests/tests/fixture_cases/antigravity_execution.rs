@@ -909,6 +909,16 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
             true,
         ),
         (
+            "steer-out-of-order-handoff",
+            vec![
+                (STEER_EVENT_ID, "First steer retains active turn."),
+                (STEER_EVENT_ID_2, "Second steer resolves early into first."),
+            ],
+            vec![STEER_EVENT_ID, STEER_EVENT_ID_2],
+            Some(0),
+            true,
+        ),
+        (
             "steer-session-change-error",
             vec![(STEER_EVENT_ID, "Orphaned by early protocol error.")],
             vec![],
