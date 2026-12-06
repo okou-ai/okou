@@ -1094,7 +1094,6 @@
         "appPermissions": "按操作和时限授权",
         "browserAndComputer": "浏览器与电脑操作",
         "cloudComputers": "为你配备 {{slots}} 台云电脑",
-        "concurrentAgents": "同时运行 {{slots}} 项工作",
         "connectedAutomations": "跨应用与定时自动化",
         "create": "幻灯片、文档、图片、网站和图表 · 下载与导出",
         "everythingInBuiltForTeams": "包含 {{plan}} 的全部功能，支持团队协作",
@@ -1105,6 +1104,7 @@
         "research": "找人和调研",
         "sharedWorkflows": "团队共享工作流",
         "supportPriority": "优先支持",
+        "teamCloudComputers": "{{slots}} 台云电脑",
         "teamCompliance": "SOC 2 Type II 进行中 · 符合 GDPR 和 CCPA/CPRA 要求",
         "templates": "现成与自定义模板",
         "voiceInput": "语音：每天 {{requests}} 次、{{minutes}} 分钟",
@@ -1160,6 +1160,7 @@
           "today": "今天"
         },
         "memberExclusive": "成员套包是可选的，超出部分按量使用积分。",
+        "memberPackageRange": "成员套包每人 {{lowest}}–{{highest}}",
         "memberPackages": "成员套包",
         "memberUsage": "成员用量",
         "migration": {
@@ -1187,7 +1188,6 @@
         "packOption": "{{price}} · {{credits}} 积分 · 省 {{discount}}%",
         "paidPackageRequired": "至少为一位成员选择付费套包才能继续。",
         "planChangeError": "无法准备这次订阅变更。",
-        "planPlusPackages": "套餐 {{plan}} · 成员套包每人 {{lowest}}–{{highest}}",
         "planStep": "套餐",
         "priceFrom": "起价",
         "purchasedCredits": "已购积分",

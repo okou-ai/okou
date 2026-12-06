@@ -70,12 +70,12 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
     "Slides, docs, images, sites & charts · Download & export",
   );
   expect(pro).toHaveTextContent("≈ 200 everyday tasks or ≈ 80 research tasks");
-  expect(team).toHaveTextContent("10 tasks running at once");
+  expect(team).toHaveTextContent("10 cloud computers");
   expect(pro).toHaveTextContent("Scheduled & app automations");
   expect(pro).toHaveTextContent("from $20/month · 21,234 credits");
-  expect(pro).toHaveTextContent("Plan $0 · member packages $20–$200 each");
+  expect(pro).toHaveTextContent("Member packages $20–$200 each");
   expect(team).toHaveTextContent("from $180/month · 21,234 credits");
-  expect(team).toHaveTextContent("Plan $160 · member packages $20–$200 each");
+  expect(team).toHaveTextContent("Member packages $20–$200 each");
   expect(chooser).toHaveTextContent(
     "Choose a paid package for each member in the next step, or select No package.",
   );

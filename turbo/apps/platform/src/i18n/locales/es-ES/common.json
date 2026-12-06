@@ -1122,7 +1122,6 @@
         "appPermissions": "Acceso específico y temporal a apps",
         "browserAndComputer": "Uso del navegador y ordenador",
         "cloudComputers": "{{slots}} ordenadores en la nube para ti",
-        "concurrentAgents": "{{slots}} tareas a la vez",
         "connectedAutomations": "Automatizaciones de apps y programadas",
         "create": "Presentaciones, documentos, imágenes, sitios y gráficos · Descarga y exportación",
         "everythingInBuiltForTeams": "Todo lo de {{plan}}, pensado para trabajar en equipo",
@@ -1133,6 +1132,7 @@
         "research": "Búsqueda de personas e investigación",
         "sharedWorkflows": "Workflows de equipo reutilizables",
         "supportPriority": "Soporte prioritario",
+        "teamCloudComputers": "{{slots}} ordenadores en la nube",
         "teamCompliance": "SOC 2 Type II en curso · Conforme con GDPR y CCPA/CPRA",
         "templates": "Plantillas listas o propias",
         "voiceInput": "Voz: {{requests}} solicitudes, {{minutes}} min/día",
@@ -1188,6 +1188,7 @@
           "today": "Hoy"
         },
         "memberExclusive": "Los paquetes de miembros son opcionales. El consumo adicional usa créditos de pago por uso.",
+        "memberPackageRange": "Paquetes por miembro de {{lowest}} a {{highest}}",
         "memberPackages": "Paquetes de miembros",
         "memberUsage": "Uso del miembro",
         "migration": {
@@ -1215,7 +1216,6 @@
         "packOption": "{{price}} · {{credits}} créditos · {{discount}} % de descuento",
         "paidPackageRequired": "Selecciona un paquete de pago para al menos un miembro para continuar.",
         "planChangeError": "No se pudo preparar el cambio de suscripción.",
-        "planPlusPackages": "Plan {{plan}} · paquetes por miembro de {{lowest}} a {{highest}}",
         "planStep": "Plan",
         "priceFrom": "desde",
         "purchasedCredits": "Créditos comprados",

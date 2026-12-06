@@ -1094,7 +1094,6 @@
         "appPermissions": "Akses aplikasi spesifik dan berbatas waktu",
         "browserAndComputer": "Penggunaan browser dan komputer",
         "cloudComputers": "{{slots}} komputer cloud untuk Anda",
-        "concurrentAgents": "{{slots}} tugas berjalan sekaligus",
         "connectedAutomations": "Otomatisasi aplikasi dan terjadwal",
         "create": "Slide, dokumen, gambar, situs & grafik · Unduh & ekspor",
         "everythingInBuiltForTeams": "Semua fitur {{plan}}, dirancang untuk kerja tim",
@@ -1105,6 +1104,7 @@
         "research": "Pencarian orang dan riset",
         "sharedWorkflows": "Workflow tim yang dapat digunakan ulang",
         "supportPriority": "Dukungan prioritas",
+        "teamCloudComputers": "{{slots}} komputer cloud",
         "teamCompliance": "SOC 2 Type II sedang berlangsung · Mematuhi GDPR dan CCPA/CPRA",
         "templates": "Template siap pakai dan milik sendiri",
         "voiceInput": "Suara: {{requests}} permintaan, {{minutes}} menit/hari",
@@ -1160,6 +1160,7 @@
           "today": "Hari ini"
         },
         "memberExclusive": "Paket anggota bersifat opsional. Pemakaian tambahan menggunakan kredit bayar sesuai pemakaian.",
+        "memberPackageRange": "Paket anggota {{lowest}}–{{highest}} per orang",
         "memberPackages": "Paket anggota",
         "memberUsage": "Penggunaan anggota",
         "migration": {
@@ -1187,7 +1188,6 @@
         "packOption": "{{price}} · {{credits}} kredit · Diskon {{discount}}%",
         "paidPackageRequired": "Pilih paket berbayar untuk setidaknya satu anggota agar dapat melanjutkan.",
         "planChangeError": "Perubahan langganan tidak dapat disiapkan.",
-        "planPlusPackages": "Paket {{plan}} · paket anggota {{lowest}}–{{highest}} per orang",
         "planStep": "Paket",
         "priceFrom": "mulai",
         "purchasedCredits": "Kredit yang dibeli",

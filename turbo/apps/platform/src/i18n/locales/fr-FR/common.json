@@ -1122,7 +1122,6 @@
         "appPermissions": "Accès aux apps ciblé et temporaire",
         "browserAndComputer": "Utilisation du navigateur et de l’ordinateur",
         "cloudComputers": "{{slots}} ordinateurs cloud pour vous",
-        "concurrentAgents": "{{slots}} tâches en parallèle",
         "connectedAutomations": "Automatisations d’apps et planifiées",
         "create": "Diaporamas, documents, images, sites et graphiques · Téléchargement et exportation",
         "everythingInBuiltForTeams": "Tout {{plan}}, pensé pour le travail en équipe",
@@ -1133,6 +1132,7 @@
         "research": "Recherche de personnes et d’informations",
         "sharedWorkflows": "Workflows d’équipe réutilisables",
         "supportPriority": "Assistance prioritaire",
+        "teamCloudComputers": "{{slots}} ordinateurs cloud",
         "teamCompliance": "SOC 2 Type II en cours · Conforme au GDPR et au CCPA/CPRA",
         "templates": "Modèles prêts à l’emploi ou personnels",
         "voiceInput": "Voix : {{requests}} requêtes, {{minutes}} min/jour",
@@ -1188,6 +1188,7 @@
           "today": "Aujourd’hui"
         },
         "memberExclusive": "Les forfaits des membres sont facultatifs. Tout dépassement utilise des crédits à la consommation.",
+        "memberPackageRange": "Packs par membre de {{lowest}} à {{highest}}",
         "memberPackages": "Forfaits des membres",
         "memberUsage": "Utilisation du membre",
         "migration": {
@@ -1215,7 +1216,6 @@
         "packOption": "{{price}} · {{credits}} crédits · {{discount}} % de réduction",
         "paidPackageRequired": "Sélectionnez un forfait payant pour au moins un membre afin de continuer.",
         "planChangeError": "Impossible de préparer la modification de l’abonnement.",
-        "planPlusPackages": "Forfait {{plan}} · packs par membre de {{lowest}} à {{highest}}",
         "planStep": "Forfait",
         "priceFrom": "à partir de",
         "purchasedCredits": "Crédits achetés",

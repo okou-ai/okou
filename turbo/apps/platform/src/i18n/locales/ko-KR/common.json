@@ -1094,7 +1094,6 @@
         "appPermissions": "범위와 기한을 지정한 앱 접근",
         "browserAndComputer": "브라우저 및 컴퓨터 사용",
         "cloudComputers": "나를 위한 클라우드 컴퓨터 {{slots}}대",
-        "concurrentAgents": "{{slots}}개 작업 동시 실행",
         "connectedAutomations": "앱 연동 및 예약 자동화",
         "create": "슬라이드, 문서, 이미지, 사이트 및 차트 · 다운로드 및 내보내기",
         "everythingInBuiltForTeams": "{{plan}}의 모든 기능으로 팀과 함께 작업",
@@ -1105,6 +1104,7 @@
         "research": "인물 검색 및 리서치",
         "sharedWorkflows": "재사용 가능한 팀 워크플로",
         "supportPriority": "우선 지원",
+        "teamCloudComputers": "클라우드 컴퓨터 {{slots}}대",
         "teamCompliance": "SOC 2 Type II 진행 중 · GDPR 및 CCPA/CPRA 준수",
         "templates": "기본 및 맞춤 템플릿",
         "voiceInput": "음성: 하루 {{requests}}회, {{minutes}}분",
@@ -1160,6 +1160,7 @@
           "today": "오늘"
         },
         "memberExclusive": "멤버 패키지는 선택 사항입니다. 초과 사용량에는 종량제 크레딧이 사용됩니다.",
+        "memberPackageRange": "멤버 패키지 각 {{lowest}}~{{highest}}",
         "memberPackages": "구성원 패키지",
         "memberUsage": "구성원 사용량",
         "migration": {
@@ -1187,7 +1188,6 @@
         "packOption": "{{price}} · {{credits}} 크레딧 · {{discount}}% 할인",
         "paidPackageRequired": "계속하려면 멤버 한 명 이상에게 유료 패키지를 선택하세요.",
         "planChangeError": "구독 변경을 준비하지 못했습니다.",
-        "planPlusPackages": "플랜 {{plan}} · 멤버 패키지 각 {{lowest}}~{{highest}}",
         "planStep": "플랜",
         "priceFrom": "최소",
         "purchasedCredits": "구매 크레딧",

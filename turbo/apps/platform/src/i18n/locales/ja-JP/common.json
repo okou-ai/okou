@@ -1094,7 +1094,6 @@
         "appPermissions": "操作と期限を指定したアプリ権限",
         "browserAndComputer": "ブラウザとパソコンの操作",
         "cloudComputers": "あなた専用のクラウドコンピューター {{slots}} 台",
-        "concurrentAgents": "{{slots}} 件のタスクを同時実行",
         "connectedAutomations": "アプリ連携と定期実行の自動化",
         "create": "スライド、文書、画像、サイト、グラフ · ダウンロードとエクスポート",
         "everythingInBuiltForTeams": "{{plan}} の全機能に、チームでの活用を",
@@ -1105,6 +1104,7 @@
         "research": "人物検索とリサーチ",
         "sharedWorkflows": "チームで使える再利用可能なワークフロー",
         "supportPriority": "優先サポート",
+        "teamCloudComputers": "クラウドコンピューター {{slots}} 台",
         "teamCompliance": "SOC 2 Type II 対応中 · GDPR・CCPA/CPRA 準拠",
         "templates": "既存・カスタムテンプレート",
         "voiceInput": "音声：1日 {{requests}} 回、{{minutes}} 分",
@@ -1160,6 +1160,7 @@
           "today": "本日"
         },
         "memberExclusive": "メンバーパッケージは任意です。超過分には従量課金クレジットが使用されます。",
+        "memberPackageRange": "メンバーパッケージ 各 {{lowest}}〜{{highest}}",
         "memberPackages": "メンバーパッケージ",
         "memberUsage": "メンバーの利用設定",
         "migration": {
@@ -1187,7 +1188,6 @@
         "packOption": "{{price}} · {{credits}} クレジット · {{discount}}%オフ",
         "paidPackageRequired": "続行するには、少なくとも1人のメンバーに有料パッケージを選択してください。",
         "planChangeError": "サブスクリプションの変更を準備できませんでした。",
-        "planPlusPackages": "プラン {{plan}} · メンバーパッケージ 各 {{lowest}}〜{{highest}}",
         "planStep": "プラン",
         "priceFrom": "最低",
         "purchasedCredits": "購入クレジット",

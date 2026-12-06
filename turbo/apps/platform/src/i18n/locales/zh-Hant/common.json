@@ -1094,7 +1094,6 @@
         "appPermissions": "依操作和期限授權",
         "browserAndComputer": "瀏覽器與電腦操作",
         "cloudComputers": "為你配備 {{slots}} 台雲端電腦",
-        "concurrentAgents": "同時執行 {{slots}} 項工作",
         "connectedAutomations": "跨應用程式與排程自動化",
         "create": "投影片、文件、圖片、網站和圖表 · 下載與匯出",
         "everythingInBuiltForTeams": "包含 {{plan}} 的全部功能，支援團隊協作",
@@ -1105,6 +1104,7 @@
         "research": "找人和研究",
         "sharedWorkflows": "團隊共用工作流程",
         "supportPriority": "優先支援",
+        "teamCloudComputers": "{{slots}} 台雲端電腦",
         "teamCompliance": "SOC 2 Type II 進行中 · 符合 GDPR 和 CCPA/CPRA 要求",
         "templates": "現成與自訂範本",
         "voiceInput": "語音：每天 {{requests}} 次、{{minutes}} 分鐘",
@@ -1160,6 +1160,7 @@
           "today": "今天"
         },
         "memberExclusive": "成員套包是可選的，超出部分按量使用積分。",
+        "memberPackageRange": "成員套包每人 {{lowest}}–{{highest}}",
         "memberPackages": "成員套包",
         "memberUsage": "成員用量",
         "migration": {
@@ -1187,7 +1188,6 @@
         "packOption": "{{price}} · {{credits}} 積分 · 省 {{discount}}%",
         "paidPackageRequired": "至少為一位成員選擇付費套包才能繼續。",
         "planChangeError": "無法準備這次訂閱變更。",
-        "planPlusPackages": "套餐 {{plan}} · 成員套包每人 {{lowest}}–{{highest}}",
         "planStep": "套餐",
         "priceFrom": "起價",
         "purchasedCredits": "已購積分",

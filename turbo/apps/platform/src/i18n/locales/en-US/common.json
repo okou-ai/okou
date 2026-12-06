@@ -1098,7 +1098,6 @@
         "appPermissions": "Scoped, time-limited app access",
         "browserAndComputer": "Browser & computer use",
         "cloudComputers": "{{slots}} cloud computers for you",
-        "concurrentAgents": "{{slots}} tasks running at once",
         "connectedAutomations": "Scheduled & app automations",
         "create": "Slides, docs, images, sites & charts · Download & export",
         "everythingInBuiltForTeams": "Everything in {{plan}}, built for teamwork",
@@ -1109,6 +1108,7 @@
         "research": "People search & research",
         "sharedWorkflows": "Reusable team workflows",
         "supportPriority": "Priority support",
+        "teamCloudComputers": "{{slots}} cloud computers",
         "teamCompliance": "SOC 2 Type II in progress · GDPR & CCPA/CPRA compliant",
         "templates": "Ready-made & custom templates",
         "voiceInput": "Voice: {{requests}} requests, {{minutes}} min/day",
@@ -1164,6 +1164,7 @@
           "today": "Today"
         },
         "memberExclusive": "Member packages are optional. Any overage uses pay-as-you-go credits.",
+        "memberPackageRange": "Member packages {{lowest}}–{{highest}} each",
         "memberPackages": "Member packages",
         "memberUsage": "Member usage",
         "migration": {
@@ -1191,7 +1192,6 @@
         "packOption": "{{price}} · {{credits}} credits · {{discount}}% off",
         "paidPackageRequired": "Select a paid package for at least one member to continue.",
         "planChangeError": "Could not prepare the subscription change.",
-        "planPlusPackages": "Plan {{plan}} · member packages {{lowest}}–{{highest}} each",
         "planStep": "Plan",
         "priceFrom": "from",
         "purchasedCredits": "Purchased credits",
