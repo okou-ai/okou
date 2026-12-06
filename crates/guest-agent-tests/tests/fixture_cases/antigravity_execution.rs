@@ -158,6 +158,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
     let masker = SecretMasker::from_raw("Y29uZmlndXJlZC1zZWNyZXQ=");
     for mode in [
         "success",
+        "terminal-tool-call",
         "web-search-enabled",
         "empty-append",
         "close-eof",
@@ -204,6 +205,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         if matches!(
             mode,
             "success"
+                | "terminal-tool-call"
                 | "web-search-enabled"
                 | "empty-append"
                 | "close-eof"
@@ -280,6 +282,48 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         let body: Value = serde_json::from_str(&req.body)?;
                         assert_eq!(body["runEventId"], events[3]["runEventId"]);
                     }
+                }
+                "terminal-tool-call" => {
+                    assert_eq!(result.exit_code, 0);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Success
+                    );
+                    assert!(result.control_error.is_none());
+                    let events = debug_payloads
+                        .into_iter()
+                        .map(|payload| serde_json::from_slice::<Value>(&payload))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    assert_eq!(
+                        events
+                            .iter()
+                            .map(|e| e["type"].as_str().unwrap())
+                            .collect::<Vec<_>>(),
+                        ["system", "assistant", "user", "assistant", "result"]
+                    );
+                    for (i, e) in events.iter().enumerate() {
+                        assert_eq!(e["sequenceNumber"], i as u64);
+                    }
+                    assert_eq!(
+                        events[1]["message"]["content"][0],
+                        serde_json::json!({
+                            "type": "tool_use",
+                            "id": "tc-fast-1",
+                            "name": "manage_task",
+                            "input": {"Action": "kill", "TaskId": "run/task-2"},
+                        })
+                    );
+                    assert_eq!(
+                        events[2]["message"]["content"][0],
+                        serde_json::json!({
+                            "type": "tool_result",
+                            "tool_use_id": "tc-fast-1",
+                            "content": "killed",
+                            "is_error": false,
+                        })
+                    );
+                    assert_eq!(events[3]["message"]["content"][0]["text"], "Stopped task.");
+                    assert_eq!(events[4]["result"], "Stopped task.");
                 }
                 "auth" => {
                     assert_eq!(result.exit_code, 1);

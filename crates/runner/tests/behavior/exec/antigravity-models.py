@@ -5,6 +5,7 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import tempfile
 import threading
 from contextlib import suppress
@@ -201,6 +202,56 @@ async def prompt_session(
     return session_id, result, updates
 
 
+def read_summary_state(home, session_id):
+    db = home / ".gemini/antigravity-cli/conversation_summaries.db"
+    if not db.exists():
+        return None, None
+    try:
+        conn = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=0.05)
+        try:
+            row = conn.execute(
+                "SELECT status, step_count, not_fully_idle "
+                "FROM conversation_summaries WHERE conversation_id = ?",
+                (session_id,),
+            ).fetchone()
+            return row, None
+        finally:
+            conn.close()
+    except sqlite3.OperationalError as error:
+        return None, error
+
+
+async def wait_for_settled_summary(home, session_id, prior_step_count):
+    # In agy 1.5.24, session/prompt returns end_turn before AgentState's async
+    # summary callback updates jetbox_summaries_store, and session/close does
+    # not flush it. Closing stdin immediately can persist not_fully_idle=1 and
+    # make the next process in the same HOME auto-resume the finished session.
+    # Store.flushBatch persists jetbox_summaries_proto.pb before syncing
+    # conversation_summaries.db, and each completed prompt turn appends at least
+    # the user input and planner response steps (>= prior_step_count + 2).
+    min_settled_steps = prior_step_count + 2
+    last_state = None
+    last_error = None
+    try:
+        async with asyncio.timeout(10):
+            while True:
+                last_state, last_error = read_summary_state(home, session_id)
+                if (
+                    last_state is not None
+                    and last_state[0] == "CASCADE_RUN_STATUS_IDLE"
+                    and last_state[1] >= min_settled_steps
+                    and last_state[2] == 0
+                ):
+                    return
+                await asyncio.sleep(0.02)
+    except TimeoutError as error:
+        raise AssertionError(
+            f"agy summary did not settle for {session_id}: "
+            f"last={last_state!r}, last_error={last_error!r}, "
+            f"min_steps={min_settled_steps}"
+        ) from error
+
+
 async def run_turn(
     model,
     effort,
@@ -214,7 +265,17 @@ async def run_turn(
     settings=None,
     extra_env=None,
     reject_effort=False,
+    wait_for_summary=False,
 ):
+    prior_step_count = 0
+    if wait_for_summary and not reject_effort and resume is not None:
+        prior, prior_error = read_summary_state(home, resume)
+        assert prior is not None and prior_error is None, (
+            resume,
+            prior,
+            prior_error,
+        )
+        prior_step_count = prior[1]
     config = home / ".gemini/antigravity-cli/settings.json"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(json.dumps({"modelProvider": "gemini", **(settings or {})}))
@@ -257,6 +318,10 @@ async def run_turn(
                         prompt,
                         reject_effort,
                     )
+                    if wait_for_summary and not reject_effort:
+                        await wait_for_settled_summary(
+                            home, outcome[0], prior_step_count
+                        )
                     # Let agy checkpoint the conversation before another process resumes it.
                     process.stdin.close()
                     await process.communicate()
@@ -588,7 +653,14 @@ async def check_resume(server, endpoint):
         member_file.parent.mkdir()
         member_file.write_text(old_member)
 
-        async def turn(reply, member_rule, run_rule="", *, resume=None):
+        async def turn(
+            reply,
+            member_rule,
+            run_rule="",
+            *,
+            resume=None,
+            wait_for_summary=True,
+        ):
             server.agent_requests.clear()
             server.reply = reply
             prompt = f"Reply with the words '{reply}'."
@@ -614,6 +686,7 @@ async def check_resume(server, endpoint):
                 resume=resume,
                 append_system_prompt=append,
                 prompt=prompt,
+                wait_for_summary=wait_for_summary,
             )
             assert_answer(server, result, updates, reply)
             assert server.agent_requests, f"missing model request for {prompt!r}"
@@ -665,7 +738,12 @@ async def check_resume(server, endpoint):
             next_rule,
             resume=conversation,
         )
-        await turn("resumed without a Run append", new_member, resume=conversation)
+        await turn(
+            "resumed without a Run append",
+            new_member,
+            resume=conversation,
+            wait_for_summary=False,
+        )
 
 
 async def check_tools(server, endpoint):
@@ -727,8 +805,11 @@ async def check_tools(server, endpoint):
                 in json.dumps(req["systemInstruction"])
                 for req in server.agent_requests
             ), family
+            # agy emits a fast tool's completion as its initial `tool_call`
+            # (with no follow-up `tool_call_update`) when it finishes before
+            # ACP observes an `in_progress` snapshot.
             assert any(
-                update["sessionUpdate"] == "tool_call_update"
+                update["sessionUpdate"] in ("tool_call", "tool_call_update")
                 and update.get("name") == "run_command"
                 and update.get("status") == "completed"
                 and "AGY_TEST_PASSED" in update.get("rawOutput", {}).get("output", "")
@@ -861,8 +942,11 @@ async def check_idle_nudge(server, endpoint):
         assert all(
             update["sessionUpdate"] != "user_message_chunk" for update in updates
         ), updates
+        # agy emits a fast tool's completion as its initial `tool_call` (with
+        # no follow-up `tool_call_update`) when it finishes before ACP observes
+        # an `in_progress` snapshot.
         assert any(
-            update["sessionUpdate"] == "tool_call_update"
+            update["sessionUpdate"] in ("tool_call", "tool_call_update")
             and update.get("name") == "manage_task"
             and update.get("status") == "completed"
             for update in updates

@@ -758,6 +758,47 @@ if mode == "steer-session-change-error":
     read_msg()
     sys.exit(0)
 
+if mode == "terminal-tool-call":
+    # Fast tools can settle before ACP sees an in-progress snapshot, emitting
+    # only a terminal `tool_call` (plus verify any duplicate update is ignored).
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-fast-1",
+            "name": "manage_task",
+            "rawInput": {"Action": "kill", "TaskId": "run/task-2"},
+            "status": "completed",
+            "rawOutput": {"output": "killed", "exit_code": 0},
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-fast-1",
+            "name": "manage_task",
+            "status": "completed",
+            "rawOutput": {"output": "killed", "exit_code": 0},
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Stopped task."},
+        },
+    )
+    send_result(
+        prompt_req["id"],
+        {
+            "stopReason": "end_turn",
+            "usage": {"inputTokens": 12, "outputTokens": 4, "totalTokens": 16},
+        },
+    )
+    finish(session)
+    sys.exit(0)
+
 # Default "success" scenario
 send_update(
     session,

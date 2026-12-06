@@ -253,6 +253,161 @@ fn terminal_first_update_flushes_text_and_synthesizes_tool_use_once() {
 }
 
 #[test]
+fn terminal_tool_call_emits_tool_use_and_tool_result_once() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+    let mut projector = EventProjector::new(MODEL, None, &masker);
+    projector.begin_session(SESSION_ID.into());
+    assert!(
+        projector
+            .project_notification(&session_update(json!({
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "Stopping task"},
+            })))
+            .unwrap()
+            .is_empty()
+    );
+
+    // Matches agy's single-notification terminal `tool_call` (for fast tools
+    // like `manage_task` where no `in_progress` snapshot or `tool_call_update`
+    // is emitted).
+    let terminal_call = session_update(json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": "tc-fast",
+        "name": "manage_task",
+        "rawInput": {"Action": "kill", "TaskId": "run/task-2"},
+        "status": "completed",
+    }));
+    let projected = projector
+        .project_notification_with_progress(&terminal_call)
+        .unwrap();
+    assert!(projected.turn_progress);
+    assert_eq!(projected.events.len(), 3);
+    assert_eq!(
+        projected.events[0]["message"]["content"][0],
+        json!({"type": "text", "text": "Stopping task"})
+    );
+    assert_eq!(
+        projected.events[1]["message"]["content"][0],
+        json!({
+            "type": "tool_use",
+            "id": "tc-fast",
+            "name": "manage_task",
+            "input": {"Action": "kill", "TaskId": "run/task-2"},
+        })
+    );
+    assert_eq!(
+        projected.events[2]["message"]["content"][0],
+        json!({
+            "type": "tool_result",
+            "tool_use_id": "tc-fast",
+            "content": "",
+            "is_error": false,
+        })
+    );
+
+    let dup_call = projector
+        .project_notification_with_progress(&terminal_call)
+        .unwrap();
+    assert!(!dup_call.turn_progress);
+    assert!(dup_call.events.is_empty());
+
+    let dup_update = projector
+        .project_notification_with_progress(&session_update(json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-fast",
+            "name": "manage_task",
+            "status": "completed",
+        })))
+        .unwrap();
+    assert!(!dup_update.turn_progress);
+    assert!(dup_update.events.is_empty());
+}
+
+#[test]
+fn terminal_tool_call_marks_errors_and_completes_active_tool_without_duplicate_use() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+    let mut projector = EventProjector::new(MODEL, None, &masker);
+    projector.begin_session(SESSION_ID.into());
+
+    let failed = projector
+        .project_notification(&session_update(json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-fail",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "false"},
+            "status": "failed",
+            "rawOutput": {"error": "boom"},
+        })))
+        .unwrap();
+    assert_eq!(failed.len(), 2);
+    assert_eq!(failed[0]["message"]["content"][0]["type"], "tool_use");
+    assert_eq!(
+        failed[1]["message"]["content"][0],
+        json!({
+            "type": "tool_result",
+            "tool_use_id": "tc-fail",
+            "content": "boom",
+            "is_error": true,
+        })
+    );
+
+    let nonzero = projector
+        .project_notification(&session_update(json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-exit2",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "exit 2"},
+            "status": "completed",
+            "rawOutput": {"output": "err text", "exit_code": 2},
+        })))
+        .unwrap();
+    assert_eq!(nonzero.len(), 2);
+    assert_eq!(
+        nonzero[1]["message"]["content"][0],
+        json!({
+            "type": "tool_result",
+            "tool_use_id": "tc-exit2",
+            "content": "err text",
+            "is_error": true,
+        })
+    );
+
+    // An active `tool_call` upgraded by a terminal `tool_call` emits only
+    // `tool_result` without duplicating `tool_use`.
+    let started = projector
+        .project_notification(&session_update(json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-upgrade",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "echo hi"},
+            "status": "in_progress",
+        })))
+        .unwrap();
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0]["message"]["content"][0]["type"], "tool_use");
+
+    let upgraded = projector
+        .project_notification_with_progress(&session_update(json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-upgrade",
+            "status": "completed",
+            "rawOutput": {"output": "hi", "exit_code": 0},
+        })))
+        .unwrap();
+    assert!(upgraded.turn_progress);
+    assert_eq!(upgraded.events.len(), 1);
+    assert_eq!(
+        upgraded.events[0]["message"]["content"][0],
+        json!({
+            "type": "tool_result",
+            "tool_use_id": "tc-upgrade",
+            "content": "hi",
+            "is_error": false,
+        })
+    );
+}
+
+#[test]
 fn usage_accumulates_across_steered_prompt_responses() {
     let mut totals = UsageTotals::default();
     totals.accumulate(&json!({

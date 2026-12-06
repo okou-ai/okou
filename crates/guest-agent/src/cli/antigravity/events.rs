@@ -428,8 +428,10 @@ impl<'a> EventProjector<'a> {
                 "Missing Antigravity toolCallId".into(),
             ));
         };
-        let duplicate =
-            self.completed_tools.contains(tool_call_id) || self.active_tools.contains(tool_call_id);
+        let status = update.get("status").and_then(Value::as_str);
+        let terminal = is_terminal_tool_status(status);
+        let duplicate = self.completed_tools.contains(tool_call_id)
+            || (!terminal && self.active_tools.contains(tool_call_id));
         if !duplicate || terminal_notice_detail(&self.pending_notice).is_none() {
             self.release_pending_notice();
         }
@@ -440,10 +442,18 @@ impl<'a> EventProjector<'a> {
         if duplicate {
             return Ok((events, false));
         }
-        let tool_use = self.project_new_tool_use(tool_call_id, update)?;
-        self.active_tools.insert(tool_call_id.to_owned());
+        // Fast tools can finish before ACP observes an in-progress snapshot, so
+        // agy emits their first and only notification as a terminal `tool_call`.
+        if !self.active_tools.remove(tool_call_id) {
+            events.push(self.project_new_tool_use(tool_call_id, update)?);
+        }
+        if terminal {
+            self.completed_tools.insert(tool_call_id.to_owned());
+            events.push(project_tool_result(tool_call_id, status, update));
+        } else {
+            self.active_tools.insert(tool_call_id.to_owned());
+        }
         self.ends_with_quota_notice = false;
-        events.push(tool_use);
         Ok((events, true))
     }
 
@@ -460,7 +470,7 @@ impl<'a> EventProjector<'a> {
             return Ok((Vec::new(), false));
         }
         let status = update.get("status").and_then(Value::as_str);
-        if !matches!(status, Some("completed" | "failed")) {
+        if !is_terminal_tool_status(status) {
             return Ok((Vec::new(), true));
         }
 
@@ -474,26 +484,7 @@ impl<'a> EventProjector<'a> {
         }
         self.completed_tools.insert(tool_call_id.to_owned());
         self.ends_with_quota_notice = false;
-
-        let is_error = status == Some("failed")
-            || update
-                .get("rawOutput")
-                .and_then(|raw| raw.get("exit_code"))
-                .and_then(Value::as_i64)
-                .is_some_and(|code| code != 0);
-        let content = extract_tool_output(update, is_error);
-        events.push(json!({
-            "type": "user",
-            "message": {
-                "role": "user",
-                "content": [{
-                    "type": "tool_result",
-                    "tool_use_id": tool_call_id,
-                    "content": content,
-                    "is_error": is_error,
-                }]
-            }
-        }));
+        events.push(project_tool_result(tool_call_id, status, update));
         Ok((events, true))
     }
 
@@ -545,6 +536,36 @@ fn extract_text_chunk(update: &Map<String, Value>) -> Option<&str> {
         return None;
     }
     content.get("text").and_then(Value::as_str)
+}
+
+fn is_terminal_tool_status(status: Option<&str>) -> bool {
+    matches!(status, Some("completed" | "failed"))
+}
+
+fn project_tool_result(
+    tool_call_id: &str,
+    status: Option<&str>,
+    update: &Map<String, Value>,
+) -> Value {
+    let is_error = status == Some("failed")
+        || update
+            .get("rawOutput")
+            .and_then(|raw| raw.get("exit_code"))
+            .and_then(Value::as_i64)
+            .is_some_and(|code| code != 0);
+    let content = extract_tool_output(update, is_error);
+    json!({
+        "type": "user",
+        "message": {
+            "role": "user",
+            "content": [{
+                "type": "tool_result",
+                "tool_use_id": tool_call_id,
+                "content": content,
+                "is_error": is_error,
+            }]
+        }
+    })
 }
 
 fn extract_tool_output(update: &Map<String, Value>, is_error: bool) -> String {
