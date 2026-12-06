@@ -6,6 +6,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 TESTS_DIR="${WORKFLOW_SCRIPT_TESTS_DIR:-${SCRIPT_DIR}/tests}"
 MANIFEST="${WORKFLOW_SCRIPT_TEST_MANIFEST:-${SCRIPT_DIR}/workflow-script-test-shards.txt}"
 SHARD_COUNT="${WORKFLOW_SCRIPT_TEST_SHARD_COUNT:-4}"
+JOBS="${WORKFLOW_SCRIPT_TEST_JOBS:-}"
 
 fail() {
   echo "workflow script shard error: $*" >&2
@@ -15,6 +16,23 @@ fail() {
 if [[ ! "$SHARD_COUNT" =~ ^[1-9][0-9]*$ ]]; then
   fail "invalid shard count: ${SHARD_COUNT}"
 fi
+if [[ -n "$JOBS" ]]; then
+  if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    fail "invalid jobs: ${JOBS}"
+  fi
+else
+  detected_cpus=1
+  if command -v nproc >/dev/null 2>&1; then
+    detected_cpus="$(nproc)"
+  fi
+  if ((detected_cpus > 4)); then
+    JOBS=4
+  elif ((detected_cpus < 1)); then
+    JOBS=1
+  else
+    JOBS=$detected_cpus
+  fi
+fi
 if [[ ! -d "$TESTS_DIR" ]]; then
   fail "tests directory not found: ${TESTS_DIR}"
 fi
@@ -23,7 +41,28 @@ if [[ ! -f "$MANIFEST" ]]; then
 fi
 
 WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
+declare -a worker_pids=()
+done_fd_open=0
+cleanup() {
+  local pid
+  for pid in "${worker_pids[@]}"; do
+    if [[ -n "$pid" ]]; then
+      kill "$pid" 2>/dev/null || true
+    fi
+  done
+  for pid in "${worker_pids[@]}"; do
+    if [[ -n "$pid" ]]; then
+      wait "$pid" 2>/dev/null || true
+    fi
+  done
+  if ((done_fd_open)); then
+    exec 9>&- 2>/dev/null || true
+  fi
+  rm -rf "$WORK_DIR"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 ACTUAL_TESTS="${WORK_DIR}/actual-tests"
 MANIFEST_TESTS="${WORK_DIR}/manifest-tests"
 NORMALIZED_MANIFEST="${WORK_DIR}/manifest"
@@ -117,30 +156,162 @@ if (($# != 1)) || [[ ! "$1" =~ ^[1-9][0-9]*$ ]] || (($1 > SHARD_COUNT)); then
 fi
 
 requested_shard=$1
-shard_started_ns="$(date +%s%N)"
+
+# Reuse an already-installed rustup toolchain so workflow script tests that
+# invoke cargo in fixture directories never trigger internet toolchain downloads.
+if [[ -z "${RUSTUP_TOOLCHAIN:-}" ]] && command -v rustup >/dev/null 2>&1; then
+  installed_toolchain="$(
+    rustup toolchain list 2>/dev/null | awk '
+      /no installed/ || NF == 0 { next }
+      /\([^)]*default[^)]*\)/ { preferred = $1; exit }
+      !fallback { fallback = $1 }
+      END { if (preferred != "") print preferred; else if (fallback != "") print fallback }
+    '
+  )"
+  if [[ -n "$installed_toolchain" ]]; then
+    export RUSTUP_TOOLCHAIN="$installed_toolchain"
+  fi
+fi
+
+declare -a shard_tests=()
 while read -r shard test_script; do
-  if ((shard != requested_shard)); then
-    continue
-  fi
-
-  echo "::group::${test_script}"
-  test_started_ns="$(date +%s%N)"
-  set +e
-  if [[ "$test_script" == crates/* ]]; then
-    bash "${REPO_ROOT}/${test_script}"
-  else
-    bash "${TESTS_DIR}/${test_script}"
-  fi
-  test_status=$?
-  set -e
-  test_elapsed_ms=$((( $(date +%s%N) - test_started_ns ) / 1000000))
-  echo "::notice title=Workflow script timing::${test_script}: ${test_elapsed_ms} ms"
-  echo "::endgroup::"
-
-  if ((test_status != 0)); then
-    exit "$test_status"
+  if ((shard == requested_shard)); then
+    shard_tests+=("$test_script")
   fi
 done < "$NORMALIZED_MANIFEST"
+
+shard_started_ns="$(date +%s%N)"
+total_tests=${#shard_tests[@]}
+
+if ((JOBS == 1 || total_tests <= 1)); then
+  for test_script in "${shard_tests[@]}"; do
+    echo "::group::${test_script}"
+    test_started_ns="$(date +%s%N)"
+    set +e
+    if [[ "$test_script" == crates/* ]]; then
+      bash "${REPO_ROOT}/${test_script}"
+    else
+      bash "${TESTS_DIR}/${test_script}"
+    fi
+    test_status=$?
+    set -e
+    test_elapsed_ms=$((( $(date +%s%N) - test_started_ns ) / 1000000))
+    echo "::notice title=Workflow script timing::${test_script}: ${test_elapsed_ms} ms"
+    echo "::endgroup::"
+
+    if ((test_status != 0)); then
+      exit "$test_status"
+    fi
+  done
+else
+  # Cap nested internal parallelism inside heavy suites while sibling shard
+  # tests run concurrently so 4-vCPU runners stay fast without thrashing.
+  if [[ -z "${WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS:-}" ]]; then
+    export WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS=2
+  fi
+
+  done_fifo="${WORK_DIR}/done.fifo"
+  mkfifo "$done_fifo"
+  exec 9<>"$done_fifo"
+  rm -f "$done_fifo"
+  done_fd_open=1
+
+  launch_worker() {
+    local worker_idx=$1
+    local worker_script=$2
+    local worker_dir="${WORK_DIR}/job-${worker_idx}"
+    local worker_path
+    if [[ "$worker_script" == crates/* ]]; then
+      worker_path="${REPO_ROOT}/${worker_script}"
+    else
+      worker_path="${TESTS_DIR}/${worker_script}"
+    fi
+    mkdir -p "$worker_dir"
+    (
+      worker_slot="$worker_idx"
+      worker_status_file="${worker_dir}/status"
+      worker_ms_file="${worker_dir}/ms"
+      worker_started_ns="$(date +%s%N)"
+      worker_child_pid=""
+      printf '1\n' > "$worker_status_file"
+      printf '0\n' > "$worker_ms_file"
+      # shellcheck disable=SC2329 # Invoked indirectly by trap EXIT.
+      notify_done() {
+        printf '%s\n' "$worker_slot" >&9 2>/dev/null || true
+      }
+      # shellcheck disable=SC2329 # Invoked indirectly by trap TERM INT.
+      forward_signal() {
+        if [[ -n "$worker_child_pid" ]]; then
+          kill -TERM "$worker_child_pid" 2>/dev/null || true
+          wait "$worker_child_pid" 2>/dev/null || true
+        fi
+        exit 143
+      }
+      trap notify_done EXIT
+      trap forward_signal TERM INT
+      set +e
+      # Non-interactive background jobs (`&`) inherit SIG_IGN for SIGINT and
+      # SIGQUIT under POSIX, preventing child bash scripts from trapping INT.
+      # Restore SIG_DFL before exec so cancellation tests behave identically
+      # to foreground execution, and close the internal completion FD (9).
+      python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGQUIT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+        bash "$worker_path" 9>&- &
+      worker_child_pid=$!
+      wait "$worker_child_pid"
+      worker_status=$?
+      worker_child_pid=""
+      set -e
+      worker_elapsed_ms=$((( $(date +%s%N) - worker_started_ns ) / 1000000))
+      printf '%s\n' "$worker_elapsed_ms" > "$worker_ms_file"
+      printf '%s\n' "$worker_status" > "$worker_status_file"
+    ) >"${worker_dir}/output" 2>&1 &
+    worker_pids[worker_idx]=$!
+  }
+
+  next_idx=0
+  active_jobs=0
+  first_failure_status=0
+
+  while ((next_idx < total_tests && active_jobs < JOBS)); do
+    launch_worker "$next_idx" "${shard_tests[next_idx]}"
+    next_idx=$((next_idx + 1))
+    active_jobs=$((active_jobs + 1))
+  done
+
+  while ((active_jobs > 0)); do
+    IFS= read -r completed_idx <&9
+    active_jobs=$((active_jobs - 1))
+    completed_pid="${worker_pids[completed_idx]:-}"
+    worker_pids[completed_idx]=""
+    if [[ -n "$completed_pid" ]]; then
+      wait "$completed_pid" 2>/dev/null || true
+    fi
+
+    completed_script="${shard_tests[completed_idx]}"
+    completed_dir="${WORK_DIR}/job-${completed_idx}"
+    completed_ms="$(<"${completed_dir}/ms")"
+    completed_status="$(<"${completed_dir}/status")"
+
+    echo "::group::${completed_script}"
+    cat "${completed_dir}/output"
+    echo "::notice title=Workflow script timing::${completed_script}: ${completed_ms} ms"
+    echo "::endgroup::"
+
+    if ((completed_status != 0 && first_failure_status == 0)); then
+      first_failure_status=$completed_status
+    fi
+
+    if ((first_failure_status == 0 && next_idx < total_tests)); then
+      launch_worker "$next_idx" "${shard_tests[next_idx]}"
+      next_idx=$((next_idx + 1))
+      active_jobs=$((active_jobs + 1))
+    fi
+  done
+
+  if ((first_failure_status != 0)); then
+    exit "$first_failure_status"
+  fi
+fi
 
 shard_elapsed_ms=$((( $(date +%s%N) - shard_started_ns ) / 1000000))
 echo "Workflow script shard ${requested_shard}/${SHARD_COUNT}: ${shard_elapsed_ms} ms"

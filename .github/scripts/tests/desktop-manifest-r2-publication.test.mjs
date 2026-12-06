@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import test from "node:test";
+import { describe, test } from "node:test";
 
 import { currentKey, startS3 } from "./fixtures/desktop-manifest-r2-server.mjs";
 
@@ -88,6 +88,7 @@ async function fixture(t, options) {
   };
 }
 
+describe("desktop manifest R2 publication", { concurrency: true }, () => {
 test("publication verifies R2 history and bytes after a lost PUT response", async (t) => {
   const s3 = await fixture(t, { mode: "lost-response" });
   await s3.publish();
@@ -179,3 +180,4 @@ test(
     );
   },
 );
+});

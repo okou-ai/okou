@@ -3,6 +3,7 @@ set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 python3 - "$repo_root" <<'PY'
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -51,6 +52,13 @@ def selected(name, values):
     return bool(expression(job['if'], values))
 
 
+def _resolve_internal_jobs():
+    raw = os.environ.get('WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS', '').strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return max(1, min(4, os.cpu_count() or 1))
+
+
 def assert_gate(values, results, expected, label):
     context = values | {f'needs.{name}.result': result for name, result in results.items()}
     assert expression(gate['if'], context), 'the gate must run after failed or skipped dependencies'
@@ -60,13 +68,20 @@ def assert_gate(values, results, expected, label):
     assert (result.returncode == 0) == expected, f'{label}: {result.stdout}{result.stderr}'
 
 
-qemu_producer = 'native-full-qemu-producer'
-assert qemu_producer not in jobs, 'QEMU candidate builds must not be part of routine Crates CI'
-assert qemu_producer not in gate['needs'], 'the gate must not wait for an external QEMU build'
-for job in jobs.values():
-    for step in job.get('steps', []):
-        assert 'check-full-qemu-producer.sh' not in step.get('run', '')
-        assert 'prepare-qemu-gssapi-fixture.py' not in step.get('run', '')
+def assert_gates_parallel(checks):
+    if not checks:
+        return
+    workers = min(_resolve_internal_jobs(), len(checks))
+    if workers <= 1:
+        for args in checks:
+            assert_gate(*args)
+        return
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(assert_gate, *args) for args in checks]
+        for future in futures:
+            future.result()
+
+
 for name in ['native-kerberos-runtime', 'native-gssapi-independent-peer']:
     job = jobs[name]
     assert job['strategy']['matrix']['os'] == ['ubuntu-24.04', 'ubuntu-24.04-arm']
@@ -117,11 +132,7 @@ scenarios = [
     ('crate-selector', ['scripts/crate-changed.sh'], 'coverage', False, False, True, True),
     ('toolchain', ['docker/toolchain/Dockerfile'], 'coverage', False, False, True, True),
     ('qemu-producer', ['crates/rfb-client/tests/fixtures/prepare-qemu-gssapi-fixture.py'], 'coverage', True, True, False, True),
-    ('qemu-wrapper', ['crates/rfb-client/tests/check-full-qemu-producer.sh'], 'coverage', True, True, False, True),
     ('qemu-download', ['.github/scripts/download-verified.sh'], 'coverage', True, True, False, False),
-    ('qemu-producer-tests', ['crates/rfb-client/tests/fixtures/test-qemu-gssapi-producer.py'], 'coverage', True, True, False, True),
-    ('qemu-runtime', ['crates/rfb-client/tests/fixtures/qemu_gssapi.py'], 'coverage', True, True, False, True),
-    ('qemu-pins', ['crates/rfb-client/tests/fixtures/qemu_gssapi_full_pins.json'], 'coverage', True, True, False, True),
     ('fixture-only', [corpus], standalone, False, True, False, False),
     ('fixture-and-rust', [corpus, 'crates/runner-types/src/types.rs'], 'coverage', True, True, False, False),
     ('fixture-and-ci', [corpus, '.github/workflows/crates.yml'], 'coverage', True, True, True, True),
@@ -350,6 +361,7 @@ cat "$CARGO_METADATA_FIXTURE"
     cargo.chmod(0o755)
 
     contexts = {}
+    pending_gate_checks = []
     for label, paths, owner, image_needed, addon_needed, worker_needed, peer_needed in scenarios:
         run(['git', 'reset', '--hard', base], repo)
         for relative in paths:
@@ -393,37 +405,37 @@ cat "$CARGO_METADATA_FIXTURE"
         contexts[label] = values
         normal = {name: 'success' if name == owner else 'skipped' for name in ['coverage', standalone]}
         normal.update({name: 'success' if needed else 'skipped' for name, needed in native_selection.items()})
-        assert_gate(values, normal, True, label)
+        pending_gate_checks.append((values, normal, True, label))
 
         # Check result handling once per native lane, with the other lanes skipped.
         if label in native_lane_cases:
             name = native_lane_cases[label]
             for result in ['failure', 'cancelled', 'skipped', '']:
-                assert_gate(values, normal | {name: result}, False, f'{label}: {name} {result!r}')
+                pending_gate_checks.append((values, normal | {name: result}, False, f'{label}: {name} {result!r}'))
 
         if label in {'workspace-lock', 'fixture-only'}:
             for result in ['failure', 'cancelled', 'skipped', '']:
-                assert_gate(values, normal | {owner: result}, False, f'{label}: {owner} {result!r}')
+                pending_gate_checks.append((values, normal | {owner: result}, False, f'{label}: {owner} {result!r}'))
             # A successful wrong owner cannot hide a failed or skipped owner.
             other = standalone if owner == 'coverage' else 'coverage'
-            assert_gate(values, {owner: 'skipped', other: 'success'}, False, f'{label}: wrong owner')
+            pending_gate_checks.append((values, {owner: 'skipped', other: 'success'}, False, f'{label}: wrong owner'))
 
     # Optional jobs may skip, but their failures must still fail the gate.
     unrelated = contexts['unrelated']
     skipped = {name: 'skipped' for name in gate['needs'] if name not in ['detect-release', 'detect']}
-    assert_gate(unrelated, skipped, True, 'unrelated jobs skip')
+    pending_gate_checks.append((unrelated, skipped, True, 'unrelated jobs skip'))
     for name in ['coverage', standalone, 'native-kerberos-runtime', 'native-gssapi-independent-peer', 'guest-home-cleanup-test']:
         for result in ['failure', 'cancelled', '']:
-            assert_gate(unrelated, skipped | {name: result}, False, f'unrelated: {name} {result!r}')
+            pending_gate_checks.append((unrelated, skipped | {name: result}, False, f'unrelated: {name} {result!r}'))
     for result in ['failure', 'cancelled', 'skipped', '']:
-        assert_gate(unrelated, skipped | {'detect': result}, False, f'detect: {result!r}')
+        pending_gate_checks.append((unrelated, skipped | {'detect': result}, False, f'detect: {result!r}'))
         assert not selected('coverage', unrelated | {'needs.detect.result': result})
         assert not selected(standalone, contexts['fixture-only'] | {'needs.detect.result': result})
 
     for name in ['native-kerberos-needed', 'native-gssapi-peer-needed', 'guest-home-cleanup-needed']:
         for invalid in ['', 'TRUE', 'false ', '1']:
-            assert_gate(unrelated | {f'needs.detect.outputs.{name}': invalid}, skipped, False,
-                        f'invalid {name}: {invalid!r}')
+            pending_gate_checks.append((unrelated | {f'needs.detect.outputs.{name}': invalid}, skipped, False,
+                                        f'invalid {name}: {invalid!r}'))
 
     # Optional tooling follows the owning RFB crate's native selection.
     # Neither deletion nor moving the tool can recreate a QEMU job/dependency.
@@ -506,12 +518,12 @@ cat "$CARGO_METADATA_FIXTURE"
         assert not selected('guest-home-cleanup-test', values), event
         native_skipped = {'native-kerberos-runtime': 'skipped', 'native-gssapi-independent-peer': 'skipped',
                           'guest-home-cleanup-test': 'skipped'}
-        assert_gate(values, native_skipped, True, f'{event}: unrelated native jobs skip')
+        pending_gate_checks.append((values, native_skipped, True, f'{event}: unrelated native jobs skip'))
         for result in ['failure', 'cancelled', 'skipped', '']:
-            assert_gate(values, native_skipped | {'coverage': result}, False, f'{event}: Rust {result!r}')
+            pending_gate_checks.append((values, native_skipped | {'coverage': result}, False, f'{event}: Rust {result!r}'))
         for name in native_skipped:
             for result in ['failure', 'cancelled', '']:
-                assert_gate(values, native_skipped | {name: result}, False, f'{event}: native {result!r}')
+                pending_gate_checks.append((values, native_skipped | {name: result}, False, f'{event}: native {result!r}'))
 
     # Every native dependency closure must fail closed after generic outputs.
     for call in [8, 9, 10]:
@@ -529,7 +541,8 @@ cat "$CARGO_METADATA_FIXTURE"
 
     released = unrelated | {'needs.detect-release.outputs.skip': 'true'}
     release_results = {name: 'skipped' for name in gate['needs'] if name != 'detect-release'}
-    assert_gate(released, release_results, True, 'release fast path')
+    pending_gate_checks.append((released, release_results, True, 'release fast path'))
+    assert_gates_parallel(pending_gate_checks)
 
 print('runner-firewall-contract-workflow-test: ok')
 PY

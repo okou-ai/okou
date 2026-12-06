@@ -1,14 +1,18 @@
 """Run the production collector with real private files, curl and a TLS peer."""
 
 import configparser
+from concurrent.futures import ProcessPoolExecutor, as_completed
 import http.server
+import io
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import shlex
 import shutil
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -62,7 +66,9 @@ class CollectorTest(unittest.TestCase):
                     "req",
                     "-x509",
                     "-newkey",
-                    "rsa:2048",
+                    "ec",
+                    "-pkeyopt",
+                    "ec_paramgen_curve:P-256",
                     "-nodes",
                     "-keyout",
                     str(cls.ca_dir / f"{name}-key.pem"),
@@ -292,7 +298,7 @@ class CollectorTest(unittest.TestCase):
             self.command, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE
         ) as process:
             try:
-                self.assertTrue(self.peer.received.wait(5))
+                self.assertTrue(self.peer.received.wait(15))
                 (path / "heartbeat_generation").write_text("2")
                 self.peer.release.set()
                 stdout, stderr = process.communicate(timeout=15)
@@ -371,9 +377,9 @@ class CollectorTest(unittest.TestCase):
             self.command, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE
         ) as process:
             try:
-                self.assertTrue(self.peer.received.wait(5))
+                self.assertTrue(self.peer.received.wait(15))
                 status = subprocess.run(
-                    self.status_command, env=self.env, capture_output=True, timeout=3
+                    self.status_command, env=self.env, capture_output=True, timeout=15
                 )
                 self.assertEqual(status.returncode, 0, status.stderr)
                 self.assertIn(
@@ -401,7 +407,7 @@ class CollectorTest(unittest.TestCase):
         self.assertNotEqual(failed.returncode, 0)
         self.assertNotIn(TOKEN.encode(), failed.stdout + failed.stderr)
         status = subprocess.run(
-            self.status_command, env=self.env, capture_output=True, timeout=3
+            self.status_command, env=self.env, capture_output=True, timeout=15
         )
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertIn(
@@ -490,7 +496,7 @@ class CollectorTest(unittest.TestCase):
         runner_id, _ = self.runner("serving")
         self.peer.responses[runner_id] = (200, b"ok")
         status = subprocess.run(
-            commands["status"], env=self.env, capture_output=True, timeout=3
+            commands["status"], env=self.env, capture_output=True, timeout=15
         )
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertIn(
@@ -500,5 +506,75 @@ class CollectorTest(unittest.TestCase):
         self.assert_counts(self.run_collector(command=commands["ingress"]), 1, 0)
 
 
+SLOW_TESTS_FIRST = (
+    "test_stalled_peer_is_bounded_and_the_next_round_recovers",
+)
+
+
+def _resolve_internal_jobs() -> int:
+    raw = os.environ.get("WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS", "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return max(1, min(4, os.cpu_count() or 1))
+
+
+def _run_single_test(args: tuple[str, bool]) -> tuple[str, bool, str]:
+    test_name, class_already_setup = args
+    if class_already_setup:
+        result = unittest.TestResult()
+        CollectorTest(test_name).run(result)
+        failures = [trace for _, trace in [*result.errors, *result.failures]]
+        return test_name, result.wasSuccessful(), "\n".join(failures)
+    suite = unittest.TestSuite([CollectorTest(test_name)])
+    stream = io.StringIO()
+    run_result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
+    return test_name, run_result.wasSuccessful(), stream.getvalue()
+
+
+def _run_parallel() -> int:
+    names = list(unittest.defaultTestLoader.getTestCaseNames(CollectorTest))
+    assert set(SLOW_TESTS_FIRST) <= set(names)
+    priority = {name: index for index, name in enumerate(SLOW_TESTS_FIRST)}
+    names.sort(key=lambda name: (priority.get(name, len(priority)), name))
+    workers = min(_resolve_internal_jobs(), len(names))
+    if workers <= 1:
+        unittest.main()
+        return 0
+
+    started = time.monotonic()
+    failures: list[tuple[str, str]] = []
+    use_fork = "fork" in multiprocessing.get_all_start_methods()
+    ctx = multiprocessing.get_context("fork") if use_fork else None
+    if use_fork:
+        CollectorTest.setUpClass()
+    try:
+        with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
+            futures = [
+                pool.submit(_run_single_test, (name, use_fork))
+                for name in names
+            ]
+            for future in as_completed(futures):
+                test_name, ok, output = future.result()
+                if not ok:
+                    failures.append((test_name, output))
+    finally:
+        if use_fork:
+            CollectorTest.tearDownClass()
+
+    elapsed = time.monotonic() - started
+    if failures:
+        for test_name, output in sorted(failures):
+            sys.stderr.write(f"=== FAIL: {test_name} ===\n{output}\n")
+        sys.stderr.write(
+            f"Ran {len(names)} tests in {elapsed:.3f}s\n\nFAILED ({len(failures)} failed)\n"
+        )
+        return 1
+    sys.stderr.write(f"Ran {len(names)} tests in {elapsed:.3f}s\n\nOK\n")
+    return 0
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1:
+        unittest.main()
+    else:
+        sys.exit(_run_parallel())
