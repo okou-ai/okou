@@ -532,9 +532,10 @@ private fun SuggestionActions(
     val attempt = composerState.entry(ComposerTarget(suggestionId = card.id))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (option in card.content.options) {
-            val preparedDraft =
-                attempt.suggestionDraftThreadId != null && attempt.suggestionOption == option.id
-            if (option.threadId in state.unavailableSources && !preparedDraft) continue
+            if (
+                option.threadId in state.unavailableSources && attempt.suggestionOption != option.id
+            )
+                continue
             val actionLabel =
                 stringResource(
                     if (option.threadId == null) R.string.for_you_new_option

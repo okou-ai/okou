@@ -825,6 +825,44 @@ class ForYouRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun retryingAnAcceptedPresetSettlesWhenRefreshedSourceChatIsGone() {
+        val fixture = feed
+        fixture.firstPresetThread = null
+        fixture.failConsume = true
+        openFeed()
+        val option = compose.onNodeWithText("Continue in the original chat")
+        option.performScrollTo().performClick()
+        awaitText(label(R.string.for_you_action_failed))
+        assertEquals(1, fixture.consumes.size)
+        val input = fixture.composer.inputs.values.single()
+
+        fixture.firstPresetThread = CHAT_PERSONAL
+        fixture.firstSuggestionTitle = "Updated interview follow-up"
+        fixture.missingSource = true
+        fixture.failConsume = false
+        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        openFeed()
+        awaitText("Updated interview follow-up")
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                CHAT_PERSONAL in
+                    session.uiState.value.ready?.forYou?.state?.value?.unavailableSources.orEmpty()
+            }
+        }
+        compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
+        option.performScrollTo().performClick()
+
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertNoSnackbar()
+        assertEquals(listOf(input), fixture.composer.inputs.values.toList())
+        assertEquals(1, fixture.composer.created.size)
+        assertEquals(2, fixture.consumes.size)
+        assertTrue(fixture.composer.drafts.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun aRetainedPresetClickCannotSendAnOutdatedOption() {
         val fixture = feed
         fixture.firstPresetThread = null

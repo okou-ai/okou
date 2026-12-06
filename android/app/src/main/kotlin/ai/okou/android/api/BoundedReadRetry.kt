@@ -89,28 +89,37 @@ internal fun Throwable.canRetryUnexecutedWrite(): Boolean =
 internal fun Throwable.boundedUnexecutedWriteRetryDelayMillis(retries: Int): Long? =
     if (canRetryUnexecutedWrite()) boundedRetryDelayMillis(retries, this) else null
 
+/** Tracks the shared bounded retry budget across one or more unexecuted write steps. */
+internal class UnexecutedWriteRetryBudget {
+    private var retries = 0
+
+    suspend fun <T> run(
+        canWrite: () -> Boolean = { true },
+        write: suspend (retrying: Boolean) -> T,
+    ): T {
+        var retrying = false
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (!canWrite()) throw CancellationException("Write owner retired")
+            try {
+                return write(retrying)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (!canWrite()) throw CancellationException("Write owner retired")
+                val wait = error.boundedUnexecutedWriteRetryDelayMillis(retries++) ?: throw error
+                delay(wait)
+                currentCoroutineContext().ensureActive()
+                if (!canWrite()) throw CancellationException("Write owner retired")
+                retrying = true
+            }
+        }
+    }
+}
+
 /** Repeats a write under the shared bounded budget only when failure proves non-execution. */
 internal suspend fun <T> retryUnexecutedWrite(
     canWrite: () -> Boolean = { true },
     write: suspend (retrying: Boolean) -> T,
-): T {
-    var retries = 0
-    var retrying = false
-    while (true) {
-        currentCoroutineContext().ensureActive()
-        if (!canWrite()) throw CancellationException("Write owner retired")
-        try {
-            return write(retrying)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            currentCoroutineContext().ensureActive()
-            if (!canWrite()) throw CancellationException("Write owner retired")
-            val wait = error.boundedUnexecutedWriteRetryDelayMillis(retries++) ?: throw error
-            delay(wait)
-            currentCoroutineContext().ensureActive()
-            if (!canWrite()) throw CancellationException("Write owner retired")
-            retrying = true
-        }
-    }
-}
+): T = UnexecutedWriteRetryBudget().run(canWrite, write)
