@@ -1,8 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedUnexecutedWriteRetryDelayMillis
 import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValue
@@ -17,6 +16,7 @@ import ai.okou.android.api.generated.UserModelsModelsItemAvailability
 import ai.okou.android.api.generated.UserModelsModelsItemTiersItem
 import ai.okou.android.api.generated.UserModelsPreference
 import ai.okou.android.api.generated.UserModelsPreferenceServiceTier
+import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.markContentReadStart
@@ -381,8 +381,7 @@ internal class DefaultModelSettings(
                 currentCoroutineContext().ensureActive()
                 onFailure(error)
                 if (!authorized()) return
-                val wait =
-                    if (error.retryable()) boundedRetryDelayMillis(failures++, error) else null
+                val wait = error.boundedApiRetryDelayMillis(failures++)
                 if (wait != null) {
                     delay(wait)
                     currentCoroutineContext().ensureActive()
@@ -395,12 +394,20 @@ internal class DefaultModelSettings(
     }
 
     private suspend fun refreshCatalog() {
-        var failures = 0
-        while (authorized()) {
-            try {
-                val options = loadOptions()
+        val failure =
+            retryBoundedRead(canRead = authorized) {
+                val options =
+                    try {
+                        loadOptions()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        onFailure(error)
+                        return@retryBoundedRead error.takeIf { authorized() }
+                    }
                 currentCoroutineContext().ensureActive()
-                if (!authorized()) return
+                if (!authorized()) return@retryBoundedRead null
                 mutable.value =
                     mutable.value.copy(
                         options = options,
@@ -409,35 +416,18 @@ internal class DefaultModelSettings(
                         settingsCatalogRefreshFailure = null,
                     )
                 mutable.value.record?.let { publishConfirmed(it) }
-                return
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                onFailure(error)
-                if (!authorized()) return
-                val wait =
-                    if (error.retryable()) boundedRetryDelayMillis(failures++, error) else null
-                if (wait == null) {
-                    val latest = mutable.value
-                    mutable.value =
-                        latest.copy(
-                            catalogUnavailable = true,
-                            catalogReadStartedAt = null,
-                            settingsCatalogRefreshFailure =
-                                if (
-                                    destination == SettingsDestination.Overview &&
-                                        latest.options != null
-                                )
-                                    SettingsRefreshFailure()
-                                else null,
-                        )
-                    return
-                }
-                delay(wait)
-                currentCoroutineContext().ensureActive()
-            }
-        }
+                null
+            } ?: return
+        val latest = mutable.value
+        mutable.value =
+            latest.copy(
+                catalogUnavailable = true,
+                catalogReadStartedAt = null,
+                settingsCatalogRefreshFailure =
+                    if (destination == SettingsDestination.Overview && latest.options != null)
+                        SettingsRefreshFailure()
+                    else null,
+            )
     }
 
     private fun synchronizeSaves() {
@@ -584,7 +574,3 @@ private fun DefaultModelRecord.confirm(
         } else confirmed.modelSettings
     return copy(confirmed = response.copy(modelSettings = modelSettings))
 }
-
-private fun Exception.retryable(): Boolean =
-    this is ApiFailure.Network ||
-        this is ApiFailure.Http && (status >= 500 || status == 408 || status == 429)

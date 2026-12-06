@@ -329,11 +329,12 @@ internal class PersonalInstructionsOwner(
 
     private fun rejectSave(op: Operation, error: Exception) {
         if (!current(op)) return
+        val status = (error as? ApiFailure.Http)?.status
+        val unauthenticated = error is ApiFailure.Unauthenticated || status == 401
+        val denied = status == 403 || status == 404
+        if (unauthenticated || denied) store.forgetConfirmed(identity)
         report(op.connection, error)
         if (!current(op)) return
-        val status = (error as? ApiFailure.Http)?.status
-        val denied = status == 403 || status == 404
-        if (denied) store.forgetConfirmed(identity)
         val state = mutable.value
         val next =
             state.copy(
@@ -366,10 +367,12 @@ internal class PersonalInstructionsOwner(
 
     private fun failRead(op: Operation, error: Exception) {
         if (!current(op)) return
+        val status = (error as? ApiFailure.Http)?.status
+        val unauthenticated = error is ApiFailure.Unauthenticated || status == 401
+        val denied = status == 403 || status == 404
+        if (unauthenticated || denied) store.forgetConfirmed(identity)
         report(op.connection, error)
         if (!current(op)) return
-        val denied = error is ApiFailure.Http && (error.status == 403 || error.status == 404)
-        if (denied) store.forgetConfirmed(identity)
         val state = mutable.value
         val read =
             when {

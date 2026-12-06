@@ -117,7 +117,11 @@ internal data class ConnectorUiState(
             accounts.data?.let {
                 return it
             }
-            if (accounts.failure == ConnectorReadFailure.Unavailable) return null
+            if (
+                accounts.failure == ConnectorReadFailure.Unavailable ||
+                    connected.failure == ConnectorReadFailure.Unavailable
+            )
+                return null
             val overview = connected.data
             overview?.get(selected)?.accounts?.let {
                 return it
@@ -311,6 +315,26 @@ class ConnectorModel(
                 mutableState.update { it.copy(connected = it.connected.starting(startedAt)) }
                 load(service::connected) { read ->
                     val value = read.data
+                    val unavailable = read.failure == ConnectorReadFailure.Unavailable
+                    if (unavailable) {
+                        inspectionJob?.cancel()
+                        recentServices.retainEntries { _, snapshot ->
+                            val cleared =
+                                snapshot.value.copy(
+                                    accounts =
+                                        ConnectorRead(
+                                            failure = ConnectorReadFailure.Unavailable,
+                                            confirmedAt = read.confirmedAt,
+                                        ),
+                                )
+                            freshestMemorySnapshotMark(
+                                    cleared.detail.confirmedAt,
+                                    cleared.accounts.confirmedAt,
+                                    cleared.permissions.confirmedAt,
+                                )
+                                ?.let { TimedMemorySnapshot(cleared, it) }
+                        }
+                    }
                     mutableState.update { state ->
                         val connected = value?.mapValues { (slug, service) ->
                             val statuses =
@@ -321,6 +345,7 @@ class ConnectorModel(
                         }
                         state.copy(
                             connected = read.copy(data = connected).retaining(state.connected),
+                            cachedAccounts = state.cachedAccounts.takeUnless { unavailable },
                         )
                     }
                     if (value != null) inspectConnected(value)
@@ -454,22 +479,28 @@ class ConnectorModel(
                 launchTimedRead({ it.detail }, { state, read -> state.copy(detail = read) }) {
                     load({ service.detail(slug) }) { read ->
                         val unavailable = read.failure == ConnectorReadFailure.Unavailable
+                        val deniedPermissions =
+                            ConnectorRead<List<ConnectorPermission>>(
+                                failure = read.failure,
+                                confirmedAt = read.confirmedAt,
+                            )
                         if (unavailable) {
                             invalidateRename(slug)
                             permissionJob?.cancel()
                             permissionJob = null
+                            recentServices.getFresh(slug)?.let { cached ->
+                                putRecentService(
+                                    slug,
+                                    cached.copy(detail = read, permissions = deniedPermissions),
+                                )
+                            }
                         }
                         mutableState.update { state ->
                             state.copy(
                                 detail = read.retaining(state.detail),
                                 selectedPreview = state.selectedPreview.takeUnless { unavailable },
                                 permissions =
-                                    if (unavailable)
-                                        ConnectorRead(
-                                            failure = read.failure,
-                                            confirmedAt = read.confirmedAt,
-                                        )
-                                    else state.permissions,
+                                    if (unavailable) deniedPermissions else state.permissions,
                             )
                         }
                     }
@@ -492,6 +523,9 @@ class ConnectorModel(
                             if (unavailable) {
                                 invalidateRename(slug)
                                 chatOptions.discardServiceAccounts(slug)
+                                recentServices.getFresh(slug)?.let { cached ->
+                                    putRecentService(slug, cached.copy(accounts = read))
+                                }
                             }
                             mutableState.update { state ->
                                 state.copy(
@@ -538,6 +572,11 @@ class ConnectorModel(
                 { state, read -> state.copy(permissions = read) },
             ) {
                 load({ service.permissions(slug) }) { read ->
+                    if (read.failure == ConnectorReadFailure.Unavailable) {
+                        recentServices.getFresh(slug)?.let { cached ->
+                            putRecentService(slug, cached.copy(permissions = read))
+                        }
+                    }
                     mutableState.update { state ->
                         state.copy(permissions = read.retaining(state.permissions))
                     }
@@ -1291,6 +1330,27 @@ class ConnectorModel(
     }
 
     private fun reportSessionFailure(error: Exception) {
+        if (
+            error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401
+        ) {
+            recentMatches.clear()
+            recentServices.clear()
+            chatOptions.evictCachedSnapshots()
+            mutableState.update { state ->
+                state.copy(
+                    browse = state.browse.copy(confirmedAt = null),
+                    connected = state.connected.copy(confirmedAt = null),
+                    matches =
+                        state.matches?.let {
+                            it.copy(entries = it.entries.copy(confirmedAt = null))
+                        },
+                    detail = state.detail.copy(confirmedAt = null),
+                    accounts = state.accounts.copy(confirmedAt = null),
+                    cachedAccounts = null,
+                    permissions = state.permissions.copy(confirmedAt = null),
+                )
+            }
+        }
         if (
             error is ApiFailure.Unauthenticated ||
                 error is ApiFailure.UpdateRequired ||

@@ -150,7 +150,14 @@ internal constructor(
             )
         }
     internal val defaultModel =
-        DefaultModelSettings(viewModelScope, service, identity, defaultModelStore, authorized) {
+        DefaultModelSettings(
+            viewModelScope,
+            service,
+            identity,
+            defaultModelStore,
+            authorized,
+            nowMillis = nowMillis,
+        ) {
             reportSessionFailure(it)
         }
     internal val builtInTools =

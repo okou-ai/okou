@@ -76,11 +76,12 @@ internal class BuiltInToolsSettings(
     private var imageRevision = 0L
 
     fun show(foreground: Boolean = true) {
-        this.foreground = foreground
         if (visible) {
-            if (foreground) refresh()
+            if (this.foreground != foreground) setForeground(foreground)
+            else if (foreground) refresh()
             return
         }
+        this.foreground = foreground
         visible = true
         val retained = catalogSnapshot?.forEntry()
         if (retained == null) {

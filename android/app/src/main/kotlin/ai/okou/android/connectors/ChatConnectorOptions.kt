@@ -215,7 +215,7 @@ internal class ChatConnectorOptions(
         retryConnectorRead(
             read = { service.chatOverview() },
             canRead = authorized,
-            onError = onError,
+            onError = ::reportFailure,
             publish = { next ->
                 mutable.update { snapshot ->
                     val details =
@@ -285,7 +285,7 @@ internal class ChatConnectorOptions(
                     retryConnectorRead(
                         read = { service.chatAccounts(summary) },
                         canRead = authorized,
-                        onError = onError,
+                        onError = ::reportFailure,
                         publish = { next ->
                             val accounts = next.cached()
                             if (next.failure == ConnectorReadFailure.Unavailable) {
@@ -348,7 +348,7 @@ internal class ChatConnectorOptions(
                         retryConnectorRead(
                             read = { service.accountPolicies(slug) },
                             canRead = authorized,
-                            onError = onError,
+                            onError = ::reportFailure,
                             publish = { publishPolicies(slug, ids, it.cached()) },
                         )
                     }
@@ -621,7 +621,7 @@ internal class ChatConnectorOptions(
                     awaitSuperseded = {
                         mutable.first { it.pendingPolicies[key]?.version != attempted.version }
                     },
-                    onError = onError,
+                    onError = ::reportFailure,
                     isDefinitivelyRejected = {
                         !it.hasUncertainResponse() || it.connectionFailed()
                     },
@@ -844,6 +844,31 @@ internal class ChatConnectorOptions(
             if (next != current) snapshot.copy(details = snapshot.details + (slug to next))
             else snapshot
         }
+    }
+
+    internal fun evictCachedSnapshots() {
+        recentPolicies.clear()
+        mutable.update { previous ->
+            val details =
+                previous.details.mapValues { (_, detail) ->
+                    detail.copy(
+                        accounts = detail.accounts.copy(confirmedAt = null),
+                        policies = detail.policies.copy(confirmedAt = null),
+                    )
+                }
+            if (previous.overview.confirmedAt == null && details == previous.details) previous
+            else
+                previous.copy(
+                    overview = previous.overview.copy(confirmedAt = null),
+                    details = details,
+                )
+        }
+    }
+
+    private fun reportFailure(error: Exception) {
+        if (error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401)
+            evictCachedSnapshots()
+        onError(error)
     }
 
     private fun <T> ConnectorRead<T>.cached() =

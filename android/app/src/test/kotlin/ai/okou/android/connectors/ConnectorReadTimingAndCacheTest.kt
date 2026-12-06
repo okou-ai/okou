@@ -3,7 +3,14 @@ package ai.okou.android.connectors
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.api.ApiFailure
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -11,10 +18,14 @@ import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -251,6 +262,180 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 assertEquals(2, policyReads(slugs[0]))
             } finally {
                 owner.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun overviewDenialEvictsCachedServiceAccountsInsteadOfResurfacingStaleCache() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            assertEquals(2, model.uiState.value.selectedAccountContent?.size)
+
+            // Populate recentServices[CONNECTOR_CALENDAR] by switching to slack.
+            model.select("slack")
+            model.await { it.detail.data?.entry?.slug == "slack" && it.accounts.data != null }
+
+            // Revoke overview access (403) while holding individual account reads behind a gate.
+            val accountsGate = CountDownLatch(1)
+            try {
+                fixture.rejectOverviewStatus = 403
+                fixture.accountsReplyGate = accountsGate
+                model.pause()
+                model.resume()
+                model.await { it.connected.failure == ConnectorReadFailure.Unavailable }
+
+                // Re-selecting calendar must not surface revoked cachedAccounts while reloading.
+                model.select(CONNECTOR_CALENDAR)
+                assertNull(model.uiState.value.selectedAccountContent)
+                assertNull(model.uiState.value.cachedAccounts)
+            } finally {
+                accountsGate.countDown()
+            }
+        }
+
+    @Test
+    fun unauthorizedReadsEvictConnectorAndPolicySnapshots() = runBlocking {
+        ConnectorApiFixture().use { fixture ->
+            Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
+                Dispatchers.setMain(main)
+                try {
+                    withContext(main) {
+                        val clock = TestTimeSource()
+                        val store = ViewModelStore()
+                        var isAuthorized = true
+                        val sessionFailures = mutableListOf<Exception>()
+                        val model =
+                            ViewModelProvider.create(
+                                    store,
+                                    viewModelFactory {
+                                        initializer {
+                                            ConnectorModel(
+                                                fixture.service,
+                                                { isAuthorized },
+                                                clock = clock,
+                                                snapshotClock = clock,
+                                            ) {
+                                                sessionFailures += it
+                                                isAuthorized = false
+                                            }
+                                        }
+                                    },
+                                )[ConnectorModel::class]
+                        val modelJob = model.viewModelScope.coroutineContext.job
+                        try {
+                            model.setOpen(true)
+                            model.select(CONNECTOR_CALENDAR)
+                            val emailFilter = ConnectorBrowseFilter(null, "email")
+                            model.setFilter(emailFilter)
+                            model.await {
+                                it.browse.data != null &&
+                                    it.connected.data != null &&
+                                    it.detail.data != null &&
+                                    it.accounts.data != null &&
+                                    it.matches?.entries?.data != null
+                            }
+                            model.select("slack")
+                            model.await { it.detail.data?.entry?.slug == "slack" }
+
+                            val picker = model.chatOptions
+                            picker.openOverview()
+                            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                            withTimeout(10.seconds) {
+                                picker.state.first {
+                                    it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
+                                }
+                            }
+
+                            // 401 on overview evicts ConnectorModel caches and picker policies.
+                            fixture.rejectOverviewStatus = 401
+                            model.pause()
+                            model.resume()
+                            withTimeout(10.seconds) {
+                                while (sessionFailures.isEmpty()) {
+                                    kotlinx.coroutines.yield()
+                                }
+                            }
+                            assertTrue(
+                                sessionFailures.any {
+                                    (it as? ApiFailure.Http)?.status == 401
+                                },
+                            )
+
+                            model.pause()
+                            model.setOpen(false)
+                            isAuthorized = true
+                            model.setOpen(true)
+                            assertNull(model.uiState.value.browse.data)
+                            assertNull(model.uiState.value.connected.data)
+                            assertNull(model.uiState.value.detail.data)
+                            assertNull(model.uiState.value.cachedAccounts)
+                            assertNull(model.uiState.value.matches?.entries?.data)
+                            model.select(CONNECTOR_CALENDAR)
+                            assertNull(model.uiState.value.detail.data)
+
+                            // Standalone ChatConnectorOptions also evicts recentPolicies on 401.
+                            fixture.rejectOverviewStatus = null
+                            val standaloneFailures = mutableListOf<Exception>()
+                            val standalone =
+                                ChatConnectorOptions(
+                                    fixture.service,
+                                    model.viewModelScope,
+                                    { true },
+                                    clock,
+                                ) {
+                                    standaloneFailures += it
+                                }
+                            standalone.openOverview()
+                            standalone.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                            withTimeout(10.seconds) {
+                                standalone.state.first {
+                                    it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
+                                }
+                            }
+                            val readsBefore401 =
+                                fixture.chatConnectorReads.count {
+                                    it ==
+                                        ("/api/connector-account-access/policies" to
+                                            CONNECTOR_CALENDAR)
+                                }
+                            fixture.rejectPolicyReadStatus = 401
+                            standalone.invalidate(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+                            standalone.openOverview()
+                            standalone.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                            withTimeout(10.seconds) {
+                                standalone.state.first {
+                                    it.details[CONNECTOR_CALENDAR]?.policies?.failure ==
+                                        ConnectorReadFailure.Sustained
+                                }
+                            }
+                            assertEquals(1, standaloneFailures.size)
+
+                            fixture.rejectPolicyReadStatus = null
+                            standalone.showOverview(opening = true)
+                            withTimeout(10.seconds) {
+                                standalone.state.first { it.overview.confirmedAt != null }
+                            }
+                            standalone.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                            withTimeout(10.seconds) {
+                                standalone.state.first {
+                                    it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
+                                }
+                            }
+                            val readsAfter401 =
+                                fixture.chatConnectorReads.count {
+                                    it ==
+                                        ("/api/connector-account-access/policies" to
+                                            CONNECTOR_CALENDAR)
+                                }
+                            assertEquals(readsBefore401 + 2, readsAfter401)
+                        } finally {
+                            store.clear()
+                            withContext(NonCancellable) { modelJob.join() }
+                        }
+                    }
+                } finally {
+                    Dispatchers.resetMain()
+                }
             }
         }
     }

@@ -1,17 +1,28 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.ProactiveSettingsApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.HttpRejection
+import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.auth.WorkspaceIdentity
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 import org.junit.Assert.assertEquals
@@ -138,6 +149,12 @@ class BuiltInToolsCatalogCacheTest {
             runCurrent()
             val secondColdMark = checkNotNull(settings.state.value.catalog.initialReadStartedAt)
             assertNotEquals(firstColdMark, secondColdMark)
+
+            // Calling show(foreground = false) while already open cancels active reads cleanly.
+            settings.show(foreground = false)
+            runCurrent()
+            assertNull(settings.state.value.catalog.initialReadStartedAt)
+            assertFalse(settings.state.value.catalog.refreshing)
         }
 
     @Test
@@ -148,6 +165,7 @@ class BuiltInToolsCatalogCacheTest {
             listOf<Exception>(
                 ApiFailure.Http(403, null, null, null),
                 HttpRejection(401, null, null),
+                ApiFailure.Unauthenticated(),
             )) {
             var failWith: Exception? = null
             var held: CompletableDeferred<List<DataToolFamily>>? = null
@@ -252,6 +270,61 @@ class BuiltInToolsCatalogCacheTest {
                     ProactivePreference.serializer(),
                 )
             assertEquals(fixedWallMillis, cached?.readAt)
+        }
+    }
+
+    @Test
+    fun workspaceSettingsForwardsWallClockToDefaultModelRefresh() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val viewModels = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                DefaultModelApiFixture(api)
+                val file = temporary.newFolder().resolve("default-model.preferences_pb")
+                val defaultStore =
+                    DefaultModelStore(
+                        PreferenceDataStoreFactory.create(scope = backgroundScope) { file },
+                        backgroundScope,
+                    )
+                val fixedWallMillis = 1_700_000_000_789L
+                val workspaceSettings =
+                    ViewModelProvider(
+                        viewModels,
+                        viewModelFactory {
+                            initializer {
+                                WorkspaceSettingsModel(
+                                    api.service,
+                                    api.identity,
+                                    defaultStore,
+                                    initialWorkspaceAdmin = false,
+                                    readWorkspaceAdmin = { false },
+                                    authorized = { true },
+                                    onSessionFailure = {},
+                                    nowMillis = { fixedWallMillis },
+                                )
+                            }
+                        },
+                    )[WorkspaceSettingsModel::class.java]
+                defaultStore.save(
+                    api.identity,
+                    DefaultModelRecord(
+                        DefaultModelPreference(null, null, emptyMap()),
+                        lastRefreshMillis = null,
+                    ),
+                )
+                workspaceSettings.defaultModel.showSettings(null)
+                workspaceSettings.defaultModel.foreground(true)
+                val refreshed =
+                    workspaceSettings.defaultModel.state.first {
+                        it.record?.lastRefreshMillis != null
+                    }
+                assertEquals(fixedWallMillis, refreshed.record?.lastRefreshMillis)
+            }
+        } finally {
+            viewModels.clear()
+            runCurrent()
+            Dispatchers.resetMain()
         }
     }
 
