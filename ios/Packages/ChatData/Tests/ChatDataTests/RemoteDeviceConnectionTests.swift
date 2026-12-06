@@ -8,10 +8,17 @@ import Testing
   let destination = UUID()
   let connectionID = UUID()
   let requests = Mutex<[String]>([])
+  let movePath =
+    "/api/remote-devices/\(destination.uuidString.lowercased())/connections/ssh/\(connectionID.uuidString.lowercased())"
   let fixture = ChatHTTPFixture { request in
     let path = try #require(request.url?.path)
     requests.withLock { $0.append("\(request.httpMethod ?? "") \(path)") }
-    if request.httpMethod == "PUT" { return ChatHTTPResponse(status: 204, body: "") }
+    if request.httpMethod == "PUT", path == movePath {
+      return ChatHTTPResponse(status: 204, body: "")
+    }
+    guard request.httpMethod == "GET", path == "/api/remote-devices/directory" else {
+      throw URLError(.unsupportedURL)
+    }
     return ChatHTTPResponse(
       body: """
         {"devices":[{"id":"\(UUID())","displayName":"Build Mac","accessAllowed":true,
@@ -25,24 +32,25 @@ import Testing
   #expect(connection.id == connectionID)
   try await service.move(connection, to: destination)
 
-  let movePath = "/api/remote-devices/\(destination.uuidString.lowercased())/connections/ssh"
   let recorded = requests.withLock { $0 }
   #expect(
     recorded == [
       "GET /api/remote-devices/directory",
-      "PUT \(movePath)/\(connectionID.uuidString.lowercased())"
+      "PUT \(movePath)"
     ])
 }
 
 @Test func remoteDeviceCanBeRenamedAndDeleted() async throws {
   let device = UUID()
   let requests = Mutex<[(request: String, body: Data)]>([])
+  let path = "/api/remote-devices/\(device.uuidString.lowercased())"
   let fixture = ChatHTTPFixture { request in
-    let path = try #require(request.url?.path)
+    guard request.url?.path == path else { throw URLError(.unsupportedURL) }
     requests.withLock {
       $0.append((request: "\(request.httpMethod ?? "") \(path)", body: chatRequestBody(request)))
     }
     if request.httpMethod == "DELETE" { return ChatHTTPResponse(status: 204, body: "") }
+    guard request.httpMethod == "PATCH" else { throw URLError(.unsupportedURL) }
     return ChatHTTPResponse(
       body: """
         {"id":"\(device)","displayName":"Build Mac","accessAllowed":false,"accessExpiresAt":null}
@@ -52,7 +60,6 @@ import Testing
   try await service.rename(deviceID: device, displayName: "Build Mac")
   try await service.delete(deviceID: device)
 
-  let path = "/api/remote-devices/\(device.uuidString.lowercased())"
   let recorded = requests.withLock { $0 }
   #expect(recorded.map(\.request) == ["PATCH \(path)", "DELETE \(path)"])
   let rename = try JSONDecoder().decode(

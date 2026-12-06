@@ -10,6 +10,7 @@ import XCTest
 final class WorkspaceNewChatTests: XCTestCase {
   func testStartingANewChatClearsTheSelectedThread() async {
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
         return ChatHTTPResponse(
@@ -40,7 +41,13 @@ final class WorkspaceNewChatTests: XCTestCase {
   func testNewChatDoesNotCreateUntilSendAndKeepsDraftIfCreationFails() async {
     let requests = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
-      requests.withLock { $0.append(request.url?.path ?? "") }
+      if request.httpMethod == "GET", request.url?.path == "/api/v2/models" {
+        return userModelsResponse()
+      }
+      guard request.httpMethod == "POST", request.url?.path == "/api/chat-threads" else {
+        throw URLError(.unsupportedURL)
+      }
+      requests.withLock { $0.append("/api/chat-threads") }
       return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Unavailable\"}}")
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
@@ -59,7 +66,7 @@ final class WorkspaceNewChatTests: XCTestCase {
     await store.sendNewChat()
     XCTAssertNil(store.selectedThreadID)
     XCTAssertEqual(store.newChatDraft, "First message")
-    XCTAssertFalse(requests.withLock { $0.isEmpty })
+    XCTAssertEqual(requests.withLock { $0 }, ["/api/chat-threads"])
     XCTAssertNotNil(store.error)
   }
 
@@ -79,10 +86,11 @@ final class WorkspaceNewChatTests: XCTestCase {
           body: """
             {"id":"\(storeThreadID)","title":null,"createdAt":"\(storeDate)","selectedModel":null,"serviceTier":null}
             """)
-      case "/api/chat-threads/snapshot": return threadSnapshot(title: "Latest title")
-      case "/api/chat-threads/events":
+      case "/api/chat-threads/snapshot" where request.httpMethod == "GET":
+        return threadSnapshot(title: "Latest title")
+      case "/api/chat-threads/events" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
-      case "/api/indicators":
+      case "/api/indicators" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       default: throw URLError(.unsupportedURL)
       }

@@ -379,19 +379,22 @@ private final class LifecycleHTTPFixture: Sendable {
       additional: { request in
         if let response = ModelHTTPFixtures.matchingResponse(request) { return response }
         switch request.url!.path {
-        case "/api/indicators":
+        case "/api/indicators" where request.httpMethod == "GET":
           let workspace = try Self.workspace(request)
           state.indicatorWorkspaces.withLock { $0.append(workspace) }
           await beforeIndicators?()
           return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
-        case "/api/chat-thread-drafts":
+        case "/api/chat-thread-drafts" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: #"{"draftThreadIds":[]}"#)
-        case "/api/projects/events":
+        case "/api/projects/events" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
-        case "/api/projects/snapshot":
+        case "/api/projects/snapshot" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: #"{"latestEventId":null,"latestSeqId":0,"projects":[]}"#)
         case "/api/chat-drafts/composer",
           "/api/chat-threads/\(ConversationHistoryFixture.threadID)/composer-draft":
+          guard request.httpMethod == "GET" || request.httpMethod == "PATCH" else {
+            throw URLError(.unsupportedURL)
+          }
           let key = try Self.workspace(request) + request.url!.path
           if request.httpMethod == "PATCH" {
             try state.drafts.withLock {
@@ -401,9 +404,9 @@ private final class LifecycleHTTPFixture: Sendable {
           return ChatHTTPResponse(
             body: state.drafts.withLock { $0[key] }
               ?? #"{"draftUserMessage":null,"draftAttachments":null}"#)
-        case "/api/ios-notifications/reconcile":
+        case "/api/ios-notifications/reconcile" where request.httpMethod == "POST":
           return ChatHTTPResponse(body: #"{"unreadCount":0,"badgeCount":0,"removeIdentifiers":[]}"#)
-        case "/api/realtime/token":
+        case "/api/realtime/token" where request.httpMethod == "GET":
           return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Fixture offline"}}"#)
         default: throw URLError(.unsupportedURL)
         }

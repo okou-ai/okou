@@ -13,7 +13,8 @@ final class PersonalSubscriptionResourceTests: XCTestCase {
     let started = expectation(description: "Shared account request reached HTTP")
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      XCTAssertEqual(request.url?.path, "/api/me/3rd-party-subscriptions")
+      guard request.httpMethod == "GET", request.url?.path == "/api/me/3rd-party-subscriptions"
+      else { throw URLError(.unsupportedURL) }
       reads.withLock { $0 += 1 }
       started.fulfill()
       await gate.wait()
@@ -56,11 +57,16 @@ final class PersonalSubscriptionResourceTests: XCTestCase {
     let writes = Mutex(0)
     let failRead = Mutex(false)
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("subscription-reset") {
+      if request.httpMethod == "POST",
+        request.url?.path
+          == "/api/me/model-provider-accounts/\(ModelHTTPFixtures.accountID)/subscription-reset"
+      {
         writes.withLock { $0 += 1 }
         failRead.withLock { $0 = true }
         return ChatHTTPResponse(body: "{\"outcome\":\"reset\"}")
       }
+      guard request.httpMethod == "GET", request.url?.path == "/api/me/3rd-party-subscriptions"
+      else { throw URLError(.unsupportedURL) }
       if failRead.withLock({ $0 }) {
         return ChatHTTPResponse(
           status: 503, body: "{\"error\":{\"message\":\"Usage unavailable\"}}")
@@ -85,7 +91,10 @@ final class PersonalSubscriptionResourceTests: XCTestCase {
   func testExplicitReadbackAcknowledgesActionFailureWithoutRepeatingTheWrite() async throws {
     let writes = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "POST" {
+      if request.httpMethod == "POST",
+        request.url?.path
+          == "/api/me/model-provider-accounts/\(ModelHTTPFixtures.accountID)/activate"
+      {
         writes.withLock { $0 += 1 }
         return ChatHTTPResponse(
           status: 503, body: "{\"error\":{\"message\":\"Response unavailable\"}}")
@@ -172,7 +181,8 @@ final class PersonalSubscriptionResourceTests: XCTestCase {
       {"subscriptions":[{"id":"00000000-0000-4000-8000-0000000000aa","type":"antigravity","isActive":true,"accountEmail":"pilot@example.invalid","planType":"pro","needsReconnect":false,"subscriptionUsage":{"fiveHour":{"usedPercent":25,"remainingPercent":75,"windowSeconds":18000}}}]}
       """
     let fixture = ChatHTTPFixture { request in
-      XCTAssertEqual(request.url?.path, "/api/me/3rd-party-subscriptions")
+      guard request.httpMethod == "GET", request.url?.path == "/api/me/3rd-party-subscriptions"
+      else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(body: antigravityJSON)
     }
     let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })

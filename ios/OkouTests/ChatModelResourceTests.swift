@@ -11,7 +11,7 @@ final class ChatModelResourceTests: XCTestCase {
   func testSettingsCanDiscoverSubscriptionsBeforeOpeningAChatOrConnectingAnAccount() async throws {
     let enabled = Mutex(false)
     let fixture = ChatHTTPFixture { request in
-      guard request.url?.path == "/api/feature-switches/enabled" else {
+      guard request.httpMethod == "GET", request.url?.path == "/api/feature-switches/enabled" else {
         throw URLError(.unsupportedURL)
       }
       let value = enabled.withLock { $0 }
@@ -158,6 +158,7 @@ final class ChatModelResourceTests: XCTestCase {
   func testTransientPreferenceFailureRetriesWithoutReloadingSuccessfulMetadata() async throws {
     let requests = Mutex<[String: Int]>([:])
     let fixture = ChatHTTPFixture { request in
+      let response = try ModelHTTPFixtures.response(request)
       let path = request.url!.path
       let count = requests.withLock { counts in
         counts[path, default: 0] += 1
@@ -166,7 +167,7 @@ final class ChatModelResourceTests: XCTestCase {
       if path == "/api/v2/models" && count == 1 {
         return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Try again\"}}")
       }
-      return try ModelHTTPFixtures.response(request)
+      return response
     }
     let models = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, readRetrySleep: { _ in }, didFail: { _ in })
