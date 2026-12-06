@@ -303,10 +303,14 @@ internal abstract class ChatListModelTestFixture {
         var projectReadUnavailable = false
         val moveIds = mutableListOf<String>()
         val deleteIds = mutableListOf<String>()
+        val archiveIds = mutableListOf<String>()
         var moveResponse: suspend (String, String?, String) -> Unit = { _, _, _ ->
             error("Unexpected move")
         }
         var deleteResponse: suspend (String) -> Unit = { error("Unexpected deletion") }
+        var archiveResponse: suspend (Boolean, String) -> Unit = { _, _ ->
+            error("Unexpected archive")
+        }
 
         override suspend fun indicators() =
             Indicators(mapOf(CHAT_IN_PROJECT to IndicatorsThreadsValue.ACTIVE), emptyMap())
@@ -351,6 +355,16 @@ internal abstract class ChatListModelTestFixture {
             assertTrue(projectId == CHAT_PROJECT || projectId == additionalProjectId)
             deleteIds += eventId
             deleteResponse(eventId)
+        }
+
+        override suspend fun setProjectArchived(
+            projectId: String,
+            archived: Boolean,
+            eventId: String,
+        ) {
+            assertTrue(projectId == CHAT_PROJECT || projectId == additionalProjectId)
+            archiveIds += eventId
+            archiveResponse(archived, eventId)
         }
 
         override suspend fun renameProject(
@@ -4134,6 +4148,68 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertEquals(CHAT_PROJECT, failed.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
             assertEquals(CHAT_PROJECT, failed.projectList.deleteFeedback.single().projectId)
             assertNull(failed.projectList.deletingId)
+        }
+    }
+
+    @Test
+    fun projectArchiveRetriesWithRetryAfterShortCircuitsOnReceiptAndRespectsFreshness() = runTest {
+        val source = ProjectOrganizationService()
+        var attempts = 0
+        source.archiveResponse = { _, _ ->
+            attempts++
+            when (attempts) {
+                1 -> throw ApiFailure.Http(429, null, null, retryAfterSeconds = 5)
+                2 -> throw ApiFailure.Http(503, null, null, null)
+                else -> error("Should short-circuit after feed receipt")
+            }
+        }
+        withCatchUpModel(source) { model ->
+            model.refresh()
+            runCurrent()
+            assertTrue(model.setProjectArchived(CHAT_PROJECT, true))
+            runCurrent()
+            assertEquals(1, source.archiveIds.size)
+
+            advanceTimeBy(3_000)
+            runCurrent()
+            assertEquals(1, source.archiveIds.size)
+
+            advanceTimeBy(2_000)
+            runCurrent()
+            assertEquals(2, source.archiveIds.size)
+            assertEquals(1, source.archiveIds.distinct().size)
+
+            // Feed observes the archive event during the second retry wait and settles immediately.
+            source.publishProjectArchived(true, source.archiveIds.first())
+            model.refreshMetadata()
+            runCurrent()
+
+            val settledImmediately = model.uiState.value
+            assertFalse(settledImmediately.projectList.organizing)
+            assertNull(settledImmediately.projectList.organizationFailure)
+            assertEquals(true, settledImmediately.projects.single().archived)
+
+            advanceTimeBy(3_000)
+            runCurrent()
+
+            val settled = model.uiState.value
+            assertEquals(2, source.archiveIds.size)
+            assertFalse(settled.projectList.organizing)
+            assertNull(settled.projectList.organizationFailure)
+            assertEquals(true, settled.projects.single().archived)
+
+            // Retry-After exceeding operation freshness stops immediately without replaying.
+            source.archiveIds.clear()
+            source.archiveResponse = { _, _ ->
+                throw ApiFailure.Http(429, null, null, retryAfterSeconds = 8L * 24 * 60 * 60)
+            }
+            assertTrue(model.setProjectArchived(CHAT_PROJECT, false))
+            runCurrent()
+
+            val expired = model.uiState.value
+            assertEquals(1, source.archiveIds.size)
+            assertFalse(expired.projectList.organizing)
+            assertEquals(true, expired.projects.single().archived)
         }
     }
 }

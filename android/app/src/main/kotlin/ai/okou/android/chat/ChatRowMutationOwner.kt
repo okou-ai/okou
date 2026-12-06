@@ -105,7 +105,9 @@ internal class ChatRowMutationOwner(
                 } else
                     retries.run { retrying ->
                         requireCurrent()
-                        if (retrying && projection.settleConfirmedTargets(listOf(edit))) {
+                        if (retrying && !projection.hasUnsettledEdits(listOf(edit))) {
+                            alreadySatisfied = true
+                        } else if (retrying && projection.settleConfirmedTargets(listOf(edit))) {
                             alreadySatisfied = true
                             publishRows()
                         } else write(edit)

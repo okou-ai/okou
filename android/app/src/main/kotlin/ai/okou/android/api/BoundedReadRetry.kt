@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal val continuousRetryDelays = listOf(3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L)
 
@@ -117,6 +118,7 @@ internal class UnexecutedWriteRetryBudget {
 
     suspend fun <T> run(
         canWrite: () -> Boolean = { true },
+        awaitRetired: (suspend () -> Unit)? = null,
         write: suspend (retrying: Boolean) -> T,
     ): T {
         var retrying = false
@@ -131,9 +133,16 @@ internal class UnexecutedWriteRetryBudget {
                 currentCoroutineContext().ensureActive()
                 if (!canWrite()) throw CancellationException("Write owner retired")
                 val wait = error.boundedUnexecutedWriteRetryDelayMillis(retries++) ?: throw error
-                delay(wait)
+                val retired =
+                    if (awaitRetired == null) {
+                        delay(wait)
+                        null
+                    } else {
+                        withTimeoutOrNull(wait) { awaitRetired() }
+                    }
                 currentCoroutineContext().ensureActive()
-                if (!canWrite()) throw CancellationException("Write owner retired")
+                if (retired != null || !canWrite())
+                    throw CancellationException("Write owner retired")
                 retrying = true
             }
         }
@@ -143,5 +152,6 @@ internal class UnexecutedWriteRetryBudget {
 /** Repeats a write under the shared bounded budget only when failure proves non-execution. */
 internal suspend fun <T> retryUnexecutedWrite(
     canWrite: () -> Boolean = { true },
+    awaitRetired: (suspend () -> Unit)? = null,
     write: suspend (retrying: Boolean) -> T,
-): T = UnexecutedWriteRetryBudget().run(canWrite, write)
+): T = UnexecutedWriteRetryBudget().run(canWrite, awaitRetired, write)

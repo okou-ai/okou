@@ -205,13 +205,16 @@ internal class ChatListProjection {
         val matched = buildSet {
             for (pending in rowEdits) {
                 val edit = pending.edit
-                if (
+                val satisfied =
                     edit in edits &&
-                        confirmedRows.byRecency.any {
-                            it.id == edit.threadId && pending.matchesTarget(it)
+                        if (edit.action == ChatRowAction.Delete) {
+                            !hasConfirmedThread(edit.threadId)
+                        } else {
+                            confirmedRows.byRecency.any {
+                                it.id == edit.threadId && pending.matchesTarget(it)
+                            }
                         }
-                )
-                    add(edit.eventId)
+                if (satisfied) add(edit.eventId)
             }
         }
         if (matched.isEmpty()) return false

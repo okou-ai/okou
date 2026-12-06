@@ -354,7 +354,12 @@ private fun WorkspaceSettingsContent(
             !state.working &&
             state.opening !is OpeningWorkspace.Authorized
     if (settings != null) {
-        DisposableEffect(tools) { onDispose { tools?.leaveSettings() } }
+        DisposableEffect(tools, proactive) {
+            onDispose {
+                tools?.leaveSettings()
+                proactive?.leaveSettings()
+            }
+        }
         WorkspaceSettingsFeedback(settings, ready?.preferences, snackbar, destination)
     }
     val rowFocus = remember { SettingsDestination.entries.associateWith { FocusRequester() } }

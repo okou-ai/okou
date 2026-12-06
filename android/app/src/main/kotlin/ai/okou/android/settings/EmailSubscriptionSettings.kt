@@ -2,8 +2,8 @@ package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedRetryDelayMillis
-import ai.okou.android.api.canRetryUnexecutedWrite
+import ai.okou.android.api.CoalescedWriteAttempt
+import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.generated.EmailSubscription
 import ai.okou.android.api.generated.EmailSubscriptionDeliveryStatus
 import ai.okou.android.api.readWithBoundedRetry
@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 internal val EmailSubscription.canReceive: Boolean
     get() = deliveryStatus == EmailSubscriptionDeliveryStatus.AVAILABLE && !email.isNullOrBlank()
@@ -49,18 +48,6 @@ internal class EmailSubscriptionSettings(
     private val nowMillis: () -> Long,
     private val notice: (SettingsNotice) -> Unit,
 ) {
-    private sealed interface WriteResult {
-        data class Confirmed(val subscribed: Boolean) : WriteResult
-
-        data object Superseded : WriteResult
-
-        data object AccessDenied : WriteResult
-
-        data object Rejected : WriteResult
-
-        data object Unresolved : WriteResult
-    }
-
     private val mutable = MutableStateFlow(EmailSubscriptionState())
     val state = mutable.asStateFlow()
 
@@ -215,15 +202,25 @@ internal class EmailSubscriptionSettings(
                 mutable.value = current.copy(desired = null)
                 return
             }
-            when (val outcome = send(attempted)) {
-                is WriteResult.Confirmed -> {
+            when (
+                val outcome =
+                    attemptCoalescedWrite(
+                        canWrite = authorized,
+                        isSuperseded = { mutable.value.desired != attempted },
+                        awaitSuperseded = { state.first { it.desired != attempted } },
+                        onError = onSessionFailure,
+                    ) {
+                        service.updateEmailSubscription(attempted).subscribed
+                    } ?: throw CancellationException("Settings owner retired")
+            ) {
+                is CoalescedWriteAttempt.Confirmed -> {
                     hasUnresolvedWrite = false
                     val latest = mutable.value
                     val latestConfirmed = latest.read.value ?: return
-                    val updated = latestConfirmed.copy(subscribed = outcome.subscribed)
+                    val updated = latestConfirmed.copy(subscribed = outcome.value)
                     val keepDesired =
                         latest.desired?.takeIf { it != attempted && it != updated.subscribed }
-                    val mismatched = latest.desired == attempted && outcome.subscribed != attempted
+                    val mismatched = latest.desired == attempted && outcome.value != attempted
                     val nextState =
                         latest.copy(
                             read = latest.read.copy(value = updated),
@@ -234,14 +231,19 @@ internal class EmailSubscriptionSettings(
                         cache?.saveEmail(identity, ConfirmedSetting(updated, it))
                     }
                 }
-                WriteResult.Superseded -> Unit
-                WriteResult.AccessDenied -> {
-                    clearInaccessible(writeRejected = true)
-                    return
-                }
-                WriteResult.Rejected,
-                WriteResult.Unresolved -> {
-                    if (outcome == WriteResult.Unresolved) hasUnresolvedWrite = true
+                CoalescedWriteAttempt.Superseded -> Unit
+                is CoalescedWriteAttempt.Rejected,
+                is CoalescedWriteAttempt.Unresolved -> {
+                    val error =
+                        when (outcome) {
+                            is CoalescedWriteAttempt.Rejected -> outcome.error
+                            is CoalescedWriteAttempt.Unresolved -> outcome.error
+                        }
+                    if (error is ApiFailure.Http && error.status == 403) {
+                        clearInaccessible(writeRejected = true)
+                        return
+                    }
+                    if (outcome is CoalescedWriteAttempt.Unresolved) hasUnresolvedWrite = true
                     val latest = mutable.value
                     val latestConfirmed = latest.read.value
                     val followUp =
@@ -254,38 +256,6 @@ internal class EmailSubscriptionSettings(
                     if (latest.desired == attempted) reportSaveFailure(settled)
                     else mutable.value = settled
                     return
-                }
-            }
-        }
-    }
-
-    private suspend fun send(attempted: Boolean): WriteResult {
-        var retries = 0
-        while (true) {
-            requireOwner()
-            try {
-                val result = service.updateEmailSubscription(attempted)
-                requireOwner()
-                return WriteResult.Confirmed(result.subscribed)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                requireOwner()
-                onSessionFailure(error)
-                requireOwner()
-                if (error is ApiFailure.Http && error.status == 403) {
-                    return WriteResult.AccessDenied
-                }
-                val retryable = error.canRetryUnexecutedWrite()
-                val wait = if (retryable) boundedRetryDelayMillis(retries++, error) else null
-                if (wait == null) {
-                    return if (retryable || error.definitivelyRejectedWrite()) WriteResult.Rejected
-                    else WriteResult.Unresolved
-                }
-                val superseded = withTimeoutOrNull(wait) { state.first { it.desired != attempted } }
-                requireOwner()
-                if (superseded != null || mutable.value.desired != attempted) {
-                    return WriteResult.Superseded
                 }
             }
         }

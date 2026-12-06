@@ -15,7 +15,8 @@ internal val ChatRowAction.recoversInBackground: Boolean
             ChatRowAction.Unmute,
             ChatRowAction.MarkRead,
             ChatRowAction.MarkUnread,
-            ChatRowAction.MoveProject -> true
+            ChatRowAction.MoveProject,
+            ChatRowAction.Delete -> true
             else -> false
         }
 

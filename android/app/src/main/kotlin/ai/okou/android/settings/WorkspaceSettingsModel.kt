@@ -89,6 +89,8 @@ internal enum class SettingsNotice {
     ImageModelSaveFailed,
     ToolSaveFailed,
     ToolSaveUnconfirmed,
+    MorningBriefSaveFailed,
+    SuggestionsSaveFailed,
 }
 
 internal data class WorkspaceSettingsState(
@@ -137,6 +139,7 @@ internal constructor(
                 cache,
                 authorized,
                 ::reportSessionFailure,
+                ::reportActionFailure,
             )
         }
     internal val defaultModel =

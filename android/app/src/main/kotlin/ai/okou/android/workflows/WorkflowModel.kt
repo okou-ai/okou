@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryShadowedBy
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.api.retryBoundedRead
+import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.state.WorkflowTab
@@ -24,6 +25,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -107,6 +110,7 @@ internal constructor(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(WorkflowState())
     internal val state = mutable.asStateFlow()
+    private val scopeUpdates = MutableStateFlow(0L)
     private val readClock =
         object : AbstractLongTimeSource(DurationUnit.MILLISECONDS) {
             override fun read() = monotonicMillis()
@@ -128,6 +132,7 @@ internal constructor(
     internal fun visibilityChanged(open: Boolean, retainCurrentVisit: Boolean = false) {
         if (visible == open) return
         visible = open
+        scopeUpdates.value++
         if (open) {
             if (!retainCurrentVisit) presentCachedRanges()
             refresh()
@@ -150,6 +155,7 @@ internal constructor(
     internal fun foregroundChanged(resumed: Boolean) {
         if (foreground == resumed) return
         foreground = resumed
+        scopeUpdates.value++
         // Foreground changes retain the current visit, including the active editor.
         if (resumed) refresh() else stopReads()
     }
@@ -198,6 +204,7 @@ internal constructor(
         }
         selected = id
         this.tab = tab
+        scopeUpdates.value++
         if (newSelection) cancelDetailRead()
         val now = monotonicMillis()
         val cached = id?.let(details::get)
@@ -597,11 +604,28 @@ internal constructor(
 
     internal fun toggle(rule: WorkflowAutomation) {
         val state = mutable.value
-        val confirmed = state.detail?.automations?.firstOrNull { it.id == rule.id } ?: return
+        val detail = state.detail ?: return
+        val confirmed = detail.automations.firstOrNull { it.id == rule.id } ?: return
         if (confirmed.enabled != rule.enabled) return
         if (!confirmed.enabled && !confirmed.canEnable(state.connections)) return
         val enabled = !confirmed.enabled
-        changeRule(rule.id, toggleTo = enabled) { service.setAutomationEnabled(rule.id, enabled) }
+        fun canRetryToggle(current: WorkflowState): Boolean =
+            authorized() &&
+                visible &&
+                foreground &&
+                selected == detail.id &&
+                current.toggles[rule.id]?.phase == WorkflowTogglePhase.Submitting
+        changeRule(rule.id, toggleTo = enabled) {
+            retryUnexecutedWrite(
+                canWrite = { canRetryToggle(mutable.value) },
+                awaitRetired = {
+                    combine(mutable, scopeUpdates) { current, _ -> canRetryToggle(current) }
+                        .first { !it }
+                },
+            ) {
+                service.setAutomationEnabled(rule.id, enabled)
+            }
+        }
     }
 
     internal fun save(editor: WorkflowEdit) {

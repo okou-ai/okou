@@ -2,7 +2,8 @@ package ai.okou.android.connectors
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedUnexecutedWriteRetryDelayMillis
+import ai.okou.android.api.CoalescedWriteAttempt
+import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.ConnectorOverviewItemAccountsItem
 import ai.okou.android.chat.ComposerTarget
@@ -14,7 +15,6 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class ChatConnectorSummary(
     val entry: ConnectorEntry,
@@ -100,14 +99,6 @@ private data class ConfirmedMemberPolicy(
 )
 
 private class MemberPolicyRead(val accountIds: Set<String>, val job: Job)
-
-private sealed interface PolicyWriteAttempt {
-    data class Confirmed(val value: ConnectorMemberPolicy) : PolicyWriteAttempt
-
-    data object Superseded : PolicyWriteAttempt
-
-    data class Failed(val error: Exception) : PolicyWriteAttempt
-}
 
 /** All composers and connector details in the authorized workspace share these reads and writes. */
 internal class ChatConnectorOptions(
@@ -597,14 +588,29 @@ internal class ChatConnectorOptions(
         var hasUnresolvedWrite = false
         while (authorized()) {
             val attempted = mutable.value.pendingPolicies[key] ?: return
-            val outcome = attemptPolicyWrite(key, attempted)
+            val outcome =
+                attemptCoalescedWrite(
+                    canWrite = authorized,
+                    isSuperseded = {
+                        mutable.value.pendingPolicies[key]?.version != attempted.version
+                    },
+                    awaitSuperseded = {
+                        mutable.first { it.pendingPolicies[key]?.version != attempted.version }
+                    },
+                    onError = onError,
+                    isDefinitivelyRejected = {
+                        !it.hasUncertainResponse() || it.connectionFailed()
+                    },
+                ) {
+                    service.setAccountPolicy(key.slug, key.connectionId, attempted.choice)
+                }
             currentCoroutineContext().ensureActive()
             if (outcome == null || !authorized()) {
                 clearPendingPolicy(key)
                 return
             }
             when (outcome) {
-                is PolicyWriteAttempt.Confirmed -> {
+                is CoalescedWriteAttempt.Confirmed -> {
                     baseline = outcome.value
                     hasUnresolvedWrite = false
                     applyPolicyReceipt(key.slug, key.connectionId, outcome.value)
@@ -615,7 +621,7 @@ internal class ChatConnectorOptions(
                             outcome.value.matchesPermanentChoice(latest.choice)
                     if (settled && tryClearPendingPolicy(key, latest.version)) return
                 }
-                PolicyWriteAttempt.Superseded -> {
+                CoalescedWriteAttempt.Superseded -> {
                     val latest = mutable.value.pendingPolicies[key] ?: return
                     val known = confirmedPolicyFor(key, baseline)
                     if (
@@ -627,11 +633,15 @@ internal class ChatConnectorOptions(
                         return
                     }
                 }
-                is PolicyWriteAttempt.Failed -> {
-                    val error = outcome.error
+                is CoalescedWriteAttempt.Rejected,
+                is CoalescedWriteAttempt.Unresolved -> {
+                    val error =
+                        when (outcome) {
+                            is CoalescedWriteAttempt.Rejected -> outcome.error
+                            is CoalescedWriteAttempt.Unresolved -> outcome.error
+                        }
                     val status = (error as? ApiFailure.Http)?.status
-                    val uncertain = error.hasUncertainResponse() && !error.connectionFailed()
-                    if (uncertain) hasUnresolvedWrite = true
+                    if (outcome is CoalescedWriteAttempt.Unresolved) hasUnresolvedWrite = true
                     handlePolicyWriteFailure(key.slug, key.connectionId, error)
                     val latest = mutable.value.pendingPolicies[key] ?: return
                     val fatalAccessOrMissing = status == 404 || status == 403
@@ -652,40 +662,6 @@ internal class ChatConnectorOptions(
             }
         }
         clearPendingPolicy(key)
-    }
-
-    private suspend fun attemptPolicyWrite(
-        key: ConnectorAccountKey,
-        attempted: PendingMemberPolicy,
-    ): PolicyWriteAttempt? {
-        var retries = 0
-        while (authorized()) {
-            try {
-                val saved = service.setAccountPolicy(key.slug, key.connectionId, attempted.choice)
-                return PolicyWriteAttempt.Confirmed(saved)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                onError(error)
-                currentCoroutineContext().ensureActive()
-                if (!authorized()) return null
-                val wait = error.boundedUnexecutedWriteRetryDelayMillis(retries++)
-                if (wait == null) return PolicyWriteAttempt.Failed(error)
-                val superseded =
-                    withTimeoutOrNull(wait) {
-                        mutable.first { it.pendingPolicies[key]?.version != attempted.version }
-                    }
-                currentCoroutineContext().ensureActive()
-                if (
-                    superseded != null ||
-                        mutable.value.pendingPolicies[key]?.version != attempted.version
-                ) {
-                    return PolicyWriteAttempt.Superseded
-                }
-            }
-        }
-        return null
     }
 
     private fun confirmedPolicyFor(

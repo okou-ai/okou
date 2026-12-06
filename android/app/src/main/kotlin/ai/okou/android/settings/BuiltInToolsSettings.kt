@@ -1,9 +1,9 @@
 package ai.okou.android.settings
 
+import ai.okou.android.api.CoalescedWriteAttempt
+import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.boundedApiRetryDelayMillis
-import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.boundedTransportRetryDelayMillis
-import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.defaultImageToolModel
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 
@@ -28,14 +27,6 @@ internal const val imageGenerationTool = "image-generation"
 private const val disabledToolsCache = "built-in-tools-disabled"
 private const val imageModelCache = "image-generation-model"
 private val disabledToolsSerializer = SetSerializer(String.serializer())
-
-private sealed interface SettingWrite<out T> {
-    data class Acknowledged<T>(val value: T) : SettingWrite<T>
-
-    data object Rejected : SettingWrite<Nothing>
-
-    data object Unresolved : SettingWrite<Nothing>
-}
 
 internal data class PendingToolChoice(val enabled: Boolean, val visit: Long)
 
@@ -241,18 +232,27 @@ internal class BuiltInToolsSettings(
         var hasUnresolvedWrite = false
         while (authorized()) {
             val write =
-                writeWithRetry(isCurrent = { it.savingTools[id]?.enabled == attempted }) {
+                attemptCoalescedWrite(
+                    canWrite = authorized,
+                    isSuperseded = { state.value.savingTools[id]?.enabled != attempted },
+                    awaitSuperseded = { state.first { it.savingTools[id]?.enabled != attempted } },
+                    onError = onSessionFailure,
+                ) {
                     service.setEnabled(id, attempted)
                 } ?: return
-            val confirmed = (write as? SettingWrite.Acknowledged)?.value
+            val confirmed = (write as? CoalescedWriteAttempt.Confirmed)?.value
             hasUnresolvedWrite =
-                confirmed == null && (hasUnresolvedWrite || write == SettingWrite.Unresolved)
+                confirmed == null &&
+                    (hasUnresolvedWrite || write is CoalescedWriteAttempt.Unresolved)
             currentCoroutineContext().ensureActive()
             if (!authorized()) return
-            val latest = state.value.savingTools.getValue(id)
+            val current = state.value
+            val latest = current.savingTools.getValue(id)
+            val confirmedEnabled = confirmed ?: current.disabled?.let { id !in it }
             val followUp =
                 latest.enabled != attempted &&
-                    (hasUnresolvedWrite || confirmed != null && latest.enabled != confirmed)
+                    (hasUnresolvedWrite ||
+                        confirmedEnabled != null && latest.enabled != confirmedEnabled)
             toolRevision++
             mutable.update { value ->
                 value.copy(
@@ -271,9 +271,9 @@ internal class BuiltInToolsSettings(
             if (!followUp) {
                 if (latest.visit == visit) {
                     when {
-                        write == SettingWrite.Unresolved ->
+                        write is CoalescedWriteAttempt.Unresolved ->
                             notice(SettingsNotice.ToolSaveUnconfirmed)
-                        write == SettingWrite.Rejected && latest.enabled == attempted ||
+                        write is CoalescedWriteAttempt.Rejected && latest.enabled == attempted ||
                             state.value.enabled(id) != latest.enabled ->
                             notice(SettingsNotice.ToolSaveFailed)
                     }
@@ -305,12 +305,18 @@ internal class BuiltInToolsSettings(
         var hasUnresolvedWrite = false
         while (authorized()) {
             val write =
-                writeWithRetry(isCurrent = { it.pendingImage?.id == attempted }) {
+                attemptCoalescedWrite(
+                    canWrite = authorized,
+                    isSuperseded = { state.value.pendingImage?.id != attempted },
+                    awaitSuperseded = { state.first { it.pendingImage?.id != attempted } },
+                    onError = onSessionFailure,
+                ) {
                     service.selectImageModel(attempted) ?: defaultImageToolModel
                 } ?: return
-            val confirmed = (write as? SettingWrite.Acknowledged)?.value
+            val confirmed = (write as? CoalescedWriteAttempt.Confirmed)?.value
             hasUnresolvedWrite =
-                confirmed == null && (hasUnresolvedWrite || write == SettingWrite.Unresolved)
+                confirmed == null &&
+                    (hasUnresolvedWrite || write is CoalescedWriteAttempt.Unresolved)
             currentCoroutineContext().ensureActive()
             if (!authorized()) return
             val current = state.value
@@ -326,7 +332,9 @@ internal class BuiltInToolsSettings(
             }
             if (confirmed != null) cacheImage(confirmed)
             if (!followUp) {
-                val failed = confirmed == null && latest.id == attempted
+                val failed =
+                    (write is CoalescedWriteAttempt.Rejected ||
+                        write is CoalescedWriteAttempt.Unresolved) && latest.id == attempted
                 if (latest.visit == visit && (failed || latest.id != saved)) {
                     notice(SettingsNotice.ImageModelSaveFailed)
                 }
@@ -361,36 +369,6 @@ internal class BuiltInToolsSettings(
             }
         }
         return value
-    }
-
-    private suspend fun <T : Any> writeWithRetry(
-        isCurrent: (BuiltInToolsState) -> Boolean,
-        send: suspend () -> T,
-    ): SettingWrite<T>? {
-        var retries = 0
-        while (authorized()) {
-            try {
-                return SettingWrite.Acknowledged(send())
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (authorized()) onSessionFailure(error)
-                if (!authorized()) return null
-                val retryableRejection = error.canRetryUnexecutedWrite()
-                val wait =
-                    if (retryableRejection) boundedRetryDelayMillis(retries++, error) else null
-                if (wait == null) {
-                    return if (retryableRejection || error.definitivelyRejectedWrite())
-                        SettingWrite.Rejected
-                    else SettingWrite.Unresolved
-                }
-                val superseded = withTimeoutOrNull(wait) { state.first { !isCurrent(it) } }
-                currentCoroutineContext().ensureActive()
-                if (superseded != null || !isCurrent(state.value)) return SettingWrite.Rejected
-            }
-        }
-        return null
     }
 
     private fun cacheDisabled(value: Set<String>) {

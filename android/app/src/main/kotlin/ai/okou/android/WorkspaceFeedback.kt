@@ -659,7 +659,7 @@ private fun ChatRowFailureFeedback(
             action == ChatRowAction.Delete &&
                 failure.rejected &&
                 failure.feedbackWorkflowId == null -> stringResource(R.string.chat_delete_rejected)
-            failure.rejected && action.recoversInBackground ->
+            failure.rejected && action != ChatRowAction.Delete && action.recoversInBackground ->
                 stringResource(
                     if (failure.connectionFailed) R.string.chat_row_action_offline_named
                     else R.string.chat_row_action_rejected_named,
