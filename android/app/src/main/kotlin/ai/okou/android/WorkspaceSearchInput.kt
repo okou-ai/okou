@@ -190,9 +190,10 @@ private fun SearchInputPlaceholderBox(
     label: String,
     style: TextStyle,
     input: @Composable () -> Unit,
+    modifier: Modifier = Modifier.fillMaxSize(),
 ) {
     Box(
-        Modifier.fillMaxSize().padding(vertical = 8.dp),
+        modifier.padding(vertical = 8.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (!hasText) {
@@ -236,18 +237,7 @@ private fun SearchInputDecoration(
         Modifier.fillMaxWidth(),
         hasTrailingAction = hasText,
     ) {
-        Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            if (!hasText) {
-                Text(
-                    label,
-                    style = style,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            input()
-        }
+        SearchInputPlaceholderBox(hasText, label, style, input, Modifier.weight(1f))
         if (hasText) {
             SearchClearIconButton(onClear, clearLabel, enabled)
         }

@@ -115,7 +115,7 @@ class WorkspaceToolDirectoryRowTest {
                         selected = false,
                         onClick = {},
                         modifier = Modifier.testTag("segmented_first"),
-                        segmented = SegmentedRowPosition(0, 2),
+                        segmented = SegmentedRowPosition(0, 3),
                         leading = {},
                     ) {
                         Text("Resting details")
@@ -125,10 +125,21 @@ class WorkspaceToolDirectoryRowTest {
                         selected = true,
                         onClick = {},
                         modifier = Modifier.testTag("segmented_second"),
-                        segmented = SegmentedRowPosition(1, 2),
+                        segmented = SegmentedRowPosition(1, 3),
                         leading = {},
                     ) {
                         Text("Selected details")
+                    }
+                    WorkspaceToolDirectoryRow(
+                        title = "Third item",
+                        selected = false,
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier.testTag("segmented_third"),
+                        segmented = SegmentedRowPosition(2, 3),
+                        leading = {},
+                    ) {
+                        Text("Disabled details")
                     }
                 }
             }
@@ -137,14 +148,17 @@ class WorkspaceToolDirectoryRowTest {
         val firstNode = compose.onNodeWithTag("segmented_first").assertIsDisplayed()
         val secondNode =
             compose.onNodeWithTag("segmented_second").assertIsDisplayed().assertIsSelected()
+        val thirdNode = compose.onNodeWithTag("segmented_third").assertIsDisplayed()
         val first = firstNode.getUnclippedBoundsInRoot()
         val second = secondNode.getUnclippedBoundsInRoot()
+        val third = thirdNode.getUnclippedBoundsInRoot()
         val firstHeading =
             compose.onNodeWithText("First item", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(16.dp, first.left)
         assertEquals(320.dp - 16.dp, first.right)
         assertEquals(16.dp, second.left)
         assertEquals(2.dp, second.top - first.bottom)
+        assertEquals(2.dp, third.top - second.bottom)
         assertEquals(68.dp, firstHeading.left - first.left)
 
         val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
@@ -157,6 +171,11 @@ class WorkspaceToolDirectoryRowTest {
         assertEquals(
             colors.secondaryContainer.toArgb(),
             selectedPixels[selectedPixels.width / 2, 2].toArgb(),
+        )
+        val disabledPixels = thirdNode.captureToImage().toPixelMap()
+        assertEquals(
+            colors.surfaceContainerLow.toArgb(),
+            disabledPixels[disabledPixels.width / 2, 2].toArgb(),
         )
     }
 

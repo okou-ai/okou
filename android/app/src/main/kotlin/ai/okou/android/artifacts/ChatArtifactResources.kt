@@ -653,6 +653,8 @@ internal fun ChatArtifactResources(
                                 chatResources = true,
                                 hasSubtitle = false,
                                 segmented = SegmentedRowPosition(0, 1),
+                                topOffset =
+                                    if (forwarded != null) ListItemDefaults.SegmentedGap else 0.dp,
                             )
                         }
                     if (relatedError != null)

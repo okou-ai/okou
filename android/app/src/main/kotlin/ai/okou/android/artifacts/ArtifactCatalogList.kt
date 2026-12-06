@@ -345,7 +345,9 @@ internal fun ArtifactCatalogList(
                         ArtifactRowPlaceholder(
                             pageFailed = failure == ArtifactCatalogFailure.More,
                             segmented = SegmentedRowPosition(0, 1),
-                            topOffset = ListItemDefaults.SegmentedGap,
+                            topOffset =
+                                if (page?.items.isNullOrEmpty()) 8.dp
+                                else ListItemDefaults.SegmentedGap,
                         )
                     }
                 }
