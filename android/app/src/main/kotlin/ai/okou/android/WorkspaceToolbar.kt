@@ -418,8 +418,10 @@ internal fun WorkspaceToolbarActions(
     val currentFilter = stringResource(list.filter.label())
     val activeMenu = menu?.takeIf {
         when (it) {
-            WorkspaceMenuPage.Filter -> showFilter
-            WorkspaceMenuPage.Overflow -> showFilter || hasUpdate
+            WorkspaceMenuPage.Filter -> showFilter && selectFilter != null
+            WorkspaceMenuPage.Overflow ->
+                (showFilter || hasUpdate) &&
+                    (hasUpdate || openSettings != null || openProjectCreation != null)
         }
     }
 

@@ -5287,6 +5287,119 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
             assertTrue(model.uiState.value.inFlightProjectMoves.isEmpty())
         }
     }
+
+    @Test
+    fun uncertainPinMoveKeepsOwnGroupLockUntilReadbackSettlesWhileLeavingOtherGroupsUnlocked() =
+        runTest {
+            val outsideFirst = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+            val outsideSecond = "33333333-3333-4333-8333-333333333333"
+            val outsideThird = CHAT_PERSONAL
+            val projectPinned = CHAT_IN_PROJECT
+            val projectUnpinned = "44444444-4444-4444-8444-444444444444"
+            val events =
+                (pinnedEvents(outsideFirst, outsideSecond, outsideThird) +
+                        listOf(
+                            chatEventWire(
+                                id = "00000025-0000-4000-8000-000000000000",
+                                seq = 25,
+                                thread = projectPinned,
+                                extra = ""","projectId":"$CHAT_PROJECT"""",
+                            ),
+                            chatEventWire(
+                                id = "00000026-0000-4000-8000-000000000000",
+                                seq = 26,
+                                thread = projectPinned,
+                                kind = "pinned",
+                                extra = ""","pinOrder":"a0"""",
+                            ),
+                            chatEventWire(
+                                id = "00000027-0000-4000-8000-000000000000",
+                                seq = 27,
+                                thread = projectUnpinned,
+                                extra = ""","projectId":"$CHAT_PROJECT"""",
+                            ),
+                        ))
+                    .toMutableList()
+            val readback = CompletableDeferred<Unit>()
+            val source =
+                object : Service() {
+                    override suspend fun chatEvents(since: Long?): ChatEvents {
+                        if (since != null) readback.await()
+                        return page(events)
+                    }
+
+                    override suspend fun projectSnapshot() =
+                        ProjectSnapshotVariant1(
+                            listOf(
+                                ProjectSnapshotVariant1ProjectsItem(
+                                    CHAT_PROJECT,
+                                    "Research",
+                                    CHAT_DATE,
+                                    CHAT_DATE,
+                                ),
+                            ),
+                            null,
+                            0,
+                        )
+
+                    override suspend fun reorderPinnedThread(
+                        threadId: String,
+                        pinOrder: String,
+                        eventId: String,
+                    ) {
+                        throw ApiFailure.Network(IOException("Response lost"))
+                    }
+                }
+            withCatchUpModel(source) { model ->
+                model.refresh()
+                runCurrent()
+
+                assertTrue(model.performRowAction(outsideFirst, ChatRowAction.MovePinDown))
+                runCurrent()
+
+                // While confirm waits for readback on the uncertain write, own group stays locked.
+                val waitingReadback = model.uiState.value
+                assertTrue(outsideFirst in waitingReadback.activePinOrderLocks)
+                val groups = chatListGroups(waitingReadback)
+                val outsideGroup = groups.single { it.projectId == null }
+                val projectGroup = groups.single { it.projectId == CHAT_PROJECT }
+                val outsidePeer = outsideGroup.threads.single { it.id == outsideThird }
+                val projectUnpinnedRow = projectGroup.threads.single { it.id == projectUnpinned }
+                val lockedActions =
+                    waitingReadback.rowActions(
+                        outsidePeer,
+                        outsideGroup,
+                        outsideGroup.threads.indexOf(outsidePeer),
+                    )
+                assertFalse(ChatRowAction.Unpin in lockedActions)
+                assertFalse(ChatRowAction.MovePinUp in lockedActions)
+                assertTrue(
+                    ChatRowAction.Pin in
+                        waitingReadback.rowActions(
+                            projectUnpinnedRow,
+                            projectGroup,
+                            projectGroup.threads.indexOf(projectUnpinnedRow),
+                        ),
+                )
+
+                readback.complete(Unit)
+                runCurrent()
+                val settled = model.uiState.value
+                assertEquals(ChatRowAction.MovePinDown, settled.failedRowAction?.action)
+                assertTrue(settled.pendingRowActions.isEmpty())
+                assertTrue(settled.activePinOrderLocks.isEmpty())
+                val settledOutside = chatListGroups(settled).single { it.projectId == null }
+                val settledPeer = settledOutside.threads.single { it.id == outsideThird }
+                val settledActions =
+                    settled.rowActions(
+                        settledPeer,
+                        settledOutside,
+                        settledOutside.threads.indexOf(settledPeer),
+                    )
+                assertTrue(ChatRowAction.Unpin in settledActions)
+                assertTrue(ChatRowAction.MovePinUp in settledActions)
+            }
+        }
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

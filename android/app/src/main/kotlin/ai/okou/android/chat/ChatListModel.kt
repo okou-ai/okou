@@ -1247,36 +1247,35 @@ class ChatListModel(
                     return@launch
                 val rollback = submission?.let(rowMutations::discardRejected)
                 val rolledBack = rollback != null
+                val releaseLocksNow = submission?.uncertainEdit == null
                 if (rolledBack) {
                     val state = mutable.value
-                    publishRows(
-                        (if (
-                                rollback == ChatRowMutationOwner.Rollback.CheckMissingDelete ||
-                                    undoRequest != null
+                    val next =
+                        if (
+                            rollback == ChatRowMutationOwner.Rollback.CheckMissingDelete ||
+                                undoRequest != null
+                        )
+                            state
+                        else
+                            state.withRowFailure(
+                                ChatRowActionFailure(
+                                    action,
+                                    rejected = true,
+                                    connectionFailed =
+                                        rollback == ChatRowMutationOwner.Rollback.ConnectionFailed,
+                                    conversationId = conversationId,
+                                    feedbackWorkflowId = feedbackWorkflowId,
+                                    renameThreadId =
+                                        threadId.takeIf { action == ChatRowAction.Rename },
+                                    renameEventId = renameEventId,
+                                ),
                             )
-                                state
-                            else
-                                state.withRowFailure(
-                                    ChatRowActionFailure(
-                                        action,
-                                        rejected = true,
-                                        connectionFailed =
-                                            rollback ==
-                                                ChatRowMutationOwner.Rollback.ConnectionFailed,
-                                        conversationId = conversationId,
-                                        feedbackWorkflowId = feedbackWorkflowId,
-                                        renameThreadId =
-                                            threadId.takeIf { action == ChatRowAction.Rename },
-                                        renameEventId = renameEventId,
-                                    ),
-                                ))
-                            .releaseWriteLocks(),
-                    )
+                    publishRows(if (releaseLocksNow) next.releaseWriteLocks() else next)
                     if (rollback == ChatRowMutationOwner.Rollback.MissingTarget) {
                         refreshList()
                         if (movingProject) refreshMetadata()
                     }
-                } else {
+                } else if (releaseLocksNow) {
                     val currentState = mutable.value
                     val released = currentState.releaseWriteLocks()
                     if (released !== currentState) mutable.value = released
