@@ -271,7 +271,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         reassigned.set(true)
         awaitFileAction("Share link")
         compose.onNodeWithText("Share link").performClick()
-        awaitText("Couldn’t check link access")
+        awaitText("Couldn’t check link access.")
         compose.onNodeWithText(siteAddress).assertDoesNotExist()
         assertNull(shadowOf(compose.activity).nextStartedActivity)
     }

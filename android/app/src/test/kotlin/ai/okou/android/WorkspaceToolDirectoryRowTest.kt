@@ -383,7 +383,7 @@ class WorkspaceToolDirectoryRowTest {
                     }
                 }
 
-                val failureLabel = "Temporarily unable to load related chats"
+                val failureLabel = "Couldn’t load related chats"
                 compose.waitUntilExactlyOneExists(hasText(failureLabel), 8_000)
                 compose
                     .onNodeWithTag("chat_resources_list")

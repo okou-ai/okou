@@ -819,7 +819,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         }
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
-        val failureText = "Temporarily unable to load"
+        val failureText = "Couldn’t load"
         val mainLooper = shadowOf(Looper.getMainLooper())
         val skeletons = compose.onAllNodes(hasTestTag("artifact_row_skeleton"))
         try {
@@ -983,7 +983,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         }
 
         resumeArtifactRoute()
-        val failure = "Temporarily unable to update. Showing loaded artifacts."
+        val failure = "Couldn’t refresh. Showing the last loaded artifacts."
         awaitText(failure)
         compose.onNodeWithText(fixture.summary.title).assertIsDisplayed()
         compose.onNodeWithTag("artifact_refresh_feedback").assertIsDisplayed()
@@ -1055,7 +1055,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             } finally {
                 releaseFailure.countDown()
             }
-        val notice = "Temporarily unable to load more"
+        val notice = "Couldn’t load more"
         awaitText(notice)
         assertEquals(before, retained.getUnclippedBoundsInRoot())
         assertEquals(
@@ -1115,7 +1115,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             } finally {
                 releaseFailure.countDown()
             }
-        val notice = "Temporarily unable to load more"
+        val notice = "Couldn’t load more"
         awaitText(notice)
         assertEquals(before, retained.getUnclippedBoundsInRoot())
         assertEquals(
@@ -1223,7 +1223,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         val realtime = app.realtimeService as TestRealtimeService
         communicationStatus.set(400)
         realtime.invalidate()
-        val failure = "Temporarily unable to load related chats"
+        val failure = "Couldn’t load related chats"
         awaitText(failure)
         compose
             .onNode(hasText(failure) and hasAnyAncestor(hasTestTag("artifact_refresh_feedback")))
@@ -1435,9 +1435,9 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             }
 
             val host = hasAnyAncestor(hasTestTag("artifact_refresh_feedback"))
-            val artifactFailure = "Temporarily unable to update. Showing loaded artifacts."
-            val workflowFailure = "Temporarily unable to load related workflows"
-            val relatedFailure = "Temporarily unable to load related chats"
+            val artifactFailure = "Couldn’t refresh. Showing the last loaded artifacts."
+            val workflowFailure = "Couldn’t load related workflows"
+            val relatedFailure = "Couldn’t load related chats"
             val realtime = app.realtimeService as TestRealtimeService
             failing.set(true)
             realtime.invalidate()
@@ -1633,7 +1633,7 @@ internal class ArtifactRefreshPaneRootTest : ArtifactCatalogRootTestFixture() {
         resumeArtifactRoute()
     }
 
-    private val refreshMessage = "Temporarily unable to update. Showing loaded artifacts."
+    private val refreshMessage = "Couldn’t refresh. Showing the last loaded artifacts."
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -1670,7 +1670,7 @@ internal class ArtifactChatResourcesCatalogCacheRootTest : ArtifactCatalogRootTe
             } finally {
                 release.countDown()
             }
-        val failure = "Temporarily unable to update. Showing loaded artifacts."
+        val failure = "Couldn’t refresh. Showing the last loaded artifacts."
         awaitText(failure)
         resource.assertIsDisplayed()
         assertEquals(resourceBounds, resource.getUnclippedBoundsInRoot())
@@ -1770,7 +1770,7 @@ internal class ArtifactChatResourcesCatalogCacheRootTest : ArtifactCatalogRootTe
         } finally {
             release.countDown()
         }
-        val failure = "Temporarily unable to update. Showing loaded artifacts."
+        val failure = "Couldn’t refresh. Showing the last loaded artifacts."
         awaitText(failure)
         compose.onNodeWithText(empty).assertIsDisplayed()
         art.assertIsDisplayed()
@@ -2250,7 +2250,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             model.save(fixture.checklist.id) { error("Denied save opened the destination") }
         }
         awaitSaveResult(ArtifactSaveResult.Denied)
-        compose.onNodeWithText("Download access is unavailable").assertIsDisplayed()
+        compose.onNodeWithText("Download access is unavailable.").assertIsDisplayed()
         compose.onNodeWithText("Save file").assertDoesNotExist()
         assertEquals(2, fixture.requestedDownloads.size)
     }
@@ -2343,7 +2343,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
                 throw IOException("Document provider failed after being invoked")
             }
         }
-        awaitText("Couldn’t save the file")
+        awaitText("Couldn’t save the file.")
         awaitFileAction("Save file")
         compose.onNodeWithText("Save file").assertIsEnabled()
         assertEquals(4, grantAttempts.get())
@@ -2742,12 +2742,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Artifacts").performClick()
         awaitText(fixture.image.title)
         compose.onNodeWithText(fixture.image.title).performClick()
-        awaitText("Temporarily unable to load image")
+        awaitText("Couldn’t load image")
         compose.onNodeWithContentDescription("Image actions").performClick()
         compose.onNodeWithText("Save image").assertIsEnabled()
         val frame = compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
-        val status =
-            compose.onNodeWithText("Temporarily unable to load image").getUnclippedBoundsInRoot()
+        val status = compose.onNodeWithText("Couldn’t load image").getUnclippedBoundsInRoot()
         assertTrue(status.top >= frame.top && status.bottom <= frame.bottom)
     }
 
@@ -3119,7 +3118,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertTrue(compose.runOnIdle { !player.isPlaying })
 
         compose.runOnIdle { player.emitGenericError() }
-        awaitText("Temporarily unable to load preview")
+        awaitText("Couldn’t load preview")
         assertEquals(frame, surface.getUnclippedBoundsInRoot())
         assertNull(compose.runOnIdle { players.current })
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
@@ -3146,7 +3145,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         openVideoPreview(fixture)
         compose.onNodeWithContentDescription("Play").performClick()
         compose.runOnIdle { checkNotNull(players.current).emitGenericError() }
-        val failure = "Temporarily unable to load preview"
+        val failure = "Couldn’t load preview"
         awaitText(failure)
 
         failRefresh.set(true)
@@ -3225,7 +3224,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 assertEquals(url, player.currentUriString)
                 player.emitGenericError()
             }
-            val failure = "Temporarily unable to load preview"
+            val failure = "Couldn’t load preview"
             awaitText(failure)
             assertEquals(1, grants.get())
 
@@ -3420,7 +3419,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             } else respond(request)
         }
         resumeArtifactRoute()
-        awaitText("Temporarily unable to load preview")
+        awaitText("Couldn’t load preview")
 
         compose.onNodeWithText(body, substring = true).assertIsDisplayed()
         compose.onNodeWithTag("artifact_source_conversation").assertIsEnabled()
@@ -3471,7 +3470,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         resumeArtifactRoute()
         awaitPreviewRefreshFailure()
 
-        val refresh = "Temporarily unable to load preview"
+        val refresh = "Couldn’t load preview"
         compose.onNodeWithText(refresh).assertIsDisplayed()
         assertTrue(websiteView() === view)
 
@@ -3504,7 +3503,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
 
         resumeArtifactRoute()
         awaitText("Source unavailable")
-        compose.onNodeWithText("Temporarily unable to load preview").assertDoesNotExist()
+        compose.onNodeWithText("Couldn’t load preview").assertDoesNotExist()
         source.assertIsEnabled()
         assertEquals(frameBounds, frame.getUnclippedBoundsInRoot())
     }
@@ -3624,7 +3623,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(originalBounds, frame.getUnclippedBoundsInRoot())
 
         failWebsiteDocument(retry)
-        awaitText("Temporarily unable to load preview")
+        awaitText("Couldn’t load preview")
         compose.mainClock.advanceTimeBy(6_000)
         assertNull(websiteView())
         assertEquals(2, grantAttempts.get())
@@ -3743,7 +3742,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             }
         val bounds = frame.getUnclippedBoundsInRoot()
         failWebsiteDocument(view)
-        awaitText("Temporarily unable to load preview")
+        awaitText("Couldn’t load preview")
         assertEquals(bounds, frame.getUnclippedBoundsInRoot())
         compose.onNodeWithTag("artifact_source_conversation").assertIsEnabled()
         compose.mainClock.advanceTimeBy(6_000)
@@ -4227,7 +4226,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         resumeArtifactRoute()
 
         // The read has exhausted its retries when the preview reports the failure.
-        compose.waitUntilExactlyOneExists(hasText("Temporarily unable to load preview"), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("Couldn’t load preview"), 10_000)
         displayedCover.assertIsDisplayed()
         assertEquals(readingBounds, displayedCover.getUnclippedBoundsInRoot())
     }

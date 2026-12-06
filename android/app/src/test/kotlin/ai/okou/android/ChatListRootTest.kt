@@ -152,7 +152,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         app.responseGate.countDown()
         awaitListAndNames()
         val editor = compose.onNode(hasSetTextAction() and hasContentDescription("New name"))
-        val failure = "Could not save. Your changes are still here."
+        val failure = "Couldn’t save. Your changes are kept."
 
         fun rejectRename(proposed: String) {
             compose.onNodeWithText("Rename chat").performClick()
@@ -305,7 +305,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         editor.performTextReplacement("First title")
         compose.onNodeWithText("Save").performClick()
         compose.waitUntilExactlyOneExists(
-            hasText("Could not save. Your changes are still here."),
+            hasText("Couldn’t save. Your changes are kept."),
             10_000,
         )
 
@@ -476,7 +476,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         } finally {
             releaseFirstWrite.countDown()
         }
-        val failure = "Could not save. Your changes are still here."
+        val failure = "Couldn’t save. Your changes are kept."
         compose.waitUntilExactlyOneExists(hasText(failure, substring = false), 10_000)
         editor.assertTextContains("New draft")
         editor.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, failure))
@@ -1713,7 +1713,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             firstRead.await()
             MockResponse().setResponseCode(400)
         }
-        val loadFailure = "Temporarily unable to load"
+        val loadFailure = "Couldn’t load"
         val filter = compose.onNodeWithContentDescription("Filter")
         try {
             app.responseGate.countDown()
@@ -1860,7 +1860,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         compose.waitUntilExactlyOneExists(undo and isEnabled(), 10_000)
 
         compose.onNodeWithText("Unavailable conversation", substring = true).performFirstLinkClick()
-        val unavailable = hasText("This conversation link is unavailable") and feedback
+        val unavailable = hasText("This conversation link is unavailable.") and feedback
         compose.waitUntilExactlyOneExists(unavailable, 10_000)
         compose.onNode(unavailable).assertIsDisplayed()
         compose.onNode(undo).assertDoesNotExist()
@@ -1950,7 +1950,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
             compose
                 .onNodeWithText("Unavailable conversation", substring = true)
                 .performFirstLinkClick()
-            compose.onNodeWithText("This conversation link is unavailable").assertIsDisplayed()
+            compose.onNodeWithText("This conversation link is unavailable.").assertIsDisplayed()
             editor.assertTextContains("Source draft")
         } finally {
             destinationResponse.countDown()
@@ -2039,7 +2039,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
             compose.onNodeWithTag("conversation").performScrollToKey(second)
             compose.onNodeWithTag(missingTag).performClick()
             compose.waitUntilExactlyOneExists(
-                hasText("This conversation link is unavailable"),
+                hasText("This conversation link is unavailable."),
                 10_000,
             )
             compose.onNode(hasTestTag(missingTag) and hasClickAction()).assertDoesNotExist()
@@ -2072,7 +2072,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         compose.waitUntil(10_000) {
             currentList()?.threads?.none { it.id == CHAT_IN_PROJECT } == true
         }
-        compose.waitUntilExactlyOneExists(hasText("This conversation link is unavailable"), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("This conversation link is unavailable."), 10_000)
         compose.onNode(hasText("Personal chat") and detailTitle).assertIsDisplayed()
         editor.assertTextContains("Source draft")
     }
@@ -2099,7 +2099,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         awaitInlineLink("Project update")
         val link = compose.onNodeWithText("Project update", substring = true)
         val hit = hasTestTag("conversation_find_hit")
-        val unavailable = hasText("This conversation link is unavailable")
+        val unavailable = hasText("This conversation link is unavailable.")
 
         link.performFirstLinkClick()
         compose.waitUntilExactlyOneExists(hit, 10_000)
@@ -3287,7 +3287,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         choose("Mark as unread")
         compose.waitUntil(10_000) {
             compose
-                .onAllNodesWithText("Could not update the read status.")
+                .onAllNodesWithText("Couldn’t update the read status.")
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
@@ -3477,8 +3477,8 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
 
         val available = SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)
         val muted = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Muted")
-        val unconfirmed = "Could not confirm the chat change."
-        val rejected = "Could not complete “Unmute chat”."
+        val unconfirmed = "Couldn’t confirm the chat change."
+        val rejected = "Couldn’t complete “Unmute chat”."
         compose.waitUntil(10_000) {
             compose.onAllNodes(target.and(muted).and(available)).fetchSemanticsNodes().isNotEmpty()
         }
@@ -3807,7 +3807,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         val row = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
         val otherRow = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
         val back = compose.onNodeWithContentDescription("Back")
-        val failure = "Could not delete the chat."
+        val failure = "Couldn’t delete the chat."
         try {
             setResearchExpanded(true)
             row.performClick()
@@ -3883,7 +3883,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             rejectWrite.countDown()
             compose.waitUntil(10_000) {
                 compose
-                    .onAllNodesWithText("Could not complete “Archive chat”.")
+                    .onAllNodesWithText("Couldn’t complete “Archive chat”.")
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
@@ -3996,7 +3996,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             compose.onNodeWithTag("chat_list_feedback").assertDoesNotExist()
         }
         archiveFromConversation()
-        assertConversationFeedback("Could not complete “Archive chat”.")
+        assertConversationFeedback("Couldn’t complete “Archive chat”.")
         row.assertIsDisplayed()
 
         accept.set(true)
@@ -4055,14 +4055,14 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         } finally {
             releaseDelete.countDown()
         }
-        val listNotice = "Could not delete the Project."
+        val listNotice = "Couldn’t delete the Project."
         val inList = hasAnyAncestor(hasTestTag("chat_list_feedback"))
         val inConversation = hasAnyAncestor(hasTestTag("conversation_feedback"))
         compose.waitUntilExactlyOneExists(hasText(listNotice) and inList, 10_000)
 
         compose.onNodeWithContentDescription("Chat actions").performClick()
         compose.onNodeWithText("Archive chat").performClick()
-        val conversationNotice = hasText("Could not complete “Archive chat”.")
+        val conversationNotice = hasText("Couldn’t complete “Archive chat”.")
         compose.waitUntilExactlyOneExists(conversationNotice and inConversation, 10_000)
         compose.onNode(hasText(listNotice) and inList).assertIsDisplayed()
         compose.onNode(hasText("Try again") and inList).assertDoesNotExist()
@@ -4100,7 +4100,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
 
         compose.onNodeWithContentDescription("Filter").performClick()
         compose.onNodeWithText("Mark all as read").performClick()
-        val failure = hasText("Could not mark chats as read.")
+        val failure = hasText("Couldn’t mark chats as read.")
         compose.waitUntilExactlyOneExists(failure, 10_000)
         compose.onNode(undo).assertDoesNotExist()
         compose
@@ -4239,13 +4239,13 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         compose.onNodeWithText("Archived").performClick()
         compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").performTouchInput { longClick() }
         compose.onNodeWithText("Unarchive chat").performClick()
-        val firstError = hasText("Could not complete “Unarchive chat”.") and listHost
+        val firstError = hasText("Couldn’t complete “Unarchive chat”.") and listHost
         compose.waitUntilExactlyOneExists(firstError, 10_000)
 
         filter.performClick()
         compose.onNodeWithText("Mark all as read").performClick()
         compose.waitUntil(10_000) { currentList()?.markAllReadFailures?.isNotEmpty() == true }
-        val secondError = hasText("Could not mark chats as read.") and listHost
+        val secondError = hasText("Couldn’t mark chats as read.") and listHost
         compose.onNode(firstError).assertIsDisplayed()
         compose.onNode(secondError).assertDoesNotExist()
         compose.mainClock.advanceTimeBy(FEEDBACK_TIMEOUT_MILLIS)
@@ -4739,7 +4739,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         } finally {
             pending.countDown()
         }
-        val failure = "Could not save. Your changes are still here."
+        val failure = "Couldn’t save. Your changes are kept."
         compose.waitUntilExactlyOneExists(hasText(failure), 10_000)
         editor.assertTextContains("New project draft").assertIsFocused()
         editor.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, failure))
@@ -4818,7 +4818,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         } finally {
             releaseRename.countDown()
         }
-        val failure = "Could not rename the Project."
+        val failure = "Couldn’t rename the Project."
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(failure).fetchSemanticsNodes().isNotEmpty()
         }
@@ -5055,7 +5055,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             releaseDelete.countDown()
         }
         val inListFeedback = hasAnyAncestor(hasTestTag("chat_list_feedback"))
-        val failure = hasText("Could not delete the Project.") and inListFeedback
+        val failure = hasText("Couldn’t delete the Project.") and inListFeedback
         compose.waitUntilExactlyOneExists(failure, 10_000)
         compose.onNodeWithText("Delete Project?").assertDoesNotExist()
         compose.onNodeWithText("Research").assertIsDisplayed()
@@ -5100,7 +5100,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             compose.waitUntil(10_000) {
                 currentList()?.let { it.projectList.deletingId == null } == true
             }
-            val failure = "Could not delete the Project."
+            val failure = "Couldn’t delete the Project."
             compose.onNodeWithText(failure).assertDoesNotExist()
 
             compose.onNodeWithContentDescription("Back").performClick()
@@ -5145,8 +5145,8 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         app.responseGate.countDown()
         awaitListAndNames()
         val inListFeedback = hasAnyAncestor(hasTestTag("chat_list_feedback"))
-        val archiveError = hasText("Could not complete “Archive chat”.") and inListFeedback
-        val projectError = hasText("Could not delete the Project.") and inListFeedback
+        val archiveError = hasText("Couldn’t complete “Archive chat”.") and inListFeedback
+        val projectError = hasText("Couldn’t delete the Project.") and inListFeedback
         val personal = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
         try {
             compose.onNodeWithText("Research").performTouchInput { longClick() }
@@ -5326,7 +5326,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             compose.onNodeWithText("Move up").assertDoesNotExist()
             compose.onNodeWithText("Move down").performClick()
         }
-        val failedMove = "Could not complete “Move down”."
+        val failedMove = "Couldn’t complete “Move down”."
         moveDown()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(failedMove).fetchSemanticsNodes().isNotEmpty()
@@ -5420,7 +5420,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         }
         val inListFeedback = hasAnyAncestor(hasTestTag("chat_list_feedback"))
         compose.waitUntilExactlyOneExists(
-            hasText("Could not delete the Project.") and inListFeedback,
+            hasText("Couldn’t delete the Project.") and inListFeedback,
             10_000,
         )
         compose.waitUntil(10_000) {

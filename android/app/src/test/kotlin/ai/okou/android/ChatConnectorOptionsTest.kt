@@ -142,7 +142,7 @@ class ChatConnectorOptionsTest {
         openNewChat()
         app.connectors.failChatOverview = true
         openOverview(waitForRows = false)
-        waitText("Temporarily unable to load")
+        waitText("Couldn’t load")
         compose
             .onNodeWithTag("content-read-failure-illustration", useUnmergedTree = true)
             .assertIsDisplayed()
@@ -157,7 +157,7 @@ class ChatConnectorOptionsTest {
         app.connectors.failAccountReads = true
         app.connectors.accountRetryAfterSeconds = 0
         compose.onNodeWithTag(calendarTag).performClick()
-        waitText("Temporarily unable to load")
+        waitText("Couldn’t load")
         compose
             .onNodeWithTag("content-read-failure-illustration", useUnmergedTree = true)
             .assertIsDisplayed()
@@ -177,7 +177,7 @@ class ChatConnectorOptionsTest {
         assertTrue(footerBounds.top - serviceBounds.bottom <= 16.dp)
         app.connectors.failChatOverview = true
         compose.runOnIdle { connectorOptions().invalidate("slack") }
-        val message = "Could not refresh connectors."
+        val message = "Couldn’t refresh. Showing the last loaded connectors."
         waitText(message)
         val snackbar = compose.onNodeWithText(message).assertIsDisplayed()
         compose.onNodeWithTag(calendarTag).assertIsDisplayed()
@@ -237,7 +237,7 @@ class ChatConnectorOptionsTest {
 
             app.connectors.failChatOverview = true
             compose.runOnIdle { connectorOptions().invalidate("slack") }
-            val message = "Could not refresh connectors."
+            val message = "Couldn’t refresh. Showing the last loaded connectors."
             waitText(message)
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(message).assertIsDisplayed().performSemanticsAction(
@@ -352,7 +352,7 @@ class ChatConnectorOptionsTest {
         )
         compose.onNodeWithTag(calendarTag).performClick()
         waitTag(repairTag)
-        waitText("Could not load access policies.")
+        waitText("Couldn’t load access policies.")
         compose.onNodeWithText("calendar@example.com").assertIsDisplayed()
         compose.onNodeWithTag(repairTag).assertIsDisplayed()
         assertEquals(
@@ -421,7 +421,7 @@ class ChatConnectorOptionsTest {
         openPicker()
         val application = app
         val deniedPolicy = "Access for 工作日历, Deny"
-        val error = "Could not save the access policy."
+        val error = "Couldn’t save the access policy. Restored the previous policy."
         val repairBefore = compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot()
         val policyBefore =
             compose.onNodeWithContentDescription(primaryPolicy).getUnclippedBoundsInRoot()
@@ -474,7 +474,7 @@ class ChatConnectorOptionsTest {
         app.connectors.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
         openNewChat()
         openPicker()
-        val error = "Could not save the access policy."
+        val error = "Couldn’t save the access policy. Restored the previous policy."
         app.connectors.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
         compose.onNodeWithContentDescription(primaryPolicy).performClick()
         compose.onNodeWithText("Deny").performClick()
@@ -494,7 +494,7 @@ class ChatConnectorOptionsTest {
         openPicker()
         val application = app
         val deniedPolicy = "Access for 工作日历, Deny"
-        val error = "Could not save the access policy."
+        val error = "Couldn’t save the access policy. Restored the previous policy."
         application.connectors.rejectPolicyWrite = 400
         val save = CountDownLatch(1)
         application.connectors.policyWriteReplyGate = save
@@ -524,7 +524,7 @@ class ChatConnectorOptionsTest {
         openPicker()
         val application = app
         val deniedPolicy = "Access for 工作日历, Deny"
-        val error = "Could not save the access policy."
+        val error = "Couldn’t save the access policy. Restored the previous policy."
         application.connectors.losePolicyReply = true
         val save = CountDownLatch(1)
         application.connectors.policyWriteReplyGate = save

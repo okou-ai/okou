@@ -10,14 +10,14 @@
     <string name="workflow_chat_finished">Chat run finished</string>
     <string name="workflow_clear_search">Clear search</string>
     <string name="workflow_connect_provider">Connect %1$s to enable this rule.</string>
-    <string name="workflow_create_uncertain">Could not confirm creation. Close the editor and check the rules before trying again.</string>
+    <string name="workflow_create_uncertain">Couldn’t confirm creation. Close the editor and check the rules before trying again.</string>
     <string name="workflow_creation_prompt">Help me create a private workflow. Use the workflow-setup skill. Ask what task I want to repeat and show the instructions for my confirmation before saving. Create no automation unless I ask for it.</string>
     <string name="workflow_daily">Daily</string>
     <string name="workflow_daily_schedule">Daily at %1$s</string>
     <string name="workflow_discard">Discard</string>
     <string name="workflow_discard_title">Discard unsaved changes?</string>
     <string name="workflow_discard_detail">Unsaved changes to “%1$s” on this device will be discarded.</string>
-    <string name="workflow_draft_unavailable">Could not open the new chat draft. Your existing draft is preserved.</string>
+    <string name="workflow_draft_unavailable">Couldn’t open the new chat draft. Your draft is kept.</string>
     <string name="workflow_edit">Edit</string>
     <string name="workflow_edit_automation">Edit automation</string>
     <string name="workflow_edit_instructions">Edit instructions</string>
@@ -51,7 +51,7 @@
     <string name="workflow_instructions">Instructions</string>
     <string name="workflow_instructions_heading">Workflow instructions</string>
     <string name="workflow_keep_editing">Keep editing</string>
-    <string name="workflow_rules_load_failed">Could not load workflow trigger rules.</string>
+    <string name="workflow_rules_load_failed">Couldn’t load workflow trigger rules.</string>
     <string name="workflow_mail_from_contains">Sender contains %1$s</string>
     <string name="workflow_mail_field_body">Body</string>
     <string name="workflow_mail_field_cc">Cc</string>
@@ -88,7 +88,7 @@
     <string name="workflow_private">Only me</string>
     <string name="workflow_purpose">Purpose</string>
     <string name="workflow_resume_provider">Connect %1$s to resume this rule.</string>
-    <string name="workflow_refresh_failed">Could not refresh. Showing last loaded data.</string>
+    <string name="workflow_refresh_failed">Couldn’t refresh. Showing the last loaded data.</string>
     <string name="workflow_rule_paused">Paused</string>
     <string name="workflow_rule_stays_enabled">This rule stays enabled when saved.</string>
     <string name="workflow_rule_stays_paused">This rule stays paused until you enable it.</string>
@@ -114,16 +114,16 @@
     <string name="workflow_webhook">Webhook received</string>
     <string name="workflow_weekday_schedule">Weekdays at %1$s</string>
     <string name="workflow_weekdays">Weekdays</string>
-    <string name="workflow_write_failed">Could not save. Your changes are still here.</string>
+    <string name="workflow_write_failed">Couldn’t save. Your changes are kept.</string>
     <plurals name="workflow_enabled_count">
         <item quantity="one">%d automation enabled</item>
         <item quantity="other">%d automations enabled</item>
     </plurals>
-    <string name="workflow_rule_change_failed">Could not change this rule.</string>
-    <string name="workflow_rule_network_failed">Could not change this rule. Check your connection and try again.</string>
-    <string name="workflow_write_conflict">This workflow changed while saving. Your edits are preserved.</string>
+    <string name="workflow_rule_change_failed">Couldn’t change this rule.</string>
+    <string name="workflow_rule_network_failed">Couldn’t change this rule. Check your connection and try again.</string>
+    <string name="workflow_write_conflict">This workflow changed while saving. Your changes are kept.</string>
     <string name="workflow_history_scheduled">Scheduled trigger</string>
-    <string name="workflow_catalog_refresh_failed">Could not refresh the workflow directory. Showing loaded workflows.</string>
+    <string name="workflow_catalog_refresh_failed">Couldn’t refresh. Showing the last loaded workflows.</string>
     <string name="workflow_rule_checking">Checking the result…</string>
     <string name="workflow_rule_unconfirmed">The result is still unconfirmed.</string>
     <string name="workflow_event">Event</string>

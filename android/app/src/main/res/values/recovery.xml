@@ -13,7 +13,7 @@
     <string name="recovery_billing">Okou credits</string>
     <string name="recovery_no_credit">The previous reset found no available credit.</string>
     <string name="recovery_submitted">Continue accepted. Waiting for conversation history.</string>
-    <string name="recovery_failed">Recovery could not finish. Check the original operation before retrying.</string>
+    <string name="recovery_failed">Couldn’t finish recovery. Check the original operation before retrying.</string>
     <string name="recovery_credits">Resets available</string>
     <string name="recovery_account">Model account</string>
     <string name="recovery_reset_time">Usage resets</string>

@@ -491,7 +491,7 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithText(CACHED_CHAT).assertIsDisplayed()
 
         more.performClick()
-        val newProject = compose.onNodeWithText("New project").assertIsEnabled()
+        val newProject = compose.onNodeWithText("New Project").assertIsEnabled()
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Display mode").assertIsNotEnabled()
         val creditBalance = compose.onNodeWithText("Credit balance").assertIsEnabled()
@@ -1027,7 +1027,7 @@ class PendingWorkspaceRootTest {
         compose.waitUntil(10_000) {
             compose.onAllNodes(row.and(confirmedPin)).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Could not confirm the chat change.").assertDoesNotExist()
+        compose.onNodeWithText("Couldn’t confirm the chat change.").assertDoesNotExist()
     }
 
     private fun awaitCachedRow() {

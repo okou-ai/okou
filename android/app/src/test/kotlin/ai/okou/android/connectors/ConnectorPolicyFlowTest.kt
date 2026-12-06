@@ -45,7 +45,7 @@ class ConnectorPolicyFlowTest {
         withCalendar { fixture, _ ->
             compose.onNodeWithText("工作日历").performClick()
             val allowAlways = "Access for 工作日历, Allow Always"
-            val error = "Could not save the access policy."
+            val error = "Couldn’t save the access policy. Restored the previous policy."
             compose.onNodeWithContentDescription(allowAlways).assertIsDisplayed()
             val renameBounds = compose.onNodeWithText("Rename").getUnclippedBoundsInRoot()
             val disconnectBounds =
@@ -97,7 +97,7 @@ class ConnectorPolicyFlowTest {
         withCalendar { fixture, _ ->
             compose.onNodeWithText("工作日历").performClick()
             val allowAlways = "Access for 工作日历, Allow Always"
-            val error = "Could not save the access policy."
+            val error = "Couldn’t save the access policy. Restored the previous policy."
             fixture.losePolicyReply = true
             val gate = CountDownLatch(1)
             fixture.policyWriteReplyGate = gate
@@ -170,8 +170,8 @@ class ConnectorPolicyFlowTest {
         withCalendar(allowSessionFailures = true) { fixture, model ->
             compose.onNodeWithText("工作日历").performClick()
             val allowAlways = "Access for 工作日历, Allow Always"
-            val policyError = "Could not save the access policy."
-            val refreshError = "Could not refresh connectors."
+            val policyError = "Couldn’t save the access policy. Restored the previous policy."
+            val refreshError = "Couldn’t refresh. Showing the last loaded connectors."
 
             fixture.rejectPolicyWrite = 400
             compose.onNodeWithContentDescription(allowAlways).performClick()

@@ -175,7 +175,7 @@ class SavedUiStateTest {
             }
         }
         val noMatches = compose.onNodeWithText("No matching messages")
-        val unavailable = compose.onNodeWithText("Temporarily unable to load")
+        val unavailable = compose.onNodeWithText("Couldn’t load")
         noMatches.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(280)
         compose.onNodeWithContentDescription("Searching…").assertIsDisplayed()
@@ -229,12 +229,12 @@ class SavedUiStateTest {
         }
         compose.onNodeWithText("Release notes").assertIsDisplayed()
         compose
-            .onNodeWithText("Some search results are temporarily unavailable")
+            .onNodeWithText("Some search results are temporarily unavailable.")
             .assertIsDisplayed()
         val retry = compose.onNodeWithText(compose.activity.getString(R.string.retry))
         retry.assertDoesNotExist()
         compose.onNodeWithTag("search_type_Messages").performClick()
-        val unavailable = compose.onNodeWithText("Temporarily unable to load")
+        val unavailable = compose.onNodeWithText("Couldn’t load")
         unavailable
             .assertIsDisplayed()
             .assert(
@@ -352,7 +352,7 @@ class SavedUiStateTest {
             }
         }
         val progress = compose.onNode(searchProgress)
-        val notice = compose.onNodeWithText("Some search results are temporarily unavailable")
+        val notice = compose.onNodeWithText("Some search results are temporarily unavailable.")
         val first = compose.onNodeWithText("Release chat 0")
         val scrolled = compose.onNodeWithText("Release chat 2")
         val results = compose.onNodeWithTag("chat_search_results")
@@ -486,7 +486,7 @@ class SavedUiStateTest {
         compose.runOnIdle { remote = remote.copy(artifactPaging = ArtifactSearchPaging.Failed) }
         progress.assertDoesNotExist()
         row.assertIsDisplayed()
-        val failure = compose.onNodeWithText("Temporarily unable to load more")
+        val failure = compose.onNodeWithText("Couldn’t load more")
         failure.assertIsDisplayed()
         compose.runOnIdle { search.selectType(WorkspaceSearchType.All) }
         row.assertIsDisplayed()
@@ -551,7 +551,7 @@ class SavedUiStateTest {
         val row = compose.onNodeWithText(knownChat.title!!)
         val top = row.fetchSemanticsNode().boundsInRoot.top
         val progress = compose.onNode(searchProgress)
-        val notice = compose.onNodeWithText("Some search results are temporarily unavailable")
+        val notice = compose.onNodeWithText("Some search results are temporarily unavailable.")
         notice.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(280)
         progress.assertIsDisplayed()
@@ -632,7 +632,7 @@ class SavedUiStateTest {
 
         progress.assertDoesNotExist()
         compose
-            .onNodeWithText("Some search results are temporarily unavailable")
+            .onNodeWithText("Some search results are temporarily unavailable.")
             .assertIsDisplayed()
         compose.onNodeWithText(known.title!!).assertIsDisplayed()
     }

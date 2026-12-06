@@ -121,7 +121,7 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
             val more = compose.onNodeWithContentDescription("More actions")
             more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             val field = openCreate()
-            val warning = "Project name must be 120 characters or fewer"
+            val warning = "Project name must be 120 characters or fewer."
             val overlong = "a".repeat(121)
             confirm().assertIsNotEnabled()
             field.performTextReplacement(overlong)
@@ -135,7 +135,7 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
             compose.onNodeWithText(warning).assertDoesNotExist()
             field.performTextReplacement("Field notes")
             confirm().performClick()
-            val failure = "Couldn’t create the project. The name has been kept."
+            val failure = "Couldn’t create the Project. Your name is kept."
             compose.waitUntilExactlyOneExists(hasText(failure), 10_000)
             field.assertTextContains("Field notes").performTextReplacement("Revised")
             compose.onNodeWithText("Cancel").performClick()
@@ -248,7 +248,7 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
         val field = openCreate()
         field.performTextReplacement("Field notes")
         confirm().performClick()
-        val failed = hasText("Couldn’t create the project. The name has been kept.")
+        val failed = hasText("Couldn’t create the Project. Your name is kept.")
         compose.waitUntilExactlyOneExists(failed, 10_000)
         assertEquals(1, writes.get())
         assertEquals(1, lookups.get())
@@ -263,7 +263,7 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
         committed.set(true)
         try {
             confirm().performClick()
-            compose.onNodeWithText("Checking whether the project was created").assertIsDisplayed()
+            compose.onNodeWithText("Checking whether the Project was created.").assertIsDisplayed()
             compose.onNodeWithText("Checking…").assertIsNotEnabled()
             compose.onNodeWithText("Cancel").assertIsNotEnabled()
             compose.onNode(failed).assertDoesNotExist()
@@ -307,7 +307,7 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
         val field = openCreate()
         field.performTextReplacement("Field notes")
         confirm().performClick()
-        val failed = hasText("Couldn’t create the project. The name has been kept.")
+        val failed = hasText("Couldn’t create the Project. Your name is kept.")
         compose.waitUntilExactlyOneExists(failed, 10_000)
         field.performTextReplacement("Another draft")
 
@@ -325,7 +325,7 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
     private fun openCreate() =
         compose.onNodeWithContentDescription("Project name").also {
             compose.onNodeWithContentDescription("More actions").performClick()
-            val create = compose.onNodeWithText("New project")
+            val create = compose.onNodeWithText("New Project")
             val settings = compose.onNodeWithText("Settings")
             assertTrue(
                 create.getUnclippedBoundsInRoot().top < settings.getUnclippedBoundsInRoot().top,

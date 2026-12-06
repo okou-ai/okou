@@ -131,7 +131,7 @@ titled `Send to`, using the shared choice rows (56dp minimum height, 16dp
 horizontal and 8dp vertical padding, 12dp spacing, `bodyLarge` wrapping
 labels, 24dp leading icons, and a 24dp trailing selection check slot). Show
 `Outside Projects` (`folder_open`), then available Projects (`folder`) in
-list order, then `New project` (`create_new_folder`). Mark the current choice
+list order, then `New Project` (`create_new_folder`). Mark the current choice
 with a check. Use the full-screen panel at compact height and let options
 scroll at large text sizes. Selection closes the panel. Cancel preserves the
 choice. Selecting New Project opens the name editor, focused and using
@@ -424,7 +424,7 @@ submitted draft, attachments, and destination. Keep edits made
 while sending. Show the [shared Snackbar](../shared/state-and-feedback.md#snackbar-and-undo)
 once for each rejection in the originating detail pane. Use
 `Couldn’t send. Your draft is kept.` for an ordinary rejection and
-`This project is unavailable. Choose another destination.` when the
+`This Project is unavailable. Choose another destination.` when the
 selected Project becomes unavailable. Place the Snackbar above `Send to`
 with an 8dp gap and leave the chooser reachable. The Snackbar takes no
 layout space and follows the shared timeout and accessibility behavior.
@@ -453,8 +453,8 @@ Keep the nearest available row or the title focused. Stop temporarily
 hides that button while events continue. Coalesce repeat actions and
 use bounded retry for a recoverable, safely repeatable failure.
 On failure or unknown result restore the original active Stop or the
-still-queued row by latest server position and show `Could not stop the task.`,
-`Could not withdraw the message.` or `Could not skip the automation.` in the originating pane/panel. If the
+still-queued row by latest server position and show `Couldn’t stop the task.`,
+`Couldn’t withdraw the message.` or `Couldn’t skip the automation.` in the originating pane/panel. If the
 item delivered or run ended, adopt that result. Keep draft and history
 position throughout.
 

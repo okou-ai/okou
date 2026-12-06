@@ -560,7 +560,7 @@ class DefaultModelSettingTest {
                 }
                 compose
                     .onNodeWithText(
-                        "Could not refresh available models. Showing the last loaded list.",
+                        "Couldn’t refresh available models. Showing the last loaded list.",
                     )
                     .assertIsDisplayed()
                 assertEquals(listTop, auto.getUnclippedBoundsInRoot().top)
@@ -568,7 +568,7 @@ class DefaultModelSettingTest {
                 compose.runOnIdle { model.foreground(false) }
                 compose
                     .onNodeWithText(
-                        "Could not refresh available models. Showing the last loaded list.",
+                        "Couldn’t refresh available models. Showing the last loaded list.",
                     )
                     .assertDoesNotExist()
                 assertEquals(listTop, auto.getUnclippedBoundsInRoot().top)

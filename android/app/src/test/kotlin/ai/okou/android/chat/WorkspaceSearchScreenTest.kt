@@ -411,10 +411,10 @@ class WorkspaceSearchScreenTest {
         compose.runOnIdle { remote = remote.copy(artifactPaging = ArtifactSearchPaging.Failed) }
         assertEquals(originalBounds, lastResult.getUnclippedBoundsInRoot())
         compose
-            .onNodeWithText("Some search results are temporarily unavailable")
+            .onNodeWithText("Some search results are temporarily unavailable.")
             .assertDoesNotExist()
 
-        val failureLabel = "Temporarily unable to load more"
+        val failureLabel = "Couldn’t load more"
         val footer = compose.onNodeWithText(failureLabel)
         results.performScrollToIndex(tailIndex)
         footer.assert(
@@ -742,7 +742,7 @@ class WorkspaceSearchScreenTest {
             }
         }
 
-        val failure = compose.onNodeWithText("Temporarily unable to load")
+        val failure = compose.onNodeWithText("Couldn’t load")
         val partial = compose.onNodeWithTag("chat_search_feedback")
         val all = compose.onNodeWithTag("search_type_All")
         val query = compose.onNodeWithTag("chat_search_query")
@@ -1225,7 +1225,7 @@ class WorkspaceSearchScreenTest {
             }
         }
 
-        val label = compose.onNodeWithText("Temporarily unable to load").assertIsDisplayed()
+        val label = compose.onNodeWithText("Couldn’t load").assertIsDisplayed()
         val fullLabelHeight = label.getUnclippedBoundsInRoot().let { it.bottom - it.top }
         compose.runOnIdle { height = 160.dp }
 
@@ -1275,7 +1275,7 @@ class WorkspaceSearchScreenTest {
             }
         }
 
-        val partial = compose.onNodeWithText("Some search results are temporarily unavailable")
+        val partial = compose.onNodeWithText("Some search results are temporarily unavailable.")
         val progress = compose.onNodeWithContentDescription("Searching…")
         val row = compose.onNodeWithText("Launch plan")
         val rowBounds = row.getUnclippedBoundsInRoot()

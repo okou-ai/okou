@@ -41,8 +41,8 @@
     <string name="conversation_queue">Queue</string>
     <string name="conversation_queue_automation">Workflow automation</string>
     <string name="conversation_skip_automation">Skip this automation</string>
-    <string name="conversation_withdraw_failed">Could not withdraw the message.</string>
-    <string name="conversation_skip_failed">Could not skip the automation.</string>
+    <string name="conversation_withdraw_failed">Couldn’t withdraw the message.</string>
+    <string name="conversation_skip_failed">Couldn’t skip the automation.</string>
     <string name="conversation_find">Find messages</string>
     <string name="conversation_find_turns">Browse turns</string>
     <string name="conversation_find_loaded_scope">Only searches loaded messages</string>
@@ -55,13 +55,13 @@
         <item quantity="other">%d matching messages</item>
     </plurals>
     <string name="conversation_find_attachment">Attachment</string>
-    <string name="conversation_link_unavailable">This conversation link is unavailable</string>
-    <string name="conversation_link_no_browser">No browser can open this link</string>
-    <string name="chat_model_save_failed">Couldn’t save the model for this chat.</string>
+    <string name="conversation_link_unavailable">This conversation link is unavailable.</string>
+    <string name="conversation_link_no_browser">Couldn’t open a browser.</string>
+    <string name="chat_model_save_failed">Couldn’t save the model for this chat. Restored the previous setting.</string>
     <string name="conversation_code_generic">Code</string>
     <string name="conversation_code_copy">Copy code</string>
     <string name="conversation_code_copied">Code copied</string>
-    <string name="conversation_code_copy_failed">Couldn’t copy code</string>
+    <string name="conversation_code_copy_failed">Couldn’t copy code.</string>
     <string name="conversation_mermaid_show_source">Show source</string>
     <string name="conversation_mermaid_hide_source">Hide source</string>
     <string name="conversation_mermaid_unavailable">Couldn’t render this diagram</string>

@@ -703,13 +703,13 @@ class ConnectorSheetLayoutTest {
             withConnectors(fixture) { model ->
                 compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
                 compose.onNodeWithText("Google Calendar").performClick()
-                val failure = "Temporarily unable to load"
+                val failure = "Couldn’t load"
                 compose.waitUntilAtLeastOneExists(hasText(failure), 10_000)
                 compose.onNodeWithText("Google Calendar").assertIsDisplayed()
                 compose.onNodeWithText("Accounts").assertIsDisplayed()
                 val permissions = compose.onNodeWithText("Permissions this service can request")
                 permissions.assertIsEnabled()
-                compose.onNodeWithText("Could not load accounts.").assertDoesNotExist()
+                compose.onNodeWithText("Couldn’t load accounts.").assertDoesNotExist()
                 compose.onNodeWithText("Connect account").assertDoesNotExist()
 
                 fixture.failAccountReads = false
@@ -737,7 +737,7 @@ class ConnectorSheetLayoutTest {
                 val permissions = "Permissions this service can request"
                 compose.waitUntilAtLeastOneExists(hasText(permissions), 10_000)
                 compose.onNodeWithText(permissions).performClick()
-                val failure = "Temporarily unable to load"
+                val failure = "Couldn’t load"
                 compose.waitUntilAtLeastOneExists(hasText(failure), 10_000)
                 val label = compose.onNodeWithText(failure).assertIsDisplayed()
                 val illustration =
@@ -778,7 +778,7 @@ class ConnectorSheetLayoutTest {
                     model.pause()
                     model.resume()
                 }
-                val feedback = hasText("Could not refresh connectors.")
+                val feedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
                 compose.waitUntilAtLeastOneExists(feedback and hasAnyAncestor(isPopup()), 10_000)
                 val popup =
                     compose.onNode(isPopup() and hasAnyDescendant(feedback)).fetchSemanticsNode()
@@ -895,7 +895,7 @@ class ConnectorSheetLayoutTest {
                 val draft = "Meeting calendar"
                 val selection = TextRange(0, 7)
                 val save = compose.onNodeWithText("Save")
-                val message = "Could not save. Your changes are still here."
+                val message = "Couldn’t save. Your changes are kept."
                 input.performTextReplacement(draft)
                 input.performTextInputSelection(selection)
                 val saveBounds = save.getUnclippedBoundsInRoot()
@@ -937,7 +937,7 @@ class ConnectorSheetLayoutTest {
                 fixture.accountRetryAfterSeconds = 0
                 fixture.failAccountReads = true
                 compose.runOnIdle { model.resume() }
-                val feedback = hasText("Could not refresh connectors.")
+                val feedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
                 val inPopup = hasAnyAncestor(isPopup())
                 compose.waitUntilAtLeastOneExists(feedback and inPopup, 10_000)
                 compose.onNode(feedback and !inPopup).assertDoesNotExist()
@@ -974,7 +974,7 @@ class ConnectorSheetLayoutTest {
                 fixture.accountRetryAfterSeconds = 0
                 fixture.failAccountReads = true
                 compose.runOnIdle { model.resume() }
-                val feedback = hasText("Could not refresh connectors.")
+                val feedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
                 compose.waitUntilAtLeastOneExists(feedback, 10_000)
                 compose.onNode(feedback).assertIsDisplayed()
 
