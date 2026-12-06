@@ -543,6 +543,8 @@ else:
     assert manual_sentry_install['run'].replace('set -euo pipefail\n', '').strip() == pub_sentry_install['run'].strip()
     for critical in (manual_build, manual_sign, manual_sentry_install, manual_sentry_upload, manual_artifact):
         assert not critical.get('continue-on-error', False)
+    assert 'secrets.' not in json.dumps(manual_workflow.get('env', {}))
+    assert 'secrets.' not in json.dumps(manual_job.get('env', {}))
     for step in manual_steps:
         if step is not manual_sign:
             assert 'secrets.ANDROID_RELEASE_' not in json.dumps(step)
@@ -575,6 +577,8 @@ else:
         morigin.mkdir()
         mgit(morigin, 'init', '-q', '--initial-branch=main')
         mgit(morigin, 'config', 'uploadpack.allowFilter', 'true')
+        mgit(morigin, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
+             'commit', '-q', '--allow-empty', '-m', 'ancestor')
         (morigin / 'android/scripts').mkdir(parents=True)
         shutil.copyfile(root / 'android/scripts/version-code.sh', morigin / 'android/scripts/version-code.sh')
         (morigin / 'android/version.txt').write_text('0.2.0\n')
@@ -583,6 +587,7 @@ else:
         target_sha = mgit(morigin, 'rev-parse', 'HEAD')
         mgit(morigin, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
              'commit', '-q', '--allow-empty', '-m', 'later main commit')
+        mgit(morigin, 'tag', 'later-tag')
 
         mcheckout.mkdir()
         mgit(mcheckout, 'init', '-q')
@@ -592,6 +597,7 @@ else:
         subprocess.run(['bash', '-ec', manual_history['run']], cwd=mcheckout, check=True,
                        env=dict(os.environ, GITHUB_SHA=target_sha))
         assert mgit(mcheckout, 'rev-parse', '--is-shallow-repository') == 'false'
+        assert mgit(mcheckout, 'for-each-ref', 'refs/remotes', 'refs/tags') == ''
 
         gh_env_file = mroot / 'github_env'
         gh_out_file = mroot / 'github_out'
@@ -602,7 +608,16 @@ else:
                                 GITHUB_ENV=str(gh_env_file), GITHUB_OUTPUT=str(gh_out_file)))
         assert gh_env_file.read_text().splitlines() == ['ANDROID_VERSION=0.2.0']
         meta_out = dict(line.split('=', 1) for line in gh_out_file.read_text().splitlines())
-        assert meta_out == {'version': '0.2.0', 'version_code': '1', 'short_sha': target_sha[:12]}
+        assert meta_out == {'version': '0.2.0', 'version_code': '2', 'short_sha': target_sha[:12]}
+
+        gh_env_file.write_text('')
+        gh_out_file.write_text('')
+        bad_sha_meta = subprocess.run(['bash', '-ec', manual_meta['run']], cwd=mcheckout,
+                                      env=dict(os.environ, GITHUB_SHA='0' * 40,
+                                               GITHUB_ENV=str(gh_env_file), GITHUB_OUTPUT=str(gh_out_file)),
+                                      text=True, capture_output=True)
+        assert bad_sha_meta.returncode != 0
+        assert gh_env_file.read_text() == '' and gh_out_file.read_text() == ''
 
         (mcheckout / 'android/version.txt').write_text('invalid-version\n')
         bad_meta = subprocess.run(['bash', '-ec', manual_meta['run']], cwd=mcheckout,
@@ -617,6 +632,13 @@ else:
                                      text=True, capture_output=True)
         assert missing_dsn.returncode != 0
         assert 'Sentry DSN' in missing_dsn.stderr
+
+        bad_sha_build = subprocess.run(['bash', '-ec', manual_build['run']], cwd=mcheckout,
+                                       env=dict(os.environ, GITHUB_SHA='0' * 40, ANDROID_VERSION='0.2.0',
+                                                SENTRY_DSN_ANDROID='https://public@example.ingest.sentry.io/1',
+                                                RUNNER_TEMP=str(work)),
+                                       text=True, capture_output=True)
+        assert bad_sha_build.returncode != 0
 
     # Reuse the real upload-sentry-mapping.py + stubbed sentry-cli boundary on the manual step.
     (work / 'archived-map').write_bytes((apk_dir / 'okou-android-0.2.0-mapping.txt.gz').read_bytes())
