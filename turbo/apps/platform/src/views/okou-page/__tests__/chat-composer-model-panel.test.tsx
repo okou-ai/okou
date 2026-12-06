@@ -100,7 +100,6 @@ test("chat-composer-model-panel-010 selecting Ultrafast shows its Codex allowanc
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.CodexSubscriptionUltrafast]: true,
-      [FeatureSwitchKey.CodexExecution]: true,
     },
   });
   const panel = await openModelPanel("GPT 6.1 Sol");

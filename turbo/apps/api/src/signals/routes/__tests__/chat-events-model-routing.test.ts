@@ -423,13 +423,14 @@ describe("CHAT-02: model-first routing", () => {
         fixture.chat.readThreadMetadata(actor, fastRun.threadId),
         fixture.chat.listThreadEvents(actor, fastRun.threadId),
       ]);
-      expect(fastExecution.cliAgentType).toBe("pi");
-      expect(fastExecution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        dialect: "openai-codex-responses",
-        model: "gpt-6-sol",
-        serviceTier: "fast",
+      expect(fastExecution.cliAgentType).toBe("codex");
+      expect(fastExecution.piModelConfig).toBeUndefined();
+      expect(fastExecution.environment).toMatchObject({
+        OPENAI_MODEL: "gpt-6-sol",
       });
+      expect(fastExecution.platformEnvironment.OKOU_CODEX_SERVICE_TIER).toBe(
+        "fast",
+      );
       expect(fastMetadata).toMatchObject({
         selectedModel: "gpt-6-sol",
         serviceTier: "priority",
@@ -558,16 +559,13 @@ describe("CHAT-02: model-first routing", () => {
         type: "model",
         selectedModel: "gpt-6.1-sol",
       });
-      expect(standardExecution.cliAgentType).toBe("pi");
-      expect(standardExecution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        model: "gpt-6.1-sol",
+      expect(standardExecution.cliAgentType).toBe("codex");
+      expect(standardExecution.piModelConfig).toBeUndefined();
+      expect(standardExecution.environment).toMatchObject({
+        OPENAI_MODEL: "gpt-6.1-sol",
       });
       expect(
-        standardExecution.piModelConfig &&
-          "serviceTier" in standardExecution.piModelConfig
-          ? standardExecution.piModelConfig.serviceTier
-          : undefined,
+        standardExecution.platformEnvironment.OKOU_CODEX_SERVICE_TIER,
       ).toBeUndefined();
       expect(rejectedFresh.status).toBe(400);
       await fixture.chat.requestReadThreadMetadata(

@@ -1,11 +1,9 @@
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { readPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { presentationTemplatesContract } from "@okouai/api-contracts/contracts/presentation-templates";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { formatUserPresentationTemplateId } from "@okouai/core/presentation-template-selection";
 import { readTemplateGuidanceBundle } from "@okouai/core/template-guidance-bundle";
 import { expect, test } from "vitest";
@@ -17,7 +15,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { presentationTemplatesRoutes } from "../presentation-templates";
 import { userPreferencesRoutes } from "../user-preferences";
 import { userTemplatesRoutes } from "../user-templates";
@@ -97,7 +94,13 @@ async function guideFixtures(engine: Engine, deckFormat?: "pptx" | "html") {
   const owner = await publicChatActor(context);
   const { actor } = owner;
   const store = installS3Fixture(context);
-  const model = engine === "claude-code" ? "claude-fable-5-1" : "gpt-6-luna";
+  // Personal Codex subscriptions run on native Codex; only Auto runs on Pi.
+  const model =
+    engine === "claude-code"
+      ? "claude-fable-5-1"
+      : engine === "codex"
+        ? "gpt-6-luna"
+        : null;
   const custom = setupApp({ context, routes: userTemplatesRoutes })(
     userTemplatesContract,
   );
@@ -109,7 +112,7 @@ async function guideFixtures(engine: Engine, deckFormat?: "pptx" | "html") {
     chatEventsContract,
   );
   await owner.run(async () => {
-    if (engine !== "claude-code") {
+    if (engine === "codex") {
       mockCodexDeviceAuthProvider();
       const auth = createAuthDeviceApiActions(context);
       const started = await auth.requestCodexStart(actor, "personal", [200], {
@@ -120,20 +123,6 @@ async function guideFixtures(engine: Engine, deckFormat?: "pptx" | "html") {
       }
       await auth.requestCodexComplete(actor, started.body.sessionToken, [200]);
     }
-    owner.ownsFeatureSwitches();
-    await accept(
-      setupApp({ context, routes: featureSwitchesRoutes })(
-        featureSwitchesContract,
-      ).update({
-        headers: signIn(actor),
-        body: {
-          switches: {
-            [FeatureSwitchKey.CodexExecution]: engine === "codex",
-          },
-        },
-      }),
-      [200],
-    );
     if (deckFormat) {
       const preferences = setupApp({ context, routes: userPreferencesRoutes })(
         userPreferencesContract,

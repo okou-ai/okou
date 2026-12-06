@@ -177,7 +177,7 @@ describe("Runner built-in and personal dispatch", () => {
   );
 
   it(
-    "runners-built-in-execution-003 dispatches a captured personal Pi subscription without built-in billing",
+    "runners-built-in-execution-003 dispatches a captured personal Codex subscription on native Codex without built-in billing",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
@@ -215,11 +215,11 @@ describe("Runner built-in and personal dispatch", () => {
       });
       const execution = await owner.executionInput(run.runId);
 
-      expect(execution.cliAgentType).toBe("pi");
-      expect(execution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        model: "gpt-6-luna",
-        thinkingLevel: "xhigh",
+      expect(execution.cliAgentType).toBe("codex");
+      expect(execution.piModelConfig).toBeUndefined();
+      expect(execution.environment).toMatchObject({
+        OPENAI_MODEL: "gpt-6-luna",
+        CODEX_OAUTH_ACCOUNT_ID: "personal-codex-luna-account",
       });
       expect(execution.platformEnvironment.OKOU_REASONING_EFFORT).toBe("xhigh");
       expect(execution.billableFirewalls).toStrictEqual([]);

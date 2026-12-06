@@ -30,12 +30,6 @@ export function setCurrentMockFeatureSwitches(
   currentMockFeatureSwitches = { ...switches };
 }
 
-export function getCurrentMockFeatureSwitches(): Readonly<
-  Record<string, boolean>
-> {
-  return currentMockFeatureSwitches;
-}
-
 export function evaluateMockFeatureStates(
   overrides: Partial<Record<FeatureSwitchKey, boolean>> = {},
 ): Record<FeatureSwitchKey, boolean> {

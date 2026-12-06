@@ -83,19 +83,6 @@ export function resolveRouteReasoningEffort(args: {
     : undefined;
 }
 
-/** Claude's product label differs from Pi's SDK vocabulary. */
-export function piThinkingLevelForEffort(effort: ReasoningEffort) {
-  switch (effort) {
-    case "extra":
-      return "xhigh";
-    case "ultra":
-    case "ultracode":
-      throw new Error(`Reasoning effort ${effort} is not supported by Pi`);
-    default:
-      return effort;
-  }
-}
-
 /** Apply one concrete override. Deleting overrides is intentionally unsupported. */
 export function withModelReasoningEffort(
   settings: ModelSettings | null | undefined,

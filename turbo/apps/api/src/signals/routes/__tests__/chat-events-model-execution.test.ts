@@ -8,7 +8,6 @@ import {
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { boolean, literal, object as zObject } from "zod";
 
@@ -41,7 +40,6 @@ import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
@@ -134,7 +132,6 @@ async function connectPersonalClaude(actor: ApiTestUser) {
 async function setupFreeMemberWithSubscriptions(options: {
   readonly claude?: boolean;
   readonly codex?: Parameters<typeof mockCodexDeviceAuthProvider>[0] | true;
-  readonly featureSwitches?: Readonly<Record<string, boolean>>;
 }): Promise<{
   readonly actor: ApiTestUser;
   readonly runnerGroup: string;
@@ -155,19 +152,6 @@ async function setupFreeMemberWithSubscriptions(options: {
       ).then(({ accountSourceId }) => {
         codexAccountSourceId = accountSourceId;
       }),
-    );
-  }
-  if (options.featureSwitches) {
-    tasks.push(
-      updateFeatureSwitchesForUser(
-        context,
-        {
-          userId: actor.userId,
-          orgId: requireOrgId(actor),
-          orgRole: actor.orgRole,
-        },
-        options.featureSwitches,
-      ),
     );
   }
   const [runnerGroup] = await Promise.all([
@@ -345,109 +329,7 @@ async function postSignedAutomationWebhook(args: {
   return automationWebhookResponseSchema.parse(await response.json());
 }
 
-describe("Codex execution switch", () => {
-  it(
-    "chat-events-codex-execution-007 (1/2) rotates native session and preserves visible context when switching from Pi to native Codex",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
-        codex: { accountId: "acct-codex-rotate-pi-to-codex" },
-      });
-      const orgId = requireOrgId(actor);
-      const piAnswer = "PI_UNIQUE_ANSWER_ALPHA_719";
-
-      const turn1 = await sendPromptAndClaim(actor, runnerGroup, {
-        prompt: "Turn one on Pi",
-        model: "gpt-6-luna",
-      });
-      expect(turn1.execution.cliAgentType).toBe("pi");
-
-      await Promise.all([
-        updateFeatureSwitchesForUser(
-          context,
-          { userId: actor.userId, orgId, orgRole: actor.orgRole },
-          { [FeatureSwitchKey.CodexExecution]: true },
-        ),
-        completeNativeRun({
-          runId: turn1.runId,
-          sandboxToken: turn1.execution.sandboxToken,
-          cliAgentType: "pi",
-          sessionId: turn1.threadId,
-          answer: piAnswer,
-        }),
-      ]);
-
-      const turn2 = await sendPromptAndClaim(actor, runnerGroup, {
-        threadId: turn1.threadId,
-        prompt: "Turn two on native Codex",
-        model: "gpt-6-luna",
-      });
-      expect(turn2.execution.cliAgentType).toBe("codex");
-      expect(turn2.execution.nativeContinuation.sessionId).toBeNull();
-      expect(turn2.execution.nativeContinuation.generationRunId).toBeNull();
-      expect(turn2.execution.nativeContinuation.recoveryPrompt).toContain(
-        "okou chat messages --output-dir /tmp/okou-chat-history",
-      );
-      expect(turn2.execution.prompt).not.toContain(piAnswer);
-      expect(turn2.execution.appendSystemPrompt ?? "").not.toContain(piAnswer);
-    },
-  );
-
-  it(
-    "chat-events-codex-execution-007 (2/2) rotates native session and preserves visible context when switching from native Codex back to Pi",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
-        codex: { accountId: "acct-codex-rotate-codex-to-pi" },
-        featureSwitches: { [FeatureSwitchKey.CodexExecution]: true },
-      });
-      const orgId = requireOrgId(actor);
-      const codexAnswer = "CODEX_UNIQUE_ANSWER_BETA_823";
-
-      const turn1 = await sendPromptAndClaim(actor, runnerGroup, {
-        prompt: "Turn one on native Codex",
-        model: "gpt-6-luna",
-      });
-      expect(turn1.execution.cliAgentType).toBe("codex");
-
-      await Promise.all([
-        completeNativeRun({
-          runId: turn1.runId,
-          sandboxToken: turn1.execution.sandboxToken,
-          cliAgentType: "codex",
-          sessionId: randomUUID(),
-          answer: codexAnswer,
-        }),
-        updateFeatureSwitchesForUser(
-          context,
-          { userId: actor.userId, orgId, orgRole: actor.orgRole },
-          { [FeatureSwitchKey.CodexExecution]: false },
-        ),
-      ]);
-
-      const [run1Readback, turn2] = await Promise.all([
-        runs.readRun(actor, turn1.runId),
-        sendPromptAndClaim(actor, runnerGroup, {
-          threadId: turn1.threadId,
-          prompt: "Turn two back on Pi",
-          model: "gpt-6-luna",
-        }),
-      ]);
-      expect(run1Readback.status).toBe("completed");
-
-      expect(turn2.execution.cliAgentType).toBe("pi");
-      expect(turn2.execution.nativeContinuation.sessionId).toBeNull();
-      expect(turn2.execution.nativeContinuation.generationRunId).toBeNull();
-      expect(turn2.execution.nativeContinuation.recoveryPrompt).toContain(
-        "okou chat messages --output-dir /tmp/okou-chat-history",
-      );
-      expect(turn2.execution.prompt).not.toContain(codexAnswer);
-      expect(turn2.execution.appendSystemPrompt ?? "").not.toContain(
-        codexAnswer,
-      );
-    },
-  );
-
+describe("personal Codex subscription native execution", () => {
   it(
     "chat-events-codex-execution-002 routes native Codex for gpt-6.1-sol with tier fast when KMS decryption is unavailable",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -456,7 +338,6 @@ describe("Codex execution switch", () => {
       const { actor, runnerGroup, codexAccountSourceId } =
         await setupFreeMemberWithSubscriptions({
           codex: { accountId },
-          featureSwitches: { [FeatureSwitchKey.CodexExecution]: true },
         });
       if (!codexAccountSourceId) {
         throw new Error("Expected connected Codex account source ID");
@@ -500,22 +381,16 @@ describe("Codex execution switch", () => {
   );
 
   it(
-    "chat-events-codex-execution-005 uses the switch when an event-triggered workflow launches a subscription chat",
+    "chat-events-codex-execution-005 runs native Codex when an event-triggered workflow launches a subscription chat",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user();
-      const orgId = requireOrgId(actor);
       const accountId = "acct-codex-event-luna";
       initRuntimeMocks();
       const [codex, runnerGroup] = await Promise.all([
         connectPersonalCodex(actor, { accountId }),
         runs.configureRunnerGroup(),
         runs.grantProEntitlement(actor, { tier: "team" }),
-        updateFeatureSwitchesForUser(
-          context,
-          { userId: actor.userId, orgId, orgRole: actor.orgRole },
-          { [FeatureSwitchKey.CodexExecution]: true },
-        ),
       ]);
       const [, thread] = await Promise.all([
         runs.updateUserModelPreference(actor, "gpt-6-luna"),
@@ -546,7 +421,7 @@ describe("Codex execution switch", () => {
       await postSignedAutomationWebhook({
         webhookUrl: automation.webhookUrl,
         webhookSecret: automation.webhookSecret,
-        payload: "trigger codex switch event run",
+        payload: "trigger codex subscription event run",
         timestamp: Math.floor(now() / 1000),
       });
       const execution = await runs.nextReceivedExecution(runnerGroup);
@@ -576,7 +451,6 @@ describe("Codex execution switch", () => {
     async () => {
       const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
         claude: true,
-        featureSwitches: { [FeatureSwitchKey.CodexExecution]: true },
       });
 
       const { execution } = await sendPromptAndClaim(actor, runnerGroup, {
@@ -887,7 +761,7 @@ describe("new chat event member defaults", () => {
 
 describe("CHAT effort: thread configuration", () => {
   it(
-    "chat-events-effort-001 dispatches gpt-6-luna with xhigh as the default Pi effort",
+    "chat-events-effort-001 dispatches gpt-6-luna on native Codex with xhigh as the default effort",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
@@ -899,13 +773,9 @@ describe("CHAT effort: thread configuration", () => {
         model: "gpt-6-luna",
       });
 
-      expect(execution.cliAgentType).toBe("pi");
+      expect(execution.cliAgentType).toBe("codex");
       expect(execution.platformEnvironment.OKOU_REASONING_EFFORT).toBe("xhigh");
-      expect(execution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        model: "gpt-6-luna",
-        thinkingLevel: "xhigh",
-      });
+      expect(execution.piModelConfig).toBeUndefined();
     },
   );
 
@@ -990,7 +860,7 @@ describe("CHAT effort: thread configuration", () => {
   );
 
   it(
-    "chat-events-effort-003 falls back from unavailable gpt-6-sol ultra without deleting the preference",
+    "chat-events-effort-003 keeps the saved gpt-6-sol ultra effort on native Codex across turns",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
@@ -998,7 +868,7 @@ describe("CHAT effort: thread configuration", () => {
       });
 
       const first = await sendPromptAndClaim(actor, runnerGroup, {
-        prompt: "First Sol turn requesting unsupported ultra effort",
+        prompt: "First Sol turn requesting ultra effort",
         model: "gpt-6-sol",
         runOptions: { reasoningEffort: "ultra" },
       });
@@ -1006,14 +876,11 @@ describe("CHAT effort: thread configuration", () => {
         actor,
         first.threadId,
       );
-      expect(first.execution.cliAgentType).toBe("pi");
+      expect(first.execution.cliAgentType).toBe("codex");
       expect(first.execution.platformEnvironment.OKOU_REASONING_EFFORT).toBe(
-        "max",
+        "ultra",
       );
-      expect(first.execution.piModelConfig).toMatchObject({
-        model: "gpt-6-sol",
-        thinkingLevel: "max",
-      });
+      expect(first.execution.piModelConfig).toBeUndefined();
       expect(firstMetadata.modelSettings).toStrictEqual({
         "gpt-6-sol": { effort: "ultra" },
       });
@@ -1021,8 +888,8 @@ describe("CHAT effort: thread configuration", () => {
       await completeNativeRun({
         runId: first.runId,
         sandboxToken: first.execution.sandboxToken,
-        cliAgentType: "pi",
-        sessionId: first.threadId,
+        cliAgentType: "codex",
+        sessionId: randomUUID(),
       });
 
       const second = await sendPromptAndClaim(actor, runnerGroup, {
@@ -1034,14 +901,11 @@ describe("CHAT effort: thread configuration", () => {
         first.threadId,
       );
 
-      expect(second.execution.cliAgentType).toBe("pi");
+      expect(second.execution.cliAgentType).toBe("codex");
       expect(second.execution.platformEnvironment.OKOU_REASONING_EFFORT).toBe(
-        "max",
+        "ultra",
       );
-      expect(second.execution.piModelConfig).toMatchObject({
-        model: "gpt-6-sol",
-        thinkingLevel: "max",
-      });
+      expect(second.execution.piModelConfig).toBeUndefined();
       expect(secondMetadata.modelSettings).toStrictEqual({
         "gpt-6-sol": { effort: "ultra" },
       });

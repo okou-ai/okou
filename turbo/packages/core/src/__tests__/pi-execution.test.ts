@@ -20,43 +20,21 @@ describe("Auto and personal-subscription Pi execution", () => {
     ]);
   });
 
-  it("retains personally connected Codex model choice and Fast", () => {
-    for (const tier of [undefined, "fast"] as const) {
-      expect(
-        isPiExecutionRoute({
-          catalogModel: piCatalogModel(SEEDED_MODEL_CATALOG, "gpt-6-luna"),
-          modelProviderType: "codex-oauth-token",
-          runtimeProviderType: "codex-oauth-token",
-          codexServiceTier: tier,
-        }),
-      ).toBe(true);
-    }
-  });
-
   it.each(["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"])(
-    "uses the native Codex harness for %s only when requested",
+    "runs personal Codex subscription %s on the native Codex harness",
     (model) => {
-      const args = {
-        catalogModel: piCatalogModel(SEEDED_MODEL_CATALOG, model),
-        modelProviderType: "codex-oauth-token",
-        runtimeProviderType: "codex-oauth-token",
-        codexServiceTier: undefined,
-      } as const;
-      expect(isPiExecutionRoute({ ...args, codexExecution: false })).toBe(true);
-      expect(isPiExecutionRoute({ ...args, codexExecution: true })).toBe(false);
+      for (const tier of [undefined, "fast"] as const) {
+        expect(
+          isPiExecutionRoute({
+            catalogModel: piCatalogModel(SEEDED_MODEL_CATALOG, model),
+            modelProviderType: "codex-oauth-token",
+            runtimeProviderType: "codex-oauth-token",
+            codexServiceTier: tier,
+          }),
+        ).toBe(false);
+      }
     },
   );
-
-  it("keeps Auto on Pi when the native Codex harness is requested", () => {
-    const args = {
-      catalogModel: piCatalogModel(SEEDED_MODEL_CATALOG, "auto"),
-      modelProviderType: "built-in",
-      runtimeProviderType: "openrouter-codex",
-      codexServiceTier: undefined,
-    } as const;
-    expect(isPiExecutionRoute({ ...args, codexExecution: false })).toBe(true);
-    expect(isPiExecutionRoute({ ...args, codexExecution: true })).toBe(true);
-  });
 
   it("keeps personal Claude subscriptions on the vendor harness", () => {
     expect(

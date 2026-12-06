@@ -36,7 +36,6 @@ interface MemberSubscription {
 interface SubscriptionProjectionOptions {
   readonly catalog: OrderedModelCatalog;
   readonly personalPlanRestricted: boolean;
-  readonly codexExecution: boolean;
   readonly ultrafastEnabled: boolean;
 }
 
@@ -87,7 +86,6 @@ function buildSubscriptionV2Model(
     modelProviderType: route.providerType,
     runtimeProviderType: route.concreteProviderType,
     codexServiceTier: undefined,
-    codexExecution: options.codexExecution,
   });
   const narrowedEfforts = narrowRouteReasoningEfforts({
     model: row.model,
@@ -216,10 +214,6 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
         {
           catalog,
           personalPlanRestricted: capabilities?.status !== "active",
-          codexExecution: isFeatureEnabled(
-            FeatureSwitchKey.CodexExecution,
-            switchContext,
-          ),
           ultrafastEnabled: isFeatureEnabled(
             FeatureSwitchKey.CodexSubscriptionUltrafast,
             switchContext,

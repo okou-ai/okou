@@ -45,7 +45,11 @@ test(
         prompt: "Write a recap of the planning call",
       });
       const execution = await owner.executionInput(started.runId);
-      expect(execution.cliAgentType).toBe("pi");
+      expect(execution.cliAgentType).toBe("codex");
+      expect(execution.environment).toMatchObject({
+        OPENAI_MODEL: "gpt-6-luna",
+      });
+      expect(execution.piModelConfig).toBeUndefined();
       expect(execution.runId).toBe(started.runId);
       expect(execution.prompt).toContain("Write a recap of the planning call");
       await expect(

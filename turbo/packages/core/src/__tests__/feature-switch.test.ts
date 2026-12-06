@@ -17,7 +17,6 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.OkouDebug).toBe("_debug");
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
-    expect(FeatureSwitchKey.CodexExecution).toBe("_codexExecution");
   });
 });
 
@@ -211,26 +210,6 @@ describe("isFeatureEnabled", () => {
       }
     },
   );
-
-  it("keeps Codex execution test-only and off for everyone without an override", () => {
-    const key = FeatureSwitchKey.CodexExecution;
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
-    for (const context of [
-      {},
-      { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
-      { userId: "external-user", orgId: "external-org" },
-    ]) {
-      expect(getAllFeatureStates(context)[key]).toBe(false);
-      for (const enabled of [true, false]) {
-        expect(
-          isFeatureEnabled(key, {
-            ...context,
-            overrides: { [key]: enabled },
-          }),
-        ).toBe(enabled);
-      }
-    }
-  });
 
   it("should return true for globally enabled switch", () => {
     expect(isFeatureEnabled(FeatureSwitchKey.Dummy, {})).toBe(true);
