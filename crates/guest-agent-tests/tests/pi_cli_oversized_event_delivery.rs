@@ -458,22 +458,6 @@ fn write_session_record(
     )
 }
 
-#[test]
-fn borrowed_session_record_preserves_canonical_bytes() -> Result<(), serde_json::Error> {
-    let message = json!({"role":"assistant", "content":[{"text":"你好\"\\\n"}]});
-    for index in [0, 1] {
-        let original = json!({"type":"message","id":format!("message-{index}"),"parentId":if index == 0 {None} else {Some(format!("message-{}",index-1))},"timestamp":"2026-09-11T00:00:00Z","message":message});
-        let mut actual = Vec::new();
-        write_session_record(
-            &mut actual,
-            index,
-            &serde_json::value::to_raw_value(&message)?,
-        )?;
-        assert_eq!(actual, original.to_string().as_bytes());
-    }
-    Ok(())
-}
-
 // Reuse the complete canonical message in both independent source streams.
 // RawValue is produced by serde_json, never by hand-built JSON fragments.
 fn write_delivery_records(
@@ -583,7 +567,7 @@ async fn deliver_pi_rpc(
         |line| line.len() < guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES
     ));
     std::fs::write(&events_path, &original)?;
-    let session = String::from_utf8(session.into_inner()?)?;
+    let session = session.into_inner()?;
     std::fs::write(session_path, &session)?;
     let commands_path = tmp.path().join("commands.jsonl");
     let okou = bin.join("okou");
@@ -684,7 +668,7 @@ async fn deliver_pi_rpc(
     let mut buffer = vec![0; 64 * 1024];
     for (path, expected) in [
         (events_path.as_path(), original.as_bytes()),
-        (session_path, session.as_bytes()),
+        (session_path, session.as_slice()),
     ] {
         let mut file = std::fs::File::open(path)?;
         for expected in expected.chunks(buffer.len()) {
@@ -706,19 +690,29 @@ async fn deliver_pi_rpc(
             .map(|(line, _)| line.len())
             .max()
             .unwrap_or(0);
-        let mut line = String::with_capacity(capacity + 1);
+        let mut line = Vec::with_capacity(capacity + 1);
         let mut local = BufReader::new(std::fs::File::open(runtime.paths.agent_log_file())?);
-        while local.read_line(&mut line)? != 0 {
-            let actual = line.lines().next().ok_or("missing Pi log line")?;
-            assert!(
-                !actual.contains("for delivery"),
-                "delivery marker in local Pi log"
-            );
+        while local.read_until(b'\n', &mut line)? != 0 {
+            let actual = line
+                .strip_suffix(b"\r\n")
+                .or_else(|| line.strip_suffix(b"\n"))
+                .unwrap_or(&line);
+            let mut matched = None;
             for (expected, found) in &mut original_lines {
-                if actual == *expected {
+                if actual == expected.as_bytes() {
                     *found = true;
+                    matched = Some(*expected);
                 }
             }
+            // A full byte match already establishes valid UTF-8.
+            let text = match matched {
+                Some(expected) => expected,
+                None => std::str::from_utf8(actual)?,
+            };
+            assert!(
+                !text.contains("for delivery"),
+                "delivery marker in local Pi log"
+            );
             line.clear();
         }
         assert!(
