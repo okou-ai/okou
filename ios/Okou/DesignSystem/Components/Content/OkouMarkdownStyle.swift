@@ -225,6 +225,8 @@ struct OkouCodeBlockStyle: StructuredText.CodeBlockStyle {
         }
         Spacer(minLength: 0)
         OkouCodeCopyButton { configuration.codeBlock.copyToPasteboard() }
+          // Textual's selection overlay otherwise takes every tap outside an `Overflow`.
+          .textual.excludeFromSelectionGestures()
       }
       .padding(.leading, OkouSpace.md)
       .frame(height: OkouControl.codeHeaderHeight)

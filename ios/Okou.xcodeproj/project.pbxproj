@@ -818,7 +818,7 @@
 			repositoryURL = "https://github.com/okou-ai/textual.git";
 			requirement = {
 				kind = revision;
-				revision = 422cf7d01917003c1319e00ea579f1f7eae04492;
+				revision = e29e50bfef857984406998f0a2798c93509effaa;
 			};
 		};
 		000000000000000000000060 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {
