@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.181.1](https://github.com/okou-ai/okou/compare/api-v2.181.0...api-v2.181.1) (2026-12-06)
+
+
+### Performance Improvements
+
+* **api:** defer network policy prep and cache run connector catalog ([#54679](https://github.com/okou-ai/okou/issues/54679)) ([520d9e0](https://github.com/okou-ai/okou/commit/520d9e081889b837da50f85680d26b9f50647d7b))
+
 ## [2.181.0](https://github.com/okou-ai/okou/compare/api-v2.180.0...api-v2.181.0) (2026-12-06)
 
 
