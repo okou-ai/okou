@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.CHAT_IN_PROJECT
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -24,6 +25,8 @@ class ConversationLinksTest {
         for (value in
             listOf(
                 "https://app.okou.ai.example.org/chats/$CHAT_IN_PROJECT",
+                "http://app.okou.ai/chats/$CHAT_IN_PROJECT",
+                "https://app.okou.ai:8443/chats/$CHAT_IN_PROJECT",
                 "https://app.okou.ai/attachments/../chats/$CHAT_IN_PROJECT",
                 "https://app.okou.ai/chats/$CHAT_IN_PROJECT/settings",
             )) {
@@ -40,5 +43,49 @@ class ConversationLinksTest {
             )) {
             assertNull(value, conversationLink(value))
         }
+    }
+
+    @Test
+    fun previewPlatformChatLinksAndTrustedRelativeActionRoutesResolveCleanly() {
+        assertEquals(
+            ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("run-1", true)),
+            conversationLink("https://pr-42-app.vm7.ai/chats/$CHAT_IN_PROJECT#run-run-1"),
+        )
+        assertEquals(
+            ConversationLink.Web("${BuildConfig.WEB_ORIGIN}/connectors/github/connect".toHttpUrl()),
+            conversationLink("/connectors/github/connect"),
+        )
+        assertEquals(
+            ConversationLink.Web(
+                "${BuildConfig.WEB_ORIGIN}/?settings=billing&billingView=plans".toHttpUrl(),
+            ),
+            conversationLink("/?settings=billing&billingView=plans"),
+        )
+        assertEquals(
+            ConversationLink.Web(
+                "${BuildConfig.WEB_ORIGIN}/ssh/authorize/75000000-0000-4000-8000-000000000001"
+                    .toHttpUrl(),
+            ),
+            conversationLink("/ssh/authorize/75000000-0000-4000-8000-000000000001"),
+        )
+        assertEquals(
+            ConversationLink.Web(
+                "${BuildConfig.WEB_ORIGIN}/vnc/authorize/75000000-0000-4000-8000-000000000002"
+                    .toHttpUrl(),
+            ),
+            conversationLink("/vnc/authorize/75000000-0000-4000-8000-000000000002"),
+        )
+        assertNull(conversationLink("/etc/passwd"))
+        assertNull(conversationLink("/connectors/../etc/passwd"))
+    }
+
+    @Test
+    fun remoteDeviceApprovalChatUrlDoesNotMisrouteAsPlainChatJump() {
+        val approval =
+            "/chats/$CHAT_IN_PROJECT?remoteDeviceApproval=11111111-1111-4111-8111-111111111111&actionId=22222222-2222-4222-8222-222222222222&reason=SSH"
+        assertEquals(
+            ConversationLink.Web("${BuildConfig.WEB_ORIGIN}$approval".toHttpUrl()),
+            conversationLink(approval),
+        )
     }
 }

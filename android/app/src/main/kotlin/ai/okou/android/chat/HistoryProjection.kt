@@ -101,6 +101,7 @@ data class HistoryMessage(
     val trigger: HistoryTrigger? = null,
     val runModel: HistoryModelSelection? = null,
     val modelChange: HistoryModelChange? = null,
+    val streaming: Boolean = false,
 )
 
 data class QueuedWorkflow(val name: String?, val triggerBrief: String?)

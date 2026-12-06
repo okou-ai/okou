@@ -568,8 +568,11 @@ internal constructor(
 
     internal fun retainedExternalImageId(): String? =
         (previewVisit?.initialLink ?: mutable.value.preview?.id)?.takeIf {
-            it.startsWith(ExternalImagePreviewPrefix)
+            it.isInMemoryOnlyArtifactLink()
         }
+
+    internal fun parseArtifactLink(value: String): String? =
+        service.parseArtifact(value)?.previewLink
 
     internal fun cachedThumbnail(url: String, item: ArtifactItem?): Bitmap? =
         thumbnails.get(ThumbnailKey(url, item?.id, item?.catalogImageIdentity))?.let {
@@ -754,9 +757,16 @@ internal constructor(
 
     private fun revokeChatImage(id: String, problem: ArtifactProblem) {
         mutable.value.preview(id)?.let(::forgetImage)
-        inlineImages.revoke(id)
+        inlineImages.revoke(inlineImageRevokeSource(id) ?: id)
         if (previewVisit?.entries?.any { it.source == id } == true) revokedPreviews[id] = problem
     }
+
+    private fun isUploadedVisual(id: String): Boolean =
+        isChatAttachmentVisual(id) ||
+            (service.parseArtifact(id) as? MessageArtifact.AuthenticatedFile)?.let { file ->
+                val kind = mutable.value.preview(id)?.info?.item?.kind ?: file.kind
+                kind == ArtifactKind.Image || kind == ArtifactKind.Video
+            } == true
 
     private fun refreshRelatedChats() {
         val threadId = mutable.value.query.chatThreadId ?: return
@@ -1228,16 +1238,14 @@ internal constructor(
                         revokedPreviews[id] = errorType
                     }
                     when {
-                        isChatAttachmentVisual(id) -> revokeChatImage(id, errorType)
+                        isUploadedVisual(id) -> revokeChatImage(id, errorType)
                         chatAttachment(id) != null -> {
                             previews.remove(id)
                             inlineImages.revoke(id)
                         }
                         else -> {
                             if (isFullScreenMedia) forgetImage(this) else previews.remove(id)
-                            messageArtifactLink(id)
-                                ?.takeIf { it.startsWith("/artifacts/") }
-                                ?.let(inlineImages::revoke)
+                            inlineImageRevokeSource(id)?.let(inlineImages::revoke)
                         }
                     }
                     copy(content = null, access = null, problem = errorType)
@@ -1280,8 +1288,10 @@ internal constructor(
             before.readStartedAt.takeIf { !refresh && preparedImage != null }
                 ?: markContentReadStart(MemorySnapshotClock)
         previewJobs[id] = viewModelScope.launch {
-            // External image metadata describes the URL. Only reading it establishes access.
-            val externalImage = id.startsWith(ExternalImagePreviewPrefix)
+            // Unverified URL metadata describes the URL. Only reading it establishes access.
+            val unverifiedFileUrl =
+                id.startsWith(ExternalImagePreviewPrefix) ||
+                    service.parseArtifact(id) is MessageArtifact.PublishedFile
             var detailAuthorized = false
             var fileAccessAuthorized = false
             try {
@@ -1299,12 +1309,23 @@ internal constructor(
                         ) {
                             // Check the message link before replacing an authorized preview.
                             val authorized = service.sitePreview(site)
+                            val signedBrowserUrl =
+                                if (authorized.expiresAt != null) {
+                                    authorized.url
+                                        .newBuilder()
+                                        .encodedPath(site.url.encodedPath)
+                                        .encodedQuery(site.url.encodedQuery)
+                                        .encodedFragment(site.url.encodedFragment)
+                                        .build()
+                                } else {
+                                    site.url
+                                }
                             details.copy(
                                 item = details.item.copy(thumbnail = authorized.coverUrl),
-                                browserUrl = site.url,
+                                browserUrl = signedBrowserUrl,
                             )
                         } else details
-                    detailAuthorized = !externalImage
+                    detailAuthorized = !unverifiedFileUrl
                     updatePreview(id) {
                         val previousFile = this.info?.imageFileId
                         val file = info.imageFileId
@@ -1328,7 +1349,7 @@ internal constructor(
                             is ArtifactResource.File -> {
                                 val access =
                                     info.resolvedAccess ?: service.fileAccess(resource, info.item)
-                                fileAccessAuthorized = !externalImage
+                                fileAccessAuthorized = !unverifiedFileUrl
                                 val image = info.item.kind == ArtifactKind.Image
                                 val fullScreenMedia = image || info.item.kind == ArtifactKind.Video
                                 val prepareImage = image && mutable.value.preview?.id != id
@@ -1459,38 +1480,26 @@ internal constructor(
                 }
                 val revoked =
                     errorType == ArtifactProblem.Denied || errorType == ArtifactProblem.Missing
-                if (
-                    revoked &&
-                        failedPreview?.isFullScreenMedia == true &&
-                        !isChatAttachmentVisual(id)
-                )
+                if (revoked && failedPreview?.isFullScreenMedia == true && !isUploadedVisual(id))
                     forgetImage(failedPreview)
                 val discardContent = revoked || errorType == ArtifactProblem.Unsupported
                 updatePreview(id) {
                     if (
                         revoked &&
-                            !isChatAttachmentVisual(id) &&
+                            !isUploadedVisual(id) &&
                             previewVisit?.entries?.any { it.source == id } == true
                     )
                         revokedPreviews[id] = errorType
-                    if (revoked && isChatAttachmentVisual(id)) {
+                    if (revoked && isUploadedVisual(id)) {
                         revokeChatImage(id, errorType)
                     } else {
                         if (discardContent) previews.remove(id)
                         if (revoked && !detailAuthorized) {
-                            val source =
-                                when {
-                                    externalImage || chatAttachment(id) != null -> id
-                                    else ->
-                                        messageArtifactLink(id)?.takeIf {
-                                            it.startsWith("/artifacts/")
-                                        }
-                                }
-                            source?.let(inlineImages::revoke)
+                            inlineImageRevokeSource(id)?.let(inlineImages::revoke)
                         }
                     }
                     copy(
-                        item = item.takeUnless { revoked && externalImage },
+                        item = item.takeUnless { revoked && unverifiedFileUrl },
                         info = info.takeUnless { revoked && !detailAuthorized },
                         content =
                             content.takeIf {
@@ -1513,6 +1522,18 @@ internal constructor(
             }
         }
     }
+
+    private fun inlineImageRevokeSource(id: String): String? =
+        when {
+            id.startsWith(ExternalImagePreviewPrefix) || chatAttachment(id) != null -> id
+            else ->
+                when (val artifact = service.parseArtifact(id)) {
+                    is MessageArtifact.Reference,
+                    is MessageArtifact.AuthenticatedFile -> artifact.canonicalLink
+                    is MessageArtifact.PublishedFile -> "$ExternalImagePreviewPrefix${artifact.url}"
+                    else -> null
+                }
+        }
 
     private suspend fun websiteCover(
         info: ArtifactInfo,

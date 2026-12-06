@@ -136,4 +136,6 @@
         <item quantity="one">%1$d anexo será removido do rascunho antes do envio:</item>
         <item quantity="other">%1$d anexos serão removidos do rascunho antes do envio:</item>
     </plurals>
+    <string name="conversation_action_unavailable_title">Ação indisponível</string>
+    <string name="conversation_action_unavailable_description">Esta ação não pertence a este chat ou não é mais válida.</string>
 </resources>

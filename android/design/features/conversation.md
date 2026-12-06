@@ -138,13 +138,14 @@ Render `feedback` parts as structured quote groups inside the user bubble,
 grouping consecutive items that share the same source and forwarded-chat
 context. Place a `bodySmall` (12/16sp) `OnSurfaceVariant` heading above each
 group:
+
 - `Suggestion` when the `feedback` part is immediately preceded by a valid
   `Okou suggestion context v1:` `additional_info` annotation;
 - Otherwise `Forwarded from “<title>”` (or count variant) when the message has a
   forwarded chat source and the feedback source is not an artifact file;
 - Otherwise `Quoted from <filename>` for an artifact source, `Quoted from an
-  email draft` / `Quoted from a sent email` for a mail source, or `Quoted from
-  your reply` (with plural count variants for multi-quote groups).
+email draft` / `Quoted from a sent email` for a mail source, or `Quoted from
+your reply` (with plural count variants for multi-quote groups).
 
 Render each quote inside a `2dp` `OutlineVariant` start-bordered container
 (RTL-aware) with `12dp` start padding and selectable `bodyMedium` (14/20sp)
@@ -296,8 +297,7 @@ new user message.
 
 The activity row uses page background, a 16dp status slot, 8dp gaps
 to content and a 48dp Stop slot. Use at least 48dp height when queued
-or running, and 24dp when stopped. Text is one `bodySmall` (12/16sp, weight
-400) line in `OnSurfaceVariant`, ellipsized with the full accessible string.
+or running, and 24dp when stopped. Text is one `bodySmall` (12/16sp, weight 400) line in `OnSurfaceVariant`, ellipsized with the full accessible string.
 Center icon, status and action vertically. Use a supporting-color clock
 for queue and the [running pulse](inbox.md#running-pulse) at base phase
 for active work. Pause animation outside the foreground and viewport.
@@ -548,20 +548,57 @@ Earlier releases use `Reply copied` once in a Snackbar.
 ## Links and cards
 
 Use underlined main-color `bodyLarge` (16/24sp) inline link text, a 2dp focus
-outline, and native text link interaction. Chat and message links are
-transparent with `OnSurface` and a 16dp icon 4dp from the label.
-Allow natural wrap. Open the chat or message target and restore
-original draft, anchor and focus on return. Explain unavailable
-targets in the source.
+outline, and native text link interaction. Recognize both Markdown links
+(`[label](url)`, `<url>`) and bare `http(s)://` URLs or trusted platform
+relative paths (`/chats/`, `/artifacts/`, `/f/`, `/api/web/file-url?`,
+`/connectors/`, `/mail/drafts/`, `/subscriptions/`, `/browser/actions/`,
+`/browser/authorize/`, `/browsers/`, `/banking/access`, `/computer-use/`,
+`/ssh/authorize/`, `/vnc/authorize/`, `/agents/`,
+`/?settings=billing&billingView=`) outside fenced code blocks,
+indented code blocks, and inline code spans, and keep bare URLs inside Markdown
+tables out of artifact and action block-card promotion. Match trusted
+platform origins across the configured web and API origins (including `app`,
+`api`, `platform`, and `www` host variants), `app.okou.ai`, and preview
+`.vm6.ai`/`.vm7.ai` service hosts. Respect CJK and Unicode typographic
+delimiters (such as `链接：https://…`) while keeping URLs embedded in
+identifiers, paths, or query syntax literal, and trim trailing prose
+punctuation without stripping Link Wallet `_` signature characters.
 
-Send external URLs to Android, preferring Custom Tabs. The browser
-owns loading and its errors. Show `Couldn’t open a browser.` in the origin
-Snackbar if Android cannot open it. Artifacts, hosted pages and templates use their name,
-type and available thumbnail. Keep cards in message order and open
-the [appropriate preview](artifacts-and-sharing.md#artifact-previews).
-Use a type icon with missing art. Play media on user action.
-Recovery cards use their own controls and 8dp spacing. Keep cached
-details available within access scope.
+While an assistant reply is actively streaming, hold a bare URL at the stream
+tail as plain text until terminating whitespace or a closing wrapper arrives
+(`)`, `）`, `]`, `}`, `>`, or prose punctuation followed by whitespace); closed
+Markdown links and closed emphasis wrappers can promote immediately. Always
+re-evaluate a persisted replacement even when its text is unchanged so a final
+bare URL promotes without requiring a trailing boundary.
+
+Chat and message links are transparent with `OnSurface` and a 16dp icon 4dp
+from the label. Allow natural wrap. Open the chat or message target and restore
+original draft, anchor and focus on return. Explain unavailable targets in the
+source. Keep `/chats/<uuid>?remoteDeviceApproval=…` out of plain chat-jump
+routing so device approval URLs preserve their query parameters.
+
+Send external URLs and valid trusted platform action URLs that do not yet have
+an interactive native card to Android, preferring Custom Tabs. The browser owns
+loading and its errors. Show `Couldn’t open a browser.` in the origin Snackbar
+if Android cannot open it.
+
+Render malformed, retired (`/connectors/accounts/<id>/select`), cross-chat
+(`threadId` mismatch), or cross-member (`orgId`/`userId` mismatch) recognized
+action URLs as a read-only `Action unavailable` card using the shared 12dp
+failure-card container (`Surface`, 1dp `OutlineVariant`, 16dp horizontal and
+12dp vertical padding, `titleMedium` title and `bodyMedium` `OnSurfaceVariant`
+description). Preserve surrounding prose when a card link shares a line, omit
+empty standalone outer wrapper decorations (`(…)`, `（…）`, `<…>`, `**…**`, or a
+bare quote marker), use 12dp spacing between text and cards and 8dp between
+adjacent cards, and keep collapsed earlier replies compact.
+
+Artifacts, hosted pages and templates use their name, type and available
+thumbnail. Keep cards in message order and open the
+[appropriate preview](artifacts-and-sharing.md#artifact-previews), including
+when a previewable artifact link stays inline inside a table or after an
+earlier occurrence in the same reply. Use a type icon with missing art. Play
+media on user action. Recovery cards use their own controls and 8dp spacing.
+Keep cached details available within access scope.
 
 ## Inline images and video
 
@@ -609,12 +646,12 @@ and starts playback immediately for that initially opened video. Sent video and
 audio attachments with a readable local file play directly from local storage
 without redundant network transfers.
 
-| Status                      | Frame body and action                                                                                                                                             |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Waiting                     | Static icon, description and `Loading image…` or `Loading video…`. Offer original only when authorized.                                                           |
-| Thumbnail or poster ready   | Fit the full image or video poster (with centered Play badge for video). Clear loading text and semantics. Authorized original is actionable, otherwise static.   |
-| Missing or failed thumbnail | For images, keep frame, description, `No thumbnail`, and `View original` or `Open link`. For videos, show a playable fallback tile with description and `Play`.   |
-| Restricted or invalid       | Retain public description and `Image unavailable` or `Video unavailable`. Hide restricted addresses and file metadata.                                            |
+| Status                      | Frame body and action                                                                                                                                           |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting                     | Static icon, description and `Loading image…` or `Loading video…`. Offer original only when authorized.                                                         |
+| Thumbnail or poster ready   | Fit the full image or video poster (with centered Play badge for video). Clear loading text and semantics. Authorized original is actionable, otherwise static. |
+| Missing or failed thumbnail | For images, keep frame, description, `No thumbnail`, and `View original` or `Open link`. For videos, show a playable fallback tile with description and `Play`. |
+| Restricted or invalid       | Retain public description and `Image unavailable` or `Video unavailable`. Hide restricted addresses and file metadata.                                          |
 
 The full status, description and operation form one announcement.
 Keep the same position and focus when it changes. An authorized
@@ -703,7 +740,7 @@ ordering, and line breaks. Inline code stays with body text.
 | Source and footer | Monospace 14/20sp weight 400, tabs four columns, 12dp sides and bottom. Footer has 1dp divider, header insets and 48dp minimum. Use supporting `bodySmall` count, default `TextButton` at end, and wrap to separate lines if needed. Diagram error uses 12dp sides and 8dp below.                                                                                                |
 | Code tokens       | `OnSurface` plain, `Primary` keyword, `Tertiary` string, `Secondary` number, `OnSurfaceVariant` comment. Use `OnSurface` fallback to meet 4.5:1 in both themes. Native selection and 2dp inset `OnSurface` focus.                                                                                                                                                                |
 | Diagram           | Centered, aspect fit, 480dp max wide by 240dp max high. Insets 12dp at sides and bottom. At least 48dp touch height, ripple clipped at 8dp. Nodes use `Surface` / `OnSurface`, emphasis `SecondaryContainer` / `OnSecondaryContainer`, edges and labels `OnSurfaceVariant`. Check lines 3:1 and text 4.5:1. Opening source uses 8dp above it and animates affected content size. |
-| Full code         | `Surface` through safe area, 16dp content inset, small app bar with default `titleLarge` (22/28sp) title, Back then end-side expand/collapse and Copy. Native icon targets, 1dp `OutlineVariant` pane divider and source-pane feedback.                                                                                                                                      |
+| Full code         | `Surface` through safe area, 16dp content inset, small app bar with default `titleLarge` (22/28sp) title, Back then end-side expand/collapse and Copy. Native icon targets, 1dp `OutlineVariant` pane divider and source-pane feedback.                                                                                                                                          |
 
 ## Find messages
 

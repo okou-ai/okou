@@ -136,4 +136,6 @@
         <item quantity="one">%1$d attachment will be removed from this draft before sending:</item>
         <item quantity="other">%1$d attachments will be removed from this draft before sending:</item>
     </plurals>
+    <string name="conversation_action_unavailable_title">Action unavailable</string>
+    <string name="conversation_action_unavailable_description">This action does not belong to this chat or is no longer valid.</string>
 </resources>

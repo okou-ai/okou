@@ -2,7 +2,9 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.BuildConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MessageArtifactLinkTest {
@@ -15,9 +17,238 @@ class MessageArtifactLinkTest {
             "https://launch.okou.app/",
             messageArtifactLink("https://launch.okou.app/path?key=example#section"),
         )
+        assertEquals(
+            "https://launch.okou.app/path?key=example#section",
+            parseMessageArtifact("https://launch.okou.app/path?key=example#section")?.previewLink,
+        )
+        assertEquals(
+            "/artifacts/artifacts2.md#page=1",
+            parseMessageArtifact("$path#page=1")?.previewLink,
+        )
         assertNull(messageArtifactLink("https://example.com$path"))
         assertNull(messageArtifactLink(BuildConfig.WEB_ORIGIN + "$path?key=example"))
         assertNull(messageArtifactLink("https://launch.okou.app.example.com/"))
         assertNull(messageArtifactLink("https://files.sites.vm7.io/"))
+    }
+
+    @Test
+    fun canonicalUuidReferencesValidateVersionVariantAndNonDegenerateHashes() {
+        val validUuid = "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.pdf"
+        val parsed = parseMessageArtifact(validUuid) as? MessageArtifact.Reference
+        assertEquals("01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.pdf", parsed?.reference)
+        assertEquals(ArtifactKind.File, parsed?.kind)
+
+        assertNull(parseMessageArtifact("/artifacts/${"0".repeat(32)}.pdf"))
+        assertNull(parseMessageArtifact("/artifacts/${"f".repeat(32)}.pdf"))
+        // Invalid version nibble 0 and variant nibble 0
+        assertNull(parseMessageArtifact("/artifacts/01937f5e1a2b0c3d0e4f5a6b7c8d9e0f.pdf"))
+    }
+
+    @Test
+    fun shortPublicOriginsAndPlatformCdnsClassifyAsPublishedFilesWithAccurateKinds() {
+        val image = parseMessageArtifact("https://a.okou.io/j0cekeay38.png")
+        assertTrue(image is MessageArtifact.PublishedFile)
+        assertEquals(ArtifactKind.Image, image?.kind)
+        assertEquals("j0cekeay38.png", image?.defaultTitle)
+
+        val hex24 = parseMessageArtifact("https://files.sites.vm7.io/0123456789abcdef01234567.mp4")
+        assertTrue(hex24 is MessageArtifact.PublishedFile)
+        assertEquals(ArtifactKind.Video, hex24?.kind)
+
+        val cdnAudio =
+            parseMessageArtifact("https://cdn.okou.io/artifacts/user_1/dir/clip.mp3")
+                as? MessageArtifact.PublishedFile
+        assertEquals(ArtifactKind.Audio, cdnAudio?.kind)
+        assertEquals("https://cdn.vm0.io/artifacts/user_1/dir/clip.mp3", cdnAudio?.canonicalLink)
+
+        // Reject userinfo or non-443 port on short origin
+        assertNull(parseMessageArtifact("https://user@a.okou.io/j0cekeay38.png"))
+        assertNull(parseMessageArtifact("https://a.okou.io:8443/j0cekeay38.png"))
+    }
+
+    @Test
+    fun legacyFilePathsNormalizeToEnvironmentCdnOrigin() {
+        val prod =
+            parseMessageArtifact(
+                "/f/reader/id/report.pdf#page=2",
+                webOrigin = "https://app.okou.ai",
+                apiOrigin = "https://api.okou.ai",
+            )
+                as? MessageArtifact.PublishedFile
+        assertEquals(
+            "https://cdn.vm0.io/artifacts/user_reader/id/report.pdf#page=2",
+            prod?.canonicalLink,
+        )
+
+        val staging =
+            parseMessageArtifact(
+                "/f/user_reader/id/slide.pptx",
+                webOrigin = "https://staging-app.vm7.ai",
+                apiOrigin = "https://staging-api.vm7.ai",
+            )
+                as? MessageArtifact.PublishedFile
+        assertEquals(
+            "https://cdn.vm7.io/artifacts/user_reader/id/slide.pptx",
+            staging?.canonicalLink,
+        )
+        assertEquals(ArtifactKind.Presentation, staging?.kind)
+    }
+
+    @Test
+    fun authenticatedWebFileUrlsClassifyWithFileIdAndFilename() {
+        val relative =
+            parseMessageArtifact(
+                "/api/web/file-url?file_id=file-123&filename=Quarterly%20Chart.png",
+            )
+                as? MessageArtifact.AuthenticatedFile
+        assertEquals("file-123", relative?.fileId)
+        assertEquals("Quarterly Chart.png", relative?.filename)
+        assertEquals(ArtifactKind.Image, relative?.kind)
+        assertEquals(
+            "/api/web/file-url?file_id=file-123&filename=Quarterly%20Chart.png",
+            relative?.canonicalLink,
+        )
+
+        val onApi =
+            parseMessageArtifact("${BuildConfig.API_ORIGIN}/api/web/file-url?file_id=file-456")
+                as? MessageArtifact.AuthenticatedFile
+        assertEquals("file-456", onApi?.fileId)
+        assertEquals("File", onApi?.defaultTitle)
+
+        assertNull(parseMessageArtifact("https://evil.example/api/web/file-url?file_id=file-123"))
+        assertNull(
+            parseMessageArtifact(
+                "https://www.okou.ai/api/web/file-url?file_id=file-123",
+                webOrigin = "https://app.okou.ai",
+                apiOrigin = "https://api.okou.ai",
+            ),
+        )
+        assertNull(parseMessageArtifact("/api/web/file-url?filename=only.png"))
+    }
+
+    @Test
+    fun publishedSitesAndOfficialTemplatePreviewsAreDistinguishedFromHostedSites() {
+        val previewSubdomain = parseMessageArtifact("https://pv-demo.okou.app/index.html")
+        assertTrue(previewSubdomain is MessageArtifact.PublishedSite)
+        assertEquals(ArtifactKind.Website, previewSubdomain?.kind)
+
+        val vm0Site = parseMessageArtifact("https://demo.sites.vm0.io/")
+        assertTrue(vm0Site is MessageArtifact.PublishedSite)
+
+        val hostedSite = parseMessageArtifact("https://launch.okou.app/")
+        assertTrue(hostedSite is MessageArtifact.HostedSite)
+
+        val officialImage =
+            parseMessageArtifact(
+                "https://static.vm0.io/vm0/artifact-templates/illustration/assets/bb2f13d1-f849-4a5c-a493-524bc0eda5c2/ref-bookshop-interior.jpg",
+            )
+        assertTrue(officialImage is MessageArtifact.PublishedFile)
+        assertEquals(ArtifactKind.Image, officialImage?.kind)
+
+        val officialVideo =
+            parseMessageArtifact(
+                "https://static.vm0.io/vm0/artifact-templates/video/df99de74-8eea-420c-86d1-c104ba5ba6b6/video-df99de74.mp4",
+            )
+        assertTrue(officialVideo is MessageArtifact.PublishedFile)
+        assertEquals(ArtifactKind.Video, officialVideo?.kind)
+
+        val officialPresentationHtml =
+            parseMessageArtifact(
+                "https://static.vm0.io/vm0/artifact-templates/presentation/920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
+            )
+        assertTrue(officialPresentationHtml is MessageArtifact.PublishedSite)
+        assertEquals(ArtifactKind.Website, officialPresentationHtml?.kind)
+
+        val welcomeSite =
+            parseMessageArtifact(
+                "https://welcome-my-okou-20261125.okou.app",
+                webOrigin = "https://staging-app.vm7.ai",
+                apiOrigin = "https://staging-api.vm7.ai",
+            )
+        assertTrue(welcomeSite is MessageArtifact.PublishedSite)
+
+        // Unlisted static.vm0.io HTML must never be admitted
+        assertNull(
+            parseMessageArtifact(
+                "https://static.vm0.io/vm0/artifact-templates/presentation/unlisted.html",
+            ),
+        )
+    }
+
+    @Test
+    fun knownMessageSiteInfoReturnsInfoOnlyForSitesNotFiles() {
+        assertNull(knownMessageSiteInfo("https://a.okou.io/j0cekeay38.png"))
+        assertNull(knownMessageSiteInfo("/api/web/file-url?file_id=file-1&filename=photo.png"))
+        val hosted = knownMessageSiteInfo("https://launch.okou.app/")
+        assertTrue(hosted?.resource is ArtifactResource.Site)
+        val published = knownMessageSiteInfo("https://pv-demo.okou.app/")
+        assertTrue(published?.resource is ArtifactResource.ResolvedHtml)
+        assertEquals("https://pv-demo.okou.app/", published?.browserUrl?.toString())
+    }
+
+    @Test
+    fun inlineImageSourcesAndSavedStateGuardsNormalizePublishedFilesAndBoundLinks() {
+        assertEquals(
+            "external-image:https://cdn.vm0.io/artifacts/user_reader/id/photo.png",
+            inlineImageSource("/f/reader/id/photo.png"),
+        )
+        assertEquals(
+            "external-image:https://cdn.vm0.io/artifacts/user_1/dir/photo.png",
+            inlineImageSource("https://cdn.okou.io/artifacts/user_1/dir/photo.png"),
+        )
+        assertEquals(
+            "/api/web/file-url?file_id=file-1&filename=photo.png",
+            inlineImageSource("/api/web/file-url?file_id=file-1&filename=photo.png"),
+        )
+
+        assertTrue("external-image:https://a.okou.io/j0cekeay38.png".isInMemoryOnlyArtifactLink())
+        assertTrue("https://pv-demo.okou.app/slide.html".isInMemoryOnlyArtifactLink())
+        assertTrue("https://ps-demo.sites.vm0.io/".isInMemoryOnlyArtifactLink())
+        assertTrue(
+            ("/api/web/file-url?file_id=1&filename=" + "a".repeat(600))
+                .isInMemoryOnlyArtifactLink(),
+        )
+        assertFalse("/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.pdf".isInMemoryOnlyArtifactLink())
+        assertFalse("https://a.okou.io/j0cekeay38.png".isInMemoryOnlyArtifactLink())
+        assertFalse("https://launch.okou.app/".isInMemoryOnlyArtifactLink())
+    }
+
+    @Test
+    fun artifactIdentityKeysDeduplicateAcrossExtensionsFilenamesAndFragments() {
+        val withExt = parseMessageArtifact("/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png")
+        val withoutExt = parseMessageArtifact("/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f")
+        assertEquals("/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f", withExt?.identityKey)
+        assertEquals(withExt?.identityKey, withoutExt?.identityKey)
+
+        val namedUpload =
+            parseMessageArtifact("/api/web/file-url?file_id=file-7&filename=Chart%20v1.png")
+        val bareUpload = parseMessageArtifact("/api/web/file-url?file_id=file-7")
+        assertEquals("/api/web/file-url?file_id=file-7", namedUpload?.identityKey)
+        assertEquals(namedUpload?.identityKey, bareUpload?.identityKey)
+
+        val pageOne = parseMessageArtifact("/f/reader/id/report.pdf#page=1")
+        val pageTwo = parseMessageArtifact("/f/reader/id/report.pdf#page=2")
+        assertEquals(
+            "https://cdn.vm0.io/artifacts/user_reader/id/report.pdf",
+            pageOne?.identityKey,
+        )
+        assertEquals(pageOne?.identityKey, pageTwo?.identityKey)
+
+        val previewSlide =
+            parseMessageArtifact("https://pv-demo.okou.app/#slide-2")
+                as? MessageArtifact.PublishedSite
+        assertEquals("https://pv-demo.okou.app/#slide-2", previewSlide?.canonicalLink)
+        assertEquals("https://pv-demo.okou.app/", previewSlide?.identityKey)
+
+        val rootWelcome =
+            parseMessageArtifact("https://sproutpop-launch-deck-p9jk.okou.app")
+                as? MessageArtifact.PublishedSite
+        val rootWelcomeSlash =
+            parseMessageArtifact("https://sproutpop-launch-deck-p9jk.okou.app/")
+                as? MessageArtifact.PublishedSite
+        val expectedCover =
+            "https://static.vm0.io/vm0/welcome-thread/2026-10-26-previews/sproutpop-a826bd3d2831.png"
+        assertEquals(expectedCover, rootWelcome?.coverUrl)
+        assertEquals(expectedCover, rootWelcomeSlash?.coverUrl)
     }
 }

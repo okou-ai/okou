@@ -279,17 +279,29 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
 @Composable
 internal fun AssistantFailureCard(reason: String?, content: @Composable () -> Unit = {}) {
     val copy = assistantRunFailureCopy(reason)
-    FailureFeedbackCard(copy.title, copy.description, content)
+    FailureFeedbackCard(copy.title, description = copy.description, content = content)
+}
+
+@Composable
+internal fun ConversationUnavailableActionCard(modifier: Modifier = Modifier) {
+    FailureFeedbackCard(
+        title = R.string.conversation_action_unavailable_title,
+        modifier = modifier,
+        description = R.string.conversation_action_unavailable_description,
+        testTag = "conversation_unavailable_action_card",
+    )
 }
 
 @Composable
 internal fun FailureFeedbackCard(
     @StringRes title: Int,
+    modifier: Modifier = Modifier,
     @StringRes description: Int? = null,
+    testTag: String = "conversation_failure_card",
     content: @Composable () -> Unit = {},
 ) {
     Surface(
-        Modifier.fillMaxWidth().testTag("conversation_failure_card"),
+        modifier.fillMaxWidth().testTag(testTag),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

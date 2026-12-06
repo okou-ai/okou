@@ -238,6 +238,8 @@ internal fun SessionRoot(
                         consumeIncomingShare = { id ->
                             consumeIncomingShare(id)?.also { avatarDismissToken++ }
                         },
+                        actionOrgId = identity.workspaceId,
+                        actionUserId = identity.userId,
                     )
                 }
                 if (!state.signingOut) {

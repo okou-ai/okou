@@ -6,6 +6,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
 import ai.okou.android.state.rememberEarlierRepliesExpanded
@@ -123,6 +124,7 @@ internal fun ConversationMessageRow(
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
     code: ConversationCodeActions? = null,
+    actionContext: ConversationActionContext? = null,
     animateAvatarIn: LayoutBoundsHolder? = null,
     beforeEarlierRepliesResize: () -> Unit = {},
     beforeDiagramResize: () -> Unit = {},
@@ -175,6 +177,7 @@ internal fun ConversationMessageRow(
                     }
                     val returningReply =
                         imageFocusReply(artifactActions?.restoreKey ?: links?.restoreKey)
+                            ?: markdownLinkFocusReply(links?.restoreKey)
                             ?: code?.returning?.target?.messageId
                     if (returningReply != null) {
                         LaunchedEffect(returningReply, entry.earlier) {
@@ -201,6 +204,7 @@ internal fun ConversationMessageRow(
                                             links = links,
                                             beforeParsedLayout = beforeEarlierRepliesResize,
                                             code = codeActions,
+                                            actionContext = actionContext,
                                         )
                                     }
                                 }
@@ -217,9 +221,15 @@ internal fun ConversationMessageRow(
                     findHighlight = findHighlight?.takeIf { it.messageId == message.id },
                     links = links,
                     code = codeActions,
+                    actionContext = actionContext,
                 )
                 if (entry.earlier.isNotEmpty() && artifactActions != null) {
-                    EarlierReplyArtifacts(entry, artifactActions, interactiveLinks = links != null)
+                    EarlierReplyArtifacts(
+                        entry,
+                        artifactActions,
+                        interactiveLinks = links != null,
+                        actionContext = actionContext,
+                    )
                 }
             }
         else ->
@@ -313,19 +323,40 @@ private fun OutgoingMessageBubble(
     }
 }
 
+private data class EarlierReplyLayoutInput(
+    val earlier: List<ReplyArtifact>,
+    val blocks: List<HistoryBlock>,
+    val interactiveLinks: Boolean,
+    val requireUrlTerminator: Boolean,
+    val actionContext: ConversationActionContext?,
+)
+
 @Composable
 private fun EarlierReplyArtifacts(
     entry: ConversationMessage,
     actions: ChatArtifactActions,
     interactiveLinks: Boolean,
+    actionContext: ConversationActionContext?,
 ) {
     // Reuse the earlier replies' parsed results across chunks of the latest reply.
     val candidates = remember(entry.earlier) { earlierReplyArtifacts(entry.earlier) }
     if (candidates.isEmpty()) return
     val group =
-        rememberMarkdownLayout(Triple(candidates, entry.message.blocks, interactiveLinks)) {
-            (earlier, blocks, links) ->
-            earlier.afterLatestReply(blocks, links)
+        rememberMarkdownLayout(
+            EarlierReplyLayoutInput(
+                candidates,
+                entry.message.blocks,
+                interactiveLinks,
+                entry.message.streaming,
+                actionContext,
+            ),
+        ) { input ->
+            input.earlier.afterLatestReply(
+                input.blocks,
+                input.interactiveLinks,
+                input.requireUrlTerminator,
+                input.actionContext,
+            )
         }
     if (group.cards.isNotEmpty()) {
         val spacing =
@@ -581,6 +612,7 @@ private fun MessageBody(
     beforeParsedLayout: (() -> Unit)? = null,
     code: ConversationCodeActions? = null,
     fillBubbleWidth: Boolean = false,
+    actionContext: ConversationActionContext? = null,
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
@@ -648,15 +680,25 @@ private fun MessageBody(
         val threadId = returnActions.threadId
         val interactiveLinks = links != null
         val showCode = code != null
-        LaunchedEffect(message, imageRequest, images, threadId, interactiveLinks, showCode) {
+        LaunchedEffect(
+            message,
+            imageRequest,
+            images,
+            threadId,
+            interactiveLinks,
+            showCode,
+            actionContext,
+        ) {
             val (source, key, autoPlay) = imageRequest
             val candidates =
                 withContext(Dispatchers.Default) {
-                    message.replyPreviewPages(interactiveLinks, showCode)
+                    message.replyPreviewPages(interactiveLinks, showCode, actionContext)
                 }
             val unavailable = images.unavailableSources(threadId)
             val pages = candidates.filter { (focus, page) ->
-                focus == key || page.source !in unavailable
+                focus == key ||
+                    (page.source !in unavailable &&
+                        (inlineImageSource(page.source) ?: page.source) !in unavailable)
             }
             val start = pages.indexOfFirst { (focus, page) ->
                 focus == key && page.source == source
@@ -763,6 +805,8 @@ private fun MessageBody(
                                                 restoreCodeReply,
                                             )
                                         },
+                                    requireUrlTerminator = message.streaming,
+                                    actionContext = actionContext,
                                 )
                             else Text(block.text, style = style, color = foreground)
                     }
@@ -1037,7 +1081,10 @@ private fun MessageStatus(message: HistoryMessage, alignTail: Boolean = false) {
 private fun LegacyFailureCard(message: HistoryMessage) {
     val copy = message.failureReason?.let(::assistantRunFailureCopy)
     val description = copy?.description?.takeIf { message.blocks.isEmpty() }
-    FailureFeedbackCard(copy?.title ?: R.string.history_run_failed, description) {
+    FailureFeedbackCard(
+        title = copy?.title ?: R.string.history_run_failed,
+        description = description,
+    ) {
         if (message.blocks.isNotEmpty()) {
             Column(Modifier.padding(top = 4.dp)) { MessageBody(message, compact = true) }
         }
