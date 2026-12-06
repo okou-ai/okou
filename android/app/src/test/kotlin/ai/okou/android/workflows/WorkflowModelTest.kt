@@ -1373,6 +1373,9 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             // and never replays even when reentering before the Retry-After window elapses.
             var secondAttempts = 0
             service.detailRead = { service.detail.copy(automations = listOf(paused)) }
+            service.rulesRead = {
+                listOf(WorkspaceWorkflowAutomationsItem(service.summary, paused))
+            }
             service.toggle = { _, _ ->
                 secondAttempts++
                 throw ApiFailure.Http(429, null, null, 60L)
@@ -1395,6 +1398,35 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             assertEquals(1, secondAttempts)
             assertFalse(model.state.value.writing)
             assertTrue(model.state.value.toggles.isEmpty())
+
+            // Closing Workflows directly (visibilityChanged(false) without select(null)) also
+            // preempts retry backoff immediately so writing does not block catalog search or
+            // replay in the background.
+            var closedAttempts = 0
+            service.toggle = { _, _ ->
+                closedAttempts++
+                throw ApiFailure.Http(429, null, null, 60L)
+            }
+            model.toggle(paused)
+            runCurrent()
+            assertEquals(1, closedAttempts)
+            assertTrue(model.state.value.writing)
+            val closedAt = testScheduler.currentTime
+            model.visibilityChanged(false)
+            runCurrent()
+            assertEquals(closedAt, testScheduler.currentTime)
+            assertFalse(model.state.value.writing)
+            assertTrue(model.state.value.toggles.isEmpty())
+            val catalogReadsBeforeSearch = service.catalogReads
+            model.searchVisibilityChanged(true)
+            runCurrent()
+            assertEquals(catalogReadsBeforeSearch + 1, service.catalogReads)
+            model.searchVisibilityChanged(false)
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertEquals(1, closedAttempts)
+            model.visibilityChanged(true)
+            runCurrent()
 
             // Ambiguous timeout does not retry under retryUnexecutedWrite.
             var timeoutAttempts = 0
