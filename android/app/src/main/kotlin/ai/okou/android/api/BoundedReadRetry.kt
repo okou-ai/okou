@@ -81,3 +81,45 @@ internal fun Throwable.isTransientApiFailure(): Boolean =
         is ApiFailure.Http -> status == 408 || status == 429 || status in 500..599
         else -> false
     }
+
+internal fun Throwable.canRetryUnexecutedWrite(): Boolean =
+    this is ApiFailure.Network && connectionFailed || this is ApiFailure.Http && status == 429
+
+/** Timing for writes that failed before execution and are safe to repeat. */
+internal fun Throwable.boundedUnexecutedWriteRetryDelayMillis(retries: Int): Long? =
+    if (canRetryUnexecutedWrite()) boundedRetryDelayMillis(retries, this) else null
+
+/** Tracks the shared bounded retry budget across one or more unexecuted write steps. */
+internal class UnexecutedWriteRetryBudget {
+    private var retries = 0
+
+    suspend fun <T> run(
+        canWrite: () -> Boolean = { true },
+        write: suspend (retrying: Boolean) -> T,
+    ): T {
+        var retrying = false
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (!canWrite()) throw CancellationException("Write owner retired")
+            try {
+                return write(retrying)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (!canWrite()) throw CancellationException("Write owner retired")
+                val wait = error.boundedUnexecutedWriteRetryDelayMillis(retries++) ?: throw error
+                delay(wait)
+                currentCoroutineContext().ensureActive()
+                if (!canWrite()) throw CancellationException("Write owner retired")
+                retrying = true
+            }
+        }
+    }
+}
+
+/** Repeats a write under the shared bounded budget only when failure proves non-execution. */
+internal suspend fun <T> retryUnexecutedWrite(
+    canWrite: () -> Boolean = { true },
+    write: suspend (retrying: Boolean) -> T,
+): T = UnexecutedWriteRetryBudget().run(canWrite, write)

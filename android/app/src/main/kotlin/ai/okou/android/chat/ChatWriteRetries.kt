@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
-import kotlinx.coroutines.delay
+import ai.okou.android.api.UnexecutedWriteRetryBudget
 
 internal val ChatRowAction.recoversInBackground: Boolean
     get() =
@@ -21,20 +20,4 @@ internal val ChatRowAction.recoversInBackground: Boolean
         }
 
 /** A pin reorder shares its retry budget across the individual rank writes. */
-internal class ChatWriteRetries {
-    private var remaining = 2
-
-    suspend fun <T> run(write: suspend (retrying: Boolean) -> T): T {
-        var retrying = false
-        while (true) {
-            try {
-                return write(retrying)
-            } catch (error: ApiFailure.Network) {
-                if (!error.connectionFailed || remaining == 0) throw error
-                remaining--
-            }
-            delay(3_000)
-            retrying = true
-        }
-    }
-}
+internal typealias ChatWriteRetries = UnexecutedWriteRetryBudget

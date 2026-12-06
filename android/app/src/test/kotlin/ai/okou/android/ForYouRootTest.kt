@@ -143,13 +143,13 @@ abstract class ForYouRootFixture {
 
     @After fun close() = application.close(compose)
 
-    protected fun openFeed() {
+    protected fun openFeed(expectedTitle: String = FIRST_SUGGESTION_TITLE) {
         application.releaseSummary.countDown()
         compose.waitUntil(10_000) {
             compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull() != null
         }
         compose.onNodeWithTag("for_you_entry").performClick()
-        awaitText(FIRST_SUGGESTION_TITLE)
+        awaitText(expectedTitle)
     }
 
     protected fun label(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
@@ -304,12 +304,12 @@ class ForYouRootTest : ForYouRootFixture() {
         awaitText(label(R.string.for_you_automation_paused, "Interview summary"))
         assertActionSpacing(R.string.for_you_enable, R.string.for_you_dismiss_reminder)
         feed.failDismiss = true
-        compose.onNodeWithText(label(R.string.for_you_dismiss_reminder)).performClick()
+        val dismissReminder = compose.onNodeWithText(label(R.string.for_you_dismiss_reminder))
+        dismissReminder.performClick()
         awaitText(label(R.string.for_you_action_failed))
-        val retry = compose.onNodeWithText(label(R.string.retry))
-        retry.assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
         feed.failDismiss = false
-        retry.performClick()
+        dismissReminder.assertIsEnabled().performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(
             listOf(EXPIRING_CREDITS, PAUSED_AUTOMATION, PAUSED_AUTOMATION),
@@ -470,7 +470,9 @@ class ForYouRootTest : ForYouRootFixture() {
             feed.missingSource = true
             source.performScrollTo().performClick()
             awaitText(label(R.string.for_you_chat_failed))
+            compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
             source.assertDoesNotExist()
+            compose.onNodeWithText("Continue in the original chat").assertDoesNotExist()
         } finally {
             releaseEarlierLookup.complete(Unit)
         }
@@ -541,7 +543,12 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.cardsFailureStatus = null
         fixture.failFeedback = false
         try {
-            compose.onNodeWithText(label(R.string.retry)).assertIsDisplayed().pressEnter()
+            compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
+            compose
+                .onNodeWithText(label(R.string.for_you_feedback_done))
+                .performScrollTo()
+                .assertIsDisplayed()
+                .pressEnter()
             awaitText(NEXT_SUGGESTION_TITLE)
         } finally {
             releaseRefresh.countDown()
@@ -772,9 +779,15 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.failConsume = false
         compose.onNodeWithContentDescription(label(R.string.back)).performClick()
         openFeed()
-        val retry = compose.onNodeWithText(label(R.string.retry))
-        compose.waitUntil(10_000) { retry.fetchSemanticsNodeOrNull() != null }
-        retry.performScrollTo().performClick()
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                CHAT_PERSONAL in
+                    session.uiState.value.ready?.forYou?.state?.value?.unavailableSources.orEmpty()
+            }
+        }
+        compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText("Continue in the original chat").performScrollTo().performClick()
 
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(2, fixture.consumes.size)
@@ -800,6 +813,43 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.failConsume = false
         reloadFeed()
         awaitText("Updated interview follow-up")
+        option.performScrollTo().performClick()
+
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertNoSnackbar()
+        assertEquals(listOf(input), fixture.composer.inputs.values.toList())
+        assertEquals(1, fixture.composer.created.size)
+        assertEquals(2, fixture.consumes.size)
+        assertTrue(fixture.composer.drafts.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun retryingAnAcceptedPresetSettlesWhenRefreshedSourceChatIsGone() {
+        val fixture = feed
+        fixture.firstPresetThread = null
+        fixture.failConsume = true
+        openFeed()
+        val option = compose.onNodeWithText("Continue in the original chat")
+        option.performScrollTo().performClick()
+        awaitText(label(R.string.for_you_action_failed))
+        assertEquals(1, fixture.consumes.size)
+        val input = fixture.composer.inputs.values.single()
+
+        fixture.firstPresetThread = CHAT_PERSONAL
+        fixture.firstSuggestionTitle = "Updated interview follow-up"
+        fixture.missingSource = true
+        fixture.failConsume = false
+        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        openFeed("Updated interview follow-up")
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                CHAT_PERSONAL in
+                    session.uiState.value.ready?.forYou?.state?.value?.unavailableSources.orEmpty()
+            }
+        }
+        compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
         option.performScrollTo().performClick()
 
         awaitText(NEXT_SUGGESTION_TITLE)

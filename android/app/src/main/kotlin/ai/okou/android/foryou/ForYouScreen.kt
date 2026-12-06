@@ -71,7 +71,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -533,20 +532,10 @@ private fun SuggestionActions(
     val attempt = composerState.entry(ComposerTarget(suggestionId = card.id))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (option in card.content.options) {
-            if (option.threadId in state.unavailableSources) {
-                if (
-                    attempt.suggestionDraftThreadId != null &&
-                        attempt.suggestionOption == option.id &&
-                        state.notice?.value?.retry !is ForYouAction.Choose
-                )
-                    TextButton(
-                        onClick = { model.act(card.id, ForYouAction.Choose(option)) },
-                        enabled = !state.busy,
-                    ) {
-                        Text(stringResource(R.string.retry))
-                    }
+            if (
+                option.threadId in state.unavailableSources && attempt.suggestionOption != option.id
+            )
                 continue
-            }
             val actionLabel =
                 stringResource(
                     if (option.threadId == null) R.string.for_you_new_option
@@ -850,12 +839,9 @@ private fun ForYouFeedbackMessage(
     receipt: FeedbackReceipt<ForYouNotice>?,
 ) {
     if (receipt == null) return
-    val notice = receipt.value
-    val message = stringResource(notice.message)
-    val retry = notice.retry?.let { stringResource(R.string.retry) }
+    val message = stringResource(receipt.value.message)
     LaunchedEffect(host, receipt, message) {
-        val result = host.showSnackbar(message, retry, duration = SnackbarDuration.Indefinite)
-        if (result == SnackbarResult.ActionPerformed) model.retry(receipt)
-        else model.dismissNotice(receipt)
+        host.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+        model.dismissNotice(receipt)
     }
 }

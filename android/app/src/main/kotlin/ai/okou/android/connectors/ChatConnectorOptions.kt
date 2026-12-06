@@ -2,13 +2,12 @@ package ai.okou.android.connectors
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.boundedUnexecutedWriteRetryDelayMillis
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.ConnectorOverviewItemAccountsItem
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.nextPaneFeedbackOrder
-import ai.okou.android.settings.canRetryRejectedSettingWrite
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -671,10 +670,7 @@ internal class ChatConnectorOptions(
                 onError(error)
                 currentCoroutineContext().ensureActive()
                 if (!authorized()) return null
-                val wait =
-                    if (error.canRetryRejectedSettingWrite())
-                        boundedRetryDelayMillis(retries++, error)
-                    else null
+                val wait = error.boundedUnexecutedWriteRetryDelayMillis(retries++)
                 if (wait == null) return PolicyWriteAttempt.Failed(error)
                 val superseded =
                     withTimeoutOrNull(wait) {

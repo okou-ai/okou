@@ -3,6 +3,7 @@ package ai.okou.android.preferences
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequestColorTheme
 import ai.okou.android.api.generated.UpdatePreferencesRequestLocale
@@ -13,7 +14,6 @@ import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.nextPaneFeedbackOrder
-import ai.okou.android.settings.canRetryRejectedSettingWrite
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -573,7 +573,7 @@ class MemberPreferencesModel(
             if (
                 (!sent.isScheduleRepairOnly || repairRequested) &&
                     state.pending?.includesAnyOf(sent) == true &&
-                    error.canRetryRejectedSettingWrite()
+                    error.canRetryUnexecutedWrite()
             )
                 boundedRetryDelayMillis(saveFailures, error)
             else null

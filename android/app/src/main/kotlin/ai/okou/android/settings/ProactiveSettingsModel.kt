@@ -2,7 +2,8 @@ package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.boundedUnexecutedWriteRetryDelayMillis
+import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
@@ -241,7 +242,7 @@ internal class ProactiveSettingOwner(
                         http?.status == 409 &&
                         http.code == "MORNING_BRIEF_STATE_CONFLICT"
                 val rejected =
-                    error.canRetryRejectedSettingWrite() ||
+                    error.canRetryUnexecutedWrite() ||
                         error.definitivelyRejectedWrite() ||
                         morningConflict
                 if (rejected && http?.status == 403) discardConfirmation()
@@ -262,9 +263,8 @@ internal class ProactiveSettingOwner(
             try {
                 return service.update(setting, sent.enabled).also { requireCurrent() }
             } catch (error: ApiFailure) {
-                if (!error.canRetryRejectedSettingWrite()) throw error
                 requireCurrent()
-                val wait = boundedRetryDelayMillis(retries++, error) ?: throw error
+                val wait = error.boundedUnexecutedWriteRetryDelayMillis(retries++) ?: throw error
                 val superseded = withTimeoutOrNull(wait) { state.first { it.choice != sent } }
                 requireCurrent()
                 if (superseded != null || mutable.value.choice != sent) return null
