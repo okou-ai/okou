@@ -17,6 +17,14 @@ class MessageArtifactLinkTest {
             "https://launch.okou.app/",
             messageArtifactLink("https://launch.okou.app/path?key=example#section"),
         )
+        assertEquals(
+            "https://launch.okou.app/path?key=example#section",
+            parseMessageArtifact("https://launch.okou.app/path?key=example#section")?.previewLink,
+        )
+        assertEquals(
+            "/artifacts/artifacts2.md#page=1",
+            parseMessageArtifact("$path#page=1")?.previewLink,
+        )
         assertNull(messageArtifactLink("https://example.com$path"))
         assertNull(messageArtifactLink(BuildConfig.WEB_ORIGIN + "$path?key=example"))
         assertNull(messageArtifactLink("https://launch.okou.app.example.com/"))

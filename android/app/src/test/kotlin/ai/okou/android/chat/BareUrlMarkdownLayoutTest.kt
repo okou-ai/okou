@@ -54,7 +54,9 @@ class BareUrlMarkdownLayoutTest {
 
             /api/web/file-url?file_id=file-1&filename=demo.mp4
 
-            https://launch.okou.app/
+            https://launch.okou.app/reports/q4?tab=summary#revenue
+
+            /artifacts/slidesdeck.html#slide-3
             """
                 .trimIndent()
         compose.setContent {
@@ -86,11 +88,13 @@ class BareUrlMarkdownLayoutTest {
         compose.onNodeWithText("Video").assertIsDisplayed()
         compose.onNodeWithText("launch.okou.app").assertIsDisplayed().performClick()
         compose.onNodeWithText("Website").assertIsDisplayed()
+        compose.onNodeWithText("slidesdeck.html").assertIsDisplayed().performClick()
         assertEquals(
             listOf(
                 "https://a.okou.io/j0cekeay38.png",
                 "/api/web/file-url?file_id=file-1&filename=demo.mp4",
-                "https://launch.okou.app/",
+                "https://launch.okou.app/reports/q4?tab=summary#revenue",
+                "/artifacts/slidesdeck.html#slide-3",
             ),
             opened,
         )

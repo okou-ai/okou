@@ -572,11 +572,7 @@ internal constructor(
         }
 
     internal fun parseArtifactLink(value: String): String? =
-        when (val artifact = service.parseArtifact(value)) {
-            is MessageArtifact.HostedSite -> artifact.url.toString()
-            null -> null
-            else -> artifact.canonicalLink
-        }
+        service.parseArtifact(value)?.previewLink
 
     internal fun cachedThumbnail(url: String, item: ArtifactItem?): Bitmap? =
         thumbnails.get(ThumbnailKey(url, item?.id, item?.catalogImageIdentity))?.let {
@@ -1318,14 +1314,8 @@ internal constructor(
                                     authorized.url
                                         .newBuilder()
                                         .encodedPath(site.url.encodedPath)
-                                        .apply {
-                                            if (site.url.encodedQuery != null) {
-                                                encodedQuery(site.url.encodedQuery)
-                                            }
-                                            if (site.url.encodedFragment != null) {
-                                                encodedFragment(site.url.encodedFragment)
-                                            }
-                                        }
+                                        .encodedQuery(site.url.encodedQuery)
+                                        .encodedFragment(site.url.encodedFragment)
                                         .build()
                                 } else {
                                     site.url

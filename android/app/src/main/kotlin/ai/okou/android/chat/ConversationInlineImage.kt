@@ -8,7 +8,7 @@ import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.isExternalVideoSource
-import ai.okou.android.artifacts.messageArtifactLink
+import ai.okou.android.artifacts.parseMessageArtifact
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -143,7 +143,7 @@ internal fun ConversationInlineImage(
                     if (isVideo) R.string.artifact_video else R.string.artifact_image,
                 )
         }
-        val outerArtifact = outerLink?.let(::messageArtifactLink)
+        val outerArtifact = outerLink?.let { parseMessageArtifact(it)?.previewLink }
         val outer = outerLink?.let(::conversationLink)
         val action: (() -> Unit)? =
             when {

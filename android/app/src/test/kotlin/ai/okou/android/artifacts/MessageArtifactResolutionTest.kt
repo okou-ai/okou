@@ -163,6 +163,27 @@ class MessageArtifactResolutionTest {
                 info.resource,
             )
             assertNotNull(info.linkSource)
+
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/api/artifact-references/slidesdeck.html" ->
+                        MockResponse()
+                            .setHeader("Content-Type", "application/json")
+                            .setBody(
+                                """{"url":"https://pv-slides.okou.app/index.html","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"https://pv-slides.okou.app/index.html","downloadAllowed":false,"filename":"slidesdeck.html","contentType":"text/html","target":{"kind":"html","id":"11111111-1111-4111-8111-111111111111"}}""",
+                            )
+                    else -> null
+                }
+            }
+            val htmlSlide = api.service.artifacts.info("/artifacts/slidesdeck.html#slide-3")
+            assertEquals(
+                "https://pv-slides.okou.app/index.html#slide-3",
+                htmlSlide.browserUrl?.toString(),
+            )
+            assertEquals(
+                ArtifactResource.ResolvedHtml(checkNotNull(htmlSlide.browserUrl)),
+                htmlSlide.resource,
+            )
         }
     }
 
