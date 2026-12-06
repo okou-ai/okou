@@ -25,6 +25,13 @@ import {
   mockAttachmentChat,
   publicArtifactUrl,
 } from "./chat-attachment-test-helpers.ts";
+import {
+  attachment,
+  conversation,
+  fileParts,
+  serveUploaded,
+  userRow,
+} from "./attachment-preview-boundaries.ts";
 import { pdfServices, readSavedPdf } from "./message-export-boundaries.ts";
 
 const context = testContext();
@@ -47,11 +54,7 @@ const EXPORTS = [
   },
 ] as const;
 
-async function openExportMenu(
-  tier: "limited-free-1" | "pro",
-  url = SOURCE_URL,
-  source = "# Summary report\n\nThe launch plan is ready.",
-): Promise<HTMLElement> {
+function mockBillingTier(tier: "limited-free-1" | "pro") {
   context.mocks.api(billingStatusContract.get, ({ respond }) => {
     return respond(200, {
       ...defaultBillingStatus(),
@@ -60,6 +63,14 @@ async function openExportMenu(
       onboardingPaymentPending: false,
     });
   });
+}
+
+async function openExportMenu(
+  tier: "limited-free-1" | "pro",
+  url = SOURCE_URL,
+  source = "# Summary report\n\nThe launch plan is ready.",
+): Promise<HTMLElement> {
+  mockBillingTier(tier);
   context.mocks.http.get(SOURCE_URL, () => {
     return HttpResponse.text(source, {
       headers: { "Content-Type": "text/markdown" },
@@ -229,25 +240,70 @@ test("Markdown artifact PDF exports preserve Unicode subscripts and superscripts
   expect(text).toContain("ν₁=1;mol⁻¹");
 });
 
+function mockExportWorker() {
+  for (const url of [
+    platformMessagePdfFontUrls.regular,
+    platformMessagePdfFontUrls.bold,
+  ]) {
+    context.mocks.http.get(url, () => {
+      return HttpResponse.arrayBuffer(new ArrayBuffer(8));
+    });
+  }
+  context.mocks.browser.dedicatedWorker((message) => {
+    const request = message as DocumentExportRequest;
+    const output = "kind" in request ? EXPORTS[1] : EXPORTS[0];
+    return Promise.resolve({
+      ok: true,
+      blob: new Blob([output.bytes], { type: output.contentType }),
+    });
+  });
+}
+
+test.each([
+  { label: "Download", filename: FILENAME, contentType: null },
+  ...EXPORTS.map(({ label, format, contentType }) => {
+    return {
+      label: `Download as ${label}`,
+      filename: `summary.${format}`,
+      contentType,
+    };
+  }),
+])(
+  "a free workspace can use $label on uploaded Markdown",
+  async ({ label, filename, contentType }) => {
+    const file = attachment(FILENAME, "text/markdown");
+    const browser = context.mocks.browser.blobDownload();
+    mockBillingTier("limited-free-1");
+    mockExportWorker();
+    serveUploaded(context, [file]);
+    context.mocks.http.get(file.url.split("?")[0], () => {
+      return HttpResponse.text("# Uploaded notes");
+    });
+    await conversation(context, { chatEvents: [userRow(fileParts([file]))] });
+
+    click(await findNamedButton(`Open markdown preview for ${FILENAME}`));
+    const preview = await screen.findByTestId("artifact-sidebar");
+    await within(preview).findByRole("heading", { name: "Uploaded notes" });
+    click(await findNamedButton("Download artifact", preview));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryAllByText("Pro")).toHaveLength(0);
+
+    click(await findNamedMenuItem(label, menu));
+    await waitFor(() => {
+      expect(browser.downloads).toHaveLength(1);
+    });
+    expect(browser.downloads[0]).toMatchObject(
+      contentType
+        ? { filename, blob: { type: contentType } }
+        : { filename, url: file.url, blob: null },
+    );
+  },
+);
+
 test.each(EXPORTS)(
   "Pro Markdown $label exports download the expected filename and worker bytes",
   async ({ format, label, contentType, bytes }) => {
-    for (const url of [
-      platformMessagePdfFontUrls.regular,
-      platformMessagePdfFontUrls.bold,
-    ]) {
-      context.mocks.http.get(url, () => {
-        return HttpResponse.arrayBuffer(new ArrayBuffer(8));
-      });
-    }
-    context.mocks.browser.dedicatedWorker((message) => {
-      const request = message as DocumentExportRequest;
-      const output = "kind" in request ? EXPORTS[1] : EXPORTS[0];
-      return Promise.resolve({
-        ok: true,
-        blob: new Blob([output.bytes], { type: output.contentType }),
-      });
-    });
+    mockExportWorker();
     const browser = context.mocks.browser.blobDownload({ deferRead: true });
     const menu = await openExportMenu("pro");
 

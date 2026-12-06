@@ -6,6 +6,7 @@ import { preparePdfAssets } from "../../lib/message-pdf/assets.ts";
 import { parseMessagePdfTree } from "../../lib/message-pdf/document.ts";
 import { generateMarkdownDocxBlob } from "../../lib/markdown-docx.ts";
 import { generateMessagePdfBlob } from "../../lib/message-pdf/index.ts";
+import { authenticatedWebFile } from "../../lib/message-url.ts";
 import { fetchResource } from "../../lib/resource-fetch.ts";
 import { triggerBlobDownload } from "../../views/okou-page/attachment-url.ts";
 import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
@@ -148,7 +149,10 @@ export const downloadMarkdownArtifact$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    if (!(await set(passArtifactPaywall$, "artifact_export", signal))) {
+    if (
+      !authenticatedWebFile(input.url) &&
+      !(await set(passArtifactPaywall$, "artifact_export", signal))
+    ) {
       return;
     }
     const resource = await set(requiredAttachmentSource$, input.url, signal);

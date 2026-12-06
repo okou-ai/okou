@@ -1,4 +1,5 @@
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
+import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   findNamedMenuItem,
@@ -17,6 +18,10 @@ import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  billingPlanCapabilities,
+  defaultBillingStatus,
+} from "../../../mocks/handlers/api-billing.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
@@ -86,6 +91,30 @@ test("chat-attachment-artifact-viewer-001 reopening the private text uses the or
   const again = await screen.findByTestId("artifact-sidebar");
   await within(again).findByText("Original field notes");
 });
+
+test("a free workspace can download a ZIP uploaded in chat", async () => {
+  const bundle = attachment("field-notes.zip", "application/zip");
+  const browser = context.mocks.browser.blobDownload();
+  context.mocks.api(billingStatusContract.get, ({ respond }) => {
+    return respond(200, {
+      ...defaultBillingStatus(),
+      tier: "limited-free-1",
+      ...billingPlanCapabilities("limited-free-1"),
+      onboardingPaymentPending: false,
+    });
+  });
+  serveUploaded(context, [bundle]);
+  await conversation(context, { chatEvents: [userRow(fileParts([bundle]))] });
+
+  click(await findAction("button", "Download field-notes.zip"));
+
+  await waitFor(() => {
+    expect(browser.downloads).toStrictEqual([
+      { filename: bundle.filename, url: bundle.url, blob: null },
+    ]);
+  });
+});
+
 test("chat-attachment-artifact-viewer-027 when direct download is off, assistant ZIP cards open the generic sidebar", async () => {
   const bundle = attachment("release-bundle.zip", "application/zip");
   const browser = context.mocks.browser.blobDownload();
