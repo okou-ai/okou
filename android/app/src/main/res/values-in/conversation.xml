@@ -70,4 +70,19 @@
     <string name="conversation_code_full">Kode lengkap</string>
     <string name="conversation_code_expand">Perluas tampilan kode</string>
     <string name="conversation_code_collapse">Perkecil tampilan kode</string>
+    <string name="conversation_feedback_suggestion">Saran</string>
+    <string name="conversation_feedback_email_draft">draf email</string>
+    <string name="conversation_feedback_sent_email">email yang telah dikirim</string>
+    <string name="conversation_feedback_reply_one">Dikutip dari balasan Anda</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="other">%1$d bagian dikutip dari balasan Anda</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">Dikutip dari %1$s</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="other">%1$d bagian dikutip dari %2$s</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">Diteruskan dari “%1$s”</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="other">%1$d bagian diteruskan dari “%2$s”</item>
+    </plurals>
 </resources>

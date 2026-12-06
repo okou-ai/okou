@@ -70,4 +70,19 @@
     <string name="conversation_code_full">コード全体</string>
     <string name="conversation_code_expand">コードビューアを拡大</string>
     <string name="conversation_code_collapse">コードビューアを縮小</string>
+    <string name="conversation_feedback_suggestion">提案</string>
+    <string name="conversation_feedback_email_draft">メールの下書き</string>
+    <string name="conversation_feedback_sent_email">送信済みメール</string>
+    <string name="conversation_feedback_reply_one">返信から引用</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="other">返信から %1$d 件を引用</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">%1$sから引用</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="other">%2$sから %1$d 件を引用</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">「%1$s」から転送</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="other">「%2$s」から %1$d 件を転送</item>
+    </plurals>
 </resources>

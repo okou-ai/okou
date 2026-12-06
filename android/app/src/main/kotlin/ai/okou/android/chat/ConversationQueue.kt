@@ -53,8 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 
 internal data class ConversationContent(
     val messages: List<ConversationMessage>,
@@ -134,11 +132,12 @@ internal fun conversationContent(
                 preview.eventId,
                 null,
                 HistoryRole.User,
-                buildList {
-                    if (preview.text.isNotEmpty())
-                        add(HistoryBlock(HistoryBlockKind.Text, preview.text))
-                    preview.attachments.forEach { add(it.historyBlock()) }
-                },
+                preview.blocks
+                    ?: buildList {
+                        if (preview.text.isNotEmpty())
+                            add(HistoryBlock(HistoryBlockKind.Text, preview.text))
+                        preview.attachments.forEach { add(it.historyBlock()) }
+                    },
                 queued = preview.disposition == TextDisposition.Queued,
                 rejected = preview.disposition == TextDisposition.Rejected,
                 queueSequence = preview.sequence,
@@ -322,29 +321,8 @@ private fun QueueRow(
     val message = entry.message
     val workflow = message.queuedWorkflow
     val revoke = controls?.revoke(message.id, entry.preview)
-    val summary =
-        remember(message) {
-            workflow?.name
-                ?: message.blocks
-                    .mapNotNull {
-                        when (it.kind) {
-                            HistoryBlockKind.Text -> it.text
-                            HistoryBlockKind.Reference,
-                            HistoryBlockKind.Attachment -> it.title
-                            else -> null
-                        }
-                    }
-                    .joinToString("\n")
-        }
-    val attachments =
-        remember(message.blocks) {
-            message.blocks.count {
-                it.kind == HistoryBlockKind.Attachment ||
-                    it.kind == HistoryBlockKind.Reference &&
-                        Json.parseToJsonElement(it.text).jsonObject.text("type") in
-                            setOf("attachment", "file", "image")
-            }
-        }
+    val summary = remember(message) { workflow?.name ?: message.blocks.userSummaryText() }
+    val attachments = remember(message.blocks) { message.blocks.count { it.isAttachmentBlock() } }
     val metadata =
         when {
             workflow != null -> stringResource(R.string.conversation_queue_automation)

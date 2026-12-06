@@ -241,8 +241,7 @@ class ConversationRouteTest {
         assertEquals(HistoryPhase.Ready, history.phase)
         assertTrue(scrollEventId(31) in history.transcript?.persistedIds.orEmpty())
         compose.onNodeWithText(reply).assertIsDisplayed()
-        compose.onNodeWithText(authored).assertIsDisplayed()
-        compose.onNodeWithText(referenceTitle).assertIsDisplayed()
+        compose.onNodeWithText("$authored$referenceTitle").assertIsDisplayed()
         compose.onNodeWithText(file).assertIsDisplayed()
         compose.onNodeWithText(mcpPrompt).assertIsDisplayed()
         compose

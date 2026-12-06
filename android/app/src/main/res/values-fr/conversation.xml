@@ -78,4 +78,25 @@
     <string name="conversation_code_full">Code complet</string>
     <string name="conversation_code_expand">Agrandir la vue du code</string>
     <string name="conversation_code_collapse">Réduire la vue du code</string>
+    <string name="conversation_feedback_suggestion">Suggestion</string>
+    <string name="conversation_feedback_email_draft">un brouillon d’e-mail</string>
+    <string name="conversation_feedback_sent_email">un e-mail envoyé</string>
+    <string name="conversation_feedback_reply_one">Cité depuis votre réponse</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="one">%1$d partie citée depuis votre réponse</item>
+        <item quantity="many">%1$d parties citées depuis votre réponse</item>
+        <item quantity="other">%1$d parties citées depuis votre réponse</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">Cité depuis %1$s</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="one">%1$d partie citée depuis %2$s</item>
+        <item quantity="many">%1$d parties citées depuis %2$s</item>
+        <item quantity="other">%1$d parties citées depuis %2$s</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">Transféré depuis «\u00A0%1$s\u00A0»</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="one">%1$d partie transférée depuis «\u00A0%2$s\u00A0»</item>
+        <item quantity="many">%1$d parties transférées depuis «\u00A0%2$s\u00A0»</item>
+        <item quantity="other">%1$d parties transférées depuis «\u00A0%2$s\u00A0»</item>
+    </plurals>
 </resources>

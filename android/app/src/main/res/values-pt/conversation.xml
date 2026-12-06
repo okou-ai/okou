@@ -78,4 +78,25 @@
     <string name="conversation_code_full">Código completo</string>
     <string name="conversation_code_expand">Expandir a visualização do código</string>
     <string name="conversation_code_collapse">Recolher a visualização do código</string>
+    <string name="conversation_feedback_suggestion">Sugestão</string>
+    <string name="conversation_feedback_email_draft">um rascunho de e-mail</string>
+    <string name="conversation_feedback_sent_email">um e-mail enviado</string>
+    <string name="conversation_feedback_reply_one">Citado da sua resposta</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="one">%1$d parte citada da sua resposta</item>
+        <item quantity="many">%1$d partes citadas da sua resposta</item>
+        <item quantity="other">%1$d partes citadas da sua resposta</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">Citado de %1$s</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="one">%1$d parte citada de %2$s</item>
+        <item quantity="many">%1$d partes citadas de %2$s</item>
+        <item quantity="other">%1$d partes citadas de %2$s</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">Encaminhado de “%1$s”</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="one">%1$d parte encaminhada de “%2$s”</item>
+        <item quantity="many">%1$d partes encaminhadas de “%2$s”</item>
+        <item quantity="other">%1$d partes encaminhadas de “%2$s”</item>
+    </plurals>
 </resources>

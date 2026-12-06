@@ -70,4 +70,19 @@
     <string name="conversation_code_full">전체 코드</string>
     <string name="conversation_code_expand">코드 뷰어 확장</string>
     <string name="conversation_code_collapse">코드 뷰어 축소</string>
+    <string name="conversation_feedback_suggestion">제안</string>
+    <string name="conversation_feedback_email_draft">이메일 초안</string>
+    <string name="conversation_feedback_sent_email">보낸 이메일</string>
+    <string name="conversation_feedback_reply_one">답변에서 인용</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="other">답변에서 %1$d개 부분 인용</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">%1$s에서 인용</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="other">%2$s에서 %1$d개 부분 인용</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">“%1$s”에서 전달됨</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="other">“%2$s”에서 %1$d개 부분 전달됨</item>
+    </plurals>
 </resources>

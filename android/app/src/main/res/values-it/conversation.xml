@@ -78,4 +78,25 @@
     <string name="conversation_code_full">Codice completo</string>
     <string name="conversation_code_expand">Espandi la vista del codice</string>
     <string name="conversation_code_collapse">Riduci la vista del codice</string>
+    <string name="conversation_feedback_suggestion">Suggerimento</string>
+    <string name="conversation_feedback_email_draft">una bozza di email</string>
+    <string name="conversation_feedback_sent_email">un’e-mail inviata</string>
+    <string name="conversation_feedback_reply_one">Citato dalla tua risposta</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="one">%1$d parte citata dalla tua risposta</item>
+        <item quantity="many">%1$d parti citate dalla tua risposta</item>
+        <item quantity="other">%1$d parti citate dalla tua risposta</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">Citato da %1$s</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="one">%1$d parte citata da %2$s</item>
+        <item quantity="many">%1$d parti citate da %2$s</item>
+        <item quantity="other">%1$d parti citate da %2$s</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">Inoltrato da “%1$s”</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="one">%1$d parte inoltrata da “%2$s”</item>
+        <item quantity="many">%1$d parti inoltrate da “%2$s”</item>
+        <item quantity="other">%1$d parti inoltrate da “%2$s”</item>
+    </plurals>
 </resources>

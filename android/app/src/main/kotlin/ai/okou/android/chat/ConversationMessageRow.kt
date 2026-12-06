@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +62,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutBoundsHolder
@@ -70,14 +73,20 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -279,7 +288,11 @@ private fun OutgoingMessageBubble(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (message.blocks.any { it.kind != HistoryBlockKind.Attachment })
-                    MessageBody(message, findHighlight = findHighlight)
+                    MessageBody(
+                        message,
+                        findHighlight = findHighlight,
+                        fillBubbleWidth = attachments.isNotEmpty(),
+                    )
                 if (attachments.isNotEmpty())
                     ChatMessageAttachments(
                         message.id,
@@ -544,12 +557,13 @@ private fun ConversationMeta(
     text: String,
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Text(
         text,
         modifier,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = color,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
@@ -566,6 +580,7 @@ private fun MessageBody(
     links: ConversationLinkActions? = null,
     beforeParsedLayout: (() -> Unit)? = null,
     code: ConversationCodeActions? = null,
+    fillBubbleWidth: Boolean = false,
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
@@ -664,21 +679,32 @@ private fun MessageBody(
             }
         }
     }
+    val highlighted = bodyHighlight?.target?.highlighted == true
     val foreground =
         when {
-            bodyHighlight?.target?.highlighted == true -> colors.onSecondaryContainer
+            highlighted -> colors.onSecondaryContainer
             compact -> colors.onSurfaceVariant
             else -> colors.onSurface
         }
+    val mutedForeground = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val quoteBorderColor = if (highlighted) colors.onSecondaryContainer else colors.outlineVariant
     val style =
         when {
             earlierReply -> typography.bodyMedium.copy(color = colors.onSurfaceVariant)
             compact -> typography.bodyMedium
             else -> typography.bodyLarge
         }
+    val multiQuoteSizing =
+        if (
+            message.role == HistoryRole.User &&
+                message.blocks.count { it.kind == HistoryBlockKind.Feedback } > 1
+        ) {
+            if (fillBubbleWidth) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max)
+        } else Modifier
     SelectionContainer {
         Column(
-            Modifier.conversationFindHighlight(bodyHighlight)
+            multiQuoteSizing
+                .conversationFindHighlight(bodyHighlight)
                 .then(
                     if (imageRestore || codeRestore != null || restoredReplyFocus)
                         Modifier.focusRequester(replyFocus)
@@ -688,51 +714,256 @@ private fun MessageBody(
                 ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            for ((index, block) in message.blocks.withIndex()) {
-                when (block.kind) {
-                    HistoryBlockKind.Unsupported ->
-                        ConversationMeta(stringResource(R.string.history_unsupported))
-                    HistoryBlockKind.Reference ->
-                        ConversationMeta(block.title ?: stringResource(R.string.history_reference))
-                    HistoryBlockKind.Attachment -> Unit
-                    HistoryBlockKind.Error -> Text(block.text, style = style, color = foreground)
-                    HistoryBlockKind.Text ->
-                        if (message.role == HistoryRole.Assistant)
-                            HistoryMarkdown(
-                                block.text,
-                                style,
-                                replyArtifacts,
-                                "${message.id}/$index",
-                                artifactTurnKey,
-                                markdownHighlight?.takeIf {
-                                    it.target.bodyIndex == null || it.target.bodyIndex == index
-                                },
-                                links,
-                                compactReply = earlierReply,
-                                beforeParsedLayout = beforeParsedLayout,
-                                code =
-                                    code?.let {
-                                        ConversationCodeBody(
-                                            it,
-                                            message.id,
-                                            index,
-                                            restoreCodeReply,
-                                        )
+            if (message.role == HistoryRole.User) {
+                UserMessageBlocks(
+                    blocks = message.blocks,
+                    style = style,
+                    foreground = foreground,
+                    mutedForeground = mutedForeground,
+                    quoteBorderColor = quoteBorderColor,
+                    trigger = message.trigger,
+                )
+            } else {
+                for ((index, block) in message.blocks.withIndex()) {
+                    when (block.kind) {
+                        HistoryBlockKind.Unsupported ->
+                            ConversationMeta(
+                                stringResource(R.string.history_unsupported),
+                                color = mutedForeground,
+                            )
+                        HistoryBlockKind.Reference,
+                        HistoryBlockKind.Feedback ->
+                            ConversationMeta(
+                                block.title ?: stringResource(R.string.history_reference),
+                                color = mutedForeground,
+                            )
+                        HistoryBlockKind.Attachment -> Unit
+                        HistoryBlockKind.Error ->
+                            Text(block.text, style = style, color = foreground)
+                        HistoryBlockKind.Text ->
+                            if (message.role == HistoryRole.Assistant)
+                                HistoryMarkdown(
+                                    block.text,
+                                    style,
+                                    replyArtifacts,
+                                    "${message.id}/$index",
+                                    artifactTurnKey,
+                                    markdownHighlight?.takeIf {
+                                        it.target.bodyIndex == null || it.target.bodyIndex == index
                                     },
-                            )
-                        else if (message.trigger?.singleLine == true)
-                            ConversationTriggerBody(
-                                block.text,
-                                message.trigger.template,
-                                style,
-                                foreground,
-                            )
-                        else Text(block.text, style = style, color = foreground)
+                                    links,
+                                    compactReply = earlierReply,
+                                    beforeParsedLayout = beforeParsedLayout,
+                                    code =
+                                        code?.let {
+                                            ConversationCodeBody(
+                                                it,
+                                                message.id,
+                                                index,
+                                                restoreCodeReply,
+                                            )
+                                        },
+                                )
+                            else Text(block.text, style = style, color = foreground)
+                    }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun UserMessageBlocks(
+    blocks: List<HistoryBlock>,
+    style: TextStyle,
+    foreground: Color,
+    mutedForeground: Color,
+    quoteBorderColor: Color,
+    trigger: HistoryTrigger?,
+) {
+    // Attachments render together in ChatMessageAttachments below the text body, so omit them here
+    // to match Web's bodyParts grouping across inline runs and consecutive feedback quotes.
+    val visible = blocks.filterNot { it.kind == HistoryBlockKind.Attachment }
+    var index = 0
+    while (index < visible.size) {
+        val block = visible[index]
+        when {
+            block.kind == HistoryBlockKind.Feedback -> {
+                val first = checkNotNull(block.feedback)
+                val group = mutableListOf(first)
+                var next = index + 1
+                while (next < visible.size) {
+                    val candidate =
+                        visible[next].takeIf { it.kind == HistoryBlockKind.Feedback }?.feedback
+                    if (
+                        candidate == null ||
+                            candidate.source != first.source ||
+                            candidate.forwardedChatTitle != first.forwardedChatTitle
+                    )
+                        break
+                    group += candidate
+                    next += 1
+                }
+                UserFeedbackGroup(
+                    items = group,
+                    bodyStyle = style,
+                    foreground = foreground,
+                    mutedForeground = mutedForeground,
+                    borderColor = quoteBorderColor,
+                )
+                index = next
+            }
+            block.isInlineUserContent() -> {
+                val run = mutableListOf(block)
+                var next = index + 1
+                while (next < visible.size && visible[next].isInlineUserContent()) {
+                    run += visible[next]
+                    next += 1
+                }
+                if (
+                    trigger?.singleLine == true &&
+                        run.size == 1 &&
+                        run.single().kind == HistoryBlockKind.Text
+                ) {
+                    ConversationTriggerBody(
+                        run.single().text,
+                        trigger.template,
+                        style,
+                        foreground,
+                    )
+                } else if (run.size == 1 && run.single().kind == HistoryBlockKind.Text) {
+                    Text(run.single().text, style = style, color = foreground)
+                } else {
+                    val inlineText =
+                        remember(run) {
+                            buildAnnotatedString {
+                                for (part in run) {
+                                    if (part.kind == HistoryBlockKind.Text) append(part.text)
+                                    else
+                                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) {
+                                            append(part.title.orEmpty())
+                                        }
+                                }
+                            }
+                        }
+                    Text(inlineText, style = style, color = foreground)
+                }
+                index = next
+            }
+            block.kind == HistoryBlockKind.Reference -> {
+                ConversationMeta(
+                    block.title ?: stringResource(R.string.history_reference),
+                    color = mutedForeground,
+                )
+                index += 1
+            }
+            block.kind == HistoryBlockKind.Unsupported -> {
+                ConversationMeta(
+                    stringResource(R.string.history_unsupported),
+                    color = mutedForeground,
+                )
+                index += 1
+            }
+            block.kind == HistoryBlockKind.Error -> {
+                Text(block.text, style = style, color = foreground)
+                index += 1
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserFeedbackGroup(
+    items: List<HistoryFeedback>,
+    bodyStyle: TextStyle,
+    foreground: Color,
+    mutedForeground: Color,
+    borderColor: Color,
+) {
+    val heading = feedbackGroupHeading(items)
+    val headingStyle = MaterialTheme.typography.bodySmall
+    val quoteStyle = MaterialTheme.typography.bodyMedium
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(heading, style = headingStyle, color = mutedForeground)
+        for ((index, item) in items.withIndex()) {
+            if (index > 0) HorizontalDivider(color = borderColor)
+            Box(
+                Modifier.drawBehind {
+                        val width = 2.dp.toPx()
+                        val x =
+                            if (layoutDirection == LayoutDirection.Ltr) width / 2f
+                            else size.width - width / 2f
+                        drawLine(borderColor, Offset(x, 0f), Offset(x, size.height), width)
+                    }
+                    .padding(start = 12.dp),
+            ) {
+                Text(item.displayQuote, style = quoteStyle, color = mutedForeground)
+            }
+            if (item.note.any { it.kind != HistoryBlockKind.Text || it.text.isNotEmpty() }) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    UserMessageBlocks(
+                        blocks = item.note,
+                        style = bodyStyle,
+                        foreground = foreground,
+                        mutedForeground = mutedForeground,
+                        quoteBorderColor = borderColor,
+                        trigger = null,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun feedbackGroupHeading(items: List<HistoryFeedback>): String {
+    val first = items.first()
+    val count = items.size
+    val forwarded = first.forwardedChatTitle
+    return when (val source = first.source) {
+        is HistoryFeedbackSource.Suggestion ->
+            stringResource(R.string.conversation_feedback_suggestion)
+        is HistoryFeedbackSource.Artifact ->
+            if (count == 1)
+                stringResource(R.string.conversation_feedback_source_one, source.filename)
+            else
+                pluralStringResource(
+                    R.plurals.conversation_feedback_source_many,
+                    count,
+                    count,
+                    source.filename,
+                )
+        is HistoryFeedbackSource.Mail -> {
+            if (forwarded != null) return forwardedFeedbackHeading(count, forwarded)
+            val description =
+                stringResource(
+                    when (source.status) {
+                        HistoryFeedbackSource.Mail.MailStatus.Draft ->
+                            R.string.conversation_feedback_email_draft
+                        HistoryFeedbackSource.Mail.MailStatus.Sent ->
+                            R.string.conversation_feedback_sent_email
+                    },
+                )
+            if (count == 1) stringResource(R.string.conversation_feedback_source_one, description)
+            else
+                pluralStringResource(
+                    R.plurals.conversation_feedback_source_many,
+                    count,
+                    count,
+                    description,
+                )
+        }
+        HistoryFeedbackSource.Reply ->
+            if (forwarded != null) forwardedFeedbackHeading(count, forwarded)
+            else if (count == 1) stringResource(R.string.conversation_feedback_reply_one)
+            else pluralStringResource(R.plurals.conversation_feedback_reply_many, count, count)
+    }
+}
+
+@Composable
+private fun forwardedFeedbackHeading(count: Int, title: String): String =
+    if (count == 1) stringResource(R.string.conversation_feedback_forward_one, title)
+    else pluralStringResource(R.plurals.conversation_feedback_forward_many, count, count, title)
 
 private data class ReplyMediaOpen(val source: String, val focusKey: String, val autoPlay: Boolean)
 
