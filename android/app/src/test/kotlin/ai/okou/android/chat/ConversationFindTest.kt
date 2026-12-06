@@ -116,7 +116,7 @@ class ConversationFindTest {
             val row = HistoryEvent.decode(historyEventWire(seq = 1))
             val retired = "/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
             val reply =
-                "Check [Approve GitHub]($retired) now.\n\n$retired\n\nFinal visible paragraph."
+                "Check [Approve GitHub]($retired) now.\n\n$retired\n\n(https://a.okou.io/j0cekeay38.png)\n\nFinal visible paragraph."
             val messages =
                 listOf(
                     HistoryMessage(
@@ -157,6 +157,31 @@ class ConversationFindTest {
                     .single()
             assertEquals(0, labelHit.passage?.index)
 
+            val wrappedCardParenHits =
+                conversationFindResults(
+                    messages,
+                    listOf(row),
+                    emptySet(),
+                    artifactCards = true,
+                    imageNames = emptyMap(),
+                    keyword = "(j0cekeay38.png)",
+                    actionContext = context,
+                )
+            assertTrue(wrappedCardParenHits.isEmpty())
+
+            val wrappedCardTitleHit =
+                conversationFindResults(
+                        messages,
+                        listOf(row),
+                        emptySet(),
+                        artifactCards = true,
+                        imageNames = emptyMap(),
+                        keyword = "j0cekeay38.png",
+                        actionContext = context,
+                    )
+                    .single()
+            assertEquals(2, wrappedCardTitleHit.passage?.index)
+
             val tailHit =
                 conversationFindResults(
                         messages,
@@ -168,6 +193,6 @@ class ConversationFindTest {
                         actionContext = context,
                     )
                     .single()
-            assertEquals(2, tailHit.passage?.index)
+            assertEquals(3, tailHit.passage?.index)
         }
 }

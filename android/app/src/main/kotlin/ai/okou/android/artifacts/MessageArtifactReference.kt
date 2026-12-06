@@ -10,17 +10,25 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal sealed interface MessageArtifact {
     val canonicalLink: String
+    val previewLink: String
+        get() = canonicalLink
+
     val identityKey: String
     val kind: ArtifactKind
     val defaultTitle: String
 
     data class Reference(
         val reference: String,
+        val encodedFragment: String? = null,
         override val canonicalLink: String,
         override val identityKey: String,
         override val kind: ArtifactKind,
         override val defaultTitle: String,
-    ) : MessageArtifact
+    ) : MessageArtifact {
+        override val previewLink: String =
+            if (!encodedFragment.isNullOrEmpty()) "$canonicalLink#$encodedFragment"
+            else canonicalLink
+    }
 
     data class AuthenticatedFile(
         val fileId: String,
@@ -57,6 +65,8 @@ internal sealed interface MessageArtifact {
         override val canonicalLink: String,
         override val defaultTitle: String,
     ) : MessageArtifact {
+        override val previewLink: String = url.toString()
+
         override val identityKey: String
             get() = canonicalLink
 
@@ -137,6 +147,7 @@ internal fun parseMessageArtifact(
                 val reference = hash + match.groupValues[2]
                 return MessageArtifact.Reference(
                     reference = reference,
+                    encodedFragment = url.encodedFragment?.takeIf { it.isNotEmpty() },
                     canonicalLink = "/artifacts/$reference",
                     identityKey = "/artifacts/$hash",
                     kind = fileArtifactKind("", reference),

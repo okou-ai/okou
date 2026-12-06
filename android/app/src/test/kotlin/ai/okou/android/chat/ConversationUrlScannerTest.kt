@@ -169,7 +169,7 @@ class ConversationUrlScannerTest {
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&action=deny&expiresIn=1h",
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&expiresIn=30d",
                 "/connectors/permissions?connectorSlug=github&connectorSlug=slack&permission=read&orgId=org_1&userId=user_1",
-                "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1",
+                "/connectors/permissions?permission=read&orgId=org_1&userId=user_1",
                 // Cross-chat remote device approval
                 "/chats/$otherThreadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=SSH",
                 // Missing idempotencyKey on subscription reset

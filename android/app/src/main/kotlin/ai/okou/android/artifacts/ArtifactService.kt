@@ -335,9 +335,16 @@ internal constructor(
                 is MessageArtifact.Reference -> {
                     val resolved = api.resolveArtifactReference(artifact.reference)
                     if (resolved.target.kind == ArtifactReferenceTargetKind.HTML) {
-                        val url =
+                        val baseUrl =
                             artifactHttpsUrl(resolved.url)
                                 ?: throw ApiFailure.IncompatibleResponse()
+                        val url =
+                            if (artifact.encodedFragment != null) {
+                                baseUrl
+                                    .newBuilder()
+                                    .encodedFragment(artifact.encodedFragment)
+                                    .build()
+                            } else baseUrl
                         ArtifactInfo(
                             ArtifactItem(
                                 id,

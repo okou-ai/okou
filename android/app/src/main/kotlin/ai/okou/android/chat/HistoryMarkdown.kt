@@ -823,7 +823,21 @@ private data class HistoryMarkdownContent(
     fun endsWithImage() = images.lastOrNull()?.end?.let { text.drop(it).isBlank() } == true
 
     fun visibleFindSlice(sliceStart: Int = 0, sliceEnd: Int = text.length): String {
-        if (actions.isEmpty()) return text.text.substring(sliceStart, sliceEnd)
+        if (actions.isEmpty()) {
+            if (
+                sliceStart == 0 &&
+                    sliceEnd == text.length &&
+                    images.isEmpty() &&
+                    cards.size == 1 &&
+                    isStandaloneCardWrapper(
+                        text.text.substring(0, cards[0].start),
+                        text.text.substring(cards[0].end),
+                    )
+            ) {
+                return cards[0].title
+            }
+            return text.text.substring(sliceStart, sliceEnd)
+        }
         if (
             sliceStart == 0 &&
                 sliceEnd == text.length &&
@@ -1797,7 +1811,7 @@ private fun renderHistoryMarkdownNode(
                                     builder.append(artifact.defaultTitle)
                                     builder.addStringAnnotation(
                                         "artifact",
-                                        artifact.canonicalLink,
+                                        artifact.previewLink,
                                         start,
                                         builder.length,
                                     )
@@ -1970,7 +1984,7 @@ private fun renderHistoryMarkdownNode(
                             append(artifact.defaultTitle)
                             addStringAnnotation(
                                 "artifact",
-                                artifact.canonicalLink,
+                                artifact.previewLink,
                                 start,
                                 length,
                             )
@@ -2028,7 +2042,7 @@ private fun renderHistoryMarkdownNode(
                 if (artifact != null) {
                     if (length == start) append(artifact.defaultTitle)
                     if (seenArtifacts?.add(artifact.identityKey) == true) {
-                        addStringAnnotation("artifact", artifact.canonicalLink, start, length)
+                        addStringAnnotation("artifact", artifact.previewLink, start, length)
                     } else if (interactiveLinks && conversationLink(node.destination) != null) {
                         addStringAnnotation(
                             ConversationLinkAnnotation,
