@@ -1,5 +1,6 @@
 package ai.okou.android.state
 
+import ai.okou.android.CommittedSearchInput
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.artifacts.ArtifactFilter
@@ -17,11 +18,9 @@ import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
-import ai.okou.android.revertUncommittedSearchText
 import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableIntState
@@ -328,48 +327,25 @@ internal class ConnectorDirectoryState(
     var slug by mutableStateOf(slug)
     var category by mutableStateOf(category)
     var connected by mutableStateOf(connected)
-    val input = TextFieldState(initialQuery, initialSelection)
-    private var committedSelection = initialSelection
-    private var composing = false
-    var committedQuery by mutableStateOf(initialQuery)
-        private set
+    private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
+    val input: TextFieldState
+        get() = queryInput.state
+
+    val committedQuery: String
+        get() = queryInput.committedText
 
     val hasPendingInput: Boolean
         get() = hasPendingSearchText(input.text, input.composition, committedQuery.trim())
 
-    fun onComposingChange(active: Boolean) {
-        composing = active
-    }
+    fun onComposingChange(active: Boolean) = queryInput.onComposingChange(active)
 
-    fun commitQuery(value: String): Boolean {
-        composing = false
-        committedSelection = input.selection
-        if (committedQuery == value) return false
-        committedQuery = value
-        return true
-    }
+    fun commitQuery(value: String): Boolean = queryInput.commit(value)
 
-    fun clearQuery(): Boolean {
-        composing = false
-        input.clearText()
-        committedSelection = TextRange.Zero
-        if (committedQuery.isEmpty()) return false
-        committedQuery = ""
-        return true
-    }
+    fun clearQuery(): Boolean = queryInput.clear()
 
-    fun cancelComposition() {
-        val hadComposition = composing || input.composition != null
-        composing = false
-        if (hadComposition) input.revertUncommittedSearchText(committedQuery, committedSelection)
-    }
+    fun cancelComposition() = queryInput.cancelComposition()
 
-    fun savedQuery(): TextFieldValue {
-        val uncommitted = composing || input.composition != null
-        val text = if (!uncommitted) input.text.toString() else committedQuery
-        val selection = if (!uncommitted) input.selection else committedSelection
-        return TextFieldValue(text, selection)
-    }
+    fun savedQuery(): TextFieldValue = queryInput.savedQuery()
 }
 
 @Composable
@@ -456,9 +432,7 @@ internal class ChatSearchState(
     restoredScopeStartMillis: Long? = null,
     private val uptimeMillis: () -> Long = SystemClock::uptimeMillis,
 ) {
-    private var committedText = initialQuery
-    private var committedSelection = initialSelection
-    private var composing = false
+    private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
     private var scope by
         mutableStateOf(
             WorkspaceSearchScope(
@@ -467,7 +441,8 @@ internal class ChatSearchState(
                 restoredScopeStartMillis?.let { WorkspaceSearchScopeStart(it, uptimeMillis) },
             ),
         )
-    val input = TextFieldState(initialQuery, initialSelection)
+    val input: TextFieldState
+        get() = queryInput.state
 
     val keyword: String
         get() = scope.keyword
@@ -493,14 +468,10 @@ internal class ChatSearchState(
 
     val readFailureAnnouncement = ReadFailureAnnouncement()
 
-    fun onComposingChange(active: Boolean) {
-        composing = active
-    }
+    fun onComposingChange(active: Boolean) = queryInput.onComposingChange(active)
 
     fun commitQuery(value: String) {
-        composing = false
-        committedText = value
-        committedSelection = input.selection
+        queryInput.commit(value)
         val nextKeyword = value.trim()
         if (keyword != nextKeyword) {
             scope = scope.copy(keyword = nextKeyword, startedAt = markScopeStart())
@@ -515,8 +486,7 @@ internal class ChatSearchState(
     }
 
     fun clearQuery() {
-        composing = false
-        input.clearText()
+        queryInput.clear()
         commitQuery("")
     }
 
@@ -532,19 +502,11 @@ internal class ChatSearchState(
         )
     }
 
-    fun savedQuery(): TextFieldValue {
-        val uncommitted = composing || input.composition != null
-        val text = if (!uncommitted) input.text.toString() else committedText
-        val selection = if (!uncommitted) input.selection else committedSelection
-        return TextFieldValue(text, selection)
-    }
+    fun savedQuery(): TextFieldValue = queryInput.savedQuery()
 
     fun reset() {
         scope = WorkspaceSearchScope("", WorkspaceSearchType.All)
-        composing = false
-        input.clearText()
-        committedText = ""
-        committedSelection = TextRange.Zero
+        queryInput.clear()
         readFailureAnnouncement.reset()
         resetPosition()
     }
@@ -555,11 +517,7 @@ internal class ChatSearchState(
         position.requestScrollToItem(0)
     }
 
-    fun cancelComposition() {
-        val hadComposition = composing || input.composition != null
-        composing = false
-        if (hadComposition) input.revertUncommittedSearchText(committedText, committedSelection)
-    }
+    fun cancelComposition() = queryInput.cancelComposition()
 
     fun restorePosition(index: Int?) {
         val anchor = pendingAnchor ?: return
@@ -1169,6 +1127,29 @@ internal fun rememberArtifactPageState(
             ),
     ) {
         ArtifactPageState()
+    }
+
+@Composable
+internal fun rememberArtifactSearchInput(): CommittedSearchInput =
+    rememberSaveable(
+        saver =
+            listSaver<CommittedSearchInput, Any>(
+                save = {
+                    val query =
+                        it.savedQuery().takeIf { value ->
+                            value.text.length <= MAX_SAVED_SEARCH_QUERY_CHARS
+                        } ?: TextFieldValue()
+                    listOf(query.text, query.selection.start, query.selection.end)
+                },
+                restore = {
+                    CommittedSearchInput(
+                        it[0] as String,
+                        TextRange(it[1] as Int, it[2] as Int),
+                    )
+                },
+            ),
+    ) {
+        CommittedSearchInput()
     }
 
 @Composable

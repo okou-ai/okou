@@ -8,7 +8,6 @@ import ai.okou.android.WorkspaceTwoPaneLayout
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.committedSearchText
 import ai.okou.android.rememberContentPresentationSkeleton
-import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
@@ -16,6 +15,7 @@ import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactPageState
+import ai.okou.android.state.rememberArtifactSearchInput
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -85,7 +84,8 @@ internal fun ArtifactsRoute(
     val focus = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val input = rememberTextFieldState()
+    val searchInput = rememberArtifactSearchInput()
+    val input = searchInput.state
     val page = rememberArtifactPageState { id ->
         model?.state?.value?.preview(id)?.info?.item?.kind
     }
@@ -138,9 +138,10 @@ internal fun ArtifactsRoute(
     LaunchedEffect(model, selectedId, gallery) {
         if (gallery == null) model?.select(selectedId)
     }
-    if (model != null && searchArtifactId == null) {
-        key(model) {
-            ObserveCommittedSearchInput(input) { text ->
+    key(model, searchArtifactId == null) {
+        ObserveCommittedSearchInput(input, searchInput::onComposingChange) { text ->
+            searchInput.commit(text)
+            if (model != null && searchArtifactId == null) {
                 val keyword = text.trim()
                 val query = ArtifactQuery(page.filter, keyword)
                 if (query != model.state.value.query) {
@@ -167,7 +168,7 @@ internal fun ArtifactsRoute(
             openingQuery?.let {
                 page.filter = it.filter
                 if (input.committedSearchText()?.trim() != it.keyword) {
-                    input.replaceTextPreservingSelection(it.keyword)
+                    searchInput.replaceCommitted(it.keyword)
                 }
                 model?.query(it, debounce = false)
             }

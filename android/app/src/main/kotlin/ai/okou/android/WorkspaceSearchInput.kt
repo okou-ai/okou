@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -22,8 +23,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -283,6 +287,60 @@ internal fun ObserveCommittedSearchInput(
                 composingChange(text == null)
                 if (text != null) commit(text)
             }
+    }
+}
+
+internal class CommittedSearchInput(
+    initialText: String = "",
+    initialSelection: TextRange = TextRange(initialText.length),
+) {
+    val state = TextFieldState(initialText, initialSelection)
+    var committedText by mutableStateOf(state.committedSearchText() ?: initialText)
+        private set
+
+    private var committedSelection =
+        if (state.composition == null) initialSelection else TextRange(committedText.length)
+    private var composing = state.composition != null
+
+    fun onComposingChange(active: Boolean) {
+        composing = active
+    }
+
+    fun commit(value: String): Boolean {
+        composing = false
+        committedSelection = state.selection
+        if (committedText == value) return false
+        committedText = value
+        return true
+    }
+
+    fun clear(): Boolean {
+        composing = false
+        state.clearText()
+        committedSelection = TextRange.Zero
+        if (committedText.isEmpty()) return false
+        committedText = ""
+        return true
+    }
+
+    fun replaceCommitted(text: String) {
+        composing = false
+        state.replaceTextPreservingSelection(text)
+        committedText = state.text.toString()
+        committedSelection = state.selection
+    }
+
+    fun cancelComposition() {
+        val hadComposition = composing || state.composition != null
+        composing = false
+        if (hadComposition) state.revertUncommittedSearchText(committedText, committedSelection)
+    }
+
+    fun savedQuery(): TextFieldValue {
+        val uncommitted = composing || state.composition != null
+        val text = if (!uncommitted) state.text.toString() else committedText
+        val selection = if (!uncommitted) state.selection else committedSelection
+        return TextFieldValue(text, selection)
     }
 }
 

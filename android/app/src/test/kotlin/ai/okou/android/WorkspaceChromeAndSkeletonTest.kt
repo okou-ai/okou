@@ -11,6 +11,7 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
+import ai.okou.android.artifacts.ArtifactsRoute
 import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
 import ai.okou.android.chat.ChatListUiState
@@ -83,6 +84,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -491,7 +493,6 @@ class WorkspaceChromeAndSkeletonTest {
     @Test
     fun searchFocusLossCancelsUncommittedImeCompositionAcrossSearchSurfaces() {
         val search = ChatSearchState("Release")
-        val artifactInput = TextFieldState()
         val findPrompt =
             HistoryEvent.decode(
                 historyEventWire(
@@ -521,7 +522,8 @@ class WorkspaceChromeAndSkeletonTest {
         val ime = ChromeTestImeController()
         var surface by mutableIntStateOf(0)
         lateinit var focusManager: FocusManager
-        compose.setContent {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
             focusManager = LocalFocusManager.current
             OkouTheme(false) {
                 InterceptPlatformTextInput(ime.interceptor) {
@@ -542,18 +544,12 @@ class WorkspaceChromeAndSkeletonTest {
                                 close = {},
                             )
                         2 ->
-                            ArtifactCatalogList(
+                            ArtifactsRoute(
                                 model = null,
-                                state = ArtifactCatalogState(),
-                                refreshSnackbar = remember { SnackbarHostState() },
-                                input = artifactInput,
-                                query = ArtifactQuery(),
-                                onFilter = {},
-                                position = rememberLazyListState(),
-                                selectedId = null,
-                                returnFocus = remember { DirectoryReturnFocus() },
-                                onSelect = { _, _ -> },
+                                threads = emptyList(),
+                                listWidth = null,
                                 onClose = {},
+                                onSource = {},
                             )
                         else ->
                             if (findVisit.target == null) {
@@ -595,9 +591,15 @@ class WorkspaceChromeAndSkeletonTest {
         compose.waitForIdle()
         compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
         compose.waitForIdle()
+        restoration.emulateSavedInstanceStateRestore()
+        artifactField.assertTextEquals("Launch")
+
+        artifactField.performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
+        compose.waitForIdle()
         compose.runOnIdle { focusManager.clearFocus() }
         artifactField.assertTextEquals("Launch")
-        compose.runOnIdle { assertEquals("Launch", artifactInput.text.toString()) }
 
         compose.runOnIdle { surface = 3 }
         compose.waitUntilExactlyOneExists(hasText("Browse turns"), 5_000)
