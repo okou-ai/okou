@@ -143,7 +143,28 @@ pub(crate) async fn request_on_shared(
     timeout: Duration,
 ) -> io::Result<RawMessage> {
     let budget = RequestBudget::new(timeout)?;
-    request_raw_on_shared(shared, msg_type, payload, budget).await
+    let (rx, pending_guard) = register_pending_response(shared, |route_id, tx| {
+        Ok(PendingResponse {
+            route_id,
+            response_tx: tx,
+            normal_operation: None,
+            normal_terminal_msg_types: &[],
+        })
+    })?;
+    let data = encode_request_frame(msg_type, pending_guard.route_id.wire_seq(), payload)?;
+
+    write_registered_request_and_wait(budget, rx, None, async |budget, progress, timing| {
+        write_request_frame(
+            shared,
+            OutboundFrame::bytes(data.as_slice(), &[]),
+            budget,
+            || Ok(()),
+            progress,
+            timing,
+        )
+        .await
+    })
+    .await
 }
 
 async fn write_request_frame(
@@ -285,55 +306,21 @@ fn register_pending_response(
 }
 
 async fn write_registered_request_and_wait(
-    shared: &Arc<Shared>,
-    data: &[u8],
     budget: RequestBudget,
-    before_write: impl FnOnce() -> io::Result<()>,
-    rx: oneshot::Receiver<RawMessage>,
-) -> io::Result<RawMessage> {
-    // The pending guard removes the pending entry on write failure, timeout,
-    // or cancellation before reader_loop dispatches a response. The write
-    // helper separately poisons the connection if cancellation interrupts an
-    // in-progress frame write.
-    let progress = RequestWriteProgress::default();
-    time::timeout_at(
-        budget.deadline,
-        write_request_frame(
-            shared,
-            OutboundFrame::bytes(data, &[]),
-            &budget,
-            before_write,
-            &progress,
-            None,
-        ),
-    )
-    .await
-    .map_err(|_| request_timeout_error(progress.timeout_stage(), budget.timeout))??;
-
-    await_pending_response(rx, &budget).await
-}
-
-async fn write_registered_request_and_wait_with_frame_builder<'a>(
-    shared: &Arc<Shared>,
-    seq: u32,
-    build_frame: impl FnOnce(u32) -> io::Result<OutboundFrame<'a>>,
-    budget: RequestBudget,
-    before_write: impl FnOnce() -> io::Result<()>,
     rx: oneshot::Receiver<RawMessage>,
     mut timing: Option<&mut RequestTiming>,
+    write: impl AsyncFnOnce(
+        &RequestBudget,
+        &RequestWriteProgress,
+        Option<&mut RequestTiming>,
+    ) -> io::Result<()>,
 ) -> io::Result<RawMessage> {
+    // Callers hold the pending route guard through the exchange. The frame
+    // writer owns connection poisoning if cancellation interrupts a write.
     let progress = RequestWriteProgress::default();
     time::timeout_at(
         budget.deadline,
-        write_request_frame_with_builder_and_progress(
-            shared,
-            seq,
-            build_frame,
-            &budget,
-            before_write,
-            &progress,
-            timing.as_deref_mut(),
-        ),
+        write(&budget, &progress, timing.as_deref_mut()),
     )
     .await
     .map_err(|_| request_timeout_error(progress.timeout_stage(), budget.timeout))??;
@@ -344,6 +331,33 @@ async fn write_registered_request_and_wait_with_frame_builder<'a>(
         timing.response_wait = Some(started.elapsed());
     }
     response
+}
+
+async fn write_registered_request_and_wait_with_frame_builder<'a>(
+    shared: &Arc<Shared>,
+    route_id: RouteId,
+    build_frame: impl FnOnce(u32) -> io::Result<OutboundFrame<'a>>,
+    budget: RequestBudget,
+    write_observer: &FrameWriteObserver,
+    rx: oneshot::Receiver<RawMessage>,
+    timing: Option<&mut RequestTiming>,
+) -> io::Result<RawMessage> {
+    write_registered_request_and_wait(budget, rx, timing, async |budget, progress, timing| {
+        write_request_frame_with_builder_and_progress(
+            shared,
+            route_id.wire_seq(),
+            build_frame,
+            budget,
+            || {
+                mark_pending_normal_operation_possible_guest_write(shared, route_id)?;
+                write_observer.record_write_start()
+            },
+            progress,
+            timing,
+        )
+        .await
+    })
+    .await
 }
 
 async fn await_pending_response(
@@ -375,27 +389,6 @@ fn request_timeout_error(stage: RequestTimeoutStage, timeout: Duration) -> io::E
         io::ErrorKind::TimedOut,
         RequestTimeoutError::new(stage, timeout),
     )
-}
-
-async fn request_raw_on_shared(
-    shared: &Arc<Shared>,
-    msg_type: u8,
-    payload: &[u8],
-    budget: RequestBudget,
-) -> io::Result<RawMessage> {
-    let (rx, pending_guard) = register_pending_response(shared, |route_id, tx| {
-        Ok(PendingResponse {
-            route_id,
-            response_tx: tx,
-            normal_operation: None,
-            normal_terminal_msg_types: &[],
-        })
-    })?;
-    let route_id = pending_guard.route_id;
-    let seq = route_id.wire_seq();
-    let data = encode_request_frame(msg_type, seq, payload)?;
-
-    write_registered_request_and_wait(shared, &data, budget, || Ok(()), rx).await
 }
 
 pub(crate) async fn normal_request_on_shared_with_write_observer_frame_builder(
@@ -442,18 +435,13 @@ pub(crate) async fn normal_request_on_shared_with_timing_frame_builder<'a>(
         timing.setup = Some(started.elapsed());
     }
     let (rx, pending_guard) = registration?;
-    let route_id = pending_guard.route_id;
-    let seq = route_id.wire_seq();
 
     write_registered_request_and_wait_with_frame_builder(
         shared,
-        seq,
+        pending_guard.route_id,
         build_frame,
         budget,
-        || {
-            mark_pending_normal_operation_possible_guest_write(shared, route_id, |_| Ok(()))?;
-            write_observer.record_write_start()
-        },
+        &write_observer,
         rx,
         timing,
     )
@@ -479,18 +467,12 @@ pub(crate) async fn request_on_shared_with_composite_operation_and_observer_fram
             normal_terminal_msg_types: terminal_msg_types,
         })
     })?;
-    let route_id = pending_guard.route_id;
-    let seq = route_id.wire_seq();
-
     write_registered_request_and_wait_with_frame_builder(
         shared,
-        seq,
+        pending_guard.route_id,
         contiguous_frame_builder(build_frame),
         budget,
-        || {
-            mark_pending_normal_operation_possible_guest_write(shared, route_id, |_| Ok(()))?;
-            write_observer.record_write_start()
-        },
+        &write_observer,
         rx,
         None,
     )
@@ -500,10 +482,8 @@ pub(crate) async fn request_on_shared_with_composite_operation_and_observer_fram
 fn mark_pending_normal_operation_possible_guest_write(
     shared: &Arc<Shared>,
     route_id: RouteId,
-    pre_write: impl FnOnce(&mut ConnectionState) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut guard = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-    pre_write(&mut guard)?;
     match &mut *guard {
         ConnectionState::Connected { pending, .. } => {
             let seq = route_id.wire_seq();
