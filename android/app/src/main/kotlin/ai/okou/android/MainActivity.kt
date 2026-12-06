@@ -96,6 +96,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (isDuplicateLauncherLaunch(isTaskRoot, intent)) {
+            finish()
+            return
+        }
         enableEdgeToEdge()
         val authentication = session
         if (savedInstanceState == null) keepColdStartWindow(authentication)
@@ -241,6 +245,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -469,3 +478,8 @@ private sealed interface UpdateInstallAttempt {
 
     data class Installer(val release: AndroidUpdatesRelease) : UpdateInstallAttempt
 }
+
+private fun isDuplicateLauncherLaunch(isTaskRoot: Boolean, intent: Intent?): Boolean =
+    !isTaskRoot &&
+        intent?.action == Intent.ACTION_MAIN &&
+        intent.hasCategory(Intent.CATEGORY_LAUNCHER)
