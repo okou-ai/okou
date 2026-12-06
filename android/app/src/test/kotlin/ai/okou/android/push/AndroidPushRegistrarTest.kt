@@ -522,4 +522,66 @@ class AndroidPushRegistrarTest {
         assertNull(store.read().confirmed)
         assertEquals(PushRegistrationState.Idle, registrar.state.value)
     }
+
+    @Test
+    fun onForegroundCoalescesInFlightRegistrationWithoutCancellingOrDoublePosting() = runTest {
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        val service = RecordingPushService()
+        val storeFile = temporary.newFolder().resolve("push-coalesce.preferences_pb")
+        val store = AndroidPushStore.create(backgroundScope, { "install-coalesce" }) { storeFile }
+        var enabled = true
+        val postEntered = CompletableDeferred<Unit>()
+        val releasePost = CompletableDeferred<Unit>()
+        service.registerAction = { _, _ ->
+            postEntered.complete(Unit)
+            releasePost.await()
+        }
+        val registrar =
+            AndroidPushRegistrar(
+                authentication = auth,
+                store = store,
+                service = service,
+                tokenProvider = { PushTokenResult.Available("tok-1") },
+                apiOrigin = "https://api.okou.ai",
+                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                notificationsEnabled = { enabled },
+                ensureChannel = {},
+                scope = backgroundScope,
+            )
+
+        registrar.start()
+        postEntered.await()
+        // Activity resume arrives while initial cold-start POST is still in flight.
+        registrar.onForeground()
+        releasePost.complete(Unit)
+        runCurrent()
+
+        assertEquals(1, service.registered.size)
+        assertEquals(1L, service.registered[0].second.revision)
+        assertEquals(
+            PushRegistrationState.Registered("install-coalesce", 1L),
+            registrar.state.value,
+        )
+
+        // If OS notifications were revoked while a rotated-token POST was in flight, the coalesced
+        // foreground pass reconciles to DELETE once the in-flight POST completes.
+        val secondEntered = CompletableDeferred<Unit>()
+        val releaseSecond = CompletableDeferred<Unit>()
+        service.registerAction = { _, _ ->
+            secondEntered.complete(Unit)
+            releaseSecond.await()
+        }
+        val rotateJob = launch { registrar.onNewToken("tok-2") }
+        secondEntered.await()
+        enabled = false
+        registrar.onForeground()
+        releaseSecond.complete(Unit)
+        rotateJob.join()
+        runCurrent()
+
+        assertEquals(2, service.registered.size)
+        assertEquals(1, service.unregistered.size)
+        assertEquals(3L, service.unregistered[0].second.revision)
+        assertEquals(PushRegistrationState.PermissionDenied, registrar.state.value)
+    }
 }

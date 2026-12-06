@@ -12,6 +12,7 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,6 +77,7 @@ internal constructor(
     private val operationMutex = Mutex()
     private val jobLock = Any()
     private var syncJob: Job? = null
+    private var resyncRequested = false
     @Volatile private var latestToken: String? = null
 
     private val mutableState = MutableStateFlow<PushRegistrationState>(PushRegistrationState.Idle)
@@ -85,13 +87,13 @@ internal constructor(
         if (!started.compareAndSet(false, true)) return
         scope.launch {
             authentication.state.distinctUntilChangedBy(AuthenticationState::pushKey).collect {
-                scheduleSync()
+                requestSync(cancelInFlight = true)
             }
         }
     }
 
     fun onForeground() {
-        scheduleSync()
+        requestSync(cancelInFlight = false)
     }
 
     suspend fun onNewToken(token: String) {
@@ -102,7 +104,7 @@ internal constructor(
         withTimeoutOrNull(authWaitTimeoutMillis) {
             authentication.state.first { it.initialized || it.failed }
         }
-        syncNow(tokenOverride = token)
+        syncNow()
     }
 
     /**
@@ -157,21 +159,65 @@ internal constructor(
         }
     }
 
-    private fun scheduleSync() {
-        synchronized(jobLock) {
-            syncJob?.cancel()
-            syncJob = scope.launch { syncNow(tokenOverride = null) }
-        }
+    private fun requestSync(cancelInFlight: Boolean) {
+        val previous =
+            synchronized(jobLock) {
+                if (!cancelInFlight && syncJob?.isActive == true) {
+                    resyncRequested = true
+                    return
+                }
+                resyncRequested = false
+                val old = syncJob
+                syncJob = launchSyncLoop()
+                old
+            }
+        previous?.cancel()
+    }
+
+    private fun launchSyncLoop(): Job {
+        lateinit var launched: Job
+        launched =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    while (true) {
+                        syncNow()
+                        val repeat =
+                            synchronized(jobLock) {
+                                if (syncJob !== launched) {
+                                    false
+                                } else if (resyncRequested) {
+                                    resyncRequested = false
+                                    true
+                                } else {
+                                    syncJob = null
+                                    false
+                                }
+                            }
+                        if (!repeat) break
+                    }
+                } finally {
+                    synchronized(jobLock) {
+                        if (syncJob === launched) {
+                            syncJob = null
+                            resyncRequested = false
+                        }
+                    }
+                }
+            }
+        launched.start()
+        return launched
     }
 
     private fun cancelScheduledSync() {
-        synchronized(jobLock) {
-            syncJob?.cancel()
-            syncJob = null
-        }
+        val previous =
+            synchronized(jobLock) {
+                resyncRequested = false
+                syncJob.also { syncJob = null }
+            }
+        previous?.cancel()
     }
 
-    internal suspend fun syncNow(tokenOverride: String? = null) {
+    internal suspend fun syncNow() {
         operationMutex.withLock {
             // Read the live auth snapshot after acquiring the mutex so a queued sync cannot act on
             // a session that already signed out or switched accounts.
@@ -199,7 +245,7 @@ internal constructor(
                 return
             }
 
-            val token = resolveToken(tokenOverride) ?: return
+            val token = resolveToken() ?: return
             val record = store.read()
             val confirmed = record.confirmed
             if (
@@ -309,18 +355,17 @@ internal constructor(
         mutableState.value = PushRegistrationState.PermissionDenied
     }
 
-    private suspend fun resolveToken(tokenOverride: String?): String? {
-        val override = tokenOverride?.takeIf { it.isNotBlank() }
-        if (override != null) {
-            latestToken = override
-            return override
-        }
+    private suspend fun resolveToken(): String? {
         val cached = latestToken?.takeIf { it.isNotBlank() }
         if (cached != null) return cached
         return when (val result = tokenProvider.fetchToken()) {
             is PushTokenResult.Available -> {
-                latestToken = result.token
-                result.token
+                val newer = latestToken?.takeIf { it.isNotBlank() }
+                if (newer != null) newer
+                else {
+                    latestToken = result.token
+                    result.token
+                }
             }
             PushTokenResult.Unavailable -> {
                 mutableState.value = PushRegistrationState.Unavailable

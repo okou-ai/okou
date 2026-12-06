@@ -49,7 +49,7 @@ class ChatHistoryWarming(
     private val worker = Mutex()
     private val history = ConversationHistorySync(service, dispatcher)
     private var foreground = false
-    private var closed = false
+    @Volatile private var closed = false
     private var generation = 0L
     private var job: Job? = null
     private var startedAt: Long? = null
@@ -132,10 +132,27 @@ class ChatHistoryWarming(
         if (closed || !authorized() || selected() == threadId) return
         cache.appendWarmedHistories(cached, batch.events, System.currentTimeMillis(), selected)
         if (threadId !in batch.notFoundThreads) return
-        val checkpoint = history.synchronize(threadId, null)
-        currentCoroutineContext().ensureActive()
-        if (closed || !authorized() || selected() == threadId) return
-        cache.saveWarmedHistory(checkpoint, System.currentTimeMillis(), baseline, selected)
+        try {
+            val checkpoint = history.synchronize(threadId, null)
+            currentCoroutineContext().ensureActive()
+            if (closed || !authorized() || selected() == threadId) return
+            cache.saveWarmedHistory(checkpoint, System.currentTimeMillis(), baseline, selected)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (
+                !closed &&
+                    authorized() &&
+                    error is ApiFailure.Http &&
+                    error.status in setOf(403, 404)
+            ) {
+                scope.launch { onUnavailable(threadId) }
+                cache.clearWarmedHistory(threadId, baseline, selected)
+            } else {
+                throw error
+            }
+        }
     }
 
     private suspend fun warm(ids: List<String>, ticket: Long) {
