@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,6 +106,7 @@ fun AssistantRecoveryPanel(
     val recoveryProgress = read.selection?.let(input.recovering::get)
     val account = read.data?.resetAccount
     var confirmReset by remember(read.selection, account?.id) { mutableStateOf(false) }
+    LaunchedEffect(unknownReset) { if (unknownReset) confirmReset = false }
     if (confirmReset && account != null && !unknownReset) {
         OkouConfirmationDialog(
             title = stringResource(R.string.recovery_reset_title),

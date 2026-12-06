@@ -231,6 +231,45 @@ class SettingsChoiceListTest {
         compose.onNodeWithText("Related setting").assertIsDisplayed().assertIsNotFocused()
     }
 
+    @Test
+    fun disabledSettingsTriggerClosesWithoutReopeningWhenReenabled() = keyboard {
+        val enabled = mutableStateOf(true)
+        setAdaptiveContent {
+            SettingsPickerRow(
+                "Settings entry",
+                value = "Option 0",
+                leading = {},
+                enabled = enabled.value,
+            ) { dismiss ->
+                SettingsChoiceSheet(
+                    "Choose entry",
+                    dismiss,
+                    listOf(0, 1),
+                    0,
+                    Int::toString,
+                ) { option, position ->
+                    SettingsChoiceRow(
+                        "Option $option",
+                        option == 0,
+                        enabled = true,
+                        onClick = dismiss,
+                        modifier = position,
+                    )
+                }
+            }
+        }
+
+        open()
+        compose.onNodeWithText("Choose entry").assertIsDisplayed()
+
+        compose.runOnIdle { enabled.value = false }
+        compose.onNodeWithText("Choose entry").assertDoesNotExist()
+
+        compose.runOnIdle { enabled.value = true }
+        compose.onNodeWithText("Choose entry").assertDoesNotExist()
+        compose.onNodeWithText("Settings entry").assertIsFocused()
+    }
+
     private fun model(id: String) =
         DefaultModelChoice(id, "Model $id", canSelect = true, emptyList(), null, null)
 

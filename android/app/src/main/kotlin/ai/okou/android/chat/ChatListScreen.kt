@@ -691,7 +691,8 @@ internal fun ChatListScreen(
                                 canRename = canRenameProject,
                                 renaming = state.renamingProjectId == project.id,
                                 delete = { requestDeleteProject(project.id) },
-                                canDelete = chatActionsEnabled && state.canDeleteProject,
+                                canDelete =
+                                    chatActionsEnabled && state.canDeleteProject(project.id),
                                 deleteDialogOpen = confirmingProjectDelete == project.id,
                                 renameFocus =
                                     (renameFocus as? WorkspaceRenameTarget.Project)?.takeIf {
@@ -1193,13 +1194,15 @@ private fun ProjectRow(
     if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
     var rowFocused by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }
+    val canOpenMenu = newChat != null || canRename || canDelete || organizationActions.isNotEmpty()
     val openMenu: (() -> Unit)? =
-        if (newChat == null && !canRename && !canDelete && organizationActions.isEmpty()) null
+        if (!canOpenMenu) null
         else
             ({
                 restoreMenuFocus = rowFocused
                 menuOpen = true
             })
+    LaunchedEffect(canOpenMenu) { if (!canOpenMenu) menuOpen = false }
     LaunchedEffect(menuOpen, deleteDialogOpen) {
         if (!menuOpen && !deleteDialogOpen && restoreMenuFocus) {
             restoreMenuFocus = false
@@ -1286,7 +1289,7 @@ private fun ProjectRow(
                 }
             }
         }
-        if (menuOpen && openMenu != null) {
+        if (menuOpen && canOpenMenu) {
             val items = buildList {
                 if (newChat != null)
                     add(
@@ -1387,20 +1390,22 @@ private fun ChatRow(
     performAction: (ChatRowAction) -> Unit,
     open: () -> Unit,
 ) {
-    var menuOpen by remember(actions) { mutableStateOf(false) }
+    var menuOpen by remember(threadId) { mutableStateOf(false) }
     val localFocus = remember { FocusRequester() }
     val rowFocus = undoFocus ?: localFocus
     if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
     var rowFocused by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }
+    val canOpenMenu = actions.isNotEmpty() && pendingAction == null
+    LaunchedEffect(canOpenMenu) { if (!canOpenMenu) menuOpen = false }
     LaunchedEffect(menuOpen, deleteDialogOpen) {
         if (!menuOpen && !deleteDialogOpen && restoreMenuFocus) {
             restoreMenuFocus = false
-            rowFocus.requestFocus()
+            if (enabled) rowFocus.requestFocus()
         }
     }
     val openMenu: (() -> Unit)? =
-        if (actions.isNotEmpty() && pendingAction == null) {
+        if (canOpenMenu) {
             {
                 restoreMenuFocus = rowFocused
                 menuOpen = true
@@ -1478,7 +1483,7 @@ private fun ChatRow(
                 }
             }
         }
-        if (menuOpen && pendingAction == null) {
+        if (menuOpen && canOpenMenu) {
             WorkspaceMenu(
                 items =
                     actions.map { action ->

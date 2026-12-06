@@ -405,10 +405,9 @@ internal fun WorkspaceToolbarActions(
     openProjectCreation: ((restoreFocus: Boolean) -> Unit)?,
 ) {
     val hasUpdate = update != null
-    var menu by remember(showFilter, hasUpdate) { mutableStateOf<WorkspaceMenuPage?>(null) }
+    var menu by remember { mutableStateOf<WorkspaceMenuPage?>(null) }
     val filterFocus = remember { FocusRequester() }
-    var restoreMenuFocus by
-        remember(showFilter, hasUpdate) { mutableStateOf<FocusRequester?>(null) }
+    var restoreMenuFocus by remember { mutableStateOf<FocusRequester?>(null) }
     var anchorFocused by remember { mutableStateOf(false) }
     var restoreSettingsAnchor by remember { mutableStateOf(false) }
     val settingsAnchor =
@@ -417,22 +416,34 @@ internal fun WorkspaceToolbarActions(
         }
     val colors = MaterialTheme.colorScheme
     val currentFilter = stringResource(list.filter.label())
+    val activeMenu = menu?.takeIf {
+        when (it) {
+            WorkspaceMenuPage.Filter -> showFilter
+            WorkspaceMenuPage.Overflow -> showFilter || hasUpdate
+        }
+    }
 
     fun closeMenu() {
         restoreMenuFocus =
-            if (hasUpdate || menu == WorkspaceMenuPage.Overflow) settingsFocus else filterFocus
+            if (hasUpdate || activeMenu == WorkspaceMenuPage.Overflow) settingsFocus
+            else filterFocus
         menu = null
     }
-    LaunchedEffect(menu, showFilter, hasUpdate) {
-        if (menu == null) {
-            restoreMenuFocus?.requestFocus()
+    LaunchedEffect(menu, activeMenu, showFilter, hasUpdate) {
+        if (menu != null && activeMenu == null) {
+            menu = null
+        } else if (menu == null && restoreMenuFocus != null) {
+            val target =
+                if (restoreMenuFocus === filterFocus && (!showFilter || hasUpdate)) settingsFocus
+                else restoreMenuFocus
+            target?.requestFocus()
             restoreMenuFocus = null
         }
     }
 
     val menuContent =
         @Composable {
-            menu?.let { page ->
+            activeMenu?.let { page ->
                 val items = buildList {
                     if (page == WorkspaceMenuPage.Overflow) {
                         if (hasUpdate && showFilter) {
@@ -500,7 +511,7 @@ internal fun WorkspaceToolbarActions(
                     close = ::closeMenu,
                     filter = page == WorkspaceMenuPage.Filter,
                 ) {
-                    if (hasUpdate && menu == WorkspaceMenuPage.Filter) {
+                    if (hasUpdate && activeMenu == WorkspaceMenuPage.Filter) {
                         menu = WorkspaceMenuPage.Overflow
                     } else {
                         closeMenu()
@@ -528,7 +539,7 @@ internal fun WorkspaceToolbarActions(
                         )
                     }
                 }
-                if (menu == WorkspaceMenuPage.Filter) menuContent()
+                if (activeMenu == WorkspaceMenuPage.Filter) menuContent()
             }
         }
     } else {
@@ -555,7 +566,7 @@ internal fun WorkspaceToolbarActions(
                     )
                 }
             }
-            if (hasUpdate || menu == WorkspaceMenuPage.Overflow) menuContent()
+            if (hasUpdate || activeMenu == WorkspaceMenuPage.Overflow) menuContent()
         }
     } else {
         IconButton(
@@ -593,6 +604,7 @@ internal fun WorkspaceMenu(
     showSelectedOnOpen: Boolean = false,
     back: () -> Unit = close,
 ) {
+    if (items.isEmpty()) return
     val window = currentWindowSizeDp()
     val density = LocalDensity.current
     val position =
@@ -638,6 +650,7 @@ private fun WorkspaceMenuItems(
     val itemFocus = remember(items.size) { List(items.size) { FocusRequester() } }
     val enabled = items.indices.filter { items[it].enabled }
     var focusedIndex by remember { mutableIntStateOf(-1) }
+    var appliedOpeningFocus by remember { mutableStateOf(false) }
     val openingIndex = remember {
         if (showSelectedOnOpen) items.indexOfFirst { it.selected == true } else -1
     }
@@ -657,11 +670,13 @@ private fun WorkspaceMenuItems(
         if (containerFocusable) {
             // The popup can receive Back even before an option is available.
             popupFocus.requestFocus()
-        } else if (openingIndex in enabled) {
+        } else if (!appliedOpeningFocus && openingIndex in enabled) {
+            appliedOpeningFocus = true
             // The selected option may start outside the popup's viewport.
             withFrameNanos {}
             itemFocus[openingIndex].requestFocus()
         } else if (focusedIndex !in enabled) {
+            appliedOpeningFocus = true
             itemFocus[enabled.first()].requestFocus()
         }
     }

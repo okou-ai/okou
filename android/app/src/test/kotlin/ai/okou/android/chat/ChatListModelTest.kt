@@ -2256,7 +2256,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             assertEquals(ChatListReadFailure.Retrying, model.uiState.value.listReadFailure)
             val group = chatListGroups(model.uiState.value).single()
             val sibling = group.threads.single { it.id == CHAT_IN_PROJECT }
-            assertFalse(
+            assertTrue(
                 ChatRowAction.Pin in
                     model.uiState.value.rowActions(sibling, group, group.threads.indexOf(sibling)),
             )
@@ -4753,6 +4753,538 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
                 model.uiState.value.confirmedThreads.single { it.id == submitted }.pinOrder,
             )
             assertEquals(listOf(submitted), attempted)
+        }
+    }
+
+    @Test
+    fun backToBackPinningInSameGroupUsesOptimisticRanksWhileWriteAndReadbackWait() = runTest {
+        val existing = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        val first = CHAT_PERSONAL
+        val second = CHAT_IN_PROJECT
+        val events =
+            mutableListOf(
+                chatEventWire(
+                    id = "00000017-0000-4000-8000-000000000000",
+                    seq = 17,
+                    thread = existing,
+                ),
+                chatEventWire(
+                    id = "00000018-0000-4000-8000-000000000000",
+                    seq = 18,
+                    thread = existing,
+                    kind = "pinned",
+                    extra = ""","pinOrder":"a0"""",
+                ),
+                chatEventWire(
+                    id = "00000019-0000-4000-8000-000000000000",
+                    seq = 19,
+                    thread = first,
+                ),
+                chatEventWire(
+                    id = "00000020-0000-4000-8000-000000000000",
+                    seq = 20,
+                    thread = second,
+                ),
+            )
+        val firstWrite = CompletableDeferred<Unit>()
+        val secondWrite = CompletableDeferred<Unit>()
+        val readback = CompletableDeferred<Unit>()
+        val writes = mutableListOf<Pair<String, String?>>()
+        var nextSeq = 21L
+        val source =
+            object : Service() {
+                override suspend fun chatEvents(since: Long?): ChatEvents {
+                    if (since != null) readback.await()
+                    return page(events)
+                }
+
+                override suspend fun setPinned(
+                    threadId: String,
+                    pinOrder: String?,
+                    eventId: String,
+                ) {
+                    writes += threadId to pinOrder
+                    if (threadId == first) firstWrite.await() else secondWrite.await()
+                    events +=
+                        chatEventWire(
+                            id = eventId,
+                            seq = nextSeq++,
+                            thread = threadId,
+                            kind = "pinned",
+                            extra = ""","pinOrder":"$pinOrder"""",
+                        )
+                }
+            }
+        withCatchUpModel(source) { model ->
+            model.refresh()
+            runCurrent()
+
+            assertTrue(model.performRowAction(first, ChatRowAction.Pin))
+            runCurrent()
+
+            val afterFirst = model.uiState.value
+            val groupAfterFirst = chatListGroups(afterFirst).single()
+            val secondRow = groupAfterFirst.threads.single { it.id == second }
+            val existingRow = groupAfterFirst.threads.single { it.id == existing }
+            assertEquals(ChatRowAction.Pin, afterFirst.pendingRowActions[first])
+            assertTrue(
+                ChatRowAction.Pin in
+                    afterFirst.rowActions(
+                        secondRow,
+                        groupAfterFirst,
+                        groupAfterFirst.threads.indexOf(secondRow),
+                    ),
+            )
+            assertTrue(
+                ChatRowAction.Unpin in
+                    afterFirst.rowActions(
+                        existingRow,
+                        groupAfterFirst,
+                        groupAfterFirst.threads.indexOf(existingRow),
+                    ),
+            )
+
+            assertTrue(model.performRowAction(second, ChatRowAction.Pin))
+            runCurrent()
+
+            val afterSecond = model.uiState.value
+            assertEquals(listOf(second, first, existing), afterSecond.threads.map { it.id })
+            val firstRank = checkNotNull(writes.single { it.first == first }.second)
+            val secondRank = checkNotNull(writes.single { it.first == second }.second)
+            assertTrue(secondRank < firstRank && firstRank < "a0")
+
+            firstWrite.complete(Unit)
+            secondWrite.complete(Unit)
+            runCurrent()
+            // Even while confirmation readback is held, pin actions stay available on other rows.
+            val waitingReadback = model.uiState.value
+            val readbackGroup = chatListGroups(waitingReadback).single()
+            val readbackExisting = readbackGroup.threads.single { it.id == existing }
+            assertTrue(
+                ChatRowAction.MovePinUp in
+                    waitingReadback.rowActions(
+                        readbackExisting,
+                        readbackGroup,
+                        readbackGroup.threads.indexOf(readbackExisting),
+                    ),
+            )
+
+            readback.complete(Unit)
+            runCurrent()
+            val settled = model.uiState.value
+            assertTrue(settled.pendingRowActions.isEmpty())
+            assertEquals(listOf(second, first, existing), settled.confirmedThreads.map { it.id })
+        }
+    }
+
+    @Test
+    fun rejectedFirstBackToBackPinLeavesSecondPinValidlyOrdered() = runTest {
+        val existing = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        val first = CHAT_PERSONAL
+        val second = CHAT_IN_PROJECT
+        val events =
+            mutableListOf(
+                chatEventWire(
+                    id = "00000017-0000-4000-8000-000000000000",
+                    seq = 17,
+                    thread = existing,
+                ),
+                chatEventWire(
+                    id = "00000018-0000-4000-8000-000000000000",
+                    seq = 18,
+                    thread = existing,
+                    kind = "pinned",
+                    extra = ""","pinOrder":"a0"""",
+                ),
+                chatEventWire(
+                    id = "00000019-0000-4000-8000-000000000000",
+                    seq = 19,
+                    thread = first,
+                ),
+                chatEventWire(
+                    id = "00000020-0000-4000-8000-000000000000",
+                    seq = 20,
+                    thread = second,
+                ),
+            )
+        val firstWrite = CompletableDeferred<Unit>()
+        val source =
+            object : Service() {
+                override suspend fun chatEvents(since: Long?) = page(events)
+
+                override suspend fun setPinned(
+                    threadId: String,
+                    pinOrder: String?,
+                    eventId: String,
+                ) {
+                    if (threadId == first) {
+                        firstWrite.await()
+                        throw ApiFailure.Http(400, null, null, null)
+                    }
+                    events +=
+                        chatEventWire(
+                            id = eventId,
+                            seq = 21,
+                            thread = threadId,
+                            kind = "pinned",
+                            extra = ""","pinOrder":"$pinOrder"""",
+                        )
+                }
+            }
+        withCatchUpModel(source) { model ->
+            model.refresh()
+            runCurrent()
+
+            assertTrue(model.performRowAction(first, ChatRowAction.Pin))
+            runCurrent()
+            assertTrue(model.performRowAction(second, ChatRowAction.Pin))
+            runCurrent()
+            firstWrite.complete(Unit)
+            runCurrent()
+
+            val settled = model.uiState.value
+            assertEquals(ChatRowAction.Pin, settled.failedRowAction?.action)
+            assertEquals(listOf(second, existing, first), settled.threads.map { it.id })
+            assertNull(settled.threads.single { it.id == first }.pinnedAt)
+            assertNotNull(settled.threads.single { it.id == second }.pinnedAt)
+            assertTrue(
+                checkNotNull(settled.threads.single { it.id == second }.pinOrder) < "a0",
+            )
+        }
+    }
+
+    @Test
+    fun pinReorderLocksOwnGroupOnlyDuringSubmitAndNeverBlocksOtherGroupsOrUnpin() = runTest {
+        val outsideFirst = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        val outsideSecond = "33333333-3333-4333-8333-333333333333"
+        val outsideThird = CHAT_PERSONAL
+        val projectPinned = CHAT_IN_PROJECT
+        val projectUnpinned = "44444444-4444-4444-8444-444444444444"
+        val events =
+            (pinnedEvents(outsideFirst, outsideSecond, outsideThird) +
+                    listOf(
+                        chatEventWire(
+                            id = "00000025-0000-4000-8000-000000000000",
+                            seq = 25,
+                            thread = projectPinned,
+                            extra = ""","projectId":"$CHAT_PROJECT"""",
+                        ),
+                        chatEventWire(
+                            id = "00000026-0000-4000-8000-000000000000",
+                            seq = 26,
+                            thread = projectPinned,
+                            kind = "pinned",
+                            extra = ""","pinOrder":"a0"""",
+                        ),
+                        chatEventWire(
+                            id = "00000027-0000-4000-8000-000000000000",
+                            seq = 27,
+                            thread = projectUnpinned,
+                            extra = ""","projectId":"$CHAT_PROJECT"""",
+                        ),
+                    ))
+                .toMutableList()
+        val reorderWrite = CompletableDeferred<Unit>()
+        val unpinWrite = CompletableDeferred<Unit>()
+        val readback = CompletableDeferred<Unit>()
+        var nextSeq = 28L
+        val source =
+            object : Service() {
+                override suspend fun chatEvents(since: Long?): ChatEvents {
+                    if (since != null) readback.await()
+                    return page(events)
+                }
+
+                override suspend fun projectSnapshot() =
+                    ProjectSnapshotVariant1(
+                        listOf(
+                            ProjectSnapshotVariant1ProjectsItem(
+                                CHAT_PROJECT,
+                                "Research",
+                                CHAT_DATE,
+                                CHAT_DATE,
+                            ),
+                        ),
+                        null,
+                        0,
+                    )
+
+                override suspend fun reorderPinnedThread(
+                    threadId: String,
+                    pinOrder: String,
+                    eventId: String,
+                ) {
+                    reorderWrite.await()
+                    events +=
+                        chatEventWire(
+                            id = eventId,
+                            seq = nextSeq++,
+                            thread = threadId,
+                            kind = "sort_touched",
+                            extra = ""","pinOrder":"$pinOrder"""",
+                        )
+                }
+
+                override suspend fun setPinned(
+                    threadId: String,
+                    pinOrder: String?,
+                    eventId: String,
+                ) {
+                    if (pinOrder == null) unpinWrite.await()
+                    events +=
+                        chatEventWire(
+                            id = eventId,
+                            seq = nextSeq++,
+                            thread = threadId,
+                            kind = if (pinOrder == null) "unpinned" else "pinned",
+                            extra = if (pinOrder == null) "" else ""","pinOrder":"$pinOrder"""",
+                        )
+                }
+            }
+        withCatchUpModel(source) { model ->
+            model.refresh()
+            runCurrent()
+
+            // Start tied-suffix MovePinDown in Outside Projects and hold it during submit.
+            assertTrue(model.performRowAction(outsideFirst, ChatRowAction.MovePinDown))
+            runCurrent()
+
+            val duringSubmit = model.uiState.value
+            val groups = chatListGroups(duringSubmit)
+            val outsideGroup = groups.single { it.projectId == null }
+            val projectGroup = groups.single { it.projectId == CHAT_PROJECT }
+            val outsidePeer = outsideGroup.threads.single { it.id == outsideThird }
+            val projectPinnedRow = projectGroup.threads.single { it.id == projectPinned }
+            val projectUnpinnedRow = projectGroup.threads.single { it.id == projectUnpinned }
+
+            // Same group locks Pin/Unpin/MovePin* while tied-suffix reorder writes are in flight.
+            val sameGroupActions =
+                duringSubmit.rowActions(
+                    outsidePeer,
+                    outsideGroup,
+                    outsideGroup.threads.indexOf(outsidePeer),
+                )
+            assertFalse(ChatRowAction.Unpin in sameGroupActions)
+            assertFalse(ChatRowAction.MovePinUp in sameGroupActions)
+            assertFalse(ChatRowAction.Unpin in duringSubmit.rowActions(outsidePeer))
+
+            // Independent Project group remains completely unlocked (including Conversation Unpin).
+            assertTrue(
+                ChatRowAction.Pin in
+                    duringSubmit.rowActions(
+                        projectUnpinnedRow,
+                        projectGroup,
+                        projectGroup.threads.indexOf(projectUnpinnedRow),
+                    ),
+            )
+            assertTrue(
+                ChatRowAction.Unpin in
+                    duringSubmit.rowActions(
+                        projectPinnedRow,
+                        projectGroup,
+                        projectGroup.threads.indexOf(projectPinnedRow),
+                    ),
+            )
+            assertTrue(ChatRowAction.Unpin in duringSubmit.rowActions(projectPinnedRow))
+
+            // Unpin in Project group never blocks pinning another chat in that same Project group.
+            assertTrue(model.performRowAction(projectPinned, ChatRowAction.Unpin))
+            runCurrent()
+            val afterUnpinStart = model.uiState.value
+            val projectGroupAfterUnpin =
+                chatListGroups(afterUnpinStart).single { it.projectId == CHAT_PROJECT }
+            val projectUnpinnedAfterUnpin =
+                projectGroupAfterUnpin.threads.single { it.id == projectUnpinned }
+            assertTrue(
+                ChatRowAction.Pin in
+                    afterUnpinStart.rowActions(
+                        projectUnpinnedAfterUnpin,
+                        projectGroupAfterUnpin,
+                        projectGroupAfterUnpin.threads.indexOf(projectUnpinnedAfterUnpin),
+                    ),
+            )
+
+            // Releasing submit unlocks Outside Projects immediately even while awaitListRead waits.
+            reorderWrite.complete(Unit)
+            runCurrent()
+            val duringReadback = model.uiState.value
+            val readbackOutside = chatListGroups(duringReadback).single { it.projectId == null }
+            val readbackPeer = readbackOutside.threads.single { it.id == outsideThird }
+            val readbackPeerActions =
+                duringReadback.rowActions(
+                    readbackPeer,
+                    readbackOutside,
+                    readbackOutside.threads.indexOf(readbackPeer),
+                )
+            assertTrue(ChatRowAction.Unpin in readbackPeerActions)
+            assertTrue(ChatRowAction.MovePinUp in readbackPeerActions)
+
+            unpinWrite.complete(Unit)
+            readback.complete(Unit)
+            runCurrent()
+            assertTrue(model.uiState.value.pendingRowActions.isEmpty())
+            assertTrue(model.uiState.value.activePinOrderLocks.isEmpty())
+        }
+    }
+
+    @Test
+    fun pinActionsRemainAvailableOnNetworkReadFailureWhileCacheWaitsForNetwork() = runTest {
+        val root = temporary.newFolder()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val existingCache = cache(root, dispatcher)
+        val firstChat =
+            ConfirmedChat(
+                id = CHAT_PERSONAL,
+                projectId = null,
+                title = "Personal",
+                createdAt = CHAT_DATE,
+                updatedAt = CHAT_DATE,
+                sortAt = CHAT_DATE,
+                pinnedAt = CHAT_DATE,
+                archived = false,
+                renamedAt = null,
+                pinOrder = "a0",
+            )
+        val secondChat =
+            ConfirmedChat(
+                id = CHAT_IN_PROJECT,
+                projectId = null,
+                title = "Second",
+                createdAt = CHAT_DATE,
+                updatedAt = CHAT_DATE,
+                sortAt = CHAT_DATE,
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            )
+        existingCache
+            .open(identity) { true }
+            .use {
+                it.save(
+                    ChatCheckpoint(
+                        ChatArchive(listOf(firstChat, secondChat)),
+                        ChatCursor(CHAT_EVENT, 17),
+                        emptyList(),
+                        ChatCursor(CHAT_EVENT, 17),
+                    ),
+                    100L,
+                )
+            }
+        existingCache.close()
+
+        val initialRead = CompletableDeferred<Unit>()
+        var failFollowUpRead = false
+        val events =
+            mutableListOf(
+                chatEventWire(
+                    id = "00000018-0000-4000-8000-000000000000",
+                    seq = 18,
+                    thread = CHAT_PERSONAL,
+                ),
+                chatEventWire(
+                    id = "00000019-0000-4000-8000-000000000000",
+                    seq = 19,
+                    thread = CHAT_PERSONAL,
+                    kind = "pinned",
+                    extra = ""","pinOrder":"a0"""",
+                ),
+                chatEventWire(
+                    id = "00000020-0000-4000-8000-000000000000",
+                    seq = 20,
+                    thread = CHAT_IN_PROJECT,
+                ),
+            )
+        val source =
+            object : Service() {
+                override suspend fun chatEvents(since: Long?): ChatEvents {
+                    if (since == 17L && !initialRead.isCompleted) initialRead.await()
+                    if (failFollowUpRead) throw ApiFailure.Http(500, null, null, null)
+                    return page(events)
+                }
+            }
+        withCatchUpModel(source, chatCache = cache(root, dispatcher)) { model ->
+            model.refresh()
+            runCurrent()
+            val cached = model.uiState.value
+            assertEquals(ChatListSource.Cache, cached.source)
+            val cachedGroup = chatListGroups(cached).single()
+            val cachedUnpinned = cachedGroup.threads.single { it.id == CHAT_IN_PROJECT }
+            assertFalse(
+                ChatRowAction.Pin in
+                    cached.rowActions(
+                        cachedUnpinned,
+                        cachedGroup,
+                        cachedGroup.threads.indexOf(cachedUnpinned),
+                    ),
+            )
+
+            initialRead.complete(Unit)
+            runCurrent()
+            assertEquals(ChatListSource.Network, model.uiState.value.source)
+
+            failFollowUpRead = true
+            model.refreshList()
+            runCurrent()
+            val failed = model.uiState.value
+            assertEquals(ChatReadPhase.Failed, failed.listPhase)
+            assertEquals(ChatListReadFailure.Retrying, failed.listReadFailure)
+            val failedGroup = chatListGroups(failed).single()
+            val failedUnpinned = failedGroup.threads.single { it.id == CHAT_IN_PROJECT }
+            assertTrue(
+                ChatRowAction.Pin in
+                    failed.rowActions(
+                        failedUnpinned,
+                        failedGroup,
+                        failedGroup.threads.indexOf(failedUnpinned),
+                    ),
+            )
+        }
+    }
+
+    @Test
+    fun moveProjectOnlyGatesDeletionOfInvolvedProjectsDuringSubmit() = runTest {
+        val otherProject = "55555555-5555-4555-8555-555555555555"
+        val source = ProjectOrganizationService(additionalProjectId = otherProject)
+        val moveWrite = CompletableDeferred<Unit>()
+        val readback = CompletableDeferred<Unit>()
+        var blockReadback = false
+        val wrapped =
+            object : ChatListService by source {
+                override suspend fun chatEvents(since: Long?): ChatEvents {
+                    if (blockReadback && since != null) readback.await()
+                    return source.chatEvents(since)
+                }
+            }
+        source.moveResponse = { thread, project, event ->
+            moveWrite.await()
+            source.publishMembership(thread, project, event)
+        }
+        withCatchUpModel(wrapped) { model ->
+            model.refresh()
+            runCurrent()
+            assertTrue(model.uiState.value.canDeleteProject(CHAT_PROJECT))
+            assertTrue(model.uiState.value.canDeleteProject(otherProject))
+
+            blockReadback = true
+            assertTrue(model.moveThreadToProject(CHAT_PERSONAL, CHAT_PROJECT))
+            runCurrent()
+
+            val duringSubmit = model.uiState.value
+            assertFalse(duringSubmit.canDeleteProject(CHAT_PROJECT))
+            assertTrue(duringSubmit.canDeleteProject(otherProject))
+
+            moveWrite.complete(Unit)
+            runCurrent()
+
+            val duringReadback = model.uiState.value
+            assertEquals(ChatRowAction.MoveProject, duringReadback.pendingRowActions[CHAT_PERSONAL])
+            assertTrue(duringReadback.canDeleteProject(CHAT_PROJECT))
+            assertTrue(duringReadback.canDeleteProject(otherProject))
+
+            readback.complete(Unit)
+            runCurrent()
+            assertTrue(model.uiState.value.pendingRowActions.isEmpty())
+            assertTrue(model.uiState.value.inFlightProjectMoves.isEmpty())
         }
     }
 }
