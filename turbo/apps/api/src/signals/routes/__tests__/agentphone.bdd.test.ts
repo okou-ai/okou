@@ -14,7 +14,7 @@ import { integrationsPhoneDownloadFileRoutes } from "../integrations-phone-downl
 import { integrationsAgentPhoneGroupRoutes } from "../integrations-agentphone-groups";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { webFileUrlRoutes } from "../web-file-url";
-import { addRecoverySubscription } from "./helpers/subscription-recovery";
+import { addPersonalSubscription } from "./helpers/personal-subscription";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
@@ -2174,11 +2174,11 @@ async function setupLinkedPhoneRun(
     await runs.ensurePersonalSubscriptionModel(actor);
   }
   if (options.personalCodex) {
-    await addRecoverySubscription(context, actor, "codex-oauth-token");
+    await addPersonalSubscription(context, actor, "codex-oauth-token");
     await suite.integrations.updateUserModelPreference(actor, "gpt-6-astra");
   }
   if (options.personalClaude) {
-    await addRecoverySubscription(context, actor, "claude-code-oauth-token");
+    await addPersonalSubscription(context, actor, "claude-code-oauth-token");
     await suite.integrations.updateUserModelPreference(
       actor,
       "claude-fable-5-1",
