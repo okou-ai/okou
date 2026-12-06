@@ -917,6 +917,16 @@ function PlanPrice({
           )}
         </p>
       )}
+      {tier === "team" && (
+        <p className="mt-2 text-xs leading-snug text-muted-foreground">
+          {i18n.t(
+            ($) => {
+              return $.billing.plans.usagePacks.teamCapacitySummary;
+            },
+            { plan: planName("pro") },
+          )}
+        </p>
+      )}
       <p className="mt-auto pt-2 text-sm leading-snug text-muted-foreground">
         {i18n.t(
           ($) => {

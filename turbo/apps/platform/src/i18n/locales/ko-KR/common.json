@@ -1195,6 +1195,7 @@
         "selectUsage": "{{name}} 사용량",
         "stepOfTotal": "{{total}}단계 중 {{current}}단계",
         "taskEstimate": "일상 작업 약 {{everyday}}개 또는 리서치 작업 약 {{research}}개",
+        "teamCapacitySummary": "{{plan}}의 모든 기능에 병렬 실행을 위한 클라우드 컴퓨터 추가.",
         "totalCreditsWithBonus": "{{credits}} 크레딧 · 보너스 {{bonus}}"
       }
     },

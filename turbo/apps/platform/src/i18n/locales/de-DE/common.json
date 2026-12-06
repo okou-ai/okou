@@ -1199,6 +1199,7 @@
         "selectUsage": "Nutzung für {{name}}",
         "stepOfTotal": "Schritt {{current}} von {{total}}",
         "taskEstimate": "≈ {{everyday}} Alltagsaufgaben oder ≈ {{research}} Rechercheaufgaben",
+        "teamCapacitySummary": "Alles aus {{plan}}, mehr Cloud-Computer für parallele Aufgaben.",
         "totalCreditsWithBonus": "{{credits}} Credits · {{bonus}} Bonus"
       }
     },

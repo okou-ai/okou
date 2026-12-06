@@ -1223,6 +1223,7 @@
         "selectUsage": "Utilisation de {{name}}",
         "stepOfTotal": "Étape {{current}} sur {{total}}",
         "taskEstimate": "≈ {{everyday}} tâches quotidiennes ou ≈ {{research}} tâches de recherche",
+        "teamCapacitySummary": "Tout {{plan}}, avec plus d’ordinateurs cloud pour travailler en parallèle.",
         "totalCreditsWithBonus": "{{credits}} crédits · {{bonus}} en bonus"
       }
     },

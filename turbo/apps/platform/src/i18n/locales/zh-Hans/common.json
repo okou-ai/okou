@@ -1195,6 +1195,7 @@
         "selectUsage": "{{name}}的用量",
         "stepOfTotal": "第 {{current}} 步，共 {{total}} 步",
         "taskEstimate": "约 {{everyday}} 个日常任务或 {{research}} 个研究任务",
+        "teamCapacitySummary": "包含 {{plan}} 全部功能，更多云电脑支持并行运行。",
         "totalCreditsWithBonus": "{{credits}} 积分 · 赠送 {{bonus}}"
       }
     },

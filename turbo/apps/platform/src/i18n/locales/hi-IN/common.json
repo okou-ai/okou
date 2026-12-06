@@ -1199,6 +1199,7 @@
         "selectUsage": "{{name}} के लिए उपयोग",
         "stepOfTotal": "चरण {{current}} / {{total}}",
         "taskEstimate": "लगभग {{everyday}} रोज़मर्रा के कार्य या {{research}} रिसर्च कार्य",
+        "teamCapacitySummary": "{{plan}} की सभी सुविधाएँ, समानांतर काम के लिए अधिक क्लाउड कंप्यूटर।",
         "totalCreditsWithBonus": "{{credits}} क्रेडिट · {{bonus}} बोनस"
       }
     },

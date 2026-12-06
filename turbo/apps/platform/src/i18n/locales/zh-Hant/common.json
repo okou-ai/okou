@@ -1195,6 +1195,7 @@
         "selectUsage": "{{name}}的用量",
         "stepOfTotal": "第 {{current}} 步，共 {{total}} 步",
         "taskEstimate": "約 {{everyday}} 個日常任務或 {{research}} 個研究任務",
+        "teamCapacitySummary": "包含 {{plan}} 全部功能，更多雲端電腦支援並行執行。",
         "totalCreditsWithBonus": "{{credits}} 積分 · 贈送 {{bonus}}"
       }
     },

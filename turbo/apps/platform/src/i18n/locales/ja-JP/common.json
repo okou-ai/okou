@@ -1195,6 +1195,7 @@
         "selectUsage": "{{name}} の利用設定",
         "stepOfTotal": "ステップ {{current}}/{{total}}",
         "taskEstimate": "日常タスク約 {{everyday}} 件、またはリサーチタスク約 {{research}} 件",
+        "teamCapacitySummary": "{{plan}} の全機能に、並列実行用のクラウドコンピューターを追加。",
         "totalCreditsWithBonus": "{{credits}} クレジット · ボーナス {{bonus}}"
       }
     },
