@@ -390,8 +390,6 @@ fn terminal_tool_call_marks_errors_and_completes_active_tool_without_duplicate_u
         .project_notification_with_progress(&session_update(json!({
             "sessionUpdate": "tool_call",
             "toolCallId": "tc-upgrade",
-            "name": "run_command",
-            "rawInput": {"CommandLine": "echo hi"},
             "status": "completed",
             "rawOutput": {"output": "hi", "exit_code": 0},
         })))

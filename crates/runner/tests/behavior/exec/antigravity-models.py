@@ -227,8 +227,9 @@ async def wait_for_settled_summary(home, session_id, prior_step_count):
     # not flush it. Closing stdin immediately can persist not_fully_idle=1 and
     # make the next process in the same HOME auto-resume the finished session.
     # Store.flushBatch persists jetbox_summaries_proto.pb before syncing
-    # conversation_summaries.db, so waiting read-only for IDLE with
-    # not_fully_idle=0 and a higher step_count confirms both stores are clean.
+    # conversation_summaries.db, and each completed prompt turn appends at least
+    # the user input and planner response steps (>= prior_step_count + 2).
+    min_settled_steps = prior_step_count + 2
     last_state = None
     last_error = None
     try:
@@ -238,7 +239,7 @@ async def wait_for_settled_summary(home, session_id, prior_step_count):
                 if (
                     last_state is not None
                     and last_state[0] == "CASCADE_RUN_STATUS_IDLE"
-                    and last_state[1] > prior_step_count
+                    and last_state[1] >= min_settled_steps
                     and last_state[2] == 0
                 ):
                     return
@@ -247,7 +248,7 @@ async def wait_for_settled_summary(home, session_id, prior_step_count):
         raise AssertionError(
             f"agy summary did not settle for {session_id}: "
             f"last={last_state!r}, last_error={last_error!r}, "
-            f"prior_steps={prior_step_count}"
+            f"min_steps={min_settled_steps}"
         ) from error
 
 
@@ -268,9 +269,13 @@ async def run_turn(
 ):
     prior_step_count = 0
     if wait_for_summary and not reject_effort and resume is not None:
-        prior, _ = read_summary_state(home, resume)
-        if prior is not None:
-            prior_step_count = prior[1]
+        prior, prior_error = read_summary_state(home, resume)
+        assert prior is not None and prior_error is None, (
+            resume,
+            prior,
+            prior_error,
+        )
+        prior_step_count = prior[1]
     config = home / ".gemini/antigravity-cli/settings.json"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(json.dumps({"modelProvider": "gemini", **(settings or {})}))
