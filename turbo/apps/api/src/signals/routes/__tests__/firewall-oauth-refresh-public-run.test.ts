@@ -178,10 +178,9 @@ test(
 );
 
 test(
-  "pf-291 retries transient HTTP 5xx and fetch network failures across Google OAuth connectors",
+  "retries transient HTTP 5xx and fetch network failures across Google OAuth connectors",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    settleRetryDelaysImmediately();
     const connections = createPublicFirewallConnections(context);
     onTestFinished(() => {
       return connections.cleanup();
@@ -202,6 +201,8 @@ test(
       connectorsApi.readDefaultBuiltinAccount(actor, "google-ads"),
       connectorsApi.readDefaultBuiltinAccount(actor, "gmail"),
     ]);
+
+    settleRetryDelaysImmediately();
 
     let adsAttempts = 0;
     let gmailAttempts = 0;
@@ -260,10 +261,9 @@ test(
 );
 
 test(
-  "pf-292 exhausts bounded Google Ads refresh retries without marking credentials reconnect-required",
+  "exhausts bounded Google Ads refresh retries without marking credentials reconnect-required",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    settleRetryDelaysImmediately();
     const connections = createPublicFirewallConnections(context);
     onTestFinished(() => {
       return connections.cleanup();
@@ -280,6 +280,8 @@ test(
       "google-ads",
     );
     const request = googleFirewallAuthRequest("google-ads", account.id);
+
+    settleRetryDelaysImmediately();
 
     let unavailable = true;
     const getAttempts = mockGoogleRefreshResponses((_attempt, refreshToken) => {
@@ -332,10 +334,9 @@ test(
 );
 
 test(
-  "pf-293 stops Google Ads refresh without exhausting retries on 429, invalid_grant, or malformed output",
+  "stops Google Ads refresh without exhausting retries on 429, invalid_grant, or malformed output",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    settleRetryDelaysImmediately();
     const connections = createPublicFirewallConnections(context);
     onTestFinished(() => {
       return connections.cleanup();
@@ -353,6 +354,8 @@ test(
     );
     const request = googleFirewallAuthRequest("google-ads", account.id);
     const firewall = createFirewallApi(context);
+
+    settleRetryDelaysImmediately();
 
     let phase: "rate-limit" | "transient-then-invalid-grant" | "malformed" =
       "rate-limit";
@@ -438,12 +441,9 @@ test(
 );
 
 test(
-  "pf-294 stops retrying Google Ads refresh when a timeout interrupts backoff without marking credentials reconnect-required",
+  "stops retrying Google Ads refresh when a timeout interrupts backoff without marking credentials reconnect-required",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    context.mocks.signalTimers.delay.mockRejectedValue(
-      new DOMException("Timed out", "TimeoutError"),
-    );
     const connections = createPublicFirewallConnections(context);
     onTestFinished(() => {
       return connections.cleanup();
@@ -464,6 +464,9 @@ test(
       return HttpResponse.json({ error: "server_error" }, { status: 503 });
     });
 
+    context.mocks.signalTimers.delay.mockRejectedValue(
+      new DOMException("Timed out", "TimeoutError"),
+    );
     const firewall = createFirewallApi(context);
     const timedOut = await firewall.requestFirewallAuth(
       headers,

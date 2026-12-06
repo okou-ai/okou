@@ -246,12 +246,6 @@ async function repairsAuthorization(subtype: "invalid_rapt" | undefined) {
 }
 
 async function transientRecovery(kind: "unknown" | "outage") {
-  if (kind === "outage") {
-    context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
-      options?.signal?.throwIfAborted();
-      return Promise.resolve();
-    });
-  }
   const owner = await publicChatActor(context, { stripeTransport: "http" });
   const { actor } = owner;
   const account = await link(
@@ -270,6 +264,12 @@ async function transientRecovery(kind: "unknown" | "outage") {
   );
   const reason =
     kind === "unknown" ? "reconnect_required" : "upstream_provider";
+  if (kind === "outage") {
+    context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+      options?.signal?.throwIfAborted();
+      return Promise.resolve();
+    });
+  }
   const attempts: (string | null)[] = [];
   refreshWith((key) => {
     attempts.push(key);
