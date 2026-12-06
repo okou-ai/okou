@@ -9,7 +9,7 @@ use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::Full;
 use hyper::body::Incoming;
-use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue, UPGRADE};
+use hyper::header::UPGRADE;
 use hyper::upgrade::OnUpgrade;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -25,7 +25,7 @@ use tokio_tungstenite::tungstenite::handshake::server::create_response;
 use tokio_tungstenite::tungstenite::{Message, protocol::Role, protocol::WebSocketConfig};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-use super::{IngressHandler, has_empty_body, response};
+use super::{IngressHandler, has_empty_body, response, uncached_json_response};
 
 const TICKET_LIFETIME: Duration = Duration::from_secs(30);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -331,14 +331,7 @@ impl IngressHandler {
         let Ok(body) = serde_json::to_string(&ticket) else {
             return response(StatusCode::INTERNAL_SERVER_ERROR, "");
         };
-        let mut reply = response(StatusCode::OK, &body);
-        reply
-            .headers_mut()
-            .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        reply
-            .headers_mut()
-            .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-        reply
+        uncached_json_response(StatusCode::OK, &body)
     }
 }
 
