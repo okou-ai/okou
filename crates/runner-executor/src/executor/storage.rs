@@ -484,14 +484,15 @@ async fn apply_partitioned_with_archives<'a>(
             }
             record_storage_batch_count(telemetry, total_batches);
             result?;
-            return apply_remaining_decoded_batches(
-                sandbox,
-                context,
-                decoded,
-                1,
-                total_batches,
-                telemetry,
-                cancel,
+            return apply_prepared_batches(
+                StorageApplyTarget {
+                    sandbox,
+                    context,
+                    telemetry,
+                    cancel,
+                },
+                decoded.into_iter().map(PreparedStorageInput::Files),
+                (1, total_batches),
             )
             .await;
         }
@@ -691,14 +692,10 @@ async fn apply_multi_batch_archives<'a>(
         true,
         None,
     );
-    apply_remaining_decoded_batches(
-        target.sandbox,
-        target.context,
-        decoded,
-        next_index,
-        total_batches,
-        target.telemetry,
-        target.cancel,
+    apply_prepared_batches(
+        target,
+        decoded.into_iter().map(PreparedStorageInput::Files),
+        (next_index, total_batches),
     )
     .await
 }
@@ -730,48 +727,40 @@ async fn apply_ordinary_batches(
 ) -> RunnerResult<()> {
     let batch_count = inputs.len();
     record_storage_batch_count(telemetry, batch_count);
+    apply_prepared_batches(
+        StorageApplyTarget {
+            sandbox,
+            context,
+            telemetry,
+            cancel,
+        },
+        inputs.into_iter(),
+        (0, batch_count),
+    )
+    .await
+}
+
+async fn apply_prepared_batches<'a>(
+    target: StorageApplyTarget<'_>,
+    inputs: impl Iterator<Item = PreparedStorageInput<'a>> + Send,
+    (start_index, batch_count): (usize, usize),
+) -> RunnerResult<()> {
     // Only the current transport buffer is materialized across Guest IO.
-    for (index, prepared) in inputs.into_iter().enumerate() {
-        if cancel.is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {
+    for (offset, prepared) in inputs.enumerate() {
+        if target
+            .cancel
+            .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
+        {
             return Err(RunnerError::Cancelled);
         }
         let started = Instant::now();
         let input = prepared.into_input();
         apply_storage_batch(
-            sandbox,
-            context,
+            target.sandbox,
+            target.context,
             &input,
-            telemetry,
-            (index, batch_count),
-            started,
-            false,
-        )
-        .await?;
-    }
-    Ok(())
-}
-
-async fn apply_remaining_decoded_batches(
-    sandbox: &dyn Sandbox,
-    context: &ExecutionContext,
-    decoded: Vec<storage_files::PreparedInput<'_>>,
-    start_index: usize,
-    total_batches: usize,
-    telemetry: &mut JobTelemetry,
-    cancel: Option<&tokio_util::sync::CancellationToken>,
-) -> RunnerResult<()> {
-    for (offset, prepared) in decoded.into_iter().enumerate() {
-        if cancel.is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {
-            return Err(RunnerError::Cancelled);
-        }
-        let started = Instant::now();
-        let input = PreparedStorageInput::Files(prepared).into_input();
-        apply_storage_batch(
-            sandbox,
-            context,
-            &input,
-            telemetry,
-            (start_index + offset, total_batches),
+            target.telemetry,
+            (start_index + offset, batch_count),
             started,
             false,
         )
