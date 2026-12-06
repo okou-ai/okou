@@ -1385,16 +1385,22 @@ internal fun OkouApp(
     }
     LaunchedEffect(newChat, provisionalId, provisionalChat, createdId, composerConnectorOptions) {
         if (newChat != null && navigation.target == newChat && provisionalId != null) {
+            if (incomingShare != null && shareReady) return@LaunchedEffect
+            val draftTarget = ComposerTarget(projectId = newChat.projectId)
+            val live = composer?.uiState?.value?.entry(draftTarget) ?: return@LaunchedEffect
+            if ((live.pending?.threadId ?: live.createdThreadId) != provisionalId) {
+                return@LaunchedEffect
+            }
             conversations.open(provisionalId)
-            val draftKey = ComposerTarget(projectId = newChat.projectId).key
-            if (createdId != null) {
+            val draftKey = draftTarget.key
+            if (createdId != null && live.createdThreadId == createdId) {
                 composerConnectorOptions?.handOffPolicyOrigin(
                     draftKey,
                     ComposerTarget(threadId = createdId).key,
                 )
             }
             if (provisionalChat != null) {
-                if (createdId != null) {
+                if (createdId != null && live.createdThreadId == createdId) {
                     conversations.handOffComposer(draftKey, createdId)
                     openChat(
                         provisionalChat,

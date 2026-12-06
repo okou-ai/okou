@@ -275,6 +275,7 @@ class MainActivityShareTest {
                     .isNotEmpty()
             }
             assertNull(app.incomingShares.pending.value)
+            assertEquals(1, app.fixture.created.size)
         } finally {
             app.sendGate.countDown()
             scenario.close()
