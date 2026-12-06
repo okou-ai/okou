@@ -11,6 +11,40 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.180.0](https://github.com/okou-ai/okou/compare/api-v2.179.0...api-v2.180.0) (2026-12-06)
+
+
+### Features
+
+* **api:** add android push registration store and notification reconciliation routes ([#54640](https://github.com/okou-ai/okou/issues/54640)) ([1f196e9](https://github.com/okou-ai/okou/commit/1f196e91e9c69639b6cac512c66c8487f87ad5db))
+
+
+### Bug Fixes
+
+* **api:** unify bounded transient retry for google oauth firewall refreshes ([#54604](https://github.com/okou-ai/okou/issues/54604)) ([1654328](https://github.com/okou-ai/okou/commit/1654328f407419ae0f40c625b2cac72350bc4c37))
+
+
+### Refactoring
+
+* **api:** unify personal subscription oauth refresh persistence and recovery ([#54626](https://github.com/okou-ai/okou/issues/54626)) ([38934ed](https://github.com/okou-ai/okou/commit/38934ede06d4b7b84b8f1c49a736e484a533ac4f))
+* retire api-side memory mount path persistence ([#54628](https://github.com/okou-ai/okou/issues/54628)) ([4017094](https://github.com/okou-ai/okou/commit/40170946bcd7855fda5795eebf95236e07de8ded))
+
+
+### Performance Improvements
+
+* **api:** overlap dispatch body gzip encoding with first owner write ([#54616](https://github.com/okou-ai/okou/issues/54616)) ([99c8ed2](https://github.com/okou-ai/okou/commit/99c8ed220d3494494af27bd09020b60d39f0e487))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.169.0
+    * @okouai/connectors bumped to 3.30.3
+    * @okouai/core bumped to 8.916.2
+    * @okouai/db bumped to 2.84.0
+    * @okouai/pi-agent-runtime bumped to 1.52.172
+
 ## [2.179.0](https://github.com/okou-ai/okou/compare/api-v2.178.5...api-v2.179.0) (2026-12-06)
 
 

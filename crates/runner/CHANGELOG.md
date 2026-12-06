@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.257.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.0...runner-rs-v0.257.1) (2026-12-06)
+
+
+### Refactoring
+
+* **python:** share invalid websocket lifecycle handling ([#54620](https://github.com/okou-ai/okou/issues/54620)) ([766f819](https://github.com/okou-ai/okou/commit/766f819a4d07fed547c7560682b92263d20312a6))
+* **python:** share terminal http usage observation ([#54651](https://github.com/okou-ai/okou/issues/54651)) ([78e41e5](https://github.com/okou-ai/okou/commit/78e41e50415001da70fe2038b71c9d1827ba5949))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.257.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.11...runner-rs-v0.257.0) (2026-12-06)
 
 

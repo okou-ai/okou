@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.117.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.3...guest-agent-v0.117.4) (2026-12-06)
+
+
+### Refactoring
+
+* retire api-side memory mount path persistence ([#54628](https://github.com/okou-ai/okou/issues/54628)) ([4017094](https://github.com/okou-ai/okou/commit/40170946bcd7855fda5795eebf95236e07de8ded))
+
 ## [0.117.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.2...guest-agent-v0.117.3) (2026-12-06)
 
 
