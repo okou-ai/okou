@@ -599,8 +599,8 @@ function executionFirewallsToAxiomEntries(
  *
  * API writes the Run execution context row (`prompt`, `environment`,
  * `firewalls`, etc.); Runner writes actual resolved guest mounts in a separate
- * `recordType: "runner-storage-mounts"` row. Missing or legacy mount rows
- * degrade safely to an empty `storageMounts` list without throwing.
+ * `recordType: "runner-storage-mounts"` row. When no `runner-storage-mounts`
+ * row has been ingested yet, `storageMounts` defaults to `[]`.
  */
 export function normalizeRunContextSnapshots(
   rows: readonly Record<string, unknown>[],

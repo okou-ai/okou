@@ -728,13 +728,8 @@ impl StoragePlan {
                     PlannedMountAction::PrepareEmpty { cached: *cached }
                 }
             };
-            let name = if artifact.vas_storage_name.is_empty() {
-                wire::MEMORY_STORAGE_NAME.to_string()
-            } else {
-                artifact.vas_storage_name.clone()
-            };
             entries.push(PlannedMountEntry {
-                name,
+                name: artifact.vas_storage_name.clone(),
                 vas_storage_name: artifact.vas_storage_name.clone(),
                 mount_path: artifact.mount_path.clone(),
                 version: artifact.vas_version_id.clone(),
@@ -748,13 +743,8 @@ impl StoragePlan {
                 StorageAction::Download { .. } => PlannedMountAction::Download,
                 StorageAction::ReuseExisting => PlannedMountAction::ReuseExisting,
             };
-            let name = if storage.name.is_empty() {
-                storage.vas_storage_name.clone()
-            } else {
-                storage.name.clone()
-            };
             entries.push(PlannedMountEntry {
-                name,
+                name: storage.name.clone(),
                 vas_storage_name: storage.vas_storage_name.clone(),
                 mount_path: storage.mount_path.clone(),
                 version: storage.vas_version_id.clone(),

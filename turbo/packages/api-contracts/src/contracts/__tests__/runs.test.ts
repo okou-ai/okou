@@ -63,16 +63,7 @@ describe("Run context archive Storage observations", () => {
     for (const storage of [
       {},
       { storageMounts: null, cleanupPaths: [] },
-      {
-        storageMounts: [
-          {
-            name: "memory",
-            version: "v1",
-            mountPath: "/memory",
-            writeback: true,
-          },
-        ],
-      },
+      { storageMounts: "invalid", cleanupPaths: "invalid" },
     ]) {
       const context = runContextArchiveSchema.parse({
         ...baseContext,

@@ -658,6 +658,11 @@ test("A user can inspect steps, context, and network details from an exported lo
   await fill(skillFilter, "does-not-exist");
   expect(screen.getByText("No matching skills")).toBeInTheDocument();
 
+  skillsToggle.focus();
+  await user.keyboard("{Enter}");
+  expect(skillsToggle).toHaveAttribute("aria-expanded", "false");
+  expect(skillsToggle).not.toHaveAttribute("aria-controls");
+
   await openNetworkTab();
   const tokenRow = requestRow(TOKEN_URL);
   expect(tokenRow).toHaveTextContent("POST");
@@ -740,20 +745,12 @@ test("Selecting and copying a network URL preserves its request details", async 
   });
 });
 
-test("An imported log with legacy storageMounts degrades cleanly without crashing", async () => {
+test("An imported log without storageMounts renders the empty state", async () => {
   await uploadLog(
     exportedLog({
       context: {
         ...runContext(),
-        storageMounts: [
-          {
-            name: "memory",
-            version: "legacy-v1",
-            mountPath:
-              "/home/user/.claude/projects/-home-user-workspace/memory",
-            writeback: true,
-          },
-        ],
+        storageMounts: [{ malformed: true }],
         cleanupPaths: undefined,
       },
     }),
@@ -765,16 +762,17 @@ test("An imported log with legacy storageMounts degrades cleanly without crashin
   await waitFor(() => {
     expect(document.body).toHaveTextContent(SECRET_NAME);
   });
-  expect(
-    screen.getByRole("heading", { name: "Storage Mounts" }),
-  ).toBeInTheDocument();
+  const storageHeading = screen.getByRole("heading", {
+    name: "Storage Mounts",
+  });
+  const storageSection = storageHeading.closest("section");
+  expect(storageSection).not.toBeNull();
+  if (!storageSection) {
+    throw new Error("Expected Storage Mounts section");
+  }
+  expect(within(storageSection).getByText("None")).toBeInTheDocument();
   expect(
     screen.queryByRole("heading", { name: "Cleanup Paths" }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByText(
-      "/home/user/.claude/projects/-home-user-workspace/memory",
-    ),
   ).not.toBeInTheDocument();
 });
 

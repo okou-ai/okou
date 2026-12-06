@@ -1686,6 +1686,12 @@ async fn prepare_guest_runtime_state(
     }
 }
 
+struct GuestStorageControls<'a> {
+    cancel: &'a CancellationToken,
+    prepared_storage: &'a mut Option<crate::storage_cache::PreparedStorage>,
+    prepared_reuse: Option<PreparedInstructionReuse>,
+}
+
 struct GuestStoragePreparation {
     background_fill: Option<crate::storage_cache::DeferredBackgroundFill>,
     instructions: InstructionPreparation,
@@ -1699,9 +1705,13 @@ async fn prepare_guest_storage(
     config: &ExecutorConfig,
     start: &RunStart<'_>,
     telemetry: &mut JobTelemetry,
-    prepared_storage: &mut Option<crate::storage_cache::PreparedStorage>,
-    prepared_reuse: Option<PreparedInstructionReuse>,
+    controls: GuestStorageControls<'_>,
 ) -> RunnerResult<GuestStoragePreparation> {
+    let GuestStorageControls {
+        cancel,
+        prepared_storage,
+        prepared_reuse,
+    } = controls;
     let empty_manifest = runner_types::storage_manifest::StorageManifest::default();
     let manifest = context.storage_manifest.as_ref().unwrap_or(&empty_manifest);
     let reuse = match super::storage::check_instruction_reuse(
@@ -1720,7 +1730,10 @@ async fn prepare_guest_storage(
             None
         }
         Err(error) => {
-            if let Some(sink) = &config.run_context_mounts {
+            if !cancel.is_cancelled()
+                && !matches!(error, RunnerError::Cancelled)
+                && let Some(sink) = &config.run_context_mounts
+            {
                 sink.emit(
                     StorageMountsObservation::from_manifest_failure(
                         &context.cli_agent_type,
@@ -1911,7 +1924,10 @@ async fn prepare_guest_storage(
             })
         }
         Err(error) => {
-            if let Some(sink) = &config.run_context_mounts {
+            if !cancel.is_cancelled()
+                && !matches!(error, RunnerError::Cancelled)
+                && let Some(sink) = &config.run_context_mounts
+            {
                 sink.emit(
                     build_observation(StorageSettlement::Failed, instruction_stage)
                         .into_record(context.run_id),
@@ -2164,8 +2180,11 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                     config,
                     &start,
                     telemetry,
-                    &mut controls.prepared_storage,
-                    prepared_reuse,
+                    GuestStorageControls {
+                        cancel: &controls.cancel,
+                        prepared_storage: &mut controls.prepared_storage,
+                        prepared_reuse,
+                    },
                 )),
             ))
             .await;

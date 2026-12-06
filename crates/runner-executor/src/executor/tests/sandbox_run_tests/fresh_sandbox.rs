@@ -891,7 +891,7 @@ async fn fresh_archive_planning_failure_emits_failed_storage_mounts_unless_cance
     let mut ctx = minimal_context();
     ctx.cli_agent_type = "antigravity".into();
     let mut artifact = api_artifact(
-        "",
+        "memory",
         "/home/user/.gemini/memory",
         "storage-id-1",
         "version-2",

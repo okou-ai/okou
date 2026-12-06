@@ -117,14 +117,11 @@ impl StorageMountsObservation {
             .into_iter()
             .map(|entry| {
                 let kind = classify_mount_kind(entry.writeback, &entry.vas_storage_name);
-                let (name, mount_path) = match kind {
-                    MountKind::Instructions => (
-                        "instructions".to_string(),
-                        instruction_target
-                            .clone()
-                            .unwrap_or_else(|| entry.mount_path.clone()),
-                    ),
-                    _ => (entry.name, entry.mount_path),
+                let mount_path = match kind {
+                    MountKind::Instructions => instruction_target
+                        .clone()
+                        .unwrap_or_else(|| entry.mount_path.clone()),
+                    _ => entry.mount_path,
                 };
                 let outcome = match kind {
                     MountKind::Instructions => match instructions {
@@ -141,7 +138,7 @@ impl StorageMountsObservation {
                 };
                 RunContextStorageMount {
                     kind,
-                    name,
+                    name: entry.name,
                     mount_path,
                     version: entry.version,
                     writeback: entry.writeback,
@@ -165,14 +162,9 @@ impl StorageMountsObservation {
         let mut storage_mounts =
             Vec::with_capacity(manifest.artifacts.len() + manifest.storages.len());
         for artifact in &manifest.artifacts {
-            let name = if artifact.vas_storage_name.is_empty() {
-                MEMORY_STORAGE_NAME.to_string()
-            } else {
-                artifact.vas_storage_name.clone()
-            };
             storage_mounts.push(RunContextStorageMount {
                 kind: MountKind::Memory,
-                name,
+                name: artifact.vas_storage_name.clone(),
                 mount_path: artifact.mount_path.clone(),
                 version: artifact.vas_version_id.clone(),
                 writeback: true,
@@ -182,21 +174,11 @@ impl StorageMountsObservation {
         }
         for storage in &manifest.storages {
             let kind = classify_mount_kind(false, &storage.vas_storage_name);
-            let (name, mount_path) = match kind {
-                MountKind::Instructions => (
-                    "instructions".to_string(),
-                    instruction_target
-                        .clone()
-                        .unwrap_or_else(|| storage.mount_path.clone()),
-                ),
-                _ => (
-                    if storage.name.is_empty() {
-                        storage.vas_storage_name.clone()
-                    } else {
-                        storage.name.clone()
-                    },
-                    storage.mount_path.clone(),
-                ),
+            let mount_path = match kind {
+                MountKind::Instructions => instruction_target
+                    .clone()
+                    .unwrap_or_else(|| storage.mount_path.clone()),
+                _ => storage.mount_path.clone(),
             };
             let outcome = match kind {
                 MountKind::Instructions => match instructions {
@@ -210,7 +192,7 @@ impl StorageMountsObservation {
             };
             storage_mounts.push(RunContextStorageMount {
                 kind,
-                name,
+                name: storage.name.clone(),
                 mount_path,
                 version: storage.vas_version_id.clone(),
                 writeback: false,

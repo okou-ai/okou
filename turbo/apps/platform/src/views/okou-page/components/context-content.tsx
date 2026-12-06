@@ -1,6 +1,8 @@
 import { useGet, useSet } from "ccstate-react";
 import { ChevronRight } from "lucide-react";
 import {
+  Badge,
+  Button,
   Input,
   Table,
   TableBody,
@@ -178,16 +180,16 @@ function outcomeBadgeClass(outcome: RunContextStorageMountOutcome): string {
       return "border-destructive/40 bg-destructive/10 text-destructive";
     }
     case "skipped": {
-      return "border-border bg-transparent text-muted-foreground";
+      return "bg-transparent text-muted-foreground";
     }
     case "empty": {
-      return "border-border bg-muted/30 text-muted-foreground";
+      return "bg-muted/30 text-muted-foreground";
     }
     case "reused": {
-      return "border-border bg-muted/50 text-foreground";
+      return "bg-muted/50 text-foreground";
     }
     case "applied": {
-      return "border-border bg-secondary text-secondary-foreground";
+      return "bg-secondary text-secondary-foreground";
     }
   }
 }
@@ -249,9 +251,9 @@ function StorageTable({
             >
               {showKind && (
                 <TableCell className="text-xs">
-                  <span className="inline-flex items-center rounded-md border bg-muted/50 px-2 py-0.5 text-xs">
+                  <Badge className="bg-muted/50 text-xs text-foreground">
                     {kindLabel(item.kind)}
-                  </span>
+                  </Badge>
                 </TableCell>
               )}
               <TableCell className="font-mono text-xs break-all">
@@ -273,14 +275,11 @@ function StorageTable({
                     })}
               </TableCell>
               <TableCell className="text-xs">
-                <span
-                  className={cn(
-                    "inline-flex items-center rounded-md border px-2 py-0.5 text-xs",
-                    outcomeBadgeClass(item.outcome),
-                  )}
+                <Badge
+                  className={cn("text-xs", outcomeBadgeClass(item.outcome))}
                 >
                   {outcomeLabel(item.outcome)}
-                </span>
+                </Badge>
               </TableCell>
             </TableRow>
           );
@@ -337,21 +336,21 @@ function SkillsMountGroup({
 
   return (
     <div className="rounded-md border">
-      <button
+      <Button
         type="button"
+        variant="ghost"
         aria-expanded={expanded}
         aria-controls={expanded ? panelId : undefined}
         onClick={() => {
           toggleExpanded(runId);
         }}
-        className="flex w-full flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-foreground hover:bg-state-hover"
+        className="h-auto w-full flex-wrap justify-between gap-2 rounded-md px-3 py-2 text-left text-sm font-medium whitespace-normal text-foreground"
       >
         <span className="inline-flex items-center gap-2">
           <ChevronRight
-            size={14}
             aria-hidden="true"
             className={cn(
-              "shrink-0 transition-transform",
+              "motion-safe:transition-transform",
               expanded && "rotate-90",
             )}
           />
@@ -367,19 +366,19 @@ function SkillsMountGroup({
         <span className="flex flex-wrap items-center gap-1.5">
           {outcomeCounts.map(({ outcome, count }) => {
             return (
-              <span
+              <Badge
                 key={outcome}
                 className={cn(
-                  "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-normal",
+                  "text-xs font-normal",
                   outcomeBadgeClass(outcome),
                 )}
               >
                 {`${outcomeLabel(outcome)}: ${count}`}
-              </span>
+              </Badge>
             );
           })}
         </span>
-      </button>
+      </Button>
       {expanded && (
         <div id={panelId} className="flex flex-col gap-3 border-t p-3">
           <Input

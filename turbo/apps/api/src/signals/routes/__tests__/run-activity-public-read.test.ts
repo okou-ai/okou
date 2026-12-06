@@ -514,25 +514,39 @@ test(
       "/home/user/.gemini/skills/old-skill",
     ]);
 
-    // Legacy or pre-Runner snapshots without a `runner-storage-mounts` row
-    // degrade safely to an empty storageMounts list without throwing.
+    // Before Runner storage preparation settles, only the API row exists and
+    // storageMounts defaults to an empty list.
+    runContextRows = [contextSnapshot];
+    const pendingMountsCtx = await readContext(
+      owner.actor,
+      launched.runId,
+      [200],
+    );
+    expect(pendingMountsCtx.body.storageMounts).toStrictEqual([]);
+    expect(pendingMountsCtx.body.cleanupPaths).toBeUndefined();
+
+    // Across retries, descending `_time` order selects the latest Runner mounts row.
     runContextRows = [
+      runnerStorageMountsRow,
       {
-        ...contextSnapshot,
+        _time: "2029-12-31T10:59:02.000Z",
+        runId: launched.runId,
+        recordType: "runner-storage-mounts",
         storageMounts: [
           {
+            kind: "memory",
             name: "memory",
-            mountPath: "/legacy/memory",
-            version: "legacy-v1",
+            mountPath: "/home/user/.gemini/memory",
+            version: "mem-v2",
             writeback: true,
+            outcome: "failed",
           },
         ],
       },
+      contextSnapshot,
     ];
-    const legacyCtx = await readContext(owner.actor, launched.runId, [200]);
-    expect(legacyCtx.body.storageMounts).toStrictEqual([]);
-    expect(legacyCtx.body.cleanupPaths).toBeUndefined();
-    runContextRows = [runnerStorageMountsRow, contextSnapshot];
+    const retriedCtx = await readContext(owner.actor, launched.runId, [200]);
+    expect(retriedCtx.body.storageMounts[0]?.outcome).toBe("applied");
     expect(ctx.body.firewalls).toStrictEqual([
       { kind: "builtin", name: "github" },
       {

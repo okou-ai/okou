@@ -96,10 +96,11 @@ function outputFacts(input: CompletionPublicationInput) {
   const output = input.body.completion;
   const requested = sql`${JSON.stringify(output?.storageOutputs ?? [])}::jsonb`;
   // Runner owns local placement. Bind outputs to the unique captured writable
-  // identity. Keep reading persisted mount->'mountPath' ahead of requested
-  // mountPath during rollout so #54410 exact-retry matching stays unchanged;
-  // omit mountPath when both are absent so #54573 can retire API-side
-  // agent_runs.storage_mounts[].mountPath writes safely.
+  // identity. Surface: DB vs API. Read persisted mount->'mountPath' ahead of
+  // requested mountPath while pre-#54573 active runs (up to 2h guest runtime +
+  // bounded finalization) still hold agent_runs.storage_mounts[].mountPath so
+  // #54410 exact-retry matching stays unchanged; remove mount->'mountPath'
+  // after #54573 deploys and pre-#54573 active runs finish draining.
   const resolvedMountPath = sql`COALESCE(NULLIF(mount->'mountPath','null'::jsonb),NULLIF(requested->'mountPath','null'::jsonb))`;
   return sql`SELECT r.*,
     EXISTS (SELECT 1 FROM ${arrayElements(requested)} AS requested
