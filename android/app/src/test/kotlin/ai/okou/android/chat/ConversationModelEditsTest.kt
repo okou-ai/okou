@@ -191,10 +191,10 @@ internal class ConversationModelEditsTest : ChatListModelTestFixture() {
 
             loseResponse.complete(Unit)
             runCurrent()
-            assertEquals(listOf("lost-model", "next-model"), service.requests.map { it.model })
-            val coalesced = service.requests.last()
-            assertEquals(SetThreadModelRequestReasoningEffort.MEDIUM, coalesced.reasoningEffort)
-            assertEquals(CanonicalOptional.Present(null), coalesced.codexServiceTier)
+            assertEquals(
+                listOf("lost-model", "next-model", "next-model"),
+                service.requests.map { it.model },
+            )
             assertEquals(initialReads, service.reads)
             assertEquals("next-model", model.confirmedChat.selectedModel)
             assertEquals(
@@ -289,17 +289,28 @@ internal class ConversationModelEditsTest : ChatListModelTestFixture() {
             model.saveConversationModel(CHAT_PERSONAL, "third-model", ModelEffort.HIGH, null)
             model.saveConversationModel(CHAT_PERSONAL, "third-model", null, true)
             model.saveConversationModel(CHAT_PERSONAL, "third-model", ModelEffort.MEDIUM, null)
+            model.saveConversationModel(CHAT_PERSONAL, "third-model", null, false)
+            model.saveConversationModel(CHAT_PERSONAL, "third-model", null, true)
             assertEquals(listOf("first-model"), service.requests.map { it.model })
             assertEquals("third-model", model.displayedChat.selectedModel)
 
             holdFirst.complete(Unit)
             runCurrent()
-            assertEquals(listOf("first-model", "third-model"), service.requests.map { it.model })
-            val second = service.requests.last()
-            assertEquals(SetThreadModelRequestReasoningEffort.MEDIUM, second.reasoningEffort)
+            assertEquals(
+                listOf("first-model", "third-model", "third-model", "third-model"),
+                service.requests.map { it.model },
+            )
+            val modelSwitch = service.requests[1]
+            assertNull(modelSwitch.reasoningEffort)
+            assertEquals(CanonicalOptional.Present(null), modelSwitch.codexServiceTier)
+            val effortWrite = service.requests[2]
+            assertEquals(SetThreadModelRequestReasoningEffort.MEDIUM, effortWrite.reasoningEffort)
+            assertEquals(CanonicalOptional.Absent, effortWrite.codexServiceTier)
+            val tierWrite = service.requests[3]
+            assertNull(tierWrite.reasoningEffort)
             assertEquals(
                 CanonicalOptional.Present(SetThreadModelRequestCodexServiceTier.FAST),
-                second.codexServiceTier,
+                tierWrite.codexServiceTier,
             )
             assertEquals("third-model", model.confirmedChat.selectedModel)
             assertNull(model.edits)

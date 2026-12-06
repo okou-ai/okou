@@ -55,14 +55,35 @@ internal data class ConversationModelEdit(
         )
     }
 
-    fun mergeWith(next: ConversationModelEdit): ConversationModelEdit? {
-        if (next.expectedModel == null) return next
-        if (!sameConversationModel(request.model, next.request.model)) return null
+    val isModelSwitch: Boolean
+        get() = expectedModel == null
+
+    val isEffortEdit: Boolean
+        get() = expectedModel != null && request.reasoningEffort != null
+
+    val isTierEdit: Boolean
+        get() =
+            expectedModel != null &&
+                request.reasoningEffort == null &&
+                request.codexServiceTier is CanonicalOptional.Present
+
+    fun sameDimensionAs(other: ConversationModelEdit): Boolean =
+        when {
+            isModelSwitch -> other.isModelSwitch
+            !sameConversationModel(request.model, other.request.model) -> false
+            isEffortEdit -> other.isEffortEdit
+            isTierEdit -> other.isTierEdit
+            else -> false
+        }
+
+    fun mergeSameDimension(next: ConversationModelEdit): ConversationModelEdit? {
+        if (!sameDimensionAs(next)) return null
+        if (next.isModelSwitch || next.isTierEdit) return next
         return ConversationModelEdit(
             request =
                 SetThreadModelRequest(
                     model = next.request.model,
-                    reasoningEffort = next.request.reasoningEffort ?: request.reasoningEffort,
+                    reasoningEffort = next.request.reasoningEffort,
                     codexServiceTier =
                         if (next.request.codexServiceTier is CanonicalOptional.Present) {
                             next.request.codexServiceTier
@@ -74,10 +95,8 @@ internal data class ConversationModelEdit(
         )
     }
 
-    fun isSupersededBy(tail: List<ConversationModelEdit>): Boolean {
-        val next = tail.firstOrNull() ?: return false
-        return next.expectedModel == null ||
-            sameConversationModel(request.model, next.request.model)
+    fun isSupersededBy(tail: List<ConversationModelEdit>): Boolean = tail.any {
+        it.isModelSwitch || sameDimensionAs(it)
     }
 
     fun matchesConfirmed(chat: ConfirmedChat): Boolean {
@@ -112,20 +131,27 @@ internal fun List<ConversationModelEdit>.enqueue(
 ): List<ConversationModelEdit> {
     if (isEmpty()) return listOf(edit)
     val inFlight = first()
+    if (edit.isModelSwitch) return listOf(inFlight, edit)
     val tail = drop(1)
-    if (edit.expectedModel == null) return listOf(inFlight, edit)
-    val last = tail.lastOrNull() ?: return listOf(inFlight, edit)
-    val merged = last.mergeWith(edit)
-    return if (merged != null) listOf(inFlight) + tail.dropLast(1) + merged else this + edit
+    val existingIndex = tail.indexOfLast { it.sameDimensionAs(edit) }
+    if (existingIndex < 0) return this + edit
+    val merged = checkNotNull(tail[existingIndex].mergeSameDimension(edit))
+    return buildList(size) {
+        add(inFlight)
+        tail.forEachIndexed { index, queued -> if (index != existingIndex) add(queued) }
+        add(merged)
+    }
 }
 
 internal fun List<ConversationModelEdit>.coalesceSupersededInFlight(
     edit: ConversationModelEdit,
 ): List<ConversationModelEdit> {
     val tail = drop(1)
-    val next = tail.firstOrNull() ?: return emptyList()
-    val merged = edit.mergeWith(next) ?: return tail
-    return listOf(merged) + tail.drop(1)
+    if (tail.any { it.isModelSwitch }) return tail
+    val replacementIndex = tail.indexOfFirst { edit.sameDimensionAs(it) }
+    if (replacementIndex < 0) return tail
+    val merged = checkNotNull(edit.mergeSameDimension(tail[replacementIndex]))
+    return tail.mapIndexed { index, queued -> if (index == replacementIndex) merged else queued }
 }
 
 internal fun List<ConversationModelEdit>.rebaseOn(
