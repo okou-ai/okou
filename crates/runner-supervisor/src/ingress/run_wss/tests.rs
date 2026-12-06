@@ -41,6 +41,7 @@ fn ticket_request(runner: RunnerProcessIdentity, run: RunId) -> String {
 async fn issue_first_frame(socket: &Path, ticket_request: &str) -> Message {
     let (status, body, headers) = request(socket, ticket_request).await;
     assert_eq!(status, 200);
+    assert!(headers.contains("content-type: application/json"));
     assert!(headers.contains("cache-control: no-store"));
     let ticket: Value = serde_json::from_str(&body).unwrap();
     Message::Text(json!({"ticket": ticket["ticket"]}).to_string().into())

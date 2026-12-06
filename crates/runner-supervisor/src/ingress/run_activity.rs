@@ -5,11 +5,11 @@ use std::time::Duration;
 use bytes::Bytes;
 use http_body_util::Full;
 use hyper::body::Incoming;
-use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue, UPGRADE};
+use hyper::header::UPGRADE;
 use hyper::{Method, Request, Response, StatusCode};
 use runner_types::ids::RunId;
 
-use super::{IngressHandler, has_empty_body, response};
+use super::{IngressHandler, has_empty_body, response, uncached_json_response};
 
 const ACTIVITY_QUERY_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -41,16 +41,7 @@ impl IngressHandler {
             .await
         {
             Ok(bytes) => match String::from_utf8(bytes) {
-                Ok(body) => {
-                    let mut reply = response(StatusCode::OK, &body);
-                    reply
-                        .headers_mut()
-                        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-                    reply
-                        .headers_mut()
-                        .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-                    reply
-                }
+                Ok(body) => uncached_json_response(StatusCode::OK, &body),
                 Err(_) => response(StatusCode::SERVICE_UNAVAILABLE, ""),
             },
             Err(_) => response(StatusCode::SERVICE_UNAVAILABLE, ""),

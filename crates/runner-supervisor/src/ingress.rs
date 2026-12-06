@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
-use hyper::header::HeaderValue;
+use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
@@ -327,16 +327,7 @@ impl IngressHandler {
         } else {
             StatusCode::OK
         };
-        let mut result = response(status, &body);
-        result.headers_mut().insert(
-            "content-type",
-            hyper::header::HeaderValue::from_static("application/json"),
-        );
-        result.headers_mut().insert(
-            "cache-control",
-            hyper::header::HeaderValue::from_static("no-store"),
-        );
-        result
+        uncached_json_response(status, &body)
     }
 }
 
@@ -366,6 +357,14 @@ fn response(status: StatusCode, body: &str) -> Response<Full<Bytes>> {
         "content-type",
         hyper::header::HeaderValue::from_static("text/plain; charset=utf-8"),
     );
+    result
+}
+
+fn uncached_json_response(status: StatusCode, body: &str) -> Response<Full<Bytes>> {
+    let mut result = response(status, body);
+    let headers = result.headers_mut();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     result
 }
 

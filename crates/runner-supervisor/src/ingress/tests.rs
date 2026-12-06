@@ -272,6 +272,8 @@ async fn expired_http_replay_is_unknown_and_new_runs_still_enter_intake() {
     owned.settle(dispatch::Disposition::Accepted(Instant::now()));
     let response = sending.await.unwrap();
     assert_eq!(response.0, 200);
+    assert!(response.2.contains("content-type: application/json"));
+    assert!(response.2.contains("cache-control: no-store"));
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&response.1).unwrap(),
         serde_json::json!({
