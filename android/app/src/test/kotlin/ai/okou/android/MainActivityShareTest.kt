@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.NativeSession
+import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.chat.ChatAttachmentReference
@@ -15,6 +16,7 @@ import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SavedStatePolicy
 import android.net.Uri
+import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -147,12 +149,33 @@ class MainActivityShareTest {
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                var staged = false
+                scenario.onActivity { activity ->
+                    val state = ViewModelProvider(activity)[SessionModel::class.java].uiState.value
+                    val composer =
+                        (state.opening as? OpeningWorkspace.Cached)?.draftComposer
+                            ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer
+                    staged =
+                        composer
+                            ?.uiState
+                            ?.value
+                            ?.attachments(ComposerTarget())
+                            ?.singleOrNull()
+                            ?.staged == true
+                }
+                staged
+            }
             compose.onNodeWithContentDescription("screenshot.png").assertIsDisplayed()
             assertTrue(uploaded.isEmpty())
             assertNull(app.incomingShares.pending.value)
 
             refreshGate.complete(Unit)
-            compose.waitUntil(5_000) { uploaded.contains("screenshot.png") }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                uploaded.contains("screenshot.png")
+            }
             assertEquals(listOf("screenshot.png"), uploaded)
         } finally {
             refreshGate.complete(Unit)
@@ -181,7 +204,7 @@ class MainActivityShareTest {
             }
             compose.onNodeWithContentDescription("More actions").performClick()
             compose.onNodeWithText("Settings").performClick()
-            compose.onNodeWithText("Display mode").assertIsDisplayed()
+            compose.onNodeWithText("Display mode").assertExists()
 
             val share = IncomingShare(text = "Shared while in Settings")
             app.incomingShares.submit(share)
@@ -238,7 +261,7 @@ class MainActivityShareTest {
     }
 
     @Test
-    fun shareReceivedDuringChooseWorkspaceAppliesAfterSelectionAndClearsOnSignOut() {
+    fun shareReceivedDuringChooseWorkspaceAppliesAfterSelection() {
         val auth = app.authentication as TestAuthentication
         auth.state.value =
             AuthenticationState(

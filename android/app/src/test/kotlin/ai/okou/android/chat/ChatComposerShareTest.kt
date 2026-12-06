@@ -14,6 +14,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
@@ -28,6 +30,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowContentResolver
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
@@ -64,12 +67,17 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             composer.selectDestination(ComposerTarget(), DraftSendDestination(projectId = "proj-1"))
             composer.edit(ComposerTarget(), "Existing note")
             composer.addAttachments("new:", "new:", listOf(first))
-            advanceUntilIdle()
+            composer.uiState.first {
+                it.attachments(ComposerTarget()).singleOrNull()?.reference != null
+            }
 
             composer.receiveShare("Shared context", listOf(second))
-            advanceUntilIdle()
-
-            val state = composer.uiState.value
+            val state =
+                composer.uiState.first {
+                    val attachments = it.attachments(ComposerTarget())
+                    attachments.size == 2 &&
+                        attachments.all { attachment -> attachment.reference != null }
+                }
             val entry = state.entry(ComposerTarget())
             assertEquals("Existing note\n\nShared context", entry.text)
             assertEquals("proj-1", entry.sendDestination?.projectId)
@@ -113,9 +121,10 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                     )[ChatComposerModel::class.java]
 
                 draftComposer.receiveShare("Cold start share", listOf(uri))
-                advanceUntilIdle()
-
-                val stagedState = draftComposer.uiState.value
+                val stagedState =
+                    draftComposer.uiState.first {
+                        it.attachments(ComposerTarget()).singleOrNull()?.staged == true
+                    }
                 assertEquals("Cold start share", stagedState.entry(ComposerTarget()).text)
                 val staged = stagedState.attachments(ComposerTarget()).single()
                 assertTrue(staged.staged)
@@ -134,10 +143,15 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                         },
                     )[ChatComposerModel::class.java]
                 readyComposer.open(ComposerTarget())
+                val uploadedState =
+                    readyComposer.uiState.first {
+                        it.attachments(ComposerTarget()).singleOrNull()?.reference != null &&
+                            service.drafts[ServerDraftTarget()]?.editableContent()?.text ==
+                                "Cold start share"
+                    }
                 advanceUntilIdle()
 
-                val uploadedAttachment =
-                    readyComposer.uiState.value.attachments(ComposerTarget()).single()
+                val uploadedAttachment = uploadedState.attachments(ComposerTarget()).single()
                 assertNotNull(uploadedAttachment.reference)
                 assertNull(uploadedAttachment.failure)
                 assertEquals(listOf("cold.png"), uploaded)
@@ -217,13 +231,18 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             composer.open(ComposerTarget())
             advanceUntilIdle()
             composer.receiveShare("", listOf(oversized, unreadable))
+            val failedState =
+                composer.uiState.first {
+                    val items = it.attachments(ComposerTarget())
+                    items.size == 2 && items.all { item -> item.failure != null }
+                }
             advanceUntilIdle()
 
-            val attachments = composer.uiState.value.attachments(ComposerTarget())
+            val attachments = failedState.attachments(ComposerTarget())
             assertEquals(2, attachments.size)
             assertEquals(AttachmentFailure.TooLarge, attachments[0].failure)
             assertEquals(AttachmentFailure.SourceUnavailable, attachments[1].failure)
-            assertFalse(composer.uiState.value.canSend(ComposerTarget()))
+            assertFalse(failedState.canSend(ComposerTarget()))
         }
 
     @Test

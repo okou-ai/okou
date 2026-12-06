@@ -138,6 +138,7 @@ class IncomingShareTest {
         val customSelfAuthority = "com.custom.sdk.internal"
         val selfProvider =
             ProviderInfo().apply {
+                name = "com.custom.sdk.InternalProvider"
                 authority = customSelfAuthority
                 packageName = "com.other.alias"
                 applicationInfo = ApplicationInfo().apply { uid = Process.myUid() }

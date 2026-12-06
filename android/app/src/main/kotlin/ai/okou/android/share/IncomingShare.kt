@@ -216,12 +216,8 @@ internal fun isAllowedSharedUri(
 private fun resolveContentProviderCompat(
     packageManager: PackageManager,
     authority: String,
-): ProviderInfo? =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        packageManager.resolveContentProvider(
-            authority,
-            PackageManager.ComponentInfoFlags.of(0L),
-        )
-    } else {
-        @Suppress("DEPRECATION") packageManager.resolveContentProvider(authority, 0)
-    }
+): ProviderInfo? {
+    // Pass 0 flags via the int overload so API 26+ devices and Robolectric resolve consistently.
+    @Suppress("DEPRECATION")
+    return packageManager.resolveContentProvider(authority, 0)
+}
